@@ -5511,7 +5511,7 @@ export function CaptureScreen() {
               className="capture-shutter"
               onClick={() => {
                 if (dealer.state === 'dealing' && !dealer.mayPhotograph()) {
-                  setShutterNote('The dispenser takes each photo itself. Stop it to take one by hand.')
+                  setShutterNote('The dispenser takes each photo. Stop it to take one by hand.')
                   return
                 }
                 void doCapture()

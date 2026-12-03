@@ -141,7 +141,7 @@ test('a Capture press while the dispenser deals and the card has not landed says
   await start.click()
   await expect(control(page, 'Stop dispenser')).toBeVisible()
   await page.locator('.capture-shutter').click() // the card is still in the air: COMPLETE comes at 420 ms
-  await expect(page.locator('.capture-dealer-said')).toHaveText(/takes each photo itself/)
+  await expect(page.locator('.capture-dealer-said')).toHaveText(/takes each photo\./)
   expect(capturePosts).toBe(0) // the refused press grabbed nothing and saved nothing
   await expect(control(page, 'Stop dispenser')).toBeVisible()
   await control(page, 'Stop dispenser').click()
