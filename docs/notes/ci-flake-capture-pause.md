@@ -1,0 +1,1 @@
+- ci-flake-capture-pause: `app/tests/capture-undo.spec.ts`, "pressing the pause button moves nothing else on the screen (D118)", failed on a first attempt on `design-check (12)`, PR 1155 run 47023186652, a diff of CI config and `.github/stamp.json` only. Cause unread. Becomes a debt if it goes red again on a first attempt.
