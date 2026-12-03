@@ -998,12 +998,18 @@ const SIZES = [
 
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1))
-  const h = new Set((p.get('h') || '').split(',').filter(Boolean))
-  const pickOf = (list, key, fallback) => { const v = p.get(key); const ok = list.some((x) => x.id === v && !h.has(v)); return ok ? v : (list.find((x) => !h.has(x.id)) || list[0]).id }
+  // Every hash value is checked against the mockup's own lists, so nothing typed into the URL reaches innerHTML.
+  const known = new Set([...ANCHORS, ...CAPTIONS].map((o) => o.id))
+  const h = new Set((p.get('h') || '').split(',').filter((id) => known.has(id)))
+  const pickOf = (list, key) => { const v = p.get(key); const ok = list.some((x) => x.id === v && !h.has(v)); return ok ? v : (list.find((x) => !h.has(x.id)) || list[0]).id }
+  const s = p.get('s')
+  const t = p.get('t')
+  const f = p.get('f')
+  const frameKeys = SIZES.flatMap((size) => ['light', 'dark'].map((theme) => `${size.w}-${theme}`))
   return {
-    s: STATES[p.get('s')] ? p.get('s') : 'open',
-    t: p.get('t'),
-    f: p.get('f'),
+    s: Object.hasOwn(STATES, s) ? s : 'open',
+    t: t === 'light' || t === 'dark' ? t : null,
+    f: frameKeys.includes(f) ? f : null,
     a: pickOf(ANCHORS, 'a'),
     c: pickOf(CAPTIONS, 'c'),
     k: Number.parseInt(p.get('k') || '0', 10) || 0,
