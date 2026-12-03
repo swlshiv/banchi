@@ -907,8 +907,9 @@ ul { list-style: none; }
 .mk-w820 .browse-body { grid-template-columns: 268px minmax(0, 1fr); gap: var(--bn-4); }
 .mk-measure { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 .mk-measure[data-tight='true'] { color: var(--bn-pill-ink-warn); }
-/* The pick is a portal at the page's top layer in the app; here it sits in the field's own wrapper, at the same place
-   `placePanel` (kit/data.tsx) computes: 4px under the field, the field's width with a 224px floor, 360px tall at most. */
+/* The pick is a portal at the page's top layer in the app; here it sits in the count line's wrapper, at the place
+   `placePanel` (kit/data.tsx) computes for that anchor: 4px under the count line, the rail's width (224px floor), 360px
+   tall at most. Anchored to the line, not the field, so the line and its Clear press stay whole and uncovered. */
 .mk-anchor { position: relative; }
 .mk-anchor > .bn-pick-panel { position: absolute; top: calc(100% + 4px); left: 0; width: max(100%, 224px); max-height: 360px; }
 /* The kit's pop-in (`bn-pop`) plays in the app. The mockup redraws on every key, so it is off here: a still frame. */
@@ -982,7 +983,7 @@ const STATES = {
   all:    { name: 'Show all (today)', say: 'Show all, or Esc, closes the pick and keeps today\'s mixed view. This is the screen as it is now.' },
 }
 const ANCHORS = [
-  { id: 'field', name: 'Under the field', rec: true, say: 'The kit\'s pick panel, anchored to the search field. Enter is pressed in the field, and the answer opens under it (ux-answer-at-press). Esc hands focus back to the field it came from. The mixed walk stays in view behind it.' },
+  { id: 'field', name: 'Under the field', rec: true, say: 'The kit\'s pick panel, under the search field and its count line, as wide as the rail. Enter is pressed in the field, and the answer opens just under it (ux-answer-at-press), with "5 of 6 boxes, filtered by “rengar”" still in view. Esc hands focus back to the field. The mixed walk stays in view behind it.' },
   { id: 'pane', name: 'In the card pane', say: 'The printing chooser\'s own tiles, in the card pane. The list is in the same place as the printing chooser. But it is a pane width away from the field where Enter was pressed, and while it shows, the walk parks: the box detail goes, as it does for the printing chooser today.' },
 ]
 const CAPTIONS = [
@@ -1156,10 +1157,10 @@ function frame(size, theme, st, idAttr) {
         <div class="browse-map">
           <div class="bn-filterbar browse-filterbar" data-bn-filterbar>
             <div class="bn-filterbar-controls">
-              <div class="bn-filterbar-lead"><div class="bn-filterbar-search mk-anchor">${field()}${anchored ? pick(st, idAttr) : ''}</div></div>
+              <div class="bn-filterbar-lead"><div class="bn-filterbar-search">${field()}</div></div>
               <div class="bn-filterbar-compact"><span class="bn-icon-btn bn-filterbar-trigger" role="button" aria-label="Filters">${icon('filter', 16)}</span></div>
             </div>
-            ${countLine(st, size, idAttr)}
+            <div class="mk-anchor">${countLine(st, size, idAttr)}${anchored ? pick(st, idAttr) : ''}</div>
           </div>
           ${boxList(st)}
           ${walk(st)}

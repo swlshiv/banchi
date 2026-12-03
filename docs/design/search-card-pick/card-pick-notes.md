@@ -22,16 +22,21 @@ The sample store has 6 boxes. "rengar" matches 3 cards: Rengar, Unseen (26 copie
 the Alternate Art), Rengar, Pouncing (13) and Rengar, Trophy Hunter (2).
 
 1. **Where the pick opens.**
-   - Option "Under the field": the kit's pick panel (`kit/data.tsx` `PickPanel`), anchored to the search field box.
-     It opens 4px under the field. It is as wide as the field, with a 224px minimum (`placePanel`), and at most 360px
-     tall. It measured 258px at 1440 and 226px at 820. Every card name is whole at both widths.
+   - Option "Under the field": the kit's pick panel (`kit/data.tsx` `PickPanel`), anchored to the filter bar's
+     count line just under the field. `placePanel` puts it 4px under its anchor, as wide as the anchor (224px floor),
+     and at most 360px tall. So it is as wide as the rail: 300px at 1440, 268px at 820. Every card name is whole.
+     The anchor is the count line, not the field box. The field box leaves out the Filters trigger, so it is 42px
+     narrower. Anchored to it, the panel covered the count line and left the end of its live Clear press showing,
+     and a press there would clear the search. Focus still goes back to the field on Esc, because the caller sets
+     where focus returns, not the anchor.
    - Option "In the card pane": the printing chooser's tiles (`BoxBrowse.tsx` `VariantChooser`), one per card, in
      the pane.
    Gain of "Under the field": the answer opens where Enter was pressed (house rule `ux-answer-at-press`). Esc gives
    focus back to the control it came from (DESIGN.md "Only the top layer listens"). The mixed walk stays in view
    behind it, so Show all changes nothing on screen. The contract (a listbox, an active row, Esc back to the field)
    is the kit panel's own behaviour.
-   Loss: while the pick is open, it covers the count line and the first boxes.
+   Loss: while the pick is open, it covers the first boxes. The count line, "5 of 6 boxes, filtered by “rengar”",
+   stays in view.
    Gain of "In the card pane": it uses the same place as the printing chooser. Loss: at 1440 it is 820px away from
    the field. And while it shows, the walk parks: `chooserActive` empties `activeGroups`, and its effect calls
    `setShelf(null)`. So the box detail leaves the screen, and Show all must bring it back.
@@ -110,4 +115,7 @@ the Alternate Art), Rengar, Pouncing (13) and Rengar, Trophy Hunter (2).
 
 Critique (impeccable, single-context: no sub-agent tool in this session). The detector found one item: Inter as an
 "overused font". This is a false alarm. Inter is the repo's UI face (`--bn-font-ui`, `.claude/rules/app.md`), and a
-designer does not change it. My review raised items 3, 8, 9 and 13 above, and none needed a fix inside the mockup.
+designer does not change it. My review found one defect, and it is fixed: the panel was anchored to the field box,
+so it was narrower than the count line and left the end of the Clear press showing (item 1). It also raised items
+3, 8, 9 and 13. One finding is outside the mockup: on today's screen, the pane chip ("4 matches, change") pushes the
+hero's set and game text to an ellipsis at both widths. That is product code, so it is reported, not drawn.
