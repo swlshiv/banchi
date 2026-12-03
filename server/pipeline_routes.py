@@ -567,11 +567,10 @@ def _selection_captures(selection: selection_mod.Selection) -> List["sidecar.Cap
     this function is for is answering the questions the ROUTE has to answer before it spends:
     how many cards, whose claim they collide with, and which drawer the run will record.
 
-    THE STORE IS READ ONLY WHERE A TERM NEEDS IT. `Selection.needs_store` is four terms — an
-    id, a section, a state and a capture time — and the ordinary drawer press is none of them,
-    so `{box: 3}` resolves off the sidecars alone. `Inventory.in_state` is a full-table pass
-    (about a second on the operator's store), and paying it on every preflight of a press that
-    cannot use it would be D163's decode-before-you-hash in another register.
+    THE STORE CHOOSES WHICH PHOTOGRAPHS ARE READ, so `{box: 3}` reads one drawer's sidecars and
+    not every sidecar under the roots (`Selection.answered_by_store`). It is a column read of the
+    indexed `cards` rows (`pipeline/selection.py:_chosen`), never `Inventory.in_state`, which is
+    a full-table pass of card objects (about a second on the operator's store).
 
     IT NEVER RAISES ON A MISSING CAPTURE ROOT AND ANSWERS EMPTY INSTEAD, because the one
     refusal a well-formed selection can earn belongs to the caller: the preflight wants to say
@@ -591,8 +590,9 @@ def _selection_captures(selection: selection_mod.Selection) -> List["sidecar.Cap
 def _resolved(selection: selection_mod.Selection) -> Tuple[List["sidecar.Capture"], int]:
     """`(captures, scanned)` from `selection_mod.resolve`, the one resolver the CLI child uses.
 
-    A press named by keys, state or capture time reads only the chosen cards' sidecars; any
-    other reads every sidecar under its roots. `scanned` is the number of photographs read,
+    A press with no path reads only the chosen cards' sidecars (keys, a run's keys, or the cards
+    its state, capture time, drawer or game choose); a press over paths reads every sidecar
+    under them. `scanned` is the number of photographs read,
     for the empty refusal. A named root that is missing or unreadable refuses, naming it.
     """
 
