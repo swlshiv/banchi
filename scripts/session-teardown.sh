@@ -58,7 +58,7 @@ python3 "$janitor" --teardown "$tree" 2>/dev/null
 torn=$?    # 3 (janitor.IN_USE): another session stands in the tree; any non-zero keeps it
 # A running agent is no session record. After the servers are stopped, any process still running
 # in the tree (read now, from its directory) keeps the tree. The janitor's answer 3 is read here;
-# a janitor that cannot run adds nothing, as above.
+# a janitor that cannot run exits non-zero, which also keeps the tree.
 if [ "$torn" = 0 ]; then
   python3 "$janitor" --live "$tree" 2>/dev/null
   torn=$?

@@ -443,5 +443,17 @@ if [ -e "$MAIN/.git/config.lock" ]; then bad "a .git/config.lock was left behind
 lock_hits="$(grep -l 'could not lock config\|unable to write upstream' "$RUN_OUT"/*.err 2>/dev/null | wc -l | tr -d ' ')"
 echo "  info   creations whose stderr shows a config-lock error: $lock_hits"
 
+# THE HOOK'S OWN TIMEOUT. Claude Code kills the WorktreeCreate hook at its `timeout` in
+# .claude/settings.json. A lock wait longer than that is cut off, so the default cap has to fit
+# inside it with room for the add itself (measured 20 to 111 s apart under load) and the fetch.
+REPO_ROOT_WC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cap_default="$(sed -n 's/^LOCK_WAIT_S="\${BANCHI_WORKTREE_LOCK_WAIT:-\([0-9]*\)}"$/\1/p' "$SCRIPT")"
+hook_timeout="$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["WorktreeCreate"][0]["hooks"][0]; print(h["timeout"])' "$REPO_ROOT_WC/.claude/settings.json" 2>/dev/null)"
+if [ -n "$cap_default" ] && [ -n "$hook_timeout" ] && [ "$hook_timeout" -ge $((cap_default + 300)) ]; then
+  ok "the hook timeout ($hook_timeout s) is at least 300 s above the default lock cap ($cap_default s)"
+else
+  bad "the hook timeout (${hook_timeout:-unread} s) is not 300 s above the default lock cap (${cap_default:-unread} s): the hook would be killed mid-wait"
+fi
+
 echo "worktree-create-selftest: $pass passed, $fail failed (rounds=$ROUNDS parallel=$PARALLEL)"
 [ "$fail" -eq 0 ]

@@ -480,7 +480,7 @@ def live_in(tree: str, sessions_dir: Path) -> List[str]:
         if session.pid not in family:
             why.append("session {0} is standing in {1}".format(session.pid, root))
     for server in servers_under(root, family, rows, cwds):
-        why.append("process {0} is running in {1}: {2}".format(server.pid, root, server.command[:80]))
+        why.append("process {0} is running in {1}".format(server.pid, root))
     return why
 
 
