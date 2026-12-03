@@ -1872,6 +1872,22 @@ def check_memo_held_receipts(checks: Checks) -> None:
         checks.equal(send_routes._receipts(), snapshot, "a second read is the record the memo holds, not the one a caller set a key on")
 
 
+def check_memo_held_trends(checks: Checks) -> None:
+    """`read_trends` hands each caller a copy of the top dict its memo holds (`save_strips` sets and drops keys on it). A key a
+    caller adds to its answer never reaches the next read."""
+    checks.note("")
+    checks.note("HELD VALUES, TRENDS — a key a caller adds to its answer never reaches the next read")
+    with run_folder() as folder, isolated_home(folder):
+        files.write_json(pricerefresh.trends_path(), {"skus": {DUNSPARCE_SKU: {"at": 1, "ranges": []}}})
+        first = pricerefresh.read_trends()
+        checks.ok(bool(first), "the saved strips answer with their SKU", f"got {first!r}")
+        if not first:
+            return
+        snapshot = copy.deepcopy(first)
+        first["TAMPERED-SKU"] = {"at": 1, "ranges": []}
+        checks.equal(pricerefresh.read_trends(), snapshot, "a second read is the dict the memo holds, not the one a caller added to")
+
+
 def check_memo_markdown_facts_rereads(checks: Checks) -> None:
     """The four fields of a markdown's manifest the list draws (`_MARKDOWN_FACTS`). A markdown with no manifest answers the
     empty facts first (P8), with no miss counted for a file that is not there."""
@@ -1966,6 +1982,7 @@ CHECKS = (
     check_memo_market_disk_reads,
     check_memo_held_pricing,
     check_memo_held_receipts,
+    check_memo_held_trends,
 )
 
 
