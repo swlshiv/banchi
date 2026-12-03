@@ -769,8 +769,9 @@ def resolve(
     store (5,310 on the owner's), the walk this avoids.
     THE SET IS THE SAME AS THE SCAN'S, and `narrow` still runs over it, so every other term and
     the key test itself judge what each sidecar RECORDED. A `keys` selection takes the fast
-    path only when every key resolves to a card with a photograph on disk; any other key falls
-    back to the full scan, so a photograph the store has no record of is still found. A `run`
+    path only when the store has a card for every photograph under the roots and every key
+    resolves to a card with a photograph on disk; otherwise it falls back to the full scan, so a
+    photograph the store has no record of is still found. A `run`
     selection reads the run's own keys the same way, and falls back to the scan as well when a
     photograph read does not answer to every key the run names, so a run whose cards have
     moved since is still found by the walk. A store-chosen selection never falls back: it keeps
@@ -780,10 +781,11 @@ def resolve(
     full-scan path, and only the chosen cards' on the fast one, so it is a count of reading and
     never of what the store holds.
 
-    A `box`, `bid`, `section` or `game` selection with no `state` or `since` takes the fast path
-    only when the store has a card for every photograph under the roots
-    (`_every_photograph_has_a_card`); a photograph with no card sends it to the scan, which keeps
-    the answer the scan's. What the fast path still differs on is a photograph whose sidecar claims
+    A `box`, `bid`, `section` or `game` selection with no `state` or `since`, a `keys` selection
+    and a `run` take the fast path only when the store file exists and has a card for every
+    photograph under the roots (`_every_photograph_has_a_card`); a photograph with no card sends
+    them to the scan, which keeps the answer the scan's. The file is looked for before any store
+    read, so a free read of a home with no store creates none. What the fast path still differs on is a photograph whose sidecar claims
     another drawer than its own card's (a card moved after its capture): `narrow` judges the
     sidecar, so that photograph is returned for the drawer its sidecar names only if the card is
     in it.
@@ -816,28 +818,43 @@ def resolve(
         return run_seen[name]
 
     reads_run = run_keys_once if run_keys is not None else None
+    # THE STORE ANSWERS A POSITIONAL OR A DRAWER SELECTION ONLY WHEN IT KNOWS EVERY PHOTOGRAPH. A
+    # photograph with no card is still a capture the scan returns for the position or drawer its
+    # sidecar claims, and the first promise of `identify/sidecar.py` is that a photograph is never
+    # skipped, so one such file sends the press to the scan. The store file is looked for BEFORE
+    # any store read, because opening a store that is not there creates it and a free read writes
+    # nothing; with no file every photograph is a stray. One directory listing and one column read
+    # decide the rest (`_every_photograph_has_a_card`).
+    # A RUN THAT NAMES NO KEY SELECTS NO CARD WHATEVER IS ON DISK, so it needs no guard.
+    by_position = not selection.paths and bool(
+        selection.keys or (selection.run is not None and reads_run is not None and reads_run(selection.run))
+    )
+    by_drawer = (
+        not selection.paths
+        and selection.answered_by_store
+        and selection.state is None
+        and selection.since is None
+        and not (selection.keys or selection.run)
+    )
+    knows_every_photograph = True
+    if by_position or by_drawer:
+        knows_every_photograph = db.path(files.inventory_dir()).is_file() and _every_photograph_has_a_card(
+            roots, home, inventory_once()
+        )
     chosen = None
     if selection.state is not None or selection.since is not None:
         chosen = _chosen(selection, inventory_once(), "cid")
-    elif (
-        selection.answered_by_store
-        and not (selection.keys or selection.run or selection.paths)
-        # A STORE THAT IS NOT THERE KNOWS NO CARD, and opening it would create it: a free read
-        # writes nothing. Its photographs are then all strays, so the scan answers.
-        and db.path(files.inventory_dir()).is_file()
-    ):
+    elif by_drawer and knows_every_photograph:
         # A DRAWER OR A GAME WITH NO STATE OR TIME TO START FROM: the cards in those drawers, of
         # that game. With a `state` or `since` the cards are already few and the drawer term
         # stays `narrow`'s, as it always was, so a photograph filed under another card's name
         # whose sidecar claims the drawer is still found, exactly as the scan finds it.
-        # AND ONLY WHEN THE STORE KNOWS EVERY PHOTOGRAPH, which one directory listing and one column
-        # read decide. A photograph with no card is still a capture the scan would return for its
-        # sidecar's drawer, and the first promise of `identify/sidecar.py` is that a photograph is
-        # never skipped, so a store with one such file walks as it always did.
         inventory = inventory_once()
-        if _every_photograph_has_a_card(roots, home, inventory):
-            chosen = _chosen(selection, inventory, "cid", boxes=_boxes_of(selection, inventory), game=selection.game)
-    captures = _keyed(selection, home, roots, chosen, inventory_once, assume_box, variant_default, reads_run)
+        chosen = _chosen(selection, inventory, "cid", boxes=_boxes_of(selection, inventory), game=selection.game)
+    captures = _keyed(
+        selection, home, roots, chosen, inventory_once, assume_box, variant_default, reads_run,
+        not by_position or knows_every_photograph,
+    )
     if captures is None:
         captures = []
         for root in roots:
@@ -852,7 +869,8 @@ def resolve(
 
 
 def _keyed(
-    selection, home, roots, chosen, read_inventory, assume_box, variant_default, run_keys=None
+    selection, home, roots, chosen, read_inventory, assume_box, variant_default, run_keys=None,
+    positions_ok=True,
 ) -> Optional[List[Any]]:
     """The captures for a `keys`, `run` or store-chosen selection read straight from the chosen
     cards' own photographs, or None where the scan has to answer (a named path, no term that
@@ -861,6 +879,9 @@ def _keyed(
     if selection.paths:
         return None
     by_state = chosen is not None and not (selection.keys or selection.run)
+    # `positions_ok` is False where `resolve` found a photograph no card owns, or no store file.
+    if not positions_ok and (selection.keys or selection.run is not None):
+        return None
     named_keys: Optional[Sequence[str]] = selection.keys or None
     from_run = False
     if named_keys is None and selection.run is not None and run_keys is not None:
