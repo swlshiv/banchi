@@ -1,6 +1,6 @@
 # Method — Banchi dark-mode "cyberpunk anime esque" palettes
 
-Read only `app/src/tokens.css`. Looked at the live demo (shivinate7.github.io/banchi/)
+Read only `app/src/tokens.css`. Looked at the live demo (swlshiv.github.io/banchi/)
 in light mode only, for layout reference. Then forced dark mode and injected each
 palette's CSS with Playwright's `page.addStyleTag`. No other repo file was read.
 No layout, spacing, radius, font, shadow geometry or element changed. Every rule
