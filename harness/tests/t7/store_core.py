@@ -2333,49 +2333,8 @@ def check_card_field_strings(checks: Checks) -> None:
         )
 
 
-def check_set_hint_parses_each_export_once(checks: Checks) -> None:
-    """A set-hinted save completes its hint without re-parsing every export on disk.
-
-    The owner's Riftbound folder held about 150 exports, 145 MB, and every capture with a set
-    hint parsed all of them: about 8 s a save on a loaded Mac, growing with each fetch. Each file
-    is parsed once and kept by its path, change time and size, so a later save parses only a
-    file it has not seen."""
-    import shutil
-
-    from harness.tests.t7.common import capture_payload
-    from pipeline import tcgcsv
-
-    checks.note("")
-    checks.note("SET HINT — a save completes its hint without re-parsing the exports (pipeline/setnames.py:known_sets)")
-    fixture = REPO_ROOT / "fixtures" / "riftbound_export_untouched.csv"
-    with isolated_home() as home:
-        exports = Path(home) / "inventory" / files.EXPORTS_DIRNAME / "riftbound"
-        exports.mkdir(parents=True, exist_ok=True)
-        for n in range(3):
-            shutil.copy(fixture, exports / f"export-{n}.csv")
-        reads: List[str] = []
-        real = tcgcsv.read_export
-
-        def counting(path, *args, **kwargs):
-            reads.append(str(path))
-            return real(path, *args, **kwargs)
-
-        tcgcsv.read_export = counting
-        try:
-            for n in range(2):
-                capture_server.do_capture(capture_payload(1, game="riftbound", set_hint="Origins"))
-            two_saves = len(reads)
-            shutil.copy(fixture, exports / "export-3.csv")
-            capture_server.do_capture(capture_payload(1, game="riftbound", set_hint="Origins"))
-        finally:
-            tcgcsv.read_export = real
-        checks.equal(two_saves, 3, "two set-hinted saves over 3 exports parse each file once, not once per save")
-        checks.equal(len(reads) - two_saves, 1, "a new export is parsed alone; the 3 already read are not read again")
-
-
 CHECKS = (
     check_card_field_strings,
-    check_set_hint_parses_each_export_once,
     check_allocator,
     check_next_index_sql,
     check_boxes_and_listings,

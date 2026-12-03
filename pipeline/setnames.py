@@ -242,22 +242,51 @@ def known_sets(game: str) -> Tuple[str, ...]:
     path that must not refuse a capture over a stray or half-written file in a directory it
     does not own the writing of.
     """
-    from pipeline import tcgcsv
-
     directory = _export_dir(game)
     if not directory.is_dir():
         return ()
     names: Dict[str, None] = {}
     for path in sorted(directory.glob("*.csv")):
-        try:
-            export = tcgcsv.read_export(path)
-        except (OSError, tcgcsv.MalformedCsv):
-            continue
-        for row in export.rows:
-            name = str(row.get(tcgcsv.SET_COLUMN) or "").strip()
-            if name:
-                names.setdefault(name, None)
+        for name in _file_set_names(path):
+            names.setdefault(name, None)
     return tuple(names)
+
+
+# EACH EXPORT'S SET NAMES, ONCE PER FILE VERSION. Every set-hinted capture asks `known_sets`.
+# Without this, a folder of 76 Riftbound exports was parsed whole on every such save, about
+# 3.4 s each. The names are small, so they are kept for every file (`store/files.py`'s `FileMemo`).
+_SET_NAMES = None
+
+
+def _file_set_names(path: Path) -> Tuple[str, ...]:
+    """The distinct `Set Name`s of one export, or empty for a file that will not read."""
+    global _SET_NAMES
+    from store import files
+
+    if _SET_NAMES is None:
+        _SET_NAMES = files.FileMemo()
+    try:
+        return _SET_NAMES.get(path, _parse_set_names)
+    except OSError:
+        return ()
+
+
+def _parse_set_names(path: Path) -> Tuple[str, ...]:
+    from pipeline import tcgcsv
+
+    # Parsed here, not through `tcgcsv.read_export`: its row cache holds 32 exports, and a
+    # scan of every file would evict the ones other readers need.
+    try:
+        export = tcgcsv.parse(path.read_bytes(), source=path)
+    except (OSError, tcgcsv.MalformedCsv):
+        # Kept too: a half-written file changes its version when it is finished.
+        return ()
+    found: Dict[str, None] = {}
+    for row in export.rows:
+        name = str(row.get(tcgcsv.SET_COLUMN) or "").strip()
+        if name:
+            found.setdefault(name, None)
+    return tuple(found)
 
 
 def resolve_for_game(hint: str, game: str) -> Optional[str]:

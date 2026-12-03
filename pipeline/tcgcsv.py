@@ -193,9 +193,10 @@ def read_export(path) -> Export:
     A file that changed has a new key, so the cache never serves stale bytes. The rows are
     shared between callers: treat them as read-only.
     """
+    from store import files
+
     path = Path(path)
-    stat = path.stat()
-    key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    key = files.file_version(path)
     with _cache_lock:
         hit = _cache.get(key)
         if hit is not None:

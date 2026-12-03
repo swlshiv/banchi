@@ -248,6 +248,38 @@ def write_json(path: Path, payload: Any) -> None:
     )
 
 
+def file_version(path) -> tuple:
+    """`(path, inode, change time in ns, size)`: the key every file-keyed cache uses. A file
+    rewritten in place or replaced has a new key, so a cache keyed by it never serves stale
+    bytes. Raises `OSError` for a file that is not there."""
+    stat = Path(path).stat()
+    return (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+
+
+class FileMemo:
+    """One small value derived from a file, computed once per `file_version`.
+
+    It holds one entry per path, replaced when the file changes, so it grows with the files
+    seen, never with the calls. Keep each value small, such as a list of names: a whole parsed
+    file belongs in its reader's own bounded cache (`pipeline/tcgcsv.py`'s `read_export`).
+    Safe across the capture server's threads. `get` raises `OSError` for a missing file."""
+
+    def __init__(self) -> None:
+        self._held: dict = {}
+        self._lock = threading.Lock()
+
+    def get(self, path, compute):
+        version = file_version(path)
+        with self._lock:
+            hit = self._held.get(version[0])
+        if hit is not None and hit[0] == version:
+            return hit[1]
+        value = compute(Path(path))
+        with self._lock:
+            self._held[version[0]] = (version, value)
+        return value
+
+
 def read_json(path: Path, default: Optional[Any] = None) -> Any:
     path = Path(path)
     if not path.is_file():
