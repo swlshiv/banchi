@@ -1,6 +1,6 @@
 # D284 — Three checks replace the word ceiling
 
-**The rule.** The owner ruled to kill the pinned word ceilings. Nothing here pins a word count. This entry replaces the pinned ceiling and its mechanism, the copy-budget spec. See its own "Superseded" note for what carries over.
+**The rule.** The owner ruled to kill the pinned word ceilings. A static pin goes stale, so the checks judge shape, not a word count. This entry replaces the pinned ceiling and its mechanism, the copy-budget spec. See its own "Superseded" note for what carries over.
 
 **Three things replace it. None of them counts words.** A repetition check. A sentence-shape check. A density pass that a session runs on demand. The pass prints a cut table and is never a gate (D18: it writes).
 
