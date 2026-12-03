@@ -1528,7 +1528,7 @@ def check_no_store_for_section_state_and_since(checks: Checks) -> None:
 
 def check_waiting_route_judges_moved_card(checks: Checks) -> None:
     """`POST /pipeline/waiting` keys a moved card by its record in every form of the selection, and a `moved` selection
-    answers nothing. Check 18 builds its moved card by allocating straight into box 5, so the store has no tombstone and a
+    answers nothing. `check_moved_card_judged_by_its_record` builds its moved card by allocating straight into box 5, so the store has no tombstone and a
     `moved` selection has nothing to find. This world is built the way the product moves a card: `Inventory.move_card` leaves
     a MOVED tombstone at 3/1 and a transplant at 5/1 that keeps the photograph's name. The sidecar still claims 3/1
     (D183 leaves sidecars alone), and a second photographed card sits at 3/2. The answer is the record's keys in every form,
@@ -1537,18 +1537,18 @@ def check_waiting_route_judges_moved_card(checks: Checks) -> None:
     checks.note("WAITING ROUTE, MOVED CARD — every form of the waiting answer keys a moved card by its record")
     with run_folder() as run, isolated_home(run):
         home = files.home()
-        moved_cid, neighbour_cid = fake_cid("waiting-moved"), fake_cid("waiting-neighbour")
+        moved_cid, neighbor_cid = fake_cid("waiting-moved"), fake_cid("waiting-neighbor")
         with Store().write() as snapshot:
             inventory = snapshot.inventory
             moved, _ = inventory.allocate_capture(3, cid=moved_cid)
             moved.state, moved.captured_at = master.CAPTURED, NEW
-            near, _ = inventory.allocate_capture(3, cid=neighbour_cid)
+            near, _ = inventory.allocate_capture(3, cid=neighbor_cid)
             near.state, near.captured_at = master.CAPTURED, NEW
             inventory.move_card("3/1", 5)
         photos.write(moved_cid, photograph())
         photos.write_sidecar(moved_cid, photos.claims_payload(3, 1, {}))  # the position it left
-        photos.write(neighbour_cid, photograph())
-        photos.write_sidecar(neighbour_cid, photos.claims_payload(3, 2, {}))
+        photos.write(neighbor_cid, photograph())
+        photos.write_sidecar(neighbor_cid, photos.claims_payload(3, 2, {}))
         # THE SCOPE FIRST (P7): the cases below depend on a tombstone at 3/1, a captured transplant at 5/1 with the moved
         # photograph's name, and a captured card at 3/2. Without them the answers say nothing about the moved card.
         inventory = Store().read().inventory
@@ -1558,14 +1558,14 @@ def check_waiting_route_judges_moved_card(checks: Checks) -> None:
             (master.MOVED, (master.CAPTURED, moved_cid)),
             "20. the fixture: 3/1 is the moved tombstone and 5/1 the captured card with the moved photograph's name",
         )
-        neighbour = inventory.cards.get("3/2")
+        neighbor = inventory.cards.get("3/2")
         checks.equal(
-            None if neighbour is None else (neighbour.state, neighbour.cid), (master.CAPTURED, neighbour_cid),
-            "20. the fixture: 3/2 is the captured neighbour, and no card holds 3/1 but the tombstone",
+            None if neighbor is None else (neighbor.state, neighbor.cid), (master.CAPTURED, neighbor_cid),
+            "20. the fixture: 3/2 is the captured neighbor, and no card holds 3/1 but the tombstone",
         )
         # A run recorded after the move names the cards at their record positions, which is what a press makes.
         run_dir = runs.create("t7-waiting-moved")
-        run_dir.write_identifications(identifications_for([(5, 1, "Moved Card", "1", None), (3, 2, "Neighbour", "2", None)]))
+        run_dir.write_identifications(identifications_for([(5, 1, "Moved Card", "1", None), (3, 2, "Neighbor", "2", None)]))
         paths = [str(photos.root(home))]
         both = ["3/2", "5/1"]
         for label, payload, want in (
