@@ -57,6 +57,10 @@
 }
 .bn-filtercount-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bn-filtercount-clear { flex: none; }
+/* A line that offers the Which Card? press: the sentence keeps the whole first line, and the
+   presses wrap onto a line of their own below it, so the sentence is never cut for them. */
+.bn-filtercount[data-ask='true'] { flex-wrap: wrap; }
+.bn-filtercount[data-ask='true'] .bn-filtercount-text { flex: 1 1 100%; }
 .bn-filtercount-figure { color: var(--bn-ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .bn-filtercount-clear {
   padding: 0 var(--bn-1);

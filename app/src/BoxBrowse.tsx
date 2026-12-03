@@ -174,6 +174,13 @@ function cardOfGroup(group: SearchGroup, tokens: readonly string[]): string | nu
   return null
 }
 
+/** THE ONE "EXACT NAME FIRST" TEST (owner's ruling), for the printing chooser and the card pick:
+ *  some name is the query, ignoring case and padding. */
+function namesAsked(names: readonly string[], query: string): boolean {
+  const asked = query.trim().toLowerCase()
+  return names.some((name) => name.trim().toLowerCase() === asked)
+}
+
 /** One distinct card a search matched by name, and the copies of it on hand. */
 type CardChoice = { readonly card: string; readonly copies: number }
 
@@ -184,16 +191,17 @@ type CardChoice = { readonly card: string; readonly copies: number }
 function cardChoicesOf(groups: readonly SearchGroup[] | null, query: string): CardChoice[] {
   if (groups === null) return []
   const tokens = queryTokens(query)
-  const byCard = new Map<string, number>()
+  const byCard = new Map<string, { copies: number; asked: boolean }>()
   for (const group of groups) {
     const card = cardOfGroup(group, tokens)
-    if (card !== null) byCard.set(card, (byCard.get(card) ?? 0) + group.on_hand)
+    if (card === null) continue
+    const seen = byCard.get(card) ?? { copies: 0, asked: false }
+    byCard.set(card, { copies: seen.copies + group.on_hand, asked: seen.asked || namesAsked([card, ...group.names], query) })
   }
-  const asked = query.trim().toLowerCase()
-  const exact = (card: string) => Number(card.toLowerCase() === asked)
   return [...byCard.entries()]
-    .map(([card, copies]) => ({ card, copies }))
-    .sort((a, b) => exact(b.card) - exact(a.card) || b.copies - a.copies)
+    .map(([card, seen]) => ({ card, copies: seen.copies, asked: seen.asked }))
+    .sort((a, b) => Number(b.asked) - Number(a.asked) || b.copies - a.copies)
+    .map(({ card, copies }) => ({ card, copies }))
 }
 
 /** The "Which Card?" option that shows every card again. It holds a control character, so no
@@ -747,14 +755,9 @@ function VariantChooser({
 }) {
   /* EXACT NAME FIRST (owner's ruling), the server's own order after that. `index` stays the
      position in `groups`, which is what `onPick` and `chosenVariant` mean. */
-  const asked = query.trim().toLowerCase()
   const listed = groups
     .map((group, index) => ({ group, index }))
-    .sort(
-      (a, b) =>
-        Number(b.group.names.some((n) => n.trim().toLowerCase() === asked)) -
-        Number(a.group.names.some((n) => n.trim().toLowerCase() === asked)),
-    )
+    .sort((a, b) => Number(namesAsked(b.group.names, query)) - Number(namesAsked(a.group.names, query)))
   const boxRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (focusOnMount) boxRef.current?.focus()
@@ -1021,6 +1024,12 @@ export function BoxBrowse({
     const tokens = queryTokens(query)
     return allGroups.filter((group) => cardOfGroup(group, tokens) === resolvedCard)
   }, [allGroups, resolvedCard, query])
+  /* A CHANGE OF TEXT DROPS THE CHOICE, EVEN ONE THAT TYPES BACK TO THE SAME TEXT (`rengarx`,
+     then Backspace, is a new question). The seed on mount sets the text and the choice in one
+     batch, so it survives this. */
+  useEffect(() => {
+    if (chosenCard !== null && chosenCard.query !== query) setChosenCard(null)
+  }, [chosenCard, query])
   /* The query the pick was asked for, by Enter or by the count line's press. It opens once
      that query's answer is in, and only for two cards or more. */
   const [cardPickAsked, setCardPickAsked] = useState<string | null>(null)

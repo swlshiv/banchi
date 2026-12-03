@@ -49,14 +49,13 @@ the Alternate Art), Rengar, Pouncing (13) and Rengar, Trophy Hunter (2).
      that field off.
    - `PickPanel` starts on the first selected option. The contract says Enter opens the pick with the first option
      active. When a chosen card is ticked, the pick must still start on the first row (item 10).
-3. **A visible question, "Which card?".** It sits at the top of the panel and names the listbox
+3. **A visible question, "Which Card?".** It sits at the top of the panel and names the listbox
    (`aria-labelledby`), so the name on screen and the name read aloud are the same. The kit's `bn-menu-label` is
-   upper case, so the mockup uses sentence case at `--bn-fs-sm` (new rule `.bn-pick-title`).
+   upper case, so the pick uses `--bn-fs-sm` (new rule `.bn-pick-title`).
    Gain: the panel says why it appeared after Enter. Without the question, it reads as an autocomplete. Loss: one
    line of height (about 22px).
-   DESIGN.md R5 gives a question heading Title Case ("Which Card?"). The contract fixes the name "Which card?". The
-   mockup follows the contract. Pick: show it, in the contract's case.
-   Owner grant: yes (a departure from DESIGN.md R5's casing).
+   DESIGN.md R5 gives a question heading Title Case. As built, the question reads "Which Card?", so the casing
+   follows R5 and needs no departure. Pick: show it, in Title Case.
 4. **One row per card: the name, then the copy count.** The mark column, the name and the count are the kit's
    `.bn-pick-opt`. The count is the kit's bare figure (`.bn-pick-count`), so the accessible name is
    "Rengar, Unseen 26". It starts with the card name, as the contract asks. The brief's "·" is not typed (D218). The
@@ -68,9 +67,9 @@ the Alternate Art), Rengar, Pouncing (13) and Rengar, Trophy Hunter (2).
    `VariantChooser` (exact name first). After that, the card with the most copies comes first. The brief's example
    uses this order. Pick: as drawn.
 6. **Show all is the last option.** It sits after a hairline, because it is a way out and not a card. It has no
-   count, so its accessible name is exactly "Show all". New rule: `.bn-pick-opt[data-way-out]`. It extends the kit's
+   count, so its accessible name is exactly "Show All". New rule: `.bn-pick-opt[data-way-out]`. It extends the kit's
    option and does not copy it (house rule `ux-variant-extends-home`). Pick: as drawn.
-   R5 also gives this label Title Case ("Show All"). As in item 3, the contract's case wins.
+   R5 gives this label Title Case, and the pick follows it.
 7. **Keys and pointer.** Enter in the field opens the pick, with the first card active. Up and Down move. Enter
    chooses. Esc means Show all, and focus goes back to the field. The other two ways to close the pick also mean Show
    all: a press outside it, and Tab, which closes a `PickPanel` and returns focus to its anchor. No way of closing it
@@ -92,8 +91,9 @@ the Alternate Art), Rengar, Pouncing (13) and Rengar, Trophy Hunter (2).
 9. **After a card is chosen, its printings work as they do today.** The fold is `BoxBrowse.tsx` `baseCardName`, the
    same one home that `groupsAreSamePrinting` and `topTierIsTied` use. Rengar, Unseen folds two SKUs, so the
    remaining groups are several printings of one card. Today that makes `multiGroup` true, and the printing chooser
-   takes the pane. The mockup draws this as the state "Card chosen". The box list counts this card only, and each box
-   reads "N matches, pick a printing". The walk parks, as it does for that chooser today.
+   takes the pane. As built, a card chosen from this pick does not open that chooser: the walk shows the chosen
+   card's printings straight away (the tests expect both rows of Rengar, Unseen), and the pane chip below opens the
+   printing chooser when a person wants it. The box list counts this card only.
    After a printing is chosen, the state "Narrowed walk" shows the box list and WB1 R2's walk with only that card.
    The pane's chip reads "2 printings, change", counted over the chosen card's groups and not over the whole answer.
    That is an assumption. Today the chip counts `searchGroups`, which would read "4 matches".
@@ -106,12 +106,11 @@ the Alternate Art), Rengar, Pouncing (13) and Rengar, Trophy Hunter (2).
     reorders or shrinks on a choice (D313). Pick: as drawn.
 12. **One distinct card shows no pick.** Enter does nothing new, and the walk is as it is today. A search that
     matches no card is today's empty state.
-13. **No pointer way in.** Only Enter opens the pick, so a mouse user who does not know the key cannot reach it.
-    Today's pane chip ("4 matches, change", BoxBrowse.tsx `preChips`) opens the printing chooser over every SKU
-    of the answer. When the answer holds more than one card, that chip could open this pick instead, anchored to the
-    chip. This is not drawn.
-    Departs from: BoxBrowse.tsx `preChips`, whose chip sets `pickerAsked`.
-    Owner grant: yes (a change to what an existing chip does).
+13. **A pointer way in: the count line's "Which Card?" press.** While the answer holds two cards or more and none is
+    chosen, the count line carries a "Which Card?" press that opens the same pick. It is absent for one card. The pane
+    chip ("4 matches, change", BoxBrowse.tsx `preChips`) is unchanged and still opens the printing chooser. The press
+    sits on a line of its own below the sentence, so the sentence is never cut. A press on the count line's text closes
+    an open pick, as any press outside it does.
 
 Critique (impeccable, single-context: no sub-agent tool in this session). The detector found one item: Inter as an
 "overused font". This is a false alarm. Inter is the repo's UI face (`--bn-font-ui`, `.claude/rules/app.md`), and a

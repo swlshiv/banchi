@@ -180,6 +180,7 @@ export function FilterCount({
       role="status"
       aria-live="polite"
       tabIndex={-1}
+      data-ask={card === undefined && onAsk !== undefined ? 'true' : undefined}
     >
       {/* ONE LINE, ALWAYS: a long filter list ellipsizes rather than wrapping, so a pick never
           pushes what is under the line (D118). The whole sentence stays in the DOM, so a screen
@@ -732,12 +733,15 @@ export function PickPanel<T extends string>({
   }, [id, activeAt])
 
   /* A press anywhere outside the panel and its trigger closes it, and leaves focus where the
-   * press put it. */
+   * press put it. The anchor is exempt only where the press lands on a control inside it (a
+   * trigger, whose own click toggles the list): a press on the anchor's plain text, such as a
+   * count line, is outside the list and closes it, so the keys go back to the page. */
   useEffect(() => {
     const onDown = (event: PointerEvent) => {
       const target = event.target as Node | null
       if (target === null) return
-      if (panel.current?.contains(target) || anchor.current?.contains(target)) return
+      if (panel.current?.contains(target)) return
+      if (anchor.current?.contains(target) && target instanceof Element && target.closest('button, a, input') !== null) return
       onClose(false)
     }
     document.addEventListener('pointerdown', onDown, true)
