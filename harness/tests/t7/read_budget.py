@@ -31,8 +31,9 @@ Eight rules:
    owner's store, because a state selection fell back to a scan of every photograph (rglob, is_file,
    one JSON read each) to keep a few cards. `read_sidecar` alone cannot see a walk that reads none.
    The rows are the three selections the store can answer alone: `state`, `since`, and `state` with `box`.
-   A drawer, id, section or game term with no state or time is also answered from the store, but its photograph guard
-   lists the roots once, so it is not a row here: `check_store_answers_without_a_walk` holds it to no scan and one listing.
+   A drawer, id, section, game, keys or run term with no state or time is also answered from the store, but its photograph
+   guard lists the roots once, so it is not a row here: `check_store_answers_without_a_walk` holds it to no scan and one listing.
+   The keyed preflight row is measured on a fixture with no stray photograph; `STRAY_KEYS_ROW` is the same keys with strays.
 
 6. JSON FLAT. A route in `JSON_FLAT` parses the same number of rows at S and 2S, so its work follows the rows it
    answers and never the store. INCIDENT: `GET /boxes` took up to 35 s, `GET /search` up to 28 s and
@@ -66,10 +67,10 @@ then `narrow`):
   given when that is not `files.home()`, for a state and for a keys selection, and reads only those.
 
 Four checks hold the store's answer for `box`, `bid`, `section`, `game` and `run` (no `sidecar.scan` in any of them):
-- `check_store_answers_without_a_walk`: no scan, and one listing of the roots for a drawer, id, section or game term.
+- `check_store_answers_without_a_walk`: no scan on a stray-free world, and one listing of the roots for each form the guard reads.
 - `check_selection_forms_equal_the_scan`: every form's answer equals the scan plus `narrow`, at the empty store and a full one.
-- `check_stray_photograph_takes_the_scan`: one photograph no card owns sends those terms to the scan, and the answer keeps it.
-- `check_no_store_takes_the_scan`: with no store file, those terms scan and create no store.
+- `check_stray_photograph_takes_the_scan`: one photograph no card owns sends those terms, keys and runs to the scan, and the answer keeps it.
+- `check_no_store_takes_the_scan`: with no store file, those terms scan, answer as the scan does, and create no store.
 
 One check holds the answers of the three `JSON_FLAT` reads to `PINS`:
 - `check_box_walk_equivalence`: the box rows, the positions with their neighbours, and the order the sitting and the
@@ -204,12 +205,18 @@ WAITING_ROWS = (STATE_ROW, SINCE_ROW, STATE_BOX_ROW)
 LONG_AGO = "2019-01-01T00:00:00+00:00"
 WAITING_SINCE = "2020-01-01"
 
+# The keyed preflight row answers from the store only on a fixture with no stray photograph, so its budget is measured
+# on one (`STRAY_FREE_ROWS`). The same keys on the fixture WITH strays make the scan: `STRAY_KEYS_ROW` is that cost.
+STRAY_KEYS_ROW = "POST /pipeline/preflight keys with strays"
+STRAY_FREE_ROWS = ("POST /pipeline/preflight keys",)
+
 # Read-only POSTs, named by hand: `do_GET` cannot list them.
 POST_READS = {
     "POST /pipeline/waiting": ("/pipeline/waiting", {}),
     "POST /inventory/copies": ("/inventory/copies", {"skus": ["SKU1", "SKU2"]}),
     "POST /pipeline/preflight": ("/pipeline/preflight", {}),
     "POST /pipeline/preflight keys": ("/pipeline/preflight", {"keys": ["4/1", "4/2"]}),
+    STRAY_KEYS_ROW: ("/pipeline/preflight", {"keys": ["4/1", "4/2"]}),
     "POST /orders/walk-plan": ("/orders/walk-plan", {"keys": ["tcgplayer:o-1", "tcgplayer:o-2"]}),
     # What `RunsComposer.selectionOf` sends for the "needed" start. The answer is the captured cards that have a photograph.
     STATE_ROW: ("/pipeline/waiting", {"state": "captured"}),
@@ -280,6 +287,7 @@ def _waiting_prep(checks: Checks, size: int) -> None:
 STUBS = {
     "POST /pipeline/preflight": (pipeline_routes, "_run_sync", lambda argv, timeout: (0, "")),
     "POST /pipeline/preflight keys": (pipeline_routes, "_run_sync", lambda argv, timeout: (0, "")),
+    STRAY_KEYS_ROW: (pipeline_routes, "_run_sync", lambda argv, timeout: (0, "")),
 }
 
 # route -> {"status": the HTTP status the fixture must get, counter: value at size S}. A counter
@@ -368,7 +376,12 @@ BUDGET = {
     'POST /pipeline/waiting': {"status": 200, 'sql': 11, 'store_read': 1, 'read_sidecar': 21},
     'POST /inventory/copies': {"status": 200, 'sql': 53, 'json_loads': 28, 'places': 1, 'store_read': 1},
     'POST /pipeline/preflight': {"status": 200, 'sql': 21, 'store_read': 2, 'read_sidecar': 21},
-    'POST /pipeline/preflight keys': {"status": 200, 'sql': 34, 'json_loads': 3, 'store_read': 3, 'read_sidecar': 2},
+    # 35 statements: 34 before the keyed guard, plus its one column read of (box, idx, cid) that proves every photograph is a card's.
+    'POST /pipeline/preflight keys': {"status": 200, 'sql': 35, 'json_loads': 3, 'store_read': 3, 'read_sidecar': 2},
+    # The same keys on the fixture WITH unowned photographs. The keyed guard sends the press to the scan, which reads every
+    # sidecar under the roots: correctness over speed where a hand-filed photograph exists, so a stray is never skipped.
+    # The sidecar count grows with those photographs by design, and is not in `SIDECAR_FLAT`.
+    STRAY_KEYS_ROW: {"status": 200, 'sql': 33, 'json_loads': 1, 'store_read': 3, 'read_sidecar': 21},
     'POST /orders/walk-plan': {"status": 200, 'sql': 44, 'json_loads': 30, 'places': 1, 'store_read': 1},
     # Two store opens (the selection's and the claims'), 11 statements each. `read_sidecar` is the WAITING_ANSWER cards' own sidecars and nothing else.
     STATE_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
@@ -607,8 +620,9 @@ def _seed_slabs(snapshot, size: int) -> None:
         ] + [{"id": f"shared-{n // 2}", "date": "2026-01-09", "price": "8.50"}])
 
 
-def _build(checks: Checks, size: int) -> dict:
-    """The store at one size. Box count is fixed; cards, orders and queue entries scale."""
+def _build(checks: Checks, size: int, *, strays: bool = True) -> dict:
+    """The store at one size. Box count is fixed; cards, orders and queue entries scale. `strays=False` files no
+    photograph that no card owns, so the keyed and drawer forms the photograph guard reads answer from the store."""
     from datetime import datetime, timedelta, timezone
 
     runs_made = [
@@ -617,11 +631,12 @@ def _build(checks: Checks, size: int) -> dict:
     run = runs_made[0]
     for _ in range(3):  # three real photographs in box 4, for the photo routes
         capture_server.do_capture(capture_payload(4))
-    shelf = files.home().joinpath("captures", "cards", "box6")  # unfiled photographs that scale the full scan
-    shelf.mkdir(parents=True, exist_ok=True)
-    for n in range(size // 10):
-        (shelf / f"p{n}.jpg").write_bytes(b"x")
-        (shelf / f"p{n}.json").write_text('{"box": 6, "index": %d}' % (n + 1))
+    if strays:  # unfiled photographs that scale the full scan
+        shelf = files.home().joinpath("captures", "cards", "box6")
+        shelf.mkdir(parents=True, exist_ok=True)
+        for n in range(size // 10):
+            (shelf / f"p{n}.jpg").write_bytes(b"x")
+            (shelf / f"p{n}.json").write_text('{"box": 6, "index": %d}' % (n + 1))
     stale = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
     with Store().write() as snapshot:
         inv = snapshot.inventory
@@ -665,11 +680,12 @@ def _write_survey(size: int, skus: tuple = (), cells: dict | None = None) -> Non
 
 # --------------------------------------------------------------------------- the run
 
-def measure(checks: Checks, size: int) -> tuple:
-    """`({route: {counter: n}}, {table: routes that SCAN it}, {route: status})` at one size."""
+def measure(checks: Checks, size: int, *, strays: bool = True, only=None) -> tuple:
+    """`({route: {counter: n}}, {table: routes that SCAN it}, {route: status})` at one size. `strays=False` builds the
+    fixture with no unowned photograph, and `only` names the rows to measure (None for all of them)."""
     out, selects, statuses, found = {}, {}, {}, {}
     with isolated_home():
-        names = _build(checks, size)
+        names = _build(checks, size, strays=strays)
         Store().read()
         httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
         port = httpd.server_address[1]
@@ -679,6 +695,8 @@ def measure(checks: Checks, size: int) -> tuple:
             calls.update({key: ("POST", url, body) for key, (url, body) in POST_READS.items()})
             if MIX_ROUTE in ROUTE_URLS:
                 calls[MIX_ROUTE] = ("GET", ROUTE_URLS[MIX_ROUTE], None)  # last: its fixture adds cards
+            if only is not None:
+                calls = {key: call for key, call in calls.items() if key in only}
             origin = capture_server.DEFAULT_ALLOWED_ORIGINS[0]
             for key, (method, url, body) in calls.items():
                 if key == MIX_ROUTE:
@@ -761,6 +779,12 @@ def check_server_read_budget(checks: Checks) -> None:
     with mock.patch.object(pricehistory.Market, "reading_for_row", mirror_has_no_such_product):
         small, found, statuses = measure(checks, SIZES[0])
         big, _, _ = measure(checks, SIZES[1])
+        # The keyed row answers from the store only where no photograph is a stray, so it is measured on a fixture with none.
+        clean_small, _, clean_statuses = measure(checks, SIZES[0], strays=False, only=STRAY_FREE_ROWS)
+        clean_big, _, _ = measure(checks, SIZES[1], strays=False, only=STRAY_FREE_ROWS)
+    small.update(clean_small)
+    big.update(clean_big)
+    statuses.update(clean_statuses)
     for route, status in statuses.items():
         if status >= 500:
             problems.append(f"{route} failed with a server error ({status})")
@@ -1238,9 +1262,17 @@ def _forms(bids: dict, keys: list) -> tuple:
     return tuple(form for form in forms if keys or "keys" not in form)
 
 
-def _guarded(payload: dict) -> bool:
-    """A drawer, id, section or game term with no state, time, key or run: the terms the photograph guard reads, so one listing."""
-    return not any(name in payload for name in ("state", "since", "keys", "run"))
+def _lists_once(payload: dict, keys: list) -> bool:
+    """Whether `resolve` lists the photograph roots once for this form: the photograph guard's one listing. A state or time term
+    reads no guard. A drawer, id, section or game term reads it. A keys term reads it when there is a key. A run reads it only
+    when the run names a key: a run with no key selects no card and skips the guard."""
+    if "state" in payload or "since" in payload:
+        return False
+    if "keys" in payload:
+        return bool(keys)
+    if "run" in payload:
+        return payload["run"] == RUN_NAME and bool(keys)
+    return True
 
 
 def _listed(home: Path) -> int:
@@ -1265,11 +1297,11 @@ def _resolve_counted(payload: dict, run_keys) -> tuple:
 
 
 def check_store_answers_without_a_walk(checks: Checks) -> None:
-    """Every form `resolve` answers makes no `sidecar.scan`. A drawer, id, section or game term with no state or time lists the
-    photograph roots once, and nothing else lists them. The run and the keyed and state forms list nothing. At the empty store
-    and a full one."""
+    """Every form `resolve` answers on a stray-free world makes no `sidecar.scan`. A form the photograph guard reads (a drawer,
+    id, section or game term, a keys term, or a run that names a key) lists the photograph roots once, and no other form
+    lists them: a state or time term, and a run with no key. At the empty store and a full one."""
     checks.note("")
-    checks.note("STORE ANSWERS WITHOUT A SCAN — every selection form makes no sidecar.scan; the guarded forms list the roots once")
+    checks.note("STORE ANSWERS WITHOUT A SCAN — no form makes a sidecar.scan; the forms the guard reads list the roots once")
     for size in FORM_SIZES:
         with run_folder() as run, isolated_home(run):
             home = files.home()
@@ -1280,7 +1312,7 @@ def check_store_answers_without_a_walk(checks: Checks) -> None:
                 _, counts = _resolve_counted(payload, _run_keys_of(keys))
                 label = f"{payload} at {size} cards"
                 checks.equal(counts["scan"], 0, f"14. {label} makes no sidecar.scan")
-                want = listed if _guarded(payload) else 0
+                want = listed if _lists_once(payload, keys) else 0
                 checks.equal(counts["walk"], want, f"14. {label} lists the photograph roots {'once' if want else 'not at all'}")
 
 
@@ -1304,10 +1336,11 @@ def check_selection_forms_equal_the_scan(checks: Checks) -> None:
 
 
 def check_stray_photograph_takes_the_scan(checks: Checks) -> None:
-    """A photograph no card owns sends a drawer, id, section or game term to the scan, and the answer is the scan's: the
-    stray is in it, because its sidecar claims card 3/1's position and the scan judges by the sidecar."""
+    """A photograph no card owns sends a drawer, id, section, game, keys or run term to the scan, and the answer is the scan's:
+    the stray is in it, because its sidecar claims card 3/1's position, a key of the run and of the keys term, and the scan
+    judges by the sidecar."""
     checks.note("")
-    checks.note("STRAY PHOTOGRAPH — one photograph no card owns sends a drawer, id, section or game term to the scan")
+    checks.note("STRAY PHOTOGRAPH — one photograph no card owns sends a drawer, id, section, game, keys or run term to the scan")
     with run_folder() as run, isolated_home(run):
         home = files.home()
         bids, keys = _clean_world(300)
@@ -1315,7 +1348,10 @@ def check_stray_photograph_takes_the_scan(checks: Checks) -> None:
         photos.write_sidecar(STRAY, photos.claims_payload(3, 1, {}))
         stray = str(photos.path(STRAY).relative_to(home))
         run_keys = _run_keys_of(keys)
-        for payload in ({"box": [3]}, {"box": [3, 5]}, {"bid": [bids[3]]}, {"game": "pokemon"}, {"box": [3], "section": 1}):
+        for payload in (
+            {"box": [3]}, {"box": [3, 5]}, {"bid": [bids[3]]}, {"game": "pokemon"}, {"box": [3], "section": 1},
+            {"keys": keys[:5]}, {"box": [3], "keys": keys[:5]}, {"run": RUN_NAME}, {"run": RUN_NAME, "box": [3]},
+        ):
             want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys)
             checks.equal([p for _, p in want if p == stray], [stray], f"16. the fixture: the scan keeps the stray for {payload}")
             got, counts = _resolve_counted(payload, run_keys)
@@ -1324,9 +1360,9 @@ def check_stray_photograph_takes_the_scan(checks: Checks) -> None:
 
 
 def check_no_store_takes_the_scan(checks: Checks) -> None:
-    """With no store file, a drawer, game term or run takes the scan, answers as the scan does, and creates no store file."""
+    """With no store file, a drawer, game, keys or run term takes the scan, answers as the scan does, and creates no store file."""
     checks.note("")
-    checks.note("NO STORE FILE — a drawer or game term with no store file scans, and a free read creates no store")
+    checks.note("NO STORE FILE — a drawer, game, keys or run term with no store file scans, and a free read creates no store")
     with run_folder() as run, isolated_home(run):
         home = files.home()
         store = db.path(files.inventory_dir())
@@ -1335,10 +1371,14 @@ def check_no_store_takes_the_scan(checks: Checks) -> None:
             photos.write(cid, photograph())
             photos.write_sidecar(cid, photos.claims_payload(3 if i % 3 else 5, i // 3 + 1, {"game": "pokemon"} if i % 2 else {}))
         checks.ok(not store.is_file(), "17. the fixture: there is no store file")
-        for payload in ({"box": [3]}, {"box": [3, 5]}, {"game": "pokemon"}, {"box": [3], "game": "pokemon"}):
-            want = _full_scan(selection_mod.parse(dict(payload)), home, store=False)
+        run_keys = _run_keys_of(["3/1", "3/2", "5/1"])
+        for payload in (
+            {"box": [3]}, {"box": [3, 5]}, {"game": "pokemon"}, {"box": [3], "game": "pokemon"},
+            {"keys": ["3/1", "3/2"]}, {"run": RUN_NAME}, {"run": RUN_NAME, "box": [3]},
+        ):
+            want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys, store=False)
             checks.ok(bool(want), f"17. the fixture: the scan keeps cards for {payload}")
-            got, counts = _resolve_counted(payload, None)
+            got, counts = _resolve_counted(payload, run_keys)
             checks.equal(counts["scan"], 1, f"17. {payload} with no store file makes one sidecar.scan")
             checks.equal(_view(got, home), want, f"17. {payload} with no store file answers as the scan does")
             checks.ok(not store.exists(), f"17. {payload} with no store file creates no store file")
