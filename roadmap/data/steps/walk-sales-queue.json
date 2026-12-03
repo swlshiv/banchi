@@ -1,10 +1,10 @@
 {
   "title": "Fast digit-key sales queue behind the scenes",
-  "status": "doing",
+  "status": "done",
   "phase": "Orders walk fixes",
   "why": "Each press waited for the last sale to save ('One sale at a time'); presses should land at once with serial background writes.",
-  "note": "branch lane/walk-sales-queue",
+  "note": "branch lane/walk-sales-queue Done 2026-12-02: its branch has 0 commits ahead of main (GitHub compare, 19:55 CST).",
   "ask": null,
-  "updatedAt": "2026-11-22T03:30:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 999
 }

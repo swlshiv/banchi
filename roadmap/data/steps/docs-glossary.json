@@ -1,10 +1,10 @@
 {
   "title": "docs: glossary, one word per meaning, with the code map",
-  "status": "active",
+  "status": "blocked",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #961 (branch docs/glossary), https://github.com/shivinate7/banchi/pull/961.",
-  "note": "Draft PR #961 on branch docs/glossary.",
+  "note": "Draft PR #961 on branch docs/glossary. Parked, not dropped: PR 961 closed unmerged on 2026-11-08 per the owner (waiting-page item 385 a, 06:18 CST): \"Close both as parked, keep the branches\".",
   "ask": null,
-  "updatedAt": "2026-11-04T02:45:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 11
 }

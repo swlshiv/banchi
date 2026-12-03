@@ -1,10 +1,10 @@
 {
   "title": "Folder-only CLAUDE.md sections move to path-scoped rules",
-  "status": "active",
+  "status": "blocked",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #1005 (branch o3-claude-md-rules), https://github.com/shivinate7/banchi/pull/1005.",
-  "note": "Draft PR #1005 on branch o3-claude-md-rules.",
+  "note": "Draft PR #1005 on branch o3-claude-md-rules. PR 1005 closed unmerged; no closing comment records the reason (read 2026-12-02 19:55 CST). Branch stays.",
   "ask": null,
-  "updatedAt": "2026-11-04T02:45:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 9
 }

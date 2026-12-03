@@ -1,10 +1,10 @@
 {
   "title": "Move claude-settings action pins to main da8d807 (tci-10)",
-  "status": "active",
+  "status": "done",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #1032 (branch lane/tci-10-one-pin), https://github.com/shivinate7/banchi/pull/1032.",
-  "note": "Draft PR #1032 on branch lane/tci-10-one-pin.",
+  "note": "Draft PR #1032 on branch lane/tci-10-one-pin. Done 2026-12-02: PR 1032 merged (GitHub REST, 19:55 CST).",
   "ask": null,
-  "updatedAt": "2026-11-04T02:45:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 5
 }

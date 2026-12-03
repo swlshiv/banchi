@@ -1,10 +1,10 @@
 {
   "title": "Record owner rulings on audit items 186, 188, 189, 190",
-  "status": "active",
+  "status": "done",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #1034 (branch audit-owner-answers), https://github.com/shivinate7/banchi/pull/1034.",
-  "note": "Draft PR #1034 on branch audit-owner-answers.",
+  "note": "Draft PR #1034 on branch audit-owner-answers. Done 2026-12-02: PR 1034 merged (GitHub REST, 19:55 CST).",
   "ask": null,
-  "updatedAt": "2026-11-04T03:00:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 3
 }

@@ -1,10 +1,10 @@
 {
   "title": "Match price-service refusals by the constants that raise them",
-  "status": "active",
+  "status": "done",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #1030 (branch block-signature-drift), https://github.com/shivinate7/banchi/pull/1030.",
-  "note": "Ready PR #1030 on branch block-signature-drift.",
+  "note": "Ready PR #1030 on branch block-signature-drift. Done 2026-12-02: PR 1030 merged (GitHub REST, 19:55 CST).",
   "ask": null,
-  "updatedAt": "2026-11-04T02:45:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 7
 }

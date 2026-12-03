@@ -1,10 +1,10 @@
 {
   "title": "fix: the dry-run quote reads photos at half size",
-  "status": "active",
+  "status": "blocked",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #944 (branch fix/dry-run-decode), https://github.com/shivinate7/banchi/pull/944.",
-  "note": "Draft PR #944 on branch fix/dry-run-decode.",
+  "note": "Draft PR #944 on branch fix/dry-run-decode. Parked, not dropped: PR 944 closed unmerged on 2026-11-08 per the owner (waiting-page item 385 a, 06:18 CST): \"Close both as parked, keep the branches\".",
   "ask": null,
-  "updatedAt": "2026-11-04T02:45:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 12
 }

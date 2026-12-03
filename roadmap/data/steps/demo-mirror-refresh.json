@@ -1,10 +1,10 @@
 {
   "title": "demo: mirror refresh",
-  "status": "active",
+  "status": "blocked",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #1029 (branch demo/mirror-refresh), https://github.com/shivinate7/banchi/pull/1029.",
-  "note": "Ready PR #1029 on branch demo/mirror-refresh.",
+  "note": "Ready PR #1029 on branch demo/mirror-refresh. PR 1029 closed unmerged; no closing comment records the reason (read 2026-12-02 19:55 CST). The daily job now runs from scripts/demo-mirror-daily.py.",
   "ask": null,
-  "updatedAt": "2026-11-04T02:45:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 8
 }

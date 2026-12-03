@@ -1,10 +1,10 @@
 {
   "title": "Pick chip states the order-wide count and how many are here",
-  "status": "doing",
+  "status": "done",
   "phase": "Orders walk fixes",
   "why": "The chip read 'Pick 3 of 4' for a 4-copy order whose first stop held 3; the 4th copy was hidden.",
-  "note": "branch lane/fix-pick-chip",
+  "note": "branch lane/fix-pick-chip Done 2026-12-02: its branch has 0 commits ahead of main (GitHub compare, 19:55 CST).",
   "ask": null,
-  "updatedAt": "2026-11-22T03:30:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 999
 }

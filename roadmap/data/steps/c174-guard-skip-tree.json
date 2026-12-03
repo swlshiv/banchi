@@ -1,10 +1,10 @@
 {
   "title": "guard-shell: Claude Code skips the tree clause (c174)",
-  "status": "active",
+  "status": "folded",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #1003 (branch c174-guard-skip-tree), https://github.com/shivinate7/banchi/pull/1003.",
-  "note": "Ready PR #1003 on branch c174-guard-skip-tree.",
+  "note": "Ready PR #1003 on branch c174-guard-skip-tree. Dropped: PR 1003 closed unmerged as stale (636 commits behind main); its premise (Codex runs the clauses) no longer holds, D135 (no Codex setup). Branch stays; start a fresh lane if the guard overlap matters.",
   "ask": null,
-  "updatedAt": "2026-11-04T02:45:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 10
 }

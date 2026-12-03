@@ -1,10 +1,10 @@
 {
   "title": "CLAUDE.md: cut restated parent text to citations",
-  "status": "active",
+  "status": "done",
   "phase": "In flight (open PRs)",
   "why": "Source: open PR #1036 (branch claude-md-cites-parent), https://github.com/shivinate7/banchi/pull/1036.",
-  "note": "Draft PR #1036 on branch claude-md-cites-parent.",
+  "note": "Draft PR #1036 on branch claude-md-cites-parent. Done 2026-12-02: PR 1036 merged (GitHub REST, 19:55 CST).",
   "ask": null,
-  "updatedAt": "2026-11-04T02:45:00Z",
+  "updatedAt": "2026-12-02T19:50:40-06:00",
   "order": 1
 }
