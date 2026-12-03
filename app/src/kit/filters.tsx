@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MutableRefObject, ReactNode, RefObject } from 'react'
 
 import { Icon } from './Icon'
 import { FailureNotice, IconButton } from './index'
@@ -53,6 +53,11 @@ export type FilterBarSearch = {
   readonly failure?: { readonly code: string; readonly message: string; readonly kind?: 'refusal' | 'retry' } | null
   /** Ask again (`useSearch`'s `reload`), offered when the failure may pass on a second press. */
   readonly onRetry?: () => void
+  /** Enter in the field, with text in it: a follow-up question of the answer. No button, no
+   *  hint line (`SearchField`'s `onEnter`). */
+  readonly onEnter?: (text: string) => void
+  /** The field's input element, for a caller that hands focus back to it. */
+  readonly inputRef?: MutableRefObject<HTMLInputElement | null>
 }
 
 export type FilterBarSort<K extends string = string> = {
@@ -83,6 +88,14 @@ export type FilterBarCount = {
   /** The caller already says the total elsewhere (the search placeholder): draw the line only
    *  once something narrows the list, where it carries the "filtered by" words and the clear. */
   readonly quietAtRest?: boolean
+  /** The one card a multi-card search is narrowed to (`FilterCount`'s `card`). While set, the
+   *  line leads with the card, the typed search text drops out of its "filtered by" words
+   *  (the card stands for it), and Show All (`onShowAll`) takes Clear's place. */
+  readonly card?: { readonly name: string; readonly onShowAll: () => void }
+  /** Ask which card (`FilterCount`'s `onAsk`). Pass it only while the search matches several. */
+  readonly onAsk?: () => void
+  /** The count line's element: the anchor of a panel opened under it. */
+  readonly lineRef?: RefObject<HTMLParagraphElement | null>
 }
 
 export type FilterBarProps<K extends string = string> = {
@@ -227,6 +240,8 @@ export function FilterBar<K extends string = string>({
                   onChange={search.onChange}
                   placeholder={search.placeholder}
                   label={search.label}
+                  onEnter={search.onEnter}
+                  inputRef={search.inputRef}
                   controlHeight="bar"
                   busy={search.loading === true}
                 />
@@ -284,7 +299,17 @@ export function FilterBar<K extends string = string>({
       )}
 
       {count.quietAtRest === true && words.length === 0 && count.shown === count.total ? null : (
-        <FilterCount shown={count.shown} total={count.total} noun={count.noun} filters={words} onClear={clearable ? clearAll : undefined} />
+        <FilterCount
+          shown={count.shown}
+          total={count.total}
+          noun={count.noun}
+          filters={count.card === undefined || typed === '' ? words : words.filter((word) => word !== `“${typed}”`)}
+          onClear={clearable ? clearAll : undefined}
+          card={count.card?.name}
+          onShowAll={count.card?.onShowAll}
+          onAsk={count.onAsk}
+          lineRef={count.lineRef}
+        />
       )}
     </div>
   )

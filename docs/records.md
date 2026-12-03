@@ -34,6 +34,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D325-tcgcsv-daily-read` | Banchi saves TCGCSV's current Riftbound prices once per source update, so a whole-market price history builds from now on. | [`docs/decisions/D325-tcgcsv-daily-read.md`](../docs/decisions/D325-tcgcsv-daily-read.md) |
 | `D326-tcgtracking-pipe` | Banchi's server holds the TCGTracking key and calls TCGTracking itself, both to create envelope labels and to read tracking back. | [`docs/decisions/D326-tcgtracking-pipe.md`](../docs/decisions/D326-tcgtracking-pipe.md) |
 | `D329-press-queued-state` | **A press that the app accepts but cannot act on yet answers on screen the moment it is pressed.** It keeps that answer until it runs, and never waits silently for the write it is queued behind. | [`docs/decisions/D329-press-queued-state.md`](../docs/decisions/D329-press-queued-state.md) |
+| `D330-which-card-pick` | **A search on `#/inventory` that matched two or more different cards by name asks "Which Card?" on Enter, and a choice narrows the box list and the box detail to that card.** Show All, Esc, Tab and a press outside keep every card. | [`docs/decisions/D330-which-card-pick.md`](../docs/decisions/D330-which-card-pick.md) |
 
 ## Unsorted decisions
 

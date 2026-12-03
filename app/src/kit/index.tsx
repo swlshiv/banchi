@@ -1536,7 +1536,7 @@ export type { OverlayLayerOptions } from './overlay'
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------
    Screens import these from here, never from `./data` or `./sheets` directly. */
 export {
-  Money, MONEY_CLASS, Count, FilterCount, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
+  Money, MONEY_CLASS, Count, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
   ProductLink, OrderLink, Location, boxesMostRecentFirst,
 } from './data'
 export type {

@@ -131,13 +131,22 @@ function listWords(items: readonly string[]): string {
 
 /** What a narrowed list says above itself: `12 of 40 cards, filtered by Pokémon and Rare` and a
  *  Clear press. With no filter and nothing hidden it says only `40 cards`. Every narrowed list
- *  states how many it hides (the filtering review, FLT-13). */
+ *  states how many it hides (the filtering review, FLT-13).
+ *
+ *  A SEARCH THAT MATCHED SEVERAL CARDS adds the `onAsk` press ("Which Card?") before Clear.
+ *  ONCE ONE CARD IS CHOSEN (`card`) the line leads with its name, `Rengar, Unseen in 4 of 6
+ *  boxes`, and a Show All press (`onShowAll`) takes Clear's place: Clear would also empty the
+ *  search, and a choice is undone by showing every card again. */
 export function FilterCount({
   shown,
   total,
   noun = { one: 'card', many: 'cards' },
   filters = [],
   onClear,
+  card,
+  onShowAll,
+  onAsk,
+  lineRef,
   className,
 }: {
   readonly shown: number
@@ -146,13 +155,22 @@ export function FilterCount({
   /** The active filters, in words: `['Pokémon', 'Rare']`. */
   readonly filters?: readonly string[]
   readonly onClear?: () => void
+  /** The one card the list is narrowed to. It is a typed value and draws as stored. */
+  readonly card?: string
+  /** Show every card again. Drawn while `card` is set, in Clear's place. */
+  readonly onShowAll?: () => void
+  /** Ask which card. Drawn while no `card` is chosen. */
+  readonly onAsk?: () => void
+  /** The line's element, for a panel anchored under it. */
+  readonly lineRef?: RefObject<HTMLParagraphElement | null>
   readonly className?: string
 }) {
   const narrowed = filters.length > 0 || shown !== total
   const word = (narrowed ? total : shown) === 1 ? noun.one : noun.many
   /* The Clear press removes itself, so focus moves to the line it sat on before it goes: a
    * press never leaves focus on nothing. */
-  const line = useRef<HTMLParagraphElement | null>(null)
+  const own = useRef<HTMLParagraphElement | null>(null)
+  const line = lineRef ?? own
   const figure = narrowed ? `${countText(shown)} of ${countText(total)} ${word}` : `${countText(shown)} ${word}`
   const by = filters.length > 0 ? `, filtered by ${listWords(filters)}` : ''
   return (
@@ -162,15 +180,43 @@ export function FilterCount({
       role="status"
       aria-live="polite"
       tabIndex={-1}
+      data-ask={card === undefined && onAsk !== undefined ? 'true' : undefined}
     >
-      {/* ONE LINE, ALWAYS: a long filter list ellipsizes rather than wrapping, so a pick never
-          pushes what is under the line (D118). The whole sentence stays in the DOM, so a screen
+      {/* THE SENTENCE IS ONE LINE: a long filter list ellipsizes rather than wrapping, so a pick
+          never pushes what is under the line (D118). The "Which Card?" press (`data-ask`) takes a
+          line of its own below it, so the sentence keeps its full width. The whole sentence stays in the DOM, so a screen
           reader hears all of it, and the title shows it on hover. */}
-      <span className="bn-filtercount-text" title={figure + by}>
-        <span className="bn-filtercount-figure">{figure}</span>
-        {by === '' ? null : by}
-      </span>
-      {narrowed && onClear !== undefined ? (
+      {card === undefined ? (
+        <span className="bn-filtercount-text" title={figure + by}>
+          <span className="bn-filtercount-figure">{figure}</span>
+          {by === '' ? null : by}
+        </span>
+      ) : (
+        <span className="bn-filtercount-text" title={`${card} in ${figure}${by}`}>
+          <span className="bn-filtercount-figure" data-typed>
+            {card}
+          </span>
+          {` in ${figure}${by}`}
+        </span>
+      )}
+      {card === undefined && onAsk !== undefined ? (
+        <button type="button" className="bn-filtercount-clear" onClick={onAsk}>
+          Which Card?
+        </button>
+      ) : null}
+      {card !== undefined && onShowAll !== undefined ? (
+        <button
+          type="button"
+          className="bn-filtercount-clear"
+          onClick={() => {
+            line.current?.focus()
+            onShowAll()
+          }}
+        >
+          Show All
+        </button>
+      ) : null}
+      {card === undefined && narrowed && onClear !== undefined ? (
         <button
           type="button"
           className="bn-filtercount-clear"
@@ -557,6 +603,9 @@ export type PickOption<T extends string = string> = {
   readonly text?: string
   /** How many rows this choice would show, under the other active filters. */
   readonly count?: number
+  /** A way out of the list rather than one of its choices (a "Show All"): drawn after a
+   *  hairline, in a quieter ink. */
+  readonly wayOut?: boolean
 }
 
 /** A list longer than this gets the type-to-narrow entry. */
@@ -610,9 +659,12 @@ function useAnchoredPlace(open: boolean, anchor: RefObject<HTMLElement | null>):
   return place
 }
 
-function PickPanel<T extends string>({
+export function PickPanel<T extends string>({
   id,
   label,
+  title,
+  narrowable = true,
+  startAtFirst = false,
   options,
   selected,
   multiple,
@@ -622,6 +674,15 @@ function PickPanel<T extends string>({
 }: {
   readonly id: string
   readonly label: string
+  /** A visible question at the top of the panel. It names the listbox, so the name on screen
+   *  and the name read aloud are one. Without it, `label` names the listbox. */
+  readonly title?: string
+  /** `false` turns off the type-to-narrow entry, for a list whose caller already narrows it
+   *  (a search field above). Default `true`: the entry shows from `NARROW_FROM` options. */
+  readonly narrowable?: boolean
+  /** Start on the first row even when an option is ticked (`selected`). Default: on the first
+   *  ticked option. */
+  readonly startAtFirst?: boolean
   readonly options: readonly PickOption<T>[]
   readonly selected: ReadonlySet<T>
   readonly multiple: boolean
@@ -635,14 +696,14 @@ function PickPanel<T extends string>({
   const list = useRef<HTMLDivElement | null>(null)
   const entry = useRef<HTMLInputElement | null>(null)
   const [narrow, setNarrow] = useState('')
-  const searchable = options.length >= NARROW_FROM
+  const searchable = narrowable && options.length >= NARROW_FROM
 
   const shown = useMemo(
     () => options.filter((option) => matchQuery(narrow, { text: [optionText(option)] })),
     [options, narrow],
   )
 
-  const firstSelected = shown.findIndex((option) => selected.has(option.value))
+  const firstSelected = startAtFirst ? -1 : shown.findIndex((option) => selected.has(option.value))
   const [active, setActive] = useState(firstSelected === -1 ? 0 : firstSelected)
   const activeAt = shown.length === 0 ? -1 : Math.min(active, shown.length - 1)
 
@@ -673,12 +734,15 @@ function PickPanel<T extends string>({
   }, [id, activeAt])
 
   /* A press anywhere outside the panel and its trigger closes it, and leaves focus where the
-   * press put it. */
+   * press put it. The anchor is exempt only where the press lands on a control inside it (a
+   * trigger, whose own click toggles the list): a press on the anchor's plain text, such as a
+   * count line, is outside the list and closes it, so the keys go back to the page. */
   useEffect(() => {
     const onDown = (event: PointerEvent) => {
       const target = event.target as Node | null
       if (target === null) return
-      if (panel.current?.contains(target) || anchor.current?.contains(target)) return
+      if (panel.current?.contains(target)) return
+      if (anchor.current?.contains(target) && target instanceof Element && target.closest('button, a, input') !== null) return
       onClose(false)
     }
     document.addEventListener('pointerdown', onDown, true)
@@ -742,6 +806,11 @@ function PickPanel<T extends string>({
 
   return createPortal(
     <div ref={panel} className="bn-pick-panel" style={style} onKeyDown={onKey} data-bn-pick-panel>
+      {title === undefined ? null : (
+        <p className="bn-pick-title" id={`${id}-title`}>
+          {title}
+        </p>
+      )}
       {searchable ? (
         <div className="bn-pick-entry">
           <Icon name="search" size={14} />
@@ -768,7 +837,8 @@ function PickPanel<T extends string>({
         id={`${id}-list`}
         className="bn-pick-list"
         role="listbox"
-        aria-label={label}
+        aria-label={title === undefined ? label : undefined}
+        aria-labelledby={title === undefined ? undefined : `${id}-title`}
         aria-multiselectable={multiple ? true : undefined}
         aria-activedescendant={searchable ? undefined : activeId}
         tabIndex={searchable ? -1 : 0}
@@ -784,6 +854,7 @@ function PickPanel<T extends string>({
               aria-selected={on}
               data-active={at === activeAt ? 'true' : undefined}
               data-zero={option.count === 0 ? 'true' : undefined}
+              data-way-out={option.wayOut === true ? 'true' : undefined}
               data-multiple={multiple ? 'true' : undefined}
               onPointerDown={(event) => event.preventDefault()}
               onPointerMove={() => {

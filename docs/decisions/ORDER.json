@@ -263,6 +263,7 @@
     "D326-tcgtracking-pipe.md",
     "D327-waiting-page-export.md",
     "D328-heavy-spec-split-across-shards.md",
-    "D329-press-queued-state.md"
+    "D329-press-queued-state.md",
+    "D330-which-card-pick.md"
   ]
 }
