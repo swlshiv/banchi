@@ -1049,7 +1049,7 @@ def _view(captures, home: Path) -> list:
 def _card_places(home: Path, inventory) -> dict:
     """`{photograph path: (box, index, game)}` for every card's photograph, at its name and at its legacy address, read off the
     card records here and not through `selection_mod`. A drawer term judges a photograph by its card's drawer where it has one
-    (the owner's ruling on page item 177), so the reference needs the same map."""
+    (D180), so the reference needs the same map."""
     places: dict = {}
     for card in inventory.cards.values():
         place = (card.box, card.index, str(card.game or games.DEFAULT_GAME).strip().lower())
@@ -1076,8 +1076,8 @@ class _JudgedByRecord:
 def _full_scan(selection, home: Path, run_keys=None, store: bool = True) -> list:
     """The reference: `sidecar.scan` over every photograph under both roots, then `narrow`. Written out here and not read
     from `selection_mod.resolve`, so the reference is the scan itself and never the code under test. Where a store file
-    exists a photograph of a card is judged by that card's record (`_card_places`, the owner's ruling on page item 177), and
-    a stray by its sidecar. `store=False` reads no store, for a world with no store file, where every photograph is judged
+    exists a photograph of a card is judged by that card's record (`_card_places`, D180), and a stray by its sidecar, so the
+    reference judges as the resolver does. `store=False` reads no store, for a world with no store file, where every photograph is judged
     by its sidecar."""
     found: list = []
     for root in (home / "captures" / "cards", photos.root(home)):
