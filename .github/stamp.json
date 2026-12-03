@@ -69,6 +69,7 @@
     "requiredChecks": ["all-jobs-passed"],
     "deadlineMinutes": 65,
     "afterMerge": ["python3 scripts/primary_sync.py --confirm"],
-    "deleteBranch": true
+    "deleteBranch": true,
+    "readyChecks": ["Unit tests", "Typecheck", "Screen freshness", "Screen freshness self-test", "CSS variable check", "Token literal check", "Docs audit"]
   }
 }
