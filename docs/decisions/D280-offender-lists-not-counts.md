@@ -80,8 +80,6 @@ The rows read tracked files only. `markdown_files()` in `scripts/docs_audit/core
 
 `make docs-audit`'s `typed interpunct` and `line anchor offenders` rows, in `scripts/docs-audit.py`. `scripts/only_shrinks.py` decides growth for both and for `make kit-adoption`. `python3 scripts/only_shrinks.py --self-test` proves it. `python3 scripts/docs-audit.py --self-test` proves each failure red in memory. It covers a new offender in a listed file, a stale entry, growth under an existing rule, and a brand-new file. It also proves that a move, a reflow, a code-span edit and a claim change nothing. The reflow cases include a code span that crosses a line break, split both ways, in a paragraph, a blockquote and a list item. They include a break inside a decision citation and inside `VS Code`. A function rename is not growth once its entries are re-keyed. A bare `·` moved to another component is red. A scratch markdown file is not read.
 
-`scripts/typed-interpunct.json`, `scripts/typed-interpunct-pin.mjs`, `scripts/ste-ratchet.json` and `scripts/ste-ratchet-pin.py` are deleted.
-
 ### The line-anchor pin becomes a list
 
 D245's `line anchor ratchet` row pinned a count of line anchors per file. The owner ruled to convert both of the last pins. The row is now `line anchor offenders`, over an offender list that was deleted when the last anchor was converted.
@@ -91,7 +89,7 @@ D245's `line anchor ratchet` row pinned a count of line anchors per file. The ow
 - **A new line number is a new identity.** The old entry goes stale, and the new anchor cannot be listed, because that is growth. The fix is a symbol, a section or a decision id.
 - **Growth is counted over the whole list.** A paragraph moved to another file carries its anchors and adds nothing. A new file starts clean.
 
-The list was seeded from the tree on the day of the ruling: 777 anchors in 44 files, all owned by `docs-sweep`. The retired pin held the same 777 over the same 44 files. `scripts/line-anchors.json` and `scripts/line-anchors-pin.py` are deleted. `make offenders-prune` covers the new list.
+The list was seeded from the tree on the day of the ruling: 777 anchors in 44 files, all owned by `docs-sweep`. The retired pin held the same 777 over the same 44 files. `make offenders-prune` covers the new list.
 
 `make token-literal-check` still pins literal counts per file (D256). Another session owns that conversion.
 
@@ -108,7 +106,7 @@ Each caller still decides what an identity is, and so whether growth counts per 
 
 ### The prose list is cut
 
-**Ruling (test-audit plan, row 92): cut the `ste offenders` row and its list.** The write-time STE hook lints new prose. The hook makes a prose list unneeded. The `ste offenders` row, `scripts/ste-offenders.json` and `scripts/docs-audit.py:check_ste_offenders` are deleted. D60 is amended to match.
+**Ruling (test-audit plan, row 92): cut the `ste offenders` row and its list.** The write-time STE hook lints new prose. The hook makes a prose list unneeded. The `ste offenders` row, its list and `scripts/docs-audit.py:check_ste_offenders` are deleted. D60 is amended to match.
 
 The owner ruled in the same review round to shrink the offender list now. `scripts/markdown-spelling-allow.json` joined as the third list. It covers the `identifier spelling` row's markdown half (D60). It has the same shape as the other lists: file, then lane, then SPELLING, then the British word, lower-cased, once per occurrence. `make offenders-prune` covers all three lists. A new file starts clean. Never add an entry to excuse new prose.
 

@@ -295,14 +295,14 @@ call. `shipping_routes` keeps the envelope-lane shipments it parses today and dr
 
 ### T4 — labels, under the money gate. NOT BUILT
 
-- **One home for the client:** `server/tcgtracking.py`. Calls go through `pipeline/net.open`
+- **One home for the client:** `server/tcgtracking.py`. Calls go through `pipeline/net.py` `open`
   (D319, one retry home). A create is `idempotent=False` and follows no redirect. The key and
   the shipper number are read at call time with `envfile.get_live`, and the key appears in no
   answer, refusal, log or store row. `BANCHI_TCGTRACKING_URL` is the test seam, https or
   loopback only, and the default host is refused under `BANCHI_HARNESS` or `CI`. Each failure is
   a named refusal: key missing, shipper missing, rejected (401), invalid (400), rate limited
   (429). A 500 that carries an order id means the label was bought.
-- **The ledger keeps a label row per order** in `store/orders.Ledger`: TCGTracking's whole
+- **The ledger keeps a label row per order** in `store/orders.py` `Ledger`: TCGTracking's whole
   answer, the label PDF, the insurance switch and the scan status, written in one `Store.write`
   (D88). A claim is written before each create and its answer right after, so a crash loses no
   paid label, and a reload never buys twice. The demo-mirror scrub drops these rows.
@@ -426,7 +426,7 @@ Recorded so that a green harness and a confident table are not mistaken for evid
   not left to their mapper.
 - **The committed shipping fixture carries no real buyer.** `fixtures/orders-shipping.csv` is
   331 rows in which every buyer is `BuyerNNN Placeholder` at `NNN Example St`. So
-  `server/shipping_routes.py` and `pipeline/pirateship.render` have run against placeholders
+  `server/shipping_routes.py` and `pipeline/pirateship.py` `render` have run against placeholders
   shaped like addresses and never against a real one. A real address has never arrived through
   `detail` (below), and one has never left through the CSV.
 - **The order transport's status.** `server/order_transport.py`'s STATUS block is the primary

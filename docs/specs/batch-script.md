@@ -321,7 +321,7 @@ a reason the operator can see.
 
 ### 5.3 The ladder
 
-`pipeline/variant.resolve` is used unchanged. D3 is settled.
+`pipeline/variant.py` `resolve` is used unchanged. D3 is settled.
 
 D3's rung 0, a human's answer from the review screen, is applied by `join_batch` above the ladder, not
 inside it. It nulls confidence, so the routing table below cannot re-queue an answered card. Every rung

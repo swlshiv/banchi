@@ -426,6 +426,54 @@ def ignored_paths(candidates: Sequence[str], root: Optional[Path] = None) -> Set
     return found
 
 
+# A SYMBOL CITE IS A FILE AND A SYMBOL, EACH IN ITS OWN CODE SPAN: `pipeline/variant.py` `resolve`
+# (CLAUDE.md, "A citation names a symbol, never a line"). The older `module.symbol` form is
+# still resolved by `check_paths` itself; this reads the new one so a typo in the symbol is
+# refused, which `path_candidates` alone cannot do, since it sees only the file. Only the
+# first identifier is checked: in "`file.py` `Class`'s `method`" that is `Class`, the same
+# reach the old `module.Class` form had. A path needs a directory (the same slash rule as
+# `_CANDIDATE_RE`), and a file that does not exist is the paths row's finding, not this one's.
+_SYMBOL_CITE_RE = re.compile(
+    r"`(?P<path>(?:\.\./)*[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]*\.(?:py|tsx?))` "
+    r"`(?P<symbol>[A-Za-z_$][A-Za-z0-9_$]*)`"
+)
+
+
+def symbol_cite_findings(doc: Path, number: int, line: str, tops: Set[str]) -> List[Finding]:
+    """Findings for each `file.py` `symbol` pair on one line whose file exists and does not
+    define the symbol. Python is read with `ast` (`module_attributes`), TypeScript by
+    `ts_symbols` plus a plain declaration match, whose docstring says what a static reader
+    cannot see."""
+    findings: List[Finding] = []
+    for match in _SYMBOL_CITE_RE.finditer(line):
+        if marked_proposed(line, match.start()):
+            continue
+        target = resolve_candidate(match.group("path"), doc, tops)
+        if target is None or not exists(target):
+            continue
+        symbol = match.group("symbol")
+        if target.suffix == ".py":
+            defined = symbol in module_attributes(target)
+        else:
+            # A TS symbol is also accepted when the file declares it indented: a component's
+            # `const dropAt = useCallback(...)` is a real symbol a cite names, though
+            # `ts_symbols` keeps to column 0.
+            defined = symbol in ts_symbols(target) or bool(re.search(
+                r"\b(?:function\*?|class|interface|type|const|let|var)\s+"
+                + re.escape(symbol) + r"(?![A-Za-z0-9_$])", read(target)))
+        if defined:
+            continue
+        findings.append(Finding(
+            f"{rel(doc)}:{number}",
+            f"`{rel(target)}` `{symbol}` — {rel(target)} exists but defines no `{symbol}`"
+            + ("." if target.suffix == ".py" else
+               " this static reader can see (a factory-built, re-exported, or "
+               "runtime-assembled name is invisible to it — see `ts_symbols()`'s own "
+               "docstring)."),
+        ))
+    return findings
+
+
 def check_paths(report: Report, docs: List[Path], allowed: Dict[str, str]) -> None:
     tops = top_level_names()
     findings: List[Finding] = []
@@ -434,6 +482,7 @@ def check_paths(report: Report, docs: List[Path], allowed: Dict[str, str]) -> No
     seen: List[Tuple[Path, int, str, Path]] = []
     for doc in docs:
         for number, line in enumerate(read(doc).splitlines(), start=1):
+            findings.extend(symbol_cite_findings(doc, number, line, tops))
             for candidate in path_candidates(line):
                 mark = candidate.startswith(PROPOSED_SIGIL)
                 target = resolve_candidate(candidate.lstrip(PROPOSED_SIGIL), doc, tops)
@@ -628,7 +677,7 @@ def check_allowlist(report: Report, allowed: Dict[str, str]) -> None:
 # digit run. Code scope is by file type: `#` comments in .py, `//` and block comments in
 # .ts/.tsx/.js/.mjs, block comments alone in .css. THERE IS NO EXEMPTION LIST. A record that must
 # quote a line writes it in words ("line 182, column 81"). The fix for a refusal is a symbol
-# (`module.symbol`, no `.py`; "`module.Class`'s `method`" for a method; a CSS selector), a
+# (`file.py` `symbol`, each in its own code span; "`file.py` `Class`'s `method`" for a method; a CSS selector), a
 # section heading or a decision id.
 _ANCHOR_EXTS = r"(?:py|ts|tsx|css|md|mjs|js|json|toml|yml|yaml|sh|html)"
 _BARE_FILE_ANCHOR_RE = re.compile(
@@ -770,7 +819,7 @@ def check_line_anchors(report: Report, docs: Sequence[Path], code: Sequence[Path
         Finding(
             f"{rel(doc)}:{number}",
             f"`{text}` cites a line number, and a line number rots on the next edit above it. "
-            "Cite a symbol (`module.symbol`, no `.py`), a section or a decision id instead.",
+            "Cite a symbol (`file.py` `symbol`), a section or a decision id instead.",
         )
         for doc, number, text in line_anchor_hits(docs, code)
     ]
