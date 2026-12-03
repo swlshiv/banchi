@@ -3,7 +3,10 @@
  * A read is named by its method, its path with numbers folded, and the NAMES of its query (never the
  * values). Capture's sweep read is `GET /pipeline/match/sweep`; Review's is `GET /pipeline/match/sweep?keys`.
  * Named by path alone they were one read, and Review's own read, sent once its queue answered, was charged
- * to Capture whenever the cold mount of Review had gone quiet before it. */
+ * to Capture whenever the cold mount of Review had gone quiet before it.
+ *
+ * BLIND SPOT: Capture's keyed poll (`?keys`) shares Review's name, so a leak of that one read would pass as Review's.
+ * Reads left open are still judged by name alone in `kept`. */
 
 /** `/boxes/12/photos?x=1` -> `/boxes/:n/photos`. Spacing is judged per path, not per id. */
 export const shape = (url: string): string => new URL(url, 'http://x').pathname.replace(/\d+/g, ':n')
