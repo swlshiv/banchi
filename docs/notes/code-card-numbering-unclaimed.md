@@ -1,0 +1,1 @@
+- code-card-numbering-unclaimed: `.github/stamp.json` has no `code` kind, so the merge tool no longer claims the next C number in `docs/specs/code-cards.md` (the feature is DORMANT); a shared `file` kind in the merge tool (claude-settings `merge.py`) would restore it.
