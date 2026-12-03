@@ -26,6 +26,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 
 | Slug | Gist | Link |
 |---|---|---|
+| `D-which-card-pick` | **A search on `#/inventory` that matched two or more different cards by name asks "Which Card?" on Enter, and a choice narrows the box list and the box detail to that card.** Show All, Esc, Tab and a press outside keep every card. | [`docs/decisions/D-which-card-pick.md`](../docs/decisions/D-which-card-pick.md) |
 | `D138-one-process-serves-the-product` | The owner wants an easier way to package this, and one server, not two. | [`docs/decisions/D138-one-process-serves-the-product.md`](../docs/decisions/D138-one-process-serves-the-product.md) |
 | `D299-boxes-have-no-lid-or-capacity` | A box has no seal and no capacity. | [`docs/decisions/D299-boxes-have-no-lid-or-capacity.md`](../docs/decisions/D299-boxes-have-no-lid-or-capacity.md) |
 | `D319-one-retry-home` | Every network call goes through one retry method, and no caller writes its own retry loop. | [`docs/decisions/D319-one-retry-home.md`](../docs/decisions/D319-one-retry-home.md) |
