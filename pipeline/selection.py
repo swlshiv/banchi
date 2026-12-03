@@ -661,7 +661,8 @@ def narrow(
 
 
 def _boxes_of(selection: Selection, inventory: Optional[master.Inventory]) -> Optional[Tuple[int, ...]]:
-    """The box numbers `box` or `bid` name, or None where neither was named.
+    """The box numbers `box` or `bid` name, or None where neither was named. No inventory is a
+    store with no drawer, so every `bid` is then unknown.
 
     ONE READING OF `bid` FOR `narrow` AND `_chosen`, so a mistyped id is refused by one sentence
     from whichever reaches it first. An id is never reused, so an unknown one was mistyped.
@@ -670,7 +671,7 @@ def _boxes_of(selection: Selection, inventory: Optional[master.Inventory]) -> Op
         return selection.box
     found: List[int] = []
     for bid in selection.bid:
-        entry = inventory.box_by_id(bid)
+        entry = None if inventory is None else inventory.box_by_id(bid)
         if entry is None:
             raise SelectionError(
                 "selection_invalid",
@@ -818,6 +819,10 @@ def resolve(
         return run_seen[name]
 
     reads_run = run_keys_once if run_keys is not None else None
+    # A STORE WITH NO FILE HAS NO DRAWER, and opening it would create it: a `bid` is refused as unknown
+    # without a read, as the open store would refuse it.
+    if selection.bid is not None and not db.path(files.inventory_dir()).is_file():
+        _boxes_of(selection, None)
     # THE STORE ANSWERS A POSITIONAL OR A DRAWER SELECTION ONLY WHEN IT KNOWS EVERY PHOTOGRAPH. A
     # photograph with no card is still a capture the scan returns for the position or drawer its
     # sidecar claims, and the first promise of `identify/sidecar.py` is that a photograph is never
