@@ -169,6 +169,16 @@ async function expectOnlyCard(page: Page, shown: CardName): Promise<void> {
   }
 }
 
+/** Searches "rengar", opens the pick with Enter and chooses Rengar, Unseen by its option. */
+async function chooseUnseen(page: Page): Promise<void> {
+  await searchFor(page, 'rengar')
+  await page.keyboard.press('Enter')
+  await expect(pick(page), 'Enter opens the pick').toBeVisible()
+  await pickOptions(page).filter({ hasText: 'Rengar, Unseen' }).click()
+  await expect(pick(page), 'choosing an option closes the pick').toHaveCount(0)
+  await expectOnlyCard(page, 'Rengar, Unseen')
+}
+
 for (const width of [1440, 820]) {
   test.describe(`Enter on a name that matches two cards opens the pick at ${width}`, () => {
     test.use({ viewport: { width, height: 900 } })
@@ -320,6 +330,77 @@ for (const width of [1440, 820]) {
       await page.keyboard.press('Enter')
 
       await expect(pick(page), 'an empty answer opens no pick').toHaveCount(0)
+    })
+
+    test('with the pick open, a click on the count sentence closes the pick, and ArrowRight and ArrowLeft step the walk', async ({ page }) => {
+      await open(page)
+      await searchFor(page, 'rengar')
+      await page.keyboard.press('Enter')
+      await expect(pick(page), 'Enter opens the pick').toBeVisible()
+
+      await page.locator('.bn-filtercount-text').click()
+
+      await expect(pick(page), 'a press outside the pick closes it, as Show All does').toHaveCount(0)
+      const selected = page.locator('.browse-row[aria-current="true"]')
+      await expect(selected, 'the walk has one selected row to step from').toHaveCount(1)
+      const before = (await selected.textContent()) ?? ''
+      await page.keyboard.press('ArrowRight')
+      await expect(selected, 'ArrowRight steps the walk to another row').not.toHaveText(before)
+      await page.keyboard.press('ArrowLeft')
+      await expect(selected, 'ArrowLeft steps the walk back to the row it started on').toHaveText(before)
+    })
+
+    test('the count line\'s Show All press, after a choice, restores both cards', async ({ page }) => {
+      await open(page)
+      await chooseUnseen(page)
+
+      const showAll = page.getByRole('button', { name: 'Show All', exact: true })
+      await expect(showAll, 'a choice draws the count line\'s Show All press').toBeVisible()
+      await showAll.click()
+
+      await expectBothCards(page)
+    })
+
+    test('a reload with the pick in the URL keeps the narrowing', async ({ page }) => {
+      await open(page)
+      await chooseUnseen(page)
+      await expect(page, 'the choice is written to the URL as pick=').toHaveURL(/pick=/)
+
+      await page.reload()
+
+      await expect(page.locator('main').first()).toBeVisible()
+      await expectOnlyCard(page, 'Rengar, Unseen')
+    })
+
+    test('after a choice, typing x and then Backspace drops the choice and both cards show again', async ({ page }) => {
+      await open(page)
+      await chooseUnseen(page)
+      const search = page.getByPlaceholder('Search')
+      await search.click()
+      await search.press('End')
+      await page.keyboard.type('x')
+
+      const restored = page.waitForResponse(/[?&]q=rengar(&|$)/)
+      await page.keyboard.press('Backspace')
+      await restored
+
+      await expect(search, 'Backspace restores the query').toHaveValue('rengar')
+      await expectBothCards(page)
+    })
+
+    test('the count sentence is drawn whole while the Which Card? press is shown', async ({ page }) => {
+      await open(page)
+      await searchFor(page, 'rengar')
+      await expect(
+        page.getByRole('button', { name: 'Which Card?', exact: true }),
+        'two distinct cards: the Which Card? press is shown',
+      ).toBeVisible()
+      const sentence = page.locator('.bn-filtercount-text')
+      await expect(sentence, 'the count sentence is drawn').toBeVisible()
+
+      const truncated = await sentence.evaluate((el) => el.scrollWidth > el.clientWidth)
+
+      expect(truncated, 'the count sentence is not truncated beside the press').toBe(false)
     })
   })
 }
