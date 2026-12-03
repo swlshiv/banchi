@@ -40,7 +40,7 @@ That is the whole design rule. Nothing here invents a grouping.
 | --- | --- | --- |
 | `paths` | the photographs under these directories | `identify/sidecar.py:scan`, unchanged |
 | `state` | `captured`, `identified`, `sold`, `retired`, `moved` | `store/master.py:STATES` verbatim |
-| `box` | the number on the shelf, one or several | `Card.box`, the SIDECAR's claim |
+| `box` | the number on the shelf, one or several | `Card.box` as the store files the card (waiting-page item 177); the sidecar's claim only for a photograph with no card |
 | `bid` | the drawer's true index | D145 |
 | `section` | the dividers somebody put in one drawer | D10 |
 | `game` | the per-card claim | D21 |
@@ -66,11 +66,11 @@ A selection refuses a null term, an unknown top-level key on a selection route, 
 Two opposite jobs wore one name.
 
 - **`--assume-box` fills a gap.** `sidecar.scan(box=...)` supplies a box for a photograph whose sidecar and filename carry none. It is the no-card-is-lost path for a pile somebody dropped on the desk. It has fired on 0 of 2,535 captures on the operator's store. Every capture resolved from a sidecar, none from a filename and none from nowhere. It is kept for the pile the store has never seen, the one case nothing else can recover.
-- **`--box` filters** on what each capture recorded.
+- **`--box` filters** on the drawer the card record names, and on what the sidecar recorded for a photograph with no card.
 
 One name for both is how a press aimed at box 3 quietly relabels an unpositioned photograph as box 3. The fill keeps the verb. The filter keeps the noun.
 
-### The path is a convention, and the sidecar is the claim
+### The path is a convention, and the store is the claim
 
 `_run_box` parsed `^box(\d+)` off the capture directory's basename for any run whose manifest carried no scope. It was confidently wrong on two of the store's fifteen runs:
 
@@ -83,7 +83,9 @@ The cost is the drawer label on a pre-D145 terminal run that was never re-joined
 
 This does not make those two runs right. Their own `scope.box` says 1 and 6 as well. Both voices agree, and both are wrong. Repairing the records is `banchi rescue`'s job (D36), not this entry's.
 
-`--box` filters over what each capture recorded, for this reason. A photograph in `box7/` whose sidecar says box 3 is found by `--box 3` and not by `--box 7`. No narrower scan root can do that.
+`--box`, `--bid`, `--section` and `--game` judge by the card record where a photograph has a card, and by what its sidecar recorded where it has none (waiting-page item 177, which replaces the sidecar-decides rule this entry first wrote). The path never decides. A photograph in `box7/` whose card is in box 3 is found by `--box 3` and not by `--box 7`. No narrower scan root can do that.
+
+The sidecar cannot decide for a card the store holds, because a moved card keeps the sidecar it was captured with (D83, D183). Measured on the operator's store: 100 of 5,310 sidecars name a box and index other than their card's, and none differs in game. The store path and the scan judge the same way, so a photograph is in a drawer or it is not, whichever read found it. A photograph with no card, or a store with no file, is still judged by its sidecar and still sends the press to the scan.
 
 ### `.scopes/` is deleted, and the count is the finding
 
