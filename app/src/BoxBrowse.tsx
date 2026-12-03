@@ -174,8 +174,9 @@ function cardOfGroup(group: SearchGroup, tokens: readonly string[]): string | nu
   return null
 }
 
-/** THE ONE "EXACT NAME FIRST" TEST (owner's ruling), for the printing chooser and the card pick:
- *  some name is the query, ignoring case and padding. */
+/** THE ONE "EXACT NAME FIRST" TEST, for the printing chooser and the card pick: some name is
+ *  the query, ignoring case and padding. A query that spells a whole name names the card the
+ *  person meant, so that card sorts first. */
 function namesAsked(names: readonly string[], query: string): boolean {
   const asked = query.trim().toLowerCase()
   return names.some((name) => name.trim().toLowerCase() === asked)
