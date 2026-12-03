@@ -184,17 +184,26 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       # A hung download once held this step for the job's whole 14 minutes (run 47034699420,
-      # attempt 1: Install 04:22 to 04:36 UTC, no test started). It takes 11 to 62 s (20 green
-      # PR runs). So each attempt is cut at 150 s and the step at 6 min, and one retry follows.
+      # attempt 1: Install 22:22 to 22:36 CST, no test started). It takes 11 to 62 s (20 green
+      # PR runs). Each command gets a 150 s cap, the pattern of claude-settings' playwright-setup
+      # action (`timeout -k 30`, an ::error naming the cap on exit 124), and the step a net above
+      # their sum. No retry here: resuming a stopped job is the merge tool's rerun of failed jobs
+      # (claude-settings decision `hang-stop`, Resume after a stop).
       - name: Install
         timeout-minutes: 6
+        env:
+          CAP: "150"
         run: |
-          install() {
-            timeout 150 python -m pip install --upgrade pip &&
-            timeout 150 pip install -r requirements.txt &&
-            timeout 150 npm ci --prefix app
+          capped() {
+            timeout -k 30 "$CAP" "$@" || {
+              rc=$?
+              [ "$rc" = 124 ] && echo "::error::'$*' passed its $CAP s cap." >&2
+              return "$rc"
+            }
           }
-          install || { echo "Install failed or timed out; one retry"; install; }
+          capped python -m pip install --upgrade pip
+          capped pip install -r requirements.txt
+          capped npm ci --prefix app
 
       # `git config user.*` because revert-selftest and janitor-selftest COMMIT inside their own
       # temp fixtures, and a runner has no identity by default. Fixture-local, and neither test
@@ -279,17 +288,26 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       # A hung download once held this step for the job's whole 14 minutes (run 47034699420,
-      # attempt 1: Install 04:22 to 04:36 UTC, no test started). It takes 11 to 62 s (20 green
-      # PR runs). So each attempt is cut at 150 s and the step at 6 min, and one retry follows.
+      # attempt 1: Install 22:22 to 22:36 CST, no test started). It takes 11 to 62 s (20 green
+      # PR runs). Each command gets a 150 s cap, the pattern of claude-settings' playwright-setup
+      # action (`timeout -k 30`, an ::error naming the cap on exit 124), and the step a net above
+      # their sum. No retry here: resuming a stopped job is the merge tool's rerun of failed jobs
+      # (claude-settings decision `hang-stop`, Resume after a stop).
       - name: Install
         timeout-minutes: 6
+        env:
+          CAP: "150"
         run: |
-          install() {
-            timeout 150 python -m pip install --upgrade pip &&
-            timeout 150 pip install -r requirements.txt &&
-            timeout 150 npm ci --prefix app
+          capped() {
+            timeout -k 30 "$CAP" "$@" || {
+              rc=$?
+              [ "$rc" = 124 ] && echo "::error::'$*' passed its $CAP s cap." >&2
+              return "$rc"
+            }
           }
-          install || { echo "Install failed or timed out; one retry"; install; }
+          capped python -m pip install --upgrade pip
+          capped pip install -r requirements.txt
+          capped npm ci --prefix app
 
       # `git config user.*` because revert-selftest and janitor-selftest COMMIT inside their own
       # temp fixtures, and a runner has no identity by default. Fixture-local, and neither test
