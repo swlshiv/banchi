@@ -81,6 +81,7 @@ _ID_ANY = r"(?:" + _ID_DIGITS + r"|" + _ID_SLUG + r")"
 
 _DECISION_RE = re.compile(r"\bD(" + _ID_ANY + r")\b")
 _CODES_DECISION_RE = re.compile(r"\bC(" + _ID_ANY + r")\b")
+CODE_DIR = ROOT / "docs" / "specs" / "code-cards"
 
 
 def is_slug(identifier: str) -> bool:
@@ -173,6 +174,19 @@ def decision_heading_lines(path: Path, letter: str) -> List[Tuple[str, int]]:
 def _corpus():
     """scripts/decisions_corpus.py, or None."""
     return _sibling("decisions_corpus.py")
+
+
+def code_files() -> List[Path]:
+    """Every record file of the codes track, `docs/specs/code-cards/C<nnn>-<slug>.md`, in name order.
+
+    ONE FOLDER, ONE FILE PER RECORD, like `docs/decisions/`; the `code` kind of `.github/stamp.json`
+    is the same folder. The three-digit pad makes name order number order. A missing folder is an
+    empty list, and `decision ids` then reports every cited `C<n>` as dangling.
+    """
+    try:
+        return sorted(CODE_DIR.glob("C*.md"))
+    except OSError:
+        return []
 
 
 def decision_files() -> List[Path]:
@@ -268,7 +282,7 @@ def decision_id_code_haystack() -> List[Path]:
 
 def check_decision_ids(report: Report, docs: List[Path]) -> None:
     singles = {i for i, _, _ in decision_heading_lines_across(decision_files(), "D")}
-    codes = decision_headings(ROOT / "docs" / "specs" / "code-cards.md", "C")
+    codes = {i for i, _, _ in decision_heading_lines_across(code_files(), "C")}
 
     def scan(paths: Iterable[Path], severity_findings: List[Finding]) -> None:
         for path in paths:
@@ -291,8 +305,8 @@ def check_decision_ids(report: Report, docs: List[Path]) -> None:
                         severity_findings.append(
                             Finding(
                                 f"{rel(path)}:{number}",
-                                f"cites C{digits}, which has no `## C{digits}` heading in "
-                                f"docs/specs/code-cards.md.",
+                                f"cites C{digits}, which has no `# C{digits}` heading in "
+                                f"docs/specs/code-cards/.",
                             )
                         )
 
@@ -319,7 +333,7 @@ def check_decision_ids(report: Report, docs: List[Path]) -> None:
     # create by copying an entry rather than moving it.
     for paths, letter in (
         (decision_files(), "D"),
-        ([ROOT / "docs" / "specs" / "code-cards.md"], "C"),
+        (code_files(), "C"),
     ):
         seen: Dict[str, List[Tuple[Path, int]]] = {}
         for found, path, number in decision_heading_lines_across(paths, letter):
@@ -465,13 +479,12 @@ def on_main() -> bool:
 
 def check_id_claims(report: Report) -> None:
     findings: List[Finding] = []
-    codes = ROOT / "docs" / "specs" / "code-cards.md"
 
     unclaimed: List[str] = []
     debt_corpus = _debts_corpus()
     debt_files = debt_corpus.files() if debt_corpus is not None else []
     for paths, loose_re, strict_re in (
-        (decision_files() + [codes], _LOOSE_SLUG_HEADING, _STRICT_SLUG_HEADING),
+        (decision_files() + code_files(), _LOOSE_SLUG_HEADING, _STRICT_SLUG_HEADING),
         (debt_files, _LOOSE_SLUG_HEADING_DEBT, _STRICT_SLUG_HEADING_DEBT),
     ):
         for path in paths:
