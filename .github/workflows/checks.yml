@@ -454,6 +454,28 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free, server-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, about 70 s here.
+      - name: Unit tests
+        run: make unit
+
+      - name: Typecheck
+        run: make typecheck
+
+      - name: Screen freshness
+        run: make screen-freshness
+
+      - name: Screen freshness self-test
+        run: make screen-freshness-selftest
+
+      - name: CSS variable check
+        run: make css-var-check
+
+      - name: Token literal check
+        run: make token-literal-check
+
+      - name: Docs audit
+        run: make docs-audit
+
       - uses: swlshiv/claude-settings/actions/code-check@stable # tracks claude-settings stable
         with:
           base: ${{ github.event.pull_request.base.sha || github.event.before }}
