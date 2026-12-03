@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -571,6 +571,25 @@ def _placed(capture: Any, places: Optional[Dict[str, Tuple[Any, Any, str]]]) -> 
     return (capture.box, capture.index, capture.game_or_default)
 
 
+def _at_its_record(capture: Any, places: Optional[Dict[str, Tuple[Any, Any, str]]]) -> Any:
+    """The capture at the position its card's record gives it, where that differs from its sidecar's.
+
+    A CARD MOVED AFTER ITS CAPTURE KEEPS A SIDECAR THAT NAMES THE POSITION IT LEFT, and every key
+    downstream (the cache, the queues, the join, the claim table) is the capture's position. A
+    press that selected the card by its record and filed its answer under the old position would
+    write it onto whichever card sits there now. So `resolve` returns the record's position (D36,
+    the store decides a card's slot). Only a capture that HAS a position is moved: one with none is
+    still keyed by its file and filed as `no_position`, as `cli/cmd_identify.py` promises, and a
+    photograph with no card keeps what its sidecar recorded. The photograph path and every other
+    claim stay the sidecar's: a claim edit rewrites them there, and `narrow` already judged the game
+    by the record.
+    """
+    box, index, _ = _placed(capture, places)
+    if not capture.has_position or box is None or index is None or (capture.box, capture.index) == (box, index):
+        return capture
+    return replace(capture, box=box, index=index)
+
+
 def _position_key(capture: Any, places: Optional[Dict[str, Tuple[Any, Any, str]]]) -> Optional[str]:
     """`box/index` where the capture's card is now, else its sidecar's key, else None."""
     box, index, _ = _placed(capture, places)
@@ -929,7 +948,8 @@ def resolve(
                     raise
     scanned = len(captures)
     inventory = inventory_once() if selection.needs_store else None
-    return narrow(selection, captures, inventory=inventory, run_keys=reads_run, chosen=chosen, places=places), scanned
+    kept = narrow(selection, captures, inventory=inventory, run_keys=reads_run, chosen=chosen, places=places)
+    return [_at_its_record(capture, places) for capture in kept], scanned
 
 
 def _keyed(
