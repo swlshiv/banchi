@@ -69,12 +69,14 @@ One check holds the answers of the three `JSON_FLAT` reads to `PINS`:
 
 The per-request memos (`check_memo_*`) hold each reader to a rule that is read off a counter and never off time. A repeat
 call over unchanged files adds no `misses` to its `files.FileMemo`, and a file given a new version adds one.
-`MarketMemory`'s `disk_reads` counts the catalogue lists read from disk, so a list it already holds adds none.
+`MarketMemory`'s `disk_reads` counts the catalogue lists read from disk, so a list it already holds adds none. An edit a
+caller makes to what a memo handed it never reaches the next read (`check_memo_held_*`).
 """
 
 from __future__ import annotations
 
 import ast
+import copy
 import itertools
 import os
 import re
@@ -1824,6 +1826,33 @@ def check_memo_sends_and_trends_rereads(checks: Checks) -> None:
         _memo_rereads(checks, "pricerefresh._TRENDS", _memo(pricerefresh, "_TRENDS"), [trends], pricerefresh.read_trends)
 
 
+def check_memo_held_pricing(checks: Checks) -> None:
+    """`do_pipeline_pricing` hands out a copy of the prices file its memo holds. An edit to the table a caller got back never
+    reaches the next read: not a top-level key, and not a key of a position. The label is re-rendered on every read, so an
+    edit to it shows nothing by itself. The two keys that are not re-rendered are what show the sharing."""
+    checks.note("")
+    checks.note("HELD VALUES, PRICING — an edit to a table a caller got back never reaches the next read")
+    with run_folder() as folder, isolated_home(folder):
+        opened, _ = seam_run(checks, [(3, 1, "Articuno", "161", None)])
+        name = opened.directory.name
+        first = pipeline_routes.do_pipeline_pricing(name)
+        found = [sku for sku in first["pricing"]["skus"] if sku.get("sku") == ARTICUNO_SKU]
+        checks.ok(
+            len(found) == 1 and bool(found[0]["positions"]),
+            "the table names the card with a position to edit",
+            f"rows named the card: {len(found)}",
+        )
+        if len(found) != 1 or not found[0]["positions"]:
+            return
+        snapshot = copy.deepcopy(first["pricing"])
+        first["pricing"]["tampered"] = True
+        place = found[0]["positions"][0]
+        place["label"] = "EDITED"
+        place["tampered"] = True
+        second = pipeline_routes.do_pipeline_pricing(name)
+        checks.equal(second["pricing"], snapshot, "a second read is the table the memo holds, not the one a caller edited")
+
+
 def check_memo_markdown_facts_rereads(checks: Checks) -> None:
     """The four fields of a markdown's manifest the list draws (`_MARKDOWN_FACTS`). A markdown with no manifest answers the
     empty facts first (P8), with no miss counted for a file that is not there."""
@@ -1916,6 +1945,7 @@ CHECKS = (
     check_memo_sends_and_trends_rereads,
     check_memo_markdown_facts_rereads,
     check_memo_market_disk_reads,
+    check_memo_held_pricing,
 )
 
 
