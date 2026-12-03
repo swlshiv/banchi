@@ -183,13 +183,7 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
-      # A hung download once held this step for the job's whole 14 minutes (run 47034699420,
-      # attempt 1: Install 22:22 to 22:36 CST, no test started). It takes 11 to 62 s (20 green
-      # PR runs). The step cap is a net about 6x that, never a timer on a slow install that is
-      # still progressing (claude-settings decisions `hang-stop` and `ci-job-caps`). A stopped job
-      # resumes by the merge tool's rerun of failed jobs, so no retry here.
       - name: Install
-        timeout-minutes: 6
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
@@ -277,13 +271,7 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
-      # A hung download once held this step for the job's whole 14 minutes (run 47034699420,
-      # attempt 1: Install 22:22 to 22:36 CST, no test started). It takes 11 to 62 s (20 green
-      # PR runs). The step cap is a net about 6x that, never a timer on a slow install that is
-      # still progressing (claude-settings decisions `hang-stop` and `ci-job-caps`). A stopped job
-      # resumes by the merge tool's rerun of failed jobs, so no retry here.
       - name: Install
-        timeout-minutes: 6
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
@@ -464,7 +452,6 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       - name: Install
-        timeout-minutes: 6
         run: npm ci --prefix app
 
       # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free, server-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, about 70 s here.
