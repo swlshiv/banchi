@@ -451,7 +451,7 @@ they were.
   the outcome: every named run must now be from today. If not, nothing is sent and a sentence says
   why (the first failed step's own message, or "another refresh is running").
 - **Two callers, one door.** `do_send` calls it first, inside its press and before a receipt exists.
-  `cli/cmd_emit.run` calls it for every other send: the CLI, `POST /pipeline/emit` and the free
+  `cli/cmd_emit.py` `run` calls it for every other send: the CLI, `POST /pipeline/emit` and the free
   `emit` step all run that command. The runs sheet and `#/pricing` both send through `do_send`. A
   mark-down send is held to the same day by the same test (`store/clock.before_today`, through
   `reprice.read_is_fresh`): its read must be from today, or it refuses as `read_stale`.
@@ -468,7 +468,7 @@ they were.
   stays ok and names the run as waiting on its own problem. A run that tried and could not join fails
   the step, is named in `steps.join`, and stays waiting. A pressed send is never widened to the runs the refresh joined:
   they land on the worklist for the next send.
-- **A reading is never replaced by an older one.** `store/readings.Readings`'s `replace_source` keeps a SKU's
+- **A reading is never replaced by an older one.** `store/readings.py` `Readings`'s `replace_source` keeps a SKU's
   row when it is dated later than the new one. A re-join against an older export clears nothing,
   keeps the source row, and writes only the SKUs no newer row holds. `at` is the export's own mtime: `cmd_join` dates
   `pricing.json` and its reading to the oldest export it joined, as `cmd_match` does.
