@@ -1,10 +1,10 @@
 {
   "title": "Worktree cleanup skips a worktree whose agent is still running",
-  "status": "todo",
+  "status": "doing",
   "phase": "Guards to build",
   "why": "Mistake: the Orders walk lane's cleanup loop removed a running test-author's worktree (nothing lost, the test restarted). Harm it stops: losing an agent's uncommitted work.",
-  "note": "Check: a worktree removal is refused while the agent that owns it has not reported done.",
+  "note": "Check: a worktree removal is refused while the agent that owns it has not reported done. Started 2026-12-02 20:10 CST by the coordinator: lane dev-tooling-fixes.",
   "ask": null,
-  "updatedAt": "2026-11-22T06:36:00Z",
+  "updatedAt": "2026-12-02T20:25:05-06:00",
   "order": 999
 }
