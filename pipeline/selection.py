@@ -677,13 +677,13 @@ def narrow(
 
     if selection.keys is not None:
         wanted = set(selection.keys)
-        out = [c for c in out if c.has_position and c.key in wanted]
+        out = [c for c in out if c.has_position and _position_key(c, places) in wanted]
 
     if selection.run is not None:
         if run_keys is None:  # pragma: no cover — a caller that ignored `needs_run`
             raise SelectionError("selection_invalid", "`run` needs the run directory to read.")
         wanted = set(run_keys(selection.run))
-        out = [c for c in out if c.has_position and c.key in wanted]
+        out = [c for c in out if c.has_position and _position_key(c, places) in wanted]
 
     if selection.state is not None or selection.since is not None:
         if inventory is None:  # pragma: no cover — a caller that ignored `needs_store`
@@ -917,7 +917,9 @@ def resolve(
     knows_every_photograph = True
     # A state or time selection reads only its chosen cards' photographs, so their records are
     # all `narrow` needs (below), and the whole table is read only where a stray could matter.
-    if store_file and (by_position or by_drawer or (drawer_terms and not named_by_time_or_state)):
+    # EVERY OTHER FORM READS THEM ALL, because `resolve` hands each capture back at its card's record
+    # position (`_at_its_record`) and `keys`, `run` and a path's `state` judge by it too.
+    if store_file and not (named_by_time_or_state and not selection.paths and not by_position):
         places = _places(home, inventory_once())
     if by_position or by_drawer:
         knows_every_photograph = places is not None and _every_photograph_has_a_card(roots, places)
@@ -936,7 +938,7 @@ def resolve(
         chosen = _chosen(selection, inventory, "cid", boxes=_boxes_of(selection, inventory), game=selection.game)
     captures = _keyed(
         selection, home, roots, chosen, inventory_once, assume_box, variant_default, reads_run,
-        not by_position or knows_every_photograph,
+        not by_position or knows_every_photograph, places,
     )
     if captures is None:
         captures = []
@@ -954,7 +956,7 @@ def resolve(
 
 def _keyed(
     selection, home, roots, chosen, read_inventory, assume_box, variant_default, run_keys=None,
-    positions_ok=True,
+    positions_ok=True, places=None,
 ) -> Optional[List[Any]]:
     """The captures for a `keys`, `run` or store-chosen selection read straight from the chosen
     cards' own photographs, or None where the scan has to answer (a named path, no term that
@@ -1021,7 +1023,7 @@ def _keyed(
         sidecar.load(photo, root=root, box=assume_box, variant_default=variant_default)
         for _, root, photo in found
     ]
-    if from_run and not set(named_keys) <= {c.key for c in loaded if c.has_position}:
+    if from_run and not set(named_keys) <= {_position_key(c, places) for c in loaded if c.has_position}:
         # THE STORE'S CARD AT A KEY IS NOT ALWAYS THE PHOTOGRAPH THAT KEY WAS READ FROM. A run
         # names the keys its sidecars carried then, and a card moved or removed since leaves
         # another card (or none) at that position. The walk finds the photograph by its sidecar.
