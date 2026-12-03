@@ -79,6 +79,7 @@ from pathlib import Path
 from harness.tests import Checks
 from harness.tests.home import run_folder
 from harness.tests.t7.common import (
+    REPO_ROOT,
     QuietHandler,
     _spawn_server,
     capture_payload,
@@ -1608,8 +1609,108 @@ def check_box_walk_equivalence(checks: Checks) -> None:
         checks.ok(not diffs, f"12. {route} answers the pinned rows and positions", "\n".join(diffs[:4]))
 
 
+# --------------------------------------------------------------------------- the set hint's export parses
+
+SET_HINT_ROW = "POST /capture set_hint"
+# One more export than `tcgcsv.read_export` keeps, so a scan through that cache evicts every file before it returns.
+SET_HINT_EXPORTS = tcgcsv._CACHE_MAX + 1
+# Parses per request: the first save reads each export once, an identical second save reads none.
+SET_HINT_BUDGET = {"first": SET_HINT_EXPORTS, "again": 0, "one new export": 1, "one export rewritten": 1}
+# The set the rewritten export names, which no other export holds: the next save must see it.
+REWRITTEN_SET = "Rewritten Set For The Budget"
+# The set of an export that cannot be read at first: its names must appear once it can.
+LOCKED_SET = "Locked Set For The Budget"
+
+
+def _small_export(set_name: str | None = None) -> bytes:
+    """The Riftbound fixture's header and first 20 rows: a real export, cheap to parse many times.
+    `set_name` replaces every row's `Set Name`."""
+    import csv
+    import io
+
+    fixture = tcgcsv.parse((REPO_ROOT / "fixtures" / "riftbound_export_untouched.csv").read_bytes())
+    out = io.StringIO(newline="")
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow(fixture.header)
+    for row in fixture.rows[:20]:
+        cells = dict(row, **({tcgcsv.SET_COLUMN: set_name} if set_name else {}))
+        writer.writerow([cells[column] for column in fixture.header])
+    return out.getvalue().encode(tcgcsv.ENCODING)
+
+
+def check_set_hint_parse_budget(checks: Checks) -> None:
+    """A set-hinted `POST /capture` parses each export on disk once per file version, never once per save.
+
+    INCIDENT: the owner's Riftbound folder held 76 exports, 145 MB. Every capture with a set hint asked
+    `setnames.known_sets`, which parsed all of them through `read_export`'s cache of `_CACHE_MAX` files, so each
+    file was evicted before the scan came back to it: 3.4 s a save, 157 saves in one sitting. The counter is
+    `tcgcsv.parse` calls, the real work, so a cache hit costs nothing and a cache that thrashes shows."""
+    checks.note("")
+    checks.note("SET HINT PARSES — POST /capture with a set_hint parses each export once (pipeline/setnames.py:known_sets)")
+    small = _small_export()
+    measured: dict = {}
+    with isolated_home():
+        exports = files.inventory_dir() / files.EXPORTS_DIRNAME / "riftbound"
+        exports.mkdir(parents=True, exist_ok=True)
+        for n in range(SET_HINT_EXPORTS):
+            (exports / f"export-{n}.csv").write_bytes(small)
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+        origin = capture_server.DEFAULT_ALLOWED_ORIGINS[0]
+        parses: list = []
+        real = tcgcsv.parse
+
+        def counted(*args, **kwargs):
+            parses.append(1)
+            return real(*args, **kwargs)
+
+        # `tcgcsv.parse` alone, not `_Meter`: the meter's photograph-root watch serves reads, not a capture that writes one.
+        tcgcsv.parse = counted
+        try:
+            for label in SET_HINT_BUDGET:
+                if label == "one new export":
+                    (exports / "export-new.csv").write_bytes(small)
+                if label == "one export rewritten":
+                    # In place, at a new size: a memo that ignored the file's version would keep its old names.
+                    (exports / "export-0.csv").write_bytes(_small_export(REWRITTEN_SET))
+                before = len(parses)
+                # A new photograph each time: the same bytes again is the same card, which the store refuses.
+                body = capture_payload(1, game="riftbound", set_hint="Origins")
+                status, answer, _ = request(port, "POST", "/capture", origin=origin, payload=body)
+                checks.ok(status == 201, f"{SET_HINT_ROW} ({label}) answers 201", f"got {status}: {str(answer)[:200]}")
+                measured[label] = len(parses) - before
+        finally:
+            tcgcsv.parse = real
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
+        from pipeline import setnames
+
+        rewritten = REWRITTEN_SET in setnames.known_sets("riftbound")
+        # A read that fails is not kept: once the file reads, its names are there.
+        target = exports / "export-locked.csv"
+        target.write_bytes(_small_export(LOCKED_SET))
+        target.chmod(0)
+        try:
+            unreadable = LOCKED_SET not in setnames.known_sets("riftbound")
+        finally:
+            target.chmod(0o644)
+        readable_again = LOCKED_SET in setnames.known_sets("riftbound")
+    for label, budget in SET_HINT_BUDGET.items():
+        checks.equal(measured.get(label), budget, f"{SET_HINT_ROW}, {label}: export parses")
+    checks.ok(rewritten, "a rewritten export's new set name is known on the next read, not its old names")
+    if os.geteuid() == 0:
+        # Root reads a mode-0 file, so the export is never unreadable and the pair cannot hold.
+        checks.skip("t7-locked-export-as-root", "root reads a mode-0 file; run as a normal user to check a failed read is not kept")
+    else:
+        checks.ok(unreadable, "an export that cannot be read gives no names while it cannot")
+        checks.ok(readable_again, "an export that could not be read once is read again, not kept empty")
+
+
 CHECKS = (
     check_server_read_budget,
+    check_set_hint_parse_budget,
     check_detail_read_budget,
     check_markdown_table_on_hand,
     check_selection_scan_equivalence,
