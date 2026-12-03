@@ -102,9 +102,9 @@ receipt says so and offers no press.
 
 The full checklist adds rows for cards printed in the set that the store has never held, with
 `qty: 0`, not collected. Pokemon can read them offline from `vendor/pokemon-tcg-data/catalog.sqlite`
-(`pipeline/catalog.CatalogIndex`, D15, the catalog is vendored). Riftbound has no vendored
+(`pipeline/catalog.py` `CatalogIndex`, D15, the catalog is vendored). Riftbound has no vendored
 catalog. It would need the TCGplayer catalog the stock photos already read
-(`pipeline/stockimages.StockImages`, D301, stock photos are hotlinked). This is a second step,
+(`pipeline/stockimages.py` `StockImages`, D301, stock photos are hotlinked). This is a second step,
 because it is the only part that needs a catalog and the network.
 
 ## 7. Rulings

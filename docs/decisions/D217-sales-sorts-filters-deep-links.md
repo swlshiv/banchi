@@ -47,8 +47,6 @@ The bucket containing `now`, when the selection reaches today, carries `inProgre
 
 `#/revenue`'s copy is measured with the `#/orders` fixture still live. `copy-budget.spec.ts` seeds real orders and never tears them down. The old ceiling, 56, already reflected that populated screen.
 
-The new ceiling is 64, eight words higher. `Custom` on the period control costs one word. The comparison's "So far, " costs two, only when the current window has not fully elapsed. The `ongoing` bucket costs the other five: its month name, "ongoing," and "orders" against a zero count. It appears on the strip even at $0.00. Each of the eight was asked for in the brief this entry answers. `node scripts/copy-budget.mjs --pin` set the new number.
-
 ### Layout defects found in build
 
 - A fifth `Segmented` option, "Custom", pushed `.bn-head-actions` 11px past a 390px width. It showed only once "Custom" was selected. The fix is narrow: `.revenue-period .bn-seg` wraps at 767px and below. It applies to this screen's instance of the shared `Segmented` control only.

@@ -214,7 +214,7 @@ Each count is per grader, from 3.1's pop report.
 
 ### 4.6 The other prices and their sources
 
-- Raw NM: tcgcsv, through `pipeline/pricehistory.Market`. A second-look match takes the same
+- Raw NM: tcgcsv, through `pipeline/pricehistory.py` `Market`. A second-look match takes the same
   number and name, with the variant words exactly equal.
 - JP and CN raw prices: a one-time PriceCharting web check.
 - PSA 10: PriceCharting, accepted only when the page's TCGplayer id equals ours. Card Ladder has
@@ -249,7 +249,7 @@ These hold until a later route changes them.
     estimate.
 - A rate limit is a refusal, never a retry: its sentence says to try again tomorrow and offers
   no Retry.
-- The grader list on screen copies `store/slabs.GRADERS`, because no route sends it yet. A
+- The grader list on screen copies `store/slabs.py` `GRADERS`, because no route sends it yet. A
   check fails when the two differ.
 - A slab with no label never shows its cert. The screen writes its own receipt sentence then.
 - A login refusal says what to do in plain words, such as "Card Ladder needs you to sign in

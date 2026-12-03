@@ -31,7 +31,7 @@ moves under the name.
 ### 0.2 The rule, in its general form
 
 D145 applied this rule to boxes. A drawer has a `bid` that is never reused. The number on its
-front is a label. The rule now covers cards, photographs and runs. `pipeline/join.Position`
+front is a label. The rule now covers cards, photographs and runs. `pipeline/join.py` `Position`
 computes the label. It stays purely derived.
 
 ### 0.3 The layout: the photograph is named by the card
@@ -207,7 +207,7 @@ and `photos.path` refuses to compose one. The client must not ask for them.
 
 **NEITHER.** These are unchanged, and they are not follow-ups of this work.
 
-- The batch `custom_id` (`identify/sidecar.Capture` calls `f"{box}/{index}"` a stable id).
+- The batch `custom_id` (`identify/sidecar.py` `Capture` calls `f"{box}/{index}"` a stable id).
 - The `identifications` re-key. If any build reads a cid-keyed cache without understanding cid, paid
   answers read as absent, and the next store-wide press bills again. `photo_sha256` must stay on every
   entry as the staleness gate.
@@ -264,7 +264,7 @@ have fired on the owner's store: unmeasured.
 
 ## 2. What stays
 
-- **The label.** `Box 3 - Section 2 - Card 17` is unchanged. `pipeline/join.Position` stays the only label
+- **The label.** `Box 3 - Section 2 - Card 17` is unchanged. `pipeline/join.py` `Position` stays the only label
   formula. `join.departed_label` stays the answer for a card in no slot. The Fulfiller reads it at a 32px floor
   (`make design-check`). A `cid` never appears on his screen.
 - **`store/master.position_key` and `cards.key` (`"<box>/<index>"`).** The position key stays the primary key
@@ -365,8 +365,8 @@ stored harmed nothing. A NULL that reaches disk anyway is healed at the next ope
 | `server/capture_server.do_capture` | `hashlib.sha256(blob).hexdigest()`, passed to `allocate_capture` beside `capture_id`. It is not a member of `CAPTURE_CLAIM_FIELDS`, because a claim survives a re-record and this must not |
 | `server/capture_server.do_reshoot` | nothing. `cid` is untouched. The `reshot` history event carries the new `photo_sha256` |
 | `Inventory.move_card` in `store/master.py` | the tombstone gets `moved:<cid>`, so `cards_cid` does not fire when the transplant keeps the original |
-| `cli/cmd_identify.run` | `item.photo_sha256` |
-| `cli/cmd_emit.run`, `run_merged` | the hash of the resolved photograph, else `nophoto:<key>@` and the report names the position |
+| `cli/cmd_identify.py` `run` | `item.photo_sha256` |
+| `cli/cmd_emit.py` `run`, `run_merged` | the hash of the resolved photograph, else `nophoto:<key>@` and the report names the position |
 | `scripts/demo-seed.build_store` | `sha256(demo-assets/photos/<row.photo>)`. It is deterministic, so an unchanged tree rebuilds byte for byte |
 
 ### 3.5 Previewable
@@ -448,7 +448,7 @@ bytes change.
 - **`events` gains nothing.** `events.position` stays ambiguous across every position key that has opened more than
   one occupancy. Replays disagree on where to bind those lines, so no correct algorithm is fixed yet.
 - **`fulfilment` gains nothing.** Its repair is a payload rewrite, not a column.
-- **`identify/sidecar.Capture` keeps its false claim.** Its key becomes the Batch API `custom_id`. A junk capture
+- **`identify/sidecar.py` `Capture` keeps its false claim.** Its key becomes the Batch API `custom_id`. A junk capture
   deleted mid-box would return paid answers keyed one card off. That has not fired.
 
 ## 5. Ordering rules

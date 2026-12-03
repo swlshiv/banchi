@@ -18,6 +18,7 @@ from .paths_commands import (
     marked_proposed,
     ts_symbols,
 )
+from .selftest_paths_commands_2 import _run_folder
 
 
 def run(ok) -> None:
@@ -234,6 +235,38 @@ def run(ok) -> None:
         ok(len(report.checks[0].findings) == 1,
            "a TS symbol that is not defined is reported, not silently accepted",
            str(report.checks[0].findings))
+
+    print("\na file-and-symbol cite (`file.py` `symbol`) is read against the file's own symbols")
+    with _run_folder() as run_dir:
+        doc = run_dir / "symbol-cite.md"
+
+        def findings_for(line: str):
+            doc.write_text(line + "\n", encoding="utf-8")
+            report = Report()
+            check_paths(report, [doc], {})
+            return report.checks[0].findings
+
+        findings = findings_for("`pipeline/variant.py` `resolve`")
+        ok(not findings, "a python symbol the file defines is no finding", str(findings))
+
+        findings = findings_for("`pipeline/variant.py` `no_such_function`")
+        ok(len(findings) == 1, "a python symbol the file does not define is one finding",
+           str(findings))
+        ok(any("no_such_function" in f.message for f in findings),
+           "that python finding names the missing symbol", str(findings))
+
+        findings = findings_for("`app/src/server.ts` `describeFailure`")
+        ok(not findings, "a TypeScript symbol the file exports is no finding", str(findings))
+
+        findings = findings_for("`app/src/server.ts` `noSuchExport`")
+        ok(len(findings) == 1, "a TypeScript symbol the file does not export is one finding",
+           str(findings))
+        ok(any("noSuchExport" in f.message for f in findings),
+           "that TypeScript finding names the missing symbol", str(findings))
+
+        findings = findings_for("`pipeline/variant.py` and `Anything`")
+        ok(not findings, "two code spans separated by words are not a file-and-symbol cite",
+           str(findings))
 
     print("\nts_symbols reads top-level exports and refuses what it cannot see")
     with tempfile.TemporaryDirectory() as tmp:

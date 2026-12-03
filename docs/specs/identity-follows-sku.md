@@ -49,7 +49,7 @@ SKU       = printing x grade                                      (TCGplayer Id,
   product. If that rule lifts, grade already lives in the SKU table and in `condition`.
 
 Identity derives DOWN from the SKU, never up. The game's own vocabulary reads the printing at read time
-(`pipeline/variant.vocabulary`, and `finishes` and `condition_by_finish` in `pipeline/games.py`). The store
+(`pipeline/variant.py` `vocabulary`, and `finishes` and `condition_by_finish` in `pipeline/games.py`). The store
 never keeps it twice.
 
 ## 3. The data model
@@ -90,7 +90,7 @@ its file. The one writer reads the table, never an export file.
 
 **Not reused, and why.**
 
-- `pipeline/join.Catalog` is the join's candidate universe. Its completeness is the export's (D65). A table of
+- `pipeline/join.py` `Catalog` is the join's candidate universe. Its completeness is the export's (D65). A table of
   every SKU ever seen makes no completeness claim. The join must never read candidates from it.
 - `readings` (D189) is a FULL REPLACE cache. It drops a SKU whose source file goes. The SKU table must never do that.
 - `listings` (D34, D109) holds counts, not product facts. It joins to `skus` on the SKU.
@@ -182,14 +182,14 @@ They restore an undone binding and record a held card.
 
 | writer | what it does |
 |---|---|
-| `cli/cmd_emit.run`, `run_merged` (the join's commit) | upserts the matched rows, then `bind_sku(bound_by=join)` |
+| `cli/cmd_emit.py` `run`, `run_merged` (the join's commit) | upserts the matched rows, then `bind_sku(bound_by=join)` |
 | `server/capture_server.do_review_answer` (D4 candidate, D77 `from_catalog`) | upserts the chosen row, then `bind_sku(bound_by=answer)` |
 | `server/capture_server.do_review_group_answer` (D29) | upserts, then `bind_sku(bound_by=group_answer)` per card |
 | `server/capture_server.do_correct_answer` (D252) | upserts, then `bind_sku(bound_by=correction)`, and the D34 release of the old SKU |
 | `server/capture_server._reverse_answer`, `_reverse_correction` (undo) | `unbind_sku` to the recorded previous binding. Section 8.3 |
 | `server/capture_server.do_confirm_identity` (`POST /inventory/<box>/<index>/confirm`) | `bind_sku(current sku, bound_by=confirm)`. Section 8 |
 | `_keep_export`, `do_live_export`, `cmd_join --export`, `reconcile --live` | fill the table |
-| `Inventory.record_identification` (from `cli/cmd_identify.run`, `codes/scan.py`) | writes `read_*`. On a card with no SKU, the identity follows the read. On a SKU-bound card, the identity stays, and the caller recomputes `read_disputes` |
+| `Inventory.record_identification` (from `cli/cmd_identify.py` `run`, `codes/scan.py`) | writes `read_*`. On a card with no SKU, the identity follows the read. On a SKU-bound card, the identity stays, and the caller recomputes `read_disputes` |
 | `Inventory.move_card` (D83) | clears `sku` and `condition` on the tombstone. The transplant keeps both. A tombstone keeps its identity as frozen history (D134), and the audit exempts `moved` |
 | `scripts/demo-seed.py` | fills the demo store's SKU table from its manifest, sets `read_*`, and calls `bind_sku` (5.9) |
 | `cli/cmd_reconcile.py` listings writes (D87, D109) | `listings` rows only. Never a card's `sku` |
@@ -231,7 +231,7 @@ It must keep comparing the READ. Three builders make an `IdentifiedCard`.
 
 - `cli/resolve.py` builds from a run record's `identification`, which is the read.
 - `cli/resolve.store_payload` (D188) builds from the card, and uses `read_*`.
-- `cli/requeue.identified` (D167) builds from the card, and uses `read_*`.
+- `cli/requeue.py` `identified` (D167) builds from the card, and uses `read_*`.
 
 If a store-backed builder used `card.name`, the D253 check would see the SKU's own name and agree with itself.
 It would then release every disputed card it refreshed. `scripts/identity-readers-selftest.py` holds a mutation
