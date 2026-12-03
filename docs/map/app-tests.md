@@ -93,6 +93,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D5`
 - `app/tests/layoutShift.ts` — The one reader of the browser's `layout-shift` entries: `watchShifts` (an init script), `readShifts`, `sumOf`, `describeShifts` and `markNow`.
   - Decisions: `D313`
+- `app/tests/leaveJudge.ts` — How the leave rule in `request-budget.spec.ts` names a read (method, path, query names) and which reads it charges to the screen that was left.
 - `app/tests/live-reconcile.spec.ts` — The store-wide reconcile in a browser (D87): that it is reachable from #/runs at all, that the preview asks for no write, and that the settle control does not EXIST until the preview has answered — absent rather than disabled, D33's shape applied to the press that settles the ledger.
   - Decisions: `D33`, `D87`, `D118`, `D174`, `D218`, `D7`
 - `app/tests/locating.spec.ts` — Where a card is, said one way (the locating lane): at `1440`, `820`, `720` and `390` in both themes, `#/inventory?box=N&card=<cid>` opens that card; its place names the box by name and never by number; the ruler's ends are section numbers, `back` sits before `front` (card `1` at the far back).
@@ -195,6 +196,8 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D5`, `D275`
 - `app/tests/unit/kit-button-queued.unit.ts` — The kit `Button`'s queued face, lifted from the kit source and run without a browser: `data-busy` queued, `aria-busy` and `aria-disabled`, never `disabled`, a press that never reaches the caller; the busy ring and the plain button as controls.
   - Decisions: `D329`
+- `app/tests/unit/leave-judge.unit.ts` — A keyed read and a bare read of one path are two reads for the leave rule, so the next screen's late keyed read is not charged to the screen left.
+  - Decisions: `D173`
 - `app/tests/unit/lifted.ts` — `lifted`, the one way a unit case runs product code that imports CSS or the browser: it reads the file and asks the TypeScript parser for one top-level function or const.
 - `app/tests/unit/orders-ship-to-of.unit.ts` — `orderBuyers.shipToOf`: the ship-to name is drawn when it differs from the buyer or there is no buyer; a blank ship-to draws nothing.
   - Decisions: `D193`
