@@ -9702,24 +9702,6 @@ async function openStackedMove(page: Page, options: { landingDelayMs?: number } 
   return { wire, before }
 }
 
-/* FORCED RED (diagnosis only): the press goes down on Card 39's Move before the walk lands, and comes up after the landing, which
-   is the press the walk's own move makes under a search. Deterministic where a click's own timing is not. */
-async function pressStackedMoveSplit(page: Page): Promise<void> {
-  const move = copyRow(page, 'Box 7, Section 1, Card 39').getByRole('button', { name: 'Move', exact: true })
-  const at = await move.boundingBox()
-  if (at === null) throw new Error('no Move box')
-  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
-  await page.mouse.down()
-  await expect(page.locator('.card-locations-row.is-current .card-locations-identity')).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
-  await page.mouse.up()
-  const dialog = page.getByRole('dialog', { name: /^Move/ })
-  await expect(dialog, 'the Move press opened its dialog').toBeVisible()
-  await dialog.locator('.bn-pick').click()
-  await page.locator('.bn-pick-opt', { hasText: 'ME01 commons' }).click()
-  await dialog.locator('.bn-section-pick-item').click()
-  await dialog.getByRole('button', { name: 'Move', exact: true }).click()
-}
-
 /** The press the stacked move cases share: Box 7's copy, its Move, then the dialog's Box, section and Move. */
 async function pressStackedMove(page: Page): Promise<void> {
   await copyRow(page, 'Box 7, Section 1, Card 39').getByRole('button', { name: 'Move', exact: true }).click()
@@ -9767,7 +9749,9 @@ test('a move the server fails with a 5xx says the move is unconfirmed, with no T
   /* THE SAME WORDS FOR A MOVE. `doMove` reports a 5xx through `reportWrite`, which names Move, the row's control still on the
      copy, as the one to press again. */
   await openStackedMove(page, { landingDelayMs: 1500 })
-  await pressStackedMoveSplit(page)
+  /* FORCED RED (diagnosis only): read at once, not polled, so the held landing cannot settle the check. */
+  expect(await page.locator('.browse-queued').count(), 'the walk has landed before the press starts').toBe(0)
+  await pressStackedMove(page)
 
   await expectUnconfirmedToast(
     page,
