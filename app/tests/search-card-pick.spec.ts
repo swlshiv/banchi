@@ -1,4 +1,4 @@
-// Protects: Enter on an inventory search that names two or more different cards opens a "Which card?" pick. Choosing a card narrows the box to that card's rows, and Show all or Escape keeps every card.
+// Protects: Enter on an inventory search that names two or more different cards opens a "Which Card?" pick. Choosing a card narrows the box to that card's rows, and Show All or Escape keeps every card.
 // Governs: D213
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
@@ -9,7 +9,7 @@ import { card, group } from './cardFixtures'
  *
  * A search for "rengar" matches two DIFFERENT cards: Rengar, Unseen (two SKUs, the plain
  * printing and "(Alternate Art)") and Rengar, Pouncing. Enter in the search field opens a
- * listbox named "Which card?": one option per distinct card, then "Show all". A distinct card
+ * listbox named "Which Card?": one option per distinct card, then "Show All". A distinct card
  * folds the trailing "(...)" qualifier, so Unseen's two SKUs are ONE option, not two.
  *
  * THE CASES NEVER ASSUME AN OPTION ORDER. Option names are read off the rendered options, and
@@ -128,7 +128,7 @@ async function open(page: Page): Promise<void> {
 sealEveryTest()
 
 /** The pick, by its own name. Its absence is an assertion failure, never a crash. */
-const pick = (page: Page) => page.getByRole('listbox', { name: 'Which card?', exact: true })
+const pick = (page: Page) => page.getByRole('listbox', { name: 'Which Card?', exact: true })
 const pickOptions = (page: Page) => pick(page).getByRole('option')
 
 /** Which distinct card an option's text names, or undefined when it names neither. */
@@ -149,7 +149,7 @@ async function searchFor(page: Page, query: string): Promise<void> {
 
 /** The box shows every card: both printings of Rengar, Unseen and Rengar, Pouncing. */
 async function expectBothCards(page: Page): Promise<void> {
-  await expect(page.locator('.browse-row'), 'Show all keeps every row of the box').toHaveCount(3)
+  await expect(page.locator('.browse-row'), 'Show All keeps every row of the box').toHaveCount(3)
   await expect(page.locator('.browse-row', { hasText: 'Rengar, Unseen' }), 'both printings of Rengar, Unseen stay').toHaveCount(2)
   await expect(page.locator('.browse-row', { hasText: 'Rengar, Pouncing' }), 'Rengar, Pouncing stays').toHaveCount(1)
 }
@@ -181,19 +181,19 @@ for (const width of [1440, 820]) {
       await expectBothCards(page)
     })
 
-    test('Enter opens "Which card?" with one option per distinct card, then Show all', async ({ page }) => {
+    test('Enter opens "Which Card?" with one option per distinct card, then Show All', async ({ page }) => {
       await open(page)
       await searchFor(page, 'rengar')
 
       await page.keyboard.press('Enter')
 
       await expect(pick(page), 'Enter in the search field opens the pick').toBeVisible()
-      await expect(pickOptions(page), 'two distinct cards and Show all: the two SKUs of Rengar, Unseen fold into one option').toHaveCount(3)
+      await expect(pickOptions(page), 'two distinct cards and Show All: the two SKUs of Rengar, Unseen fold into one option').toHaveCount(3)
       await expect(pickOptions(page).filter({ hasText: 'Rengar, Unseen' }), 'one option for Rengar, Unseen, not one per SKU').toHaveCount(1)
       await expect(pickOptions(page).filter({ hasText: 'Rengar, Pouncing' }), 'one option for Rengar, Pouncing').toHaveCount(1)
       await expect(pickOptions(page).filter({ hasText: 'Rengar, Unseen' }), 'the option name starts with the card name, and a count follows').toHaveAccessibleName(/^Rengar, Unseen\b.*\d/)
       await expect(pickOptions(page).filter({ hasText: 'Rengar, Pouncing' }), 'the option name starts with the card name, and a count follows').toHaveAccessibleName(/^Rengar, Pouncing\b.*\d/)
-      await expect(pickOptions(page).last(), 'the last option is Show all').toHaveAccessibleName(/^Show all/)
+      await expect(pickOptions(page).last(), 'the last option is Show All').toHaveAccessibleName(/^Show All/)
     })
 
     test('Enter, then Enter: the first option is active and its card narrows the box', async ({ page }) => {
@@ -256,7 +256,7 @@ for (const width of [1440, 820]) {
       await expectOnlyCard(page, 'Rengar, Unseen')
     })
 
-    test('Escape closes the pick as Show all: focus returns to the search field, the query stays, both cards stay', async ({ page }) => {
+    test('Escape closes the pick as Show All: focus returns to the search field, the query stays, both cards stay', async ({ page }) => {
       await open(page)
       await searchFor(page, 'rengar')
       await page.keyboard.press('Enter')
@@ -270,21 +270,39 @@ for (const width of [1440, 820]) {
       await expectBothCards(page)
     })
 
-    test('Show all by click closes the pick and keeps both cards', async ({ page }) => {
+    test('Show All by click closes the pick and keeps both cards', async ({ page }) => {
       await open(page)
       await searchFor(page, 'rengar')
       await page.keyboard.press('Enter')
       await expect(pick(page), 'Enter opens the pick').toBeVisible()
 
-      await pickOptions(page).filter({ hasText: 'Show all' }).click()
+      await pickOptions(page).filter({ hasText: 'Show All' }).click()
 
-      await expect(pick(page), 'Show all closes the pick').toHaveCount(0)
+      await expect(pick(page), 'Show All closes the pick').toHaveCount(0)
       await expectBothCards(page)
+    })
+
+    test('a click on the count line\'s "Which Card?" press opens the same listbox', async ({ page }) => {
+      await open(page)
+      await searchFor(page, 'rengar')
+      // Scope before subject: the count line's press is drawn before it is clicked, so a
+      // missing press fails as an assert, not a click timeout.
+      const press = page.getByRole('button', { name: 'Which Card?', exact: true })
+      await expect(press, 'two distinct cards: the count line offers the Which Card? press').toBeVisible()
+
+      await press.click()
+
+      await expect(pick(page), 'the count line press opens the pick').toBeVisible()
+      await expect(pickOptions(page), 'the same listbox: two distinct cards and Show All').toHaveCount(3)
     })
 
     test('a query naming one distinct card opens no pick on Enter', async ({ page }) => {
       await open(page)
       await searchFor(page, 'unseen')
+      await expect(
+        page.getByRole('button', { name: 'Which Card?', exact: true }),
+        'one distinct card: the count line offers no Which Card? press',
+      ).toHaveCount(0)
 
       await page.keyboard.press('Enter')
 

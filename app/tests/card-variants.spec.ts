@@ -201,7 +201,7 @@ test.describe('the name -> variant chooser draws real collisions distinctly', ()
 
   test('a set hint shared by two different cards opens no pick on Enter — the walk stays as it was', async ({ page }) => {
     // A copy of the case above with an Enter press. A set hint is a fact about the box, so
-    // Enter on it must open no "Which card?" pick either.
+    // Enter on it must open no "Which Card?" pick either.
     await open(page)
     const answered = page.waitForResponse(/\/search\?/)
     await page.getByPlaceholder('Search').fill('TW01')
@@ -213,7 +213,7 @@ test.describe('the name -> variant chooser draws real collisions distinctly', ()
     await page.keyboard.press('Enter')
 
     await expect(
-      page.getByRole('listbox', { name: 'Which card?', exact: true }),
+      page.getByRole('listbox', { name: 'Which Card?', exact: true }),
       'Enter on a set hint shared by two cards must open no pick',
     ).toHaveCount(0)
     await expect(page.locator('.browse-variants')).toHaveCount(0)
