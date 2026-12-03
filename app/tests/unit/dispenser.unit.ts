@@ -687,7 +687,9 @@ test('7c: a fire before COMPLETE is the card before it, and does not count; the 
   expect(starts()).toBe(2)
   expect(dealer.mayPhotograph?.()).toBe(false) // card 2 is out and not yet delivered
   await dealer.stop()
-  expect(dealer.mayPhotograph?.()).toBe(true) // not dealing: manual capture is never gated
+  expect(dealer.mayPhotograph?.()).toBe(false) // stopped with card 2 still in the air: a fire is the card before
+  await advance(COMPLETE[1])
+  expect(dealer.mayPhotograph?.()).toBe(true) // card 2 landed: not dealing, so a hand may photograph it
 })
 
 const SAVE_WAIT_MS_FOR_TEST = 3_000
@@ -699,4 +701,35 @@ test('7d: a card whose only fire came before COMPLETE is a loud stop, never a si
   expect(starts()).toBe(1)
   expect(read(dealer).state).toBe('stopped')
   expect(read(dealer).said).toMatch(/no photo/i)
+})
+
+test('7e: Stop and Start again before the stopped card lands: its photo is still taken, and the new card still gets its own', async () => {
+  const dealer = (await dealing()) as Gated
+  await advance(300) // card 1 is in the air
+  await dealer.stop()
+  void dealer.start() // waits for card 1's COMPLETE, then deals card 2
+  await advance(130 + 50) // COMPLETE at 420, START 2 goes out
+  expect(starts()).toBe(2)
+  await advance(160) // card 1 settles on the stand at about 560 ms, while START 2 is in the air
+  expect(dealer.mayPhotograph?.()).toBe(true)
+  dealer.photoTaken(ok) // card 1's photo
+  expect(dealer.mayPhotograph?.()).toBe(false) // card 2 has not landed
+  await advance(COMPLETE[1])
+  expect(dealer.mayPhotograph?.()).toBe(true) // card 2 landed and is unphotographed
+  dealer.photoTaken(ok)
+  await advance(DEAL_GAP_MS + 10)
+  expect(starts()).toBe(3)
+  await dealer.stop()
+})
+
+test('7f: a card photographed before Stop gets no second photo while the next START is in the air', async () => {
+  const dealer = (await dealing()) as Gated
+  await advance(500)
+  dealer.photoTaken(ok) // card 1's photo
+  await advance(DEAL_GAP_MS + 10) // START 2 is out
+  await dealer.stop()
+  await advance(400) // card 1 settles again while card 2 is in the air
+  expect(dealer.mayPhotograph?.()).toBe(false)
+  await advance(COMPLETE[1])
+  expect(dealer.mayPhotograph?.()).toBe(true) // card 2 landed: a hand may photograph it
 })
