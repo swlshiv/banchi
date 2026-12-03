@@ -27,7 +27,7 @@ The checks behind `make docs-audit`, one module for each row group, with each ro
   - Decisions: `D16`, `D135`, `D245`, `D60`, `D248`, `D305`
 - `scripts/docs_audit/reasons.py` — The rows over reason codes and their neighbors: motion params, pricing presets, hint reasons, the transport promise and the export request.
   - Decisions: `D22`, `D104`, `D63`, `D65`, `D69`, `D81`, `D84`, `D86`, `D138`
-- `scripts/docs_audit/records.py` — The rows over the decision, gate and debt records: decision ids, id claims, numbering growth, heading structure and the debts index.
+- `scripts/docs_audit/records.py` — The rows over the decision, gate and debt records: decision ids, id claims, heading structure and the debts index.
   - Decisions: `D92`, `D140`, `D16`, `D2`, `D50`, `D60`, `D182`, `D149`, `D160`, `D280`
 - `scripts/docs_audit/registry_scopes.py` — The rows over the check registry, the commit path, the suite lock, the browser, spec, serve and guard scopes, and how callers invoke the audit.
   - Decisions: `D92`, `D18`, `D80`, `D43`, `D122`, `D141`, `D136`, `D74`, `D215`, `D247`
