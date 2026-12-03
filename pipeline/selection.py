@@ -37,13 +37,14 @@ and `game` terms choose.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from pipeline import games
-from store import master
+from store import db, files, master
 from store import photos
 
 # HOW MANY KEYS ONE SELECTION MAY NAME. The bound is `ARG_MAX` and not a judgement about how
@@ -725,6 +726,31 @@ def _chosen(
     return chosen
 
 
+def _every_photograph_has_a_card(roots: Sequence[Path], home: Path, inventory: master.Inventory) -> bool:
+    """Is every photograph under `roots` a card's own, at its name or at its legacy address?
+
+    NAMES ONLY AND NO FILE IS OPENED OR STAT'D: one `os.walk` (about 0.09 s over the owner's 5,310
+    photographs, against the 1 to 3 s the walk `scan` makes reads) and one column read of
+    `(box, idx, cid)` (6 ms). A photograph the walk finds that no card names is a stray, and the
+    answer is then False, so the caller scans. `sidecar.PHOTO_SUFFIXES` decides what a photograph is,
+    as `scan` does.
+    """
+    from identify import sidecar
+
+    known = set()
+    for _, (box, idx, cid) in inventory.cards.select(("box", "idx", "cid")):
+        if photos.is_photo_cid(cid):
+            known.add(os.fspath(photos.path(cid, home)))
+        if box is not None and idx is not None:
+            known.add(os.fspath(photos.legacy_path(box, idx, home)))
+    for root in roots:
+        for folder, _, names in os.walk(root):
+            for name in names:
+                if os.path.splitext(name)[1].lower() in sidecar.PHOTO_SUFFIXES and os.path.join(folder, name) not in known:
+                    return False
+    return True
+
+
 def resolve(
     selection: Selection,
     home: Path,
@@ -753,6 +779,14 @@ def resolve(
     position or drawer. `scanned` is the number of photographs read: every photograph on the
     full-scan path, and only the chosen cards' on the fast one, so it is a count of reading and
     never of what the store holds.
+
+    A `box`, `bid`, `section` or `game` selection with no `state` or `since` takes the fast path
+    only when the store has a card for every photograph under the roots
+    (`_every_photograph_has_a_card`); a photograph with no card sends it to the scan, which keeps
+    the answer the scan's. What the fast path still differs on is a photograph whose sidecar claims
+    another drawer than its own card's (a card moved after its capture): `narrow` judges the
+    sidecar, so that photograph is returned for the drawer its sidecar names only if the card is
+    in it.
 
     RAISES `FileNotFoundError` (`.filename` is the root) for a root that is not a directory, as
     `sidecar.scan` does.
@@ -785,13 +819,24 @@ def resolve(
     chosen = None
     if selection.state is not None or selection.since is not None:
         chosen = _chosen(selection, inventory_once(), "cid")
-    elif selection.answered_by_store and not (selection.keys or selection.run or selection.paths):
+    elif (
+        selection.answered_by_store
+        and not (selection.keys or selection.run or selection.paths)
+        # A STORE THAT IS NOT THERE KNOWS NO CARD, and opening it would create it: a free read
+        # writes nothing. Its photographs are then all strays, so the scan answers.
+        and db.path(files.inventory_dir()).is_file()
+    ):
         # A DRAWER OR A GAME WITH NO STATE OR TIME TO START FROM: the cards in those drawers, of
         # that game. With a `state` or `since` the cards are already few and the drawer term
         # stays `narrow`'s, as it always was, so a photograph filed under another card's name
         # whose sidecar claims the drawer is still found, exactly as the scan finds it.
+        # AND ONLY WHEN THE STORE KNOWS EVERY PHOTOGRAPH, which one directory listing and one column
+        # read decide. A photograph with no card is still a capture the scan would return for its
+        # sidecar's drawer, and the first promise of `identify/sidecar.py` is that a photograph is
+        # never skipped, so a store with one such file walks as it always did.
         inventory = inventory_once()
-        chosen = _chosen(selection, inventory, "cid", boxes=_boxes_of(selection, inventory), game=selection.game)
+        if _every_photograph_has_a_card(roots, home, inventory):
+            chosen = _chosen(selection, inventory, "cid", boxes=_boxes_of(selection, inventory), game=selection.game)
     captures = _keyed(selection, home, roots, chosen, inventory_once, assume_box, variant_default, reads_run)
     if captures is None:
         captures = []

@@ -881,6 +881,7 @@ UNSCOPED_WALK_ALLOWED: FrozenSet[Tuple[str, str, str]] = frozenset({
     ("pipeline/holdings.py", "on_hand_quantities", "select"),   # a store-wide on-hand count by SKU, one pass per call
     ("pipeline/holdings.py", "on_hand_names", "select"),   # a store-wide on-hand name lookup, one pass per call
     ("pipeline/holdings.py", "sealed_excluded_count", "select"),   # a store-wide count of excluded sealed cards, one pass per call
+    ("pipeline/selection.py", "_every_photograph_has_a_card", "select"),   # one column read of (box, idx, cid), 6 ms over 5,310 cards, to learn whether any photograph on disk belongs to no card; it is a membership test against every photograph, so it cannot take an equality filter. It buys skipping the walk that reads every sidecar (1 to 3 s).
     ("pipeline/pricearchive.py", "rows_from_store", "select"),   # the price-history archive sweep reads every card once, by design
 })
 # STORE-SCALING ITEM 8 REMOVED `do_search`'s ROW: the O(cards) walk over
@@ -907,7 +908,7 @@ UNSCOPED_WALK_ALLOWED: FrozenSet[Tuple[str, str, str]] = frozenset({
 # list already: the question it answers ("what game/set/rarity values exist, and how many
 # of each") is a store-wide aggregate by definition, over the same `GET /boxes` route that
 # already pays `_box_row`'s O(cards) cost once per box. Named as a cost paid, not hidden.
-UNSCOPED_WALK_EXPECTED = 14
+UNSCOPED_WALK_EXPECTED = 15
 
 # Expensive store calls made once per loop item: (path, function, callee). The count only goes down; see `check_loop_expensive`.
 LOOP_EXPENSIVE_ALLOWED: FrozenSet[Tuple[str, str, str]] = frozenset({
