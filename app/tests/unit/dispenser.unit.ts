@@ -733,3 +733,48 @@ test('7f: a card photographed before Stop gets no second photo while the next ST
   await advance(COMPLETE[1])
   expect(dealer.mayPhotograph?.()).toBe(true) // card 2 landed: a hand may photograph it
 })
+
+test('7g: the stopped card never lands and is written off: nothing is owed, the new card is gated like any other', async () => {
+  reset([[null, 0], COMPLETE, COMPLETE])
+  const dealer = (createDealer as unknown as (o?: unknown) => Saver)() as Gated
+  await dealer.connect()
+  await flush()
+  void dealer.start()
+  await advance(300) // START 1 gets no COMPLETE
+  await dealer.stop()
+  void dealer.start() // waits for card 1, written off after 1 s
+  await advance(1_100)
+  expect(starts()).toBe(2)
+  expect(dealer.mayPhotograph?.()).toBe(false) // card 2 is in the air; no photo is owed to card 1
+  await advance(COMPLETE[1]) // card 2 lands
+  dealer.photoTaken(ok) // card 2's own photo, not an owed one
+  await advance(DEAL_GAP_MS + 10)
+  expect(starts()).toBe(3)
+  await dealer.stop()
+})
+
+test('7h: an owed photo expires after SAVE_WAIT_MS: a Start after that gates its first card normally', async () => {
+  const dealer = (await dealing()) as Gated
+  await advance(300)
+  await dealer.stop()
+  await advance(3_300) // card 1 landed, nobody photographed it, the debt ran out
+  void dealer.start()
+  await advance(0)
+  expect(starts()).toBe(2)
+  expect(dealer.mayPhotograph?.()).toBe(false)
+  await dealer.stop()
+})
+
+test('7i: the new run\'s own COMPLETE ends what the stopped card was owed', async () => {
+  const dealer = (await dealing()) as Gated
+  await advance(300)
+  await dealer.stop()
+  void dealer.start()
+  await advance(130) // card 1's COMPLETE; START 2 goes out
+  expect(dealer.mayPhotograph?.()).toBe(true) // card 1 landed and is owed
+  await advance(COMPLETE[1]) // card 2's COMPLETE; card 1's photo never came
+  dealer.photoTaken(ok) // this is card 2's photo
+  await advance(DEAL_GAP_MS + 10)
+  expect(starts()).toBe(3) // it counted for card 2
+  await dealer.stop()
+})

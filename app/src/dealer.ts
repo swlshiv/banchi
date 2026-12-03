@@ -183,7 +183,14 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
       clearTimeout(settle)
       cards += 1
       onMark?.('complete', sent)
-      if (owed) owedLanded = true
+      if (owed) {
+        // The stopped card's COMPLETE comes before the run that follows it begins; the new run's own COMPLETE ends the debt.
+        if (state !== 'dealing') owedLanded = true
+        else {
+          owed = false
+          clearTimeout(owedTimer)
+        }
+      }
       if (state === 'dealing') {
         completed = true
         if (taken) next()
@@ -264,6 +271,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     begin()
   }
   function begin(): void {
+    if (!owedLanded) owed = false // the stopped card never came: nothing is owed
     cards = 0
     sent = 0
     out = new Set()
