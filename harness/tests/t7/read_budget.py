@@ -1964,6 +1964,39 @@ def check_memo_market_disk_reads(checks: Checks) -> None:
         checks.equal(fetched, [], "every list was on disk, so no request reached the network")
 
 
+def check_memo_same_size_rewrite(checks: Checks) -> None:
+    """`file_version` keys a file on its change time as well. A rewrite that keeps the size and pins the modification time
+    back with `os.utime` (`cmd_join` does this for `pricing.json`) is a new version: the memo misses and serves the new
+    bytes. Without the change time in the key, both values are equal, so the memo serves the old answer."""
+    checks.note("")
+    checks.note("MEMO SAME-SIZE REWRITE — a rewrite that pins the modification time is still a new version")
+    memo = _memo(pipeline_routes, "_PRICING_TABLES")
+    if not _counted(checks, "pipeline_routes._PRICING_TABLES", memo):
+        return
+    with run_folder() as folder:
+        table = folder / "pricing.json"
+        old = b'{"snap_at": "2026-01-02", "skus": []}\n'
+        new = b'{"snap_at": "2026-01-03", "skus": []}\n'
+        table.write_bytes(old)
+        pinned = table.stat()
+        before = memo.misses
+        first = pipeline_routes._read_pricing(table)
+        checks.equal(memo.misses - before, 1, "the first read of the prices file adds one miss")
+        checks.equal(first["snap_at"], "2026-01-02", "the first read answers the bytes on disk")
+        table.write_bytes(new)
+        os.utime(table, ns=(pinned.st_atime_ns, pinned.st_mtime_ns))
+        after = table.stat()
+        checks.ok(
+            after.st_size == pinned.st_size and after.st_mtime_ns == pinned.st_mtime_ns,
+            "the rewrite keeps the size and the modification time is pinned back",
+            f"size {pinned.st_size} -> {after.st_size}, mtime {pinned.st_mtime_ns} -> {after.st_mtime_ns}",
+        )
+        before = memo.misses
+        second = pipeline_routes._read_pricing(table)
+        checks.equal(memo.misses - before, 1, "a same-size rewrite with its modification time pinned back adds one miss")
+        checks.equal(second["snap_at"], "2026-01-03", "the memo serves the new bytes, not the value it held")
+
+
 CHECKS = (
     check_server_read_budget,
     check_set_hint_parse_budget,
@@ -1983,6 +2016,7 @@ CHECKS = (
     check_memo_held_pricing,
     check_memo_held_receipts,
     check_memo_held_trends,
+    check_memo_same_size_rewrite,
 )
 
 
