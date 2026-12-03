@@ -821,9 +821,9 @@ def _run_box(manifest: dict) -> Optional[int]:
     scope — written for the run an agent starts in a terminal, which `_scope_for` has given a
     scope block of its own since D145. Measured on the operator's runs: `2026-09-02-box6-01`'s
     65 cards are all in box 3 today and `2026-08-29-box1-01`'s 99 are too, while the regex
-    answers 6 and 1 without hesitating. A directory name is a CONVENTION — the sidecar is the
-    claim (`identify/sidecar.py`) — and `--box` is a filter over what each capture recorded
-    precisely because of those two runs.
+    answers 6 and 1 without hesitating. A directory name is a CONVENTION — the card record is the
+    claim, and the sidecar only where a photograph has no card — and `--box` is a filter over the
+    drawer the card is in precisely because of those two runs.
 
     `None` IS THE HONEST ANSWER AND IS WHAT THE READERS WANTED ALL ALONG. `_summary` draws no
     drawer label for it (`runScope.ts:runBoxLabel` returns null), `refuse_reallocated` has

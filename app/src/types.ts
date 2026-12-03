@@ -2920,7 +2920,7 @@ export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, '
  *  `whole_box` IS COUNTED AND NO LONGER INFERRED FROM A PATH. It means what it has always meant
  *  — this run read every photograph the drawer holds — and it is answered by counting the
  *  drawer's own directory, because under a selection the path is the scan ROOT and the drawer is
- *  a filter over what each capture recorded. No temporary directory is built for either case any
+ *  a filter over the drawer each card's record names. No temporary directory is built for either case any
  *  more: a ticked selection is a list of position keys on the wire. */
 export type RunScope = {
   box: number

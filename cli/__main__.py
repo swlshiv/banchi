@@ -156,7 +156,7 @@ def build_parser() -> argparse.ArgumentParser:
     identify.add_argument(
         "--box",
         action="append",
-        help="only cards whose SIDECAR records this box (not the path). Comma-separated or "
+        help="only cards the store has in this box now (not the path, and not the box a sidecar kept). Comma-separated or "
         "repeatable, so `--box 3,5` is one selection over two drawers.",
     )
     identify.add_argument(
@@ -197,7 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
     # RENAMED FROM `--box`, AND IT IS NOT THE SAME JOB WEARING A LONGER NAME. This FILLS a gap:
     # `sidecar.scan(box=...)` supplies a box for a photograph whose sidecar and filename carry
     # none, which is the no-card-is-lost path for a pile somebody dropped on the desk. `--box`
-    # above FILTERS on what each capture recorded. Two opposite jobs under one name is how a
+    # above FILTERS on the drawer the card's record names. Two opposite jobs under one name is how a
     # press aimed at box 3 quietly relabels an unpositioned photograph as box 3 — so the fill
     # keeps the verb and the filter keeps the noun.
     #

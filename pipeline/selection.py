@@ -23,14 +23,14 @@ overrode another.
 
 THE ROOTS ARE PATHS AND THE TERMS ARE FACTS ABOUT CARDS, which is the one asymmetry worth
 knowing. `captures/cards/box3` is a CONVENTION — `identify/sidecar.py`'s own header says the
-box marker in a path is a recovery route and the sidecar is the claim — and this store has two
+box marker in a path is a recovery route and the card record is the claim — and this store has two
 runs that prove it: `2026-08-29-box1-01`'s 99 cards and `2026-09-02-box6-01`'s 65 are all in
 box 3 today, while the path says 1 and 6. So `--box 3` filters on the drawer the card record names, or
 on what the sidecar RECORDED for a photograph with no card, and never on where the file sits.
 Pointing at a path is how you say "these photographs", not "this drawer".
 
 `narrow` READS NOTHING: `needs_store` and `needs_run` say what a caller has to fetch, and it
-takes them as arguments, so the harness can drive every branch without a store. `resolve` is the
+takes them, and the `places` of each photograph's card, as arguments, so the harness can drive every branch without a store. `resolve` is the
 reader, and a selection with no path reads only the sidecars of the cards the store says it
 names: its `keys`, its `run`'s keys, or the cards its `state`, `since`, `box`, `bid`, `section`
 and `game` terms choose.
@@ -190,10 +190,10 @@ class Selection:
     def needs_store(self) -> bool:
         """Do any of these terms have to be looked up in the store to JUDGE a capture?
 
-        `box`, `game` and `keys` are judged by the sidecars alone — `Capture` carries all
-        three — so `narrow` takes no store for them. The four here cannot be: an id and a
-        section are the registry's, and a state and a capture time are the card record's.
-        `answered_by_store` below is the other question: which photographs `resolve` reads.
+        `narrow` takes the store for an id and a section (the registry's) and a state and a
+        capture time (the card record's). `box` and `game` are judged by the card record too, but
+        through `places`, which `resolve` reads; `keys` are the sidecar's key. `answered_by_store`
+        below is the other question: which photographs `resolve` reads.
         """
         return bool(self.bid or self.section or self.state or self.since)
 
@@ -202,8 +202,8 @@ class Selection:
         """Does the store pick which photographs `resolve` reads, so no walk is needed?
 
         `box`, `bid`, `section`, `game`, `state` and `since` are columns of the card record,
-        and `section` always comes with a box or an id (`check`). `narrow` still judges each
-        photograph read by what its sidecar recorded, so the store only narrows the reading.
+        and `section` always comes with a box or an id (`check`). `narrow` then judges each
+        photograph read, by its card's record, so the store only narrows the reading.
         `keys` and `run` name positions and are answered by `resolve` through the store a
         different way.
         """
@@ -561,6 +561,22 @@ def check(selection: Selection) -> Selection:
 # ------------------------------------------------------------------------------- the filter
 
 
+def _placed(capture: Any, places: Optional[Dict[str, Tuple[Any, Any, str]]]) -> Tuple[Any, Any, str]:
+    """The `(box, index, game)` the drawer terms and the run's drawer judge this capture by: its
+    card's record where it has a card, and what its sidecar recorded where it has none."""
+    if places is not None:
+        found = places.get(os.fspath(capture.photo))
+        if found is not None:
+            return found
+    return (capture.box, capture.index, capture.game_or_default)
+
+
+def _position_key(capture: Any, places: Optional[Dict[str, Tuple[Any, Any, str]]]) -> Optional[str]:
+    """`box/index` where the capture's card is now, else its sidecar's key, else None."""
+    box, index, _ = _placed(capture, places)
+    return None if box is None or index is None else f"{box}/{index}"
+
+
 def narrow(
     selection: Selection,
     captures: Sequence[Any],
@@ -591,21 +607,13 @@ def narrow(
     """
     out = list(captures)
 
-    def placed(capture) -> Tuple[Any, Any, str]:
-        """The `(box, index, game)` a drawer term judges this capture by."""
-        if places is not None:
-            found = places.get(os.fspath(capture.photo))
-            if found is not None:
-                return found
-        return (capture.box, capture.index, capture.game_or_default)
-
     if selection.bid is not None and inventory is None:  # pragma: no cover — a caller that ignored `needs_store`
         raise SelectionError("selection_invalid", "`bid` needs the store to resolve.")
     boxes = _boxes_of(selection, inventory)
 
     if boxes is not None:
         wanted_boxes = set(boxes)
-        out = [c for c in out if placed(c)[0] is not None and int(placed(c)[0]) in wanted_boxes]
+        out = [c for c in out if _placed(c, places)[0] is not None and int(_placed(c, places)[0]) in wanted_boxes]
 
     if selection.section is not None:
         if inventory is None:  # pragma: no cover — a caller that ignored `needs_store`
@@ -640,13 +648,13 @@ def narrow(
         out = [
             c
             for c in out
-            if placed(c)[1] is not None
-            and order.of(placed(c)[1]) >= start
-            and (end is None or order.of(placed(c)[1]) < end)
+            if _placed(c, places)[1] is not None
+            and order.of(_placed(c, places)[1]) >= start
+            and (end is None or order.of(_placed(c, places)[1]) < end)
         ]
 
     if selection.game is not None:
-        out = [c for c in out if placed(c)[2] == selection.game]
+        out = [c for c in out if _placed(c, places)[2] == selection.game]
 
     if selection.keys is not None:
         wanted = set(selection.keys)
@@ -667,8 +675,10 @@ def narrow(
         # A PHOTOGRAPH THE STORE HAS NO RECORD OF IS DROPPED BY THESE TWO TERMS AND NOTHING
         # ELSE. Both ask a question only a card record can answer, so a capture with no record
         # has no answer — and the honest reading of "the cards in state `captured`" is the ones
-        # the store says are, not those plus the ones it has never heard of.
-        out = [c for c in out if c.has_position and c.key in wanted]
+        # the store says are, not those plus the ones it has never heard of. A CARD MOVED AFTER ITS
+        # CAPTURE IS JUDGED BY WHERE ITS RECORD SAYS IT IS NOW, not by the key its sidecar kept
+        # (waiting-page item 178): the card is in the answer, whichever drawer it left.
+        out = [c for c in out if _position_key(c, places) in wanted]
 
     return out
 
@@ -713,9 +723,8 @@ def _chosen(
     `_keyed` finds the photographs by these names, so the two cannot disagree on the cards.
 
     `state` and a drawer are equality reads on indexed columns. `since` and `game` are judged on
-    the rows read. A card with no `game` claim is the default game's, as `Capture.game_or_default`
-    reads a sidecar with none, and a claim is compared stripped and lower-cased as `sidecar.load`
-    keeps it.
+    the rows read. A card with no `game` claim is the default game's, and a claim is compared
+    stripped and lower-cased, as `_places` keeps it for `narrow`.
     """
     if selection.state is not None:
         master.check_state(selection.state)
@@ -804,8 +813,9 @@ def resolve(
     store: the chosen cards are one column read, a card knows its photograph, and only those
     sidecars are read, so a press over k cards reads about k sidecars and not every one in the
     store (5,310 on the owner's), the walk this avoids.
-    THE SET IS THE SAME AS THE SCAN'S, and `narrow` still runs over it, so every other term and
-    the key test itself judge what each sidecar RECORDED. A `keys` selection takes the fast
+    THE SET IS THE SAME AS THE SCAN'S, and `narrow` still runs over it. It judges the drawer
+    terms, `state` and `since` by the card's record where the photograph has a card, and the
+    `keys` and `run` tests by the key each sidecar RECORDED. A `keys` selection takes the fast
     path only when the store has a card for every photograph under the roots and every key
     resolves to a card with a photograph on disk; otherwise it falls back to the full scan, so a
     photograph the store has no record of is still found. A `run`
@@ -814,7 +824,7 @@ def resolve(
     moved since is still found by the walk. A store-chosen selection never falls back: it keeps
     a chosen card's photograph at either address, drops a chosen card that has none, and drops
     a photograph that belongs to no chosen card even when its sidecar claims a chosen card's
-    position or drawer. `scanned` is the number of photographs read: every photograph on the
+    position or drawer, and a chosen card is judged by its record, so a moved card is in. `scanned` is the number of photographs read: every photograph on the
     full-scan path, and only the chosen cards' on the fast one, so it is a count of reading and
     never of what the store holds.
 
@@ -822,10 +832,9 @@ def resolve(
     and a `run` take the fast path only when the store file exists and has a card for every
     photograph under the roots (`_every_photograph_has_a_card`); a photograph with no card sends
     them to the scan, which keeps the answer the scan's. The file is looked for before any store
-    read, so a free read of a home with no store creates none. What the fast path still differs on is a photograph whose sidecar claims
-    another drawer than its own card's (a card moved after its capture): `narrow` judges the
-    sidecar, so that photograph is returned for the drawer its sidecar names only if the card is
-    in it.
+    read, so a free read of a home with no store creates none: every store read is then an empty
+    inventory's. A card moved after its capture keeps the sidecar it was captured with, so the
+    drawer terms judge by its record and the scan fallback agrees with the store path.
 
     RAISES `FileNotFoundError` (`.filename` is the root) for a root that is not a directory, as
     `sidecar.scan` does.
@@ -840,10 +849,14 @@ def resolve(
         if not root.is_dir():
             raise FileNotFoundError(2, "capture directory not found", str(root))
     held: List[master.Inventory] = []
+    # A STORE WITH NO FILE IS AN EMPTY STORE, and opening it would create it: a free read writes
+    # nothing. So every store read below is answered by an empty inventory (no card, no drawer,
+    # no divider) where the file is not there, which is exactly what a freshly created store holds.
+    store_file = db.path(files.inventory_dir()).is_file()
 
     def inventory_once() -> master.Inventory:
         if not held:
-            held.append(read_inventory())
+            held.append(read_inventory() if store_file else master.Inventory())
         return held[0]
 
     # A run's key list is read once: `_keyed` finds photographs by it and `narrow` judges by it.
@@ -857,7 +870,7 @@ def resolve(
     reads_run = run_keys_once if run_keys is not None else None
     # A STORE WITH NO FILE HAS NO DRAWER, and opening it would create it: a `bid` is refused as unknown
     # without a read, as the open store would refuse it.
-    if selection.bid is not None and not db.path(files.inventory_dir()).is_file():
+    if selection.bid is not None and not store_file:
         _boxes_of(selection, None)
     # THE STORE ANSWERS A POSITIONAL OR A DRAWER SELECTION ONLY WHEN IT KNOWS EVERY PHOTOGRAPH. A
     # photograph with no card is still a capture the scan returns for the position or drawer its
@@ -880,7 +893,6 @@ def resolve(
     # THE DRAWER TERMS JUDGE BY THE CARD'S RECORD where a photograph has a card, on every path below,
     # the scan's included, so the store's answer and the scan's agree.
     drawer_terms = bool(selection.box or selection.bid or selection.section or selection.game)
-    store_file = db.path(files.inventory_dir()).is_file()
     named_by_time_or_state = selection.state is not None or selection.since is not None
     places = None
     knows_every_photograph = True
@@ -892,14 +904,15 @@ def resolve(
         knows_every_photograph = places is not None and _every_photograph_has_a_card(roots, places)
     chosen = None
     if named_by_time_or_state:
-        chosen = _chosen(selection, inventory_once(), "cid", *(("game",) if drawer_terms else ()))
-        if drawer_terms and places is None:
+        # WITH THEIR GAME, so `narrow` judges each chosen card by its record: its position for
+        # `state` and `since`, its drawer and game for the drawer terms.
+        chosen = _chosen(selection, inventory_once(), "cid", "game")
+        if places is None:
             places = _places_of(chosen, home)
     elif by_drawer and knows_every_photograph:
         # A DRAWER OR A GAME WITH NO STATE OR TIME TO START FROM: the cards in those drawers, of
         # that game. With a `state` or `since` the cards are already few and the drawer term
-        # stays `narrow`'s, as it always was, so a photograph filed under another card's name
-        # whose sidecar claims the drawer is still found, exactly as the scan finds it.
+        # stays `narrow`'s, which judges it by each card's record.
         inventory = inventory_once()
         chosen = _chosen(selection, inventory, "cid", boxes=_boxes_of(selection, inventory), game=selection.game)
     captures = _keyed(
@@ -1001,8 +1014,15 @@ def scope_block(
     *,
     home: Path,
     inventory: Optional[master.Inventory] = None,
+    places: Optional[Dict[str, Tuple[Any, Any, str]]] = None,
 ) -> Optional[Dict[str, Any]]:
     """WHICH DRAWER THIS RUN TURNED OUT TO BE OVER — the manifest's `scope`, from the cards.
+
+    A CARD IS IN THE DRAWER ITS RECORD NAMES, as the drawer terms judge it (waiting-page item 177),
+    and a photograph with no card, or no `inventory`, is in the one its sidecar names. So a press on
+    a drawer that holds a moved-in card records that drawer, and `refuse_reallocated` (D36), the
+    drawer label (D56) and D166's one-box rule read the drawer the card is in. `places` is `_places`'s
+    answer when the caller has it; it is read from `inventory` otherwise.
 
     ONE IMPLEMENTATION, AND THERE WERE TWO. `cli/cmd_identify.py:_scope_for` built this block
     for a terminal run and `server/pipeline_routes.py:_resolve_scope` built it for a pressed
@@ -1033,11 +1053,14 @@ def scope_block(
     drawer holds? One `glob`, and it is right for a press over the store that swept up all of
     box 3 as well as for a press aimed at it.
     """
-    boxes = {int(c.box) for c in captures if c.box is not None}
+    if places is None and inventory is not None:
+        places = _places(home, inventory)
+    drawers = [_placed(c, places)[0] for c in captures]
+    boxes = {int(drawer) for drawer in drawers if drawer is not None}
     if len(boxes) != 1:
         return None
     box = boxes.pop()
-    mine = [c for c in captures if c.box is not None and int(c.box) == box]
+    mine = [c for c, drawer in zip(captures, drawers) if drawer is not None and int(drawer) == box]
     own = home.joinpath(*CAPTURES) / f"box{box}"
     try:
         held = sum(

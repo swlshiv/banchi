@@ -319,9 +319,10 @@ def _scope_for(items: List["Item"], inventory: master.Inventory) -> Optional[dic
     the question the field has always meant, and it is right for a press over the store that
     swept up all of box 3 as well as for one aimed at it.
 
-    THE BOX STILL COMES FROM THE SIDECARS AND NOT FROM THE PATH, and two boxes still get NO
-    scope rather than a guessed one. That was D180's rule and it is the one part of that entry
-    this change keeps: a scope block naming one of two drawers would be a claim about cards it
+    THE BOX COMES FROM THE CARD RECORD WHERE A PHOTOGRAPH HAS A CARD, THE SIDECAR WHERE IT HAS NONE,
+    AND NEVER FROM THE PATH, and two boxes still get NO scope rather than a guessed one. A card
+    moved after its capture is in the drawer it moved to (D180, waiting-page item 177). The no-guess
+    rule is the part of D180 this change keeps: a scope block naming one of two drawers would be a claim about cards it
     is wrong about, and the run that produced this function — `2026-08-29-box1-01`, whose 99
     cards are all in box 3 — is what a guess costs.
     """
