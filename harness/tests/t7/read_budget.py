@@ -376,13 +376,16 @@ BUDGET = {
     '_SHIPPING_BATCH_LABELS_PDF_RE': {"status": 404},
     'POST /pipeline/waiting': {"status": 200, 'sql': 11, 'store_read': 1, 'read_sidecar': 21},
     'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
-    'POST /pipeline/preflight': {"status": 200, 'sql': 21, 'store_read': 2, 'read_sidecar': 21},
-    # 35 statements: 34 before the keyed guard, plus its one column read of (box, idx, cid) that proves every photograph is a card's.
-    'POST /pipeline/preflight keys': {"status": 200, 'sql': 35, 'json_loads': 3, 'store_read': 3, 'read_sidecar': 2},
+    # 22 statements: 21 before `scope_block`'s one column read of the card records (`_places`), which the three preflight routes make.
+    # Measured three times and at both sizes, the same.
+    'POST /pipeline/preflight': {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': 21},
+    # 36 statements: 34 before the keyed guard, plus its one column read of (box, idx, cid) that proves every photograph is a card's,
+    # plus `scope_block`'s read of the card records.
+    'POST /pipeline/preflight keys': {"status": 200, 'sql': 36, 'json_loads': 3, 'store_read': 3, 'read_sidecar': 2},
     # The same keys on the fixture WITH unowned photographs. The keyed guard sends the press to the scan, which reads every
     # sidecar under the roots: correctness over speed where a hand-filed photograph exists, so a stray is never skipped.
     # The sidecar count grows with those photographs by design, and is not in `SIDECAR_FLAT`.
-    STRAY_KEYS_ROW: {"status": 200, 'sql': 33, 'json_loads': 1, 'store_read': 3, 'read_sidecar': 21},
+    STRAY_KEYS_ROW: {"status": 200, 'sql': 34, 'json_loads': 1, 'store_read': 3, 'read_sidecar': 21},
     'POST /orders/walk-plan': {"status": 200, 'sql': 28, 'json_loads': 30, 'places': 1, 'store_read': 1},
     # Two store opens (the selection's and the claims'), 11 statements each. `read_sidecar` is the WAITING_ANSWER cards' own sidecars and nothing else.
     STATE_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
@@ -935,21 +938,19 @@ def check_markdown_table_on_hand(checks: Checks) -> None:
 
 OLD, NEW, SINCE = "2026-03-01T10:00:00+00:00", "2026-05-01T10:00:00+00:00", "2026-04-01"
 
-# `(payload, the position keys the full scan keeps, in order)`, for the world `_equivalence_world` builds. Two keys
-# repeat on purpose: `4/1` is the key of two photographs. Why each answer is what it is:
-#   scan order is the `captures/cards` root first (path order), then the `photos` root (digest order, 9 a b c d e f).
-#   7/1 is a legacy-address photograph. 3/1 is card 2/1's photograph, whose sidecar says box 3 but whose card is in box 2:
-#   a drawer term judges the card's drawer where a photograph has a card, so `box` 3 keeps none of it (and keeps 3/1 for `state` alone).
-#   4/1 twice is card 4/4's photograph (its sidecar says 4/1) and card 4/1's own.
-#   Every photograph kept belongs to a card the state and since terms choose, so an answer built from the chosen cards'
-#   own photographs can equal the scan here. A photograph that claims a chosen key and belongs to no chosen card is
-#   `check_selection_drops_strays`'s case, and the scan and the answer differ on it by ruling.
-#   4/7 (card 4/3's sidecar), 4/9 and 6/1 (photographs no card is at) and 5/1, 5/2 (cards with no photograph) are never kept.
+# `(payload, the position keys the answer keeps, in order)`, for the world `_equivalence_world` builds. Each key is where the
+# card's RECORD puts the photograph (waiting-page item 178), whatever the sidecar claims: 2/1's photograph is keyed 2/1,
+# 4/4's 4/4 and 4/3's 4/3. Scan order is the `captures/cards` root first (path order), then the `photos` root (digest order,
+# 9 a b c d e f). Why each answer is what it is:
+#   7/1 is a legacy-address photograph, so it comes first in the scan. Card 2/1 is in box 2, so `box` 3 keeps none of it.
+#   4/2 is captured OLD, so `since` drops it. 8/1 is identified and kept by `since` alone.
+#   A photograph no card owns (4/9, and 6/1 at the legacy address) is a stray: `state` and `since` never keep it, because
+#   they keep only the positions the chosen cards hold. 5/1 and 5/2 are cards with no photograph, so they keep nothing.
 EQUIVALENCE_CASES = (
-    ({"state": "captured"}, ["7/1", "3/1", "4/1", "4/2", "4/1"]),
-    ({"state": "captured", "since": SINCE}, ["7/1", "3/1", "4/1", "4/1"]),
-    ({"since": SINCE}, ["7/1", "3/1", "8/1", "4/1", "4/1"]),
-    ({"state": "captured", "box": [4]}, ["4/1", "4/2", "4/1"]),
+    ({"state": "captured"}, ["7/1", "2/1", "4/4", "4/3", "4/2", "4/1"]),
+    ({"state": "captured", "since": SINCE}, ["7/1", "2/1", "4/4", "4/3", "4/1"]),
+    ({"since": SINCE}, ["7/1", "2/1", "8/1", "4/4", "4/3", "4/1"]),
+    ({"state": "captured", "box": [4]}, ["4/4", "4/3", "4/2", "4/1"]),
     ({"state": "captured", "box": [3]}, []),  # card 2/1 is in box 2 (its sidecar's claim of box 3 does not count)
     ({"state": "captured", "box": [5]}, []),
     ({"state": "captured", "box": [7]}, ["7/1"]),
@@ -1071,7 +1072,17 @@ def _full_scan(selection, home: Path, run_keys=None, store: bool = True) -> list
     if inventory is not None:
         places = _card_places(home, inventory)
         found = [_JudgedByRecord(c, places[os.fspath(c.photo)]) if os.fspath(c.photo) in places else c for c in found]
-    return _view(selection_mod.narrow(selection, found, inventory=inventory, run_keys=run_keys), home)
+    return _view_at_record(selection_mod.narrow(selection, found, inventory=inventory, run_keys=run_keys), home)
+
+
+def _view_at_record(captures, home: Path) -> list:
+    """`_view`, with a capture that has a card keyed at the card's record position, as `resolve` returns it (waiting-page item
+    178): a card moved after its capture is keyed by where its record puts it, and a stray by its sidecar."""
+    out = []
+    for capture in captures:
+        key = f"{capture.box}/{capture.index}" if isinstance(capture, _JudgedByRecord) and capture.has_position else capture.key
+        out.append((key, str(capture.photo.relative_to(home)) if home in capture.photo.parents else str(capture.photo)))
+    return out
 
 
 def check_selection_scan_equivalence(checks: Checks) -> None:
@@ -1118,13 +1129,15 @@ STRAY_CARDS = (
 # Photographs no card owns: two in the content store and one at the legacy address (None), `(digest char, position claimed)`.
 STRAY_ORPHANS = (("d", (4, 1)), ("c", (5, 2)), (None, (4, 1)))
 # `(payload, the chosen cards' own photographs in scan order, strays the full scan keeps and the answer must not)`.
+# The count is what the full scan keeps that the answer must not return. A `state` or `since` term keeps the positions its
+# chosen cards hold, by record (waiting-page item 178), so card 4/2's photograph (`e`, captured OLD, identified) is dropped by
+# `state` and by `since`, and a stray keeps its sidecar's position: `d` and the legacy one claim 4/1, and `c` claims 5/2.
 STRAY_CASES = (
-    ({"state": "captured"}, ("L", "X"), 4),
-    ({"since": SINCE}, ("L", "Z", "X"), 4),
-    ({"state": "captured", "since": SINCE}, ("L", "X"), 4),
-    # The box term drops the strays that claim box 5. Card 4/2's photograph (`e`, identified, so `state` drops it) is in box 4
-    # by its card record, so the scan keeps it for box 4: a third photograph the answer must not return, by the state term.
-    ({"state": "captured", "box": [4]}, ("X",), 3),
+    ({"state": "captured"}, ("L", "X"), 3),
+    ({"since": SINCE}, ("L", "Z", "X"), 3),
+    ({"state": "captured", "since": SINCE}, ("L", "X"), 3),
+    # The box term drops `c`, which claims box 5. `e` is in box 4 by its record, and `state` drops it.
+    ({"state": "captured", "box": [4]}, ("X",), 2),
 )
 
 
@@ -1438,38 +1451,73 @@ def check_no_store_takes_the_scan(checks: Checks) -> None:
 
 
 def check_moved_card_judged_by_its_record(checks: Checks) -> None:
-    """A card moved after its capture is in the drawer its card record names. Its sidecar still names the drawer it left (D183
-    leaves sidecars alone), and a drawer term reads the record: the card is out of box 3, where its sidecar says it was, and in
-    box 5, where the record says it is. With a stray the press scans, and the scan judges the card by its record too, while the
-    stray is judged by its sidecar. The `state` and `since` terms are not pinned here: they compare the sidecar's key with the
-    chosen card's position, so a moved card is not found by them, and no ruling covers that."""
+    """A card moved after its capture is in the drawer its card record names, and is keyed where its record puts it (waiting-page
+    item 178). Its sidecar still names the drawer and position it left (D183 leaves sidecars alone). So a card moved to box 5
+    is out of box 3 and in box 5, at 5/1: its claim key is 5/1 (`_send_keys`), its press scopes as box 5, bid 2, and `state`
+    and `since` include it. With a stray the press scans, and the scan judges the card by its record too, while the stray is
+    judged by its sidecar."""
     checks.note("")
-    checks.note("MOVED CARD — a drawer term judges a card by its record, not by the drawer its sidecar still names")
+    checks.note("MOVED CARD — a card is in the drawer and at the position its record names, not the ones its sidecar still names")
     for with_stray in (False, True):
         setting = "with a stray" if with_stray else "no stray"
+        scans = 1 if with_stray else 0
         with run_folder() as run, isolated_home(run):
             home = files.home()
             moved_cid = fake_cid("moved-card")
             with Store().write() as snapshot:
+                snapshot.inventory.ensure_box(3)  # box 3 first, so box 5 is the second drawer and its id is 2
                 card, _ = snapshot.inventory.allocate_capture(5, cid=moved_cid)
                 card.state, card.captured_at = master.CAPTURED, NEW
-                checks.equal((card.box, card.index), (5, 1), f"18. the fixture: the moved card is in box 5 ({setting})")
+                checks.equal((card.box, card.index, snapshot.inventory.box(5).bid), (5, 1, 2), f"18. the fixture: the moved card is at 5/1 in box id 2 ({setting})")
             photos.write(moved_cid, photograph())
-            photos.write_sidecar(moved_cid, photos.claims_payload(3, 1, {}))  # the drawer it left
-            moved_view = ("3/1", str(photos.path(moved_cid, home).relative_to(home)))
+            photos.write_sidecar(moved_cid, photos.claims_payload(3, 1, {}))  # the drawer and position it left
+            moved_view = ("5/1", str(photos.path(moved_cid, home).relative_to(home)))
             if with_stray:
                 photos.write(STRAY, photograph())
                 photos.write_sidecar(STRAY, photos.claims_payload(3, 9, {}))
             stray_view = ("3/9", str(photos.path(STRAY, home).relative_to(home))) if with_stray else None
-            for payload, want in (
-                ({"box": [3]}, [stray_view] if with_stray else []),
-                ({"box": [5]}, [moved_view]),
+            for payload, want, expected_scans in (
+                ({"box": [3]}, [stray_view] if with_stray else [], scans),
+                ({"box": [5]}, [moved_view], scans),
+                ({"state": "captured"}, [moved_view], 0),
+                ({"state": "captured", "box": [5]}, [moved_view], 0),
+                ({"state": "captured", "box": [3]}, [], 0),
+                ({"since": SINCE}, [moved_view], 0),
             ):
                 label = f"{payload} ({setting})"
-                checks.equal(_full_scan(selection_mod.parse(dict(payload)), home), want, f"18. the fixture: the scan judges the moved card by its record for {label}")
+                checks.equal(_full_scan(selection_mod.parse(dict(payload)), home), want, f"18. the fixture: the scan keys the moved card at its record for {label}")
                 got, counts = _resolve_counted(payload, None)
-                checks.equal(counts["scan"], 1 if with_stray else 0, f"18. {label} makes {'one' if with_stray else 'no'} sidecar.scan")
-                checks.equal(_view(got, home), want, f"18. {label}: the moved card is in the drawer its record names")
+                checks.equal(counts["scan"], expected_scans, f"18. {label} makes {expected_scans} sidecar.scan")
+                checks.equal(_view(got, home), want, f"18. {label}: the moved card is in the drawer and at the position its record names")
+                if payload == {"box": [5]}:
+                    checks.equal(pipeline_routes._send_keys(got), ["5/1"], f"18. the box 5 press claims ['5/1'] ({setting})")
+                    scope = pipeline_routes._scope_for_send(got)
+                    checks.equal(
+                        None if scope is None else {"box": scope["box"], "bid": scope["bid"]}, {"box": 5, "bid": 2},
+                        f"18. the box 5 press scopes as box 5, bid 2 ({setting})",
+                    )
+
+
+def check_no_store_for_section_state_and_since(checks: Checks) -> None:
+    """With no store file, `section`, `state` and `since` create no store, as `bid` and the drawer terms already do, and answer
+    from an empty store: a state or time term keeps no card, and a section is the drawer's photographs under the default divider."""
+    checks.note("")
+    checks.note("NO STORE FOR SECTION, STATE AND SINCE — each answers from an empty store and creates no store file")
+    for payload, want in (
+        ({"box": [3], "section": 1}, ["3/1"]),
+        ({"state": "captured"}, []),
+        ({"since": SINCE}, []),
+    ):
+        with run_folder() as run, isolated_home(run):
+            home = files.home()
+            cid = fake_cid("bare-section")
+            photos.write(cid, photograph())
+            photos.write_sidecar(cid, photos.claims_payload(3, 1, {}))
+            store = db.path(files.inventory_dir())
+            checks.ok(not store.is_file(), f"19. the fixture: there is no store file for {payload}")
+            got, _ = _resolve_counted(payload, None)
+            checks.equal(_view(got, home), [(key, str(photos.path(cid, home).relative_to(home))) for key in want], f"19. {payload} with no store file answers from an empty store")
+            checks.ok(not store.exists(), f"19. {payload} with no store file creates no store file")
 
 
 # --------------------------------------------------------------------------- the box walk, parsed rows
@@ -1926,6 +1974,7 @@ CHECKS = (
     check_stray_photograph_takes_the_scan,
     check_no_store_takes_the_scan,
     check_moved_card_judged_by_its_record,
+    check_no_store_for_section_state_and_since,
     check_box_walk_json_flat,
     check_box_walk_equivalence,
     check_queue_read_flat,
