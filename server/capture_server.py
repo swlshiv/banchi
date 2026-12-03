@@ -2996,9 +2996,8 @@ def _phase(name: str) -> None:
 
 
 def _phase_line() -> str:
-    """` phases=decode:0.01s,...` for the save this thread just ran, or empty."""
+    """` phases=upload:0.01s,...` for the save this thread just ran, or empty."""
     marks = getattr(_PHASES, "marks", None)
-    _PHASES.marks = None
     if not marks or len(marks) < 2:
         return ""
     return " phases=" + ",".join(
@@ -3015,7 +3014,10 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
     raises, the exception leaves the block and the session commits nothing, so there is no
     record pointing at a file that was never written.
     """
-    _PHASES.marks = [("start", time.perf_counter())]
+    if getattr(_PHASES, "marks", None) is None:
+        _PHASES.marks = [("start", time.perf_counter())]
+    else:
+        _phase("upload")
     box = require_box(payload)
     capture_id = _optional_text(payload, "capture_id")
     # THE SECTION TO FILE INTO, by its divider key (`docs/specs/subbox-capture.md` 1.2). The
@@ -16653,6 +16655,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
             _inflight_leave()
             gate.release()
             self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before)
+            # The pool reuses this thread: a save's marks must not reach the next request's line.
+            _PHASES.marks = None
 
     def _note_slow(self, began, slot_wait, pool, busy_before, refused=False) -> None:
         """ONE LINE TO THE SERVER LOG when a request outlasts `SLOW_REQUEST_SECONDS`, naming why.
@@ -17268,6 +17272,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
         def run():
             path = urlparse(self.path).path.rstrip("/") or "/"
             if path == "/capture":
+                # FROM BEFORE THE BODY IS READ, so a slow upload shows as its own phase.
+                _PHASES.marks = [("start", time.perf_counter())]
                 status, body = do_capture(self._body())
                 return self._json(status, body)
             if path == "/boxes":

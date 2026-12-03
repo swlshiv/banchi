@@ -1875,7 +1875,7 @@ class Inventory:
         return self._next_index_walk(box)
 
     def _next_index_walk(self, box: int) -> int:
-        """`next_index` by the walk: the answer for a write session and the refusal for a
+        """`next_index` by the walk: the answer for a write session that has loaded a card, and the refusal for a
         record that will not coerce. The indexed read above must equal this in every case."""
         highest = 0
         for _key, at in self._positions_in(box):

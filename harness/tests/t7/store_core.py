@@ -59,7 +59,7 @@ def check_next_index_sql(checks: Checks) -> None:
     Two stores: a hand-built one (every state, sections, a gap, an empty registered box, a
     string-typed record) and the demo seed. On a read snapshot the fast path answers; the
     walk (`_next_index_walk`) is the oracle. A record that will not coerce must still
-    refuse by name, and a write session must still answer by the walk.
+    refuse by name, and a write session that has loaded a card must still answer by the walk.
     """
     checks.note("")
     checks.note("NEXT INDEX, INDEXED READ — store/master.py:next_index")

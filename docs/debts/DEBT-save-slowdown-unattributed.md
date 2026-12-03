@@ -7,4 +7,4 @@
 - **Lead, measured on the owner's Mac while idle.** Swap is 18,245 of 19,456 MB used, 1,355,231 pages sit in the compressor, 7,874 pages are free (24 GB of RAM, 16 KB pages), and swapins total 364 M since boot. The capture server's resident size is 5.4 MB, so it is almost wholly paged out, and each request waits to be read back first. This fits the zero-wait 2 to 4 s saves and the slow `/status`. Not proven for the sitting itself: no swap reading was taken during it.
 - **Owner.** shivinate7. **Fix by.** the next sitting after this merges.
 - **Outcome at risk.** Saves that slow as a sitting grows freeze the operator's hand-fed run.
-- **Closes when.** A slow save's log line names its phases (decode, name, lock, store, photo, answer), a sitting's slow lines are read, and the phase that holds the seconds is fixed or ruled out. DEBT108 holds the browser half.
+- **Closes when.** A slow save's log line names its phases (upload, decode, name, lock, allocate, photo, answer, commit), a sitting's slow lines are read, and the phase that holds the seconds is fixed or ruled out. DEBT108 holds the browser half.

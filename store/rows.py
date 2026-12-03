@@ -412,8 +412,8 @@ class Rows(MutableMapping):
         """`MAX(column)` over matching rows (0 when none), straight off the source's index,
         or None when this mapping cannot answer that way and the caller must walk.
 
-        None means: memory-backed; a WRITE session (`track`), whose objects may be mutated
-        in place beyond the source's sight; anything written or deleted this session; or a
+        None means: memory-backed; a WRITE session (`track`) that has loaded an object, which
+        may be mutated in place beyond the source's sight; anything written or deleted this session; or a
         row anywhere with a NULL in `unreadable`, which the walk exists to refuse by name.
         A lock-free read snapshot changes nothing, so the source's answer is the answer.
         """
@@ -498,6 +498,8 @@ class Rows(MutableMapping):
         self._deleted = set()
         self._touched = set()
         self._absent = set()
+        # The source has changed under the cache: the next `select` reads it again.
+        self._select_cache = {}
 
     def to_dict(self) -> Dict[str, Any]:
         """Every record, key-ordered, as a plain dict. Loads the whole table."""
