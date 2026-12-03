@@ -71,6 +71,7 @@ Four checks hold the store's answer for `box`, `bid`, `section`, `game` and `run
 - `check_selection_forms_equal_the_scan`: every form's answer equals the scan plus `narrow`, at the empty store and a full one.
 - `check_stray_photograph_takes_the_scan`: one photograph no card owns sends those terms, keys and runs to the scan, and the answer keeps it.
 - `check_no_store_takes_the_scan`: with no store file, those terms scan, answer as the scan does, and create no store.
+- `check_moved_card_judged_by_its_record`: a card moved after its capture is in the drawer its record names, with and without a stray.
 
 One check holds the answers of the three `JSON_FLAT` reads to `PINS`:
 - `check_box_walk_equivalence`: the box rows, the positions with their neighbours, and the order the sitting and the
@@ -99,7 +100,7 @@ from harness.tests.t7.common import (
     seam_run,
 )
 from identify import sidecar
-from pipeline import selection as selection_mod, tcgcsv
+from pipeline import games, selection as selection_mod, tcgcsv
 from server import capture_server, pipeline_routes
 from store import db, files, master, orders as order_store, photos, rows
 from store.readings import Reading
@@ -937,7 +938,8 @@ OLD, NEW, SINCE = "2026-03-01T10:00:00+00:00", "2026-05-01T10:00:00+00:00", "202
 # `(payload, the position keys the full scan keeps, in order)`, for the world `_equivalence_world` builds. Two keys
 # repeat on purpose: `4/1` is the key of two photographs. Why each answer is what it is:
 #   scan order is the `captures/cards` root first (path order), then the `photos` root (digest order, 9 a b c d e f).
-#   7/1 is a legacy-address photograph. 3/1 is card 2/1's photograph, whose sidecar says box 3.
+#   7/1 is a legacy-address photograph. 3/1 is card 2/1's photograph, whose sidecar says box 3 but whose card is in box 2:
+#   a drawer term judges the card's drawer where a photograph has a card, so `box` 3 keeps none of it (and keeps 3/1 for `state` alone).
 #   4/1 twice is card 4/4's photograph (its sidecar says 4/1) and card 4/1's own.
 #   Every photograph kept belongs to a card the state and since terms choose, so an answer built from the chosen cards'
 #   own photographs can equal the scan here. A photograph that claims a chosen key and belongs to no chosen card is
@@ -948,7 +950,7 @@ EQUIVALENCE_CASES = (
     ({"state": "captured", "since": SINCE}, ["7/1", "3/1", "4/1", "4/1"]),
     ({"since": SINCE}, ["7/1", "3/1", "8/1", "4/1", "4/1"]),
     ({"state": "captured", "box": [4]}, ["4/1", "4/2", "4/1"]),
-    ({"state": "captured", "box": [3]}, ["3/1"]),
+    ({"state": "captured", "box": [3]}, []),  # card 2/1 is in box 2 (its sidecar's claim of box 3 does not count)
     ({"state": "captured", "box": [5]}, []),
     ({"state": "captured", "box": [7]}, ["7/1"]),
     ({"state": "identified"}, ["8/1"]),
@@ -965,7 +967,7 @@ def _equivalence_world(relocated: bool) -> None:
 
     - content-store photographs whose names sort the opposite way to their positions (order);
     - 4/3 whose sidecar claims 4/7, a position no card holds, and 4/4 whose sidecar claims 4/1, another captured card's;
-    - 2/1 whose sidecar claims box 3, where a captured card with no photograph, 3/1, sits (the `box` term reads what the sidecar recorded);
+    - 2/1 whose sidecar claims box 3, where a captured card with no photograph, 3/1, sits (the `box` term reads the card's drawer, box 2);
     - 5/1, 5/2 and 3/1: captured cards with no photograph; 8/1: an identified card with one;
     - 7/1: a captured card whose only photograph is at the legacy `(box, index)` address;
     - two photographs no card is at: 4/9 in the content store and 6/1 at the legacy address.
@@ -1028,15 +1030,47 @@ def _view(captures, home: Path) -> list:
     return [(capture.key, str(capture.photo.relative_to(home)) if home in capture.photo.parents else str(capture.photo)) for capture in captures]
 
 
+def _card_places(home: Path, inventory) -> dict:
+    """`{photograph path: (box, index, game)}` for every card's photograph, at its name and at its legacy address, read off the
+    card records here and not through `selection_mod`. A drawer term judges a photograph by its card's drawer where it has one
+    (the owner's ruling on page item 177), so the reference needs the same map."""
+    places: dict = {}
+    for card in inventory.cards.values():
+        place = (card.box, card.index, str(card.game or games.DEFAULT_GAME).strip().lower())
+        if photos.is_photo_cid(card.cid):
+            places[os.fspath(photos.path(card.cid, home))] = place
+        if card.box is not None and card.index is not None:
+            places.setdefault(os.fspath(photos.legacy_path(card.box, card.index, home)), place)
+    return places
+
+
+class _JudgedByRecord:
+    """A scanned capture seen through its card's record: `box`, `index` and `game_or_default` are the card's, and every other
+    field (the key, the photograph) is the sidecar's. The drawer terms read those three, so `narrow` judges the card's drawer
+    without a keyword it may not take."""
+
+    def __init__(self, capture, place) -> None:
+        self._capture = capture
+        self.box, self.index, self.game_or_default = place
+
+    def __getattr__(self, name):
+        return getattr(self._capture, name)
+
+
 def _full_scan(selection, home: Path, run_keys=None, store: bool = True) -> list:
     """The reference: `sidecar.scan` over every photograph under both roots, then `narrow`. Written out here and not read
-    from `selection_mod.resolve`, so the reference is the scan itself and never the code under test. `store=False` reads
-    no store, for a world with no store file, where `narrow` takes none for a drawer, a game or a run."""
+    from `selection_mod.resolve`, so the reference is the scan itself and never the code under test. Where a store file
+    exists a photograph of a card is judged by that card's record (`_card_places`, the owner's ruling on page item 177), and
+    a stray by its sidecar. `store=False` reads no store, for a world with no store file, where every photograph is judged
+    by its sidecar."""
     found: list = []
     for root in (home / "captures" / "cards", photos.root(home)):
         if root.is_dir():
             found += sidecar.scan(root)
     inventory = Store().read().inventory if store else None
+    if inventory is not None:
+        places = _card_places(home, inventory)
+        found = [_JudgedByRecord(c, places[os.fspath(c.photo)]) if os.fspath(c.photo) in places else c for c in found]
     return _view(selection_mod.narrow(selection, found, inventory=inventory, run_keys=run_keys), home)
 
 
@@ -1088,7 +1122,9 @@ STRAY_CASES = (
     ({"state": "captured"}, ("L", "X"), 4),
     ({"since": SINCE}, ("L", "Z", "X"), 4),
     ({"state": "captured", "since": SINCE}, ("L", "X"), 4),
-    ({"state": "captured", "box": [4]}, ("X",), 2),  # the box term drops the strays that claim box 5
+    # The box term drops the strays that claim box 5. Card 4/2's photograph (`e`, identified, so `state` drops it) is in box 4
+    # by its card record, so the scan keeps it for box 4: a third photograph the answer must not return, by the state term.
+    ({"state": "captured", "box": [4]}, ("X",), 3),
 )
 
 
@@ -1399,6 +1435,41 @@ def check_no_store_takes_the_scan(checks: Checks) -> None:
             "17. {'bid': [1]} with no store file is refused as an unknown id", f"resolve answered: {refusal!r}",
         )
         checks.ok(not store.exists(), "17. {'bid': [1]} with no store file creates no store file")
+
+
+def check_moved_card_judged_by_its_record(checks: Checks) -> None:
+    """A card moved after its capture is in the drawer its card record names. Its sidecar still names the drawer it left (D183
+    leaves sidecars alone), and a drawer term reads the record: the card is out of box 3, where its sidecar says it was, and in
+    box 5, where the record says it is. With a stray the press scans, and the scan judges the card by its record too, while the
+    stray is judged by its sidecar. The `state` and `since` terms are not pinned here: they compare the sidecar's key with the
+    chosen card's position, so a moved card is not found by them, and no ruling covers that."""
+    checks.note("")
+    checks.note("MOVED CARD — a drawer term judges a card by its record, not by the drawer its sidecar still names")
+    for with_stray in (False, True):
+        setting = "with a stray" if with_stray else "no stray"
+        with run_folder() as run, isolated_home(run):
+            home = files.home()
+            moved_cid = fake_cid("moved-card")
+            with Store().write() as snapshot:
+                card, _ = snapshot.inventory.allocate_capture(5, cid=moved_cid)
+                card.state, card.captured_at = master.CAPTURED, NEW
+                checks.equal((card.box, card.index), (5, 1), f"18. the fixture: the moved card is in box 5 ({setting})")
+            photos.write(moved_cid, photograph())
+            photos.write_sidecar(moved_cid, photos.claims_payload(3, 1, {}))  # the drawer it left
+            moved_view = ("3/1", str(photos.path(moved_cid, home).relative_to(home)))
+            if with_stray:
+                photos.write(STRAY, photograph())
+                photos.write_sidecar(STRAY, photos.claims_payload(3, 9, {}))
+            stray_view = ("3/9", str(photos.path(STRAY, home).relative_to(home))) if with_stray else None
+            for payload, want in (
+                ({"box": [3]}, [stray_view] if with_stray else []),
+                ({"box": [5]}, [moved_view]),
+            ):
+                label = f"{payload} ({setting})"
+                checks.equal(_full_scan(selection_mod.parse(dict(payload)), home), want, f"18. the fixture: the scan judges the moved card by its record for {label}")
+                got, counts = _resolve_counted(payload, None)
+                checks.equal(counts["scan"], 1 if with_stray else 0, f"18. {label} makes {'one' if with_stray else 'no'} sidecar.scan")
+                checks.equal(_view(got, home), want, f"18. {label}: the moved card is in the drawer its record names")
 
 
 # --------------------------------------------------------------------------- the box walk, parsed rows
@@ -1854,6 +1925,7 @@ CHECKS = (
     check_selection_forms_equal_the_scan,
     check_stray_photograph_takes_the_scan,
     check_no_store_takes_the_scan,
+    check_moved_card_judged_by_its_record,
     check_box_walk_json_flat,
     check_box_walk_equivalence,
     check_queue_read_flat,
