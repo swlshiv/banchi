@@ -742,6 +742,9 @@ function movesOnSale(move: (undo: boolean, key: string) => void, answers: SaleSt
 type OpenOptions = {
   route?: string
   boxesDelayMs?: number
+  /** Holds `GET /inventory/<box>` for this one box back `ms` before it answers. That read draws the walk's own rows (`getInventoryBox`
+   *  in `BoxBrowse.tsx`), so a case that needs the walk still on its old rows while the search has already moved it sets it. */
+  boxDelay?: { box: number; ms: number }
   settle?: string
   hideSold?: boolean | null
   /** Holds every `GET /search` answer until this settles — the pending state, made certain. */
@@ -1124,6 +1127,8 @@ async function open(
     record(route.request().method(), route.request().url(), null)
     const match = /\/inventory\/(\d+)$/.exec(route.request().url())
     const box = match ? Number(match[1]) : NaN
+    const delay = options.boxDelay
+    if (delay !== undefined && delay.box === box) await new Promise((resolve) => setTimeout(resolve, delay.ms)) // keep: stubbed answer held delay.ms on purpose, a latency fixture
     const cards = Object.fromEntries(
       Object.entries(store.cards).filter(([, c]) => (c as { box: number }).box === box),
     )
@@ -9248,6 +9253,29 @@ test('a sale leaves every other row where it was, and the sold row in its own pl
 
   /* And the control says how stale the order is, rather than the list quietly reshuffling. */
   await expect(page.locator('.browse-hero-rerank')).toHaveAttribute('aria-label', /Order is 1 copy stale/)
+})
+
+test('a stacked search reads the walk only once box 7 has landed, however long that read takes', async ({ page }) => {
+  /* The walk's rows come from `GET /inventory/7` (`getInventoryBox` in `BoxBrowse.tsx`), not from the search answer, so holding
+     that one read back keeps the walk on its old rows until it lands. `searchStacked` has to wait for that landing before it
+     returns; with its waits removed, the walk is read off the rows it had before the search. */
+  const { store } = stackedStore()
+  const wire = await open(page, STACKED_BOXES, store, () => PRICING, SALE, {
+    route: '/#/inventory?box=2',
+    hideSold: true,
+    boxDelay: { box: 7, ms: 1500 },
+  })
+  await searchStacked(page)
+
+  /* THE SCOPE FIRST: the box-7 read has been asked for, so the rows below are read while that read is still held (P7). */
+  await expect
+    .poll(() => wire.filter((entry) => entry.method === 'GET' && entry.path === '/inventory/7').length, {
+      message: 'the walk asked for box 7',
+    })
+    .toBeGreaterThan(0)
+
+  /* NOT A RETRYING MATCHER. A `toEqual` that polls would wait out the delay and pass with the waits removed. */
+  expect(await walkOrder(page), 'the walk had landed on box 7 before its rows were read').toEqual(['#38', '#39', '#40'])
 })
 
 test('and the re-rank is what moves it — the same sale, with the order taken again', async ({ page }) => {
