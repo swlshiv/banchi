@@ -1,4 +1,4 @@
-## DEBT-stacked-move-wait-no-red-proof — no test goes red when the stacked-move wait is removed
+## DEBT124 — no test goes red when the stacked-move wait is removed
 
 **What.** Nothing in the tree goes red if `searchStacked` in `app/tests/inventory.spec.ts` stops waiting for the walk's landing.
 
