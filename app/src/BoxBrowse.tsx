@@ -1,6 +1,6 @@
 import { relativeDate } from './dates'
 import { count } from './kit/dataRules'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { isEditableTarget } from './keys'
@@ -61,9 +61,10 @@ import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
 import { stateLabel } from './cardState'
 import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
-import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, Popover, boxesMostRecentFirst, countFacets, filterRows, useHeld, type PickGroup, type SortValue } from './kit'
+import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, overlayOpen, useHeld, type PickGroup, type SortValue } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
-import type { FilterFacet, FilterValue } from './kit/data'
+import type { FilterFacet, FilterValue, PickOption } from './kit/data'
+import { queryTokens } from './kit/match'
 import { patchViewQuery, useFacetParams } from './kit/viewState'
 import { storedBoxRecency, touchBox } from './deviceMemory'
 import { toast } from './kit/toast'
@@ -157,6 +158,47 @@ function groupsAreSamePrinting(groups: readonly SearchGroup[]): boolean {
   }
   return shared !== null
 }
+
+/** THE CARD A SEARCH GROUP IS, FOR THE "WHICH CARD?" PICK: its base name (`baseCardName`) off
+ *  the first of its names that the query matched BY NAME. Null when none did: a group the
+ *  server found by set hint, number or SKU alone (`TW01` finds Twin Alpha and Twin Beta
+ *  through the box's set hint) is a fact about the box, not a card the person named, so it is
+ *  never an option. A query token matching a name is enough; the other tokens may be a
+ *  number or a set. */
+function cardOfGroup(group: SearchGroup, tokens: readonly string[]): string | null {
+  for (const name of group.names) {
+    if (!tokens.some((token) => matchQuery(token, { text: [name] }))) continue
+    const base = baseCardName(name)
+    if (base !== '') return base
+  }
+  return null
+}
+
+/** One distinct card a search matched by name, and the copies of it on hand. */
+type CardChoice = { readonly card: string; readonly copies: number }
+
+/** THE DISTINCT CARDS A SEARCH MATCHED BY NAME, in the pick's order: a card whose base name is
+ *  the query comes first (`VariantChooser`'s own rule, exact name first), then the card with
+ *  the most copies on hand; the server's order settles a tie. Two SKUs of one card
+ *  (`Rengar, Unseen` and `Rengar, Unseen (Alternate Art)`) are one choice. */
+function cardChoicesOf(groups: readonly SearchGroup[] | null, query: string): CardChoice[] {
+  if (groups === null) return []
+  const tokens = queryTokens(query)
+  const byCard = new Map<string, number>()
+  for (const group of groups) {
+    const card = cardOfGroup(group, tokens)
+    if (card !== null) byCard.set(card, (byCard.get(card) ?? 0) + group.on_hand)
+  }
+  const asked = query.trim().toLowerCase()
+  const exact = (card: string) => Number(card.toLowerCase() === asked)
+  return [...byCard.entries()]
+    .map(([card, copies]) => ({ card, copies }))
+    .sort((a, b) => exact(b.card) - exact(a.card) || b.copies - a.copies)
+}
+
+/** The "Which Card?" option that shows every card again. It holds a control character, so no
+ *  card's name can equal it. */
+const SHOW_ALL_CHOICE = '\u0000show-all'
 
 /** No listing records read yet. Not the same as "this store has listed nothing". */
 const NO_LISTINGS: Readonly<Record<string, Listing>> = {}
@@ -654,6 +696,16 @@ function qParam(): string | null {
   return value === null || value.trim() === '' ? null : value.trim()
 }
 
+/** `#/inventory?q=<text>&pick=<card>` — the card chosen from "Which Card?" for that text,
+ *  seeded once beside `q` (`qParam`). It names a card by its base name. */
+function pickParam(): string | null {
+  const hash = window.location.hash
+  const at = hash.indexOf('?')
+  if (at === -1) return null
+  const value = new URLSearchParams(hash.slice(at + 1)).get('pick')
+  return value === null || value.trim() === '' ? null : value.trim()
+}
+
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
@@ -950,7 +1002,36 @@ export function BoxBrowse({
    * already use for "this answer is for a different question now". */
   const [chosenVariant, setChosenVariant] = useState<{ query: string; index: number } | null>(null)
 
-  const searchGroups = results?.groups ?? null
+  /* "WHICH CARD?" (D213's chooser, one level up). A name that matches several DIFFERENT cards
+   * mixes them all in one walk; Enter in the field, or the count line's press, asks which one
+   * the person means. The choice narrows `searchGroups` to that card's printings, so the box
+   * list and the box detail follow it, and `chosenVariant`'s printing pick works as before on
+   * what is left. Tied to the query text like `chosenVariant`, and carried in the URL
+   * (`pick`, D285) beside `q`. A set-hint-only or number-only match is no card by name
+   * (`cardOfGroup`), so it opens nothing. */
+  const allGroups = results?.groups ?? null
+  const cardChoices = useMemo(() => cardChoicesOf(allGroups, query), [allGroups, query])
+  const [chosenCard, setChosenCard] = useState<{ query: string; card: string } | null>(null)
+  const resolvedCard =
+    chosenCard !== null && chosenCard.query === query && cardChoices.some((choice) => choice.card === chosenCard.card)
+      ? chosenCard.card
+      : null
+  const searchGroups = useMemo(() => {
+    if (allGroups === null || resolvedCard === null) return allGroups
+    const tokens = queryTokens(query)
+    return allGroups.filter((group) => cardOfGroup(group, tokens) === resolvedCard)
+  }, [allGroups, resolvedCard, query])
+  /* The query the pick was asked for, by Enter or by the count line's press. It opens once
+     that query's answer is in, and only for two cards or more. */
+  const [cardPickAsked, setCardPickAsked] = useState<string | null>(null)
+  const cardPickOpen = cardPickAsked === query && !loading && cardChoices.length >= 2
+  useEffect(() => {
+    if (cardPickAsked === null) return
+    if (cardPickAsked !== query || (!loading && cardChoices.length < 2)) setCardPickAsked(null)
+  }, [cardPickAsked, query, loading, cardChoices])
+  const cardPickId = useId().replace(/:/g, '')
+  const countLine = useRef<HTMLParagraphElement | null>(null)
+  const searchInput = useRef<HTMLInputElement | null>(null)
   /* MORE THAN ONE SKU FOR ONE ANSWER — the shape a name search returns when it is not really
      naming one card. `null`-SKU cards (not yet identified) count as a group like any other:
      CLAUDE.md's own hard rule is never to drop a card silently, and a card the pipeline
@@ -971,7 +1052,9 @@ export function BoxBrowse({
     resolvedVariant === null &&
     searchGroups !== null &&
     searchGroups.length > 1 &&
-    (multiGroup || pickerAsked === query || topTierIsTied(searchGroups))
+    /* A CARD CHOSEN BY NAME IS ONE CARD: its printings show in the walk, and the pane chip
+       ("2 printings, change") opens the printing chooser. */
+    ((multiGroup && resolvedCard === null) || pickerAsked === query || topTierIsTied(searchGroups))
 
   /* THE GROUPS EVERY BOX-WALK COMPUTATION BELOW READS, IN PLACE OF `results.groups` DIRECTLY.
    * Empty while the chooser is showing — which is what makes clicking a box a no-op then: the
@@ -1622,6 +1705,8 @@ export function BoxBrowse({
       const step = STEPS.find((candidate) => candidate.key === event.key)
       if (step === undefined) return
       if (isTyping(event.target)) return
+      /* An open layer (the Which Card? pick, a sheet) owns the keyboard: the walk does not step under it. */
+      if (overlayOpen()) return
       event.preventDefault()
       stepSelection(step.delta)
     }
@@ -1708,7 +1793,7 @@ export function BoxBrowse({
       const counts = new Map<string, number>()
       const keyOf = (copy: SearchCopy) => `${copy.place.box}/${copy.place.section ?? '?'}`
       const candidates: SearchCopy[] = []
-      for (const group of results.groups) {
+      for (const group of searchGroups ?? results.groups) {
         for (const copy of group.copies) {
           if (copyShelf(copy) !== next) continue
           candidates.push(copy)
@@ -1999,7 +2084,11 @@ export function BoxBrowse({
     if (seededQuery.current) return
     seededQuery.current = true
     const text = qParam()
-    if (text !== null) setQuery(text)
+    if (text !== null) {
+      setQuery(text)
+      const card = pickParam()
+      if (card !== null) setChosenCard({ query: text, card })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   /* The typed text rides in the address (`q`, D285), so a reload restores it. The first run is
@@ -2010,8 +2099,14 @@ export function BoxBrowse({
       wroteQuery.current = true
       return
     }
-    patchViewQuery({ q: query.trim() === '' ? null : query })
-  }, [query])
+    patchViewQuery({
+      q: query.trim() === '' ? null : query,
+      /* THE CARD CHOSEN FOR THIS TEXT, read off the state and not off `resolvedCard`: a reload
+         has no answer yet, and a card that is not in the answer yet must not be erased from
+         the address while it waits. */
+      pick: chosenCard !== null && chosenCard.query === query ? chosenCard.card : null,
+    })
+  }, [query, chosenCard])
   useEffect(() => {
     if (goTo === undefined || goTo === null) return
     if (askedAt.current === goTo.at) return
@@ -2138,6 +2233,45 @@ export function BoxBrowse({
   const shelfChip =
     shelf === null ? 'Boxes' : shelfLabel(shelf, shelfName)
 
+  // ---------------------------------------------------------------------------- which card
+
+  /* EVERY WAY OF CLOSING THE PICK WITHOUT A CHOICE MEANS SHOW ALL (Esc, Tab, a press outside,
+     the Show All option, the count line's press while it is open): none of them ever narrows
+     the list. Focus goes back to the field when the pick was closed from the keyboard. */
+  const showAllCards = useCallback(
+    (returnFocus: boolean) => {
+      setCardPickAsked(null)
+      if (resolvedCard !== null) {
+        setChosenCard(null)
+        setChosenVariant(null)
+      }
+      if (returnFocus) searchInput.current?.focus()
+    },
+    [resolvedCard],
+  )
+  const chooseCard = (value: string) => {
+    if (value === SHOW_ALL_CHOICE) {
+      showAllCards(true)
+      return
+    }
+    setCardPickAsked(null)
+    /* A printing picked among another card's groups means nothing for this one. */
+    if (value !== resolvedCard) setChosenVariant(null)
+    setChosenCard({ query, card: value })
+    searchInput.current?.focus()
+  }
+  const cardPickOptions = useMemo<readonly PickOption[]>(
+    () => [
+      ...cardChoices.map((choice) => ({ value: choice.card, label: choice.card, text: choice.card, count: choice.copies })),
+      { value: SHOW_ALL_CHOICE, label: 'Show All', wayOut: true },
+    ],
+    [cardChoices],
+  )
+  const cardPickSelected = useMemo(() => new Set(resolvedCard === null ? [] : [resolvedCard]), [resolvedCard])
+  /* The press is offered only on an answer that names two cards or more, and not while a card
+     is already chosen (the count line then says which, and Show All undoes it). */
+  const canAskCard = !loading && cardChoices.length >= 2 && resolvedCard === null
+
   // ---------------------------------------------------------------------------- the rail
 
   const rail = (
@@ -2156,6 +2290,10 @@ export function BoxBrowse({
           onChange: setQuery,
           loading,
           failure: searchFailure,
+          /* ENTER ASKS WHICH CARD when the answer names two or more by name (`cardPickOpen`
+             opens it once the answer is in); on one card it does nothing new. */
+          onEnter: () => setCardPickAsked(query),
+          inputRef: searchInput,
           /* N5: `SearchField`'s own default, "Card name, number or SKU", cut to "Card na" in
              the rail's own narrow column at 720 and 820 — a raw clip, no ellipsis, off the
              native `placeholder` attribute. Shorter here, where the column is narrowest. It carries the
@@ -2170,6 +2308,9 @@ export function BoxBrowse({
           total: boxRecords.length,
           noun: { one: 'box', many: 'boxes' },
           quietAtRest: true,
+          card: resolvedCard === null ? undefined : { name: resolvedCard, onShowAll: () => showAllCards(false) },
+          onAsk: canAskCard ? () => (cardPickOpen ? showAllCards(false) : setCardPickAsked(query)) : undefined,
+          lineRef: countLine,
         }}
         sort={{
           options: [
@@ -2208,6 +2349,25 @@ export function BoxBrowse({
           )
         }
       />
+      {/* THE PICK OPENS UNDER THE COUNT LINE, as wide as the rail (the field box is 42px narrower
+          than the line and would leave the end of its press showing). Focus goes back to the
+          field, not the anchor, so the caller sets where it lands. The kit's own narrowing entry is
+          off: the search field above already narrows the list. */}
+      {cardPickOpen ? (
+        <PickPanel
+          id={cardPickId}
+          label="Which Card?"
+          title="Which Card?"
+          narrowable={false}
+          startAtFirst
+          options={cardPickOptions}
+          selected={cardPickSelected}
+          multiple={false}
+          anchor={countLine}
+          onPick={chooseCard}
+          onClose={showAllCards}
+        />
+      ) : null}
 
       {/* SAY WHEN THE BEST MATCH IS SOLD (the owner, 2026-09-27, F8): the top-ranked answer
           can be out of stock while a weaker match still has copies, and a hand searching for

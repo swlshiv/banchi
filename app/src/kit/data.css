@@ -347,6 +347,11 @@
 .bn-pick-opt[data-active='true'] { background: var(--bn-hover); color: var(--bn-ink); box-shadow: inset 0 0 0 1px var(--bn-line-focus); }
 .bn-pick-opt[aria-selected='true'] { color: var(--bn-ink); font-weight: 600; }
 .bn-pick-opt[data-zero='true'] { color: var(--bn-ink-3); }
+/* The visible question at the top of a panel. It names the listbox (`aria-labelledby`). */
+.bn-pick-title { flex: none; padding: var(--bn-2) var(--bn-3) 0; font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-3); }
+/* A way out of the list, after a hairline: it is not one of the choices. */
+.bn-pick-opt[data-way-out='true'] { position: relative; margin-top: var(--bn-1-5); color: var(--bn-ink-2); }
+.bn-pick-opt[data-way-out='true']::before { content: ''; position: absolute; left: var(--bn-1-5); right: var(--bn-1-5); top: calc(var(--bn-1) * -1); border-top: 1px solid var(--bn-line); }
 .bn-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bn-pick-count {
   font-size: var(--bn-fs-xs);

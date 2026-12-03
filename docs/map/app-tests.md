@@ -24,6 +24,10 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D118`, `D195`, `D197`
 - `app/tests/card-variants.spec.ts` — The name -> variant chooser drawn against the owner's own two real collisions (D213): two SKUs identical in name, number, rarity AND condition, `set_hint` null on both, differing only by `set`; and two SKUs identical but for `condition`.
   - Decisions: `D213`
+- `app/tests/cardFixtures.ts` — The inventory card and search-group builders, one home for the two inventory-search specs: `card()` is one `InventoryCard` row as `GET /inventory/<box>` sends it, `group()` one `SearchGroup` as `/search` sends it.
+  - Decisions: `D213`
+- `app/tests/search-card-pick.spec.ts` — The Which Card? pick on the Inventory walk search: Enter on a name that matches two cards opens a listbox of one option per card and Show All, a choice narrows the box to that card, and Esc, Show All and a one-card query keep or open nothing.
+  - Decisions: `D213`
 - `app/tests/confirm-identity.spec.ts` — The confirm press `identity-follows-sku.md` §`8.1` adds beside `ListingCorrection`'s existing correction — `correct-answer.spec.ts`'s own sibling and its own minimal boot, on a HELD card fixture (`identity_source: 'read'`, `read_disputes: true`, a `Rell, Noxus` read under a `Rell, Magnetic` SKU, echoing §`5.5`'s own worked example).
   - Decisions: `D118`, `D252`, `D269`, `D28`
 - `app/tests/copy-casing-allow.json` — The pending list of casing findings, route to finding to lane. It starts empty and only shrinks.
