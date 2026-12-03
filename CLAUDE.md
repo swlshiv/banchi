@@ -109,8 +109,8 @@ whole repo:
   (D235, the heartbeat is refused a pipe). The narrate clause names its subjects, a short per-incident roster
   that the self-test reconciles. The other two resolve what a command would do. `make guard-shell-selftest` proves each one in a throwaway repo.
   A hatch counts only as a real assignment (env prefix, `export` or `env`), never a mention. Every `BANCHI_*=off` a command sets is logged, and `make status` shows the last 24 hours. A hatch set in the environment is not logged, and `make status` lists it under `hatches` (D179, shell mistakes are refused by resolving them).
-- **A citation names a symbol, never a line.** Write a decision id, a section or `file.py` `symbol`: the real file name, then the symbol in its own code span. Never a bare `module.symbol`, which stale-cites reads as a path.
-  A method is "`file.py` `Class`'s `method`". A CSS rule is its selector.
+- **A citation names a symbol, never a line.** Write a decision id, a section or `folder/file.py` `symbol`: the repo-relative path, with its folder, then the symbol in its own code span. Never `folder/module.symbol` with no `.py`: stale-cites reads it as a path.
+  A method is "`folder/file.py` `Class`'s `method`". A CSS rule is its selector.
   The `line anchors` row of `make docs-audit` refuses `path:N`, `file.ext:N`, `~N` and a bare `:N` after a cited file.
   A record that must quote a line writes it in words.
 - **A screen answers to the system.** `--bn-*` tokens only, checked at 1440 and 820, light and dark.
