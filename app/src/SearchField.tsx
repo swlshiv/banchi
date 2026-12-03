@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import type { MutableRefObject } from 'react'
 
 import type { Persona } from './position'
 import { Icon, IconButton } from './kit'
@@ -46,6 +47,16 @@ export type SearchFieldProps = {
    *  says nothing reads as broken (UX review, 2026-09-23). */
   onSubmit?: (text: string) => void
 
+  /** Enter in the field with text in it reports that text and nothing else: no button, no
+   *  empty-press hint, and so no reserved line under the field (the hint line is `onSubmit`'s).
+   *  For a caller whose search already runs on every keystroke and wants Enter to ask a
+   *  follow-up question of the answer. Ignored when `onSubmit` is given. An empty field does
+   *  nothing. */
+  onEnter?: (text: string) => void
+
+  /** The input element, for a caller that hands focus back to the field. */
+  inputRef?: MutableRefObject<HTMLInputElement | null>
+
   /** The button beside the field, when `onSubmit` is given. No label, no button: Enter only. */
   submitLabel?: string
 
@@ -76,6 +87,8 @@ export function SearchField({
   label,
   debounceMs = 0,
   onSubmit,
+  onEnter,
+  inputRef,
   submitLabel,
   emptyHint,
   controlHeight = 'lg',
@@ -153,6 +166,18 @@ export function SearchField({
     if (autoFocus) input.current?.focus()
   }, [autoFocus])
 
+  /* A press is the moment the parent must hold what is in the box, debounce or not. */
+  const flush = () => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    if (sent.current !== draft) {
+      sent.current = draft
+      latest.current(draft)
+    }
+  }
+
   const submit = () => {
     if (onSubmit === undefined) return
     const text = draft.trim()
@@ -162,16 +187,15 @@ export function SearchField({
       return
     }
     setAskedEmpty(false)
-    /* A press is the moment the parent must hold what is in the box, debounce or not. */
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current)
-      timer.current = null
-    }
-    if (sent.current !== draft) {
-      sent.current = draft
-      latest.current(draft)
-    }
+    flush()
     onSubmit(text)
+  }
+
+  const enter = () => {
+    const text = draft.trim()
+    if (onEnter === undefined || text === '') return
+    flush()
+    onEnter(text)
   }
 
   const handle = (next: string) => {
@@ -209,7 +233,10 @@ export function SearchField({
         <input
           className="search-field-input"
           id={id}
-          ref={input}
+          ref={(node) => {
+            input.current = node
+            if (inputRef !== undefined) inputRef.current = node
+          }}
           type="search"
           /* ESC hands focus back and the query survives: an input does not blur itself on
              Escape, and on a `type="search"` input Chrome's native Escape clears the text. */
@@ -217,6 +244,11 @@ export function SearchField({
             if (event.key === 'Enter' && onSubmit !== undefined) {
               event.preventDefault()
               submit()
+              return
+            }
+            if (event.key === 'Enter' && onEnter !== undefined) {
+              event.preventDefault()
+              enter()
               return
             }
             if (event.key !== 'Escape') return

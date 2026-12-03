@@ -84,6 +84,9 @@
     "117-markdown-r-key-no-test.md",
     "118-commit-hook-skips-map-check.md",
     "119-stale-cache-fault-looks-like-id.md",
-    "121-hold-take-off-no-posting.md"
+    "121-hold-take-off-no-posting.md",
+    "122-save-slowdown-unattributed.md",
+    "123-lost-card-take-off-no-screen.md",
+    "124-stacked-move-wait-no-red-proof.md"
   ]
 }

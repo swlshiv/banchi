@@ -3,6 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest } from './shell'
+import { card, group } from './cardFixtures'
 
 /* THE NAME -> VARIANT CHOOSER, PROVEN ON THE OWNER'S OWN TWO COLLISIONS
  * (D213).
@@ -33,63 +34,6 @@ import { sealEveryTest } from './shell'
  *                     chooser. See `groupsAreSamePrinting` in `BoxBrowse.tsx`.
  */
 
-const NOW = '2026-09-17T12:00:00+00:00'
-
-function place(box: number, section: number, card: number, boxTotal: number) {
-  return {
-    located: true,
-    label: `Box ${box}, Section ${section}, Card ${card}`,
-    box,
-    index: card,
-    section,
-    card,
-    box_name: null,
-    section_start: 1,
-    section_end: null,
-    box_total: boxTotal,
-    fraction: card,
-    neighbors: null,
-    section_gaps: 0,
-  }
-}
-
-/** One `InventoryCard` row, in `GET /inventory/<box>`'s own shape. */
-function card(over: {
-  box: number
-  index: number
-  name: string
-  number: string
-  sku: string
-  condition: string
-  setHint?: string | null
-}) {
-  return {
-    box: over.box,
-    index: over.index,
-    label: `Box ${over.box}, Section 1, Card ${over.index}`,
-    section: 1,
-    card: over.index,
-    place: place(over.box, 1, over.index, 5),
-    photo: `photos/${over.box}/${over.index}.jpg`,
-    set_hint: over.setHint ?? null,
-    metadata_finish: 'normal',
-    game: 'riftbound',
-    rarity_claim: null,
-    note: null,
-    captured_at: NOW,
-    capture_id: `cap-${over.box}-${over.index}`,
-    name: over.name,
-    number: over.number,
-    printed_total: '102',
-    confidence: 'high',
-    sku: over.sku,
-    condition: over.condition,
-    state: 'identified',
-    state_at: NOW,
-    retire_reason: null,
-  }
-}
-
 const CARDS = {
   '1/1': card({ box: 1, index: 1, name: 'Mind Rune', number: 'R03a', sku: '9139852', condition: 'Near Mint Foil' }),
   '1/2': card({ box: 1, index: 2, name: 'Mind Rune', number: 'R03a', sku: '9277742', condition: 'Near Mint Foil' }),
@@ -98,50 +42,6 @@ const CARDS = {
   '1/5': card({ box: 1, index: 5, name: 'Solo Print', number: '001', sku: '9000001', condition: 'Near Mint' }),
   '1/6': card({ box: 1, index: 6, name: 'Twin Alpha', number: '010', sku: '9000010', condition: 'Near Mint', setHint: 'TW01' }),
   '1/7': card({ box: 1, index: 7, name: 'Twin Beta', number: '011', sku: '9000011', condition: 'Near Mint', setHint: 'TW01' }),
-}
-
-/** One `SearchGroup`, built directly rather than derived — this spec's whole job is to
- *  assert the SCREEN over data the wire has always been able to send, not to re-derive
- *  `do_search`'s own grouping (T7's `check_set_and_rarity` already proves the wire shape
- *  against the real route). */
-function group(over: {
-  sku: string
-  name: string
-  number: string
-  set: string | null
-  rarity: string | null
-  condition: string
-  key: string
-  box: number
-  index: number
-  setHint?: string | null
-}) {
-  return {
-    sku: over.sku,
-    names: [over.name],
-    number: over.number,
-    printed_total: '102',
-    number_display: `${over.number}/102`,
-    set_hint: over.setHint ?? null,
-    set: over.set,
-    rarity: over.rarity,
-    condition: over.condition,
-    listed: { pushed: 0, staged: 0, live: 0 },
-    sold_here: 0,
-    live_as_of: null,
-    on_hand: 1,
-    listable: 1,
-    copies: [
-      {
-        key: over.key,
-        state: 'identified',
-        state_at: NOW,
-        has_photo: true,
-        capture_id: `cap-${over.box}-${over.index}`,
-        place: place(over.box, 1, over.index, 5),
-      },
-    ],
-  }
 }
 
 const MIND_RUNE = [
@@ -295,6 +195,28 @@ test.describe('the name -> variant chooser draws real collisions distinctly', ()
     await expect(page.locator('.browse-variants')).toHaveCount(0)
 
     // Both matched cards are directly in the walk, not behind a pick.
+    await expect(page.locator('.browse-row', { hasText: 'Twin Alpha' })).toBeVisible()
+    await expect(page.locator('.browse-row', { hasText: 'Twin Beta' })).toBeVisible()
+  })
+
+  test('a set hint shared by two different cards opens no pick on Enter — the walk stays as it was', async ({ page }) => {
+    // A copy of the case above with an Enter press. A set hint is a fact about the box, so
+    // Enter on it must open no "Which Card?" pick either.
+    await open(page)
+    const answered = page.waitForResponse(/\/search\?/)
+    await page.getByPlaceholder('Search').fill('TW01')
+    await answered
+    // Scope before subject: both matched cards are in the walk when Enter is pressed.
+    await expect(page.locator('.browse-row', { hasText: 'Twin Alpha' })).toBeVisible()
+    await expect(page.locator('.browse-row', { hasText: 'Twin Beta' })).toBeVisible()
+
+    await page.keyboard.press('Enter')
+
+    await expect(
+      page.getByRole('listbox', { name: 'Which Card?', exact: true }),
+      'Enter on a set hint shared by two cards must open no pick',
+    ).toHaveCount(0)
+    await expect(page.locator('.browse-variants')).toHaveCount(0)
     await expect(page.locator('.browse-row', { hasText: 'Twin Alpha' })).toBeVisible()
     await expect(page.locator('.browse-row', { hasText: 'Twin Beta' })).toBeVisible()
   })

@@ -279,8 +279,8 @@ STUBS = {
 # at 0 is omitted. A route whose status changes fails, so a hit path never turns into a 404 unseen.
 BUDGET = {
     '/status': {"status": 200, 'sql': 25, 'json_loads': 3, 'store_read': 1},
-    '/inventory': {"status": 200, 'sql': 46, 'json_loads': 161, 'places': 1, 'store_read': 1},
-    '_INVENTORY_BOX_RE': {"status": 200, 'sql': 29, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
+    '/inventory': {"status": 200, 'sql': 23, 'json_loads': 161, 'places': 1, 'store_read': 1},
+    '_INVENTORY_BOX_RE': {"status": 200, 'sql': 23, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
     # 409: the card at 4/1 is not a master_set pull, so the miss path. See the ROUTE_URLS row.
     '_TAKE_OFF_RE': {"status": 409, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/inventory/recent': {"status": 200, 'sql': 26, 'json_loads': 15, 'places': 1, 'store_read': 1},
@@ -290,9 +290,9 @@ BUDGET = {
     # `game`, `cid` and `capture_id` for every queued position, one statement per column. `game_entry` and `_queue_row` answer
     # from that read, so no card is fetched or parsed per queued position. The fixture queues the same 3 positions at every
     # size (`entry(4, 1 + n % 3)`), so this row cannot show a per-card read come back: `check_queue_read_flat` holds it.
-    '/queues': {"status": 200, 'sql': 23, 'json_loads': 4, 'places': 1, 'store_read': 1},
-    '/capture/sitting': {"status": 200, 'sql': 208, 'json_loads': 86, 'places': 1, 'store_read': 1},
-    '/boxes': {"status": 200, 'sql': 79, 'json_loads': 5, 'places': 1, 'store_read': 1},
+    '/queues': {"status": 200, 'sql': 20, 'json_loads': 4, 'places': 1, 'store_read': 1},
+    '/capture/sitting': {"status": 200, 'sql': 185, 'json_loads': 86, 'places': 1, 'store_read': 1},
+    '/boxes': {"status": 200, 'sql': 41, 'json_loads': 5, 'places': 1, 'store_read': 1},
     '/graveyard': {"status": 200, 'sql': 20, 'store_read': 1},
     '/games': {"status": 200},
     '/orders': {"status": 200, 'sql': 186, 'json_loads': 300, 'store_read': 1},
@@ -302,13 +302,13 @@ BUDGET = {
     '/skus/photos': {"status": 200, 'sql': 13, 'json_loads': 163, 'store_read': 1},
     '_REVIEW_CATALOG_RE': {"status": 409, 'sql': 12, 'json_loads': 2, 'store_read': 1},
     '_BOX_LISTINGS_RE': {"status": 200, 'sql': 20, 'json_loads': 1, 'store_read': 1},
-    '_BOX_PHOTOS_RE': {"status": 200, 'sql': 19, 'json_loads': 51, 'records_in': 2, 'store_read': 1},
+    '_BOX_PHOTOS_RE': {"status": 200, 'sql': 16, 'json_loads': 51, 'records_in': 2, 'store_read': 1},
     '_BOXES_ITEM_RE': {"status": 404},
     '_PHOTO_BY_CARD_RE': {"status": 200},
     '_PHOTO_RE': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pricing': {"status": 200},
-    '/pipeline/pricing': {"status": 200, 'sql': 51, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
-    '/pipeline/value': {"status": 200, 'sql': 218, 'json_loads': 170, 'store_read': 3},
+    '/pipeline/pricing': {"status": 200, 'sql': 40, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
+    '/pipeline/value': {"status": 200, 'sql': 217, 'json_loads': 170, 'store_read': 3},
     # sql 13: the retired-cards read and the buried-lines read behind `collected` (the master-set spec, section 3).
     '/pipeline/sets': {"status": 200, 'sql': 13, 'store_read': 1},
     '/pipeline/price-now': {"status": 200, 'sql': 23, 'json_loads': 4, 'store_read': 2},
@@ -316,7 +316,7 @@ BUDGET = {
     '/pipeline/movers': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pipeline/price-facts': {"status": 200, 'sql': 12, 'json_loads': 13, 'store_read': 1},
     '/pipeline/prices/refresh': {"status": 200},
-    '/pipeline/holdings-value': {"status": 200, 'sql': 26, 'json_loads': 150, 'store_read': 1},
+    '/pipeline/holdings-value': {"status": 200, 'sql': 24, 'json_loads': 150, 'store_read': 1},
     '/pipeline/submissions': {"status": 200, 'sql': 11, 'store_read': 1},
     '/pipeline/match': {"status": 200, 'sql': 2},
     '/pipeline/match/sweep': {"status": 200, 'sql': 10},
@@ -346,7 +346,7 @@ BUDGET = {
     '_SEND_FILE_RE': {"status": 404},
     '_MARKDOWN_FILE_RE': {"status": 404},
     '_RUN_FILE_RE': {"status": 200},
-    '_RUN_PRICING_RE': {"status": 200, 'sql': 27, 'json_loads': 3, 'store_read': 2},
+    '_RUN_PRICING_RE': {"status": 200, 'sql': 25, 'json_loads': 3, 'store_read': 2},
     '_RUN_HISTORY_RE': {"status": 404},
     '_RUN_TRENDS_RE': {"status": 200, 'sql': 10, 'store_read': 1},
     '_PRODUCT_REALIZED_RE': {"status": 200},
@@ -359,10 +359,10 @@ BUDGET = {
     # A batch that is not held refuses before any store read.
     '_SHIPPING_BATCH_LABELS_PDF_RE': {"status": 404},
     'POST /pipeline/waiting': {"status": 200, 'sql': 11, 'store_read': 1, 'read_sidecar': 21},
-    'POST /inventory/copies': {"status": 200, 'sql': 53, 'json_loads': 28, 'places': 1, 'store_read': 1},
+    'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
     'POST /pipeline/preflight': {"status": 200, 'sql': 21, 'store_read': 2, 'read_sidecar': 21},
     'POST /pipeline/preflight keys': {"status": 200, 'sql': 34, 'json_loads': 3, 'store_read': 3, 'read_sidecar': 2},
-    'POST /orders/walk-plan': {"status": 200, 'sql': 44, 'json_loads': 30, 'places': 1, 'store_read': 1},
+    'POST /orders/walk-plan': {"status": 200, 'sql': 28, 'json_loads': 30, 'places': 1, 'store_read': 1},
     # Two store opens (the selection's and the claims'), 11 statements each. `read_sidecar` is the WAITING_ANSWER cards' own sidecars and nothing else.
     STATE_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
     SINCE_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
@@ -378,13 +378,13 @@ PHOTO_WALK_FREE = WAITING_ROWS
 
 # (route, counter) -> (value at S, value at 2S): a constant counter that still grows. Only shrinks.
 KNOWN_OVER = {
-    ('/capture/sitting', 'sql'): (208, 364),
+    ('/capture/sitting', 'sql'): (185, 341),
     ('/orders', 'sql'): (186, 336),
     ('/search', 'sql'): (175, 325),
-    ('/pipeline/pricing', 'sql'): (51, 63),
+    ('/pipeline/pricing', 'sql'): (40, 43),
     ('/pipeline/pricing', 'read_export'): (3, 6),
-    ('/pipeline/value', 'sql'): (218, 371),
-    ('POST /inventory/copies', 'sql'): (53, 77),
+    ('/pipeline/value', 'sql'): (217, 370),
+    ('POST /inventory/copies', 'sql'): (45, 69),
 }
 
 # EXPLAIN QUERY PLAN `SCAN` allowed today, as `table` (no WHERE) or `table.column` (the WHERE

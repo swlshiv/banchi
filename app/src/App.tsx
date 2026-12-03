@@ -178,6 +178,7 @@ const SALES_KEYS: ScreenKeys = {
 const INVENTORY_KEYS: ScreenKeys = {
   rows: [
     { keys: ['/'], does: 'Jump into the search field' },
+    { keys: ['Enter'], does: 'Ask which card, when the search names two or more', when: 'in the search field' },
     { keys: ['←', '→'], does: 'Step to the card before or after this one' },
     { keys: ['PgUp', 'PgDn'], does: 'Jump by section', when: 'with the card list focused' },
     { keys: ['Home', 'End'], does: 'Go to the first or last card', when: 'with the card list focused' },
