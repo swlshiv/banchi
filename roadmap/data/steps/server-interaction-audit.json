@@ -1,0 +1,10 @@
+{
+  "title": "Audit every client-to-server interaction for waste",
+  "status": "blocked",
+  "phase": "Machine load",
+  "why": "An Opus audit of every client-to-server interaction for plumbing, latency and efficiency (server.ts holds 51 reads, 86 writes, 9 non-mutating calls per the screen-freshness self-test). Parked: the owner said not now (2026-11-24 10:34 CST) and the session parked it until the claude-settings briefs exist. Filed 2026-12-02 on the owner's question 20:01 CST, 'is this still on the roadmap at least'.",
+  "note": "Parked. An Opus agent needs the owner's grant (rule roles-sonnet-is-the-ceiling); Sonnet finders and Opus refuters, measured on a store copy, never on :8000. The closed page item server-interaction-audit holds the options.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-02T20:24:48-06:00"
+}
