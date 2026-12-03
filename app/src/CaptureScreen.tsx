@@ -3177,6 +3177,9 @@ export function CaptureScreen() {
   /* The dispenser's `photoTaken`, set once `useDealer` runs below `doCapture`. It runs the save
    * at once and, while dealing, retries it once from the same bytes. */
   const photoTakenRef = useRef<(save: () => Promise<unknown>) => Promise<unknown>>((save) => save())
+  /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
+   * before the frame is grabbed, so a refused fire costs no capture id and no save. */
+  const mayPhotographRef = useRef<() => boolean>(() => true)
   /* Where the next card will land, for naming a card whose save has not come back. */
   const nextCardRef = useRef<{ box: number | null; n: number }>({ box: null, n: 1 })
   nextCardRef.current = { box, n: newCardNumber ?? nextForBox ?? 1 }
@@ -3189,6 +3192,7 @@ export function CaptureScreen() {
   const doCapture = useCallback(async () => {
     // While any photo is held unsaved nothing new is captured: Retry saving comes first.
     if (photoHeld()) return
+    if (!mayPhotographRef.current()) return
     if (busyRef.current || (savesOut.current > 0 && !dealingRef.current)) return
     // A halted run ignores the trigger entirely. Not "queues it": spec 5.5 rejected
     // queue-and-continue outright, because photos held in the browser and not yet on the Mac
@@ -4275,6 +4279,7 @@ export function CaptureScreen() {
     armed: motionArmed,
   })
   photoTakenRef.current = dealer.photoTaken
+  mayPhotographRef.current = dealer.mayPhotograph
   dealingRef.current = dealer.state === 'dealing'
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()

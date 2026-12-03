@@ -4,6 +4,7 @@ import { expect, test } from './unit'
 import { createDealer, DEAL_GAP_MS } from '../../src/dealer'
 import * as dealerModule from '../../src/dealer'
 import { MotionTrace } from '../../src/trace'
+import { readFileSync } from 'node:fs'
 
 /* THE DISPENSER'S LINK AND LOOP, driven with no React and no clock. `navigator.bluetooth` is a fake
  * that replays tcg-dealer's RECORDED sequences (fixtures/paced_loop_10_of_10.json and
@@ -612,7 +613,7 @@ test('5b: the motion trace JSON carries a mark per timing event, with card and t
   expect((marks?.[2]?.t ?? 0) - (marks?.[1]?.t ?? 0)).toBe(60) // the photo-to-START gap reads off the file
 })
 
-test('5: the dealer reports a mark for photo taken, save answered and START sent, per card', async () => {
+test('5: the dealer reports a mark for START sent, COMPLETE, photo taken and save answered, per card', async () => {
   const marks: Array<[string, number]> = []
   const dealer = await dealing({ onMark: (name: string, card: number) => marks.push([name, card]) })
   expect(marks).toEqual([['start-sent', 1]])
@@ -624,9 +625,78 @@ test('5: the dealer reports a mark for photo taken, save answered and START sent
   await advance(0)
   expect(marks).toEqual([
     ['start-sent', 1],
+    ['complete', 1],
     ['photo-taken', 1],
     ['start-sent', 2],
     ['save-answered', 1],
   ])
   await dealer.stop()
+})
+
+/* ONE DEALT CARD, ONE PHOTO. `double-fire.fixture.json` is the owner's motion trace of one sitting
+ * reduced to what the dealer sees: per deal, the ms after its START at which the motion trigger fired.
+ * That sitting dealt 71 cards and the trigger fired 79 times (cards 4, 13, 21, 31, 36 twice, card 67
+ * four times): two were the card before, fired again before the new card landed (76 and 233 ms after
+ * START), six were the same card settling again. The trace holds no pixels except at fires, so
+ * `MotionMachine` cannot be re-run on it: this replays the trigger's fires through the dealer, which
+ * is where the fix lives. The screen asks `mayPhotograph` before it grabs a frame (`doCapture`). */
+type Gated = Saver & { mayPhotograph?: () => boolean }
+const FIRES = (JSON.parse(readFileSync(new URL('./double-fire.fixture.json', import.meta.url), 'utf8')) as { deals: number[][] }).deals
+async function shotsForDeal(fires: number[]): Promise<number> {
+  timers = []
+  const dealer = (await dealing()) as Gated
+  /* The sitting's saves took about 2 s, so the next START was always held by an earlier card's save.
+   * Card 1 is photographed with its save left out, which holds START 3; the deal under test is card 2. */
+  await advance(700)
+  dealer.photoTaken(manual().save)
+  await advance(DEAL_GAP_MS + 1)
+  const started = now - 1 // START 2 went out DEAL_GAP_MS after the photo, 1 ms ago
+  let shots = 0
+  for (const ms of fires) {
+    await advance(started + ms - now)
+    if (dealer.mayPhotograph?.() === false) continue
+    shots += 1
+    dealer.photoTaken(manual().save)
+  }
+  expect(starts()).toBe(2) // nothing dealt a third card while the first save was out
+  await dealer.stop()
+  return shots
+}
+
+test('7: card 67 of the owner trace fired four times and takes one photo', async () => {
+  expect(FIRES[66]).toEqual([76, 900, 1159, 1484])
+  expect(await shotsForDeal(FIRES[66] as number[])).toBe(1)
+})
+
+test('7b: every one of the 71 deals of the owner trace takes exactly one photo', async () => {
+  const shots: number[] = []
+  for (const fires of FIRES) shots.push(await shotsForDeal(fires))
+  expect(FIRES).toHaveLength(71)
+  expect(shots.filter((n) => n !== 1)).toEqual([])
+})
+
+test('7c: a fire before COMPLETE is the card before it, and does not count; the landed card still does', async () => {
+  const dealer = (await dealing()) as Gated
+  await advance(100)
+  expect(dealer.mayPhotograph?.()).toBe(false) // START sent, nothing delivered yet
+  await advance(COMPLETE[1])
+  expect(dealer.mayPhotograph?.()).toBe(true)
+  dealer.photoTaken(ok)
+  expect(dealer.mayPhotograph?.()).toBe(false) // one photo per deal
+  await advance(DEAL_GAP_MS + 10)
+  expect(starts()).toBe(2)
+  expect(dealer.mayPhotograph?.()).toBe(false) // card 2 is out and not yet delivered
+  await dealer.stop()
+  expect(dealer.mayPhotograph?.()).toBe(true) // not dealing: manual capture is never gated
+})
+
+const SAVE_WAIT_MS_FOR_TEST = 3_000
+test('7d: a card whose only fire came before COMPLETE is a loud stop, never a silent loss', async () => {
+  const dealer = (await dealing()) as Gated
+  await advance(100)
+  expect(dealer.mayPhotograph?.()).toBe(false) // the one fire for this card, refused
+  await advance(COMPLETE[1] + SAVE_WAIT_MS_FOR_TEST + 50)
+  expect(starts()).toBe(1)
+  expect(read(dealer).state).toBe('stopped')
+  expect(read(dealer).said).toMatch(/no photo/i)
 })

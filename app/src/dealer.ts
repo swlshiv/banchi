@@ -72,7 +72,7 @@ export interface DealerSnapshot {
 let remembered: BtDevice | null = null
 
 /** A timing event the dealer reports: the owner's trace carries it (`MotionTrace.mark`). */
-export type DealerMark = 'photo-taken' | 'save-answered' | 'start-sent'
+export type DealerMark = 'photo-taken' | 'save-answered' | 'start-sent' | 'complete' | 'photo-refused'
 
 export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: number) => void } = {}) {
   let state: DealerState = 'idle'
@@ -179,6 +179,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
       clearTimeout(silence)
       clearTimeout(settle)
       cards += 1
+      onMark?.('complete', sent)
       if (state === 'dealing') {
         completed = true
         if (taken) next()
@@ -300,6 +301,17 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
       subs.add(fn)
       return () => void subs.delete(fn)
     },
+    /** May the trigger photograph now? Capture asks before it grabs a frame. While dealing, a card is
+     *  photographed once, and only after its COMPLETE: a fire before COMPLETE sees the card before it
+     *  still on the stand (traced fires at 76 and 233 ms after START; real landings came 620 ms or later),
+     *  and a fire after the card's photo is the same card settling again. A refusal is marked in the
+     *  trace. Not dealing: always yes, so manual capture is never gated. */
+    mayPhotograph(): boolean {
+      if (state !== 'dealing') return true
+      if (completed && !taken) return true
+      onMark?.('photo-refused', sent)
+      return false
+    },
     /** The photo is taken (frame grabbed). Runs `save` at once and returns its outcome. While
      *  dealing it retries once, and a second failure stops the dealer: the card is never lost
      *  silently. The next START does not wait for the save, only for an earlier one. */
@@ -381,5 +393,5 @@ export function useDealer({
     if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED)
   }, [dealer, dropped])
 
-  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, start, stop: () => dealer.stop() }
+  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, mayPhotograph: dealer.mayPhotograph, start, stop: () => dealer.stop() }
 }
