@@ -12,7 +12,7 @@ So "identify everything that still needs it" was not a request this product coul
 
 The cart design argued that a run carries a reading, a `--bypass` ruling and a `decisions.json`. All three are properties of the drawer. So one run across three boxes forced one answer to three questions that deserve three. That was right when written. All three supports are gone. Two went by other entries that did not look back at this one.
 
-- **`--bypass` was retired** by D3's amendment. `pipeline/variant.resolve` decides the ladder now. 16 of 16 measured.
+- **`--bypass` was retired** by D3's amendment. `pipeline/variant.py` `resolve` decides the ladder now. 16 of 16 measured.
 - **`decisions.json` moved store-wide** by D86. The pricing answer is one file for the whole store, keyed by SKU. 0 live `decisions.json` files exist in `runs/`, and 8 `.adopted` tombstones. A run carries no pricing answer at all.
 - **The per-run reading is alive as text and has never been exercised.** Across all 15 runs on the operator's store: 12 ran at `max_edge` 1200, 2 at 900, and 1 at 1568. The three that differ were three separate presses on three days, never two legs of one send.
 
@@ -59,7 +59,7 @@ Every term narrows. None widens. So the order they apply in cannot change the an
 A selection refuses a null term, an unknown top-level key on a selection route, and an empty CLI selection flag. A run never widens to the whole store unless the operator asked for all. A null term, a misspelled key and an empty flag each read as "no term". A selection with no term would be every card in the store. The refusals keep a paid press on the cards the operator named.
 
 - **How all is asked for.** The CLI spells it `--all`. `banchi identify` refuses a selection that names nothing without it. The route has no term for all. There, a selection that names nothing is the whole store, with the preflight and the confirm in front of it (`Selection.named`).
-- **Where each refusal lives.** A null term: `pipeline/selection.parse`. An unknown top-level key: `server/pipeline_routes._resolve_selection`. An empty flag: `cli/cmd_identify._empty_flag`.
+- **Where each refusal lives.** A null term: `pipeline/selection.py` `parse`. An unknown top-level key: `server/pipeline_routes._resolve_selection`. An empty flag: `cli/cmd_identify._empty_flag`.
 
 ### `--box` is a filter, and the old `--box` is `--assume-box`
 

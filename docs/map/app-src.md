@@ -329,7 +329,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D77`, `D261`, `D43`, `D5`, `D6`, `D172`, `D183`, `D10`, `D26`, `D83`, `D68`, `D24`, `D58`, `D260`, `D73`, `D138`, `D207`, `D192`, `D21`, `D3`, `D23`, `D70`, `D4`, `D13`, `D37`, `D28`, `D252`, `D7`, `D213`, `D264`, `D299`, `D132`, `D29`, `D300`, `D88`, `D134`, `D34`, `D33`, `D89`, `D291`, `D32`, `D174`, `D87`, `D104`, `D100`, `D103`, `D273`, `D278`, `D86`, `D168`, `D9`, `D277`, `D8`, `D22`, `D227`, `D219`, `D189`, `D225`, `D236`, `D298`, `D301`, `D65`, `D19`, `D76`, `D36`, `D145`, `D63`, `D69`, `D193`, `D91`, `D113`, `D203`, `D61`, `D59`, `D180`, `D90`, `D92`
 - `app/src/setHint.ts` — WHETHER A TYPED SET HINT NAMES A REAL SET, ANSWERED AT THE RIG.
   - Decisions: `D65`, `D19`, `D22`
-- `app/src/slabGraders.ts` — The grader list the Add sheet offers: a copy of `store/slabs.GRADERS`, because no route sends the list yet.
+- `app/src/slabGraders.ts` — The grader list the Add sheet offers: a copy of `store/slabs.py` `GRADERS`, because no route sends the list yet.
   - Decisions: `D320`
 - `app/src/standing.ts` — WHAT THE STORE IS WAITING ON, RANKED, AS ONE SENTENCE — the policy behind Home's standing line, in its own module because a ranking buried in a component is one nobody can find, argue with or test.
   - Decisions: `D7`, `D121`, `D63`, `D91`, `D273`, `D69`

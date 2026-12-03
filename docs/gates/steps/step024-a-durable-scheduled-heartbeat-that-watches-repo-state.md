@@ -1,7 +1,7 @@
 24. ~~**A durable scheduled heartbeat that watches repo state across
-    sessions**~~ — **done.** `scripts/heartbeat.py` is a thin caller of what already existed. It is not a fourth reader of the same facts.
+    sessions**~~ — **done.** The heartbeat was a thin caller of what already existed. It was not a fourth reader of the same facts.
 
-    It reads `scripts/coordinator.py --json` for open PRs pinned to their head SHA, `id claims`, dirty worktrees and live sessions. It also reads two things coordinator does not answer. The first is whether MAIN's own last push is green. Coordinator's `block_main` compares local main only against origin/main, never CI. The second is `make janitor`'s own preview, with `--confirm` never passed.
+    It read the coordinator's `--json` output for open PRs pinned to their head SHA, `id claims`, dirty worktrees and live sessions. It also read two things the coordinator did not answer. The first was whether MAIN's own last push is green. The coordinator's `block_main` compared local main only against origin/main, never CI. The second was `make janitor`'s own preview, with `--confirm` never passed.
 
     It writes `.serve/heartbeat/latest.json` and appends `.serve/heartbeat/history.jsonl`. This is the durable state that a fresh, context-free run needs. The item's own note sets two binding constraints: never a daemon, and each run remembers nothing on its own. So anything that needs memory of a PREVIOUS run must live in a file.
 

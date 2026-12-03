@@ -2,7 +2,7 @@
 
 **What.** The Intelligent Mail barcode encoder is written and correct against the Postal Service's own worked examples, and it is parked on a branch because no screen reaches it.
 
-Branch `claude/tcgtracking-in-house-a7cb43`, commit `c9391e1fcc90b7e1d1dabf2c359c986a87ee59a3`, on origin. It holds `pipeline/imb.py` (USPS-B-3200 Rev H steps 1 to 6, importing `typing` only), `harness/tests/t10_imb.py` (T10, 42 checks transcribed from the specification's worked examples, passing on the branch and on a main it was replayed over) and the wiring in `harness/run.py`, `docs/GATES.md`, `docs/map/` and `CLAUDE.md`. `scripts/docs-audit-allow.txt` carries the two paths and `T10`, and the audit fails the moment a path resolves.
+Branch `claude/tcgtracking-in-house-a7cb43`, commit `c9391e1fcc90b7e1d1dabf2c359c986a87ee59a3`, on origin. It holds the encoder (USPS-B-3200 Rev H steps 1 to 6, importing `typing` only), its T10 test (42 checks transcribed from the specification's worked examples, passing on the branch and on a main it was replayed over) and the wiring in `harness/run.py`, `docs/GATES.md`, `docs/map/` and `CLAUDE.md`. `scripts/docs-audit-allow.txt` carries the two paths and `T10`, and the audit fails the moment a path resolves.
 
 It is parked and not landed because no screen reaches it: step 13 (track back) and step 14 (tell buyer) in `docs/specs/order-pipeline.md` are missing. A green T10 does not mean an envelope gets scanned. The encoder models neither Mailer ID registration nor Informed Visibility, on purpose. `mailer_id` has no default. A service type code that asks for tracing is needed (STID 300 encodes correctly and reports nothing). A serial allocator is state that belongs beside the order ledger.
 

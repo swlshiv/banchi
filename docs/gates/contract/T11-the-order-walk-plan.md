@@ -7,7 +7,7 @@ section. `exact` comes back false when the budget cannot be met, and never on a 
 of its demand. Every owed copy is either walked to or listed short.**
 
 **There is no T10, and the gap is deliberate.** T10 is spelled for the Intelligent Mail
-barcode encoder. That encoder was shelved on the owner's ruling with `pipeline/imb.py`, on
+barcode encoder. That encoder was shelved on the owner's ruling, on
 branch `claude/tcgtracking-in-house-a7cb43` at c9391e1, and DEBT26 names it as T10 throughout.
 This repo renumbers its own ids and never another branch's. So the shelf keeps its number and
 the harness takes the next one. `harness/run.py`'s `TESTS` list is the count. The range in
