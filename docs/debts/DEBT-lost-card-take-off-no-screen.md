@@ -1,4 +1,4 @@
-## DEBT122 — a card retired as lost has no screen that takes it off TCGplayer
+## DEBT-lost-card-take-off-no-screen — a card retired as lost has no screen that takes it off TCGplayer
 
 **What.** A card retired as `lost` cannot be taken off TCGplayer from the app. Its phantom listing is lowered only by a session that writes its own send.
 
