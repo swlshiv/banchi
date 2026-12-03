@@ -96,10 +96,26 @@ def read_status() -> Optional[dict]:
     return _read(status_path())
 
 
-def read_trends() -> dict:
-    """`{sku: {"at": second, "ranges": [...]}}`, empty when nothing was ever saved."""
-    skus = (_read(trends_path()) or {}).get("skus")
+# THE SAVED STRIPS, PARSED ONCE PER VERSION OF THE FILE (`files.FileMemo`, ~1.7 MB of text on the
+# owner's machine). `_write` replaces the file, so a save, here or in the daily job, is a new version.
+_TRENDS = files.FileMemo()
+
+
+def _parse_trends(path) -> dict:
+    # Not `_read`: that turns a failed read into "nothing saved", and a failure must not be kept.
+    skus = json.loads(path.read_text()).get("skus")
     return skus if isinstance(skus, dict) else {}
+
+
+def read_trends() -> dict:
+    """`{sku: {"at": second, "ranges": [...]}}`, empty when nothing was ever saved.
+
+    THE TOP DICT IS A COPY, THE ENTRIES ARE SHARED: `save_strips` sets and drops keys on it, and
+    replaces an entry whole rather than editing one. A caller must not edit an entry."""
+    try:
+        return dict(_TRENDS.get(trends_path(), _parse_trends))
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def entry_facts(series: "pricehistory.Series") -> dict:

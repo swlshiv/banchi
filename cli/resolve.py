@@ -634,34 +634,50 @@ def _live_by_sku(
     by `master.newer_stamp` — the same arbitration `_copies_out` then applies against the
     store, one register down.
     """
+    return newest_readings([live_of_export(export, as_of[path]) for path, export in exports.items()])
+
+
+def live_of_export(export: tcgcsv.Export, stamp: str) -> Dict[str, LiveReading]:
+    """`Total Quantity` per SKU off ONE export, each dated `stamp`. A function of the file alone,
+    so the server holds it per file (`server/pipeline_routes.py`'s `_EXPORT_LIVE`)."""
     out: Dict[str, LiveReading] = {}
-    for path, export in exports.items():
-        stamp = as_of[path]
-        for row in export.rows:
-            sku = row.get(tcgcsv.SKU_COLUMN)
-            if not sku:
-                continue
-            try:
-                reading = LiveReading(
-                    tcgcsv.parse_quantity(row[tcgcsv.LIVE_QUANTITY_COLUMN]), stamp
-                )
-            except (ValueError, TypeError, KeyError):
-                # AN UNREADABLE CELL ON A ROW THIS RUN NEVER TOUCHES MAY NOT TAKE THE JOIN
-                # DOWN. `live_before` used to read this column lazily, for matched SKUs
-                # only; walking every row of a 10,000-row export widens what one bad cell
-                # can reach, so the widening is paid for here rather than by the operator.
-                # SKIPPING IS NOT DEFAULTING TO ZERO ANY MORE, and an earlier version of
-                # this comment said the two were the same: `_copies_out` used to read this
-                # map with `.get(sku, 0)`. An absent SKU now keeps the STORE's reading
-                # (`Listing.live_reading` with no quantity), and a zero is a reading of
-                # zero at the file's time, so a row nobody could read is left out rather
-                # than read as "nothing live". What is bought is the same as before and
-                # worth stating plainly — an unreadable cell on a row this run never matches
-                # decides nothing, where it once took the whole join down. A cell on a row
-                # the run DOES match still raises, from `SkuMatch.live_before`, and that is
-                # right: the cap for a SKU being joined may not be computed from a number
-                # nobody could read.
-                continue
+    for row in export.rows:
+        sku = row.get(tcgcsv.SKU_COLUMN)
+        if not sku:
+            continue
+        try:
+            reading = LiveReading(
+                tcgcsv.parse_quantity(row[tcgcsv.LIVE_QUANTITY_COLUMN]), stamp
+            )
+        except (ValueError, TypeError, KeyError):
+            # AN UNREADABLE CELL ON A ROW THIS RUN NEVER TOUCHES MAY NOT TAKE THE JOIN
+            # DOWN. `live_before` used to read this column lazily, for matched SKUs
+            # only; walking every row of a 10,000-row export widens what one bad cell
+            # can reach, so the widening is paid for here rather than by the operator.
+            # SKIPPING IS NOT DEFAULTING TO ZERO ANY MORE, and an earlier version of
+            # this comment said the two were the same: `_copies_out` used to read this
+            # map with `.get(sku, 0)`. An absent SKU now keeps the STORE's reading
+            # (`Listing.live_reading` with no quantity), and a zero is a reading of
+            # zero at the file's time, so a row nobody could read is left out rather
+            # than read as "nothing live". What is bought is the same as before and
+            # worth stating plainly — an unreadable cell on a row this run never matches
+            # decides nothing, where it once took the whole join down. A cell on a row
+            # the run DOES match still raises, from `SkuMatch.live_before`, and that is
+            # right: the cap for a SKU being joined may not be computed from a number
+            # nobody could read.
+            continue
+        # THE FIRST ROW OF A SKU WINS: every row of one file carries the same stamp, and an
+        # equal stamp is not newer (`master.newer_stamp`).
+        out.setdefault(sku, reading)
+    return out
+
+
+def newest_readings(per_export: Sequence[Mapping[str, LiveReading]]) -> Dict[str, LiveReading]:
+    """One map from several exports' maps, in order: a SKU in two takes the NEWER reading, and the
+    earlier one on a tie (`master.newer_stamp`)."""
+    out: Dict[str, LiveReading] = {}
+    for readings in per_export:
+        for sku, reading in readings.items():
             held = out.get(sku)
             if held is None or master.newer_stamp(reading.as_of, held.as_of):
                 out[sku] = reading
