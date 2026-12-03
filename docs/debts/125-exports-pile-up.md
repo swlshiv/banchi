@@ -1,4 +1,4 @@
-## DEBT-exports-pile-up — each export fetch keeps a new copy of the whole catalog
+## DEBT125 — each export fetch keeps a new copy of the whole catalog
 
 **What.** Every fetch whose prices changed writes a new full export beside the old ones, so a game's export folder grows by a whole catalog per fetch and is never pruned.
 
