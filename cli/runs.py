@@ -515,8 +515,10 @@ class Run:
     def photograph_digests(self) -> Optional[set]:
         """The digest of every photograph this run's answers name, or None where one cannot be named.
 
-        A DIGEST NAMES A PHOTOGRAPH IN EITHER LAYOUT: `photo_sha256` where the entry has it, else the
-        stem of a content-addressed `photo` (a card's name is its digest, D172). An entry with neither,
+        A DIGEST NAMES A PHOTOGRAPH IN EITHER LAYOUT, and an entry gives each it has: `photo_sha256`, the
+        bytes when the answer was read, and the stem of a content-addressed `photo`, the frozen name (a
+        card's name is its digest, D172). A re-shot card keeps its name while its bytes change, so the
+        caller that holds the name matches the one and the caller that holds the bytes the other. An entry with neither,
         such as a legacy `photo` path from a run before the move to content names, has no identity
         here, so the answer is None and the caller reads the run by its keys. Only the frozen
         `identifications.json` is read, so a store-backed run (which holds none) answers None and this
@@ -529,10 +531,10 @@ class Run:
         found = set()
         for entry in cards.values():
             entry = entry if isinstance(entry, dict) else {}
-            digest = entry.get("photo_sha256") or photos.digest_of(Path(str(entry.get("photo") or "")).stem)
-            if not digest:
+            digests = {entry.get("photo_sha256"), photos.digest_of(Path(str(entry.get("photo") or "")).stem)} - {None, ""}
+            if not digests:
                 return None
-            found.add(digest)
+            found |= digests
         return found
 
     def write_identifications(self, payload: Dict[str, Any]) -> None:

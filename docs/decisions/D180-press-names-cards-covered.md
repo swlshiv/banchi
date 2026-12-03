@@ -46,7 +46,7 @@ That is the whole design rule. Nothing here invents a grouping.
 | `game` | the per-card claim | D21 |
 | `since` | captured at or after an instant | `Card.captured_at` |
 | `keys` | `box/index` position keys, matched against the position the card's record gives (waiting-page item 178) | `Capture.key`, the cache's, the queues', the join's, D174's |
-| `run` | the photographs a run's own answers name, matched on the capture key their sidecars kept or on the card's record position, so a run recorded before or after a move names it; each is filed at its card's record position | the run directory |
+| `run` | the photographs a run's own answers name. A card whose record position is its sidecar's key matches by that key. A moved card matches by photograph digest (the run's `photo_sha256`, or the digest of its frozen `photo` name, either one) when the run records them, and otherwise by the sidecar key, as main does; each is filed at its card's record position | the run directory |
 
 Every term narrows. None widens. So the order they apply in cannot change the answer, and no precedence needs remembering. This also makes an empty answer safe to refuse. Nothing matched means that the terms name no card. It never means one term overrode another.
 
