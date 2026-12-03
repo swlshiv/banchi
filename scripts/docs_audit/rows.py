@@ -91,7 +91,6 @@ from .records import (
     check_decision_structure,
     check_id_claims,
     check_no_owner_quotes,
-    check_numbered_record_growth,
 )
 from .registry_scopes import (
     check_all_jobs_passed,
@@ -189,7 +188,6 @@ ROWS: Tuple[AuditRow, ...] = (
     AuditRow("no owner quotes", 1, check_no_owner_quotes, ()),
     AuditRow("decision slug length", 1, check_decision_slug_length, ()),
     AuditRow("id claims", 1, check_id_claims, ()),
-    AuditRow("numbered record growth", 1, check_numbered_record_growth, ("staged_only",)),
     AuditRow("claim vocabulary", 1, check_claim_vocabulary, ()),
     AuditRow("debts headings", 1, check_debts_headings, ()),
     AuditRow("debt index", 1, check_debt_index, ()),

@@ -178,12 +178,6 @@ EXPECTED_EMPTY: Dict[str, Tuple[str, str]] = {
         "its subject is the unclaimed slugs this branch carries, and main carries none "
         "BY THE INVARIANT the row asserts — so on main it examines nothing, every time",
     ),
-    "numbered record growth": (
-        "always",
-        "its subject is the numbered decision/debt files the staged diff (or, in a full "
-        "run, the branch's history since the merge-base) changes — most commits and most "
-        "branches touch neither corpus, and no merge-base fails open the same way",
-    ),
     "views exposure": (
         "always",
         "turned OFF 2026-09-23 while code cards are dormant (CLAUDE.md) — "

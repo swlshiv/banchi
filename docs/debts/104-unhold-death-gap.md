@@ -8,7 +8,7 @@
 - **Put-back gap:** between the lock release and the put-back, a Take Back reads the receipt with the mark still on it, so it offers fewer copies. That fails safe: the copies stay off the list.
 - **Not fixed because** receipts are JSON files and the store is SQLite, so one transaction over both is not cheap, and the gap needs a process death or a second disk error inside one press. Its frequency is unmeasured. `send_routes.do_take_back` writes its receipt before the store commit too, and this follows that order.
 - **Closes when** the receipt and the store are written in one transaction, or a startup pass reconciles a receipt's `unheld` against the listing.
-- **Replaces** DEBT87, which this change narrowed. A slug entry stands in for it because re-adding a numbered record trips the numbered-record audit.
+- **Replaces** DEBT87, which this change narrowed. A slug entry stands in for it because re-adding a numbered record is refused: `stamp` check mode in the `records` job refuses a numbered debt heading on a branch.
 - **Points to** D273 (one press sends listings live), R-S4.
 
 **Outcome at risk.** After an Unhold gap, copies stay off the list with no control on screen to restore them. After a Re-hold gap, copies the owner meant to hold are offered. Nothing is sent twice.
