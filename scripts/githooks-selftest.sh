@@ -718,6 +718,25 @@ else
   bad "fixture (deleted linked worktree): could not build the linked worktree"
 fi
 
+# Case R: the record branch (`roadmap`) has no scripts/githooks. The freshness block must skip
+# there, silently: a commit prints no "No such file or directory" and exits 0. Before the fix, the
+# block ran `cd scripts/githooks` in a tree without it and printed that error on every commit.
+rec="$tmp/rec"
+if arm_repo "$rec" && make -C "$rec" hooks >/dev/null 2>&1 \
+  && git -C "$rec" checkout -q --orphan roadmap && git -C "$rec" rm -rfq . ; then
+  mkdir -p "$rec/roadmap/data" && echo '{}' > "$rec/roadmap/data/step.json"
+  git -C "$rec" add roadmap
+  rec_out="$(git -C "$rec" commit -qm "record" 2>&1)"; rec_status=$?
+  if [ "$rec_status" -eq 0 ]; then ok "a commit on a branch with no scripts/githooks succeeds"
+  else bad "a commit on a branch with no scripts/githooks exited $rec_status"; printf '%s\n' "$rec_out" | sed 's/^/         /'; fi
+  case "$rec_out" in
+    *"No such file"*) bad "a commit on a branch with no scripts/githooks prints a false error"; printf '%s\n' "$rec_out" | sed 's/^/         /' ;;
+    *) ok "a commit on a branch with no scripts/githooks prints no false error" ;;
+  esac
+else
+  bad "fixture (record branch): could not build the repo"
+fi
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "githooks self-test: $pass passed"
