@@ -1700,8 +1700,12 @@ def check_set_hint_parse_budget(checks: Checks) -> None:
     for label, budget in SET_HINT_BUDGET.items():
         checks.equal(measured.get(label), budget, f"{SET_HINT_ROW}, {label}: export parses")
     checks.ok(rewritten, "a rewritten export's new set name is known on the next read, not its old names")
-    checks.ok(unreadable, "an export that cannot be read gives no names while it cannot")
-    checks.ok(readable_again, "an export that could not be read once is read again, not kept empty")
+    if os.geteuid() == 0:
+        # Root reads a mode-0 file, so the export is never unreadable and the pair cannot hold.
+        checks.skip("t7-locked-export-as-root", "root reads a mode-0 file; run as a normal user to check a failed read is not kept")
+    else:
+        checks.ok(unreadable, "an export that cannot be read gives no names while it cannot")
+        checks.ok(readable_again, "an export that could not be read once is read again, not kept empty")
 
 
 CHECKS = (
