@@ -38,7 +38,7 @@
 # CONTRACT with the hook. The builder honours each line; an arm fails by name when one breaks.
 #   - The add lock is mkdir at <git common dir>/banchi-worktree-add.lock, its holder's pid in <lock>/pid.
 #   - A waiter prints one line on stderr containing `waiting for the worktree lock`, then polls.
-#   - Knob BANCHI_WORKTREE_LOCK_WAIT=<seconds> is the wait cap (default 120). At the cap the add
+#   - Knob BANCHI_WORKTREE_LOCK_WAIT=<seconds> is the wait cap (default 900). At the cap the add
 #     exits non-zero and its stderr names the lock path.
 #   - Seam, judgment: the hook reads the holder's pid with `cat "$lock/pid"` (the two-waiter arm
 #     pauses that read). Seam, add: the hook runs `git worktree add` as a plain command under the lock.
@@ -232,6 +232,7 @@ rm -f "$MAIN/.git/config.lock"
 # bounded at 300 checks 0.1 s apart. No wait runs on a fixed time.
 LOCK="$(git -C "$MAIN" rev-parse --path-format=absolute --git-common-dir)/banchi-worktree-add.lock"
 WAIT_LINE='waiting for the worktree lock'
+unset BANCHI_WORKTREE_LOCK_WAIT   # the default cap is under test below
 lock_names=(free held stale)
 
 # free: no lock held. The creation must exit 0 and print no waiting line.
@@ -256,6 +257,10 @@ done
 waited=no
 grep -q "$WAIT_LINE" "$RUN_OUT/held.err" 2>/dev/null && waited=yes
 if [ "$waited" = yes ]; then ok "held lock: the add printed the waiting line"; else bad "held lock: never waited for the held lock (no waiting line)"; fi
+# The default cap is measured, not guessed: six creations at once on a loaded machine (load average
+# 60 to 70) finished 111, 61, 85, 24 and 20 s apart after the first at 324 s, and the sixth waited
+# 625 s. The default is 900 s, and the waiting line names the cap so a reader sees it.
+if grep -q 'gives up after 900 s' "$RUN_OUT/held.err" 2>/dev/null; then ok "held lock: the waiting line names the 900 s default cap"; else bad "held lock: the waiting line does not name a 900 s default cap"; tail -n 3 "$RUN_OUT/held.err" | sed 's/^/         stderr: /'; fi
 if [ -d "$MAIN/.claude/worktrees/held" ]; then bad "held lock: tree made while the lock was held"; else ok "held lock: tree not made while the lock is held"; fi
 
 rm -rf "$LOCK"
@@ -437,6 +442,18 @@ if [ -e "$MAIN/.git/config.lock" ]; then bad "a .git/config.lock was left behind
 # The race named in the hook's header: a config-lock message in any creation's stderr.
 lock_hits="$(grep -l 'could not lock config\|unable to write upstream' "$RUN_OUT"/*.err 2>/dev/null | wc -l | tr -d ' ')"
 echo "  info   creations whose stderr shows a config-lock error: $lock_hits"
+
+# THE HOOK'S OWN TIMEOUT. Claude Code kills the WorktreeCreate hook at its `timeout` in
+# .claude/settings.json. A lock wait longer than that is cut off, so the default cap has to fit
+# inside it with room for the add itself (measured 20 to 111 s apart under load) and the fetch.
+REPO_ROOT_WC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cap_default="$(sed -n 's/^LOCK_WAIT_S="\${BANCHI_WORKTREE_LOCK_WAIT:-\([0-9]*\)}"$/\1/p' "$SCRIPT")"
+hook_timeout="$(python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["WorktreeCreate"][0]["hooks"][0]; print(h["timeout"])' "$REPO_ROOT_WC/.claude/settings.json" 2>/dev/null)"
+if [ -n "$cap_default" ] && [ -n "$hook_timeout" ] && [ "$hook_timeout" -ge $((cap_default + 300)) ]; then
+  ok "the hook timeout ($hook_timeout s) is at least 300 s above the default lock cap ($cap_default s)"
+else
+  bad "the hook timeout (${hook_timeout:-unread} s) is not 300 s above the default lock cap (${cap_default:-unread} s): the hook would be killed mid-wait"
+fi
 
 echo "worktree-create-selftest: $pass passed, $fail failed (rounds=$ROUNDS parallel=$PARALLEL)"
 [ "$fail" -eq 0 ]

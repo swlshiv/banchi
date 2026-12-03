@@ -1,0 +1,4 @@
+- ci-flakes-move-5xx-and-pause: Two first-attempt reds on CI with no record, each on a head whose diff cannot reach the test.
+  - `app/tests/inventory.spec.ts`, "a move the server fails with a 5xx says the move is unconfirmed, with no Try again and no raw server text": `locator.click` timed out at 15000 ms on `design-check (4)`, main run 47024225119, head 5769228b3 (a lockfile-only bump). Local: 5 of 5 passed on main at one worker (63 s). Cause unread; runner load is the lead.
+  - `app/tests/capture-undo.spec.ts`, "pressing the pause button moves nothing else on the screen (D118)": failed on `design-check (12)`, PR 1155 run 47023186652, a diff of CI config and `.github/stamp.json` only. Cause unread.
+  - Becomes a debt if either goes red again on a first attempt.

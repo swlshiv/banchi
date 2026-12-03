@@ -186,6 +186,34 @@ said "a record with no startedAt reads as the same process" "same-no-startedat T
 said "control: a start time that disagrees is a new process" "same-mismatch False" "$out"
 
 
+# ------------------------------------------------- A TREE WITH A LIVE AGENT IN IT IS NOT REMOVED
+#
+# `--live TREE` is what session-teardown.sh asks before it removes a worktree. An agent (a
+# test-author running its tests) is not a Claude session record, so the session oracle cannot see
+# it; what shows it is a running process whose directory is the tree, with no path in its argv.
+# The arm spawns exactly that, asserts exit 3 while it runs and exit 0 once it is gone, and that
+# the checking process's own ancestors never count. Exit 3 is the same IN_USE code as --teardown.
+echo
+echo "  -- a worktree with a live process in it is kept --"
+
+live_tree="$tmp/td/.claude/worktrees/leaving"
+live_pid="$(python3 -c "
+import subprocess, sys
+with open('/dev/null', 'wb') as null:
+    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'], cwd=sys.argv[1],
+                         stdin=null, stdout=null, stderr=null, start_new_session=True)
+print(p.pid)
+" "$live_tree")"
+kids="$kids $live_pid"
+python3 -c 'import time; time.sleep(0.5)'
+live_run="$(python3 "$JANITOR" --live "$live_tree" --sessions "$tmp/td-none" 2>&1; echo "rc=$?")"
+said "A PROCESS RUNNING IN THE TREE KEEPS IT: exit 3" "rc=3" "$live_run"
+said "AND THE JANITOR NAMES THE PROCESS" "running in" "$live_run"
+kill "$live_pid" 2>/dev/null
+python3 -c 'import time; time.sleep(0.5)'
+live_gone="$(python3 "$JANITOR" --live "$live_tree" --sessions "$tmp/td-none" 2>&1; echo "rc=$?")"
+said "control: with nothing running in it the tree is free: exit 0" "rc=0" "$live_gone"
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "janitor self-test: $pass passed"

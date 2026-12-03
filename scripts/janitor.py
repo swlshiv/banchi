@@ -9,6 +9,8 @@ live in it. Liveness is read from `~/.claude/sessions/<pid>.json`, never from mt
 `_same_process` for why an unreadable case resolves to LIVE.
 
     scripts/janitor.py --teardown TREE     stop that tree's servers. What the hook runs.
+    scripts/janitor.py --live TREE         exit 3 when a session or a process is in that tree. What
+                                           the hook asks before it removes the tree.
     scripts/janitor.py --sessions DIR      read the liveness oracle elsewhere, for the self-test.
 """
 
@@ -437,20 +439,76 @@ def teardown(tree: str, sessions_dir: Path) -> int:
 
 
 
+def _cwd_table() -> Optional[dict]:
+    """{pid: working directory} for every process, from ONE `lsof`. None when it cannot be read.
+
+    An agent running its tests is not a Claude session record, and its argv may carry no path
+    under its tree. Its directory is the one signal that says it is there.
+    """
+    got = run(["lsof", "-a", "-d", "cwd", "-Fpn"])
+    if not got.out:
+        return None  # an empty answer is an unreadable one: every process has a cwd
+    table = {}  # type: dict
+    pid = 0
+    for line in got.out.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid:
+            table[pid] = _real(line[1:])
+    return table
+
+
+def live_in(tree: str, sessions_dir: Path) -> List[str]:
+    """Why `tree` must stay: one sentence per live session or process in it, or nothing.
+
+    THIS IS THE ANSWER TO "IS AN AGENT STILL WORKING IN THAT WORKTREE", read from the machine
+    now and never from a file's age. A session standing in the tree counts, and so does any
+    process that runs in it (by its directory or by a path in its argv). The caller's own
+    ancestors are excluded: the leaving session is not somebody else. A read that fails is
+    reported as a reason, so an unreadable machine keeps the tree and the sweep removes it later.
+    """
+    root = _real(tree)
+    table = _process_tree()
+    rows = _process_table()
+    cwds = _cwd_table()
+    if not table or not rows or cwds is None:
+        return ["the process list could not be read, so the tree is kept"]
+    family = set(_chain(table, os.getpid()))
+    family.add(os.getpid())
+    why = []  # type: List[str]
+    for session in sessions_in(live_sessions(sessions_dir).sessions, root):
+        if session.pid not in family:
+            why.append("session {0} is standing in {1}".format(session.pid, root))
+    for server in servers_under(root, family, rows, cwds):
+        why.append("process {0} is running in {1}".format(server.pid, root))
+    return why
+
+
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="janitor",
         description="Stop what a leaving session started in one worktree.",
     )
-    parser.add_argument("--teardown", metavar="TREE", required=True,
+    parser.add_argument("--live", metavar="TREE", default="",
+                        help="exit 3 and say why when a session or a process is in TREE, else 0. "
+                             "What session-teardown.sh asks before it removes the tree.")
+    parser.add_argument("--teardown", metavar="TREE", default="",
                         help="stop what a leaving session started in TREE, and nothing else. "
                              "What the SessionEnd / WorktreeRemove hook runs.")
     parser.add_argument("--sessions", default="",
                         help="where to read the liveness oracle. What scripts/janitor-selftest.sh "
                              "drives.")
     args = parser.parse_args(argv)
-    return teardown(args.teardown, Path(args.sessions) if args.sessions else SESSIONS_DIR)
+    sessions_dir = Path(args.sessions) if args.sessions else SESSIONS_DIR
+    if args.live:
+        why = live_in(args.live, sessions_dir)
+        for line in why:
+            say("session-teardown: " + line)
+        return IN_USE if why else 0
+    if not args.teardown:
+        parser.error("one of --teardown or --live is required")
+    return teardown(args.teardown, sessions_dir)
 
 
 if __name__ == "__main__":
