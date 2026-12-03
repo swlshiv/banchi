@@ -34,7 +34,7 @@ the Alternate Art), Rengar, Pouncing (13) and Rengar, Trophy Hunter (2).
    Gain of "Under the field": the answer opens where Enter was pressed (house rule `ux-answer-at-press`). Esc gives
    focus back to the control it came from (DESIGN.md "Only the top layer listens"). The mixed walk stays in view
    behind it, so Show all changes nothing on screen. The contract (a listbox, an active row, Esc back to the field)
-   is the kit panel's own behaviour.
+   is the kit panel's own behavior.
    Loss: while the pick is open, it covers the first boxes. The count line, "5 of 6 boxes, filtered by “rengar”",
    stays in view.
    Gain of "In the card pane": it uses the same place as the printing chooser. Loss: at 1440 it is 820px away from
@@ -97,8 +97,8 @@ the Alternate Art), Rengar, Pouncing (13) and Rengar, Trophy Hunter (2).
    After a printing is chosen, the state "Narrowed walk" shows the box list and WB1 R2's walk with only that card.
    The pane's chip reads "2 printings, change", counted over the chosen card's groups and not over the whole answer.
    That is an assumption. Today the chip counts `searchGroups`, which would read "4 matches".
-   Gain: no new behaviour. A printing has its own price. Loss: two picks in a row for a card with alternate art.
-   Pick: keep today's behaviour.
+   Gain: no new behavior. A printing has its own price. Loss: two picks in a row for a card with alternate art.
+   Pick: keep today's behavior.
 10. **Choosing again.** With a card chosen, Enter in the field opens the pick again. The chosen card is ticked, and
     the first row is active, as the contract says. Changing the text drops the choice. The choice is tied to the query,
     as `chosenVariant` is today.
