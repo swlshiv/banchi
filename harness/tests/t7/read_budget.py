@@ -1360,9 +1360,11 @@ def check_stray_photograph_takes_the_scan(checks: Checks) -> None:
 
 
 def check_no_store_takes_the_scan(checks: Checks) -> None:
-    """With no store file, a drawer, game, keys or run term takes the scan, answers as the scan does, and creates no store file."""
+    """With no store file, a drawer, game, keys or run term takes the scan, answers as the scan does, and creates no store file.
+    A `bid` names a drawer the store holds, so with no store file it is refused as an unknown id, and the refusal creates no
+    store file either."""
     checks.note("")
-    checks.note("NO STORE FILE — a drawer, game, keys or run term with no store file scans, and a free read creates no store")
+    checks.note("NO STORE FILE — a drawer, game, keys or run term scans, a bid is refused, and a free read creates no store")
     with run_folder() as run, isolated_home(run):
         home = files.home()
         store = db.path(files.inventory_dir())
@@ -1382,6 +1384,21 @@ def check_no_store_takes_the_scan(checks: Checks) -> None:
             checks.equal(counts["scan"], 1, f"17. {payload} with no store file makes one sidecar.scan")
             checks.equal(_view(got, home), want, f"17. {payload} with no store file answers as the scan does")
             checks.ok(not store.exists(), f"17. {payload} with no store file creates no store file")
+        # A bid with no store file: the id is unknown, so it is refused with the same sentence an open store gives, and the
+        # refusal reads the store only after the file is looked for. It answers no scan, so there is no scan count to hold.
+        refusal = None
+        try:
+            selection_mod.resolve(
+                selection_mod.parse({"bid": [1]}), home,
+                read_inventory=lambda: Store().read().inventory, run_keys=run_keys,
+            )
+        except selection_mod.SelectionError as exc:
+            refusal = str(exc)
+        checks.ok(
+            refusal is not None and "No drawer has the permanent id 1" in refusal,
+            "17. {'bid': [1]} with no store file is refused as an unknown id", f"resolve answered: {refusal!r}",
+        )
+        checks.ok(not store.exists(), "17. {'bid': [1]} with no store file creates no store file")
 
 
 # --------------------------------------------------------------------------- the box walk, parsed rows
