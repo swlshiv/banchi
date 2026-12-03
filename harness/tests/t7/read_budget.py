@@ -1853,6 +1853,25 @@ def check_memo_held_pricing(checks: Checks) -> None:
         checks.equal(second["pricing"], snapshot, "a second read is the table the memo holds, not the one a caller edited")
 
 
+def check_memo_held_receipts(checks: Checks) -> None:
+    """`_receipts` hands each caller a copy of the top level of the record its memo holds. A key a caller sets on its answer
+    (the level `_live_check` edits) never reaches the next read."""
+    checks.note("")
+    checks.note("HELD VALUES, RECEIPTS — a key set on one answer never reaches the next read")
+    with run_folder() as folder, isolated_home(folder):
+        files.write_json(
+            send_routes.sends_dir() / _SEND_STAMPS[0] / send_routes.RECEIPT,
+            {"kind": "send", "unheld": {ARTICUNO_SKU: 1}},
+        )
+        first = send_routes._receipts()
+        checks.equal(len(first), 1, "the one receipt on disk answers once")
+        if len(first) != 1:
+            return
+        snapshot = copy.deepcopy(first)
+        first[0][1]["tampered"] = True
+        checks.equal(send_routes._receipts(), snapshot, "a second read is the record the memo holds, not the one a caller set a key on")
+
+
 def check_memo_markdown_facts_rereads(checks: Checks) -> None:
     """The four fields of a markdown's manifest the list draws (`_MARKDOWN_FACTS`). A markdown with no manifest answers the
     empty facts first (P8), with no miss counted for a file that is not there."""
@@ -1946,6 +1965,7 @@ CHECKS = (
     check_memo_markdown_facts_rereads,
     check_memo_market_disk_reads,
     check_memo_held_pricing,
+    check_memo_held_receipts,
 )
 
 
