@@ -39,7 +39,7 @@ card's photo is taken.
   waits while an earlier card's save is out. Capture frees the shutter at the grab, and each save carries its
   own capture id. The session key holds every unsaved id, oldest first, and a reload reports each one.
 - A photo counts for a card only if it fires after that card's START.
-- One card, one photo (an owner trace: 71 deals, 79 photos). `dealer.mayPhotograph()` is the
+- One card, one photo (an owner trace: 71 deals, 79 photos; the owner granted the gate on page item 173, option A: Capture refuses a fire before COMPLETE). `dealer.mayPhotograph()` is the
   question Capture asks before it grabs a frame. While dealing it is yes only after this card's COMPLETE
   and before this card's photo. A fire before COMPLETE saw the card before it still on the stand (traced
   fires at 76 and 233 ms after START, real landings 560 ms and later); a fire after the photo is the same card
