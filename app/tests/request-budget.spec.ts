@@ -10,6 +10,7 @@ import { EXCLUDED_FROM_SWEEP } from './routeExclusions'
 import { POPULATED_ROUTE_SEEDS, PRODUCT_ROUTE } from './routeFixtures'
 import { openSettled } from './routeSweep'
 import { setViewport } from './phoneSwitch'
+import { askedAs, readsStillAsked, shape } from './leaveJudge'
 
 /* THE CLIENT REQUEST BUDGET, PER SCREEN.
  *
@@ -79,9 +80,6 @@ interface Measure { value: number; detail: string }
 
 /** A route hash by name, so no screen is typed here as a roster entry. */
 const hash = (name: string): string => `#/${name}`
-
-/** `/boxes/12/photos?x=1` -> `/boxes/:n/photos`. Spacing is judged per path, not per id. */
-const shape = (url: string): string => new URL(url, 'http://x').pathname.replace(/\d+/g, ':n')
 
 const named = (s: Seen): string => `${s.method} ${s.path}`
 
@@ -411,6 +409,9 @@ test('a write that changes pricing drops the kept price table, so the next ask r
 /** The shell's own reads, the ones every screen's mount makes. They outlive a screen on purpose. */
 const SHELL = new Set(['GET /status'])
 
+/** A read as the leave rule names it: its query names count, so one screen's keyed read is not another's bare one. */
+const leaveName = (s: Seen): string => askedAs(s.method, s.url)
+
 test('a screen that is left stops asking, and what it had open is aborted', async ({ page }) => {
   test.setTimeout(300_000)
   const watch = await instrument(page)
@@ -428,13 +429,13 @@ test('a screen that is left stops asking, and what it had open is aborted', asyn
     const from = watch.seen.length
     await page.goto(`/${route}`)
     await quiet(page, watch)
-    mounts.set(route, new Set(watch.seen.slice(from).map(named)))
+    mounts.set(route, new Set(watch.seen.slice(from).map(leaveName)))
   }
   const first = mounts.get(routes[0]!)!
   const shell = new Set([...SHELL, ...[...first].filter((one) => routes.every((r) => mounts.get(r)!.has(one)))])
 
   /* The shell's reads outlive a screen on purpose, so the long hold never touches them. */
-  watch.hold.except = (r) => r.method() !== 'GET' || shell.has(`${r.method()} ${shape(r.url())}`)
+  watch.hold.except = (r) => r.method() !== 'GET' || shell.has(askedAs(r.method(), r.url()))
   await watch.holdFirst() // the seeds answer at once, so a seeded read would be done before it could be left
   const bad: string[] = []
   const used = new Set<string>()
@@ -446,7 +447,7 @@ test('a screen that is left stops asking, and what it had open is aborted', asyn
     const before = watch.seen.length
     watch.hold.ms = OPEN_UNTIL_LEFT_MS
     await page.goto(`/${from}`)
-    const own = (s: Seen) => !s.done && s.failed === null && !shell.has(named(s)) && s.method === 'GET'
+    const own = (s: Seen) => !s.done && s.failed === null && !shell.has(leaveName(s)) && s.method === 'GET'
     /* a screen may ask nothing on arrival (`#/shipping`): the wait is for an open read OR for the
        screen to be quiet with none, whichever is first, so it never runs out a clock */
     await expect.poll(async () => {
@@ -460,10 +461,10 @@ test('a screen that is left stops asking, and what it had open is aborted', asyn
     await page.evaluate((next) => { window.location.hash = next }, to.slice(1))
     await expect.poll(() => open.every((s) => s.done || s.failed !== null), { message: `${from}: reads neither finished nor failed`, timeout: 15_000 }).toBe(true)
     await quiet(page, watch)
-    const kept = open.filter((s) => s.failed === null).map(named)
-    const stale = [...new Set(watch.seen.slice(mark).map(named))].filter((one) => mounts.get(from)!.has(one) && !mounts.get(to)!.has(one) && !shell.has(one))
+    const kept = open.filter((s) => s.failed === null).map(leaveName)
+    const stale = readsStillAsked(watch.seen.slice(mark).map(leaveName), mounts.get(from)!, mounts.get(to)!, shell)
     const offenders = [...new Set([...kept, ...stale])]
-    judge('leave', from, { value: offenders.length, detail: `${offenders.length} paths keep asking after leaving (${offenders.join(', ')})` }, bad, used)
+    judge('leave', from, { value: offenders.length, detail: `${offenders.length} paths keep asking after leaving (${offenders.join(', ')}); open when left and not aborted: [${kept.join(', ')}], asked after the leave: [${stale.join(', ')}]` }, bad, used)
   }
   bad.push(...unused(['leave'], used))
   expect(bad, 'screens that keep asking after they are left').toEqual([])
