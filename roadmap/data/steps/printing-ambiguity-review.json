@@ -1,10 +1,10 @@
 {
-  "title": "A plain vs Alternate Art printing doubt goes to Review, like finish does",
-  "status": "blocked",
+  "title": "Search asks which card when a query matches several",
+  "status": "doing",
   "phase": "Review queue",
-  "why": "Owner gripe 2026-12-02 20:57 CST, relayed by the coordinator: search shows 11 copies in box WB1 R2 stored as \"Rengar, Unseen (Alternate Art)\". The app catches foil vs non-foil conflicts but not this kind.",
-  "note": "Premise disproved; awaiting owner clarification of the search gripe. Lane read the store read-only and viewed 25 photos: all 10 WB1 R2 Rengar copies print 024a/219 (Alternate Art), and 189 printing-SKU copies store-wide are bound by the printed letter or a Showcase rarity claim. Nothing was built. The gripe may be about the search screen (a query matching two different cards with no pick). Relayed by the coordinator 2026-12-02. Not done.",
+  "why": "Owner answer 2026-12-02 21:06 CST, relayed by the coordinator: typing \"rengar\" should ask whether to pick one card or show all. Replaces the earlier printing-doubt scope, whose premise the lane disproved.",
+  "note": "Lane \"Lane printing-ambiguity-review\" builds it. Earlier finding: all 10 WB1 R2 Rengar copies print 024a/219 (Alternate Art); 189 printing-SKU copies store-wide are bound by the printed letter or a Showcase rarity claim, so no store defect.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-02T21:05:46-06:00"
+  "updatedAt": "2026-12-02T21:08:03-06:00"
 }
