@@ -9205,22 +9205,9 @@ test('a sale leaves every other row where it was, and the sold row in its own pl
        a frozen row that vanishes is the same jump through the other door. */
     hideSold: true,
   })
-  await expandAll(page)
-  await page.getByRole('searchbox').fill('Thievul')
-
-  /* The order D132's rule produces: box 7's three, then box 2 section 2's two, then the lone
-     one. Waited for by its own first row, so nothing below measures a list mid-answer. */
-  /* THE RAIL FIRST, AND THE ORDER OF THESE TWO WAITS IS THE WHOLE OF IT. They are separate
-     components with separate `useSearch` hooks, and the rail settling MOVES THE WALK — which
-     re-selects a card, which puts the copies list back into its skeleton. Waited for the other
-     way round, the copies list was measured, the rail then landed, and the snapshot taken
-     afterwards came back EMPTY. Measured both ways: `railBefore` recording `Box 2, Box 7` in
-     one order, `before[0]` undefined in the other. */
-  await expect(page.locator('.browse-boxcell').first()).toHaveAttribute('aria-label', /^ME01 spares/)
-  const labels = page.locator('.card-locations-row .card-locations-identity')
-  await expect(labels).toHaveCount(6)
-  await expect(labels.nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
-  const before = await copyOrder(page)
+  /* The order D132's rule produces: box 7's three, then box 2 section 2's two, then the lone one. `searchStacked` waits for
+     the walk to land on it, rail first, so nothing below measures a list mid-answer. */
+  const before = await searchStacked(page)
   const railBefore = await railOrder(page)
   const walkBefore = await walkOrder(page)
   expect(railBefore[0]).toMatch(/^ME01 spares/)
@@ -9269,14 +9256,9 @@ test('and the re-rank is what moves it — the same sale, with the order taken a
     route: '/#/inventory?box=2',
     hideSold: true,
   })
-  await expandAll(page)
-  await page.getByRole('searchbox').fill('Thievul')
-  /* The rail first, for the reason the case above measures: it moves the walk when it lands. */
-  await expect(page.locator('.browse-boxcell').first()).toHaveAttribute('aria-label', /^ME01 spares/)
+  /* The rail first, and the walk's landing, in `searchStacked`: the rail moves the walk when it lands. */
+  const before = await searchStacked(page)
   const labels = page.locator('.card-locations-row .card-locations-identity')
-  await expect(labels).toHaveCount(6)
-  await expect(labels.nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
-  const before = await copyOrder(page)
 
   await copyRow(page, 'Box 7, Section 1, Card 38').getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.locator('.browse-hero-rerank')).toBeVisible()
@@ -9446,13 +9428,7 @@ test('a 5xx sale that committed keeps its row in place under a search', async ({
     route: '/#/inventory?box=2',
     hideSold: true,
   })
-  await expandAll(page)
-  await page.getByRole('searchbox').fill('Thievul')
-
-  const labels = page.locator('.card-locations-row .card-locations-identity')
-  await expect(labels).toHaveCount(6)
-  await expect(labels.nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
-  const before = await copyOrder(page)
+  const before = await searchStacked(page)
 
   await copyRow(page, 'Box 7, Section 1, Card 38').getByRole('button', { name: /^Mark Sold/ }).click()
   await expectReadAfter(wire, (entry) => entry.path.endsWith('/sold'), 'the 5xx sale under a search')
@@ -9578,12 +9554,24 @@ test('a listing confirmation the server refuses as already confirmed is followed
   await expectReadAfter(wire, (entry) => entry.path === '/inventory/2/1/confirm', 'the refused confirmation')
 })
 
-/** THE STACKED SEARCH the two 5xx writes below start from: box 2 under `Thievul`, six copies, in the order D181 takes once.
- *  Returns that order, so a case can hold the rest of it to what it was. */
+/** THE STACKED SEARCH the stacked cases below start from: box 2 under `Thievul`, six copies, in the order D181 takes once.
+ *  Returns that order only once the walk has LANDED on box 7 (D132), so a case can hold the rest of it to what it was. The rail's
+ *  answer moves the walk, the review banner above the rows leaves with it, and the rows shift about 80 px. A press that lands
+ *  inside that shift goes down on one card's Move and comes up on the next card's. The waits run in the order the walk moves:
+ *  the rail, the banner, then the walk's own row. The banner has its own wait because the walk's row flips a few frames after
+ *  the banner leaves, not in the same frame. */
 async function searchStacked(page: Page): Promise<string[]> {
   await expandAll(page)
   await page.getByRole('searchbox').fill('Thievul')
-  await expect(page.locator('.card-locations-row .card-locations-identity')).toHaveCount(6)
+  await expect(page.locator('.browse-boxcell[aria-current="true"]'), 'the walk is on box 7').toHaveAttribute('aria-label', /^ME01 spares/)
+  await expect(page.locator('.browse-queued'), 'the review banner has left with the walk').toHaveCount(0)
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity'), 'the walk stands on Card 38').toHaveAttribute(
+    'aria-label',
+    'Box 7, Section 1, Card 38',
+  )
+  const labels = page.locator('.card-locations-row .card-locations-identity')
+  await expect(labels).toHaveCount(6)
+  await expect(labels.nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
   return copyOrder(page)
 }
 
@@ -9655,7 +9643,7 @@ const MOVED_AIM_REFUSAL =
 
 /** THE MOVE THE STACKED 5XX CASES START FROM: a copy leaves Box 7 for Box 2, and the server fails after the commit. Returns the
  *  wire and the order the search took before the press. */
-async function openStackedMove(page: Page, options: { landingDelayMs?: number } = {}): Promise<{ wire: Wire[]; before: string[] }> {
+async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: string[] }> {
   const { store, moveOut } = stackedStore()
   /* A COMMITTED MOVE LEAVES A TOMBSTONE AT ITS SOURCE (`moveCard`'s own doc: `undoMove` is aimed at it) AND THE COPY AT ITS
      NEW PLACE. The copy's new place is what re-ranks the search, so a case that did not add it could not go red. */
@@ -9688,16 +9676,6 @@ async function openStackedMove(page: Page, options: { landingDelayMs?: number } 
       return didNotAnswer()
     },
   })
-  /* FORCED RED (diagnosis only, removed once the helper waits for the walk's landing): box 7's answer is held, so the walk lands
-     after the search returns and during the press. */
-  if (options.landingDelayMs !== undefined) {
-    const delay = options.landingDelayMs
-    await page.route(/\/inventory\/7$/, async (route) => {
-      if (route.request().method() !== 'GET') return route.fallback()
-      await new Promise((resolve) => setTimeout(resolve, delay)) // keep: forced red, a diagnosis-only latency
-      return route.fallback()
-    })
-  }
   const before = await searchStacked(page)
   return { wire, before }
 }
@@ -9706,6 +9684,9 @@ async function openStackedMove(page: Page, options: { landingDelayMs?: number } 
 async function pressStackedMove(page: Page): Promise<void> {
   await copyRow(page, 'Box 7, Section 1, Card 39').getByRole('button', { name: 'Move', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: /^Move/ })
+  /* The press that lands in the row shift comes up on the next card's Move: no click fires and no dialog opens. Said here, not
+     left to the `.bn-pick` timeout, which names the wrong step. */
+  await expect(dialog, 'the Move press opened its dialog').toBeVisible()
   await dialog.locator('.bn-pick').click()
   await page.locator('.bn-pick-opt', { hasText: 'ME01 commons' }).click()
   await dialog.locator('.bn-section-pick-item').click()
@@ -9748,9 +9729,7 @@ test('a move the server fails with a 5xx after it committed keeps its row in pla
 test('a move the server fails with a 5xx says the move is unconfirmed, with no Try again and no raw server text', async ({ page }) => {
   /* THE SAME WORDS FOR A MOVE. `doMove` reports a 5xx through `reportWrite`, which names Move, the row's control still on the
      copy, as the one to press again. */
-  await openStackedMove(page, { landingDelayMs: 1500 })
-  /* FORCED RED (diagnosis only): read at once, not polled, so the held landing cannot settle the check. */
-  expect(await page.locator('.browse-queued').count(), 'the walk has landed before the press starts').toBe(0)
+  await openStackedMove(page)
   await pressStackedMove(page)
 
   await expectUnconfirmedToast(
@@ -9808,13 +9787,8 @@ test('the receipt has no clock (UN-5): a sale still offers Undo a faked minute l
     route: '/#/inventory?box=2',
     hideSold: true,
   })
-  await expandAll(page)
-  await page.getByRole('searchbox').fill('Thievul')
-  await expect(page.locator('.browse-boxcell').first()).toHaveAttribute('aria-label', /^ME01 spares/)
+  const before = await searchStacked(page)
   const labels = page.locator('.card-locations-row .card-locations-identity')
-  await expect(labels).toHaveCount(6)
-  await expect(labels.nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
-  const before = await copyOrder(page)
 
   await copyRow(page, 'Box 7, Section 1, Card 38').getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(
@@ -9893,13 +9867,8 @@ test('a retirement holds its row too, and it is the freeze alone that does it', 
     })
   })
 
-  await expandAll(page)
-  await page.getByRole('searchbox').fill('Thievul')
-  await expect(page.locator('.browse-boxcell').first()).toHaveAttribute('aria-label', /^ME01 spares/)
+  const before = await searchStacked(page)
   const labels = page.locator('.card-locations-row .card-locations-identity')
-  await expect(labels).toHaveCount(6)
-  await expect(labels.nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
-  const before = await copyOrder(page)
   const walkBefore = await walkOrder(page)
 
   /* A MID-LIST ROW, AND NOT THE ONE THE WALK IS STANDING ON — which is the difference between
