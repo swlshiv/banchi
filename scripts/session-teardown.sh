@@ -56,6 +56,13 @@ janitor="$mine/janitor.py"
 
 python3 "$janitor" --teardown "$tree" 2>/dev/null
 torn=$?    # 3 (janitor.IN_USE): another session stands in the tree; any non-zero keeps it
+# A running agent is no session record. After the servers are stopped, any process still running
+# in the tree (read now, from its directory) keeps the tree. The janitor's answer 3 is read here;
+# a janitor that cannot run adds nothing, as above.
+if [ "$torn" = 0 ]; then
+  python3 "$janitor" --live "$tree" 2>/dev/null
+  torn=$?
+fi
 
 # scripts/worktree-create.sh makes every Claude Code worktree, so removing it is this hook's
 # job too. No --force: git refuses a tree with uncommitted work, and that tree stays on disk.

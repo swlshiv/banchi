@@ -40,7 +40,11 @@ trap 'rm -rf "$tmp"' EXIT
 # The hook copy under test, beside a stub janitor. The hook finds janitor.py beside itself first.
 mkdir -p "$tmp/scripts"
 cp "$SCRIPT" "$tmp/scripts/session-teardown.sh"
-printf 'import sys\nsys.exit(0)\n' > "$tmp/scripts/janitor.py"
+# The stub answers `--live` with 3 (a live process in the tree) while $tmp/busy exists, else 0.
+cat > "$tmp/scripts/janitor.py" <<STUB
+import os, sys
+sys.exit(3 if "--live" in sys.argv and os.path.exists("$tmp/busy") else 0)
+STUB
 HOOK="$tmp/scripts/session-teardown.sh"
 
 git -c init.defaultBranch=main init --bare -q "$tmp/origin.git"
@@ -151,6 +155,21 @@ if git -C "$MAIN" rev-parse --verify --quiet refs/heads/worktree-d >/dev/null; t
 else
   bad "d: unmerged branch worktree-d was DELETED through a shadowed origin/main ref"
 fi
+
+# ------------------------------------------------------------------ case e: a live process in the tree
+
+# The janitor says a live agent process stands in the tree (`--live` exits 3). The tree stays on
+# disk, the hook exits 1 (WorktreeRemove reads 0 as removed), and the branch is kept.
+# Case d left a local branch named origin/main, so the bare name is ambiguous: cut from the full ref.
+make_tree e refs/remotes/origin/main
+touch "$tmp/busy"
+run_teardown e
+if [ "$(cat "$tmp/e.rc")" = "1" ]; then ok "e: teardown exits 1 while a live process is in the tree"; else bad "e: teardown exit $(cat "$tmp/e.rc"), want 1"; fi
+if [ -d "$MAIN/.claude/worktrees/e" ]; then ok "e: tree kept"; else bad "e: tree removed under a live process"; fi
+if git -C "$MAIN" rev-parse --verify --quiet refs/heads/worktree-e >/dev/null; then ok "e: branch worktree-e kept"; else bad "e: branch worktree-e deleted"; fi
+rm -f "$tmp/busy"
+run_teardown e
+if [ ! -d "$MAIN/.claude/worktrees/e" ]; then ok "e: control: the same tree goes once nothing is live in it"; else bad "e: control: tree still on disk with nothing live"; fi
 
 echo "session-teardown-selftest: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
