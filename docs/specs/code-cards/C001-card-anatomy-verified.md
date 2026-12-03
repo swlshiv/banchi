@@ -4,6 +4,7 @@ The face side carries everything needed. Single-sided capture, no flipping.
 
 - **QR code** decodes to `https://tcg.pokemon.com/en-us/tcgl/#redeem?2d_code=<CODE>`. The payload is
   the code only, with no set or product metadata.
+- **Printed code**, format `XXX-XXXX-XXX-XXX`.
 - **Product SKU** printed directly above the code: `EN` + set code + product suffix. Observed:
   `ENME1BST` (Mega Evolution booster), `ENSV8P5BST` (Prismatic Evolutions booster). This is the
   identification key.
