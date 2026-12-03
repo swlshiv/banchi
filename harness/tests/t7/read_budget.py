@@ -80,11 +80,18 @@ One check holds the answers of the three `JSON_FLAT` reads to `PINS`:
 One check holds the waiting route's answer to a moved card, in every form the route takes:
 - `check_waiting_route_judges_moved_card`: the answer keys the moved card by its record, `{}`, `keys`, `run`, `paths` and
   `state` alike, and a `moved` selection is empty, because a tombstone holds no photograph.
+
+The per-request memos (`check_memo_*`) hold each reader to a rule that is read off a counter and never off time. A repeat
+call over unchanged files adds no `misses` to its `files.FileMemo`, and a file given a new version adds one.
+`MarketMemory`'s `disk_reads` counts the catalog lists read from disk, so a list it already holds adds none. An edit a
+caller makes to what a memo handed it never reaches the next read (`check_memo_held_*`).
 """
 
 from __future__ import annotations
 
 import ast
+import copy
+import itertools
 import os
 import re
 import sqlite3
@@ -93,6 +100,8 @@ from pathlib import Path
 from harness.tests import Checks
 from harness.tests.home import run_folder
 from harness.tests.t7.common import (
+    ARTICUNO_SKU,
+    DUNSPARCE_SKU,
     REPO_ROOT,
     QuietHandler,
     _spawn_server,
@@ -105,10 +114,10 @@ from harness.tests.t7.common import (
     request,
     seam_run,
 )
-from cli import runs
+from cli import cmd_reprice, runs
 from identify import sidecar
-from pipeline import games, selection as selection_mod, tcgcsv
-from server import capture_server, pipeline_routes
+from pipeline import games, pricehistory, pricerefresh, selection as selection_mod, tcgcsv
+from server import capture_server, pipeline_routes, send_routes
 from store import db, files, master, orders as order_store, photos, rows
 from store.readings import Reading
 from store.session import Store
@@ -2215,6 +2224,324 @@ def check_set_hint_parse_budget(checks: Checks) -> None:
         checks.ok(readable_again, "an export that could not be read once is read again, not kept empty")
 
 
+# --------------------------------------------------------------------------- the per-request memos
+
+# A memo holds one value per file version (`store/files.py`'s `file_version`: inode, modification time and size).
+# A case gives a file a new version by setting its modification time, never by waiting for one, so no verdict sleeps.
+_VERSIONS = itertools.count(1)
+# Every cache list in the market case is written and read at this one instant, so no verdict reads the wall clock.
+_SYNTHETIC_NOW = 1000.0
+_SEND_STAMPS = ("20260102-000000", "20260102-000001")
+_CATALOG_LISTS = {
+    "tcgcsv/categories": {"results": [{"categoryId": 89, "name": "Riftbound League of Legends Trading Card Game"}]},
+    "tcgcsv/89/groups": {"results": [{"groupId": 24560, "name": "Unleashed"}]},
+}
+
+
+def _new_version(path) -> None:
+    """Give `path` a modification time it has not had, so `file_version` sees a new version."""
+    stat = Path(path).stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + next(_VERSIONS) * 10**9))
+
+
+def _memo(owner, name: str):
+    """The `files.FileMemo` that `owner.<name>` holds, or None. Without one, every call re-reads its file."""
+    memo = getattr(owner, name, None)
+    return memo if isinstance(memo, files.FileMemo) else None
+
+
+def _counted(checks: Checks, label: str, memo) -> bool:
+    """True when `memo` is a FileMemo with a `misses` counter. Otherwise one named failure, and the caller stops: the
+    reader re-reads its file on every call and nothing counts the re-read, so no later step can mean anything."""
+    if isinstance(getattr(memo, "misses", None), int):
+        return True
+    checks.ok(
+        False,
+        f"{label} is a FileMemo that counts its misses",
+        "no such memo holds this read, so every call re-reads its file and nothing counts the re-read",
+    )
+    return False
+
+
+def _memo_rereads(checks: Checks, label: str, memo, paths, call) -> None:
+    """The counter rule each file memo is held to, read off `memo.misses` around each call.
+
+    Three steps. The first call over files the memo has not seen adds one miss per file. That scope step proves the
+    fixture reaches the memo, so the two steps after it mean something. An identical second call adds none. A file
+    given a new version adds one. A memo with no `misses` counter fails by its name, and nothing else runs."""
+    if not _counted(checks, label, memo):
+        return
+    for path in paths:
+        _new_version(path)
+    before = memo.misses
+    call()
+    checks.equal(memo.misses - before, len(paths), f"{label}: the first call over its files adds one miss per file")
+    before = memo.misses
+    call()
+    checks.equal(memo.misses - before, 0, f"{label}: an identical second call over unchanged files adds no miss")
+    _new_version(paths[0])
+    before = memo.misses
+    call()
+    checks.equal(memo.misses - before, 1, f"{label}: a file given a new version adds one miss")
+
+
+def check_memo_run_files_rereads(checks: Checks) -> None:
+    """The three memos a joined run's routes read: its manifest (`_MANIFESTS`), its prices file (`_PRICING_TABLES`) and
+    its export (`_EXPORT_LIVE`). The run is a real join, so the files are the ones a route reads."""
+    checks.note("")
+    checks.note("MEMO REREADS, A RUN'S FILES — manifest, prices file and export")
+    with run_folder() as folder, isolated_home(folder):
+        opened, _ = seam_run(checks, [(3, 1, "Articuno", "161", None)])
+        prices = opened.path(runs.PRICING)
+        exports = list(opened.exports_by_game.values())
+        _memo_rereads(
+            checks, "pipeline_routes._MANIFESTS", _memo(pipeline_routes, "_MANIFESTS"),
+            [opened.directory / runs.MANIFEST], lambda: pipeline_routes._manifest(opened.directory),
+        )
+        _memo_rereads(
+            checks, "pipeline_routes._PRICING_TABLES", _memo(pipeline_routes, "_PRICING_TABLES"),
+            [prices], lambda: pipeline_routes._read_pricing(prices),
+        )
+        checks.ok(len(exports) == 1, "the joined run names one export, the one the live walk reads", f"got {len(exports)}")
+        if len(exports) == 1:
+            _memo_rereads(
+                checks, "pipeline_routes._EXPORT_LIVE", _memo(pipeline_routes, "_EXPORT_LIVE"),
+                exports, lambda: pipeline_routes._run_live_by_sku([opened]),
+            )
+
+
+def check_memo_sends_and_trends_rereads(checks: Checks) -> None:
+    """The receipts a send list reads (`_RECEIPT_RECORDS`) and the saved strips a trends read reads (`_TRENDS`).
+    Empty first: no send on disk and nothing saved answer empty. Then two receipts and two saved SKUs, the full shape."""
+    checks.note("")
+    checks.note("MEMO REREADS, SENDS AND SAVED TRENDS")
+    with run_folder() as folder, isolated_home(folder):
+        checks.equal(send_routes._receipts(), [], "no send on disk: the receipts answer is empty")
+        checks.equal(pricerefresh.read_trends(), {}, "nothing saved: the trends answer is empty")
+        receipts = []
+        for stamp in _SEND_STAMPS:
+            path = send_routes.sends_dir() / stamp / send_routes.RECEIPT
+            files.write_json(path, {"kind": "send"})
+            receipts.append(path)
+        _memo_rereads(
+            checks, "send_routes._RECEIPT_RECORDS", _memo(send_routes, "_RECEIPT_RECORDS"),
+            receipts, send_routes._receipts,
+        )
+        trends = pricerefresh.trends_path()
+        files.write_json(trends, {"skus": {DUNSPARCE_SKU: {"at": 1, "ranges": []}, ARTICUNO_SKU: {"at": 1, "ranges": []}}})
+        _memo_rereads(checks, "pricerefresh._TRENDS", _memo(pricerefresh, "_TRENDS"), [trends], pricerefresh.read_trends)
+
+
+def check_memo_held_pricing(checks: Checks) -> None:
+    """`do_pipeline_pricing` hands out a copy of the prices file its memo holds. An edit to the table a caller got back never
+    reaches the next read: not a top-level key, and not a key of a position. The label is re-rendered on every read, so an
+    edit to it shows nothing by itself. The two keys that are not re-rendered are what show the sharing."""
+    checks.note("")
+    checks.note("HELD VALUES, PRICING — an edit to a table a caller got back never reaches the next read")
+    with run_folder() as folder, isolated_home(folder):
+        opened, _ = seam_run(checks, [(3, 1, "Articuno", "161", None)])
+        name = opened.directory.name
+        first = pipeline_routes.do_pipeline_pricing(name)
+        found = [sku for sku in first["pricing"]["skus"] if sku.get("sku") == ARTICUNO_SKU]
+        checks.ok(
+            len(found) == 1 and bool(found[0]["positions"]),
+            "the table names the card with a position to edit",
+            f"rows named the card: {len(found)}",
+        )
+        if len(found) != 1 or not found[0]["positions"]:
+            return
+        snapshot = copy.deepcopy(first["pricing"])
+        first["pricing"]["tampered"] = True
+        place = found[0]["positions"][0]
+        place["label"] = "EDITED"
+        place["tampered"] = True
+        second = pipeline_routes.do_pipeline_pricing(name)
+        checks.equal(second["pricing"], snapshot, "a second read is the table the memo holds, not the one a caller edited")
+
+
+def check_memo_held_receipts(checks: Checks) -> None:
+    """`_receipts` hands each caller a copy of the top level of the record its memo holds. A key a caller sets on its answer
+    (the level `_live_check` edits) never reaches the next read."""
+    checks.note("")
+    checks.note("HELD VALUES, RECEIPTS — a key set on one answer never reaches the next read")
+    with run_folder() as folder, isolated_home(folder):
+        files.write_json(
+            send_routes.sends_dir() / _SEND_STAMPS[0] / send_routes.RECEIPT,
+            {"kind": "send", "unheld": {ARTICUNO_SKU: 1}},
+        )
+        first = send_routes._receipts()
+        checks.equal(len(first), 1, "the one receipt on disk answers once")
+        if len(first) != 1:
+            return
+        snapshot = copy.deepcopy(first)
+        first[0][1]["tampered"] = True
+        checks.equal(send_routes._receipts(), snapshot, "a second read is the record the memo holds, not the one a caller set a key on")
+
+
+def check_memo_held_trends(checks: Checks) -> None:
+    """`read_trends` hands each caller a copy of the top dict its memo holds (`save_strips` sets and drops keys on it). A key a
+    caller adds to its answer never reaches the next read."""
+    checks.note("")
+    checks.note("HELD VALUES, TRENDS — a key a caller adds to its answer never reaches the next read")
+    with run_folder() as folder, isolated_home(folder):
+        files.write_json(pricerefresh.trends_path(), {"skus": {DUNSPARCE_SKU: {"at": 1, "ranges": []}}})
+        first = pricerefresh.read_trends()
+        checks.ok(bool(first), "the saved strips answer with their SKU", f"got {first!r}")
+        if not first:
+            return
+        snapshot = copy.deepcopy(first)
+        first["TAMPERED-SKU"] = {"at": 1, "ranges": []}
+        checks.equal(pricerefresh.read_trends(), snapshot, "a second read is the dict the memo holds, not the one a caller added to")
+
+
+def check_memo_markdown_facts_rereads(checks: Checks) -> None:
+    """The four fields of a markdown's manifest the list draws (`_MARKDOWN_FACTS`). A markdown with no manifest answers the
+    empty facts first, with no miss counted for a file that is not there."""
+    checks.note("")
+    checks.note("MEMO REREADS, MARKDOWN FACTS — the four fields the markdown list draws")
+    memo = _memo(pipeline_routes, "_MARKDOWN_FACTS")
+    if not _counted(checks, "pipeline_routes._MARKDOWN_FACTS", memo):
+        return
+    with run_folder() as folder, isolated_home(folder):
+        absent = folder / "no-markdown-manifest" / cmd_reprice.MANIFEST
+        checks.equal(
+            pipeline_routes._markdown_facts(absent), (None, {}, None, 0),
+            "a markdown with no manifest answers the empty facts",
+        )
+        manifest = folder / "markdown" / cmd_reprice.MANIFEST
+        files.write_json(
+            manifest,
+            {"at": "2026-01-02T00:00:00Z", "asked": {"8608859": 1}, "source": {"path": "export.csv"}, "skus": {ARTICUNO_SKU: {}}},
+        )
+        _memo_rereads(
+            checks, "pipeline_routes._MARKDOWN_FACTS", memo,
+            [manifest], lambda: pipeline_routes._markdown_facts(manifest),
+        )
+
+
+def check_memo_market_disk_reads(checks: Checks) -> None:
+    """`MarketMemory`'s `disk_reads`, the one counter kept per cache directory in `_MARKET_MEMORIES`. The memory answers by
+    TTL and not by file version, so a list it holds is never read again, touched or not. The rule is therefore: a list the
+    memory has not held is read from disk once, a second request over it reads none, and a walk over lists on disk makes no
+    network call. The clock is synthetic, and the fetch is recorded, never made."""
+    checks.note("")
+    checks.note("MEMO REREADS, CATALOG LISTS — the market memory's disk reads")
+    with run_folder() as folder, isolated_home(folder):
+        memories = getattr(pipeline_routes, "_MARKET_MEMORIES", None)
+        if memories is None:
+            checks.ok(
+                False,
+                "pipeline_routes._MARKET_MEMORIES keeps a MarketMemory per cache directory",
+                "no memory is kept between requests, so each request reads every catalog list again",
+            )
+            return
+        cache_dir = pipeline_routes.market_cache_dir()
+        pipeline_routes._history_market()
+        memory = memories.get(str(cache_dir))
+        checks.ok(
+            isinstance(getattr(memory, "disk_reads", None), int),
+            "the cache directory's MarketMemory counts its disk reads",
+        )
+        if not isinstance(getattr(memory, "disk_reads", None), int):
+            return
+        for slug, payload in _CATALOG_LISTS.items():
+            files.write_json(cache_dir / f"{slug}.json", {"fetched_at": _SYNTHETIC_NOW, "payload": payload})
+        fetched: list = []
+
+        def read(slug: str) -> None:
+            """One request's Market over the shared memory, asking for one catalog list."""
+            market = pricehistory.Market(
+                cache_dir=cache_dir,
+                fetcher=lambda url: fetched.append(url) or {},
+                memory=memory,
+                now=lambda: _SYNTHETIC_NOW,
+            )
+            market.get(f"https://unused.invalid/{slug}", slug, 60.0, catalog=True)
+
+        before = memory.disk_reads
+        read("tcgcsv/categories")
+        checks.equal(memory.disk_reads - before, 1, "the first request reads a catalog list the memory has not held once, from disk")
+        before = memory.disk_reads
+        read("tcgcsv/categories")
+        checks.equal(memory.disk_reads - before, 0, "a second request over the same list reads no disk")
+        before = memory.disk_reads
+        read("tcgcsv/89/groups")
+        checks.equal(memory.disk_reads - before, 1, "the next list the memory has not held is read from disk once")
+        checks.equal(fetched, [], "every list was on disk, so no request reached the network")
+
+
+def check_memo_same_size_rewrite(checks: Checks) -> None:
+    """`file_version` keys a file on its change time as well. A rewrite that keeps the size and pins the modification time
+    back with `os.utime` (`cmd_join` does this for `pricing.json`) is a new version: the memo misses and serves the new
+    bytes. Without the change time in the key, both values are equal, so the memo serves the old answer."""
+    checks.note("")
+    checks.note("MEMO SAME-SIZE REWRITE — a rewrite that pins the modification time is still a new version")
+    memo = _memo(pipeline_routes, "_PRICING_TABLES")
+    if not _counted(checks, "pipeline_routes._PRICING_TABLES", memo):
+        return
+    with run_folder() as folder:
+        table = folder / "pricing.json"
+        old = b'{"snap_at": "2026-01-02", "skus": []}\n'
+        new = b'{"snap_at": "2026-01-03", "skus": []}\n'
+        table.write_bytes(old)
+        pinned = table.stat()
+        before = memo.misses
+        first = pipeline_routes._read_pricing(table)
+        checks.equal(memo.misses - before, 1, "the first read of the prices file adds one miss")
+        checks.equal(first["snap_at"], "2026-01-02", "the first read answers the bytes on disk")
+        table.write_bytes(new)
+        os.utime(table, ns=(pinned.st_atime_ns, pinned.st_mtime_ns))
+        after = table.stat()
+        checks.ok(
+            after.st_size == pinned.st_size and after.st_mtime_ns == pinned.st_mtime_ns,
+            "the rewrite keeps the size and the modification time is pinned back",
+            f"size {pinned.st_size} -> {after.st_size}, mtime {pinned.st_mtime_ns} -> {after.st_mtime_ns}",
+        )
+        before = memo.misses
+        second = pipeline_routes._read_pricing(table)
+        checks.equal(memo.misses - before, 1, "a same-size rewrite with its modification time pinned back adds one miss")
+        checks.equal(second["snap_at"], "2026-01-03", "the memo serves the new bytes, not the value it held")
+
+
+def check_memo_market_expired_takeover(checks: Checks) -> None:
+    """A shared catalog entry that has expired gives way to a newer file on disk, so a walk takes the other process's refresh
+    and makes no request. The clock is synthetic: the list is fetched at 1000 and refreshed on disk at 1100, and the second
+    walk runs at 1100 with a TTL of 60."""
+    checks.note("")
+    checks.note("MEMO EXPIRED ENTRY — a newer file on disk takes over an expired shared entry")
+    old = {"results": [{"categoryId": 89, "name": "Old"}]}
+    new = {"results": [{"categoryId": 89, "name": "New"}]}
+    with run_folder() as folder:
+        cache_dir = folder / "cache"
+        slug = "tcgcsv/categories"
+        listed = cache_dir / f"{slug}.json"
+        clock = [1000.0]
+        memory = pricehistory.MarketMemory()
+        fetched: list = []
+
+        def walk():
+            """One request's Market over the shared memory, asking for the list with a TTL of 60 on the synthetic clock."""
+            market = pricehistory.Market(
+                cache_dir=cache_dir,
+                fetcher=lambda url: fetched.append(url) or {"results": []},
+                memory=memory,
+                now=lambda: clock[0],
+            )
+            return market.get(f"https://unused.invalid/{slug}", slug, 60.0, catalog=True)
+
+        files.write_json(listed, {"fetched_at": 1000.0, "payload": old})
+        before = memory.disk_reads
+        checks.equal(walk(), old, "a fresh list is read from disk and served")
+        checks.equal(memory.disk_reads - before, 1, "the first walk reads the list from disk once")
+        files.write_json(listed, {"fetched_at": 1100.0, "payload": new})
+        clock[0] = 1100.0
+        before = memory.disk_reads
+        got = walk()
+        checks.equal(got, new, "an expired shared entry gives way to the newer file on disk")
+        checks.equal(memory.disk_reads - before, 1, "the expired entry reads the file on disk once")
+        checks.equal(fetched, [], "the walk takes the disk file and makes no request")
+
+
 CHECKS = (
     check_server_read_budget,
     check_set_hint_parse_budget,
@@ -2234,6 +2561,15 @@ CHECKS = (
     check_box_walk_equivalence,
     check_queue_read_flat,
     check_live_wire_flat,
+    check_memo_run_files_rereads,
+    check_memo_sends_and_trends_rereads,
+    check_memo_markdown_facts_rereads,
+    check_memo_market_disk_reads,
+    check_memo_held_pricing,
+    check_memo_held_receipts,
+    check_memo_held_trends,
+    check_memo_same_size_rewrite,
+    check_memo_market_expired_takeover,
 )
 
 

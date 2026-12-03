@@ -79,14 +79,14 @@ def _corpus_text() -> str:
 def decision_gists(path: Optional[Path] = None, prefix: str = "D") -> Dict[str, Tuple[str, List[str]]]:
     """`D3` -> ("Variant resolution ladder", ["The toggle is trusted.", ...]).
 
-    The two parameters exist so a TRACK's own decisions file goes through THIS parser
-    rather than a second one — `docs/specs/code-cards.md` numbers its entries `C1`..`C11`
-    and is otherwise the same document shape. Both default to the singles track, so every
+    The two parameters exist so a TRACK's own record file goes through THIS parser
+    rather than a second one — `docs/specs/code-cards/C<nnn>-<slug>.md` holds one entry,
+    `C1`..`C11`, and is otherwise the same document shape. Both default to the singles track, so every
     existing caller (`scripts/status.py`, and this file's own hook path) is unchanged.
     """
     # A caller naming a path gets that file; the default is the CORPUS, reassembled. The
-    # `C` track is still one file and passes its own path, which is why this takes text from
-    # two places rather than always reaching for the directory.
+    # `C` track is a folder of record files and a caller passes one file's path, which is why
+    # this takes text from two places rather than always reaching for the decisions directory.
     if path is None:
         body = _corpus_text()
         if not body:
@@ -117,8 +117,8 @@ def decision_gists(path: Optional[Path] = None, prefix: str = "D") -> Dict[str, 
             level = len(heading.group(1))
             current, title, bolds = heading.group(2), heading.group(3).strip(), []
             continue
-        # A decision's title is an H1 and ends at the next entry heading; a track file such
-        # as code-cards.md heads each entry with an H2 and ends at the next `## `.
+        # A decision's title is an H1 and ends at the next entry heading; a track file that
+        # heads each entry with an H2 ends at the next `## `.
         if level == 2 and line.startswith("## ") and current:
             store()
             current, title, bolds = None, "", []

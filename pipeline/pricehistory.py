@@ -1095,6 +1095,31 @@ def history_url(product_id: int, range_: str) -> str:
     return f"{HISTORY_HOST}/price/history/{product}/detailed?range={range_}"
 
 
+class MarketMemory:
+    """What a `Market` keeps in memory for the next one: the catalogue lists (the `tcgcsv/` slugs: the
+    categories, each category's groups, each group's products and prices) and the product indexes built
+    from them. A long-lived caller makes one per cache directory and hands it to each `Market` it builds
+    (`Market(memory=...)`); a request's `Market` then starts warm and never re-reads or re-indexes a list
+    an earlier request read.
+
+    NOT HELD, ON PURPOSE: the history ranges, which are one slug per card and range, so a server holding
+    them would grow with every card ever opened. And not the attempt latches (`_attempted`,
+    `_stale_since`) or the request count: each `Market` keeps its own, so one request's failed refresh or
+    refetch never decides the next request's, as a fresh `Market` per request always had it.
+
+    EVERY ENTRY IS CHECKED AGAINST ITS TTL ON EVERY READ (`Market._cached`), so the list never outlives
+    what the disk cache would have served. `disk_reads` counts the catalog list files the `Market`s over
+    this memory read from disk: a second request over the same lists adds none.
+    """
+
+    CATALOG_PREFIX = "tcgcsv/"
+
+    def __init__(self) -> None:
+        self.lists: Dict[str, Tuple[float, Dict]] = {}
+        self.indexes: Dict[Tuple[int, int], "ProductIndex"] = {}
+        self.disk_reads = 0
+
+
 class Market:
     """The walk from an export row to a reading, with the fetches cached on disk.
 
@@ -1128,15 +1153,17 @@ class Market:
         courtesy_delay: float = COURTESY_DELAY_SECONDS,
         now: Callable[[], float] = time.time,
         user_agent: str = USER_AGENT,
+        memory: Optional[MarketMemory] = None,
     ) -> None:
         self.cache_dir = Path(cache_dir) if cache_dir else None
+        self._shared = memory
         self._fetch = fetcher if fetcher is not None else (
             lambda url: fetch_json(url, user_agent=user_agent)
         )
         self._courtesy_delay = courtesy_delay
         self._now = now
         self._memory: Dict[str, Tuple[float, Dict]] = {}
-        self._indexes: Dict[Tuple[int, int], ProductIndex] = {}
+        self._indexes: Dict[Tuple[int, int], ProductIndex] = memory.indexes if memory is not None else {}
         self.requests = 0
         # Slugs fetched over the network this instance's life: a miss refetches a catalogue
         # list once, never once per card.
@@ -1151,30 +1178,43 @@ class Market:
     def _cache_path(self, slug: str) -> Optional[Path]:
         return None if self.cache_dir is None else self.cache_dir / f"{slug}.json"
 
+    def _held(self, slug: str) -> Dict[str, Tuple[float, Dict]]:
+        """The in-memory entries `slug` lives in: the shared catalogue lists, or this `Market`'s own."""
+        if self._shared is not None and slug.startswith(MarketMemory.CATALOG_PREFIX):
+            return self._shared.lists
+        return self._memory
+
     def _cached(self, slug: str, ttl: float) -> Optional[Dict]:
-        entry = self._memory.get(slug)
-        if entry is None and self.cache_dir is not None:
+        held = self._held(slug)
+        entry = held.get(slug)
+        # A SHARED ENTRY THAT HAS EXPIRED MAY BE OLDER THAN THE DISK FILE (another process
+        # refreshed it), so it is looked up there again.
+        expired = entry is not None and held is not self._memory and self._now() - entry[0] > ttl
+        if (entry is None or expired) and self.cache_dir is not None:
             path = self._cache_path(slug)
             if path is not None and path.exists():
+                if held is not self._memory:
+                    self._shared.disk_reads += 1
                 try:
                     stored = json.loads(path.read_text("utf-8"))
-                    entry = (float(stored["fetched_at"]), stored["payload"])
+                    disk = (float(stored["fetched_at"]), stored["payload"])
+                    entry = disk if entry is None or disk[0] > entry[0] else entry
                 except (OSError, ValueError, KeyError, TypeError):
                     # A CORRUPT CACHE ENTRY IS A CACHE MISS, NEVER A REFUSAL. This directory
                     # is derived and deletable by construction, so the only honest response
                     # to bytes we cannot read is to go and ask again.
-                    entry = None
+                    pass
         if entry is None:
             return None
         fetched_at, payload = entry
         if self._now() - fetched_at > ttl:
             return None
-        self._memory[slug] = entry
+        held[slug] = entry
         return payload
 
     def _store(self, slug: str, payload: Dict) -> None:
         entry = (self._now(), payload)
-        self._memory[slug] = entry
+        self._held(slug)[slug] = entry
         path = self._cache_path(slug)
         if path is None:
             return

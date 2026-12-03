@@ -329,6 +329,42 @@ for name in .env.example sub/.env.example other/.ENV.EXAMPLE .envrc; do
   expect allow "$name staged — not a secrets file" git commit -qm "template"
 done
 
+echo "  -- a printed-code placeholder is allowed; a real-looking code is refused --"
+# THE CODE-SHAPED STRINGS ARE BUILT FROM PARTS, never written whole. The repo is public, and a
+# real-looking code string in any tracked file is the leak the opsec rule exists to stop. The
+# placeholder is built from parts too, so this file holds no literal the layout rule could match.
+ph3="XXX"; ph4="XXXX"
+placeholder="${ph3}-${ph4}-${ph3}-${ph3}"
+real_a="K7M"; real_b="9QXA"; real_c="2RT"; real_d="B8W"
+real_code="${real_a}-${real_b}-${real_c}-${real_d}"
+git switch -q -c codelayouttest 2>/dev/null
+
+printf '%s\n' "$placeholder" > card-placeholder.txt
+git add card-placeholder.txt
+expect allow "a staged placeholder code (all X) is allowed" git commit -qm "placeholder"
+# A refused commit leaves the file staged. Clear it either way, or the QR block's commits below
+# carry it along and read as refused for the wrong reason.
+git reset -q -- card-placeholder.txt
+rm -f card-placeholder.txt
+
+printf '%s\n' "$real_code" > card-real.txt
+git add card-real.txt
+expect refuse "a staged real-looking printed code is refused" git commit -qm "real code"
+git reset -q -- card-real.txt
+rm -f card-real.txt
+
+printf '%s %s\n' "$placeholder" "$real_code" > card-both.txt
+git add card-both.txt
+expect refuse "a placeholder and a real-looking code on one line are refused" git commit -qm "both"
+git reset -q -- card-both.txt
+rm -f card-both.txt
+
+printf '%s\n' "7${placeholder}" > card-substring.txt
+git add card-substring.txt
+expect refuse "a placeholder inside a longer code is refused" git commit -qm "substring"
+git reset -q -- card-substring.txt
+rm -f card-substring.txt
+
 echo "  -- every staged image gets the QR scan, wherever it lands (D303) --"
 # THE FOLDER LIST IS GONE. Before this, only demo-assets/photos/, demo-assets/extra/photos/
 # and demo-assets/mirror/photos/ were re-decoded by scripts/qr-clear-check.py; every other

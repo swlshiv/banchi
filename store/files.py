@@ -51,7 +51,7 @@ LIVE_PREFIX = "live-tcgplayer-"
 
 LOCK_NAME = ".lock"
 
-# The code ledger (docs/specs/code-cards.md C8): one line per code card, the transcribed
+# The code ledger (docs/specs/code-cards/ C8): one line per code card, the transcribed
 # code beside the position its photograph is keyed by, so a disputed code is looked up and
 # its photo re-read by eye. A LEDGER OF UNREDEEMED CODES IS A FILE OF BEARER INSTRUMENTS —
 # C8's own sentence — which is why it lives under `inventory/` beside the master store:
@@ -249,26 +249,36 @@ def write_json(path: Path, payload: Any) -> None:
 
 
 def file_version(path) -> tuple:
-    """`(path, inode, modification time in ns, size)`: the key every file-keyed cache uses. A
-    file replaced, or rewritten in place with a new size or modification time, has a new key. A
-    rewrite that keeps both the size and the modification time is not seen. Raises `OSError` for
-    a file that is not there."""
+    """`(path, inode, modification time in ns, change time in ns, size)`: the key every file-keyed
+    cache uses. A file replaced, or rewritten in place, has a new key, even when the rewrite keeps
+    the size and sets the modification time back (`os.utime`, as `cmd_join` does for `pricing.json`):
+    the change time moves on every write and no caller can set it. Raises `OSError` for a file that
+    is not there."""
     stat = Path(path).stat()
-    return (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    return (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
 
 
 class FileMemo:
-    """One small value derived from a file, computed once per `file_version`.
+    """One value derived from a file, computed once per `file_version`.
 
     It holds one entry per path, replaced when the file changes, so it grows with the files
-    seen, never with the calls. Keep each value small, such as a list of names: a whole parsed
-    file belongs in its reader's own bounded cache (`pipeline/tcgcsv.py`'s `read_export`).
-    Safe across the capture server's threads. `get` raises `OSError` for a missing file, and an
-    `OSError` that `compute` raises is passed on and never kept."""
+    seen, never with the calls. `misses` counts the calls to `compute`: a reader's tests
+    assert it, and a repeat call over unchanged files adds none.
+
+    THE VALUE IS SHARED, NEVER COPIED, SO NO CALLER MAY CHANGE IT. A caller that edits what it
+    reads copies the levels it edits (a shallow `dict(value)` for a top-level key, one copy
+    per level below) and never writes into the value. Hold only what depends on the file
+    alone: a figure that also reads the store or the corpus is computed on every call from the
+    value. Keep the value as small as the reader allows; a whole parsed file is held only
+    where the site that holds it says what it costs.
+
+    Safe across the capture server's threads. `get` raises `OSError` for a missing file, and
+    an exception that `compute` raises is passed on and never kept."""
 
     def __init__(self) -> None:
         self._held: dict = {}
         self._lock = threading.Lock()
+        self.misses = 0
 
     def get(self, path, compute):
         version = file_version(path)
@@ -279,6 +289,7 @@ class FileMemo:
         value = compute(Path(path))
         with self._lock:
             self._held[version[0]] = (version, value)
+            self.misses += 1
         return value
 
 
