@@ -1,0 +1,47 @@
+{
+  "added": "2026-11-23T03:16:00Z",
+  "closed": "2026-11-23T15:25:00-06:00",
+  "context": "Goal: no sale, fill or shipping label is recorded on a canceled order.\nProblem (money): today a canceled order can still get postage bought and a sale recorded. The lane is reviewed and its fix check passed. The design re-check found that after the refusal, the Orders walk still offers Mark sold on that row, because the walk doesn't re-read after a refusal. That is bug 5's missing re-read, which waits on item 122. A second press is refused again, in plain words, and writes nothing.\nBased on (measured): today a canceled order can still get postage bought and a sale recorded.\nDeparts from: main, where canceled orders accept sales, fills and labels \u2014 they are refused, and the walk keeps a dead Mark sold until item 122's fix.\nWaiting on: nothing stopped; the Orders lane keeps working either way and acts on your answer.",
+  "group": "orders-reread",
+  "home": "PR 1128 (57833a426) and PR 1137 (03b608cc4)",
+  "kind": "decision",
+  "n": 127,
+  "options": [
+    {
+      "gain": "Postage and sales on canceled orders stop tonight.",
+      "how": "Merge the orders-pull-status lane before item 122's fix lands.",
+      "id": "ship-now",
+      "key": "a",
+      "label": "Ship the refusals now",
+      "lose": "Until item 122 lands, the walk offers a button that is refused."
+    },
+    {
+      "gain": "The walk is clean when it ships.",
+      "how": "Keep the lane unmerged until the shared re-read fix lands.",
+      "id": "hold",
+      "key": "b",
+      "label": "Hold until item 122's fix",
+      "lose": "Canceled orders can still be charged postage until then."
+    }
+  ],
+  "owner": "local_4b9a5874-466e-45fe-9f26-825f678b757c",
+  "recommended": "a",
+  "ref": "roadmap step orders-plumbing-fixes (bugs 4 and 5); item 122 (orders-reread-route); lane orders-pull-status",
+  "repo": "shivinate7/banchi",
+  "short": "Ship bug 4 first",
+  "shown": [
+    {
+      "id": "ship-now",
+      "key": "a",
+      "label": "Ship the refusals now"
+    },
+    {
+      "id": "hold",
+      "key": "b",
+      "label": "Hold until item 122's fix"
+    }
+  ],
+  "status": "closed",
+  "title": "Ship the canceled-order refusals (bug 4) before the re-read fix?",
+  "why": "Answered \"do both\" (2026-11-23 10:21 CST); both landed: the canceled-order refusals (PR 1128) and the shared re-read fix (PR 1137)."
+}

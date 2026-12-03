@@ -1,6 +1,6 @@
 {
   "added": "2026-11-02T19:25:00Z",
-  "context": "Goal: price changes you can trust to send in one press.\nProblem (money): a raise past your 25% limit is cut to the limit; a fall past it keeps its full depth. How deep a fall goes sets what a card sells for.\nBased on (read): the spec's 'a cap both ways': a move past the limit waits in Needs you, unticked.\nToday in the mockup: a fall past the limit keeps its full depth and waits for your tick, such as 'Market down 30% since listed, past your 25% limit.'",
+  "context": "Staleness check 2026-11-23 10:25 CST against main: still open. Note: the code (`pipeline/suggest.py:165-167`) clamps neither a raise nor a fall, so \"a raise past your limit is cut\" below is not what main does today.\nGoal: price changes you can trust to send in one press.\nProblem (money): a raise past your 25% limit is cut to the limit; a fall past it keeps its full depth. How deep a fall goes sets what a card sells for.\nBased on (read): the spec's 'a cap both ways': a move past the limit waits in Needs you, unticked.\nToday in the mockup: a fall past the limit keeps its full depth and waits for your tick, such as 'Market down 30% since listed, past your 25% limit.'",
   "group": "pricing-list-mockup",
   "home": "docs/specs/pricing-suggest.md",
   "id": "pricing-fall-past-limit",

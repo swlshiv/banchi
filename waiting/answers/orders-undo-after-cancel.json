@@ -1,0 +1,9 @@
+{
+  "at": "2026-11-23T16:21:14.475Z",
+  "choice": "a",
+  "item": "orders-undo-after-cancel",
+  "label": "A: Allow the undo when nothing shipped",
+  "n": 124,
+  "note": "",
+  "optionId": "allow-unshipped"
+}

@@ -1,0 +1,45 @@
+{
+  "added": "2026-11-24T16:24:00-06:00",
+  "context": "Goal: a press that is taken is never lost.\nProblem (goal): on Fulfillment today, an X pressed while an Undo is waiting makes the Undo drop silently. The Orders lane has picked a and can reverse it.\nBased on (read): docs/design/press-queued/fulfillment-queued-notes.md item 9.\nDeparts from: main, where the waiting Undo drops silently \u2014 the waiting Undo still runs.\nWaiting on: nothing stopped; the Orders lane builds its pick (a) and changes it if you say so.",
+  "home": "lane/queued-dropped-presses",
+  "kind": "decision",
+  "n": 133,
+  "options": [
+    {
+      "gain": "A taken press is never lost.",
+      "how": "The Undo already taken runs when the write ahead of it finishes; the X takes its turn after.",
+      "id": "undo-still-runs",
+      "key": "a",
+      "label": "The waiting Undo still runs",
+      "lose": "An X pressed to stop the Undo does not stop it."
+    },
+    {
+      "gain": "The X can stop an Undo you changed your mind about.",
+      "how": "The X removes the queued Undo and says so.",
+      "id": "x-cancels-undo",
+      "key": "b",
+      "label": "The X cancels the waiting Undo",
+      "lose": "A taken Undo can be undone by a later press."
+    }
+  ],
+  "owner": "local_4b9a5874-466e-45fe-9f26-825f678b757c",
+  "recommended": "a",
+  "ref": "docs/design/press-queued/fulfillment-queued-notes.md item 9 (design/fulfillment-queued cf7232076); lane/queued-dropped-presses; D329 (a press that must wait says so at once)",
+  "repo": "shivinate7/banchi",
+  "short": "X during queued Undo",
+  "shown": [
+    {
+      "id": "undo-still-runs",
+      "key": "a",
+      "label": "The waiting Undo still runs"
+    },
+    {
+      "id": "x-cancels-undo",
+      "key": "b",
+      "label": "The X cancels the waiting Undo"
+    }
+  ],
+  "status": "open",
+  "title": "On Fulfillment, what should an X do while an Undo is waiting?",
+  "why": "A press that was taken keeps its answer, which is the rule of the shared queued state."
+}

@@ -1,6 +1,6 @@
 {
   "added": "2026-10-28T04:55:00Z",
-  "context": "Goal: plain words for 'box' and 'run' on every screen.\nProblem (goal): these are the words you will read every day; only you can pick them.\nBased on (read): the sweep found no earlier pick of replacement words.\nThe sweep found no earlier pick of replacement words. The glossary draft and term-audit spec lean the other way ('Box everywhere', 'Run price table'), so whatever you pick here overrides them. Options are as before.",
+  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (no replacement words picked in any record).\nGoal: plain words for 'box' and 'run' on every screen.\nProblem (goal): these are the words you will read every day; only you can pick them.\nBased on (read): the sweep found no earlier pick of replacement words.\nThe sweep found no earlier pick of replacement words. The glossary draft and term-audit spec lean the other way ('Box everywhere', 'Run price table'), so whatever you pick here overrides them. Options are as before.",
   "home": "a new decision record for the retired words",
   "id": "cull-runs-boxes-words",
   "kind": "decision",

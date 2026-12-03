@@ -1,6 +1,6 @@
 {
   "added": "2026-11-02T19:10:00Z",
-  "context": "Goal: a holdings value report that counts what you actually received.\nProblem (risk): the units received live in the mailaudit ledger outside this repo, which holds names; reading it widens what the lane sees.\nBased on (notes): the coordinator's notes on the holdings value report lane.\nThe report can still ship without it, labeled 'units received unknown'.",
+  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (`holdings-roster` prints \"units received unknown\").\nGoal: a holdings value report that counts what you actually received.\nProblem (risk): the units received live in the mailaudit ledger outside this repo, which holds names; reading it widens what the lane sees.\nBased on (notes): the coordinator's notes on the holdings value report lane.\nThe report can still ship without it, labeled 'units received unknown'.",
   "group": "holdings-report",
   "home": "the value report lane's brief",
   "id": "holdings-units-received",

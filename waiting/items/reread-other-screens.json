@@ -1,0 +1,47 @@
+{
+  "added": "2026-11-23T01:58:00Z",
+  "closed": "2026-11-24T00:33:00-06:00",
+  "context": "Goal: every screen shows the store's real state after a failed write.\nProblem (goal): 12 write paths outside the Orders walk (Fulfillment undo, Inventory undo, Slabs, BoxBrowse, BoxOps, Pricing apply, the Orders list pull, and more) do not re-read when a write fails, so the screen can show a stale state after an error.\nBased on (read): the Orders lane's audit of 22 write paths.\nDeparts from: main \u2014 adds the shared after-write helper to those screens.\nWaiting on: nothing stopped; the Orders lane queues the follow-on on your answer.",
+  "group": "orders-reread",
+  "home": "PRs 1139, 1140, 1142, 1143 (e2074ac44) and docs/decisions/D073-screens-reread-on-return.md",
+  "kind": "decision",
+  "n": 123,
+  "options": [
+    {
+      "gain": "Every screen recovers from a failed write the same way.",
+      "how": "After the Orders fixes merge, one lane adds the shared after-write helper to the other screens.",
+      "id": "follow-on-lane",
+      "key": "a",
+      "label": "One follow-on lane once Orders lands",
+      "lose": "Touches many screens, so a design review at 1440 and 820 in both themes."
+    },
+    {
+      "gain": "No extra work now.",
+      "how": "File a debt record for the 12 paths and build nothing now.",
+      "id": "leave-debt",
+      "key": "b",
+      "label": "Leave them; file a debt",
+      "lose": "Stale screens after errors stay."
+    }
+  ],
+  "owner": "local_4b9a5874-466e-45fe-9f26-825f678b757c",
+  "recommended": "a",
+  "ref": "item 122 (orders-reread-route); the 22-path write audit",
+  "repo": "shivinate7/banchi",
+  "short": "Re-read on other screens",
+  "shown": [
+    {
+      "id": "follow-on-lane",
+      "key": "a",
+      "label": "One follow-on lane once Orders lands"
+    },
+    {
+      "id": "leave-debt",
+      "key": "b",
+      "label": "Leave them; file a debt"
+    }
+  ],
+  "status": "closed",
+  "title": "Fix the same re-read gap on other screens?",
+  "why": "Answered a on the page (2026-11-23 10:21 CST); landed: the re-read lanes for Fulfillment, Inventory and the remaining screens merged. A further follow-on lane, lane/reread-followon, covers the writes D073 lists as open scope."
+}
