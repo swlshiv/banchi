@@ -69,7 +69,7 @@ One check holds the answers of the three `JSON_FLAT` reads to `PINS`:
 
 The per-request memos (`check_memo_*`) hold each reader to a rule that is read off a counter and never off time. A repeat
 call over unchanged files adds no `misses` to its `files.FileMemo`, and a file given a new version adds one.
-`MarketMemory`'s `disk_reads` counts the catalogue lists read from disk, so a list it already holds adds none. An edit a
+`MarketMemory`'s `disk_reads` counts the catalog lists read from disk, so a list it already holds adds none. An edit a
 caller makes to what a memo handed it never reaches the next read (`check_memo_held_*`).
 """
 
@@ -1726,7 +1726,7 @@ _VERSIONS = itertools.count(1)
 # Every cache list in the market case is written and read at this one instant, so no verdict reads the wall clock.
 _SYNTHETIC_NOW = 1000.0
 _SEND_STAMPS = ("20260102-000000", "20260102-000001")
-_CATALOGUE_LISTS = {
+_CATALOG_LISTS = {
     "tcgcsv/categories": {"results": [{"categoryId": 89, "name": "Riftbound League of Legends Trading Card Game"}]},
     "tcgcsv/89/groups": {"results": [{"groupId": 24560, "name": "Unleashed"}]},
 }
@@ -1919,14 +1919,14 @@ def check_memo_market_disk_reads(checks: Checks) -> None:
     memory has not held is read from disk once, a second request over it reads none, and a walk over lists on disk makes no
     network call. The clock is synthetic, and the fetch is recorded, never made."""
     checks.note("")
-    checks.note("MEMO REREADS, CATALOGUE LISTS — the market memory's disk reads")
+    checks.note("MEMO REREADS, CATALOG LISTS — the market memory's disk reads")
     with run_folder() as folder, isolated_home(folder):
         memories = getattr(pipeline_routes, "_MARKET_MEMORIES", None)
         if memories is None:
             checks.ok(
                 False,
                 "pipeline_routes._MARKET_MEMORIES keeps a MarketMemory per cache directory",
-                "no memory is kept between requests, so each request reads every catalogue list again",
+                "no memory is kept between requests, so each request reads every catalog list again",
             )
             return
         cache_dir = pipeline_routes.market_cache_dir()
@@ -1938,12 +1938,12 @@ def check_memo_market_disk_reads(checks: Checks) -> None:
         )
         if not isinstance(getattr(memory, "disk_reads", None), int):
             return
-        for slug, payload in _CATALOGUE_LISTS.items():
+        for slug, payload in _CATALOG_LISTS.items():
             files.write_json(cache_dir / f"{slug}.json", {"fetched_at": _SYNTHETIC_NOW, "payload": payload})
         fetched: list = []
 
         def read(slug: str) -> None:
-            """One request's Market over the shared memory, asking for one catalogue list."""
+            """One request's Market over the shared memory, asking for one catalog list."""
             market = pricehistory.Market(
                 cache_dir=cache_dir,
                 fetcher=lambda url: fetched.append(url) or {},
@@ -1954,7 +1954,7 @@ def check_memo_market_disk_reads(checks: Checks) -> None:
 
         before = memory.disk_reads
         read("tcgcsv/categories")
-        checks.equal(memory.disk_reads - before, 1, "the first request reads a catalogue list the memory has not held once, from disk")
+        checks.equal(memory.disk_reads - before, 1, "the first request reads a catalog list the memory has not held once, from disk")
         before = memory.disk_reads
         read("tcgcsv/categories")
         checks.equal(memory.disk_reads - before, 0, "a second request over the same list reads no disk")
