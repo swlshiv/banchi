@@ -1997,6 +1997,45 @@ def check_memo_same_size_rewrite(checks: Checks) -> None:
         checks.equal(second["snap_at"], "2026-01-03", "the memo serves the new bytes, not the value it held")
 
 
+def check_memo_market_expired_takeover(checks: Checks) -> None:
+    """A shared catalog entry that has expired gives way to a newer file on disk, so a walk takes the other process's refresh
+    and makes no request. The clock is synthetic: the list is fetched at 1000 and refreshed on disk at 1100, and the second
+    walk runs at 1100 with a TTL of 60."""
+    checks.note("")
+    checks.note("MEMO EXPIRED ENTRY — a newer file on disk takes over an expired shared entry")
+    old = {"results": [{"categoryId": 89, "name": "Old"}]}
+    new = {"results": [{"categoryId": 89, "name": "New"}]}
+    with run_folder() as folder:
+        cache_dir = folder / "cache"
+        slug = "tcgcsv/categories"
+        listed = cache_dir / f"{slug}.json"
+        clock = [1000.0]
+        memory = pricehistory.MarketMemory()
+        fetched: list = []
+
+        def walk():
+            """One request's Market over the shared memory, asking for the list with a TTL of 60 on the synthetic clock."""
+            market = pricehistory.Market(
+                cache_dir=cache_dir,
+                fetcher=lambda url: fetched.append(url) or {"results": []},
+                memory=memory,
+                now=lambda: clock[0],
+            )
+            return market.get(f"https://unused.invalid/{slug}", slug, 60.0, catalog=True)
+
+        files.write_json(listed, {"fetched_at": 1000.0, "payload": old})
+        before = memory.disk_reads
+        checks.equal(walk(), old, "a fresh list is read from disk and served")
+        checks.equal(memory.disk_reads - before, 1, "the first walk reads the list from disk once")
+        files.write_json(listed, {"fetched_at": 1100.0, "payload": new})
+        clock[0] = 1100.0
+        before = memory.disk_reads
+        got = walk()
+        checks.equal(got, new, "an expired shared entry gives way to the newer file on disk")
+        checks.equal(memory.disk_reads - before, 1, "the expired entry reads the file on disk once")
+        checks.equal(fetched, [], "the walk takes the disk file and makes no request")
+
+
 CHECKS = (
     check_server_read_budget,
     check_set_hint_parse_budget,
@@ -2017,6 +2056,7 @@ CHECKS = (
     check_memo_held_receipts,
     check_memo_held_trends,
     check_memo_same_size_rewrite,
+    check_memo_market_expired_takeover,
 )
 
 
