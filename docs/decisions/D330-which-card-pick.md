@@ -1,9 +1,9 @@
-# D-which-card-pick — Enter in the Inventory search asks which card
+# D330 — Enter in the Inventory search asks which card
 
 **A search on `#/inventory` that matched two or more different cards by name asks "Which Card?" on Enter, and a choice narrows the box list and the box detail to that card.** Show All, Esc, Tab and a press outside keep every card.
 
 Kind: build
-Plan: D-which-card-pick#the-rule (web)
+Plan: D330#the-rule (web)
 
 Departs from: main mixes every matched card in one walk, and only a printing chooser (D213) separates SKUs. This adds a Which Card? pick above that level, with Show All as its way out.
 
