@@ -72,7 +72,7 @@ export interface DealerSnapshot {
 let remembered: BtDevice | null = null
 
 /** A timing event the dealer reports: the owner's trace carries it (`MotionTrace.mark`). */
-export type DealerMark = 'photo-taken' | 'save-answered' | 'start-sent'
+export type DealerMark = 'photo-taken' | 'save-answered' | 'start-sent' | 'complete' | 'photo-refused'
 
 export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: number) => void } = {}) {
   let state: DealerState = 'idle'
@@ -94,6 +94,9 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
   let taken = false // this card's photo was taken
   let sent = 0 // STARTs sent this run: the card number
   let out = new Set<{ card: number }>() // saves not yet answered
+  let owed = false // Stop came while this card was unphotographed: its photo is still owed, even to a later run
+  let owedLanded = false // and that card's COMPLETE has come, so a fire can be its landing
+  let owedTimer: ReturnType<typeof setTimeout> | undefined
 
   const derive = (): string => {
     if (note !== null) return note
@@ -179,6 +182,15 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
       clearTimeout(silence)
       clearTimeout(settle)
       cards += 1
+      onMark?.('complete', sent)
+      if (owed) {
+        // The stopped card's COMPLETE comes before the run that follows it begins; the new run's own COMPLETE ends the debt.
+        if (state !== 'dealing') owedLanded = true
+        else {
+          owed = false
+          clearTimeout(owedTimer)
+        }
+      }
       if (state === 'dealing') {
         completed = true
         if (taken) next()
@@ -259,6 +271,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     begin()
   }
   function begin(): void {
+    if (!owedLanded) owed = false // the stopped card never came: nothing is owed
     cards = 0
     sent = 0
     out = new Set()
@@ -279,6 +292,12 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
   async function stop(why?: string): Promise<void> {
     pending = false // every stop cancels a Start that is waiting for the old card
     if (state !== 'dealing') return
+    if (!taken) {
+      owed = true
+      owedLanded = completed
+      clearTimeout(owedTimer)
+      owedTimer = setTimeout(() => { owed = false }, SAVE_WAIT_MS)
+    }
     clearTimers()
     state = 'stopped'
     note = why ?? null
@@ -300,16 +319,37 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
       subs.add(fn)
       return () => void subs.delete(fn)
     },
+    /** May the trigger photograph now? Capture asks before it grabs a frame. While dealing, a card is
+     *  photographed once, and only after its COMPLETE: a fire before COMPLETE sees the card before it
+     *  still on the stand (traced fires at 76 and 233 ms after START; real landings came 560 ms or later),
+     *  and a fire after the card's photo is the same card settling again. A refusal is marked in the
+     *  trace. Not dealing: yes, unless a START is
+     *  still in the air. */
+    mayPhotograph(): boolean {
+      if (owed && owedLanded) return true // a stopped run's landed card is still owed its photo, even to a run begun since
+      if (state !== 'dealing') {
+        if (!awaiting) return true
+      } else if (completed && !taken) return true
+      onMark?.('photo-refused', sent)
+      return false
+    },
     /** The photo is taken (frame grabbed). Runs `save` at once and returns its outcome. While
      *  dealing it retries once, and a second failure stops the dealer: the card is never lost
      *  silently. The next START does not wait for the save, only for an earlier one. */
     photoTaken(save: () => Promise<unknown>): Promise<unknown> {
+      const owedPhoto = owed // this photo is the stopped run's card, not the one now dealing
+      if (owed) {
+        owed = false
+        clearTimeout(owedTimer)
+      }
       if (state !== 'dealing') return save()
-      const ticket = { card: sent }
+      const ticket = { card: owedPhoto ? 0 : sent }
       out.add(ticket)
       onMark?.('photo-taken', ticket.card)
-      taken = true
-      clearTimeout(saveWait) // the photo is here; an earlier save may still hold the next START
+      if (!owedPhoto) {
+        taken = true
+        clearTimeout(saveWait) // the photo is here; an earlier save may still hold the next START
+      }
       const done = (async () => {
         try {
           const v = await save().catch(() => save())
@@ -332,6 +372,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
       void stop()
       clearTimeout(settle)
       pending = false
+      clearTimeout(owedTimer)
       teardown?.()
       teardown = null
     },
@@ -381,5 +422,5 @@ export function useDealer({
     if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED)
   }, [dealer, dropped])
 
-  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, start, stop: () => dealer.stop() }
+  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, mayPhotograph: dealer.mayPhotograph, start, stop: () => dealer.stop() }
 }

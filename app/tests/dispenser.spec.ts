@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
-import { CARD, armMotion, control, crossLens, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
+import { CARD, armMotion, cardLanded, control, crossLens, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
 
 /* THE DISPENSER'S BROWSER HALF, in a real browser against the real capture screen. The unit tier
  * (`unit/dispenser.unit.ts`) holds the loop against tcg-dealer's recorded sequences; this file
@@ -117,6 +117,7 @@ test('with a box picked, a capture that fails stops dealing and the last write i
   expect((await writes(page))[0]).toBe('MOTOR:START')
 
   // the card lands in front of the lens: motion fires, the capture POST fails
+  await cardLanded(page, 1) // the screen photographs a card only once it has landed
   await page.evaluate((base) => {
     ;(window as unknown as { __scene: { base: number } }).__scene.base = base
   }, CARD)
@@ -131,6 +132,19 @@ test('with a box picked, a capture that fails stops dealing and the last write i
   await page.waitForTimeout(1_500) // keep: a quiet 1.5 s after STOP
   expect(await writes(page)).toEqual(sent)
   for (const w of sent) expect(['MOTOR:START', 'MOTOR:STOP']).toContain(w)
+})
+
+test('a Capture press while the dispenser deals and the card has not landed says why, takes no photo, and dealing goes on', async ({ page }) => {
+  await ready(page, true)
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await expect(control(page, 'Stop dispenser')).toBeVisible()
+  await page.locator('.capture-shutter').click() // the card is still in the air: COMPLETE comes at 420 ms
+  await expect(page.locator('.capture-dealer-said')).toHaveText(/takes each photo\./)
+  expect(capturePosts).toBe(0) // the refused press grabbed nothing and saved nothing
+  await expect(control(page, 'Stop dispenser')).toBeVisible()
+  await control(page, 'Stop dispenser').click()
 })
 
 test('a fire while the previous save is still out is photographed, not swallowed, and dealing goes on', async ({ page }) => {
@@ -177,11 +191,13 @@ async function twoCards(page: Page, wire: Awaited<ReturnType<typeof slowCapture>
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
+  await cardLanded(page, 1) // the screen photographs a card only once it has landed
   await sceneTo(page, CARD)
   await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
   // Card 2 follows at once, with no gap between: the dealer gives card 2's photo 3 s (SAVE_WAIT_MS) on the
   // page's own clock, and a throttled page cannot stretch that. A gap that waited for its own settled
   // verdict took a third of it, and card 2 then fired after "no photo came" and was dropped.
+  await cardLanded(page, 2) // START 2 went out after photo 1; the screen photographs card 2 only once it has landed
   await sceneTo(page, CARD - 40)
   await expect.poll(() => keptIds(page), { message: 'card 2 is photographed behind save 1' }).toBe(2)
   wire.release()
@@ -231,9 +247,11 @@ test('Undo pressed while a save is out says so, plainly, and deletes nothing', a
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
+  await cardLanded(page, 1) // the screen photographs a card only once it has landed
   await sceneTo(page, CARD)
   await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1) // card 1 is saved
-  await sceneTo(page, CARD - 40) // card 2 follows at once: see `twoCards` for why no gap
+  await cardLanded(page, 2)
+  await sceneTo(page, CARD - 40) // card 2 follows as soon as it has landed: see `twoCards`
   await expect.poll(wire.posts, { timeout: 8_000 }).toBe(2) // card 2's save is out
   await page.keyboard.press('u')
   await expect(page.locator('.capture-undo-note')).toContainText(/saving|saved|wait/i, { timeout: 3_000 })
@@ -400,6 +418,7 @@ test('R7: while held, undo (divider and back) sends no request and the divider s
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
+  await cardLanded(page, 1) // the screen photographs a card only once it has landed
   await sceneTo(page, CARD)
   await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1) // card 0 is a committed shot
   wire.hold() // the failing saves stay out until card 2 is kept: the stub's clock does not slow with a throttled page
@@ -407,9 +426,11 @@ test('R7: while held, undo (divider and back) sends no request and the divider s
   await expect.poll(w.opened, { timeout: 5_000 }).toBe(1)
   // the divider is on screen, so card 1 is captured into it
   await expect(page.locator('.capture-section-slot .capture-row').first()).toContainText(/Section \d of 2/)
+  await cardLanded(page, 2)
   await sceneTo(page, CARD - 40)
   await expect.poll(wire.posts, { timeout: 8_000 }).toBe(2) // card 1 after the divider, its save held
-  await sceneTo(page, CARD) // card 2 follows at once: see `twoCards` for why no gap
+  await cardLanded(page, 3)
+  await sceneTo(page, CARD) // card 2 follows as soon as it has landed: see `twoCards`
   await expect.poll(() => keptIds(page), { message: 'card 2 is photographed behind save 1' }).toBe(2)
   wire.release()
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(3)
