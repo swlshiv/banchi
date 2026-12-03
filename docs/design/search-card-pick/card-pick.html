@@ -1,0 +1,1266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search card pick</title>
+<script>
+  /* The default theme follows the system before first paint; the hash's t= overrides it. */
+  document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+</script>
+<style>
+/* The repo's three faces, served from this checkout (copied from the pick chip mockup). `block` in place of the app's
+   `optional`, in this mockup only, so its width readings always use the real face. */
+/* latin-ext */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('../../../app/src/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('../../../app/src/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url('../../../app/src/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url('../../../app/src/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('../../../app/src/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('../../../app/src/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('../../../app/src/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('../../../app/src/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('../../../app/src/fonts/jetbrains-mono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('../../../app/src/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url('../../../app/src/fonts/jetbrains-mono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url('../../../app/src/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('../../../app/src/fonts/jetbrains-mono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('../../../app/src/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url('../../../app/src/fonts/manrope-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url('../../../app/src/fonts/manrope-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('../../../app/src/fonts/manrope-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('../../../app/src/fonts/manrope-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('../../../app/src/fonts/manrope-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('../../../app/src/fonts/manrope-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* latin-ext */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 800;
+  font-display: block;
+  src: url('../../../app/src/fonts/manrope-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* latin */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 800;
+  font-display: block;
+  src: url('../../../app/src/fonts/manrope-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* METRIC FALLBACKS. A face that misses first paint is never swapped in (`font-display: block`), so
+ * the page keeps what the stack drew first. That face should share the web face's advance and line box. Each block below is a local system
+ * face scaled to the web face's own metrics at one weight band: `size-adjust` is the web face's mean
+ * advance over the system face's (measured over ordinary English and digits, with the variable face
+ * pinned to 400 and to 700), and the overrides are the web face's ascent and descent divided by that
+ * scale. The stacks in `tokens.css` name each fallback right after its face. Arial and Arial Bold
+ * stand behind the two sans faces, Courier New and its bold behind the mono one. */
+@font-face {
+  font-family: 'Inter Fallback';
+  font-weight: 400 599;
+  src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('LiberationSans'), local('Arimo'), local('Helvetica');
+  size-adjust: 106.27%;
+  ascent-override: 91.16%;
+  descent-override: 22.70%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Inter Fallback';
+  font-weight: 600 900;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Arimo Bold'), local('Arimo-Bold'), local('Helvetica Bold');
+  size-adjust: 102.53%;
+  ascent-override: 94.48%;
+  descent-override: 23.52%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Manrope Fallback';
+  font-weight: 400 599;
+  src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('LiberationSans'), local('Arimo'), local('Helvetica');
+  size-adjust: 100.49%;
+  ascent-override: 106.08%;
+  descent-override: 29.85%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Manrope Fallback';
+  font-weight: 600 900;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Arimo Bold'), local('Arimo-Bold'), local('Helvetica Bold');
+  size-adjust: 99.57%;
+  ascent-override: 107.06%;
+  descent-override: 30.13%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'JetBrains Mono Fallback';
+  font-weight: 400 599;
+  src: local('Courier New'), local('CourierNewPSMT'), local('Liberation Mono'), local('LiberationMono'), local('Cousine'), local('Courier');
+  size-adjust: 99.98%;
+  ascent-override: 102.02%;
+  descent-override: 30.00%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'JetBrains Mono Fallback';
+  font-weight: 600 900;
+  src: local('Courier New Bold'), local('CourierNewPS-BoldMT'), local('Liberation Mono Bold'), local('LiberationMono-Bold'), local('Cousine Bold'), local('Cousine-Bold'), local('Courier Bold');
+  size-adjust: 99.98%;
+  ascent-override: 102.02%;
+  descent-override: 30.00%;
+  line-gap-override: 0%;
+}
+
+/* ---- app/src/tokens.css, light and dark (verbatim; the selectors also match a frame's own data-theme) ---- */
+:root, [data-theme] {
+  color-scheme: light;
+
+  /* ---- neutrals ---------------------------------------------------------- */
+  --bn-bg: #f4f5f8;              /* the page */
+  --bn-surface: #ffffff;         /* raised: panels, rows, cards */
+  --bn-surface-2: #eceef2;       /* sunken: wells, code, inactive tracks */
+  --bn-surface-3: #f7f8fa;       /* an object that paints its own ground, lifted: see --bn-hover */
+  --bn-surface-glass: rgba(255, 255, 255, 0.72);
+
+  /* THE POINTER IS OVER THIS SURFACE (D110) — an alpha, so it rides the ground, exactly as the
+     three `--bn-line` tokens do and for the same reason. A hover painted as an OPAQUE
+     surface has to know what it is sitting on: `--bn-surface-3` was the hover everywhere,
+     and a sweep of every hover target on every screen found it landing on THREE grounds of
+     different lightness — the sidebar (`--bn-surface-2`), a panel (`--bn-surface`), and the
+     page — so one name produced three different steps: ΔL* 8.67, 4.00 and 7.70. The
+     sidebar's was more than double the product's own step and read as SELECTION rather
+     than hover, competing with the accent tint two rows below it. A dark-only override on
+     `.bn-nav-link` had been compensating for that ground by hand, and for that element
+     only, which is why the brand directly above it and the footer buttons directly below
+     it did not get the correction. An alpha composites against whatever is beneath it, so
+     the compensation is automatic and no element needs to know its ground. Measured over
+     those same three: 3.61 / 4.51 / 4.22, a spread of 0.90 ΔL* against 4.67.
+     ONLY FOR A SURFACE THAT RESTS TRANSPARENT. An element that paints its own ground —
+     a button, a chip, a card — lifts from its OWN colour and reads `--bn-btn-bg-hover`
+     or `--bn-surface-3`; an alpha there would replace the resting paint, not sit on it. */
+  --bn-hover: rgba(15, 18, 23, 0.03);
+
+  --bn-ink: #0f1217;             /* primary text, headings, money */
+  --bn-ink-2: #3b414b;           /* secondary text, values in a key/value row */
+  --bn-ink-3: #666c76;           /* metadata, captions, placeholders — 4.85:1 on --bn-bg,
+                                    4.55:1 on --bn-surface-2 (was #6b7280, 4.43:1 / 4.16:1,
+                                    failing this token's own documented job; measured 2026-09-20) */
+  --bn-ink-4: #7f8791;           /* NOT FOR TEXT (2026-09-23): icons, separators, rules, a field's edge.
+                                    3.33:1 on --bn-bg, 3.64:1 on --bn-surface, 3.13:1 on --bn-surface-2 —
+                                    the 3:1 a graphic needs, and a visible step below ink-3. A word is
+                                    ink-3 at the faintest (UX-047) */
+
+  --bn-line: rgba(15, 18, 23, 0.08);
+  --bn-line-strong: rgba(15, 18, 23, 0.16);
+  --bn-line-focus: rgba(61, 90, 241, 0.55);
+  /* THE EDGE OF A CONTROL YOU TYPE INTO OR TICK, at 3:1 on every ground (UX-094).
+     `--bn-line-strong` is 1.41:1 on a white field, which D50 set at 3.36:1 before the legacy
+     `--field` moved onto it. A name of its own, so every hairline that reads `--bn-line-strong`
+     keeps its weight. It is ink-4, because a field's edge is exactly ink-4's job: a graphic. */
+  --bn-field-edge: var(--bn-ink-4);
+
+  /* ---- brand ------------------------------------------------------------- */
+  --bn-accent: #3d5af1;          /* action. Buttons, links, selection, focus ring */
+  --bn-accent-hover: #2f4bd9;
+  --bn-accent-press: #2540c2;
+  --bn-accent-tint: rgba(61, 90, 241, 0.10);
+  --bn-accent-tint-2: rgba(61, 90, 241, 0.18);
+  --bn-on-accent: #ffffff;
+
+  /* TWO COLOURS THAT ARE NOT PAINT, and they are tokens because the audit was right to ask.
+     `make docs-audit`'s `raw color` row says a hex literal in a stylesheet is a token nobody
+     wrote — and where the literal genuinely is not a colour the reader will see, the honest
+     answer is a named constant saying so rather than an exemption.
+       --bn-mask: the opaque end of a `mask-image` gradient. A mask carries ALPHA and no colour;
+         the paint underneath shows through unchanged, so this is black in both themes not by
+         choice but by definition, and theming it would be meaningless.
+       --bn-flash: the capture flash overlay, which stands in for a camera's own. It is white in
+         both themes for the same reason a shutter is: it reads as light rather than as a
+         surface, and a dark "flash" is not a flash. */
+  --bn-mask: #000000;
+  --bn-flash: #ffffff;
+
+  --bn-live: #d63d2b;            /* vermilion. The logo dot, a live camera, a capture — 4.6:1 as text */
+  --bn-live-tint: rgba(239, 75, 58, 0.12);
+
+  /* ---- semantic ---------------------------------------------------------- */
+  --bn-ok: #15803d;              /* 5.0:1 on white — the kit paints these as TEXT (pills, buttons) */
+  --bn-ok-tint: rgba(22, 163, 74, 0.12);
+  --bn-warn: #b45309;            /* 5.0:1 */
+  --bn-warn-tint: rgba(217, 119, 6, 0.13);
+  --bn-danger: #b91c1c;          /* 6.5:1 */
+  --bn-danger-tint: rgba(220, 38, 38, 0.10);
+  --bn-money: #0f1217;
+
+  /* PILL INKS: a word in a tone, drawn on that tone's tint (UX-047). The tone inks above are
+     4.0-4.4:1 once the tint is under them, at 10-11px. These clear 4.5:1 on the tint over
+     --bn-bg, --bn-surface and --bn-surface-2. Dark keeps the tone ink itself, which already
+     clears 5:1 on its tint. */
+  --bn-pill-ink-accent: var(--bn-accent-hover);
+  --bn-pill-ink-ok: #11733a;
+  --bn-pill-ink-warn: #a14b09;
+  /* danger is crimson and live is vermilion, so the two pills read apart at a glance */
+  --bn-pill-ink-danger: #b3123e;
+  --bn-pill-ink-live: #a53f12;
+
+  /* ---- elevation --------------------------------------------------------- */
+  --bn-shadow-1: 0 1px 2px rgba(15, 18, 23, 0.05), 0 0 0 1px rgba(15, 18, 23, 0.05);
+  --bn-shadow-2: 0 1px 2px rgba(15, 18, 23, 0.06), 0 6px 20px -8px rgba(15, 18, 23, 0.18),
+    0 0 0 1px rgba(15, 18, 23, 0.05);
+  --bn-shadow-3: 0 2px 4px rgba(15, 18, 23, 0.06), 0 18px 48px -16px rgba(15, 18, 23, 0.32),
+    0 0 0 1px rgba(15, 18, 23, 0.06);
+  --bn-shadow-accent: 0 8px 24px -8px rgba(61, 90, 241, 0.55);
+
+  /* the default button's ground. A token rather than a rule so the dark theme can lift a
+     button off a panel that is the same colour as it, without a specificity fight */
+  --bn-btn-bg: var(--bn-surface);
+  --bn-btn-bg-hover: var(--bn-surface-3);
+  --bn-btn-shadow: var(--bn-shadow-1);
+
+  /* ---- type -------------------------------------------------------------- */
+  --bn-font-display: 'Manrope', 'Manrope Fallback', 'Inter', system-ui, sans-serif;
+  --bn-font-ui: 'Inter', 'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bn-font-mono: 'JetBrains Mono', 'JetBrains Mono Fallback', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* TYPE ROLES — aliases onto the scale below, never new sizes (UX-067, UX-115). A heading is
+     one of three steps; a sentence a person must read is at least 13px; a label (a caps word,
+     a pill, a keycap) is 10-11px and is never a sentence. */
+  --bn-fs-h1: var(--bn-fs-3xl);
+  --bn-fs-h2: var(--bn-fs-xl);
+  --bn-fs-h3: var(--bn-fs-lg);
+  --bn-fs-read: var(--bn-fs-md);
+  --bn-fs-label: var(--bn-fs-xs);
+
+  --bn-fs-2xs: 10px;
+  --bn-fs-xs: 11px;
+  --bn-fs-sm: 12px;
+  --bn-fs-md: 13px;
+  --bn-fs-base: 14px;
+  --bn-fs-lg: 16px;
+  --bn-fs-xl: 18px;
+  --bn-fs-2xl: 22px;
+  --bn-fs-3xl: 28px;
+  --bn-fs-4xl: 36px;
+  --bn-fs-5xl: 48px;
+
+  /* -015em and -02em were one intent written as two numbers: 36 raw uses of -0.02em sat
+     beside this token's own -0.015em (system review, 2026-09-20). Moved to -0.02em, the
+     value the larger group already carries, so a future sweep repoints fewer call sites to
+     reach one name than the other way round. */
+  --bn-tracking-caps: 0.06em;
+  --bn-tracking-tight: -0.02em;
+
+  /* Four line-heights, not the fifteen the shipped CSS was hand-typing beside a token'd
+     font-size (system review, 2026-09-20). Named by role, not by value, so a future re-tune
+     changes what "tight" means rather than a number nobody can place:
+       --bn-lh-tight    1, 1.05, 1.1, 1.15   — a hero figure or a headline set close
+       --bn-lh-snug     1.2, 1.25, 1.3       — UI labels, controls, table rows
+       --bn-lh-base     1.35, 1.4, 1.45      — body default
+       --bn-lh-relaxed  1.5, 1.55, 1.6       — long-form, wrapped sentences
+     One more value shipped, a bare `line-height: 22` with no unit — not traced to a file in
+     this pass (the review that found it could not place it either); confirm it is real
+     before mapping it to anything. Values only, no call sites moved here — that sweep is a
+     separate lane's, once these names exist to sweep onto. */
+  --bn-lh-tight: 1.1;
+  --bn-lh-snug: 1.25;
+  --bn-lh-base: 1.4;
+  --bn-lh-relaxed: 1.55;
+
+  /* ---- spacing ----------------------------------------------------------- */
+  --bn-1: 4px;
+  --bn-2: 8px;
+  --bn-3: 12px;
+  --bn-4: 16px;
+  --bn-5: 20px;
+  --bn-6: 24px;
+  --bn-7: 32px;
+  --bn-8: 40px;
+  --bn-9: 48px;
+  --bn-10: 64px;
+
+  /* Micro-spacing, below the 4px floor `--bn-1` sets (system review, 2026-09-20): 2px (68
+     uses) and 6px (77 uses) ship more often than several of the tokens above, re-invented
+     file by file because the scale had nowhere for them to live. Named as fractions of
+     `--bn-1` — a continuation of the same scale's own unit, not a second one — so
+     `--bn-0-5`/`--bn-0-75`/`--bn-1-5` read beside `--bn-1`..`--bn-10` rather than competing
+     with them. 3px (11 uses) is named alongside for the same reason, though less common. */
+  --bn-0-5: 2px;
+  --bn-0-75: 3px;
+  --bn-1-5: 6px;
+
+  /* ---- radius ------------------------------------------------------------ */
+  --bn-r-xs: 4px;
+  --bn-r-sm: 6px;
+  --bn-r: 8px;
+  --bn-r-lg: 12px;
+  --bn-r-xl: 16px;
+  /* One design decision made nine times independently (system review, 2026-09-20): 18px
+     splits the gap between `--bn-r-xl` (16) and `--bn-r-2xl` (22) at every one of its 9
+     call sites. Named rather than folded into either neighbour, since nine independent
+     agreements on the same value is itself the evidence it is a real step, not a rounding
+     error. */
+  --bn-r-2xl-sm: 18px;
+  --bn-r-2xl: 22px;
+  --bn-r-full: 999px;
+
+  /* ---- motion ------------------------------------------------------------ */
+  --bn-t-fast: 120ms;
+  --bn-t: 200ms;
+  --bn-t-slow: 280ms;
+  --bn-t-layout: 240ms;      /* a width or a column moving layout: the rail fold, a progress bar */
+  --bn-ease: cubic-bezier(0.2, 0, 0, 1);
+  --bn-ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --bn-ease-in: cubic-bezier(0.4, 0, 1, 1);  /* leaving: it speeds up as it goes */
+  --bn-ease-spring: cubic-bezier(0.34, 1.4, 0.44, 1);
+  --bn-ease-loop: ease-in-out;   /* a loop that never ends: breathe, shimmer */
+  --bn-ease-linear: linear;      /* a pace the data sets: a drain, a spin, a scroll-driven fade */
+  --bn-rise: 6px;                /* the one enter distance */
+  /* one cadence for every list: row i waits min(i, cap) * stagger. `.bn-stagger` in kit.css
+     reads `--i` off each child so the arithmetic leaves the JSX */
+  --bn-stagger: 30ms;
+  --bn-stagger-cap: 12;
+  --bn-t-flash: 200ms;       /* the capture flash, one shot */
+  --bn-t-draw: 480ms;        /* a bar or a line drawing in */
+  --bn-t-pulse: 1.8s;        /* a live dot */
+  --bn-t-spin: 0.7s;         /* a busy ring */
+  --bn-t-shimmer: 1.4s;      /* a skeleton sweep, an indeterminate bar */
+  --bn-t-highlight: 700ms;   /* a cell that just changed, flashing once */
+  --bn-t-instant: 0.01ms;    /* the reduced-motion floor: long enough to fire the end events */
+  --bn-disabled: 0.45;       /* the one opacity a disabled pressable wears */
+
+
+  /* ---- stage: a dark ground in BOTH themes (viewfinder, photo heroes) ---------- */
+  --bn-stage-bg: #0c0e12;
+  --bn-stage-bg-2: #171b25;
+  --bn-stage-surface: #1b2029;
+  --bn-stage-ink: #eef0f4;
+  --bn-stage-accent: #7f90ff;
+  --bn-stage-accent-hover: #93a2ff;
+  --bn-stage-accent-press: #6b7dfa;
+  --bn-stage-on-accent: #0c0e12;
+  --bn-stage-ok: #3ddc84;
+  --bn-stage-warn: #f5a524;
+  --bn-stage-danger: #ff5c5c;
+  --bn-stage-live: #ff6a58;
+
+  /* ---- shell ------------------------------------------------------------- */
+  --bn-sidebar-w: 236px;
+  --bn-rail-w: 64px;
+  --bn-topbar-h: 52px;
+
+  /* HOW WIDE A SCREEN MAY EVER BE, and it is a CAP rather than a breakpoint on purpose.
+     `.bn-page` is border-box with a 32px inset, so `--bn-page-w` is 1536px of content and
+     nothing the shell can hand a screen exceeds it — at any monitor, at any browser zoom.
+     A cap is measured against the column the shell actually gave, so it is correct beside
+     the 236px sidebar, beside the 64px rail, and at 80% zoom, with no query to keep in
+     step. That is the whole argument for preferring one to a `@media` width above 1024.
+     `--bn-page-w-rows` is for a screen whose body is a LIST OF ROWS. Those rows are almost
+     all fixed tracks with one flexible identity cell, so every pixel the page gains lands
+     in that cell and nowhere else: at 1536 the pricing row's card name is 784px wide for a
+     string that is never past 44 characters, with the price it is deciding a screen away.
+     1280px of content is that row's fixed tracks plus ~44ch for the name.
+     A screen asks for one by setting `--bn-page-max` on its own root; the kit reads it with
+     `--bn-page-w` as the fallback. `--bn-page-max` is deliberately NOT declared here — it
+     is a screen's word, never the system's, which is why it is not in docs/DESIGN.md.
+     A CAP NARROWS THE PAGE, IT NEVER RECENTERS IT (`D197`). `.bn-page`'s
+     `margin` is `0`, not `0 auto` — a lower `--bn-page-max` gives up width on the RIGHT
+     only, so every screen's left edge sits against the shell's own inset and only the
+     width a screen asks for may differ. Centering a narrower cap inside the wider column
+     the shell handed every OTHER screen is what moved the left edge between routes by up
+     to 330px on the owner's own rig; `app/tests/page-edge.spec.ts` asserts the anchor. */
+  --bn-page-w: 1600px;
+  --bn-page-w-rows: 1344px;
+  /* ONE CAP FOR AN EMPTY OR LONE STATE (D309): `.bn-empty-frame` in kit.css reads it. */
+  --bn-empty-w: 960px;
+  /* ONE WIDTH AND ONE TOP GAP FOR EVERY PAGE BUILT ON `Page` (D272, amends D197).
+     A page drawn by `Page` carries `data-bn-page` and ignores `--bn-page-max`: the width is
+     `--bn-page-w` at every screen, fluid below it, and the title sits `--bn-page-top` below the
+     shell's own edge. `--bn-page-max` and `--bn-page-w-rows` stay for the screens that have not
+     moved onto `Page` yet, and go dead one screen at a time as they do. */
+  --bn-page-top: var(--bn-6);    /* 16px below 768: the phone's own page inset */
+
+  --bn-control-h: 34px;
+  --bn-control-h-lg: 40px;
+  --bn-control-h-sm: 28px;
+
+  /* A PILL'S OWN HEIGHT (D313). A line that may or may not hold a pill reserves it
+     (`min-block-size: var(--bn-pill-h)`), and `.bn-pill` reads the same token, so a pill
+     arriving never changes its line's height. `-sm` is the pill inside a button or a tab. */
+  --bn-pill-h: 22px;
+  --bn-pill-h-sm: 18px;
+
+  /* ---- what a palette may recolor beyond the neutrals -------------------------------
+     Each default reproduces today's rule, so light and dark paint exactly as before and only
+     a `data-palette` block below moves them. Nav slots 2-4 are the three labelled groups
+     (Workflow, Sell, Library) in `App.css`; Home keeps the primary accent. */
+  --bn-nav-label-2: var(--bn-ink-3);
+  --bn-nav-label-3: var(--bn-ink-3);
+  --bn-nav-label-4: var(--bn-ink-3);
+  --bn-nav-hover-2: var(--bn-ink);
+  --bn-nav-hover-3: var(--bn-ink);
+  --bn-nav-hover-4: var(--bn-ink);
+  --bn-nav-accent-2: var(--bn-accent);   /* the current page's ink and edge bar */
+  --bn-nav-accent-3: var(--bn-accent);
+  --bn-nav-accent-4: var(--bn-accent);
+  --bn-nav-tint-2: var(--bn-accent-tint);
+  --bn-nav-tint-3: var(--bn-accent-tint);
+  --bn-nav-tint-4: var(--bn-accent-tint);
+  --bn-seg-active-ink: var(--bn-ink);    /* the chosen tab of a segmented control */
+  --bn-seg-active-bg: var(--bn-surface);
+  --bn-seg-active-bg-2: var(--bn-surface);  /* the chosen tab when it is the second */
+  --bn-page-backdrop: none;              /* a gradient behind the page, fixed to the window */
+  --bn-row-stripe: transparent;          /* every second row of a table */
+
+  /* ======================================================================
+     LEGACY ALIASES — the names every existing stylesheet reads.
+     ====================================================================== */
+  --bg: var(--bn-bg);
+  --surface: var(--bn-surface);
+  --ink: var(--bn-ink);
+  --muted: var(--bn-ink-3);
+  --line: var(--bn-line);
+  --accent: var(--bn-accent);
+  --hover: var(--bn-surface-3);
+  --pressed: var(--bn-accent-press);
+  --on-accent: var(--bn-on-accent);
+  --field: var(--bn-line-strong);
+  --field-hover: var(--bn-ink-4);
+  --display: var(--bn-font-display);
+  --body: var(--bn-font-ui);
+  --util: var(--bn-font-mono);
+  --font-utility: var(--bn-font-mono);
+  --radius: var(--bn-r);
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+  --r: var(--bn-r);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bn-bg: #0c0e12;
+  --bn-surface: #14171c;
+  --bn-surface-2: #090b0e;
+  --bn-surface-3: #1b1f26;
+  --bn-surface-glass: rgba(20, 23, 28, 0.72);
+  --bn-hover: rgba(255, 255, 255, 0.04);
+
+  --bn-ink: #eef0f4;
+  --bn-ink-2: #b9bfc9;
+  --bn-ink-3: #838b98;
+  --bn-ink-4: #707886;           /* not for text: 4.34:1 on the dark page, 3.71:1 on --bn-surface-3 */
+
+  --bn-line: rgba(255, 255, 255, 0.08);
+  --bn-line-strong: rgba(255, 255, 255, 0.16);
+  --bn-line-focus: rgba(129, 146, 255, 0.6);
+
+  --bn-accent: #7f90ff;
+  --bn-accent-hover: #93a2ff;
+  --bn-accent-press: #6b7dfa;
+  --bn-accent-tint: rgba(127, 144, 255, 0.14);
+  --bn-accent-tint-2: rgba(127, 144, 255, 0.24);
+  --bn-on-accent: #0c0e12;
+
+  --bn-live: #ff6a58;
+  --bn-live-tint: rgba(255, 106, 88, 0.16);
+
+  --bn-ok: #3ddc84;
+  --bn-ok-tint: rgba(61, 220, 132, 0.14);
+  --bn-warn: #f5a524;
+  --bn-warn-tint: rgba(245, 165, 36, 0.14);
+  --bn-danger: #ff5c5c;
+  --bn-danger-tint: rgba(255, 92, 92, 0.14);
+  --bn-money: #eef0f4;
+
+  --bn-pill-ink-accent: var(--bn-accent-hover);  /* a pill on an accent-tinted row is two tints deep */
+  --bn-pill-ink-ok: var(--bn-ok);
+  --bn-pill-ink-warn: var(--bn-warn);
+  /* live is a light orange-vermilion and danger a deeper crimson-rose: apart in hue and in
+     lightness, each over 4.5:1 on its tint on every dark ground, INCLUDING a selected
+     (accent-tinted) row (kit-frame-2, 2026-09-24): a danger pill drawn on a selected row is a
+     second tint over a first one, and the review found it at 4.08:1 there against this token's
+     former #f7608a — lighter than the plain-row floor needed, so nobody had reason to raise it
+     until a row could tint under it. gallery.spec.ts now composites the row's own tint into the
+     ground it checks every pill against. */
+  --bn-pill-ink-danger: #f6799c;
+  --bn-pill-ink-live: #ffab70;
+
+  --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(255, 255, 255, 0.07);
+  --bn-shadow-3: 0 2px 4px rgba(0, 0, 0, 0.5), 0 24px 56px -16px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+  --bn-shadow-accent: 0 8px 28px -8px rgba(127, 144, 255, 0.55);
+
+  --bn-btn-bg: var(--bn-surface-3);
+  --bn-btn-bg-hover: #262b34;
+  --bn-btn-shadow: 0 0 0 1px var(--bn-line-strong), 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* A thumb needs 40px. Every kit control reads these, so the floor is raised once — and it
+   follows the POINTER, not the width: an iPad in portrait is 820px wide and all thumb. */
+/* The gap above a page's title follows the page's own side inset: 16px on a phone. */
+@media (max-width: 767px) {
+  :root { --bn-page-top: var(--bn-4); }
+}
+
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  :root {
+    --bn-control-h-sm: 40px;
+    --bn-control-h: 42px;
+    --bn-control-h-lg: 46px;
+  }
+}
+
+/* ---- base.css, the reset and the page ground (verbatim subset) ---------------------------- */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scrollbar-gutter: stable; -webkit-text-size-adjust: 100%; text-rendering: optimizeLegibility; }
+body {
+  min-height: 100%;
+  background: var(--bn-bg);
+  color: var(--bn-ink);
+  font-family: var(--bn-font-ui);
+  font-size: var(--bn-fs-base);
+  line-height: 1.5;
+  font-feature-settings: 'cv11', 'ss01', 'ss03', 'calt';
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: inherit; }
+ul { list-style: none; }
+
+/* ---- kit.css (verbatim subset): pill, label, panel, chip, icon button, facts, stat, sr, pop ---------- */
+.bn-icon { flex: none; }
+.bn-pill { display: inline-flex; align-items: center; gap: var(--bn-1-5); height: var(--bn-pill-h); padding: 0 var(--bn-2); border-radius: var(--bn-r-full); font-size: var(--bn-fs-xs); font-weight: 600; line-height: 1; letter-spacing: 0.01em; white-space: nowrap; color: var(--bn-ink-2); background: var(--bn-surface-2); }
+.bn-pill .bn-icon { width: 12px; height: 12px; }
+.bn-pill-warn { color: var(--bn-pill-ink-warn); background: var(--bn-warn-tint); }
+.bn-pill-ok { color: var(--bn-pill-ink-ok); background: var(--bn-ok-tint); }
+.bn-pill-outline { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
+.bn-label { font-size: var(--bn-fs-xs); font-weight: 600; letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; color: var(--bn-ink-3); }
+.bn-panel { background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); overflow: hidden; }
+.bn-chip { display: inline-flex; align-items: center; gap: var(--bn-1-5); height: var(--bn-control-h-sm); padding: 0 var(--bn-3); border-radius: var(--bn-r-full); border: 0; background: var(--bn-btn-bg); box-shadow: var(--bn-btn-shadow); color: var(--bn-ink-2); font-size: var(--bn-fs-sm); font-weight: 600; line-height: 1; white-space: nowrap; user-select: none; }
+.bn-chip:hover { background: var(--bn-btn-bg-hover); color: var(--bn-ink); }
+.bn-icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: var(--bn-r-sm); background: transparent; box-shadow: none; color: var(--bn-ink-2); }
+.bn-icon-btn:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
+.bn-facts > * + *::before { content: '·'; margin: 0 var(--bn-2); color: var(--bn-ink-4); }
+.bn-stat { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
+.bn-stat-value { font-family: var(--bn-font-display); font-size: var(--bn-fs-2xl); font-weight: 800; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--bn-ink); }
+.bn-stat-label { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.bn-stat-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--bn-3) var(--bn-6); }
+.bn-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.bn-money { font-family: var(--bn-font-mono); }
+@keyframes bn-pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* ---- kit/data.css (verbatim): FilterCount and the pick panel ------------------------------------- */
+.bn-filtercount { display: flex; align-items: center; flex-wrap: nowrap; gap: 0 var(--bn-2); min-width: 0; min-height: var(--bn-control-h-sm); font-size: var(--bn-fs-md); line-height: var(--bn-lh-base); color: var(--bn-ink-3); }
+.bn-filtercount-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bn-filtercount-clear { flex: none; }
+.bn-filtercount-figure { color: var(--bn-ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bn-filtercount-clear { padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); font: inherit; font-weight: 600; color: var(--bn-accent); }
+.bn-filtercount-clear:hover { color: var(--bn-accent-hover); background: var(--bn-accent-tint); }
+.bn-pick-panel { position: fixed; z-index: 75; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-3), inset 0 0 0 1px var(--bn-line-strong); animation: bn-pop var(--bn-t) var(--bn-ease-spring) both; }
+.bn-pick-list { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--bn-1-5); }
+.bn-pick-list:focus { outline: none; }
+.bn-pick-opt { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: var(--bn-2); min-height: max(30px, var(--bn-control-h-sm)); padding: 0 var(--bn-1-5); border-radius: var(--bn-r-sm); color: var(--bn-ink-2); font-size: var(--bn-fs-md); user-select: none; cursor: pointer; }
+.bn-pick-opt[data-active='true'] { background: var(--bn-hover); color: var(--bn-ink); box-shadow: inset 0 0 0 1px var(--bn-line-focus); }
+.bn-pick-opt[aria-selected='true'] { color: var(--bn-ink); font-weight: 600; }
+.bn-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bn-pick-count { font-size: var(--bn-fs-xs); font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+.bn-pick-mark { display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--bn-r-xs); color: var(--bn-accent); }
+.bn-pick-mark .bn-icon { opacity: 0; transform: scale(0.4); }
+.bn-pick-opt[aria-selected='true'] .bn-pick-mark .bn-icon { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .bn-pick-panel { animation: none; } }
+
+/* ---- PROPOSED: two modifiers on the pick panel's home (notes item 3 and 6), not a second panel ---- */
+/* The visible question. It names the listbox (aria-labelledby), so the name on screen and the name read aloud are one. */
+.bn-pick-title { flex: none; padding: var(--bn-2) var(--bn-3) 0; font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-3); }
+/* The way out sits after a hairline: it is not one of the cards. */
+.bn-pick-opt[data-way-out='true'] { position: relative; margin-top: var(--bn-1-5); color: var(--bn-ink-2); }
+.bn-pick-opt[data-way-out='true']::before { content: ''; position: absolute; left: var(--bn-1-5); right: var(--bn-1-5); top: calc(var(--bn-1) * -1); border-top: 1px solid var(--bn-line); }
+
+/* ---- kit/filters.css (verbatim subset) ------------------------------------------------------------ */
+.bn-filterbar { display: flex; flex-direction: column; gap: var(--bn-2); min-width: 0; }
+.bn-filterbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); min-width: 0; }
+.bn-filterbar-lead { display: flex; align-items: center; gap: var(--bn-2); flex: 1 1 0; min-width: 160px; max-width: 420px; }
+.bn-filterbar-search { flex: 1 1 auto; min-width: 0; }
+.bn-filterbar-compact { display: block; }
+.bn-filterbar-trigger { width: var(--bn-control-h); height: var(--bn-control-h); box-shadow: inset 0 0 0 1px var(--bn-field-edge); border-radius: var(--bn-r); }
+
+/* ---- SearchField.css (verbatim subset: the owner's field at bar height) --------------------------- */
+.search-field { display: flex; flex-direction: column; width: 100%; min-width: 0; }
+.search-field-box { position: relative; display: flex; align-items: center; gap: var(--bn-2); background: var(--bn-surface); border: 1px solid var(--bn-field-edge, var(--bn-ink-4)); border-radius: var(--bn-r); cursor: text; }
+.search-field-box[data-focus='true'] { border-color: var(--bn-accent); box-shadow: 0 0 0 3px var(--bn-accent-tint-2); }
+.search-field-icon { flex: none; color: var(--bn-ink-4); }
+.search-field-box[data-focus='true'] .search-field-icon { color: var(--bn-accent); }
+.search-field-input { flex: 1 1 auto; min-width: 0; font-family: var(--bn-font-ui); font-size: var(--bn-fs-md); color: var(--bn-ink); padding: var(--bn-2) 0; white-space: nowrap; overflow: hidden; }
+.search-field-owner .search-field-box { padding: 0 var(--bn-2) 0 var(--bn-3); height: var(--bn-control-h); }
+.search-field-clear { flex: none; width: 24px; height: 24px; }
+.search-field-key { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 var(--bn-1-5); border-radius: 5px; border: 1px solid var(--bn-line-strong); border-bottom-width: 2px; background: var(--bn-surface); font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); font-weight: 600; line-height: 1; color: var(--bn-ink-3); }
+.search-field-box[data-focus='true'] .search-field-key { opacity: 0; }
+
+/* ---- BoxBrowse.css (verbatim subset): the body, the rail, the box list, the walk, the pane ---------- */
+.browse-body { display: grid; gap: var(--bn-5); align-items: start; min-width: 0; }
+.browse-map { position: relative; display: flex; flex-direction: column; gap: var(--bn-3); min-height: 0; min-width: 0; }
+.browse-filterbar { flex: none; }
+.browse-boxcell::before, .browse-row::before { position: absolute; left: var(--bn-1); top: 22%; bottom: 22%; width: 3px; border-radius: var(--bn-r-full); background: var(--bn-accent); opacity: 0; scale: 1 0.4; }
+.browse-boxes { display: flex; flex-direction: column; padding: var(--bn-1); max-height: 164px; overflow-y: auto; flex: none; }
+.browse-boxcell { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--bn-2); min-height: 42px; padding: var(--bn-1) var(--bn-2) var(--bn-1) var(--bn-3); border-radius: var(--bn-r); text-align: left; color: var(--bn-ink); }
+.browse-boxcell:hover:not(:disabled) { background: var(--bn-hover); }
+.browse-boxcell:disabled { opacity: 0.45; cursor: default; }
+.browse-boxcell[aria-current='true'] { background: var(--bn-accent-tint); }
+.browse-boxcell::before { content: ''; }
+.browse-boxcell[aria-current='true']::before { opacity: 1; scale: 1 1; }
+.browse-boxcell-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.browse-boxcell-name { font-size: var(--bn-fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse-boxcell-meta { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.browse-boxcell-bar { width: 44px; height: 5px; border-radius: 3px; background: var(--bn-surface-2); overflow: hidden; }
+.browse-boxcell-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--bn-accent); }
+.browse-boxcell-count { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; }
+.browse-walk { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.browse-box-head { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-3) var(--bn-4) var(--bn-3); border-bottom: 1px solid var(--bn-line); }
+.browse-status { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1); min-height: 34px; padding: var(--bn-1) var(--bn-2); border-bottom: 1px solid var(--bn-line); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+.browse-status-text { white-space: nowrap; }
+.browse-quiet { display: inline-flex; align-items: center; gap: var(--bn-1); height: 24px; padding: 0 var(--bn-2); border-radius: var(--bn-r-sm); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-2); white-space: nowrap; }
+.browse-list { list-style: none; flex: 0 1 auto; min-height: 6rem; overflow-y: auto; padding-bottom: var(--bn-5); }
+.browse-secthead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--bn-2); padding: 0 var(--bn-2) 0 var(--bn-3); background: var(--bn-surface); border-bottom: 1px solid var(--bn-line); }
+.browse-sectfold { display: flex; align-items: center; gap: var(--bn-2); flex: 1 1 auto; min-width: 0; min-height: 34px; text-align: left; color: var(--bn-ink-2); }
+.browse-sectmark { flex: none; color: var(--bn-accent); transform: rotate(90deg); }
+.browse-secttitle { display: flex; flex: 1 1 auto; min-width: 0; font-size: var(--bn-fs-xs); font-weight: 700; letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; line-height: 1.3; padding-block: var(--bn-1); }
+.browse-secttotal { flex: none; margin-left: auto; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.browse-rowline { display: flex; align-items: center; gap: var(--bn-2); padding-left: var(--bn-3); }
+.browse-row { display: grid; grid-template-columns: minmax(34px, max-content) minmax(0, 1fr) auto; grid-auto-flow: column; gap: var(--bn-2); align-items: center; width: 100%; min-height: 32px; text-align: left; flex: 1 1 auto; min-width: 0; padding: var(--bn-1-5) var(--bn-2) var(--bn-1-5) var(--bn-3); border-radius: var(--bn-r-sm) 0 0 var(--bn-r-sm); position: relative; color: var(--bn-ink-2); }
+.browse-rowline:hover .browse-row { background: var(--bn-hover); color: var(--bn-ink); }
+.browse-row-position { font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+.browse-row-name { font-size: var(--bn-fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse-row[aria-current='true'] { background: var(--bn-accent-tint); color: var(--bn-ink); }
+.browse-row::before { content: ''; }
+.browse-row[aria-current='true']::before { opacity: 1; scale: 1 1; }
+.browse-row[aria-current='true'] .browse-row-position { color: var(--bn-accent); }
+.browse-row[aria-current='true'] .browse-row-name { font-weight: 600; }
+.browse-side { display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; container-type: inline-size; container-name: pane; }
+.browse-hero-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bn-2) var(--bn-6); padding: var(--bn-5) var(--bn-5) var(--bn-4); border-bottom: 1px solid var(--bn-line); }
+.browse-hero-text { display: flex; flex-direction: column; gap: var(--bn-1-5); min-width: 0; }
+.browse-hero-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-h2); font-weight: 800; letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); color: var(--bn-ink); overflow-wrap: anywhere; }
+.browse-hero-sub { display: flex; flex-wrap: nowrap; overflow: clip; overflow-clip-margin: var(--bn-1); align-items: center; min-height: var(--bn-pill-h); gap: var(--bn-1-5) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.browse-hero-sub > * { flex: none; }
+.browse-hero-sub > .browse-hero-parts { flex: 0 100 auto; min-width: min-content; display: grid; grid-auto-flow: column; grid-template-columns: auto; grid-auto-columns: minmax(0, max-content); }
+.browse-hero-parts > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.browse-hero-parts > .browse-hero-number { overflow: visible; text-overflow: clip; }
+.browse-hero-sub > .bn-pill-outline { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.browse-hero-parts > span + span::before { content: '·'; margin: 0 var(--bn-2); color: var(--bn-ink-4); }
+.browse-hero-number { font-family: var(--bn-font-mono); font-weight: 600; color: var(--bn-ink-2); }
+.browse-hero-side { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); margin-top: var(--bn-1); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.browse-hero-side b { color: var(--bn-ink); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: var(--bn-1); }
+.browse-hero-lead { display: grid; grid-auto-flow: column; grid-auto-columns: auto; align-items: start; }
+.browse-hero-fig { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 112px; }
+.browse-hero-fig + .browse-hero-fig { border-left: 1px solid var(--bn-line); padding-left: var(--bn-5); margin-left: var(--bn-5); }
+.browse-hero-fig-label { display: flex; align-items: center; gap: var(--bn-2); min-height: var(--bn-4); }
+.browse-hero-fig-value { font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: var(--bn-tracking-tight); color: var(--bn-ink); }
+.browse-hero-fig-value .bn-money { font-size: inherit; font-weight: 800; color: inherit; }
+.browse-hero-age { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; }
+@container pane (max-width: 520px) {
+  .browse-hero-head { grid-template-columns: minmax(0, 1fr); padding: var(--bn-4); }
+  .browse-hero-lead { grid-auto-columns: minmax(min-content, 1fr); padding-top: var(--bn-3); border-top: 1px solid var(--bn-line); margin-top: var(--bn-2); }
+  .browse-hero-side { order: 3; }
+  .browse-hero-fig { min-width: 0; }
+  .browse-hero-fig + .browse-hero-fig { padding-left: var(--bn-3); margin-left: var(--bn-3); }
+}
+.browse-variants { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-4); }
+.browse-variants-lede { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.browse-variants-list { display: flex; flex-direction: column; gap: var(--bn-0-5); }
+.browse-variant-tile { width: 100%; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: var(--bn-3); min-height: 56px; padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); text-align: left; color: var(--bn-ink); background: var(--bn-surface); }
+.browse-variant-tile:hover, .browse-variant-tile[data-active='true'] { background: var(--bn-hover); }
+.browse-variant-tile[data-active='true'] { box-shadow: inset 0 0 0 1px var(--bn-line-focus); }
+.browse-variant-photo { width: 40px; height: 56px; border-radius: var(--bn-r-sm); overflow: hidden; display: grid; place-items: center; background: var(--bn-surface-2); color: var(--bn-ink-4); flex: none; }
+.browse-variant-text { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
+.browse-variant-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse-variant-sub { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse-variant-count { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+
+/* ---- BoxOps.css (verbatim subset): the box's reading at the top of the walk ------------------------ */
+.boxops-identity { display: flex; flex-direction: column; gap: var(--bn-2); min-width: 0; }
+.boxops-identity-top { display: flex; align-items: center; gap: var(--bn-2); min-width: 0; }
+.boxops-identity-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.boxops-identity-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; color: var(--bn-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.boxops-identity-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-4); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+.boxops-stat .bn-stat-value { font-size: var(--bn-fs-2xl); line-height: 1.05; }
+.boxops-stat .bn-stat-label { font-size: var(--bn-fs-xs); font-weight: 600; letter-spacing: 0.02em; color: var(--bn-ink-3); white-space: nowrap; }
+.boxops-track { position: relative; display: flex; gap: var(--bn-0-5); height: 10px; margin-top: var(--bn-1); }
+.boxops-span { flex-basis: 0; min-width: 3px; border-radius: 3px; background: var(--bn-surface-2); box-shadow: inset 0 0 0 1px var(--bn-line); }
+.boxops-mark { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 2px; background: var(--bn-accent); box-shadow: 0 0 0 2px var(--bn-surface); transform: translateX(-50%); }
+
+/* ---- the mockup's own frame: not product CSS -------------------------------------------------------- */
+.mk-ribbon { display: flex; align-items: center; gap: var(--bn-2); padding: var(--bn-2) var(--bn-6); background: var(--bn-surface-2); color: var(--bn-ink); font-size: var(--bn-fs-md); }
+.mk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-4); padding: var(--bn-4) var(--bn-6); border-bottom: 1px solid var(--bn-line); background: var(--bn-surface); }
+.mk-bar h1 { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 800; letter-spacing: var(--bn-tracking-tight); margin-right: auto; }
+.mk-kind { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.mk-controls { display: flex; flex-wrap: wrap; gap: var(--bn-2) var(--bn-5); padding: var(--bn-3) var(--bn-6); border-bottom: 1px solid var(--bn-line); }
+.mk-group { display: flex; align-items: center; gap: var(--bn-1); flex-wrap: wrap; }
+.mk-group > span { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); margin-right: var(--bn-1); }
+.mk-btn { height: var(--bn-control-h-sm); padding: 0 var(--bn-3); border-radius: var(--bn-r); border: 1px solid var(--bn-line-strong); background: var(--bn-surface); color: var(--bn-ink); font-size: var(--bn-fs-sm); font-weight: 600; }
+.mk-btn:hover { background: var(--bn-hover); }
+.mk-btn[aria-pressed='true'] { background: var(--bn-accent-tint); border-color: var(--bn-accent-tint-2); color: var(--bn-pill-ink-accent); }
+.mk-btn:focus-visible, .bn-pick-list:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+.mk-stage { display: flex; flex-direction: column; gap: var(--bn-7); padding: var(--bn-6); }
+.mk-verdict { display: flex; flex-direction: column; gap: var(--bn-1); max-width: 80ch; padding: var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); font-size: var(--bn-fs-md); line-height: var(--bn-lh-relaxed); color: var(--bn-ink-2); }
+.mk-verdict b, .mk-caption b { color: var(--bn-ink); }
+.mk-caption { max-width: 76ch; font-size: var(--bn-fs-md); line-height: var(--bn-lh-relaxed); color: var(--bn-ink-2); }
+.mk-key { display: flex; flex-wrap: wrap; gap: var(--bn-2) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.mk-key span { display: inline-flex; align-items: center; gap: var(--bn-2); }
+.mk-key i { display: inline-block; width: 22px; height: 12px; border-radius: var(--bn-r-sm); }
+.mk-key i.n { outline: 1.5px dashed var(--bn-accent); }
+.mk-key i.t { outline: 1.5px dashed var(--bn-ink-4); }
+.mk-frames { display: flex; flex-direction: column; gap: var(--bn-6); }
+.mk-frame { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-bg); color: var(--bn-ink); box-shadow: inset 0 0 0 1px var(--bn-line); max-width: 100%; overflow-x: auto; }
+.mk-frame-head { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); align-items: baseline; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.mk-frame-head b { color: var(--bn-ink); font-weight: 600; }
+.mk-body { flex: none; padding-bottom: var(--bn-4); }
+.mk-w1440 .browse-body { grid-template-columns: 300px minmax(0, 1fr); gap: var(--bn-5); }
+.mk-w820 .browse-body { grid-template-columns: 268px minmax(0, 1fr); gap: var(--bn-4); }
+.mk-measure { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
+.mk-measure[data-tight='true'] { color: var(--bn-pill-ink-warn); }
+/* The pick is a portal at the page's top layer in the app; here it sits in the count line's wrapper, at the place
+   `placePanel` (kit/data.tsx) computes for that anchor: 4px under the count line, the rail's width (224px floor), 360px
+   tall at most. Anchored to the line, not the field, so the line and its Clear press stay whole and uncovered. */
+.mk-anchor { position: relative; }
+.mk-anchor > .bn-pick-panel { position: absolute; top: calc(100% + 4px); left: 0; width: max(100%, 224px); max-height: 360px; }
+/* The kit's pop-in (`bn-pop`) plays in the app. The mockup redraws on every key, so it is off here: a still frame. */
+.mk-frame .bn-pick-panel { animation: none; }
+.mk-new { outline: 1.5px dashed var(--bn-accent); outline-offset: 3px; }
+.mk-today { outline: 1.5px dashed var(--bn-ink-4); outline-offset: 2px; }
+.mk-opts { display: grid; gap: var(--bn-4); }
+.mk-opt { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
+.mk-opt-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-3); }
+.mk-opt-head h3 { font-size: var(--bn-fs-lg); font-weight: 700; margin-right: auto; }
+.mk-opt p { max-width: 80ch; font-size: var(--bn-fs-md); line-height: var(--bn-lh-relaxed); color: var(--bn-ink-2); }
+.mk-section { display: flex; flex-direction: column; gap: var(--bn-4); }
+.mk-section > h2 { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; letter-spacing: var(--bn-tracking-tight); }
+.mk-hidden-list { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.mk-pane-quiet { padding: var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+@media (max-width: 767px) { .mk-stage, .mk-bar, .mk-controls, .mk-ribbon { padding-left: var(--bn-4); padding-right: var(--bn-4); } }
+</style>
+</head>
+<body>
+<div class="mk-ribbon"><span class="bn-pill bn-pill-warn">Sample</span>Every box, count, number and price on this page is a sample. None is real.</div>
+<header class="mk-bar"><h1>Search card pick: Which card?</h1><span class="mk-kind">Designer kind: informed</span></header>
+<nav class="mk-controls" id="mk-controls" aria-label="Mockup controls"></nav>
+<main class="mk-stage" id="mk-stage"></main>
+<script>
+/* ICONS: the kit's line icons, drawn here as inline SVG (Icon.tsx draws the same 24-unit strokes). */
+const P = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  filter: '<path d="M3 6h18M7 12h10M10 18h4"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  fold: '<path d="m7 20 5-5 5 5M7 4l5 5 5-5"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3-3-9 9"/>',
+  layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+}
+const icon = (n, s = 16, cls = '') => `<svg class="bn-icon ${cls}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${n === 'check' ? 3 : 2}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`
+
+/* THE SAMPLE STORE. Six boxes. "rengar" matches three distinct cards once `baseCardName` folds the trailing "(...)":
+   Rengar, Unseen 26 (23 of the base printing and 3 Alternate Art), Rengar, Pouncing 13, Rengar, Trophy Hunter 2. */
+const QUERY = 'rengar'
+const CARDS = [
+  { name: 'Rengar, Unseen', n: 26 },
+  { name: 'Rengar, Pouncing', n: 13 },
+  { name: 'Rengar, Trophy Hunter', n: 2 },
+]
+/* `all` is the mixed match per box; `card` is "Rengar, Unseen" in all its printings; `base` is its base printing alone. */
+const BOXES = [
+  { name: 'WB1 R2', captured: 243, onHand: 212, all: 14, card: 8, base: 8 },
+  { name: 'WB1 R1', captured: 198, onHand: 171, all: 9, card: 6, base: 6 },
+  { name: 'WB2 R1', captured: 230, onHand: 219, all: 11, card: 9, base: 7 },
+  { name: 'Binder A', captured: 64, onHand: 60, all: 4, card: 3, base: 2 },
+  { name: 'Bulk 3', captured: 520, onHand: 488, all: 3, card: 0, base: 0 },
+  { name: 'WB2 R2', captured: 151, onHand: 140, all: 0, card: 0, base: 0 },
+]
+/* WB1 R2's walk under "rengar": 14 rows in three sections. `u` marks Rengar, Unseen (the base printing, here). */
+const SECTIONS = [
+  { head: 'Fury', rows: [[3, 'Rengar, Pouncing'], [4, 'Rengar, Pouncing'], [9, 'Rengar, Unseen'], [10, 'Rengar, Unseen'], [15, 'Rengar, Trophy Hunter']] },
+  { head: 'Calm', rows: [[41, 'Rengar, Unseen'], [42, 'Rengar, Unseen'], [43, 'Rengar, Unseen'], [58, 'Rengar, Pouncing']] },
+  { head: 'Mind', rows: [[77, 'Rengar, Pouncing'], [80, 'Rengar, Unseen'], [81, 'Rengar, Unseen'], [96, 'Rengar, Pouncing'], [97, 'Rengar, Unseen']] },
+]
+const HERO = {
+  pouncing: { name: 'Rengar, Pouncing', number: 'OGN-061', set: 'Origins', game: 'Riftbound', rarity: 'Uncommon', onHand: 13, live: 9, market: '$0.85' },
+  unseen: { name: 'Rengar, Unseen', number: 'OGN-125', set: 'Origins', game: 'Riftbound', rarity: 'Rare', onHand: 23, live: 20, market: '$3.40' },
+}
+
+const STATES = {
+  open:   { name: 'Pick open', say: 'Typed "rengar", pressed Enter. The pick opens under the field with its first card active. Behind it, the view is today\'s mixed match.' },
+  chosen: { name: 'Card chosen', say: 'Chose "Rengar, Unseen". It has two printings, so the printing chooser takes the pane, as it does today for a name with several printings. The box list counts only this card.' },
+  walk:   { name: 'Narrowed walk', say: 'Then chose the base printing. The box list and WB1 R2\'s walk hold only Rengar, Unseen. A box without it stays in its place, disabled, "No match".' },
+  all:    { name: 'Show all (today)', say: 'Show all, or Esc, closes the pick and keeps today\'s mixed view. This is the screen as it is now.' },
+}
+const ANCHORS = [
+  { id: 'field', name: 'Under the field', rec: true, say: 'The kit\'s pick panel, under the search field and its count line, as wide as the rail. Enter is pressed in the field, and the answer opens just under it (ux-answer-at-press), with "5 of 6 boxes, filtered by “rengar”" still in view. Esc hands focus back to the field. The mixed walk stays in view behind it.' },
+  { id: 'pane', name: 'In the card pane', say: 'The printing chooser\'s own tiles, in the card pane. The list is in the same place as the printing chooser. But it is a pane width away from the field where Enter was pressed, and while it shows, the walk parks: the box detail goes, as it does for the printing chooser today.' },
+]
+const CAPTIONS = [
+  { id: 'first', name: 'Card first', rec: true, say: 'The card names itself first, then the count: "Rengar, Unseen in 4 of 6 boxes", and "Show all" at the end. It fits the 268px rail at 820 whole. The Clear press gives way to Show all while a card is chosen; the field\'s own clear still empties the search.' },
+  { id: 'filtered', name: 'Filtered by the card', say: 'The kit\'s own sentence, with the card in place of the typed text: "4 of 6 boxes, filtered by Rengar, Unseen", then "Show all". One sentence on every screen. But the card name is the part that clips.' },
+  { id: 'chip', name: 'Card as a chip', say: 'A kit chip carries the card, and its cross is Show all: "Rengar, Unseen" with a cross, then "4 of 6 boxes". It reads as a removable filter. Its press is an icon, so "Show all" is read aloud but not printed.' },
+]
+const SIZES = [
+  { w: 1440, rail: 300, pane: 820 },
+  { w: 820, rail: 268, pane: 408 },
+]
+
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1))
+  // Every hash value is checked against the mockup's own lists, so nothing typed into the URL reaches innerHTML.
+  // Each value returned is the list's own constant, never the hash's string.
+  const asked = new Set((p.get('h') || '').split(','))
+  const h = new Set([...ANCHORS, ...CAPTIONS].map((o) => o.id).filter((id) => asked.has(id)))
+  const pickOf = (list, key) => { const v = p.get(key); return (list.find((x) => x.id === v && !h.has(x.id)) || list.find((x) => !h.has(x.id)) || list[0]).id }
+  const s = p.get('s')
+  const t = p.get('t')
+  const f = p.get('f')
+  const frameKeys = SIZES.flatMap((size) => ['light', 'dark'].map((theme) => `${size.w}-${theme}`))
+  return {
+    s: Object.keys(STATES).find((k) => k === s) || 'open',
+    t: t === 'light' ? 'light' : t === 'dark' ? 'dark' : null,
+    f: frameKeys.find((k) => k === f) || null,
+    a: pickOf(ANCHORS, 'a'),
+    c: pickOf(CAPTIONS, 'c'),
+    k: Number.parseInt(p.get('k') || '0', 10) || 0,
+    h,
+  }
+}
+function writeHash(patch) {
+  const next = { ...readHash(), ...patch }
+  const p = new URLSearchParams()
+  p.set('s', next.s); p.set('a', next.a); p.set('c', next.c)
+  if (next.t) p.set('t', next.t)
+  if (next.f) p.set('f', next.f)
+  if (next.k) p.set('k', String(next.k))
+  if (next.h.size) p.set('h', [...next.h].join(','))
+  location.hash = p.toString()
+}
+
+/* ---- the parts, in the app's own markup ---------------------------------------------------------- */
+function field() {
+  return `<div class="search-field search-field-owner search-field-bar"><div class="search-field-box">
+    ${icon('search', 16, 'search-field-icon')}<span class="search-field-input" aria-label="Search">${QUERY}</span>
+    <span class="bn-icon-btn search-field-clear" role="button" aria-label="Clear search">${icon('x', 14)}</span>
+    <kbd class="search-field-key">/</kbd></div></div>`
+}
+
+/* THE PICK, as the kit's PickPanel draws it, plus the two proposed modifiers: the visible question that names the
+   listbox, and the hairline before the way out. `active` is the row the arrows are on. */
+function pick(st, idAttr) {
+  const opts = CARDS.map((c, i) => `<div class="bn-pick-opt" role="option" id="${idAttr}-opt-${i}" aria-selected="false" data-at="${i}"${st.k === i ? ' data-active="true"' : ''}>
+      <span class="bn-pick-mark" aria-hidden="true">${icon('check', 11)}</span><span class="bn-pick-name">${c.name}</span><span class="bn-pick-count">${c.n}</span></div>`).join('')
+  const all = CARDS.length
+  return `<div class="bn-pick-panel mk-new" data-pick${idAttr === 'f0' ? ' id="pick-field"' : ''}>
+    <p class="bn-pick-title" id="${idAttr}-title">Which card?</p>
+    <div class="bn-pick-list" role="listbox" aria-labelledby="${idAttr}-title" tabindex="0" aria-activedescendant="${idAttr}-opt-${st.k}">${opts}
+      <div class="bn-pick-opt" role="option" id="${idAttr}-opt-${all}" aria-selected="false" data-at="${all}" data-way-out="true"${st.k === all ? ' data-active="true"' : ''}>
+        <span class="bn-pick-mark" aria-hidden="true"></span><span class="bn-pick-name">Show all</span></div>
+    </div></div>`
+}
+
+/* THE PICK IN THE PANE (the other anchoring): VariantChooser's tiles, one per card, then the way out. */
+function pickInPane(st, idAttr) {
+  const tile = (name, sub, count, i, wayOut) => `<li role="none"><div class="browse-variant-tile" role="option" aria-selected="false" data-at="${i}"${st.k === i ? ' data-active="true"' : ''}>
+      <span class="browse-variant-photo" aria-hidden="true">${wayOut ? icon('layers', 18) : icon('image', 18)}</span>
+      <span class="browse-variant-text"><span class="browse-variant-name">${name}</span>${sub ? `<span class="browse-variant-sub">${sub}</span>` : ''}</span>
+      <span class="browse-variant-count">${count}</span></div></li>`
+  return `<div class="bn-panel"><div class="browse-variants mk-new"${idAttr === 'f0' ? ' id="pick-pane"' : ''}>
+    <p class="browse-variants-lede" id="${idAttr}-ptitle">Which card?</p>
+    <ul class="browse-variants-list" role="listbox" aria-labelledby="${idAttr}-ptitle" tabindex="0">
+      ${CARDS.map((c, i) => tile(c.name, '', `${c.n} copies`, i)).join('')}
+      ${tile('Show all', '', '', CARDS.length, true)}
+    </ul></div></div>`
+}
+
+/* THE COUNT LINE under the field. Mixed: the kit's sentence. A card chosen: the caption option in force. */
+function countLine(st, size, idAttr) {
+  const shown = st.s === 'chosen' || st.s === 'walk' ? BOXES.filter((b) => b.card > 0).length : BOXES.filter((b) => b.all > 0).length
+  const total = BOXES.length
+  if (st.s === 'open' || st.s === 'all') {
+    return `<p class="bn-filtercount mk-today" role="status"><span class="bn-filtercount-text"><span class="bn-filtercount-figure">${shown} of ${total} boxes</span>, filtered by “${QUERY}”</span><button type="button" class="bn-filtercount-clear">Clear</button></p>`
+  }
+  const card = CARDS[0].name
+  const id = idAttr === 'f0' ? ` id="caption-${st.c}"` : ''
+  if (st.c === 'first') {
+    return `<p class="bn-filtercount mk-new" role="status"${id} data-caption><span class="bn-filtercount-text"><span class="bn-filtercount-figure" data-typed>${card}</span> in ${shown} of ${total} boxes</span><button type="button" class="bn-filtercount-clear">Show all</button></p>`
+  }
+  if (st.c === 'filtered') {
+    return `<p class="bn-filtercount mk-new" role="status"${id} data-caption><span class="bn-filtercount-text"><span class="bn-filtercount-figure">${shown} of ${total} boxes</span>, filtered by <span data-typed>${card}</span></span><button type="button" class="bn-filtercount-clear">Show all</button></p>`
+  }
+  return `<p class="bn-filtercount mk-new" role="status"${id} data-caption><button type="button" class="bn-chip" aria-label="${card}. Show all" style="flex:none">${card}${icon('x', 12)}</button><span class="bn-filtercount-text"><span class="bn-filtercount-figure">${shown} of ${total} boxes</span></span></p>`
+}
+
+function boxList(st) {
+  const narrowed = st.s === 'chosen' || st.s === 'walk'
+  return `<div class="browse-boxes bn-panel" role="group" aria-label="Choose a box to walk">${BOXES.map((b, i) => {
+    const m = st.s === 'walk' ? b.base : narrowed ? b.card : b.all
+    const reachable = m > 0 && st.s !== 'chosen' && !(st.s === 'open' && st.a === 'pane')
+    const pendingPrint = st.s === 'chosen' && m > 0
+    const pendingCard = st.s === 'open' && st.a === 'pane' && m > 0
+    const meta = pendingPrint ? `${m} matches, pick a printing` : pendingCard ? `${m} matches, pick one` : m > 0 ? `${m} matches` : 'No match'
+    const current = i === 0 && reachable && !(st.s === 'open' && st.a === 'pane')
+    const pct = Math.round((b.onHand / b.captured) * 100)
+    return `<button type="button" class="browse-boxcell" aria-label="${b.name}, ${b.captured} captured"${current ? ' aria-current="true"' : ''}${reachable ? '' : ' disabled'}>
+      <span class="browse-boxcell-text"><span class="browse-boxcell-name" data-typed>${b.name}</span><span class="browse-boxcell-meta">${meta}</span></span>
+      <span class="browse-boxcell-bar" aria-hidden="true"><span style="width:${pct}%"></span></span><span class="browse-boxcell-count">${b.captured}</span></button>`
+  }).join('')}</div>`
+}
+
+function walk(st) {
+  if (st.s === 'chosen' || (st.s === 'open' && st.a === 'pane')) return ''
+  const only = st.s === 'walk'
+  const box = BOXES[0]
+  const secs = SECTIONS.map((s) => ({ head: s.head, rows: s.rows.filter((r) => !only || r[1] === CARDS[0].name) })).filter((s) => s.rows.length)
+  const here = secs.reduce((n, s) => n + s.rows.length, 0)
+  const selected = only ? 9 : 3
+  const spans = [62, 71, 54, 56]
+  return `<div class="browse-walk bn-panel">
+    <div class="browse-box-head"><div class="boxops-identity">
+      <div class="boxops-identity-top"><div class="boxops-identity-text"><h2 class="boxops-identity-name" data-typed>${box.name}</h2></div>
+        <span class="bn-icon-btn" role="button" aria-label="Manage" style="width:28px;height:28px">${icon('settings', 16)}</span></div>
+      <div class="boxops-identity-line"><div class="boxops-stats bn-stat-row">
+        <div class="bn-stat boxops-stat"><span class="bn-stat-value">${box.onHand}</span><span class="bn-stat-label">on hand</span></div>
+        <div class="bn-stat boxops-stat"><span class="bn-stat-value">31</span><span class="bn-stat-label">sold</span></div>
+        <div class="bn-stat boxops-stat"><span class="bn-stat-value">${box.captured}</span><span class="bn-stat-label">captured</span></div></div></div>
+      <div class="boxops-track" role="img" aria-label="${box.name}, 4 sections">${spans.map((w) => `<span class="boxops-span" style="flex-grow:${w}"></span>`).join('')}<span class="boxops-mark" style="left:${only ? 4 : 1}%"></span></div>
+    </div></div>
+    <div class="browse-status"><button type="button" class="browse-quiet">${icon('fold', 12)}Collapse</button>
+      <span class="browse-status-text bn-facts"><span>${here} here</span> <span>${here} of ${box.captured} match</span></span></div>
+    <ul class="browse-list${only ? ' mk-new' : ''}" tabindex="0" aria-label="Captured cards, in box-walk order">${secs.map((s) => `<li class="browse-group">
+      <div class="browse-secthead"><button type="button" class="browse-sectfold" aria-expanded="true">${icon('chevronRight', 14, 'browse-sectmark')}<span class="browse-secttitle"><span class="browse-secttitle-head">${s.head}</span></span><span class="browse-secttotal" aria-hidden="true">${s.rows.length}</span></button></div>
+      <ul class="browse-group-rows">${s.rows.map(([n, name]) => `<li class="browse-rowline"><button type="button" class="browse-row"${n === selected ? ' aria-current="true"' : ''}><span class="browse-row-position">#${n}</span><span class="browse-row-name">${name}</span></button></li>`).join('')}</ul></li>`).join('')}</ul>
+  </div>`
+}
+
+function hero(h, chip) {
+  return `<section class="bn-panel"><div class="browse-hero-head">
+    <div class="browse-hero-text">
+      <h2 class="browse-hero-name">${h.name}</h2>
+      <p class="browse-hero-sub"><span class="browse-hero-parts" title="${h.number}, ${h.set}, ${h.game}"><span class="browse-hero-number">${h.number}</span><span>${h.set}</span><span>${h.game}</span></span>
+        ${chip}<span class="bn-pill bn-pill-outline" title="${h.rarity}">${h.rarity}</span></p>
+      <p class="browse-hero-side"><span>Hidden<b>0</b></span><span>Sold<b>4</b></span></p>
+    </div>
+    <div class="browse-hero-lead">
+      <div class="browse-hero-fig"><span class="browse-hero-fig-label"><span class="bn-label">On Hand</span></span><span class="browse-hero-fig-value">${h.onHand}</span></div>
+      <div class="browse-hero-fig"><span class="browse-hero-fig-label"><span class="bn-label">Live</span><span class="browse-hero-age">2d</span></span><span class="browse-hero-fig-value">${h.live}</span></div>
+      <div class="browse-hero-fig"><span class="browse-hero-fig-label"><span class="bn-label">Market</span></span><span class="browse-hero-fig-value"><span class="bn-money">${h.market}</span></span></div>
+    </div></div></section>`
+}
+
+/* The chip today's walk carries when a search answers with several SKUs (BoxBrowse's `preChips`): "N matches, change". */
+const chipOf = (words) => `<button type="button" class="bn-chip mk-today">${icon('layers', 14)}<span class="bn-facts"><span>${words}</span> <span>change</span></span></button>`
+
+function pane(st, idAttr) {
+  if (st.s === 'open' && st.a === 'pane') return pickInPane(st, idAttr)
+  if (st.s === 'chosen') {
+    const tile = (name, sub, count) => `<li><button type="button" class="browse-variant-tile"><span class="browse-variant-photo" aria-hidden="true">${icon('image', 18)}</span>
+      <span class="browse-variant-text"><span class="browse-variant-name">${name}</span><span class="browse-variant-sub bn-facts">${sub.map((s) => `<span>${s}</span>`).join(' ')}</span></span>
+      <span class="browse-variant-count">${count}</span></button></li>`
+    return `<div class="bn-panel"><div class="browse-variants mk-today"><p class="browse-variants-lede">2 printings match.</p>
+      <ul class="browse-variants-list" role="list">${tile('Rengar, Unseen', ['OGN-125', 'Riftbound', 'Origins', 'Near Mint'], '23 copies')}${tile('Rengar, Unseen (Alternate Art)', ['OGN-125a', 'Riftbound', 'Origins', 'Near Mint'], '3 copies')}</ul></div></div>`
+  }
+  if (st.s === 'walk') return hero(HERO.unseen, chipOf('2 printings'))
+  return hero(HERO.pouncing, chipOf('4 matches'))
+}
+
+function frame(size, theme, st, idAttr) {
+  const anchored = st.s === 'open' && st.a === 'field'
+  return `<div class="mk-frame mk-w${size.w}" data-theme="${theme}" data-frame id="frame-${size.w}-${theme}">
+    <div class="mk-frame-head"><b>${size.w}, ${theme}</b><span>rail ${size.rail}px, card pane ${size.pane}px (BoxBrowse.css \`.browse-body\`${size.w === 820 ? ', its 1279px query' : ''})</span></div>
+    <div class="mk-body" style="inline-size:${size.rail + size.pane + (size.w === 1440 ? 20 : 16)}px">
+      <div class="browse-body">
+        <div class="browse-map">
+          <div class="bn-filterbar browse-filterbar" data-bn-filterbar>
+            <div class="bn-filterbar-controls">
+              <div class="bn-filterbar-lead"><div class="bn-filterbar-search">${field()}</div></div>
+              <div class="bn-filterbar-compact"><span class="bn-icon-btn bn-filterbar-trigger" role="button" aria-label="Filters">${icon('filter', 16)}</span></div>
+            </div>
+            <div class="mk-anchor">${countLine(st, size, idAttr)}${anchored ? pick(st, idAttr) : ''}</div>
+          </div>
+          ${boxList(st)}
+          ${walk(st)}
+        </div>
+        <div class="browse-side">${pane(st, idAttr)}</div>
+      </div>
+    </div>
+    <p class="mk-measure" data-measure></p></div>`
+}
+
+function render() {
+  const st = readHash()
+  const root = document.documentElement
+  root.dataset.theme = st.t === 'dark' || st.t === 'light' ? st.t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  const btn = (label, on, attrs) => `<button type="button" class="mk-btn" aria-pressed="${on}" ${attrs}>${label}</button>`
+  const frames = SIZES.flatMap((size) => ['light', 'dark'].map((t) => ({ size, t, key: `${size.w}-${t}` })))
+  document.getElementById('mk-controls').innerHTML = `
+    <div class="mk-group"><span>State</span>${Object.entries(STATES).map(([k, v]) => btn(v.name, st.s === k, `data-s="${k}"`)).join('')}</div>
+    <div class="mk-group"><span>Anchor</span>${ANCHORS.filter((o) => !st.h.has(o.id)).map((o) => btn(o.name, st.a === o.id, `data-a="${o.id}"`)).join('')}</div>
+    <div class="mk-group"><span>Caption</span>${CAPTIONS.filter((o) => !st.h.has(o.id)).map((o) => btn(o.name, st.c === o.id, `data-c="${o.id}"`)).join('')}</div>
+    <div class="mk-group"><span>Frames</span>${btn('All four', !st.f, 'data-f=""')}${frames.map((f) => btn(`${f.size.w} ${f.t}`, st.f === f.key, `data-f="${f.key}"`)).join('')}${btn(root.dataset.theme === 'dark' ? 'Light page' : 'Dark page', false, 'data-t')}</div>`
+  const shown = frames.filter((f) => !st.f || st.f === f.key)
+  const optCard = (o, kind) => `<article class="mk-opt" id="opt-${o.id}"><div class="mk-opt-head"><h3>${o.name}</h3>${o.rec ? '<span class="bn-pill bn-pill-ok">Recommended</span>' : ''}${btn(kind === 'a' ? (st.a === o.id ? 'Drawn above' : 'Draw it') : (st.c === o.id ? 'Drawn above' : 'Draw it'), (kind === 'a' ? st.a : st.c) === o.id, `data-${kind}="${o.id}"`)}<button type="button" class="mk-btn" data-hide="${o.id}">Hide This Option</button></div><p>${o.say}</p></article>`
+  const hidden = [...st.h].map((id) => [...ANCHORS, ...CAPTIONS].find((o) => o.id === id)?.name).filter(Boolean)
+  document.getElementById('mk-stage').innerHTML = `
+    <div class="mk-verdict"><p><b>Pick: the kit's pick panel, under the search field.</b> Enter in the field opens "Which card?" with the first card active. Up and down move, Enter chooses, Esc is Show all and puts focus back in the field.</p>
+      <p><b>After a choice, the count line names the card</b> and its press reads "Show all". A card with several printings still opens today's printing chooser.</p></div>
+    <p class="mk-caption"><b>${STATES[st.s].name}.</b> ${STATES[st.s].say}</p>
+    <div class="mk-key"><span><i class="n"></i>New: the pick, the caption, the narrowed walk</span><span><i class="t"></i>Today: the parts that exist now</span></div>
+    <section class="mk-section" id="frames"><h2>The screen at each size and theme</h2>
+      <div class="mk-frames">${shown.map((f, i) => frame(f.size, f.t, st, i === 0 ? 'f0' : `f${i}`)).join('')}</div></section>
+    <section class="mk-section" id="anchors"><h2>Where the pick opens</h2>
+      <div class="mk-opts">${ANCHORS.filter((o) => !st.h.has(o.id)).map((o) => optCard(o, 'a')).join('')}</div></section>
+    <section class="mk-section" id="captions"><h2>What the count line says after a choice</h2>
+      <p class="mk-caption">Drawn in the states "Card chosen" and "Narrowed walk".</p>
+      <div class="mk-opts">${CAPTIONS.filter((o) => !st.h.has(o.id)).map((o) => optCard(o, 'c')).join('')}</div>
+      ${hidden.length ? `<p class="mk-hidden-list">Hidden: ${hidden.join(', ')}. <button type="button" class="mk-btn" id="mk-unhide">Show All Options</button></p>` : ''}</section>`
+  const on = (sel, fn) => document.querySelectorAll(sel).forEach((b) => (b.onclick = () => fn(b)))
+  on('[data-s]', (b) => writeHash({ s: b.dataset.s, k: 0 }))
+  on('[data-a]', (b) => writeHash({ a: b.dataset.a, s: 'open' }))
+  on('[data-c]', (b) => writeHash({ c: b.dataset.c, s: st.s === 'chosen' || st.s === 'walk' ? st.s : 'walk' }))
+  on('[data-f]', (b) => writeHash({ f: b.dataset.f || null }))
+  on('[data-t]', () => writeHash({ t: root.dataset.theme === 'dark' ? 'light' : 'dark' }))
+  on('[data-hide]', (b) => {
+    const h = new Set([...st.h, b.dataset.hide])
+    const a = ANCHORS.filter((o) => !h.has(o.id)).length ? (h.has(st.a) ? ANCHORS.find((o) => !h.has(o.id)).id : st.a) : st.a
+    const c = CAPTIONS.filter((o) => !h.has(o.id)).length ? (h.has(st.c) ? CAPTIONS.find((o) => !h.has(o.id)).id : st.c) : st.c
+    writeHash({ h, a, c })
+  })
+  const un = document.getElementById('mk-unhide'); if (un) un.onclick = () => writeHash({ h: new Set() })
+  /* THE KEYS, on the first frame's pick: the contract, so a reviewer can feel it. Only the sample's first card has a
+     narrowed state drawn; the other two cards move the active row and stop there. */
+  document.querySelectorAll('[role="listbox"]').forEach((list) => {
+    const last = CARDS.length
+    const choose = (at) => { if (at === last) writeHash({ s: 'all', k: 0 }); else if (at === 0) writeHash({ s: 'chosen', k: 0 }) }
+    list.onkeydown = (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); writeHash({ k: st.k >= last ? 0 : st.k + 1 }) }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); writeHash({ k: st.k <= 0 ? last : st.k - 1 }) }
+      else if (e.key === 'Enter') { e.preventDefault(); choose(st.k) }
+      else if (e.key === 'Escape') { e.preventDefault(); writeHash({ s: 'all', k: 0 }) }
+    }
+    list.querySelectorAll('[data-at]').forEach((o) => (o.onclick = () => choose(Number(o.dataset.at))))
+  })
+  const first = document.querySelector('#frames [role="listbox"]')
+  if (first && document.activeElement === document.body && st.k) first.focus({ preventScroll: true })
+  document.fonts.ready.then(measure)
+}
+
+/* WHAT EACH FRAME MEASURES: the pick's width and whether every card name is whole; the caption's text, whole or cut. */
+function measure() {
+  document.querySelectorAll('[data-frame]').forEach((fr) => {
+    const say = []
+    const panel = fr.querySelector('[data-pick]')
+    if (panel) {
+      const names = [...panel.querySelectorAll('.bn-pick-name')]
+      const cut = names.filter((n) => n.scrollWidth > n.clientWidth + 1).length
+      say.push(`Pick ${Math.round(panel.getBoundingClientRect().width)}px wide, ${Math.round(panel.getBoundingClientRect().height)}px tall; ${cut ? `${cut} name${cut > 1 ? 's' : ''} cut` : 'every name whole'}.`)
+    }
+    const line = fr.querySelector('.bn-filtercount')
+    const text = line && line.querySelector('.bn-filtercount-text')
+    let tight = false
+    if (text) {
+      const cut = text.scrollWidth > text.clientWidth + 1
+      tight = cut
+      say.push(`Count line ${Math.round(line.getBoundingClientRect().width)}px: ${cut ? `cut, ${Math.round(text.clientWidth)} of ${Math.round(text.scrollWidth)}px of words shown` : 'whole'}.`)
+    }
+    const out = fr.querySelector('[data-measure]')
+    out.textContent = say.join(' ')
+    out.dataset.tight = tight ? 'true' : 'false'
+  })
+}
+window.addEventListener('hashchange', render)
+render()
+</script>
+</body>
+</html>
