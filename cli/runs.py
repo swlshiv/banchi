@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from pipeline import games
-from store import clock, files
+from store import clock, files, photos
 
 MANIFEST = "manifest.json"
 # The per-run flock a manifest write holds. Apart from any press's own lock (`match.lock`): this one guards one read-modify-write.
@@ -511,6 +511,31 @@ class Run:
                 f"{self.path(IDENTIFICATIONS)} does not exist — run `banchi identify` first"
             )
         return payload
+
+    def photograph_digests(self) -> Optional[set]:
+        """The digest of every photograph this run's answers name, or None where one cannot be named.
+
+        A DIGEST NAMES A PHOTOGRAPH IN EITHER LAYOUT, and an entry gives each it has: `photo_sha256`, the
+        bytes when the answer was read, and the stem of a content-addressed `photo`, the frozen name (a
+        card's name is its digest, D172). A re-shot card keeps its name while its bytes change, so the
+        caller that holds the name matches the one and the caller that holds the bytes the other. An entry with neither,
+        such as a legacy `photo` path from a run before the move to content names, has no identity
+        here, so the answer is None and the caller reads the run by its keys. Only the frozen
+        `identifications.json` is read, so a store-backed run (which holds none) answers None and this
+        opens no store.
+        """
+        payload = files.read_json(self.path(IDENTIFICATIONS))
+        cards = payload.get("cards") if isinstance(payload, dict) else None
+        if not isinstance(cards, dict) or not cards:
+            return None
+        found = set()
+        for entry in cards.values():
+            entry = entry if isinstance(entry, dict) else {}
+            digests = {entry.get("photo_sha256"), photos.digest_of(Path(str(entry.get("photo") or "")).stem)} - {None, ""}
+            if not digests:
+                return None
+            found |= digests
+        return found
 
     def write_identifications(self, payload: Dict[str, Any]) -> None:
         files.write_json(self.path(IDENTIFICATIONS), payload)

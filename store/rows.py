@@ -370,6 +370,28 @@ class Rows(MutableMapping):
         at = [every.index(name) for name in columns]
         return [(key, tuple(values[i] for i in at)) for key, values in held]
 
+    def select_in(self, columns: Sequence[str], column: str, values: Iterable) -> List[Tuple[str, Tuple[Any, ...]]]:
+        """`(key, column values)` for the rows whose `column` (or `key`) is one of `values`, with no object built.
+
+        Cost follows `len(values)`, never the table, and the statement count is flat in it: the
+        source answers them in one `IN` query per chunk. A loaded row is read live, as `select` does.
+        """
+        columns, wanted = tuple(columns), set(values)
+        out: Dict[str, Tuple[Any, ...]] = {}
+        if self.source is not None and wanted:
+            for key, row in self.source.select_in(columns, column, list(wanted)):
+                if str(key) not in self._deleted:
+                    out[str(key)] = tuple(row)
+        for key, obj in self._loaded.items():
+            if key in self._deleted:
+                continue
+            derived = self.spec.columns(obj)
+            if (key if column == "key" else derived.get(column)) in wanted:
+                out[key] = tuple(derived.get(name) for name in columns)
+            else:
+                out.pop(key, None)
+        return [(key, out[key]) for key in sorted(out)]
+
     def pluck(self, column: str, keys: Iterable) -> Dict[str, Any]:
         """`{key: column value}` for those of `keys` that exist, with no object built.
 

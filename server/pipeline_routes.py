@@ -557,7 +557,7 @@ def _resolve_selection(payload: dict) -> selection_mod.Selection:
         ) from None
 
 
-def _selection_captures(selection: selection_mod.Selection) -> List["sidecar.Capture"]:
+def _selection_captures(selection: selection_mod.Selection, snapshot=None) -> List["sidecar.Capture"]:
     """The photographs this selection is over. Reads the disk, and the store only if asked to.
 
     THE ROUTE SCANS AND NO LONGER SYMLINKS, which is this entry's deletion in one line.
@@ -567,11 +567,10 @@ def _selection_captures(selection: selection_mod.Selection) -> List["sidecar.Cap
     this function is for is answering the questions the ROUTE has to answer before it spends:
     how many cards, whose claim they collide with, and which drawer the run will record.
 
-    THE STORE IS READ ONLY WHERE A TERM NEEDS IT. `Selection.needs_store` is four terms — an
-    id, a section, a state and a capture time — and the ordinary drawer press is none of them,
-    so `{box: 3}` resolves off the sidecars alone. `Inventory.in_state` is a full-table pass
-    (about a second on the operator's store), and paying it on every preflight of a press that
-    cannot use it would be D163's decode-before-you-hash in another register.
+    THE STORE CHOOSES WHICH PHOTOGRAPHS ARE READ, so `{box: 3}` reads one drawer's sidecars and
+    not every sidecar under the roots (`Selection.answered_by_store`). It is a column read of the
+    indexed `cards` rows (`pipeline/selection.py:_chosen`), never `Inventory.in_state`, which is
+    a full-table pass of card objects (about a second on the operator's store).
 
     IT NEVER RAISES ON A MISSING CAPTURE ROOT AND ANSWERS EMPTY INSTEAD, because the one
     refusal a well-formed selection can earn belongs to the caller: the preflight wants to say
@@ -584,21 +583,23 @@ def _selection_captures(selection: selection_mod.Selection) -> List["sidecar.Cap
     same roots for the same reason, so the fix belongs where both read it. See
     `Selection.roots()`.
     """
-    captures, _ = _resolved(selection)
+    captures, _ = _resolved(selection, snapshot)
     return captures
 
 
-def _resolved(selection: selection_mod.Selection) -> Tuple[List["sidecar.Capture"], int]:
+def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["sidecar.Capture"], int]:
     """`(captures, scanned)` from `selection_mod.resolve`, the one resolver the CLI child uses.
 
-    A press named by keys, state or capture time reads only the chosen cards' sidecars; any
-    other reads every sidecar under its roots. `scanned` is the number of photographs read,
+    A press with no path reads only the chosen cards' sidecars (keys, a run's keys, or the cards
+    its state, capture time, drawer or game choose); a press over paths reads every sidecar
+    under them. `scanned` is the number of photographs read,
     for the empty refusal. A named root that is missing or unreadable refuses, naming it.
+    `snapshot` is the request's own store read when it holds one, so the request opens the store once.
     """
 
     def read_inventory():
         try:
-            return Store().read().inventory
+            return (Store().read() if snapshot is None else snapshot).inventory
         except Exception:  # noqa: BLE001 — a store that will not open is not an empty store
             raise PipelineRefusal(
                 HTTPStatus.SERVICE_UNAVAILABLE,
@@ -608,7 +609,8 @@ def _resolved(selection: selection_mod.Selection) -> Tuple[List["sidecar.Capture
 
     try:
         return selection_mod.resolve(
-            selection, files.home(), read_inventory=read_inventory, run_keys=_run_keys
+            selection, files.home(), read_inventory=read_inventory, run_keys=_run_keys,
+            run_photos=lambda name: run_files.open_run(_open_run(name)).photograph_digests(),
         )
     except OSError as failure:
         folder = failure.filename
@@ -821,9 +823,9 @@ def _run_box(manifest: dict) -> Optional[int]:
     scope — written for the run an agent starts in a terminal, which `_scope_for` has given a
     scope block of its own since D145. Measured on the operator's runs: `2026-09-02-box6-01`'s
     65 cards are all in box 3 today and `2026-08-29-box1-01`'s 99 are too, while the regex
-    answers 6 and 1 without hesitating. A directory name is a CONVENTION — the sidecar is the
-    claim (`identify/sidecar.py`) — and `--box` is a filter over what each capture recorded
-    precisely because of those two runs.
+    answers 6 and 1 without hesitating. A directory name is a CONVENTION — the card record is the
+    claim, and the sidecar only where a photograph has no card — and `--box` is a filter over the
+    drawer the card is in precisely because of those two runs.
 
     `None` IS THE HONEST ANSWER AND IS WHAT THE READERS WANTED ALL ALONG. `_summary` draws no
     drawer label for it (`runScope.ts:runBoxLabel` returns null), `refuse_reallocated` has
@@ -1091,7 +1093,7 @@ def _unreadable_claim_sentence(exc: Exception) -> str:
     return UNREADABLE_CLAIM_SENTENCE
 
 
-def _claim_conflict(captures: Sequence["sidecar.Capture"]) -> Optional[dict]:
+def _claim_conflict(captures: Sequence["sidecar.Capture"], snapshot=None) -> Optional[dict]:
     """Which of these cards a live submission is already holding, or None. ONE press, ONE answer.
 
     THE COURTESY HALF OF THE GUARD (D174), AND IT IS NOT THE GUARD. The binding one is
@@ -1120,7 +1122,7 @@ def _claim_conflict(captures: Sequence["sidecar.Capture"]) -> Optional[dict]:
     runs, the card count and the server's own sentence.
     """
     try:
-        held = Store().read().submissions
+        held = (Store().read() if snapshot is None else snapshot).submissions
         live = held.live()
     except files.UnreadableClaim as exc:
         # A live claim that will not parse is not "no conflict": the write's own check refuses,
@@ -1775,7 +1777,8 @@ def _preflight(send: Send) -> dict:
     the run would record all need the same list, and the child re-derives it for itself because
     it is a separate process — but nothing on THIS side walks the disk twice for one press.
     """
-    captures, scanned = _resolved(send.selection)
+    snapshot = Store().read()  # the one store read of this request: the selection, the scope and the claims share it
+    captures, scanned = _resolved(send.selection, snapshot)
     if not captures:
         try:
             selection_mod.refuse_empty(send.selection, scanned, files.home())
@@ -1788,18 +1791,18 @@ def _preflight(send: Send) -> dict:
         "exit_code": code,
         "selection": send.selection.describe(),
         "sentence": send.selection.sentence(),
-        "scope": _scope_for_send(captures),
+        "scope": _scope_for_send(captures, snapshot),
         "capture_dirs": [str(root) for root in send.selection.roots(files.home())],
         "console": text,
         # THE SAME COURTESY THE BOX CHECK USED TO BE, IN THE ONE VOCABULARY THAT HAS AN ANSWER
         # FOR EVERY PRESS (D174). Null where nothing is claimed, so a screen branching on it
         # reads exactly as it did when `busy_run` sat beside it.
-        "claimed": _claim_conflict(captures),
+        "claimed": _claim_conflict(captures, snapshot),
         "total": _total(text, captures),
     }
 
 
-def _scope_for_send(captures: Sequence["sidecar.Capture"]) -> Optional[dict]:
+def _scope_for_send(captures: Sequence["sidecar.Capture"], snapshot=None) -> Optional[dict]:
     """Which drawer this press would record, by `pipeline/selection.py`'s one derivation.
 
     THROUGH THE SHARED FUNCTION AND NOT A COPY OF IT. This block is what `_run_box`,
@@ -1810,7 +1813,7 @@ def _scope_for_send(captures: Sequence["sidecar.Capture"]) -> Optional[dict]:
     a different run.
     """
     try:
-        inventory = Store().read().inventory
+        inventory = (Store().read() if snapshot is None else snapshot).inventory
     except Exception:  # noqa: BLE001 — an identity is never worth an unquoted press
         inventory = None
     return selection_mod.scope_block(captures, home=files.home(), inventory=inventory)
@@ -1894,8 +1897,9 @@ def do_pipeline_waiting(payload: dict) -> dict:
     writes nothing.
     """
     send = _resolve_send(payload)
+    snapshot = Store().read()  # the one store read of this request: the selection and the claims share it
     try:
-        keys = _send_keys(_selection_captures(send.selection))
+        keys = _send_keys(_selection_captures(send.selection, snapshot))
     except PipelineRefusal as exc:
         # A selection that names no photograph is an empty answer here, not a refusal: nothing
         # is waiting. Every other refusal (a malformed term, a store that will not open) stands.
@@ -1904,7 +1908,7 @@ def do_pipeline_waiting(payload: dict) -> dict:
         keys = []
     held: set = set()
     try:
-        for _, shared in Store().read().submissions.overlap(keys):
+        for _, shared in snapshot.submissions.overlap(keys):
             held.update(shared)
     except files.UnreadableClaim as exc:  # an unreadable claim is not "no claims"
         raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None

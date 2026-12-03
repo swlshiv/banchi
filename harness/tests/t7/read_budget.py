@@ -31,6 +31,9 @@ Eight rules:
    owner's store, because a state selection fell back to a scan of every photograph (rglob, is_file,
    one JSON read each) to keep a few cards. `read_sidecar` alone cannot see a walk that reads none.
    The rows are the three selections the store can answer alone: `state`, `since`, and `state` with `box`.
+   A drawer, id, section, game, keys or run term with no state or time is also answered from the store, but its photograph
+   guard lists the roots once, so it is not a row here: `check_store_answers_without_a_walk` holds it to no scan and one listing.
+   The keyed preflight row is measured on a fixture with no stray photograph; `STRAY_KEYS_ROW` is the same keys with strays.
 
 6. JSON FLAT. A route in `JSON_FLAT` parses the same number of rows at S and 2S, so its work follows the rows it
    answers and never the store. INCIDENT: `GET /boxes` took up to 35 s, `GET /search` up to 28 s and
@@ -63,9 +66,20 @@ then `narrow`):
 - `check_selection_reads_under_the_given_home`: `resolve` finds the chosen cards' photographs under the `home` it is
   given when that is not `files.home()`, for a state and for a keys selection, and reads only those.
 
+Four checks hold the store's answer for `box`, `bid`, `section`, `game` and `run` (no `sidecar.scan` in any of them):
+- `check_store_answers_without_a_walk`: no scan on a stray-free world, and one listing of the roots for each form the guard reads.
+- `check_selection_forms_equal_the_scan`: every form's answer equals the scan plus `narrow`, at the empty store and a full one.
+- `check_stray_photograph_takes_the_scan`: one photograph no card owns sends those terms, keys and runs to the scan, and the answer keeps it.
+- `check_no_store_takes_the_scan`: with no store file, those terms scan, answer as the scan does, and create no store.
+- `check_moved_card_judged_by_its_record`: a card moved after its capture is in the drawer its record names, with and without a stray.
+
 One check holds the answers of the three `JSON_FLAT` reads to `PINS`:
 - `check_box_walk_equivalence`: the box rows, the positions with their neighbours, and the order the sitting and the
   search answer in, for a small world that holds every shape the walk reads (`PIN_WORLD`). `PINS` holds those rows.
+
+One check holds the waiting route's answer to a moved card, in every form the route takes:
+- `check_waiting_route_judges_moved_card`: the answer keys the moved card by its record, `{}`, `keys`, `run`, `paths` and
+  `state` alike, and a `moved` selection is empty, because a tombstone holds no photograph.
 
 The per-request memos (`check_memo_*`) hold each reader to a rule that is read off a counter and never off time. A repeat
 call over unchanged files adds no `misses` to its `files.FileMemo`, and a file given a new version adds one.
@@ -94,6 +108,7 @@ from harness.tests.t7.common import (
     capture_payload,
     entry,
     fake_cid,
+    identifications_for,
     isolated_home,
     photograph,
     request,
@@ -101,7 +116,7 @@ from harness.tests.t7.common import (
 )
 from cli import cmd_reprice, runs
 from identify import sidecar
-from pipeline import pricehistory, pricerefresh, selection as selection_mod, tcgcsv
+from pipeline import games, pricehistory, pricerefresh, selection as selection_mod, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import db, files, master, orders as order_store, photos, rows
 from store.readings import Reading
@@ -207,12 +222,18 @@ WAITING_ROWS = (STATE_ROW, SINCE_ROW, STATE_BOX_ROW)
 LONG_AGO = "2019-01-01T00:00:00+00:00"
 WAITING_SINCE = "2020-01-01"
 
+# The keyed preflight row answers from the store only on a fixture with no stray photograph, so its budget is measured
+# on one (`STRAY_FREE_ROWS`). The same keys on the fixture WITH strays make the scan: `STRAY_KEYS_ROW` is that cost.
+STRAY_KEYS_ROW = "POST /pipeline/preflight keys with strays"
+STRAY_FREE_ROWS = ("POST /pipeline/preflight keys",)
+
 # Read-only POSTs, named by hand: `do_GET` cannot list them.
 POST_READS = {
     "POST /pipeline/waiting": ("/pipeline/waiting", {}),
     "POST /inventory/copies": ("/inventory/copies", {"skus": ["SKU1", "SKU2"]}),
     "POST /pipeline/preflight": ("/pipeline/preflight", {}),
     "POST /pipeline/preflight keys": ("/pipeline/preflight", {"keys": ["4/1", "4/2"]}),
+    STRAY_KEYS_ROW: ("/pipeline/preflight", {"keys": ["4/1", "4/2"]}),
     "POST /orders/walk-plan": ("/orders/walk-plan", {"keys": ["tcgplayer:o-1", "tcgplayer:o-2"]}),
     # What `RunsComposer.selectionOf` sends for the "needed" start. The answer is the captured cards that have a photograph.
     STATE_ROW: ("/pipeline/waiting", {"state": "captured"}),
@@ -283,6 +304,7 @@ def _waiting_prep(checks: Checks, size: int) -> None:
 STUBS = {
     "POST /pipeline/preflight": (pipeline_routes, "_run_sync", lambda argv, timeout: (0, "")),
     "POST /pipeline/preflight keys": (pipeline_routes, "_run_sync", lambda argv, timeout: (0, "")),
+    STRAY_KEYS_ROW: (pipeline_routes, "_run_sync", lambda argv, timeout: (0, "")),
 }
 
 # route -> {"status": the HTTP status the fixture must get, counter: value at size S}. A counter
@@ -368,15 +390,22 @@ BUDGET = {
     '_SHIPPING_LABEL_PDF_RE': {"status": 404, 'sql': 11, 'store_read': 1},
     # A batch that is not held refuses before any store read.
     '_SHIPPING_BATCH_LABELS_PDF_RE': {"status": 404},
-    'POST /pipeline/waiting': {"status": 200, 'sql': 11, 'store_read': 1, 'read_sidecar': 21},
+    # 12 statements and one store open, shared by the selection and the claims. The card records are read for the record position.
+    'POST /pipeline/waiting': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
     'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
-    'POST /pipeline/preflight': {"status": 200, 'sql': 21, 'store_read': 2, 'read_sidecar': 21},
-    'POST /pipeline/preflight keys': {"status": 200, 'sql': 34, 'json_loads': 3, 'store_read': 3, 'read_sidecar': 2},
+    # 12 statements and one store open. `_places` reads the cards of the photographs the request listed, and `scope_block` reads records only for captures with no position.
+    'POST /pipeline/preflight': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
+    # 15 statements and one store open. `_places` looks up the cards of the photographs by content name and by legacy position, one `IN` lookup per chunk.
+    'POST /pipeline/preflight keys': {"status": 200, 'sql': 15, 'json_loads': 3, 'store_read': 1, 'read_sidecar': 2},
+    # The same keys on the fixture WITH unowned photographs. The keyed guard sends the press to the scan, which reads every
+    # sidecar under the roots: correctness over speed where a hand-filed photograph exists, so a stray is never skipped.
+    # The sidecar count grows with those photographs by design, and is not in `SIDECAR_FLAT`.
+    STRAY_KEYS_ROW: {"status": 200, 'sql': 13, 'json_loads': 1, 'store_read': 1, 'read_sidecar': 21},
     'POST /orders/walk-plan': {"status": 200, 'sql': 28, 'json_loads': 30, 'places': 1, 'store_read': 1},
-    # Two store opens (the selection's and the claims'), 11 statements each. `read_sidecar` is the WAITING_ANSWER cards' own sidecars and nothing else.
-    STATE_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
-    SINCE_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
-    STATE_BOX_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
+    # One store open, shared by the selection and the claims, and 12 statements. `read_sidecar` is the WAITING_ANSWER cards' own sidecars and nothing else.
+    STATE_ROW: {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': WAITING_ANSWER},
+    SINCE_ROW: {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': WAITING_ANSWER},
+    STATE_BOX_ROW: {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': WAITING_ANSWER},
 }
 
 # Keyed routes: `read_sidecar` reads only the named cards' own sidecars, so it is constant too.
@@ -610,8 +639,9 @@ def _seed_slabs(snapshot, size: int) -> None:
         ] + [{"id": f"shared-{n // 2}", "date": "2026-01-09", "price": "8.50"}])
 
 
-def _build(checks: Checks, size: int) -> dict:
-    """The store at one size. Box count is fixed; cards, orders and queue entries scale."""
+def _build(checks: Checks, size: int, *, strays: bool = True) -> dict:
+    """The store at one size. Box count is fixed; cards, orders and queue entries scale. `strays=False` files no
+    photograph that no card owns, so the keyed and drawer forms the photograph guard reads answer from the store."""
     from datetime import datetime, timedelta, timezone
 
     runs_made = [
@@ -620,11 +650,12 @@ def _build(checks: Checks, size: int) -> dict:
     run = runs_made[0]
     for _ in range(3):  # three real photographs in box 4, for the photo routes
         capture_server.do_capture(capture_payload(4))
-    shelf = files.home().joinpath("captures", "cards", "box6")  # unfiled photographs that scale the full scan
-    shelf.mkdir(parents=True, exist_ok=True)
-    for n in range(size // 10):
-        (shelf / f"p{n}.jpg").write_bytes(b"x")
-        (shelf / f"p{n}.json").write_text('{"box": 6, "index": %d}' % (n + 1))
+    if strays:  # unfiled photographs that scale the full scan
+        shelf = files.home().joinpath("captures", "cards", "box6")
+        shelf.mkdir(parents=True, exist_ok=True)
+        for n in range(size // 10):
+            (shelf / f"p{n}.jpg").write_bytes(b"x")
+            (shelf / f"p{n}.json").write_text('{"box": 6, "index": %d}' % (n + 1))
     stale = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
     with Store().write() as snapshot:
         inv = snapshot.inventory
@@ -668,11 +699,12 @@ def _write_survey(size: int, skus: tuple = (), cells: dict | None = None) -> Non
 
 # --------------------------------------------------------------------------- the run
 
-def measure(checks: Checks, size: int) -> tuple:
-    """`({route: {counter: n}}, {table: routes that SCAN it}, {route: status})` at one size."""
+def measure(checks: Checks, size: int, *, strays: bool = True, only=None) -> tuple:
+    """`({route: {counter: n}}, {table: routes that SCAN it}, {route: status})` at one size. `strays=False` builds the
+    fixture with no unowned photograph, and `only` names the rows to measure (None for all of them)."""
     out, selects, statuses, found = {}, {}, {}, {}
     with isolated_home():
-        names = _build(checks, size)
+        names = _build(checks, size, strays=strays)
         Store().read()
         httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
         port = httpd.server_address[1]
@@ -682,6 +714,8 @@ def measure(checks: Checks, size: int) -> tuple:
             calls.update({key: ("POST", url, body) for key, (url, body) in POST_READS.items()})
             if MIX_ROUTE in ROUTE_URLS:
                 calls[MIX_ROUTE] = ("GET", ROUTE_URLS[MIX_ROUTE], None)  # last: its fixture adds cards
+            if only is not None:
+                calls = {key: call for key, call in calls.items() if key in only}
             origin = capture_server.DEFAULT_ALLOWED_ORIGINS[0]
             for key, (method, url, body) in calls.items():
                 if key == MIX_ROUTE:
@@ -764,6 +798,12 @@ def check_server_read_budget(checks: Checks) -> None:
     with mock.patch.object(pricehistory.Market, "reading_for_row", mirror_has_no_such_product):
         small, found, statuses = measure(checks, SIZES[0])
         big, _, _ = measure(checks, SIZES[1])
+        # The keyed row answers from the store only where no photograph is a stray, so it is measured on a fixture with none.
+        clean_small, _, clean_statuses = measure(checks, SIZES[0], strays=False, only=STRAY_FREE_ROWS)
+        clean_big, _, _ = measure(checks, SIZES[1], strays=False, only=STRAY_FREE_ROWS)
+    small.update(clean_small)
+    big.update(clean_big)
+    statuses.update(clean_statuses)
     for route, status in statuses.items():
         if status >= 500:
             problems.append(f"{route} failed with a server error ({status})")
@@ -913,21 +953,20 @@ def check_markdown_table_on_hand(checks: Checks) -> None:
 
 OLD, NEW, SINCE = "2026-03-01T10:00:00+00:00", "2026-05-01T10:00:00+00:00", "2026-04-01"
 
-# `(payload, the position keys the full scan keeps, in order)`, for the world `_equivalence_world` builds. Two keys
-# repeat on purpose: `4/1` is the key of two photographs. Why each answer is what it is:
-#   scan order is the `captures/cards` root first (path order), then the `photos` root (digest order, 9 a b c d e f).
-#   7/1 is a legacy-address photograph. 3/1 is card 2/1's photograph, whose sidecar says box 3.
-#   4/1 twice is card 4/4's photograph (its sidecar says 4/1) and card 4/1's own.
-#   Every photograph kept belongs to a card the state and since terms choose, so an answer built from the chosen cards'
-#   own photographs can equal the scan here. A photograph that claims a chosen key and belongs to no chosen card is
-#   `check_selection_drops_strays`'s case, and the scan and the answer differ on it by ruling.
-#   4/7 (card 4/3's sidecar), 4/9 and 6/1 (photographs no card is at) and 5/1, 5/2 (cards with no photograph) are never kept.
+# `(payload, the position keys the answer keeps, in order)`, for the world `_equivalence_world` builds. Each key is where the
+# card's RECORD puts the photograph (waiting-page item 178), whatever the sidecar claims: 2/1's photograph is keyed 2/1,
+# 4/4's 4/4 and 4/3's 4/3. Scan order is the `captures/cards` root first (path order), then the `photos` root (digest order,
+# 9 a b c d e f). Why each answer is what it is:
+#   7/1 is a legacy-address photograph, so it comes first in the scan. Card 2/1 is in box 2, so `box` 3 keeps none of it.
+#   4/2 is captured OLD, so `since` drops it. 8/1 is identified and kept by `since` alone.
+#   A photograph no card owns (4/9, and 6/1 at the legacy address) is a stray: `state` and `since` never keep it, because
+#   they keep only the positions the chosen cards hold. 5/1 and 5/2 are cards with no photograph, so they keep nothing.
 EQUIVALENCE_CASES = (
-    ({"state": "captured"}, ["7/1", "3/1", "4/1", "4/2", "4/1"]),
-    ({"state": "captured", "since": SINCE}, ["7/1", "3/1", "4/1", "4/1"]),
-    ({"since": SINCE}, ["7/1", "3/1", "8/1", "4/1", "4/1"]),
-    ({"state": "captured", "box": [4]}, ["4/1", "4/2", "4/1"]),
-    ({"state": "captured", "box": [3]}, ["3/1"]),
+    ({"state": "captured"}, ["7/1", "2/1", "4/4", "4/3", "4/2", "4/1"]),
+    ({"state": "captured", "since": SINCE}, ["7/1", "2/1", "4/4", "4/3", "4/1"]),
+    ({"since": SINCE}, ["7/1", "2/1", "8/1", "4/4", "4/3", "4/1"]),
+    ({"state": "captured", "box": [4]}, ["4/4", "4/3", "4/2", "4/1"]),
+    ({"state": "captured", "box": [3]}, []),  # card 2/1 is in box 2 (its sidecar's claim of box 3 does not count)
     ({"state": "captured", "box": [5]}, []),
     ({"state": "captured", "box": [7]}, ["7/1"]),
     ({"state": "identified"}, ["8/1"]),
@@ -944,7 +983,7 @@ def _equivalence_world(relocated: bool) -> None:
 
     - content-store photographs whose names sort the opposite way to their positions (order);
     - 4/3 whose sidecar claims 4/7, a position no card holds, and 4/4 whose sidecar claims 4/1, another captured card's;
-    - 2/1 whose sidecar claims box 3, where a captured card with no photograph, 3/1, sits (the `box` term reads what the sidecar recorded);
+    - 2/1 whose sidecar claims box 3, where a captured card with no photograph, 3/1, sits (the `box` term reads the card's drawer, box 2);
     - 5/1, 5/2 and 3/1: captured cards with no photograph; 8/1: an identified card with one;
     - 7/1: a captured card whose only photograph is at the legacy `(box, index)` address;
     - two photographs no card is at: 4/9 in the content store and 6/1 at the legacy address.
@@ -1007,14 +1046,58 @@ def _view(captures, home: Path) -> list:
     return [(capture.key, str(capture.photo.relative_to(home)) if home in capture.photo.parents else str(capture.photo)) for capture in captures]
 
 
-def _full_scan(selection, home: Path) -> list:
+def _card_places(home: Path, inventory) -> dict:
+    """`{photograph path: (box, index, game)}` for every card's photograph, at its name and at its legacy address, read off the
+    card records here and not through `selection_mod`. A drawer term judges a photograph by its card's drawer where it has one
+    (D180), so the reference needs the same map."""
+    places: dict = {}
+    for card in inventory.cards.values():
+        place = (card.box, card.index, str(card.game or games.DEFAULT_GAME).strip().lower())
+        if photos.is_photo_cid(card.cid):
+            places[os.fspath(photos.path(card.cid, home))] = place
+        if card.box is not None and card.index is not None:
+            places.setdefault(os.fspath(photos.legacy_path(card.box, card.index, home)), place)
+    return places
+
+
+class _JudgedByRecord:
+    """A scanned capture seen through its card's record: `box`, `index` and `game_or_default` are the card's, and every other
+    field (the key, the photograph) is the sidecar's. The drawer terms read those three, so `narrow` judges the card's drawer
+    without a keyword it may not take."""
+
+    def __init__(self, capture, place) -> None:
+        self._capture = capture
+        self.box, self.index, self.game_or_default = place
+
+    def __getattr__(self, name):
+        return getattr(self._capture, name)
+
+
+def _full_scan(selection, home: Path, run_keys=None, store: bool = True) -> list:
     """The reference: `sidecar.scan` over every photograph under both roots, then `narrow`. Written out here and not read
-    from `selection_mod.resolve`, so the reference is the scan itself and never the code under test."""
+    from `selection_mod.resolve`, so the reference is the scan itself and never the code under test. Where a store file
+    exists a photograph of a card is judged by that card's record (`_card_places`, D180), and a stray by its sidecar, so the
+    reference judges as the resolver does. `store=False` reads no store, for a world with no store file, where every photograph is judged
+    by its sidecar."""
     found: list = []
     for root in (home / "captures" / "cards", photos.root(home)):
         if root.is_dir():
             found += sidecar.scan(root)
-    return _view(selection_mod.narrow(selection, found, inventory=Store().read().inventory), home)
+    inventory = Store().read().inventory if store else None
+    if inventory is not None:
+        places = _card_places(home, inventory)
+        found = [_JudgedByRecord(c, places[os.fspath(c.photo)]) if os.fspath(c.photo) in places else c for c in found]
+    return _view_at_record(selection_mod.narrow(selection, found, inventory=inventory, run_keys=run_keys), home)
+
+
+def _view_at_record(captures, home: Path) -> list:
+    """`_view`, with a capture that has a card keyed at the card's record position, as `resolve` returns it (waiting-page item
+    178): a card moved after its capture is keyed by where its record puts it, and a stray by its sidecar."""
+    out = []
+    for capture in captures:
+        key = f"{capture.box}/{capture.index}" if isinstance(capture, _JudgedByRecord) and capture.has_position else capture.key
+        out.append((key, str(capture.photo.relative_to(home)) if home in capture.photo.parents else str(capture.photo)))
+    return out
 
 
 def check_selection_scan_equivalence(checks: Checks) -> None:
@@ -1061,11 +1144,15 @@ STRAY_CARDS = (
 # Photographs no card owns: two in the content store and one at the legacy address (None), `(digest char, position claimed)`.
 STRAY_ORPHANS = (("d", (4, 1)), ("c", (5, 2)), (None, (4, 1)))
 # `(payload, the chosen cards' own photographs in scan order, strays the full scan keeps and the answer must not)`.
+# The count is what the full scan keeps that the answer must not return. A `state` or `since` term keeps the positions its
+# chosen cards hold, by record (waiting-page item 178), so card 4/2's photograph (`e`, captured OLD, identified) is dropped by
+# `state` and by `since`, and a stray keeps its sidecar's position: `d` and the legacy one claim 4/1, and `c` claims 5/2.
 STRAY_CASES = (
-    ({"state": "captured"}, ("L", "X"), 4),
-    ({"since": SINCE}, ("L", "Z", "X"), 4),
-    ({"state": "captured", "since": SINCE}, ("L", "X"), 4),
-    ({"state": "captured", "box": [4]}, ("X",), 2),  # the box term drops the strays that claim box 5
+    ({"state": "captured"}, ("L", "X"), 3),
+    ({"since": SINCE}, ("L", "Z", "X"), 3),
+    ({"state": "captured", "since": SINCE}, ("L", "X"), 3),
+    # The box term drops `c`, which claims box 5. `e` is in box 4 by its record, and `state` drops it.
+    ({"state": "captured", "box": [4]}, ("X",), 2),
 )
 
 
@@ -1175,6 +1262,425 @@ def check_selection_reads_under_the_given_home(checks: Checks) -> None:
                 "10. the fixture can tell: with `home` dropped on the way into `_keyed`, both answers change",
                 f"{dropped}",
             )
+
+
+# --------------------------------------------------------------------------- the store's answer without a scan
+
+# A drawer, id, section or game term with no state, time, key or run is answered by the store's columns when every
+# photograph under the roots belongs to a card (`selection._places` reports no stray), and by the scan otherwise.
+# A run reads the photographs of its own keys and never lists the roots. Rule 5 does not hold these as rows: its
+# photograph guard lists the roots once, which rule 5 counts as walk, so the one listing is checked here instead.
+RUN_NAME = "r1"
+CLEAN_GAMES = ("pokemon", None, "riftbound")  # None: a card with no game claim, the default game
+FORM_SIZES = (0, 300)  # the empty store and a full one
+STRAY = _digest("a")  # a photograph no card owns, claiming card 3/1
+
+
+def _clean_world(count: int) -> tuple:
+    """A store of `count` cards with a photograph and a sidecar each, every photograph owned by its card and every sidecar
+    agreeing with it: the state the store's answer is exact for. Returns `(bids, keys)`: the permanent id of box 3, 5 and 7,
+    and the position keys of the first tenth of the cards, which is the run's keys."""
+    bids: dict = {}
+    placed: list = []
+    with Store().write() as snapshot:
+        inv = snapshot.inventory
+        for number in (3, 5, 7):
+            bids[number] = inv.ensure_box(number).bid
+        for i in range(count):
+            box = 7 if i % 11 == 0 else (3 if i % 3 else 5)
+            game = CLEAN_GAMES[i % 3] if box == 3 else "riftbound"
+            claims = {"game": game} if game else {}
+            cid = fake_cid(f"clean-{i}")
+            card, _ = inv.allocate_capture(box, cid=cid, **claims)
+            card.state = master.CAPTURED if i % 4 else master.IDENTIFIED
+            card.captured_at = NEW if i % 5 else OLD
+            placed.append((box, card.index, cid, claims))
+        three = inv.ensure_box(3)  # two dividers at every size, so section 2 names a real section in the empty store too
+        three.sections = [1, max(2, count // 4)]
+        inv.boxes[3] = three
+    for box, index, cid, claims in placed:
+        photos.write(cid, photograph())
+        photos.write_sidecar(cid, photos.claims_payload(box, index, claims))
+    keys = [f"{box}/{index}" for box, index, _, _ in placed[: max(10, count // 10)]]
+    return bids, keys
+
+
+def _run_keys_of(keys: list):
+    """The run `RUN_NAME` names `keys`, and every other name names none."""
+    return lambda name: list(keys) if name == RUN_NAME else []
+
+
+def _forms(bids: dict, keys: list) -> tuple:
+    """Every form the equivalence holds: the drawer, id, section and game terms, a run, and the forms the store already answered.
+    A `keys` form needs at least one key, which an empty store does not have (`keys` refuses an empty list)."""
+    forms = (
+        {"box": [7]}, {"box": [3]}, {"box": [5]}, {"box": [3, 5]}, {"box": [3, 3]}, {"box": [9]},
+        {"bid": [bids[3]]}, {"bid": [bids[5], bids[3]]},
+        {"box": [3], "section": 1}, {"box": [3], "section": 2}, {"bid": [bids[3]], "section": 2},
+        {"game": "pokemon"}, {"game": "riftbound"},
+        {"box": [3], "game": "pokemon"}, {"box": [5], "game": "pokemon"},
+        {"box": [3], "state": "captured"}, {"game": "riftbound", "since": SINCE},
+        {"box": [3], "keys": keys[:5]}, {"run": RUN_NAME}, {"run": RUN_NAME, "box": [3]},
+        {"run": "none"}, {"state": "captured"}, {"keys": keys[:5]},
+    )
+    return tuple(form for form in forms if keys or "keys" not in form)
+
+
+def _lists_once(payload: dict, keys: list) -> bool:
+    """Whether `resolve` lists the photograph roots once for this form: the photograph guard's one listing. A state or time term
+    reads no guard. A drawer, id, section or game term reads it. A keys term reads it when there is a key. A run reads it only
+    when the run names a key: a run with no key selects no card and skips the guard."""
+    if "state" in payload or "since" in payload:
+        return False
+    if "keys" in payload:
+        return bool(keys)
+    if "run" in payload:
+        return payload["run"] == RUN_NAME and bool(keys)
+    return True
+
+
+def _listed(home: Path) -> int:
+    """The directory entries one listing of the photograph roots returns, as `selection.roots` names them (`captures/cards`, and
+    the content store where it is). Counted outside the meter, so it is what `_Meter`'s walk count reads for one listing."""
+    total = 0
+    for root in (home / "captures" / "cards", photos.root(home)):
+        if root.is_dir():
+            for _, dirs, names in os.walk(root):
+                total += len(dirs) + len(names)
+    return total
+
+
+def _resolve_counted(payload: dict, run_keys) -> tuple:
+    """`(captures, counts)`: one `resolve` of `payload` under the meter. `counts` holds `scan` and `walk` among the others."""
+    with _Meter() as meter:
+        got, _ = selection_mod.resolve(
+            selection_mod.parse(dict(payload)), files.home(),
+            read_inventory=lambda: Store().read().inventory, run_keys=run_keys,
+        )
+    return got, dict(meter.counts)
+
+
+def check_store_answers_without_a_walk(checks: Checks) -> None:
+    """Every form `resolve` answers on a stray-free world makes no `sidecar.scan`. A form the photograph guard reads (a drawer,
+    id, section or game term, a keys term, or a run that names a key) lists the photograph roots once, and no other form
+    lists them: a state or time term, and a run with no key. At the empty store and a full one."""
+    checks.note("")
+    checks.note("STORE ANSWERS WITHOUT A SCAN — no form makes a sidecar.scan; the forms the guard reads list the roots once")
+    for size in FORM_SIZES:
+        with run_folder() as run, isolated_home(run):
+            home = files.home()
+            bids, keys = _clean_world(size)
+            listed = _listed(home)
+            checks.equal(listed > 0, bool(size), f"14. the fixture: the photograph roots hold entries at {size} cards")
+            for payload in _forms(bids, keys):
+                _, counts = _resolve_counted(payload, _run_keys_of(keys))
+                label = f"{payload} at {size} cards"
+                checks.equal(counts["scan"], 0, f"14. {label} makes no sidecar.scan")
+                want = listed if _lists_once(payload, keys) else 0
+                checks.equal(counts["walk"], want, f"14. {label} lists the photograph roots {'once' if want else 'not at all'}")
+
+
+def check_selection_forms_equal_the_scan(checks: Checks) -> None:
+    """`resolve` answers every form as the scan plus `narrow` does: the same cards, the same photographs, in the same order.
+    The world holds no stray, so the store's answer and the scan's have no reason to differ. At the empty store and a full one."""
+    checks.note("")
+    checks.note("SELECTION FORMS — resolve answers each form as the full scan plus narrow does, key for key and in order")
+    for size in FORM_SIZES:
+        with run_folder() as run, isolated_home(run):
+            home = files.home()
+            bids, keys = _clean_world(size)
+            run_keys = _run_keys_of(keys)
+            if size:
+                kept = _full_scan(selection_mod.parse({"box": [3]}), home, run_keys)
+                checks.ok(bool(kept), f"15. the fixture: the full scan keeps cards in box 3 at {size} cards")
+            for payload in _forms(bids, keys):
+                want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys)
+                got, _ = _resolve_counted(payload, run_keys)
+                checks.equal(_view(got, home), want, f"15. {payload} at {size} cards: resolve answers as the scan does")
+
+
+def check_stray_photograph_takes_the_scan(checks: Checks) -> None:
+    """A photograph no card owns sends a drawer, id, section, game, keys or run term to the scan, and the answer is the scan's:
+    the stray is in it, because its sidecar claims card 3/1's position, a key of the run and of the keys term, and the scan
+    judges by the sidecar."""
+    checks.note("")
+    checks.note("STRAY PHOTOGRAPH — one photograph no card owns sends a drawer, id, section, game, keys or run term to the scan")
+    with run_folder() as run, isolated_home(run):
+        home = files.home()
+        bids, keys = _clean_world(300)
+        photos.write(STRAY, photograph())
+        photos.write_sidecar(STRAY, photos.claims_payload(3, 1, {}))
+        stray = str(photos.path(STRAY).relative_to(home))
+        run_keys = _run_keys_of(keys)
+        for payload in (
+            {"box": [3]}, {"box": [3, 5]}, {"bid": [bids[3]]}, {"game": "pokemon"}, {"box": [3], "section": 1},
+            {"keys": keys[:5]}, {"box": [3], "keys": keys[:5]}, {"run": RUN_NAME}, {"run": RUN_NAME, "box": [3]},
+        ):
+            want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys)
+            checks.equal([p for _, p in want if p == stray], [stray], f"16. the fixture: the scan keeps the stray for {payload}")
+            got, counts = _resolve_counted(payload, run_keys)
+            checks.equal(counts["scan"], 1, f"16. {payload} with a stray photograph makes one sidecar.scan")
+            checks.equal(_view(got, home), want, f"16. {payload} with a stray photograph answers as the scan does")
+
+
+def check_no_store_takes_the_scan(checks: Checks) -> None:
+    """With no store file, a drawer, game, keys or run term takes the scan, answers as the scan does, and creates no store file.
+    A `bid` names a drawer the store holds, so with no store file it is refused as an unknown id, and the refusal creates no
+    store file either."""
+    checks.note("")
+    checks.note("NO STORE FILE — a drawer, game, keys or run term scans, a bid is refused, and a free read creates no store")
+    with run_folder() as run, isolated_home(run):
+        home = files.home()
+        store = db.path(files.inventory_dir())
+        for i in range(300):
+            cid = fake_cid(f"bare-{i}")
+            photos.write(cid, photograph())
+            photos.write_sidecar(cid, photos.claims_payload(3 if i % 3 else 5, i // 3 + 1, {"game": "pokemon"} if i % 2 else {}))
+        checks.ok(not store.is_file(), "17. the fixture: there is no store file")
+        run_keys = _run_keys_of(["3/1", "3/2", "5/1"])
+        for payload in (
+            {"box": [3]}, {"box": [3, 5]}, {"game": "pokemon"}, {"box": [3], "game": "pokemon"},
+            {"keys": ["3/1", "3/2"]}, {"run": RUN_NAME}, {"run": RUN_NAME, "box": [3]},
+        ):
+            want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys, store=False)
+            checks.ok(bool(want), f"17. the fixture: the scan keeps cards for {payload}")
+            got, counts = _resolve_counted(payload, run_keys)
+            checks.equal(counts["scan"], 1, f"17. {payload} with no store file makes one sidecar.scan")
+            checks.equal(_view(got, home), want, f"17. {payload} with no store file answers as the scan does")
+            checks.ok(not store.exists(), f"17. {payload} with no store file creates no store file")
+        # A bid with no store file: the id is unknown, so it is refused with the same sentence an open store gives, and the
+        # refusal reads the store only after the file is looked for. It answers no scan, so there is no scan count to hold.
+        refusal = None
+        try:
+            selection_mod.resolve(
+                selection_mod.parse({"bid": [1]}), home,
+                read_inventory=lambda: Store().read().inventory, run_keys=run_keys,
+            )
+        except selection_mod.SelectionError as exc:
+            refusal = str(exc)
+        checks.ok(
+            refusal is not None and "No drawer has the permanent id 1" in refusal,
+            "17. {'bid': [1]} with no store file is refused as an unknown id", f"resolve answered: {refusal!r}",
+        )
+        checks.ok(not store.exists(), "17. {'bid': [1]} with no store file creates no store file")
+
+
+def check_moved_card_judged_by_its_record(checks: Checks) -> None:
+    """A card moved after its capture is in the drawer its card record names, and is keyed where its record puts it (waiting-page
+    item 178). Its sidecar still names the drawer and position it left (D183 leaves sidecars alone). So a card moved to box 5
+    is out of box 3 and in box 5, at 5/1: its claim key is 5/1 (`_send_keys`), its press scopes as box 5, bid 2, and `state`
+    and `since` include it. With a stray the press scans, and the scan judges the card by its record too, while the stray is
+    judged by its sidecar."""
+    checks.note("")
+    checks.note("MOVED CARD — a card is in the drawer and at the position its record names, not the ones its sidecar still names")
+    for with_stray in (False, True):
+        setting = "with a stray" if with_stray else "no stray"
+        scans = 1 if with_stray else 0
+        with run_folder() as run, isolated_home(run):
+            home = files.home()
+            moved_cid = fake_cid("moved-card")
+            with Store().write() as snapshot:
+                snapshot.inventory.ensure_box(3)  # box 3 first, so box 5 is the second drawer and its id is 2
+                card, _ = snapshot.inventory.allocate_capture(5, cid=moved_cid)
+                card.state, card.captured_at = master.CAPTURED, NEW
+                checks.equal((card.box, card.index, snapshot.inventory.box(5).bid), (5, 1, 2), f"18. the fixture: the moved card is at 5/1 in box id 2 ({setting})")
+            photos.write(moved_cid, photograph())
+            photos.write_sidecar(moved_cid, photos.claims_payload(3, 1, {}))  # the drawer and position it left
+            moved_view = ("5/1", str(photos.path(moved_cid, home).relative_to(home)))
+            if with_stray:
+                photos.write(STRAY, photograph())
+                photos.write_sidecar(STRAY, photos.claims_payload(3, 9, {}))
+            stray_view = ("3/9", str(photos.path(STRAY, home).relative_to(home))) if with_stray else None
+            for payload, want, expected_scans in (
+                ({"box": [3]}, [stray_view] if with_stray else [], scans),
+                ({"box": [5]}, [moved_view], scans),
+                ({"state": "captured"}, [moved_view], 0),
+                ({"state": "captured", "box": [5]}, [moved_view], 0),
+                ({"state": "captured", "box": [3]}, [], 0),
+                ({"since": SINCE}, [moved_view], 0),
+            ):
+                label = f"{payload} ({setting})"
+                checks.equal(_full_scan(selection_mod.parse(dict(payload)), home), want, f"18. the fixture: the scan keys the moved card at its record for {label}")
+                got, counts = _resolve_counted(payload, None)
+                checks.equal(counts["scan"], expected_scans, f"18. {label} makes {expected_scans} sidecar.scan")
+                checks.equal(_view(got, home), want, f"18. {label}: the moved card is in the drawer and at the position its record names")
+                if payload == {"box": [5]}:
+                    checks.equal(pipeline_routes._send_keys(got), ["5/1"], f"18. the box 5 press claims ['5/1'] ({setting})")
+                    scope = pipeline_routes._scope_for_send(got)
+                    checks.equal(
+                        None if scope is None else {"box": scope["box"], "bid": scope["bid"]}, {"box": 5, "bid": 2},
+                        f"18. the box 5 press scopes as box 5, bid 2 ({setting})",
+                    )
+
+
+def check_no_store_for_section_state_and_since(checks: Checks) -> None:
+    """With no store file, `section`, `state` and `since` create no store, as `bid` and the drawer terms already do, and answer
+    from an empty store: a state or time term keeps no card, and a section is the drawer's photographs under the default divider."""
+    checks.note("")
+    checks.note("NO STORE FOR SECTION, STATE AND SINCE — each answers from an empty store and creates no store file")
+    for payload, want in (
+        ({"box": [3], "section": 1}, ["3/1"]),
+        ({"state": "captured"}, []),
+        ({"since": SINCE}, []),
+    ):
+        with run_folder() as run, isolated_home(run):
+            home = files.home()
+            cid = fake_cid("bare-section")
+            photos.write(cid, photograph())
+            photos.write_sidecar(cid, photos.claims_payload(3, 1, {}))
+            store = db.path(files.inventory_dir())
+            checks.ok(not store.is_file(), f"19. the fixture: there is no store file for {payload}")
+            got, _ = _resolve_counted(payload, None)
+            checks.equal(_view(got, home), [(key, str(photos.path(cid, home).relative_to(home))) for key in want], f"19. {payload} with no store file answers from an empty store")
+            checks.ok(not store.exists(), f"19. {payload} with no store file creates no store file")
+
+
+def _run_photo_identities(run_dir) -> list:
+    """`(photo_sha256, digest of the photo's content name)` for each card a run's answers hold, in key order. Read from the
+    identifications the run wrote, so the fixture asserts what a run records, whatever the reader of it does."""
+    cards = runs.open_run(run_dir).read_identifications()["cards"]
+    return [
+        (card.get("photo_sha256"), photos.digest_of(Path(str(card.get("photo") or "")).stem))
+        for _, card in sorted(cards.items())
+    ]
+
+
+def _moved_card_world() -> tuple:
+    """The moved-card world of `check_waiting_route_judges_moved_card`, built the way the product moves a card. Card 3/1 and
+    card 3/2 are photographed and captured, and two runs naming both are recorded BEFORE the move: one whose photographs
+    carry their content names (a digest each), and one whose answers carry only a legacy photo string, with no digest and no
+    content name. Then `Inventory.move_card` leaves a MOVED tombstone at 3/1 and a transplant at 5/1 that keeps the
+    photograph's name. The sidecar still claims 3/1 (D183 leaves sidecars alone). Returns `(the run with digests, the legacy
+    run, the re-shot run, the moved card's cid, the neighbor's cid)`, the runs as directories. The re-shot run is the digest
+    run with 3/1's `photo_sha256` set to a digest of other bytes, as a re-shot card's entry carries: its name still says the
+    card's own cid."""
+    moved_cid, neighbor_cid = fake_cid("waiting-moved"), fake_cid("waiting-neighbor")
+    with Store().write() as snapshot:
+        inventory = snapshot.inventory
+        moved, _ = inventory.allocate_capture(3, cid=moved_cid)
+        moved.state, moved.captured_at = master.CAPTURED, NEW
+        near, _ = inventory.allocate_capture(3, cid=neighbor_cid)
+        near.state, near.captured_at = master.CAPTURED, NEW
+    photos.write(moved_cid, photograph())
+    photos.write_sidecar(moved_cid, photos.claims_payload(3, 1, {}))  # the position it left
+    photos.write(neighbor_cid, photograph())
+    photos.write_sidecar(neighbor_cid, photos.claims_payload(3, 2, {}))
+    cards = [(3, 1, "Moved Card", "1", None), (3, 2, "Neighbor", "2", None)]
+    digests = runs.create("t7-waiting-before")
+    digests.write_identifications(identifications_for(cards))
+    legacy = runs.create("t7-waiting-legacy")
+    payload = identifications_for(cards)
+    for box, index, *_ in cards:
+        payload["cards"][master.position_key(box, index)]["photo"] = str(capture_server.legacy_photo_path(box, index))
+    legacy.write_identifications(payload)
+    reshot = runs.create("t7-waiting-reshot")
+    shot = identifications_for(cards)
+    shot["cards"][master.position_key(3, 1)]["photo_sha256"] = fake_cid("waiting-re-shot")
+    reshot.write_identifications(shot)
+    with Store().write() as snapshot:
+        snapshot.inventory.move_card("3/1", 5)
+    return digests.directory, legacy.directory, reshot.directory, moved_cid, neighbor_cid
+
+
+def check_waiting_route_judges_moved_card(checks: Checks) -> None:
+    """`POST /pipeline/waiting` keys a moved card by its record in every form of the selection, and a `moved` selection
+    answers nothing. `check_moved_card_judged_by_its_record` builds its moved card by allocating straight into box 5, so the
+    store has no tombstone and a `moved` selection has nothing to find. This world is built the way the product moves a card
+    (`_moved_card_world`): the answer is the record's keys in every form, and the tombstone is no answer because it holds no
+    photograph. A run recorded before the move names 3/1 and 3/2 and returns the moved card once, at 5/1, whether it names its
+    photographs by digest, by a legacy photo string alone (then the sidecar key decides), or by a digest that differs from the
+    name's (a re-shot card). The over-selection guard is a
+    second world: a card captured after the move, whose photograph claims the freed slot's key 3/1, is not in a run that
+    records digests. The product cannot file a new record at 3/1 (the tombstone keeps the key and `next_index` is a
+    high-water mark), so that card's record is 3/3 and only its photograph's claim is 3/1."""
+    checks.note("")
+    checks.note("WAITING ROUTE, MOVED CARD — every form of the waiting answer keys a moved card by its record")
+    with run_folder() as run, isolated_home(run):
+        home = files.home()
+        run_digests, run_legacy, run_reshot, moved_cid, neighbor_cid = _moved_card_world()
+        # THE SCOPE FIRST (P7): the cases below depend on a tombstone at 3/1, a captured transplant at 5/1 with the moved
+        # photograph's name, and a captured card at 3/2. Without them the answers say nothing about the moved card.
+        inventory = Store().read().inventory
+        tombstone, landed = inventory.cards.get("3/1"), inventory.cards.get("5/1")
+        checks.equal(
+            (None if tombstone is None else tombstone.state, None if landed is None else (landed.state, landed.cid)),
+            (master.MOVED, (master.CAPTURED, moved_cid)),
+            "20. the fixture: 3/1 is the moved tombstone and 5/1 the captured card with the moved photograph's name",
+        )
+        neighbor = inventory.cards.get("3/2")
+        checks.equal(
+            None if neighbor is None else (neighbor.state, neighbor.cid), (master.CAPTURED, neighbor_cid),
+            "20. the fixture: 3/2 is the captured neighbor, and no card holds 3/1 but the tombstone",
+        )
+        # THE RUNS' SCOPE: the digest run names both photographs by digest, and the legacy run names them by a photo string
+        # with no digest and no content name, which is the one shape that falls back to the sidecar key.
+        checks.equal(
+            [digest for _, digest in _run_photo_identities(run_digests)], [moved_cid, neighbor_cid],
+            "20. the fixture: the run recorded before the move names its photographs by digest",
+        )
+        checks.equal(
+            _run_photo_identities(run_legacy), [(None, None), (None, None)],
+            "20. the fixture: the legacy run names its photographs by a legacy photo string, with no digest",
+        )
+        # A RE-SHOT CARD: its entry's photo_sha256 is the digest of the bytes it was re-shot as, while its name is still the
+        # card's own cid, so the two digests differ for the moved card's photograph.
+        checks.equal(
+            _run_photo_identities(run_reshot), [(fake_cid("waiting-re-shot"), moved_cid), (None, neighbor_cid)],
+            "20. the fixture: the re-shot run's moved photograph has a photo_sha256 that differs from its name's digest",
+        )
+        # A run recorded after the move names the cards at their record positions, which is what a press makes.
+        run_after = runs.create("t7-waiting-after")
+        run_after.write_identifications(identifications_for([(5, 1, "Moved Card", "1", None), (3, 2, "Neighbor", "2", None)]))
+        paths = [str(photos.root(home))]
+        both = ["3/2", "5/1"]
+        for label, payload, want in (
+            ("state captured", {"state": "captured"}, both),
+            ("keys", {"keys": both}, both),
+            ("run recorded after the move", {"run": run_after.directory.name}, both),
+            ("run recorded before the move, by digest", {"run": run_digests.name}, both),
+            ("run recorded before the move, by a legacy photo string", {"run": run_legacy.name}, both),
+            ("run recorded before the move, with a re-shot photograph", {"run": run_reshot.name}, both),
+            ("no terms", {}, both),
+            ("paths", {"paths": paths}, both),
+            ("paths and keys", {"paths": paths, "keys": both}, both),
+            ("paths and state captured", {"paths": paths, "state": "captured"}, both),
+            ("state moved", {"state": "moved"}, []),
+            ("paths and state moved", {"paths": paths, "state": "moved"}, []),
+        ):
+            routed = pipeline_routes.do_pipeline_waiting(dict(payload))
+            checks.equal(routed, {"keys": want, "claimed": 0}, f"20. the waiting route answers {label} with the record's keys {want}")
+        # THE MOVED CARD ONCE: the route dedupes its keys, so the photographs each run reads are counted here.
+        for label, name in (
+            ("by digest", run_digests.name),
+            ("by a legacy photo string", run_legacy.name),
+            ("with a re-shot photograph", run_reshot.name),
+        ):
+            read = pipeline_routes._selection_captures(selection_mod.parse({"run": name}))
+            checks.equal(sorted(pipeline_routes._send_keys(read)), both, f"20. the run recorded before the move, {label}, reads the moved card once, at 5/1")
+    # THE OVER-SELECTION GUARD, in a world of its own so the cases above keep their answers. A card captured since the move
+    # has a record at 3/3 and a photograph whose sidecar claims 3/1, the key the run names for the moved card. The run here
+    # records digests, so a card is in it only by its own photograph's digest.
+    with run_folder() as run, isolated_home(run):
+        run_digests, _, _, _, _ = _moved_card_world()
+        checks.ok(
+            all(digest for _, digest in _run_photo_identities(run_digests)),
+            "20. the fixture: the run recorded before the move records digests",
+        )
+        guard_cid = fake_cid("waiting-guard")
+        with Store().write() as snapshot:
+            guard, _ = snapshot.inventory.allocate_capture(3, cid=guard_cid)
+            guard.state, guard.captured_at = master.CAPTURED, NEW
+        photos.write(guard_cid, photograph())
+        photos.write_sidecar(guard_cid, photos.claims_payload(3, 1, {}))
+        placed = Store().read().inventory.cards.get("3/3")
+        checks.equal(None if placed is None else placed.cid, guard_cid, "20. the fixture: the card captured since the move has its record at 3/3")
+        routed = pipeline_routes.do_pipeline_waiting({"run": run_digests.name})
+        checks.ok("3/2" in routed["keys"], "20. the fixture: the run recorded before the move still answers its own neighbor", f"answered: {routed}")
+        checks.ok(
+            "3/3" not in routed["keys"],
+            "20. a run recorded before the move does not return a card captured since the move, into the freed slot's key 3/1",
+            f"answered: {routed}",
+        )
 
 
 # --------------------------------------------------------------------------- the box walk, parsed rows
@@ -2044,6 +2550,13 @@ CHECKS = (
     check_selection_scan_equivalence,
     check_selection_drops_strays,
     check_selection_reads_under_the_given_home,
+    check_store_answers_without_a_walk,
+    check_selection_forms_equal_the_scan,
+    check_stray_photograph_takes_the_scan,
+    check_no_store_takes_the_scan,
+    check_moved_card_judged_by_its_record,
+    check_no_store_for_section_state_and_since,
+    check_waiting_route_judges_moved_card,
     check_box_walk_json_flat,
     check_box_walk_equivalence,
     check_queue_read_flat,

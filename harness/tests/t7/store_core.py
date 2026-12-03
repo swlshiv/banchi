@@ -22,6 +22,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Dict, List, Optional
 from harness.tests import Checks
+from harness.tests.home import run_folder
 from cli import cmd_cards, resolve
 from pipeline import join
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
@@ -31,7 +32,7 @@ from pipeline import join
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
 from server import capture_server
-from store import db, files, master, photos
+from store import db, files, master, photos, rows
 from store.session import Store
 from scripts import serve
 from harness.tests.t7.common import (
@@ -1256,6 +1257,109 @@ def check_rows_len_after_partial_load(checks: Checks) -> None:
         )
 
 
+# --------------------------------------------------------------------------- the rows' select_in
+
+# (key, box, state) of the rows the select_in case reads: forty rows, two drawers, two states.
+SELECT_IN_ROWS = tuple(
+    (f"k{n:03d}", 3 if n % 3 else 5, "captured" if n % 2 else "identified") for n in range(40)
+)
+
+
+def _select_in_spec() -> rows.TableSpec:
+    """A row is `{box, state}`, and both are indexed beside its payload, which is what `select_in` reads."""
+    return rows.TableSpec(
+        "select-in",
+        parse=lambda key, payload: dict(payload),
+        dump=dict,
+        columns=lambda obj: {"box": obj["box"], "state": obj["state"]},
+        column_names=("box", "state"),
+    )
+
+
+def _select_in_table(conn: sqlite3.Connection) -> None:
+    """The table `SqliteSource` reads, holding `SELECT_IN_ROWS` the way `Rows` writes a row."""
+    conn.execute("CREATE TABLE select_in (key TEXT PRIMARY KEY, payload TEXT NOT NULL, box INTEGER, state TEXT)")
+    conn.execute("CREATE INDEX select_in_box ON select_in (box)")
+    conn.executemany(
+        "INSERT INTO select_in VALUES (?, ?, ?, ?)",
+        [(key, json.dumps({"box": box, "state": state}), box, state) for key, box, state in SELECT_IN_ROWS],
+    )
+
+
+def _select_in_expected(live: dict, columns, column: str, values) -> list:
+    """What `select_in` must answer, given the rows as they stand now: `live` maps key to `{box, state}`."""
+    wanted = set(values)
+    return sorted(
+        (key, tuple(row[name] for name in columns))
+        for key, row in live.items()
+        if (key if column == "key" else row[column]) in wanted
+    )
+
+
+def _select_in_steps(checks: Checks, variant: str, table, conn) -> None:
+    """The cases every variant runs, in order, each one reading the rows the one before left. `conn` is the SQLite
+    connection, or None in memory, which has no source to chunk."""
+    live = {key: {"box": box, "state": state} for key, box, state in SELECT_IN_ROWS}
+
+    def step(label: str, columns, column: str, values) -> None:
+        try:
+            got = table.select_in(columns, column, values)
+        except Exception as exc:  # noqa: BLE001 — a raise is a failed answer, named in the failure, not a crash of the run
+            got = f"raised {type(exc).__name__}: {exc}"
+        checks.equal(got, _select_in_expected(live, columns, column, values), f"{variant}: {label}")
+
+    step("a box selection answers its rows, with the columns asked", ("state",), "box", [3])
+    step("a key selection answers the keys it names that exist", ("box",), "key", ["k001", "k004", "k999"])
+    # A loaded row is read live and overrides the stored row: k001 moves to box 5 in place, and k002 is replaced.
+    table["k001"]["box"] = 5
+    live["k001"]["box"] = 5
+    table["k002"] = {"box": 5, "state": "retired"}
+    live["k002"] = {"box": 5, "state": "retired"}
+    step("a loaded row overrides its stored row, out of the box it left", ("state",), "box", [3])
+    step("a loaded row answers in the box it moved to", ("box", "state"), "box", [5])
+    # A deleted row is absent, though its stored row is still there.
+    del table["k003"]
+    del live["k003"]
+    step("a deleted row is absent", ("box",), "key", ["k003", "k004"])
+    # A row born in this session counts.
+    table["k900"] = {"box": 3, "state": "captured"}
+    live["k900"] = {"box": 3, "state": "captured"}
+    step("a new row answers in its box", ("state",), "box", [3])
+    if conn is None:
+        return
+    # Past SQLite's bound-variable limit the answer is read in chunks, and every live row still comes back.
+    original = conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER)
+    conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 7)
+    try:
+        step(
+            "past the variable limit, every live row comes back",
+            ("box", "state"), "key", [f"k{n:03d}" for n in range(30)] + ["k900"],
+        )
+    finally:
+        conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, original)
+
+
+def check_rows_select_in(checks: Checks) -> None:
+    """`Rows.select_in` and `SqliteSource.select_in` answer the rows whose indexed column is one of the values, the same way
+    in memory and on SQLite. A loaded row is read live and overrides its stored row, a deleted row is absent, a row born in
+    the session counts, and a value list past SQLite's variable limit is answered in chunks with every row coming back.
+    The memory variant has no source, so only the SQLite variants can chunk."""
+    checks.note("")
+    checks.note("ROWS SELECT IN — store/rows.py and store/db.py: one answer in memory and on SQLite")
+    spec = _select_in_spec()
+    with run_folder() as run:
+        memory = rows.Rows(spec, objects={key: {"box": box, "state": state} for key, box, state in SELECT_IN_ROWS})
+        _select_in_steps(checks, "in memory", memory, None)
+        for variant, target in (("SQLite in memory", ":memory:"), ("SQLite file", str(Path(run) / "select_in.sqlite"))):
+            conn = sqlite3.connect(target)
+            try:
+                _select_in_table(conn)
+                table = rows.Rows(spec, source=db.SqliteSource(conn, "select_in", ("box", "state")))
+                _select_in_steps(checks, variant, table, conn)
+            finally:
+                conn.close()
+
+
 def check_skus_photos_limit(checks: Checks) -> None:
     """`GET /skus/photos` (`do_skus_photos`, D298) answers at most `SKUS_PHOTOS_LIMIT` SKUs
     per call and refuses more with `too_many_skus`, so a hand-typed query string cannot ask
@@ -2346,6 +2450,7 @@ CHECKS = (
     check_open_read_only_corrupt_main_file,
     check_store_of_record,
     check_rows_len_after_partial_load,
+    check_rows_select_in,
     check_photo_reclaim,
     check_skus_photos_limit,
     check_server_routes,
