@@ -12,8 +12,9 @@ export const CARD = 170
 
 export async function fakeBluetooth(page: Page): Promise<void> {
   await page.addInitScript((service) => {
-    const w = window as unknown as { __writes: string[]; __chooser: number }
+    const w = window as unknown as { __writes: string[]; __chooser: number; __completes: number }
     w.__writes = []
+    w.__completes = 0
     w.__chooser = 0
     const listeners: Array<(e: unknown) => void> = []
     const write = async (data: BufferSource) => {
@@ -23,6 +24,7 @@ export async function fakeBluetooth(page: Page): Promise<void> {
       if (text === 'MOTOR:START') {
         setTimeout(() => { // keep: recorded dealer COMPLETE delay
           const value = new DataView(new TextEncoder().encode('MOTOR:COMPLETE').buffer)
+          w.__completes += 1
           for (const fn of listeners) fn({ target: { value } })
         }, 420)
       }
@@ -170,6 +172,12 @@ export async function slowCapture(
 
 export async function writes(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __writes: string[] }).__writes)
+}
+
+/** Waits until the dispenser has answered COMPLETE `n` times: card `n` has landed. The screen takes a card's
+ *  photo only after its COMPLETE, so a test that puts card `n` in front of the lens waits for it first. */
+export async function cardLanded(page: Page, n: number): Promise<void> {
+  await page.waitForFunction((want) => (window as unknown as { __completes: number }).__completes >= want, n, { timeout: 10_000 })
 }
 
 export const control = (page: Page, name: string) => page.getByRole('button', { name, exact: true })

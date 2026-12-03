@@ -3180,6 +3180,15 @@ export function CaptureScreen() {
   /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
   const mayPhotographRef = useRef<() => boolean>(() => true)
+  /* A press of Capture while the dispenser deals that the dealer refuses says why, under the
+   * dispenser button, for a few seconds. The line replaces the dealer's own in a slot that already
+   * holds two lines, so nothing moves (D118, D313). */
+  const [shutterNote, setShutterNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (shutterNote === null) return
+    const t = setTimeout(() => setShutterNote(null), 4_000)
+    return () => clearTimeout(t)
+  }, [shutterNote])
   /* Where the next card will land, for naming a card whose save has not come back. */
   const nextCardRef = useRef<{ box: number | null; n: number }>({ box: null, n: 1 })
   nextCardRef.current = { box, n: newCardNumber ?? nextForBox ?? 1 }
@@ -5500,7 +5509,13 @@ export function CaptureScreen() {
               block
               icon="camera"
               className="capture-shutter"
-              onClick={() => void doCapture()}
+              onClick={() => {
+                if (dealer.state === 'dealing' && !dealer.mayPhotograph()) {
+                  setShutterNote('The dispenser takes each photo itself. Stop it to take one by hand.')
+                  return
+                }
+                void doCapture()
+              }}
               disabled={shutterDisabled}
               aria-describedby={
                 blockers.length === 1 && blockers[0]?.key === 'camera'
@@ -5543,7 +5558,7 @@ export function CaptureScreen() {
                     : 'Connect Dispenser'}
             </Button>
             <Slot as="p" className="capture-quiet capture-dealer-said">
-              {dealerSaid}
+              {dealer.state === 'dealing' && shutterNote !== null ? shutterNote : dealerSaid}
             </Slot>
 
             {/* FOLD INTO THE BUTTON (owner's ruling): when the camera is the ONLY thing
