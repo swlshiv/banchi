@@ -557,7 +557,7 @@ def _resolve_selection(payload: dict) -> selection_mod.Selection:
         ) from None
 
 
-def _selection_captures(selection: selection_mod.Selection) -> List["sidecar.Capture"]:
+def _selection_captures(selection: selection_mod.Selection, snapshot=None) -> List["sidecar.Capture"]:
     """The photographs this selection is over. Reads the disk, and the store only if asked to.
 
     THE ROUTE SCANS AND NO LONGER SYMLINKS, which is this entry's deletion in one line.
@@ -583,22 +583,23 @@ def _selection_captures(selection: selection_mod.Selection) -> List["sidecar.Cap
     same roots for the same reason, so the fix belongs where both read it. See
     `Selection.roots()`.
     """
-    captures, _ = _resolved(selection)
+    captures, _ = _resolved(selection, snapshot)
     return captures
 
 
-def _resolved(selection: selection_mod.Selection) -> Tuple[List["sidecar.Capture"], int]:
+def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["sidecar.Capture"], int]:
     """`(captures, scanned)` from `selection_mod.resolve`, the one resolver the CLI child uses.
 
     A press with no path reads only the chosen cards' sidecars (keys, a run's keys, or the cards
     its state, capture time, drawer or game choose); a press over paths reads every sidecar
     under them. `scanned` is the number of photographs read,
     for the empty refusal. A named root that is missing or unreadable refuses, naming it.
+    `snapshot` is the request's own store read when it holds one, so the request opens the store once.
     """
 
     def read_inventory():
         try:
-            return Store().read().inventory
+            return (Store().read() if snapshot is None else snapshot).inventory
         except Exception:  # noqa: BLE001 — a store that will not open is not an empty store
             raise PipelineRefusal(
                 HTTPStatus.SERVICE_UNAVAILABLE,
@@ -1091,7 +1092,7 @@ def _unreadable_claim_sentence(exc: Exception) -> str:
     return UNREADABLE_CLAIM_SENTENCE
 
 
-def _claim_conflict(captures: Sequence["sidecar.Capture"]) -> Optional[dict]:
+def _claim_conflict(captures: Sequence["sidecar.Capture"], snapshot=None) -> Optional[dict]:
     """Which of these cards a live submission is already holding, or None. ONE press, ONE answer.
 
     THE COURTESY HALF OF THE GUARD (D174), AND IT IS NOT THE GUARD. The binding one is
@@ -1120,7 +1121,7 @@ def _claim_conflict(captures: Sequence["sidecar.Capture"]) -> Optional[dict]:
     runs, the card count and the server's own sentence.
     """
     try:
-        held = Store().read().submissions
+        held = (Store().read() if snapshot is None else snapshot).submissions
         live = held.live()
     except files.UnreadableClaim as exc:
         # A live claim that will not parse is not "no conflict": the write's own check refuses,
@@ -1775,7 +1776,8 @@ def _preflight(send: Send) -> dict:
     the run would record all need the same list, and the child re-derives it for itself because
     it is a separate process — but nothing on THIS side walks the disk twice for one press.
     """
-    captures, scanned = _resolved(send.selection)
+    snapshot = Store().read()  # the one store read of this request: the selection, the scope and the claims share it
+    captures, scanned = _resolved(send.selection, snapshot)
     if not captures:
         try:
             selection_mod.refuse_empty(send.selection, scanned, files.home())
@@ -1788,18 +1790,18 @@ def _preflight(send: Send) -> dict:
         "exit_code": code,
         "selection": send.selection.describe(),
         "sentence": send.selection.sentence(),
-        "scope": _scope_for_send(captures),
+        "scope": _scope_for_send(captures, snapshot),
         "capture_dirs": [str(root) for root in send.selection.roots(files.home())],
         "console": text,
         # THE SAME COURTESY THE BOX CHECK USED TO BE, IN THE ONE VOCABULARY THAT HAS AN ANSWER
         # FOR EVERY PRESS (D174). Null where nothing is claimed, so a screen branching on it
         # reads exactly as it did when `busy_run` sat beside it.
-        "claimed": _claim_conflict(captures),
+        "claimed": _claim_conflict(captures, snapshot),
         "total": _total(text, captures),
     }
 
 
-def _scope_for_send(captures: Sequence["sidecar.Capture"]) -> Optional[dict]:
+def _scope_for_send(captures: Sequence["sidecar.Capture"], snapshot=None) -> Optional[dict]:
     """Which drawer this press would record, by `pipeline/selection.py`'s one derivation.
 
     THROUGH THE SHARED FUNCTION AND NOT A COPY OF IT. This block is what `_run_box`,
@@ -1810,7 +1812,7 @@ def _scope_for_send(captures: Sequence["sidecar.Capture"]) -> Optional[dict]:
     a different run.
     """
     try:
-        inventory = Store().read().inventory
+        inventory = (Store().read() if snapshot is None else snapshot).inventory
     except Exception:  # noqa: BLE001 — an identity is never worth an unquoted press
         inventory = None
     return selection_mod.scope_block(captures, home=files.home(), inventory=inventory)
@@ -1894,8 +1896,9 @@ def do_pipeline_waiting(payload: dict) -> dict:
     writes nothing.
     """
     send = _resolve_send(payload)
+    snapshot = Store().read()  # the one store read of this request: the selection and the claims share it
     try:
-        keys = _send_keys(_selection_captures(send.selection))
+        keys = _send_keys(_selection_captures(send.selection, snapshot))
     except PipelineRefusal as exc:
         # A selection that names no photograph is an empty answer here, not a refusal: nothing
         # is waiting. Every other refusal (a malformed term, a store that will not open) stands.
@@ -1904,7 +1907,7 @@ def do_pipeline_waiting(payload: dict) -> dict:
         keys = []
     held: set = set()
     try:
-        for _, shared in Store().read().submissions.overlap(keys):
+        for _, shared in snapshot.submissions.overlap(keys):
             held.update(shared)
     except files.UnreadableClaim as exc:  # an unreadable claim is not "no claims"
         raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None
