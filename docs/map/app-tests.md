@@ -194,8 +194,10 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D50`, `D313`
 - `app/tests/unit/copy-rules.unit.ts` — Unit cases for `copyRules.ts`: each rule, true and false, in isolation.
   - Decisions: `D173`
-- `app/tests/unit/dispenser.unit.ts` — `dealer.ts`'s link and paced loop against a fake `navigator.bluetooth` that replays tcg-dealer's recorded sequences (paced loop, empty hopper) plus labeled synthetic ones (fault, silence, lost link, Stop mid-write).
+- `app/tests/unit/dispenser.unit.ts` — `dealer.ts`'s link and paced loop against a fake `navigator.bluetooth` that replays tcg-dealer's recorded sequences (paced loop, empty hopper) plus labeled synthetic ones (fault, silence, lost link, Stop mid-write), and the one-card-one-photo cases: `mayPhotograph` replayed against an owner trace.
   - Decisions: `D316`, `D19`
+- `app/tests/unit/double-fire.fixture.json` — Per deal of an owner motion trace, the ms after START at which the trigger fired; `dispenser.unit.ts` replays it through the dealer.
+  - Decisions: `D316`
 - `app/tests/unit/formatter-homes.unit.ts` — The four formatter homes: the ago phrase (`dates.relativeDate`), the count word and byte size (`kit/dataRules`), the local day key (`dates.localDay`).
   - Decisions: `D5`, `D275`
 - `app/tests/unit/kit-button-queued.unit.ts` — The kit `Button`'s queued face, lifted from the kit source and run without a browser: `data-busy` queued, `aria-busy` and `aria-disabled`, never `disabled`, a press that never reaches the caller; the busy ring and the plain button as controls.
