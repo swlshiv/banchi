@@ -182,8 +182,9 @@ export function FilterCount({
       tabIndex={-1}
       data-ask={card === undefined && onAsk !== undefined ? 'true' : undefined}
     >
-      {/* ONE LINE, ALWAYS: a long filter list ellipsizes rather than wrapping, so a pick never
-          pushes what is under the line (D118). The whole sentence stays in the DOM, so a screen
+      {/* THE SENTENCE IS ONE LINE: a long filter list ellipsizes rather than wrapping, so a pick
+          never pushes what is under the line (D118). The "Which Card?" press (`data-ask`) takes a
+          line of its own below it, so the sentence keeps its full width. The whole sentence stays in the DOM, so a screen
           reader hears all of it, and the title shows it on hover. */}
       {card === undefined ? (
         <span className="bn-filtercount-text" title={figure + by}>
