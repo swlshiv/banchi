@@ -952,9 +952,8 @@ def resolve(
         and selection.since is None
         and not (selection.keys or selection.run)
     )
-    # THE DRAWER TERMS JUDGE BY THE CARD'S RECORD where a photograph has a card, on every path below,
-    # the scan's included, so the store's answer and the scan's agree.
-    drawer_terms = bool(selection.box or selection.bid or selection.section or selection.game)
+    # EVERY PATH BELOW READS THE CARD RECORDS WHEN A STORE EXISTS, the scan's included, so the drawer
+    # terms judge a photograph by its card's record on each and the store's answer and the scan's agree.
     named_by_time_or_state = selection.state is not None or selection.since is not None
     places = None
     knows_every_photograph = True
