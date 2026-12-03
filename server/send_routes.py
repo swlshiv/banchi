@@ -748,17 +748,33 @@ def _receipts() -> List[Tuple[str, dict]]:
     press still deciding or one that was refused before it wrote one, and is skipped.
 
     NOT THE DIRECTORY NAME'S ORDER (the round-4 review). A stamp is the second, then a random
-    tail, so two presses in one second sorted by the tail: the older could read as the newer."""
+    tail, so two presses in one second sorted by the tail: the older could read as the newer.
+
+    EACH RECORD IS A COPY OF THE TOP LEVEL of the one held for its file (`_read_kept`): a caller may
+    set a key on it, as `_live_check` does, and must not edit a value inside it."""
     root = sends_dir()
     if not root.is_dir():
         return []
     out = [
-        (entry.name, _read(entry))
+        (entry.name, dict(_read_kept(entry)))
         for entry in root.iterdir()
         if _STAMP.match(entry.name) and (entry / RECEIPT).is_file()
     ]
     out.sort(key=lambda item: _press_order(*item), reverse=True)
     return out
+
+
+# EACH RECEIPT, PARSED ONCE PER VERSION OF ITS FILE (`files.FileMemo`, ~0.8 MB across the owner's sends).
+# THE RECORD IS SHARED: `_receipts` hands each caller a copy of the top level, which is the level
+# `_live_check` edits, and nobody edits below it. A writer reads with `_read`, never this.
+_RECEIPT_RECORDS = files.FileMemo()
+
+
+def _read_kept(directory: Path) -> dict:
+    try:
+        return _RECEIPT_RECORDS.get(directory / RECEIPT, lambda path: files.read_json(path, {}) or {})
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
 
 
 def _held_stamps(store=None) -> frozenset:

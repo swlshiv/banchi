@@ -1,0 +1,1 @@
+- newest-live-own-file-cache: `server/pipeline_routes.py` `_NEWEST_LIVE` is a single-entry cache keyed on (path, size, mtime_ns), the same job `files.FileMemo` does keyed on (path, inode, mtime_ns, size). It could move onto a `FileMemo` (one home). Left alone: its value is rebuilt from the newest export by name, and the move changes what it keeps between exports.

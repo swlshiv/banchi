@@ -2334,11 +2334,52 @@ def _open_run(name: str) -> Path:
     return directory
 
 
+# A RUN'S MANIFEST, PARSED ONCE PER VERSION OF THE FILE (`files.FileMemo`, ~9 KB a run). Every route that
+# names a run reads it, and the worklist reads each joined run's twice over. THE DICT IS SHARED: a caller
+# reads it and never writes into it.
+_MANIFESTS = files.FileMemo()
+
+
 def _manifest(directory: Path) -> dict:
     try:
-        return json.loads((directory / run_files.MANIFEST).read_text())
+        return _MANIFESTS.get(directory / run_files.MANIFEST, lambda path: json.loads(path.read_text()))
     except (OSError, ValueError):
         return {}
+
+
+# A RUN'S `pricing.json`, PARSED ONCE PER VERSION OF THE FILE. The whole parsed table is held: ~10 MB for
+# the 45 tables on the owner's machine, against ~13 ms of parsing a call. A route edits what it serves
+# (labels, `snap_at`, re-addressed positions), so `_read_pricing` hands out a copy of the levels they edit
+# and never the held document. `deepcopy` was measured at twice the parse; this copy at a twentieth.
+_PRICING_TABLES = files.FileMemo()
+
+
+def _read_pricing(table: Path) -> dict:
+    """A run's `pricing.json` as a document its caller may edit. Raises what `json.loads` of the file
+    raised before: `OSError` for a file that is not there, `ValueError` for one that will not parse.
+
+    COPIED: the top dict, the `skus` list, each entry and each entry's `positions` list and position.
+    NOT COPIED: everything deeper (`row`, `snap`, `presets` and the rest), which no route edits.
+    `_follow_positions`, `_relabel_positions` and the loops that draw a table are the editors; a new
+    one that edits deeper copies there first."""
+    held = _PRICING_TABLES.get(table, lambda path: json.loads(path.read_text("utf-8")))
+    if not isinstance(held, dict):
+        return held
+    out = dict(held)
+    skus = held.get("skus")
+    if isinstance(skus, list):
+        out["skus"] = [_own_entry(entry) for entry in skus]
+    return out
+
+
+def _own_entry(entry):
+    if not isinstance(entry, dict):
+        return entry
+    mine = dict(entry)
+    places = entry.get("positions")
+    if isinstance(places, list):
+        mine["positions"] = [dict(at) if isinstance(at, dict) else at for at in places]
+    return mine
 
 
 def _artifacts(directory: Path) -> List[dict]:
@@ -2775,7 +2816,7 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
         )
 
     try:
-        pricing = json.loads(table.read_text("utf-8"))
+        pricing = _read_pricing(table)
     except (OSError, ValueError) as exc:
         files.log_cause('prices file', exc)
         raise PipelineRefusal(
@@ -2783,9 +2824,9 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
             "pricing_unreadable",
             f"The prices file for this run could not be read because {files.plain_cause(exc)}. Match the run again to rewrite it.",
         ) from None
-    # THE LABELS, RE-RENDERED BEFORE ANYTHING LEAVES (D58). In place on the document just
-    # parsed, which nothing else holds — the file on disk is untouched, exactly as D58 left
-    # `QueueEntry.label`.
+    # THE LABELS, RE-RENDERED BEFORE ANYTHING LEAVES (D58). In place on this call's own copy of
+    # the document (`_read_pricing`), which nothing else holds — the file on disk is untouched,
+    # exactly as D58 left `QueueEntry.label`.
     # ONLY THE WORKLIST'S REQUEST KNOWS WHICH RUNS FOLLOW (`reads.followed`); the single-run
     # route pays no extra read for a screen that draws no worklist.
     if reads is not None and name in reads.followed:
@@ -3060,25 +3101,33 @@ def _run_live_by_sku(
     answer a run whose file is gone should get here: the send will refuse it by name
     (`exports_for`), and this route says what the store knows in the meantime.
     """
-    parsed: Dict[Path, tcgcsv.Export] = {}
-    as_of: Dict[Path, str] = {}
+    # Each export is walked once per version of the file (`_EXPORT_LIVE`), not once per call.
+    live: Dict[Path, Dict[str, "run_resolve.LiveReading"]] = {}
     for path in {p for run in runs for p in run.exports_by_game.values()}:
         try:
-            parsed[path] = tcgcsv.read_export(path)
-            as_of[path] = str(run_files.describe_source(path)["mtime"])
+            live[path] = _EXPORT_LIVE.get(
+                path,
+                lambda p: run_resolve.live_of_export(
+                    tcgcsv.read_export(p), str(run_files.describe_source(p)["mtime"])
+                ),
+            )
         except (OSError, ValueError, KeyError):
             continue
-    # Runs over the same exports share one answer, so each distinct set is walked once.
+    # Runs over the same exports share one answer, so each distinct set is folded once.
     answers: Dict[frozenset, Dict[str, "run_resolve.LiveReading"]] = {}
     out: List[Dict[str, "run_resolve.LiveReading"]] = []
     for run in runs:
-        mine = frozenset(p for p in run.exports_by_game.values() if p in parsed)
+        mine = frozenset(p for p in run.exports_by_game.values() if p in live)
         if mine not in answers:
-            answers[mine] = run_resolve._live_by_sku(
-                {p: parsed[p] for p in mine}, {p: as_of[p] for p in mine}
-            )
+            answers[mine] = run_resolve.newest_readings([live[p] for p in mine])
         out.append(answers[mine])
     return out
+
+
+# EACH EXPORT'S `Total Quantity` PER SKU, WALKED ONCE PER VERSION OF THE FILE. The map is a function of
+# the file alone (its rows and its time, `describe_source`), so it holds no store or corpus state. About
+# 12,000 `LiveReading`s an export, 5 MB over the owner's four exports. THE MAP IS SHARED and never edited.
+_EXPORT_LIVE = files.FileMemo()
 
 
 def _catalog_rows(
@@ -3692,7 +3741,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         summary = _summary(entry, names)
         try:
             if table.is_file():
-                parsed = json.loads(table.read_text("utf-8"))
+                parsed = _read_pricing(table)
             # THE ANSWERS ARE THE CORPUS'S, SCOPED TO THIS RUN (D86, amended). One read for the
             # whole roster would be cheaper and would be wrong: `_run_owes` asks what `emit`
             # would refuse THIS run for, and that question is about this run's own rows.
@@ -5361,6 +5410,31 @@ def _open_markdown(stamp: str) -> Path:
     return _markdowns_dir() / stamp
 
 
+# THE FOUR FIELDS OF A MARKDOWN'S MANIFEST THE LIST DRAWS, kept per version of the file (`files.FileMemo`).
+# The manifest is ~230 KB a markdown and holds a row per SKU; the list needs `at`, `asked`, `source` and
+# how many SKUs, so the memo holds those and not the manifest.
+_MARKDOWN_FACTS = files.FileMemo()
+
+
+def _markdown_facts(manifest: Path) -> Tuple[Any, dict, Any, int]:
+    """`(at, asked, source path, SKU count)` off one markdown manifest; `(None, {}, None, 0)` for a
+    markdown whose manifest is not there. A manifest that will not parse raises `files.StoreError`, as
+    before, and is not kept."""
+    def facts(path: Path) -> Tuple[Any, dict, Any, int]:
+        payload = files.read_json(path, {}) or {}
+        return (
+            payload.get("at"),
+            payload.get("asked") or {},
+            (payload.get("source") or {}).get("path"),
+            len(payload.get("skus") or {}),
+        )
+
+    try:
+        return _MARKDOWN_FACTS.get(manifest, facts)
+    except (FileNotFoundError, NotADirectoryError):
+        return None, {}, None, 0
+
+
 def _markdown_summary(stamp: str) -> dict:
     """One markdown, as the screen needs it: what it asked, and which files exist.
 
@@ -5369,13 +5443,13 @@ def _markdown_summary(stamp: str) -> dict:
     manifest, because the flag could be true of a file somebody deleted.
     """
     directory = _markdowns_dir() / stamp
-    payload = files.read_json(directory / cmd_reprice.MANIFEST, {}) or {}
+    at, asked, source, skus = _markdown_facts(directory / cmd_reprice.MANIFEST)
     return {
         "stamp": stamp,
-        "at": payload.get("at"),
-        "asked": payload.get("asked") or {},
-        "source": (payload.get("source") or {}).get("path"),
-        "skus": len(payload.get("skus") or {}),
+        "at": at,
+        "asked": dict(asked),
+        "source": source,
+        "skus": skus,
         "files": [
             row["name"] for row in _artifacts(directory)
         ],
@@ -7153,6 +7227,23 @@ STOCK_IMAGES = stockimages.StockImages(
 )
 
 
+# THE CATALOGUE LISTS AND PRODUCT INDEXES A HISTORY OR TRENDS READ NEEDS, kept between requests, one
+# `MarketMemory` per cache directory (the harness gives each test its own home, so a directory is the
+# key). Each request still builds its own `Market`, so its user agent (read live, D65), its request count
+# and its attempt latches are its own; only what it read of the catalogue is shared.
+_MARKET_MEMORIES: Dict[str, "pricehistory.MarketMemory"] = {}
+_MARKET_MEMORIES_LOCK = threading.Lock()
+
+
+def _history_market() -> "pricehistory.Market":
+    """The `Market` one history or trends request walks with: disk-cached under `market_cache_dir()`,
+    presenting `_history_user_agent()`, starting warm from the lists earlier requests read."""
+    cache_dir = market_cache_dir()
+    with _MARKET_MEMORIES_LOCK:
+        memory = _MARKET_MEMORIES.setdefault(str(cache_dir), pricehistory.MarketMemory())
+    return pricehistory.Market(cache_dir=cache_dir, user_agent=_history_user_agent(), memory=memory)
+
+
 def _history_user_agent() -> str:
     """The User-Agent `pipeline/pricehistory.py` presents to tcgcsv and infinite-api.
 
@@ -7385,7 +7476,7 @@ def do_product_history(sku: str) -> dict:
         }
 
     # THE ARCHIVE HAS NEVER SWEPT THIS SKU — the one case this route reaches out for itself.
-    market = pricehistory.Market(cache_dir=market_cache_dir(), user_agent=_history_user_agent())
+    market = _history_market()
     try:
         reading = market.reading_for_row(row)
     except pricehistory.Blocked as exc:
@@ -7523,7 +7614,7 @@ def _history_for_entry(entry: dict, wanted: str, source: dict) -> dict:
             "so there is no price history to look up.",
         )
 
-    market = pricehistory.Market(cache_dir=market_cache_dir(), user_agent=_history_user_agent())
+    market = _history_market()
     try:
         reading = market.reading_for_row(row)
     except pricehistory.Blocked as exc:
@@ -7768,7 +7859,7 @@ def _trends_for_entries(
                     product_ids[sku] = bucket.product_id
                     break
 
-    market = pricehistory.Market(cache_dir=market_cache_dir(), user_agent=_history_user_agent())
+    market = _history_market()
     # THE WALK ITSELF NEVER RAISES PAST HERE. `readings_for_rows` catches every
     # `PriceHistoryError` per product and answers refusals alongside readings, which is the
     # right shape for a batch: one unresolvable card must not cost the other forty-five their
