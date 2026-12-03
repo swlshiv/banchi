@@ -476,8 +476,13 @@ jobs:
       - name: Docs audit
         run: make docs-audit
 
-      # `!cancelled()`: a red ready step above must not hide this verdict.
-      - if: ${{ !cancelled() }}
+      # `make lint`'s Python half, at the ruff version requirements.txt pins (one home), through pipx so the job installs no venv. `ruff.toml` holds the rules.
+      - name: Python lint
+        run: pipx run "$(grep -m1 '^ruff==' requirements.txt)" check .
+
+      # `!cancelled()`: a red ready step above must not hide this verdict. Named so `merge.readyChecks` can list it: it runs the shared comment check on the lines the change adds, beside the type and bug lints.
+      - name: Code check
+        if: ${{ !cancelled() }}
         uses: swlshiv/claude-settings/actions/code-check@stable # tracks claude-settings stable
         with:
           base: ${{ github.event.pull_request.base.sha || github.event.before }}
