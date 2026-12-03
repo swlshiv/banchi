@@ -384,9 +384,9 @@ BUDGET = {
     # 12 statements and one store open, shared by the selection and the claims. The card records are read for the record position.
     'POST /pipeline/waiting': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
     'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
-    # 12 statements and one store open. The card records are read once, for `scope_block` and the record position (`_places`).
+    # 12 statements and one store open. `_places` reads the cards of the photographs the request listed, and `scope_block` reads records only for captures with no position.
     'POST /pipeline/preflight': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
-    # 15 statements and one store open: the column read of (box, idx, cid) that proves every photograph is a card's, and the card-record read.
+    # 15 statements and one store open. `_places` looks up the cards of the photographs by content name and by legacy position, one `IN` lookup per chunk.
     'POST /pipeline/preflight keys': {"status": 200, 'sql': 15, 'json_loads': 3, 'store_read': 1, 'read_sidecar': 2},
     # The same keys on the fixture WITH unowned photographs. The keyed guard sends the press to the scan, which reads every
     # sidecar under the roots: correctness over speed where a hand-filed photograph exists, so a stray is never skipped.
@@ -1258,7 +1258,7 @@ def check_selection_reads_under_the_given_home(checks: Checks) -> None:
 # --------------------------------------------------------------------------- the store's answer without a scan
 
 # A drawer, id, section or game term with no state, time, key or run is answered by the store's columns when every
-# photograph under the roots belongs to a card (`selection._every_photograph_has_a_card`), and by the scan otherwise.
+# photograph under the roots belongs to a card (`selection._places` reports no stray), and by the scan otherwise.
 # A run reads the photographs of its own keys and never lists the roots. Rule 5 does not hold these as rows: its
 # photograph guard lists the roots once, which rule 5 counts as walk, so the one listing is checked here instead.
 RUN_NAME = "r1"
@@ -1541,8 +1541,10 @@ def _moved_card_world() -> tuple:
     card 3/2 are photographed and captured, and two runs naming both are recorded BEFORE the move: one whose photographs
     carry their content names (a digest each), and one whose answers carry only a legacy photo string, with no digest and no
     content name. Then `Inventory.move_card` leaves a MOVED tombstone at 3/1 and a transplant at 5/1 that keeps the
-    photograph's name. The sidecar still claims 3/1 (D183 leaves sidecars alone). Returns
-    `(the run with digests, the legacy run, the moved card's cid, the neighbor's cid)`, the runs as directories."""
+    photograph's name. The sidecar still claims 3/1 (D183 leaves sidecars alone). Returns `(the run with digests, the legacy
+    run, the re-shot run, the moved card's cid, the neighbor's cid)`, the runs as directories. The re-shot run is the digest
+    run with 3/1's `photo_sha256` set to a digest of other bytes, as a re-shot card's entry carries: its name still says the
+    card's own cid."""
     moved_cid, neighbor_cid = fake_cid("waiting-moved"), fake_cid("waiting-neighbor")
     with Store().write() as snapshot:
         inventory = snapshot.inventory
@@ -1562,9 +1564,13 @@ def _moved_card_world() -> tuple:
     for box, index, *_ in cards:
         payload["cards"][master.position_key(box, index)]["photo"] = str(capture_server.legacy_photo_path(box, index))
     legacy.write_identifications(payload)
+    reshot = runs.create("t7-waiting-reshot")
+    shot = identifications_for(cards)
+    shot["cards"][master.position_key(3, 1)]["photo_sha256"] = fake_cid("waiting-re-shot")
+    reshot.write_identifications(shot)
     with Store().write() as snapshot:
         snapshot.inventory.move_card("3/1", 5)
-    return digests.directory, legacy.directory, moved_cid, neighbor_cid
+    return digests.directory, legacy.directory, reshot.directory, moved_cid, neighbor_cid
 
 
 def check_waiting_route_judges_moved_card(checks: Checks) -> None:
@@ -1573,7 +1579,8 @@ def check_waiting_route_judges_moved_card(checks: Checks) -> None:
     store has no tombstone and a `moved` selection has nothing to find. This world is built the way the product moves a card
     (`_moved_card_world`): the answer is the record's keys in every form, and the tombstone is no answer because it holds no
     photograph. A run recorded before the move names 3/1 and 3/2 and returns the moved card once, at 5/1, whether it names its
-    photographs by digest or by a legacy photo string alone (then the sidecar key decides). The over-selection guard is a
+    photographs by digest, by a legacy photo string alone (then the sidecar key decides), or by a digest that differs from the
+    name's (a re-shot card). The over-selection guard is a
     second world: a card captured after the move, whose photograph claims the freed slot's key 3/1, is not in a run that
     records digests. The product cannot file a new record at 3/1 (the tombstone keeps the key and `next_index` is a
     high-water mark), so that card's record is 3/3 and only its photograph's claim is 3/1."""
@@ -1581,7 +1588,7 @@ def check_waiting_route_judges_moved_card(checks: Checks) -> None:
     checks.note("WAITING ROUTE, MOVED CARD — every form of the waiting answer keys a moved card by its record")
     with run_folder() as run, isolated_home(run):
         home = files.home()
-        run_digests, run_legacy, moved_cid, neighbor_cid = _moved_card_world()
+        run_digests, run_legacy, run_reshot, moved_cid, neighbor_cid = _moved_card_world()
         # THE SCOPE FIRST (P7): the cases below depend on a tombstone at 3/1, a captured transplant at 5/1 with the moved
         # photograph's name, and a captured card at 3/2. Without them the answers say nothing about the moved card.
         inventory = Store().read().inventory
@@ -1606,6 +1613,12 @@ def check_waiting_route_judges_moved_card(checks: Checks) -> None:
             _run_photo_identities(run_legacy), [(None, None), (None, None)],
             "20. the fixture: the legacy run names its photographs by a legacy photo string, with no digest",
         )
+        # A RE-SHOT CARD: its entry's photo_sha256 is the digest of the bytes it was re-shot as, while its name is still the
+        # card's own cid, so the two digests differ for the moved card's photograph.
+        checks.equal(
+            _run_photo_identities(run_reshot), [(fake_cid("waiting-re-shot"), moved_cid), (None, neighbor_cid)],
+            "20. the fixture: the re-shot run's moved photograph has a photo_sha256 that differs from its name's digest",
+        )
         # A run recorded after the move names the cards at their record positions, which is what a press makes.
         run_after = runs.create("t7-waiting-after")
         run_after.write_identifications(identifications_for([(5, 1, "Moved Card", "1", None), (3, 2, "Neighbor", "2", None)]))
@@ -1617,6 +1630,7 @@ def check_waiting_route_judges_moved_card(checks: Checks) -> None:
             ("run recorded after the move", {"run": run_after.directory.name}, both),
             ("run recorded before the move, by digest", {"run": run_digests.name}, both),
             ("run recorded before the move, by a legacy photo string", {"run": run_legacy.name}, both),
+            ("run recorded before the move, with a re-shot photograph", {"run": run_reshot.name}, both),
             ("no terms", {}, both),
             ("paths", {"paths": paths}, both),
             ("paths and keys", {"paths": paths, "keys": both}, both),
@@ -1627,14 +1641,18 @@ def check_waiting_route_judges_moved_card(checks: Checks) -> None:
             routed = pipeline_routes.do_pipeline_waiting(dict(payload))
             checks.equal(routed, {"keys": want, "claimed": 0}, f"20. the waiting route answers {label} with the record's keys {want}")
         # THE MOVED CARD ONCE: the route dedupes its keys, so the photographs each run reads are counted here.
-        for label, name in (("by digest", run_digests.name), ("by a legacy photo string", run_legacy.name)):
+        for label, name in (
+            ("by digest", run_digests.name),
+            ("by a legacy photo string", run_legacy.name),
+            ("with a re-shot photograph", run_reshot.name),
+        ):
             read = pipeline_routes._selection_captures(selection_mod.parse({"run": name}))
             checks.equal(sorted(pipeline_routes._send_keys(read)), both, f"20. the run recorded before the move, {label}, reads the moved card once, at 5/1")
     # THE OVER-SELECTION GUARD, in a world of its own so the cases above keep their answers. A card captured since the move
     # has a record at 3/3 and a photograph whose sidecar claims 3/1, the key the run names for the moved card. The run here
     # records digests, so a card is in it only by its own photograph's digest.
     with run_folder() as run, isolated_home(run):
-        run_digests, _, _, _ = _moved_card_world()
+        run_digests, _, _, _, _ = _moved_card_world()
         checks.ok(
             all(digest for _, digest in _run_photo_identities(run_digests)),
             "20. the fixture: the run recorded before the move records digests",
