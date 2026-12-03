@@ -610,7 +610,7 @@ def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["
     try:
         return selection_mod.resolve(
             selection, files.home(), read_inventory=read_inventory, run_keys=_run_keys,
-            run_photos=_run_photos,
+            run_photos=lambda name: run_files.open_run(_open_run(name)).photograph_digests(),
         )
     except OSError as failure:
         folder = failure.filename
@@ -623,15 +623,6 @@ def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["
         raise PipelineRefusal(
             HTTPStatus.NOT_FOUND if exc.empty else HTTPStatus.BAD_REQUEST, exc.code, str(exc)
         ) from None
-
-
-def _run_photos(name: str) -> List[str]:
-    """Every photograph a run's own answers name, which tells a moved card from the card that now holds its key."""
-    try:
-        cards = run_files.open_run(_open_run(name)).read_identifications().get("cards")
-    except Exception:  # noqa: BLE001
-        return []
-    return [str(card["photo"]) for card in cards.values() if isinstance(card, dict) and card.get("photo")] if isinstance(cards, dict) else []
 
 
 def _run_keys(name: str) -> List[str]:

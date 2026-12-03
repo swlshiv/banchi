@@ -2001,6 +2001,26 @@ class SqliteSource:
             ).fetchall()
         return [(row[0], row[1]) for row in found]
 
+    def select_in(self, columns: Sequence[str], column: str, values: Sequence[Any]) -> Iterable[Tuple[str, tuple]]:
+        """`(key, columns)` of the rows whose indexed `column` (or `key`) is one of `values`: one
+        `IN` query per chunk of this connection's bound-variable limit, so the statement count is
+        flat in the number of values and the cost follows them, never the table."""
+        for name in (*columns, *(() if column == "key" else (column,))):
+            if name not in self.columns:
+                raise KeyError(f"{self.table} has no indexed column {name!r}")
+        where, params = self._where({})
+        joiner = " AND " if where else " WHERE "
+        size = self.conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) - len(params)
+        found: list = []
+        for start in range(0, len(values), size):
+            chunk = list(values[start : start + size])
+            marks = ",".join("?" * len(chunk))
+            found += self.conn.execute(
+                f"SELECT key, {', '.join(columns)} FROM {self.table}{where}{joiner}{column} IN ({marks}) ORDER BY key",
+                params + chunk,
+            ).fetchall()
+        return [(row[0], tuple(row[1:])) for row in found]
+
     def payloads(self, keys: Sequence[str]) -> Iterable[Tuple[str, str]]:
         """`(key, payload)` for the named keys that exist, whole rows, in one indexed `key IN`
         query per chunk. A chunk is this connection's own bound-variable limit (250,000 on the

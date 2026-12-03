@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from pipeline import games
-from store import clock, files
+from store import clock, files, photos
 
 MANIFEST = "manifest.json"
 # The per-run flock a manifest write holds. Apart from any press's own lock (`match.lock`): this one guards one read-modify-write.
@@ -511,6 +511,29 @@ class Run:
                 f"{self.path(IDENTIFICATIONS)} does not exist — run `banchi identify` first"
             )
         return payload
+
+    def photograph_digests(self) -> Optional[set]:
+        """The digest of every photograph this run's answers name, or None where one cannot be named.
+
+        A DIGEST NAMES A PHOTOGRAPH IN EITHER LAYOUT: `photo_sha256` where the entry has it, else the
+        stem of a content-addressed `photo` (a card's name is its digest, D172). An entry with neither,
+        such as a legacy `photo` path from a run before the move to content names, has no identity
+        here, so the answer is None and the caller reads the run by its keys. Only the frozen
+        `identifications.json` is read, so a store-backed run (which holds none) answers None and this
+        opens no store.
+        """
+        payload = files.read_json(self.path(IDENTIFICATIONS))
+        cards = payload.get("cards") if isinstance(payload, dict) else None
+        if not isinstance(cards, dict) or not cards:
+            return None
+        found = set()
+        for entry in cards.values():
+            entry = entry if isinstance(entry, dict) else {}
+            digest = entry.get("photo_sha256") or photos.digest_of(Path(str(entry.get("photo") or "")).stem)
+            if not digest:
+                return None
+            found.add(digest)
+        return found
 
     def write_identifications(self, payload: Dict[str, Any]) -> None:
         files.write_json(self.path(IDENTIFICATIONS), payload)
