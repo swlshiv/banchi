@@ -31,7 +31,7 @@
   ],
   "owner": "banchi-coordinator",
   "pick": "cut",
-  "rank": 7,
+  "rank": 3,
   "ref": "pricing-suggest spec section 9",
   "status": "open",
   "title": "What should drift alerts do?",

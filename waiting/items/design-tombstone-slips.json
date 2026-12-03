@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The plan lists your grant as pending; it changes how positions count.\nBased on (read): docs/design/ideas/tombstone-slips/notes.md (lines 12-25).\nDeparts from: D58 (a card number counts on-hand cards), D83 (the word tombstone) and record_pull \u2014 a slip takes the slot\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/ideas/tombstone-slips/tombstone-slips.html",
+      "label": "Tombstone slips",
+      "size": {
+        "h": 1967,
+        "w": 1440
+      },
+      "slug": "dm-tombstone-slips"
+    }
+  ],
+  "group": "design-features",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-tombstone-slips",
+  "kind": "decision",
+  "n": 149,
+  "options": [
+    {
+      "gain": "A doubtful slot goes to Review with its photo, with no guess where a card went.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/tombstone-slips/tombstone-slips-1440-light.png"
+        }
+      ],
+      "lose": "One more Review question."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 47,
+  "recommended": "b",
+  "ref": "design-mock/gallery drawing design-tombstone-slips",
+  "short": "Tombstone slips",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Tombstone slips: print a slip that holds each pulled card's slot?",
+  "why": "Fits \"no guess\" in spirit, but three decisions need a ruling first."
+}

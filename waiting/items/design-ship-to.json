@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:30:11-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It touches Orders, the buyer panel, the Ship stage and the Fulfiller card at once.\nBased on (read): orders-ship-to/ship-to-notes.md (items 1-7).\nDeparts from: .orders-panel-shipto, .orders-ship-to and .shipping-ship-to (three looks today) \u2014 one look; the order number goes from 18px to 16px\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/orders-ship-to/ship-to.html",
+      "label": "Ship To line on four screens",
+      "size": {
+        "h": 2200,
+        "w": 1440
+      },
+      "slug": "dm-ship-to"
+    }
+  ],
+  "group": "design-other",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-ship-to",
+  "kind": "decision",
+  "n": 169,
+  "options": [
+    {
+      "gain": "One look on every screen; no separator leads a wrapped line.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/orders-ship-to/ship-to.html"
+        }
+      ],
+      "lose": "The line is one line taller where the buyer differs; the order number shrinks."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 24,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-ship-to",
+  "short": "Ship To line",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Ship To: one two-line parcel line (Ship To, then Bought By) on all four screens?",
+  "why": "Replaces three inconsistent looks with one, in the title case you ruled."
+}

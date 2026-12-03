@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Blind draft, no earlier decision cited.\nBased on (read): review-blind-1-notes.md (lines 21-31).\nDeparts from: main \u2014 adds a Review layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/review-blind-1.html",
+      "label": "Review, Bench and Sorting table",
+      "size": {
+        "h": 1110,
+        "w": 1440
+      },
+      "slug": "dm-review-blind-1"
+    }
+  ],
+  "group": "design-review",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-review-blind",
+  "kind": "decision",
+  "n": 146,
+  "options": [
+    {
+      "gain": "Bench is the plainest path; the Sorting table keeps reference images still so each answer is one comparison.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/review-blind-1.html"
+        }
+      ],
+      "lose": "Bench printings change every card; a pile of one is the Bench with more chrome."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 43,
+  "recommended": "c",
+  "ref": "design-mock/gallery review-blind-1",
+  "short": "Review: Bench or table",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Review answers: Bench (one card at a time) or Sorting table (piles into bins)?",
+  "why": "Review works today; only build if the queue is slow."
+}

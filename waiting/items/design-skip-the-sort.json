@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Held with a plan and no drawing: feeding bought lots unsorted\nBased on (read): docs/design/ideas/plans/p-intake-further.md on branch design-mock/gallery.\nDeparts from: main \u2014 adds feeding bought lots unsorted\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "group": "design-ideas",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-skip-the-sort",
+  "kind": "decision",
+  "n": 158,
+  "options": [
+    {
+      "gain": "You judge a picture, not a sentence.",
+      "how": "A designer draws it; you see the picture here later.",
+      "id": "draw",
+      "key": "a",
+      "label": "Have it drawn",
+      "lose": "One designer run."
+    },
+    {
+      "gain": "No work.",
+      "how": "Stays a plan.",
+      "id": "park",
+      "key": "b",
+      "label": "Park it",
+      "lose": "The idea waits."
+    },
+    {
+      "gain": "Fewer stale plans.",
+      "how": "Plan deleted.",
+      "id": "drop",
+      "key": "c",
+      "label": "Drop it",
+      "lose": "The idea is gone."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 46,
+  "recommended": "b",
+  "ref": "design-mock/gallery drawing design-skip-the-sort",
+  "short": "Skip the sort",
+  "shown": [
+    {
+      "id": "draw",
+      "key": "a",
+      "label": "Have it drawn"
+    },
+    {
+      "id": "park",
+      "key": "b",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "c",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Skip the sort: feed bought lots unsorted, with a free worth-it gate before the paid read?",
+  "why": "No drawing exists yet, so there is nothing to judge."
+}

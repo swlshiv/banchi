@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-03T22:53:13.071Z",
+  "choice": "a",
+  "item": "capture-server-restart",
+  "label": "A: The Coordinator restarts it when you are not capturing",
+  "n": 179,
+  "note": "is there no way to know im not doing anything and so you can just restart the server without asking me?",
+  "optionId": "coordinator-restarts"
+}

@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The first price needing you is on screen at once, but cards of one set no longer sit together.\nBased on (read): pricing-directed-1-notes.md (lines 17-29, 61-64).\nDeparts from: the pricing spec and the \"Send All N SKUs...\" press label \u2014 a queue opening on the next price that needs you\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/pricing-directed-1.html",
+      "label": "Pricing, one question at a time",
+      "size": {
+        "h": 1098,
+        "w": 1440
+      },
+      "slug": "dm-pricing-directed-1"
+    }
+  ],
+  "group": "design-pricing",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-pricing-directed",
+  "kind": "decision",
+  "n": 145,
+  "options": [
+    {
+      "gain": "The first price needing you is on screen; today about nine status lines sit above row 1 of 1,110.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-directed-1.html"
+        }
+      ],
+      "lose": "Cards of one set no longer sit together."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 15,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-pricing-directed",
+  "short": "Pricing: one at a time",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Pricing as one question at a time, with the price table as a second view?",
+  "why": "Answers the biggest pain (nine lines above row 1) most directly."
+}

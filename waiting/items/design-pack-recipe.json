@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Held with a plan and no drawing: packing build and postage per order\nBased on (read): docs/design/ideas/plans/p-supplies-further.md on branch design-mock/gallery.\nDeparts from: main \u2014 adds packing build and postage per order\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "group": "design-ideas",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-pack-recipe",
+  "kind": "decision",
+  "n": 160,
+  "options": [
+    {
+      "gain": "You judge a picture, not a sentence.",
+      "how": "A designer draws it; you see the picture here later.",
+      "id": "draw",
+      "key": "a",
+      "label": "Have it drawn",
+      "lose": "One designer run."
+    },
+    {
+      "gain": "No work.",
+      "how": "Stays a plan.",
+      "id": "park",
+      "key": "b",
+      "label": "Park it",
+      "lose": "The idea waits."
+    },
+    {
+      "gain": "Fewer stale plans.",
+      "how": "Plan deleted.",
+      "id": "drop",
+      "key": "c",
+      "label": "Drop it",
+      "lose": "The idea is gone."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 32,
+  "recommended": "b",
+  "ref": "design-mock/gallery drawing design-pack-recipe",
+  "short": "Pack recipe",
+  "shown": [
+    {
+      "id": "draw",
+      "key": "a",
+      "label": "Have it drawn"
+    },
+    {
+      "id": "park",
+      "key": "b",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "c",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Pack recipe: each order shows its packing build and postage?",
+  "why": "No drawing exists yet, so there is nothing to judge."
+}

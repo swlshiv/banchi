@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:30:11-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Your rulings it draws: the take-off press sits on the retire receipt at once; an unpressed or failed take-off goes on the owed list on Pricing.\nBased on (read): inventory-retire-notes.md (items 1-8) on branch design-mock/gallery; spec docs/specs/master-set.md sections 2 and 5.\nDeparts from: Inventory.RetirePanel and cardState.RETIRE_REASONS (four reasons) and the retire toast, which holds one action \u2014 adds a fifth reason and a second toast action (four toast kit changes)\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/inventory-retire.html",
+      "label": "Retire to master set",
+      "size": {
+        "h": 2060,
+        "w": 1440
+      },
+      "slug": "dm-inventory-retire"
+    }
+  ],
+  "group": "design-other",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-inventory-retire",
+  "kind": "decision",
+  "n": 167,
+  "options": [
+    {
+      "gain": "A master-set copy comes off TCGplayer from the retire receipt itself.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/inventory-retire.html"
+        }
+      ],
+      "lose": "The toast kit needs four changes (second action, no dismiss on press, line updates in place, busy state)."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 25,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-inventory-retire",
+  "short": "Retire to master set",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Retire to master set: add a fifth reason \"Master set\" and a take-off press on the retire receipt?",
+  "why": "Your rulings are already drawn; the toast change is the main cost."
+}

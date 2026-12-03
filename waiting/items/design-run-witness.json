@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It infers a card from its neighbours, which goes against \"never guess an identification\" and D76; the plan lists your grant as pending.\nBased on (read): docs/design/ideas/run-witness/notes.md (line 12) on branch design-mock/feature-ideas; plan question 1 is the grant.\nDeparts from: CLAUDE.md \"Never guess an identification\" and D76 \u2014 a card that fits its run skips a person\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/ideas/run-witness/run-witness.html",
+      "label": "Run witness",
+      "size": {
+        "h": 900,
+        "w": 1440
+      },
+      "slug": "dm-run-witness"
+    }
+  ],
+  "group": "design-features",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-run-witness",
+  "kind": "decision",
+  "n": 147,
+  "options": [
+    {
+      "gain": "A break, playset or set change shows before any words.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/run-witness/run-witness-1440-light.png"
+        }
+      ],
+      "lose": "40 px per strip and a key to learn; breaks the never-guess rule unless you grant it."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 44,
+  "recommended": "c",
+  "ref": "design-mock/gallery drawing design-run-witness",
+  "short": "Run witness",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Run witness: sort order checks each card's identity, so only breaks go to the paid read?",
+  "why": "It needs your grant against a standing rule; park until you decide on that."
+}

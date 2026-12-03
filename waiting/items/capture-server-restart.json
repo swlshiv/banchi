@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-03T12:11:00-06:00",
+  "checked_with": "local_f4b73600-897b-4791-80b5-656073768bef",
+  "context": "Goal: fast capture saves on the live server.\nProblem (risk): the live capture server on port 8000 still runs code from before PR 1169 and PR 1177, so saves stay slow until it restarts, and a restart drops any request in flight, which cannot be undone and is why it needs your word.\nBased on (ruling): ruled:own-goal-dont-wait-on-me (2026-11-14), may be stale: it says not to wait on you when nothing cannot be undone, but a dropped in-flight capture save cannot be undone, and banchi's CLAUDE.md says to ask you before make up ARGS=--restart.\nBased on (notes): the Coordinator reports PR 1169 (merge commit 8c91811ff, set-name cache) and PR 1177 (dea6ee990, file caches) are merged on main; I did not read the server's running code.\nDeparts from: main as the server runs today, on the old code \u2014 the server reloads the merged code.\nWaiting on: the restart waits on your answer; the Coordinator restarts it on a.",
+  "holds": "The server restart waits on this answer.",
+  "home": "the Banchi Coordinator (make up ARGS=--restart)",
+  "id": "capture-server-restart",
+  "kind": "decision",
+  "n": 179,
+  "options": [
+    {
+      "gain": "The save fix and caches go live.",
+      "how": "The Coordinator runs make up ARGS=--restart at a quiet moment.",
+      "id": "coordinator-restarts",
+      "key": "a",
+      "label": "The Coordinator restarts it when you are not capturing",
+      "lose": "A few seconds of server downtime."
+    },
+    {
+      "gain": "You pick the moment.",
+      "how": "You pick the moment and restart it.",
+      "id": "owner-restarts",
+      "key": "b",
+      "label": "You restart it yourself later",
+      "lose": "Saves stay slow until then."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 1,
+  "recommended": "a",
+  "ref": "PR 1169 (8c91811ff, set-name cache); PR 1177 (dea6ee990, file caches)",
+  "repo": "swlshiv/banchi",
+  "short": "Restart capture server",
+  "shown": [
+    {
+      "id": "coordinator-restarts",
+      "key": "a",
+      "label": "The Coordinator restarts it when you are not capturing"
+    },
+    {
+      "id": "owner-restarts",
+      "key": "b",
+      "label": "You restart it yourself later"
+    }
+  ],
+  "status": "open",
+  "title": "Restart the live capture server so the faster saves go live?",
+  "why": "Saves stay slow until the restart, and a few seconds of downtime at a quiet moment costs little."
+}

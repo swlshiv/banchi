@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It departs from one Pull per copy.\nBased on (read): phone-pull-directed-2-notes.md (lines 49-61, 88).\nDeparts from: Fulfillment.tsx one Pull per copy and the Orders walk starting with nothing ticked \u2014 one card per screen, Pull above and Mark Sold below the thumb\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/phone-pull-directed-2.html",
+      "label": "Phone one card per screen",
+      "size": {
+        "h": 1846,
+        "w": 1440
+      },
+      "slug": "dm-phone-pull-directed-2"
+    }
+  ],
+  "group": "design-phone",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-phone-directed2",
+  "kind": "decision",
+  "n": 142,
+  "options": [
+    {
+      "gain": "Place, count and photo fit one folded screen; both buttons sit under the thumb.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/phone-pull-directed-2.html"
+        }
+      ],
+      "lose": "Tabs are one press away."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 23,
+  "recommended": "b",
+  "ref": "design-mock/gallery drawing design-phone-directed2",
+  "short": "Phone: one card/screen",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Phone pull: one card per screen with thumb slots and \"Take 3\"?",
+  "why": "Best fit to a one-handed shelf walk; a variant to settle the count unit."
+}

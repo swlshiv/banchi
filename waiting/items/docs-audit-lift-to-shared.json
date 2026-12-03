@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-02T23:33:39-06:00",
+  "context": "Goal: one home for each check.\nProblem (goal): moving the rest of banchi's docs audit into the shared settings repo is work in another repo, and the shared checks may miss defects banchi's catch.\nBased on (read): ruling decisions/uniform-over-variants (2026-10-27 12:51), which may be stale: the shared checks miss defects banchi's catch (unmeasured). First fixes needed: the slug check in banchi CI, the all-jobs-passed `stable` pin, config_watch reading worktrees, and a stale_cites allowlist (81 findings).\nDeparts from: banchi make docs-audit \u2014 moves the remaining rows to the shared settings repo\nWaiting on: nothing stopped; the Coordinator starts a lane on a yes.",
+  "home": "docs-audit lift (claude-settings)",
+  "id": "docs-audit-lift-to-shared",
+  "kind": "decision",
+  "n": 175,
+  "options": [
+    {
+      "gain": "One home per check.",
+      "how": "A lane fixes the four shared checks, then moves the rows.",
+      "id": "lane",
+      "key": "a",
+      "label": "Start a lane",
+      "lose": "Work in another repo; four shared checks to fix first."
+    },
+    {
+      "gain": "No cross-repo work.",
+      "how": "Leave the audit in banchi.",
+      "id": "later",
+      "key": "b",
+      "label": "Not now",
+      "lose": "Banchi keeps its own copy of the checks."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "recommended": "b",
+  "ref": "banchi docs-audit",
+  "short": "Lift docs audit to share",
+  "shown": [
+    {
+      "id": "lane",
+      "key": "a",
+      "label": "Start a lane"
+    },
+    {
+      "id": "later",
+      "key": "b",
+      "label": "Not now"
+    }
+  ],
+  "status": "open",
+  "title": "Lift the rest of banchi's docs audit into claude-settings?",
+  "why": "The shared checks still miss defects banchi catches, so moving rows first would lose coverage."
+}

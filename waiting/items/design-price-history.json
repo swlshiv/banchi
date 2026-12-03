@@ -1,0 +1,150 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Four layouts were drawn and never chosen.\nBased on (read): pricing-suggest/history-notes.md on branch design-mock/gallery.\nDeparts from: main \u2014 adds a price history view in Pricing\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/pricing-suggest/history-float.html",
+      "label": "Price history, floating card",
+      "size": {
+        "h": 2200,
+        "w": 1440
+      },
+      "slug": "dm-history-float"
+    },
+    {
+      "drawn": 1440,
+      "file": "docs/design/pricing-suggest/history-inline.html",
+      "label": "Price history, in the row",
+      "size": {
+        "h": 2200,
+        "w": 1440
+      },
+      "slug": "dm-history-inline"
+    },
+    {
+      "drawn": 1440,
+      "file": "docs/design/pricing-suggest/history-panel.html",
+      "label": "Price history, side panel",
+      "size": {
+        "h": 2200,
+        "w": 1440
+      },
+      "slug": "dm-history-panel"
+    },
+    {
+      "drawn": 1440,
+      "file": "docs/design/pricing-suggest/history-sheet.html",
+      "label": "Price history, sheet",
+      "size": {
+        "h": 2200,
+        "w": 1440
+      },
+      "slug": "dm-history-sheet"
+    }
+  ],
+  "group": "design-pricing",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-price-history",
+  "kind": "decision",
+  "n": 162,
+  "options": [
+    {
+      "design": "dm-history-float",
+      "gain": "Context stays in view.",
+      "how": "History floats over the row.",
+      "id": "float",
+      "key": "a",
+      "label": "Floating card",
+      "links": [
+        {
+          "label": "Float",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/history-float.html"
+        },
+        {
+          "label": "In the row",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/history-inline.html"
+        },
+        {
+          "label": "Side panel",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/history-panel.html"
+        },
+        {
+          "label": "Sheet",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/history-sheet.html"
+        }
+      ],
+      "lose": "Covers nearby rows."
+    },
+    {
+      "design": "dm-history-inline",
+      "gain": "No separate surface.",
+      "how": "History opens inside the row.",
+      "id": "inline",
+      "key": "b",
+      "label": "In the row",
+      "lose": "Rows change height."
+    },
+    {
+      "design": "dm-history-panel",
+      "gain": "Room for a chart.",
+      "how": "A panel opens beside the list.",
+      "id": "panel",
+      "key": "c",
+      "label": "Side panel",
+      "lose": "Needs width; poor at 820."
+    },
+    {
+      "design": "dm-history-sheet",
+      "gain": "Most room, works on phone.",
+      "how": "A sheet slides over the screen.",
+      "id": "sheet",
+      "key": "d",
+      "label": "Sheet",
+      "lose": "Hides the list."
+    },
+    {
+      "gain": "No work.",
+      "how": "No price history now.",
+      "id": "park",
+      "key": "e",
+      "label": "Park it",
+      "lose": "The gain waits."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 38,
+  "recommended": "e",
+  "ref": "design-mock/gallery drawing design-price-history",
+  "short": "Price history layout",
+  "shown": [
+    {
+      "id": "float",
+      "key": "a",
+      "label": "Floating card"
+    },
+    {
+      "id": "inline",
+      "key": "b",
+      "label": "In the row"
+    },
+    {
+      "id": "panel",
+      "key": "c",
+      "label": "Side panel"
+    },
+    {
+      "id": "sheet",
+      "key": "d",
+      "label": "Sheet"
+    },
+    {
+      "id": "park",
+      "key": "e",
+      "label": "Park it"
+    }
+  ],
+  "status": "open",
+  "title": "Price history while pricing: floating card, in the row, side panel or sheet?",
+  "why": "Open the drawings and pick one, or park."
+}

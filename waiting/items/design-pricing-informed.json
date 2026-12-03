@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It closes two send-bar debts, but departs from D273 on the review sheet.\nBased on (read): pricing-informed-1-notes.md (lines 33-38, 81-84).\nDeparts from: the pricing spec rule \"still on screen\" and D273 (one press sends listings live) \u2014 a fixed 80px send line and a review sheet before send\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/pricing-informed-1.html",
+      "label": "Pricing, one fixed send line",
+      "size": {
+        "h": 2200,
+        "w": 1440
+      },
+      "slug": "dm-pricing-informed-1"
+    }
+  ],
+  "group": "design-pricing",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-pricing-informed",
+  "kind": "decision",
+  "n": 144,
+  "options": [
+    {
+      "gain": "Closes two send-bar debts by shape; the first price row starts at 308px, not 753px.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-informed-1.html"
+        }
+      ],
+      "lose": "A standing receipt shows one line; its names need a press."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 16,
+  "recommended": "b",
+  "ref": "design-mock/gallery drawing design-pricing-informed",
+  "short": "Pricing: one send line",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Pricing with one fixed send line and every count in copies?",
+  "why": "Grounded in today's pain points; the review sheet before send contradicts D273, so a variant."
+}

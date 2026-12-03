@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:30:11-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The notes say you signed it off. Open parts: the unsold-days number, the outside-signal slot, a fall past the limit, and the PriceMovers block.\nBased on (read): pricing-suggest/list-notes.md (items 1-13); spec docs/specs/pricing-suggest.md. Open questions already on this page: pricing-drift-loudness, pricing-fall-past-limit, pricing-signal-slot; also the label-screen-design item.\nDeparts from: Pricing today \u2014 a list grouped by reason with a fixed send bar (see pricing-suggest spec section 1)\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/pricing-suggest/list.html",
+      "label": "Pricing by suggestion",
+      "size": {
+        "h": 2200,
+        "w": 1440
+      },
+      "slug": "dm-pricing-list"
+    }
+  ],
+  "group": "design-pricing",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-pricing-list",
+  "kind": "decision",
+  "n": 172,
+  "options": [
+    {
+      "gain": "The list says why each price should move and keeps risky ones unticked.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/list-1440-light.png"
+        }
+      ],
+      "lose": "Four small choices stay open and can be settled during the build."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 17,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-pricing-list",
+  "short": "Pricing by suggestion",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Pricing by suggestion: build the signed-off list mockup?",
+  "why": "You signed it off; the open items are small and already asked."
+}

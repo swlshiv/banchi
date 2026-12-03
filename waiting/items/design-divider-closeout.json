@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The rig would stay quiet unless something is wrong.\nBased on (read): docs/design/ideas/divider-closeout/notes.md.\nDeparts from: capture-app sections 5.6 and 5.4 and D10 (fixed index) \u2014 adds a check at each divider\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/ideas/divider-closeout/divider-closeout.html",
+      "label": "Divider closeout",
+      "size": {
+        "h": 1080,
+        "w": 1440
+      },
+      "slug": "dm-divider-closeout"
+    }
+  ],
+  "group": "design-ideas",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-divider-closeout",
+  "kind": "decision",
+  "n": 152,
+  "options": [
+    {
+      "gain": "Edge colour reads from the side in both themes.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/divider-closeout/divider-closeout-1440-light.png"
+        }
+      ],
+      "lose": "Loud on a small screen."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 29,
+  "recommended": "c",
+  "ref": "design-mock/gallery drawing design-divider-closeout",
+  "short": "Divider closeout",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Divider closeout: judge each section at its divider, silent when clean?",
+  "why": "Capture runs already work; park until a capture gripe asks for it."
+}

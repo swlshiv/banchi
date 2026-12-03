@@ -1,0 +1,72 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. A wrong card could not be sold, but each card needs a camera step.\nBased on (read): phone-pull-directed-1-notes.md (lines 15-24).\nDeparts from: Fulfillment.actionFor and DESIGN.md \"Two-step pull\" \u2014 a camera read gates Mark It Sold\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/phone-pull-directed-1.html",
+      "label": "Phone camera check",
+      "size": {
+        "h": 1446,
+        "w": 1440
+      },
+      "slug": "dm-phone-pull-directed-1"
+    }
+  ],
+  "group": "design-open",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-camera-check",
+  "kind": "decision",
+  "n": 165,
+  "options": [
+    {
+      "gain": "A wrong card cannot be sold.",
+      "how": "Camera read, then Mark It Sold.",
+      "id": "replace",
+      "key": "a",
+      "label": "Camera replaces Pull",
+      "lose": "Glare and sleeves block reads."
+    },
+    {
+      "gain": "Safety when you want it.",
+      "how": "Keep the Pull press; camera is a second check you can use.",
+      "id": "optional",
+      "key": "b",
+      "label": "Camera as an option",
+      "lose": "Two paths to maintain."
+    },
+    {
+      "gain": "No change.",
+      "how": "Keep Pull as is.",
+      "id": "no",
+      "key": "c",
+      "label": "No camera check",
+      "lose": "Wrong-card risk stays."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 14,
+  "recommended": "b",
+  "ref": "design-mock/gallery drawing design-camera-check",
+  "short": "Camera check",
+  "shown": [
+    {
+      "id": "replace",
+      "key": "a",
+      "label": "Camera replaces Pull"
+    },
+    {
+      "id": "optional",
+      "key": "b",
+      "label": "Camera as an option"
+    },
+    {
+      "id": "no",
+      "key": "c",
+      "label": "No camera check"
+    }
+  ],
+  "status": "open",
+  "title": "Should the phone camera check replace the Pull press?",
+  "why": "An option keeps today's fast path and the safety net."
+}

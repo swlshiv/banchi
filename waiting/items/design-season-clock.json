@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It adds a forward guess to Sales, a look-back screen.\nBased on (read): docs/design/ideas/season-clock/notes.md; D214 (sales shows gross).\nDeparts from: Sales as a look-back only \u2014 adds a forward calendar lens\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/ideas/season-clock/season-clock.html",
+      "label": "Season clock",
+      "size": {
+        "h": 1440,
+        "w": 1440
+      },
+      "slug": "dm-season-clock"
+    }
+  ],
+  "group": "design-ideas",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-season-clock",
+  "kind": "decision",
+  "n": 156,
+  "options": [
+    {
+      "gain": "A lens inside Sales, no new route.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/season-clock/season-clock-1440-light.png"
+        }
+      ],
+      "lose": "Stretches the Sales screen."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 45,
+  "recommended": "c",
+  "ref": "design-mock/gallery drawing design-season-clock",
+  "short": "Season clock",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Season clock: releases and holidays on a calendar against past orders?",
+  "why": "Park; Sales is a look-back by design."
+}

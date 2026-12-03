@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:30:11-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The failed review measured the old shape at about 166px; this one moves \"Prices as of\" down only 60px.\nBased on (read): pricing-send-notices/send-card-notes.md (items 1-8); spec docs/specs/pricing-suggest.md.\nDeparts from: SendCard.SuggestionNotes \u2014 one compact notice replaces today's two\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/pricing-send-notices/send-card.html",
+      "label": "Send card notices",
+      "size": {
+        "h": 1836,
+        "w": 1440
+      },
+      "slug": "dm-send-card"
+    }
+  ],
+  "group": "design-pricing",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-send-card",
+  "kind": "decision",
+  "n": 171,
+  "options": [
+    {
+      "gain": "Prices as of stays near the top (60px push at 1440).",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-send-notices/send-card.html"
+        }
+      ],
+      "lose": "The tone covers both kinds, so the list headings name the kind."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 19,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-send-card",
+  "short": "Send card notices",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Send card: one line for suggestions a send changed, with a fold for the names?",
+  "why": "Fixes a measured space problem and keeps the words \"Left out\"."
+}

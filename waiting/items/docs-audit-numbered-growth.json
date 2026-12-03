@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-02T23:33:39-06:00",
+  "context": "Goal: fewer checks that repeat a shared one.\nProblem (goal): banchi's docs-audit row \"numbered record growth\" may repeat the shared `stamp` check, which covers it except an id-less numbered filename and the commit-time refusal.\nBased on (read): the Coordinator's read (unmeasured here).\nDeparts from: make docs-audit has the row \"numbered record growth\" \u2014 removes it\nWaiting on: nothing stopped; the Coordinator deletes the row on a yes.",
+  "home": "docs-audit row \"numbered record growth\"",
+  "id": "docs-audit-numbered-growth",
+  "kind": "decision",
+  "n": 174,
+  "options": [
+    {
+      "gain": "One check less to keep.",
+      "how": "Remove the banchi row.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes, delete the row",
+      "lose": "An id-less numbered filename and the commit-time refusal lose their banchi check."
+    },
+    {
+      "gain": "Both edge cases stay checked.",
+      "how": "Leave the row.",
+      "id": "keep",
+      "key": "b",
+      "label": "Keep it",
+      "lose": "Two checks overlap."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "recommended": "a",
+  "ref": "banchi make docs-audit",
+  "short": "Delete numbered-growth r",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes, delete the row"
+    },
+    {
+      "id": "keep",
+      "key": "b",
+      "label": "Keep it"
+    }
+  ],
+  "status": "open",
+  "title": "Delete the docs-audit row \"numbered record growth\"?",
+  "why": "The shared stamp already covers almost all of it."
+}

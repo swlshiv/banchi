@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. \"Cost unknown\" would never show as zero.\nBased on (read): docs/design/ideas/lot-tag/notes.md.\nDeparts from: the sales plan's cost basis (one cost per purchase) \u2014 each card gets a share\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/ideas/lot-tag/lot-tag.html",
+      "label": "Lot tag",
+      "size": {
+        "h": 1250,
+        "w": 1440
+      },
+      "slug": "dm-lot-tag"
+    }
+  ],
+  "group": "design-ideas",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-lot-tag",
+  "kind": "decision",
+  "n": 153,
+  "options": [
+    {
+      "gain": "Cost per card shows, using the repo's own word \"purchase\".",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/lot-tag/lot-tag-1440-light.png"
+        }
+      ],
+      "lose": "The idea name and the brief's cost line say \"lot\"."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 31,
+  "recommended": "c",
+  "ref": "design-mock/gallery drawing design-lot-tag",
+  "short": "Lot tag",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Lot tag: tag each capture run with its purchase lot so cost per card shows?",
+  "why": "D214 keeps sales gross; profit lenses wait on your call."
+}

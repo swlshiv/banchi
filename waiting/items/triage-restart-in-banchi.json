@@ -1,6 +1,7 @@
 {
   "added": "2026-11-23T02:24:00Z",
-  "context": "Banchi's own guards (scripts/guard-shell.py and the rest in banchi's .claude/settings.json) never loaded in this session, because it started in an empty folder the app made before it moved into banchi. Run by hand, the guard refuses an agent's BANCHI_*=off; in this session it never ran.\nWhy yours: a session cannot restart itself; the app's session tools offer no restart, measured 2026-11-22 by listing the session tools (no restart or resume tool).",
+  "closed": "2026-12-03T09:42:00-06:00",
+  "context": "Banchi's own guards (scripts/guard-shell.py and the rest in banchi's .claude/settings.json) never loaded in this session, because it started in an empty folder the app made before it moved into banchi. Run by hand, the guard refuses an agent's BANCHI_*=off; in this session it never ran.\nWhy yours: a session cannot restart itself; the app's session tools offer no restart, measured 2026-11-22 by listing the session tools (no restart or resume tool).\nMarked done by you on the page 2026-12-03 09:41 CST. Not re-probed by this session: it has not restarted since.",
   "home": "the triage handoff",
   "kind": "task",
   "links": [
@@ -15,7 +16,7 @@
   "ref": "Banchi triage session (local_320f9051); banchi .claude/settings.json guards",
   "repo": "shivinate7/banchi",
   "short": "Restart triage",
-  "status": "open",
+  "status": "closed",
   "steps": [
     "Open the Banchi triage session from the link.",
     "Restart or resume it. It now sits in /Users/shivinate/Developer/banchi, so banchi's repo guards load and the role file records the repo."

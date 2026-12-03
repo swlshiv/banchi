@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The plan lists your grant as pending.\nBased on (read): docs/design/ideas/vault-tripwire/notes.md (lines 11-25).\nDeparts from: pricing-suggest section 9a (drift cut as a tool) and Fulfillment box-walk order \u2014 a held listing stays off uploads\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/ideas/vault-tripwire/vault-tripwire.html",
+      "label": "Vault tripwire",
+      "size": {
+        "h": 1368,
+        "w": 1440
+      },
+      "slug": "dm-vault-tripwire"
+    }
+  ],
+  "group": "design-features",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-vault-tripwire",
+  "kind": "decision",
+  "n": 148,
+  "options": [
+    {
+      "gain": "One home for the value line and the send.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/vault-tripwire/vault-tripwire-1440-light.png"
+        }
+      ],
+      "lose": "Pricing grows a new lens."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 20,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-vault-tripwire",
+  "short": "Vault tripwire",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Vault tripwire: hold a listing off TCGplayer when its price jumps?",
+  "why": "Protects money at once, and the value line already exists."
+}

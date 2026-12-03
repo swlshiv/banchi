@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-02T23:33:39-06:00",
+  "context": "Goal: a hung CI install stops without a false kill.\nProblem (goal): PR 1164 (merged) gave the Install step a 6-minute cap and no 150-second per-command kills, and the ruling behind it may be stale.\nBased on (read): ruling decisions/hang-stop (2026-11-23 10:49), which may be stale: banchi CI lacks bin/verdict's hang detector, so a step cap is the only stop for a hung install (unmeasured).\nDeparts from: the 150-second per-command kill on CI installs \u2014 a 6-minute step cap\nWaiting on: nothing stopped; the Coordinator removes the cap on a \"Remove\".",
+  "home": "PR 1164",
+  "id": "hang-stop-install-cap",
+  "kind": "decision",
+  "n": 176,
+  "options": [
+    {
+      "gain": "A hung install stops; no false kills.",
+      "how": "The 6-minute step cap stays.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep the cap",
+      "lose": "A slow but healthy install over 6 minutes fails."
+    },
+    {
+      "gain": "No failure from a slow install.",
+      "how": "No cap on the Install step.",
+      "id": "remove",
+      "key": "b",
+      "label": "Remove the cap",
+      "lose": "A hung install runs until the job limit."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "recommended": "a",
+  "ref": "PR 1164",
+  "short": "CI install step cap",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep the cap"
+    },
+    {
+      "id": "remove",
+      "key": "b",
+      "label": "Remove the cap"
+    }
+  ],
+  "status": "open",
+  "title": "Confirm PR 1164 (merged): keep the 6-minute step cap on the CI Install step?",
+  "why": "With no hang detector in banchi CI, the cap is the only stop."
+}

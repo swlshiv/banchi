@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Blind draft, no earlier decision cited.\nBased on (read): pull-blind-1-notes.md on branch design-mock/pull-blind-1 (lines 17-26).\nDeparts from: main \u2014 adds a new Cards to Pull layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/pull-blind-1.html",
+      "label": "Cards to Pull, three blind layouts",
+      "size": {
+        "h": 1147,
+        "w": 1440
+      },
+      "slug": "dm-pull-blind-1"
+    }
+  ],
+  "group": "design-pull",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-pull-blind",
+  "kind": "decision",
+  "n": 135,
+  "options": [
+    {
+      "gain": "One thing at a time, least walking.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pull-blind-1.html"
+        }
+      ],
+      "lose": "The buyer's whole order is not visible at once."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 40,
+  "recommended": "c",
+  "ref": "design-mock/gallery drawing design-pull-blind",
+  "short": "Pull: three layouts",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Cards to Pull, three blind layouts: one card at a time, shelf map, or one envelope at a time?",
+  "why": "Blind drafts were exploration; the informed and directed drawings build on them."
+}

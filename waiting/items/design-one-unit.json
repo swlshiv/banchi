@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The drawings disagree, so no screen can finish its count words.\nBased on (read): pull-informed-1-notes.md (lines 84-96), phone-pull-directed-2-notes.md (89-92), pricing-directed-1-notes.md (61-64).\nDeparts from: D271 (one unit throughout: card records, never SKUs) \u2014 picks one unit for every count\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "group": "design-open",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-one-unit",
+  "kind": "decision",
+  "n": 163,
+  "options": [
+    {
+      "gain": "Matches what you pick off a shelf.",
+      "how": "Every count says copies.",
+      "id": "copies",
+      "key": "a",
+      "label": "Copies everywhere",
+      "lose": "Orders, cards owed and listings need new words."
+    },
+    {
+      "gain": "Matches D271 and the card records.",
+      "how": "Every count says cards.",
+      "id": "cards",
+      "key": "b",
+      "label": "Cards everywhere",
+      "lose": "A playset of 4 reads as 1."
+    },
+    {
+      "gain": "No change.",
+      "how": "Leave units as they are.",
+      "id": "mixed",
+      "key": "c",
+      "label": "Keep the mix as is",
+      "lose": "The mockups stay inconsistent."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 11,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-one-unit",
+  "short": "One count unit",
+  "shown": [
+    {
+      "id": "copies",
+      "key": "a",
+      "label": "Copies everywhere"
+    },
+    {
+      "id": "cards",
+      "key": "b",
+      "label": "Cards everywhere"
+    },
+    {
+      "id": "mixed",
+      "key": "c",
+      "label": "Keep the mix as is"
+    }
+  ],
+  "status": "open",
+  "title": "Which unit should every count use: copies or cards?",
+  "why": "You handle copies physically."
+}

@@ -46,7 +46,7 @@
   ],
   "owner": "banchi-coordinator",
   "pick": "approve",
-  "rank": 1,
+  "rank": 8,
   "ref": "branch design/tcgt-labels at df8bae374 (shipping label mockups)",
   "short": "Label screen design",
   "status": "open",

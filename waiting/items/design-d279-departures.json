@@ -1,0 +1,82 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. D279 says pick a count and show every copy; two drawings show one place at a time.\nBased on (read): pull-directed-1-notes.md (line 52), pull-directed-2-notes.md (lines 40-48).\nDeparts from: D279 (pick a count, show every copy) \u2014 shows only the copies at one place\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/pull-directed-1.html",
+      "label": "Cards to Pull, buyer-first",
+      "size": {
+        "h": 1660,
+        "w": 1440
+      },
+      "slug": "dm-pull-directed-1"
+    },
+    {
+      "drawn": 1440,
+      "file": "docs/design/pull-directed-2.html",
+      "label": "Cards to Pull, route first",
+      "size": {
+        "h": 1675,
+        "w": 1440
+      },
+      "slug": "dm-pull-directed-2"
+    }
+  ],
+  "group": "design-open",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-d279-departures",
+  "kind": "decision",
+  "n": 166,
+  "options": [
+    {
+      "gain": "You see all copies on hand.",
+      "how": "Every copy stays visible.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep D279",
+      "lose": "Over-pulling stays easy."
+    },
+    {
+      "gain": "Over-pulling is harder.",
+      "how": "Show one place at a time.",
+      "id": "change",
+      "key": "b",
+      "label": "Change D279",
+      "lose": "Copies on hand not all visible."
+    },
+    {
+      "gain": "You judge a picture.",
+      "how": "Designers draw both.",
+      "id": "either",
+      "key": "c",
+      "label": "Draw both, then decide",
+      "lose": "One more design pass."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 12,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-d279-departures",
+  "short": "D279 departures",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep D279"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change D279"
+    },
+    {
+      "id": "either",
+      "key": "c",
+      "label": "Draw both, then decide"
+    }
+  ],
+  "status": "open",
+  "title": "May Cards to Pull stop showing every copy at once (two drawings depart from D279)?",
+  "why": "D279 was ruled; change it only if a picture earns it."
+}

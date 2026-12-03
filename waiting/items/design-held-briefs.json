@@ -1,0 +1,118 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Fifteen screen briefs were written and never drawn.\nBased on (read): docs/design/briefs/README.md on branch design-mock/gallery lists them; none states a Gain or Lose.\nDeparts from: main \u2014 adds a drawing for the chosen screen\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "group": "design-ideas",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-held-briefs",
+  "kind": "decision",
+  "n": 161,
+  "options": [
+    {
+      "gain": "One word and one unit on every screen.",
+      "how": "Draw counts-blind-1 and counts-informed-1.",
+      "id": "counts",
+      "key": "a",
+      "label": "Counts: one unit everywhere",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/briefs/README.md"
+        }
+      ],
+      "lose": "Touches every screen."
+    },
+    {
+      "gain": "A cleaner walk for Orders.",
+      "how": "Draw the three orders briefs.",
+      "id": "orders",
+      "key": "b",
+      "label": "Orders: walking order",
+      "lose": "Overlaps the Pull drawings."
+    },
+    {
+      "gain": "Find a card and act in one flow.",
+      "how": "Draw the two inventory briefs.",
+      "id": "inventory",
+      "key": "c",
+      "label": "Inventory: find then change",
+      "lose": "Overlaps phone find."
+    },
+    {
+      "gain": "Shelf use without the desk.",
+      "how": "Draw the two phone-find and two phone-slabs briefs.",
+      "id": "phone",
+      "key": "d",
+      "label": "Phone find and slabs",
+      "lose": "Four briefs at once."
+    },
+    {
+      "gain": "A glanceable run status.",
+      "how": "Draw the two capture briefs.",
+      "id": "capture",
+      "key": "e",
+      "label": "Capture at the rig",
+      "lose": "Capture already works."
+    },
+    {
+      "gain": "Faster Review answers.",
+      "how": "Draw review-directed-1 and review-informed-1.",
+      "id": "keys",
+      "key": "f",
+      "label": "Review by keyboard",
+      "lose": "Review works today."
+    },
+    {
+      "gain": "No design spend.",
+      "how": "Leave all briefs undrawn.",
+      "id": "none",
+      "key": "g",
+      "label": "None now",
+      "lose": "Briefs stay undrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 30,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-held-briefs",
+  "short": "Held screen briefs",
+  "shown": [
+    {
+      "id": "counts",
+      "key": "a",
+      "label": "Counts: one unit everywhere"
+    },
+    {
+      "id": "orders",
+      "key": "b",
+      "label": "Orders: walking order"
+    },
+    {
+      "id": "inventory",
+      "key": "c",
+      "label": "Inventory: find then change"
+    },
+    {
+      "id": "phone",
+      "key": "d",
+      "label": "Phone find and slabs"
+    },
+    {
+      "id": "capture",
+      "key": "e",
+      "label": "Capture at the rig"
+    },
+    {
+      "id": "keys",
+      "key": "f",
+      "label": "Review by keyboard"
+    },
+    {
+      "id": "none",
+      "key": "g",
+      "label": "None now"
+    }
+  ],
+  "status": "open",
+  "title": "Which held screen brief should a designer draw first?",
+  "why": "Counts is the one pain that touches every screen."
+}

@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Reverse is not a full undo: a sold card cannot be unsold.\nBased on (read): docs/design/ideas/upload-reverse/notes.md (lines 20-23).\nDeparts from: D277 question 7 (\"no press puts old prices back\"), DESIGN.md UX-099 and D273 \u2014 adds a check and a reverse\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/ideas/upload-reverse/upload-reverse.html",
+      "label": "Upload check and reverse",
+      "size": {
+        "h": 1400,
+        "w": 1440
+      },
+      "slug": "dm-upload-reverse"
+    }
+  ],
+  "group": "design-features",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-upload-reverse",
+  "kind": "decision",
+  "n": 150,
+  "options": [
+    {
+      "gain": "No send skips the check.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/upload-reverse/upload-reverse-1440-light.png"
+        }
+      ],
+      "lose": "One more look per send; reverse is not a full undo."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 21,
+  "recommended": "a",
+  "ref": "design-mock/gallery drawing design-upload-reverse",
+  "short": "Upload reverse",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Upload check and reverse: hold each send until flagged cards have a price, keep every send, put old prices back?",
+  "why": "A real safety net for the one act that cannot be undone (an upload)."
+}

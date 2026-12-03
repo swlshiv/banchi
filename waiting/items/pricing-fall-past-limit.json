@@ -1,6 +1,6 @@
 {
   "added": "2026-11-02T19:25:00Z",
-  "context": "Staleness check 2026-11-23 10:25 CST against main: still open. Note: the code (`pipeline/suggest.py:165-167`) clamps neither a raise nor a fall, so \"a raise past your limit is cut\" below is not what main does today.\nGoal: price changes you can trust to send in one press.\nProblem (money): a raise past your 25% limit is cut to the limit; a fall past it keeps its full depth. How deep a fall goes sets what a card sells for.\nBased on (read): the spec's 'a cap both ways': a move past the limit waits in Needs you, unticked.\nToday in the mockup: a fall past the limit keeps its full depth and waits for your tick, such as 'Market down 30% since listed, past your 25% limit.'",
+  "context": "Staleness check 2026-12-03 09:52 CST by the Banchi Coordinator against main: still open, and the question's text was wrong. `pipeline/suggest.py` clamps neither a raise nor a fall: any move over the limit goes to Needs you at full depth, unticked, with a reason that says \"capped at your N%\", which is misleading. So raises are not cut on main, and option B's words \"like raises\" below do not describe main.\nGoal: price changes you can trust to send in one press.\nProblem (money): a price fall past your 25% limit keeps its full depth and waits for your tick, and since how deep a fall goes sets what a card sells for, only you can say whether it should be cut to the limit instead.\nBased on (read): pipeline/suggest.py:165 (no clamp on a raise or a fall, read by the Coordinator 2026-12-03).\nDeparts from: main keeps a fall past the limit at full depth, unticked \u2014 option B would cut it to the limit.\nWaiting on: nothing stopped; the Coordinator files your answer in the pricing spec.",
   "group": "pricing-list-mockup",
   "home": "docs/specs/pricing-suggest.md",
   "id": "pricing-fall-past-limit",
@@ -24,7 +24,8 @@
   ],
   "owner": "banchi-coordinator",
   "pick": "full",
-  "rank": 4,
+  "rank": 2,
+  "recommended": "full",
   "ref": "pricing-suggest spec section 1 (a cap both ways); list mockup notes, point 7",
   "short": "Fall past the limit",
   "status": "open",

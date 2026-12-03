@@ -38,7 +38,7 @@
   ],
   "owner": "banchi-coordinator",
   "pick": "market-line",
-  "rank": 6,
+  "rank": 7,
   "ref": "pricing-suggest spec section 4b (outside signal: a slot, not a trigger); list mockup notes, point 5",
   "short": "Outside-signal slot",
   "status": "open",

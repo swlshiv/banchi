@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-03T15:18:19.503Z",
+  "choice": "a",
+  "item": "pr-1163-camera-order",
+  "label": "A: Yes, refuse it",
+  "n": 173,
+  "note": "the camera and dispensors logic in general should probalby be intertwined..",
+  "optionId": "yes"
+}

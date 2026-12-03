@@ -1,0 +1,91 @@
+{
+  "added": "2026-12-02T21:28:31-06:00",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It departs from D279 and from one Pull per copy.\nBased on (read): pull-directed-2-notes.md (lines 19-48).\nDeparts from: D279 and the Owed type in Fulfillment.tsx \u2014 one Pull per stop with a chip per copy\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "designs": [
+    {
+      "drawn": 1440,
+      "file": "docs/design/pull-directed-2.html",
+      "label": "Cards to Pull, route first",
+      "size": {
+        "h": 1675,
+        "w": 1440
+      },
+      "slug": "dm-pull-directed-2"
+    }
+  ],
+  "group": "design-pull",
+  "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+  "id": "design-pull-directed2",
+  "kind": "decision",
+  "n": 138,
+  "options": [
+    {
+      "gain": "Shows where to go and in what order; over-pulling stops being the easy path.",
+      "how": "A lane builds it on main as drawn.",
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn",
+      "links": [
+        {
+          "label": "Open the drawing",
+          "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pull-directed-2.html"
+        }
+      ],
+      "lose": "The screen no longer shows every copy in the store at once."
+    },
+    {
+      "gain": "Keeps the idea and fixes what you dislike.",
+      "how": "Say in a note what to change; a designer redraws, then a lane builds.",
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant",
+      "lose": "One more design pass before any build."
+    },
+    {
+      "gain": "No work and no decision pressure.",
+      "how": "Keeps the drawing on its branch, no work now.",
+      "id": "park",
+      "key": "c",
+      "label": "Park it",
+      "lose": "The gain waits."
+    },
+    {
+      "gain": "Fewer stale ideas on file.",
+      "how": "The branch drawing is no longer used.",
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it",
+      "lose": "The idea is gone unless redrawn."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 42,
+  "recommended": "c",
+  "ref": "design-mock/gallery drawing design-pull-directed2",
+  "short": "Pull: route first",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Build it as drawn"
+    },
+    {
+      "id": "variant",
+      "key": "b",
+      "label": "Build a variant"
+    },
+    {
+      "id": "park",
+      "key": "c",
+      "label": "Park it"
+    },
+    {
+      "id": "drop",
+      "key": "d",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "Cards to Pull route-first: the walk as a box map, \"Pull 2\" per stop?",
+  "why": "Park until the D279 choice below is answered."
+}

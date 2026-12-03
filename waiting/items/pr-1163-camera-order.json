@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-02T23:33:39-06:00",
+  "context": "Goal: no duplicate cards from the double-photo bug.\nProblem (goal): a camera fire before the dispenser says COMPLETE can make a phantom duplicate card, and refusing it changes what capture accepts.\nBased on (read): PR 1163; 8 phantom duplicate cards on 2026-12-01 (reported by the Coordinator).\nDeparts from: main accepts a photo in either order \u2014 this refuses a fire before COMPLETE\nWaiting on: nothing stopped; the Coordinator merges or reworks PR 1163 on your answer.",
+  "home": "PR 1163",
+  "id": "pr-1163-camera-order",
+  "kind": "decision",
+  "n": 173,
+  "options": [
+    {
+      "gain": "No phantom duplicate cards (the 8 on Dec 1).",
+      "how": "Capture refuses a fire before COMPLETE.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes, refuse it",
+      "lose": "A late COMPLETE stops loudly with no photo."
+    },
+    {
+      "gain": "Today's behaviour stays.",
+      "how": "Today's behaviour stays.",
+      "id": "no",
+      "key": "b",
+      "label": "No, keep accepting both orders",
+      "lose": "Phantoms recur."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "recommended": "a",
+  "ref": "PR 1163 (double-photo fix)",
+  "short": "Camera before COMPLETE",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes, refuse it"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No, keep accepting both orders"
+    }
+  ],
+  "status": "open",
+  "title": "PR 1163: refuse a camera fire that comes before the dispenser's COMPLETE?",
+  "why": "Phantoms cost you cards in the store; a loud stop costs one retake."
+}
