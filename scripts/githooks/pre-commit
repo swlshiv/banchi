@@ -116,13 +116,14 @@ fail() {
 #   armed != main, tree == main    the armed copy is simply behind. BLOCK: `make hooks` is
 #                                  safe, correct and one command, and it is printed.
 #
-# Fails OPEN on anything it cannot determine — no main ref, no armed dir, a missing file.
+# Fails OPEN on anything it cannot determine — no main ref, no armed dir, a missing file, a tree
+# with no scripts/githooks (the record branch `roadmap`).
 # A freshness check that cannot answer is not evidence the commit is bad.
 #
 # Bypass:  BANCHI_HOOKS=off git commit ...
 if [ "${BANCHI_HOOKS:-}" != "off" ]; then
   armed_dir="$(git config core.hooksPath 2>/dev/null || true)"
-  if [ -n "$armed_dir" ] && [ -d "$armed_dir" ] \
+  if [ -n "$armed_dir" ] && [ -d "$armed_dir" ] && [ -d scripts/githooks ] \
      && ! [ "$(cd "$armed_dir" && pwd -P 2>/dev/null)" = "$(cd scripts/githooks && pwd -P 2>/dev/null)" ] \
      && git rev-parse --verify --quiet main >/dev/null 2>&1; then
     stale=""

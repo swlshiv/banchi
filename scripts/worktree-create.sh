@@ -25,7 +25,7 @@
 # renamed into place in one step that fails while the lock exists, so no lock is ever visible
 # without its pid. A pid that is no live process is a stale lock: one waiter wins the move to a
 # private name and confirms it holds the pid it judged. A waiter prints one line, polls, and
-# fails the creation after BANCHI_WORKTREE_LOCK_WAIT seconds (default 120).
+# fails the creation after BANCHI_WORKTREE_LOCK_WAIT seconds (default 900, measured: see worktree-create-selftest).
 # rename, kill -0 and python3 only: no flock (absent on macOS), no bash-4 syntax.
 #
 # settings.json runs the copy at $CLAUDE_PROJECT_DIR, the tree the session launched in, never
@@ -62,8 +62,8 @@ base=origin/main
 git -C "$main" rev-parse --verify --quiet "$base" >/dev/null 3>&- || { base=HEAD; echo "worktree-create: no origin/main, cutting from HEAD"; }
 
 lock="$common/banchi-worktree-add.lock"
-LOCK_WAIT_S="${BANCHI_WORKTREE_LOCK_WAIT:-120}"
-case "$LOCK_WAIT_S" in ""|*[!0-9]*) echo "worktree-create: BANCHI_WORKTREE_LOCK_WAIT '$LOCK_WAIT_S' is not seconds, using 120"; LOCK_WAIT_S=120 ;; esac
+LOCK_WAIT_S="${BANCHI_WORKTREE_LOCK_WAIT:-900}"
+case "$LOCK_WAIT_S" in ""|*[!0-9]*) echo "worktree-create: BANCHI_WORKTREE_LOCK_WAIT '$LOCK_WAIT_S' is not seconds, using 900"; LOCK_WAIT_S=900 ;; esac
 held=0
 stage="$lock.new.$$"       # this process's private lock, built with its pid already inside
 
@@ -132,7 +132,7 @@ take_lock() {
       continue
     fi
     if [ "$announced" = 0 ]; then
-      echo "worktree-create: waiting for the worktree lock $lock (held by pid $judged_pid)"
+      echo "worktree-create: waiting for the worktree lock $lock (held by pid $judged_pid; gives up after ${LOCK_WAIT_S} s)"
       announced=1
     fi
     if [ $((SECONDS - start)) -ge "$LOCK_WAIT_S" ]; then
