@@ -381,23 +381,22 @@ BUDGET = {
     '_SHIPPING_LABEL_PDF_RE': {"status": 404, 'sql': 11, 'store_read': 1},
     # A batch that is not held refuses before any store read.
     '_SHIPPING_BATCH_LABELS_PDF_RE': {"status": 404},
-    'POST /pipeline/waiting': {"status": 200, 'sql': 11, 'store_read': 1, 'read_sidecar': 21},
+    # 12 statements and one store open, shared by the selection and the claims. The card records are read for the record position.
+    'POST /pipeline/waiting': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
     'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
-    # 22 statements: 21 before `scope_block`'s one column read of the card records (`_places`), which the three preflight routes make.
-    # Measured three times and at both sizes, the same.
-    'POST /pipeline/preflight': {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': 21},
-    # 36 statements: 34 before the keyed guard, plus its one column read of (box, idx, cid) that proves every photograph is a card's,
-    # plus `scope_block`'s read of the card records.
-    'POST /pipeline/preflight keys': {"status": 200, 'sql': 36, 'json_loads': 3, 'store_read': 3, 'read_sidecar': 2},
+    # 12 statements and one store open. The card records are read once, for `scope_block` and the record position (`_places`).
+    'POST /pipeline/preflight': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
+    # 15 statements and one store open: the column read of (box, idx, cid) that proves every photograph is a card's, and the card-record read.
+    'POST /pipeline/preflight keys': {"status": 200, 'sql': 15, 'json_loads': 3, 'store_read': 1, 'read_sidecar': 2},
     # The same keys on the fixture WITH unowned photographs. The keyed guard sends the press to the scan, which reads every
     # sidecar under the roots: correctness over speed where a hand-filed photograph exists, so a stray is never skipped.
     # The sidecar count grows with those photographs by design, and is not in `SIDECAR_FLAT`.
-    STRAY_KEYS_ROW: {"status": 200, 'sql': 34, 'json_loads': 1, 'store_read': 3, 'read_sidecar': 21},
+    STRAY_KEYS_ROW: {"status": 200, 'sql': 13, 'json_loads': 1, 'store_read': 1, 'read_sidecar': 21},
     'POST /orders/walk-plan': {"status": 200, 'sql': 28, 'json_loads': 30, 'places': 1, 'store_read': 1},
-    # Two store opens (the selection's and the claims'), 11 statements each. `read_sidecar` is the WAITING_ANSWER cards' own sidecars and nothing else.
-    STATE_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
-    SINCE_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
-    STATE_BOX_ROW: {"status": 200, 'sql': 22, 'store_read': 2, 'read_sidecar': WAITING_ANSWER},
+    # One store open, shared by the selection and the claims, and 12 statements. `read_sidecar` is the WAITING_ANSWER cards' own sidecars and nothing else.
+    STATE_ROW: {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': WAITING_ANSWER},
+    SINCE_ROW: {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': WAITING_ANSWER},
+    STATE_BOX_ROW: {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': WAITING_ANSWER},
 }
 
 # Keyed routes: `read_sidecar` reads only the named cards' own sidecars, so it is constant too.
