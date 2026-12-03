@@ -31,6 +31,8 @@ Eight rules:
    owner's store, because a state selection fell back to a scan of every photograph (rglob, is_file,
    one JSON read each) to keep a few cards. `read_sidecar` alone cannot see a walk that reads none.
    The rows are the three selections the store can answer alone: `state`, `since`, and `state` with `box`.
+   A drawer, id, section or game term with no state or time is also answered from the store, but its photograph guard
+   lists the roots once, so it is not a row here: `check_store_answers_without_a_walk` holds it to no scan and one listing.
 
 6. JSON FLAT. A route in `JSON_FLAT` parses the same number of rows at S and 2S, so its work follows the rows it
    answers and never the store. INCIDENT: `GET /boxes` took up to 35 s, `GET /search` up to 28 s and
@@ -62,6 +64,12 @@ then `narrow`):
   card's own photograph always is.
 - `check_selection_reads_under_the_given_home`: `resolve` finds the chosen cards' photographs under the `home` it is
   given when that is not `files.home()`, for a state and for a keys selection, and reads only those.
+
+Four checks hold the store's answer for `box`, `bid`, `section`, `game` and `run` (no `sidecar.scan` in any of them):
+- `check_store_answers_without_a_walk`: no scan, and one listing of the roots for a drawer, id, section or game term.
+- `check_selection_forms_equal_the_scan`: every form's answer equals the scan plus `narrow`, at the empty store and a full one.
+- `check_stray_photograph_takes_the_scan`: one photograph no card owns sends those terms to the scan, and the answer keeps it.
+- `check_no_store_takes_the_scan`: with no store file, those terms scan and create no store.
 
 One check holds the answers of the three `JSON_FLAT` reads to `PINS`:
 - `check_box_walk_equivalence`: the box rows, the positions with their neighbours, and the order the sitting and the
@@ -996,14 +1004,16 @@ def _view(captures, home: Path) -> list:
     return [(capture.key, str(capture.photo.relative_to(home)) if home in capture.photo.parents else str(capture.photo)) for capture in captures]
 
 
-def _full_scan(selection, home: Path) -> list:
+def _full_scan(selection, home: Path, run_keys=None, store: bool = True) -> list:
     """The reference: `sidecar.scan` over every photograph under both roots, then `narrow`. Written out here and not read
-    from `selection_mod.resolve`, so the reference is the scan itself and never the code under test."""
+    from `selection_mod.resolve`, so the reference is the scan itself and never the code under test. `store=False` reads
+    no store, for a world with no store file, where `narrow` takes none for a drawer, a game or a run."""
     found: list = []
     for root in (home / "captures" / "cards", photos.root(home)):
         if root.is_dir():
             found += sidecar.scan(root)
-    return _view(selection_mod.narrow(selection, found, inventory=Store().read().inventory), home)
+    inventory = Store().read().inventory if store else None
+    return _view(selection_mod.narrow(selection, found, inventory=inventory, run_keys=run_keys), home)
 
 
 def check_selection_scan_equivalence(checks: Checks) -> None:
@@ -1164,6 +1174,174 @@ def check_selection_reads_under_the_given_home(checks: Checks) -> None:
                 "10. the fixture can tell: with `home` dropped on the way into `_keyed`, both answers change",
                 f"{dropped}",
             )
+
+
+# --------------------------------------------------------------------------- the store's answer without a scan
+
+# A drawer, id, section or game term with no state, time, key or run is answered by the store's columns when every
+# photograph under the roots belongs to a card (`selection._every_photograph_has_a_card`), and by the scan otherwise.
+# A run reads the photographs of its own keys and never lists the roots. Rule 5 does not hold these as rows: its
+# photograph guard lists the roots once, which rule 5 counts as walk, so the one listing is checked here instead.
+RUN_NAME = "r1"
+CLEAN_GAMES = ("pokemon", None, "riftbound")  # None: a card with no game claim, the default game
+FORM_SIZES = (0, 300)  # the empty store and a full one
+STRAY = _digest("a")  # a photograph no card owns, claiming card 3/1
+
+
+def _clean_world(count: int) -> tuple:
+    """A store of `count` cards with a photograph and a sidecar each, every photograph owned by its card and every sidecar
+    agreeing with it: the state the store's answer is exact for. Returns `(bids, keys)`: the permanent id of box 3, 5 and 7,
+    and the position keys of the first tenth of the cards, which is the run's keys."""
+    bids: dict = {}
+    placed: list = []
+    with Store().write() as snapshot:
+        inv = snapshot.inventory
+        for number in (3, 5, 7):
+            bids[number] = inv.ensure_box(number).bid
+        for i in range(count):
+            box = 7 if i % 11 == 0 else (3 if i % 3 else 5)
+            game = CLEAN_GAMES[i % 3] if box == 3 else "riftbound"
+            claims = {"game": game} if game else {}
+            cid = fake_cid(f"clean-{i}")
+            card, _ = inv.allocate_capture(box, cid=cid, **claims)
+            card.state = master.CAPTURED if i % 4 else master.IDENTIFIED
+            card.captured_at = NEW if i % 5 else OLD
+            placed.append((box, card.index, cid, claims))
+        three = inv.ensure_box(3)  # two dividers at every size, so section 2 names a real section in the empty store too
+        three.sections = [1, max(2, count // 4)]
+        inv.boxes[3] = three
+    for box, index, cid, claims in placed:
+        photos.write(cid, photograph())
+        photos.write_sidecar(cid, photos.claims_payload(box, index, claims))
+    keys = [f"{box}/{index}" for box, index, _, _ in placed[: max(10, count // 10)]]
+    return bids, keys
+
+
+def _run_keys_of(keys: list):
+    """The run `RUN_NAME` names `keys`, and every other name names none."""
+    return lambda name: list(keys) if name == RUN_NAME else []
+
+
+def _forms(bids: dict, keys: list) -> tuple:
+    """Every form the equivalence holds: the drawer, id, section and game terms, a run, and the forms the store already answered.
+    A `keys` form needs at least one key, which an empty store does not have (`keys` refuses an empty list)."""
+    forms = (
+        {"box": [7]}, {"box": [3]}, {"box": [5]}, {"box": [3, 5]}, {"box": [3, 3]}, {"box": [9]},
+        {"bid": [bids[3]]}, {"bid": [bids[5], bids[3]]},
+        {"box": [3], "section": 1}, {"box": [3], "section": 2}, {"bid": [bids[3]], "section": 2},
+        {"game": "pokemon"}, {"game": "riftbound"},
+        {"box": [3], "game": "pokemon"}, {"box": [5], "game": "pokemon"},
+        {"box": [3], "state": "captured"}, {"game": "riftbound", "since": SINCE},
+        {"box": [3], "keys": keys[:5]}, {"run": RUN_NAME}, {"run": RUN_NAME, "box": [3]},
+        {"run": "none"}, {"state": "captured"}, {"keys": keys[:5]},
+    )
+    return tuple(form for form in forms if keys or "keys" not in form)
+
+
+def _guarded(payload: dict) -> bool:
+    """A drawer, id, section or game term with no state, time, key or run: the terms the photograph guard reads, so one listing."""
+    return not any(name in payload for name in ("state", "since", "keys", "run"))
+
+
+def _listed(home: Path) -> int:
+    """The directory entries one listing of the photograph roots returns, as `selection.roots` names them (`captures/cards`, and
+    the content store where it is). Counted outside the meter, so it is what `_Meter`'s walk count reads for one listing."""
+    total = 0
+    for root in (home / "captures" / "cards", photos.root(home)):
+        if root.is_dir():
+            for _, dirs, names in os.walk(root):
+                total += len(dirs) + len(names)
+    return total
+
+
+def _resolve_counted(payload: dict, run_keys) -> tuple:
+    """`(captures, counts)`: one `resolve` of `payload` under the meter. `counts` holds `scan` and `walk` among the others."""
+    with _Meter() as meter:
+        got, _ = selection_mod.resolve(
+            selection_mod.parse(dict(payload)), files.home(),
+            read_inventory=lambda: Store().read().inventory, run_keys=run_keys,
+        )
+    return got, dict(meter.counts)
+
+
+def check_store_answers_without_a_walk(checks: Checks) -> None:
+    """Every form `resolve` answers makes no `sidecar.scan`. A drawer, id, section or game term with no state or time lists the
+    photograph roots once, and nothing else lists them. The run and the keyed and state forms list nothing. At the empty store
+    and a full one."""
+    checks.note("")
+    checks.note("STORE ANSWERS WITHOUT A SCAN — every selection form makes no sidecar.scan; the guarded forms list the roots once")
+    for size in FORM_SIZES:
+        with run_folder() as run, isolated_home(run):
+            home = files.home()
+            bids, keys = _clean_world(size)
+            listed = _listed(home)
+            checks.equal(listed > 0, bool(size), f"14. the fixture: the photograph roots hold entries at {size} cards")
+            for payload in _forms(bids, keys):
+                _, counts = _resolve_counted(payload, _run_keys_of(keys))
+                label = f"{payload} at {size} cards"
+                checks.equal(counts["scan"], 0, f"14. {label} makes no sidecar.scan")
+                want = listed if _guarded(payload) else 0
+                checks.equal(counts["walk"], want, f"14. {label} lists the photograph roots {'once' if want else 'not at all'}")
+
+
+def check_selection_forms_equal_the_scan(checks: Checks) -> None:
+    """`resolve` answers every form as the scan plus `narrow` does: the same cards, the same photographs, in the same order.
+    The world holds no stray, so the store's answer and the scan's have no reason to differ. At the empty store and a full one."""
+    checks.note("")
+    checks.note("SELECTION FORMS — resolve answers each form as the full scan plus narrow does, key for key and in order")
+    for size in FORM_SIZES:
+        with run_folder() as run, isolated_home(run):
+            home = files.home()
+            bids, keys = _clean_world(size)
+            run_keys = _run_keys_of(keys)
+            if size:
+                kept = _full_scan(selection_mod.parse({"box": [3]}), home, run_keys)
+                checks.ok(bool(kept), f"15. the fixture: the full scan keeps cards in box 3 at {size} cards")
+            for payload in _forms(bids, keys):
+                want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys)
+                got, _ = _resolve_counted(payload, run_keys)
+                checks.equal(_view(got, home), want, f"15. {payload} at {size} cards: resolve answers as the scan does")
+
+
+def check_stray_photograph_takes_the_scan(checks: Checks) -> None:
+    """A photograph no card owns sends a drawer, id, section or game term to the scan, and the answer is the scan's: the
+    stray is in it, because its sidecar claims card 3/1's position and the scan judges by the sidecar."""
+    checks.note("")
+    checks.note("STRAY PHOTOGRAPH — one photograph no card owns sends a drawer, id, section or game term to the scan")
+    with run_folder() as run, isolated_home(run):
+        home = files.home()
+        bids, keys = _clean_world(300)
+        photos.write(STRAY, photograph())
+        photos.write_sidecar(STRAY, photos.claims_payload(3, 1, {}))
+        stray = str(photos.path(STRAY).relative_to(home))
+        run_keys = _run_keys_of(keys)
+        for payload in ({"box": [3]}, {"box": [3, 5]}, {"bid": [bids[3]]}, {"game": "pokemon"}, {"box": [3], "section": 1}):
+            want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys)
+            checks.equal([p for _, p in want if p == stray], [stray], f"16. the fixture: the scan keeps the stray for {payload}")
+            got, counts = _resolve_counted(payload, run_keys)
+            checks.equal(counts["scan"], 1, f"16. {payload} with a stray photograph makes one sidecar.scan")
+            checks.equal(_view(got, home), want, f"16. {payload} with a stray photograph answers as the scan does")
+
+
+def check_no_store_takes_the_scan(checks: Checks) -> None:
+    """With no store file, a drawer, game term or run takes the scan, answers as the scan does, and creates no store file."""
+    checks.note("")
+    checks.note("NO STORE FILE — a drawer or game term with no store file scans, and a free read creates no store")
+    with run_folder() as run, isolated_home(run):
+        home = files.home()
+        store = db.path(files.inventory_dir())
+        for i in range(300):
+            cid = fake_cid(f"bare-{i}")
+            photos.write(cid, photograph())
+            photos.write_sidecar(cid, photos.claims_payload(3 if i % 3 else 5, i // 3 + 1, {"game": "pokemon"} if i % 2 else {}))
+        checks.ok(not store.is_file(), "17. the fixture: there is no store file")
+        for payload in ({"box": [3]}, {"box": [3, 5]}, {"game": "pokemon"}, {"box": [3], "game": "pokemon"}):
+            want = _full_scan(selection_mod.parse(dict(payload)), home, store=False)
+            checks.ok(bool(want), f"17. the fixture: the scan keeps cards for {payload}")
+            got, counts = _resolve_counted(payload, None)
+            checks.equal(counts["scan"], 1, f"17. {payload} with no store file makes one sidecar.scan")
+            checks.equal(_view(got, home), want, f"17. {payload} with no store file answers as the scan does")
+            checks.ok(not store.exists(), f"17. {payload} with no store file creates no store file")
 
 
 # --------------------------------------------------------------------------- the box walk, parsed rows
@@ -1615,6 +1793,10 @@ CHECKS = (
     check_selection_scan_equivalence,
     check_selection_drops_strays,
     check_selection_reads_under_the_given_home,
+    check_store_answers_without_a_walk,
+    check_selection_forms_equal_the_scan,
+    check_stray_photograph_takes_the_scan,
+    check_no_store_takes_the_scan,
     check_box_walk_json_flat,
     check_box_walk_equivalence,
     check_queue_read_flat,
