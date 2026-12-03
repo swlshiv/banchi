@@ -110,4 +110,6 @@ DEBT117 The markdown sheet's R-key stand-down has no test
 DEBT118 a new code file with no map line passes the commit and fails only in make check and CI
 DEBT119 a stale list makes a network fault look like an unknown set
 DEBT121 a hold take-off writes a price with no posting
+DEBT122 a card retired as lost has no screen that takes it off TCGplayer
+DEBT123 no test goes red when the stacked-move wait is removed
 ```
