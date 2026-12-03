@@ -2,7 +2,7 @@
 // Governs: D10, D164, D313, D316
 import { expect, test } from '@playwright/test'
 import { sealEveryTest, settleAnimations } from './shell'
-import { CARD, GAP_LUMA, armMotion, control, fakeBluetooth, injectScene, writes } from './dispenserRig'
+import { CARD, GAP_LUMA, armMotion, cardLanded, control, fakeBluetooth, injectScene, writes } from './dispenserRig'
 import type { CDPSession, Page } from '@playwright/test'
 import { setViewport } from './phoneSwitch'
 import { DEALING_RAIL_TILES, SAVE_WAIT_MS } from '../src/dealer'
@@ -246,6 +246,7 @@ async function startDealing(page: Page, count: number) {
     // the machine fires on a card only after it has settled on the empty stand, so wait on its own count
     await expect.poll(emptyStands, { timeout: 15_000 }).toBeGreaterThan(gaps)
     gaps = await emptyStands()
+    await cardLanded(page, n) // the screen photographs a card only once the dispenser says it has landed
     await clearLong(page)
     await throttle(page, MEASURED_RATE)
     await setScene(n % 2 === 1 ? CARD : CARD - 50) // the card lands in front of the lens; each differs from the last fired

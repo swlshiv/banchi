@@ -30,15 +30,22 @@ finishes in the background. The dealer never deals on a timer alone, and never b
 card's photo is taken.
 
 - `DEAL_GAP_MS = 50`. It is one exported constant.
-- COMPLETE: count one card. The next START needs COMPLETE and the card's photo taken, in either order,
-  then `DEAL_GAP_MS`. `dealer.photoTaken(save)` is the photo: Capture calls it where the frame is grabbed,
-  with a closure that posts the already-encoded frame. It calls `save` at once. Extra photos for one card
-  let one card through. A photo while not dealing runs `save` once and counts for nothing.
+- COMPLETE: count one card. The next START needs COMPLETE and the card's photo taken,
+  then `DEAL_GAP_MS`. Capture's own fire is gated (next bullets); `photoTaken` counts a photo in either order. `dealer.photoTaken(save)` is the photo: Capture calls it where the frame is grabbed,
+  with a closure that posts the already-encoded frame. It calls `save` at once. A second photo for one card,
+  if one ever reaches `photoTaken`, lets one card through. A photo while not dealing runs `save` once and counts for nothing.
 - Two photos may be unsaved for a moment: card 1 saving while card 2 is photographed. Both are held in
   memory and saved in order, one POST at a time, so the store never commits card 2 before card 1. A START
   waits while an earlier card's save is out. Capture frees the shutter at the grab, and each save carries its
   own capture id. The session key holds every unsaved id, oldest first, and a reload reports each one.
 - A photo counts for a card only if it fires after that card's START.
+- One card, one photo (an owner trace: 71 deals, 79 photos; the owner granted the gate on page item 173, option A: Capture refuses a fire before COMPLETE). `dealer.mayPhotograph()` is the
+  question Capture asks before it grabs a frame. While dealing it is yes only after this card's COMPLETE
+  and before this card's photo. A fire before COMPLETE saw the card before it still on the stand (traced
+  fires at 76 and 233 ms after START, real landings 560 ms and later); a fire after the photo is the same card
+  settling. A refusal grabs nothing and saves nothing and is marked `photo-refused`. Not dealing, it is yes unless a START is still in the air (then a fire is the card before). A card
+  that Stop left unphotographed, and whose COMPLETE came, stays owed its photo for `SAVE_WAIT_MS`, even if Start has
+  begun a new run; the new run's first COMPLETE ends the debt, and a card that never landed is owed nothing. A card whose only fire came before its COMPLETE ends in the no-photo stop below, never in silence.
 - A save that rejects is retried once with the same bytes. A second failure stops the dealer, sends STOP
   and says "Stopped: a photo was not saved." The screen names the card that failed ("Box 5, Card 1 was not
   saved") and offers Retry saving. Saves queued behind a failure never send. Retry saving re-sends the held
@@ -49,7 +56,7 @@ card's photo is taken.
   photo came after the last card. Check the tray." Stop cancels the wait. If the settle after the last
   START read as an empty stand, the stage also says the baseline is likely wrong and offers Re-baseline.
   Dealing stops after one such card, so the three-in-a-row sentence (motion-trigger spec §3) never shows.
-- `createDealer({ onMark })` reports `photo-taken`, `save-answered` and `start-sent` with the card number.
+- `createDealer({ onMark })` reports `photo-taken`, `save-answered`, `start-sent`, `complete` and `photo-refused` with the card number.
   Capture feeds them to `MotionTrace.mark`, so a downloaded trace carries `marks` and the photo-to-START
   gap reads off the file.
 - `MOTOR:END`: the hopper is empty. Stop, not an error.

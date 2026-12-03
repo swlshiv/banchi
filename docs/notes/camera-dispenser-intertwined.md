@@ -1,0 +1,1 @@
+- camera-dispenser-intertwined: The owner's idea is that camera and dispenser logic should be intertwined, not two loops joined by a photo-taken call. A follow-up idea, not built; today the motion trigger and the dealer meet only at `dealer.mayPhotograph` and `photoTaken`. Seen: 2026-12-03 x1
