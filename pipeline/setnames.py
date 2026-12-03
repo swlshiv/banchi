@@ -276,10 +276,12 @@ def _parse_set_names(path: Path) -> Tuple[str, ...]:
 
     # Parsed here, not through `tcgcsv.read_export`: its row cache holds 32 exports, and a
     # scan of every file would evict the ones other readers need.
+    # An `OSError` is not caught here, so it reaches `_file_set_names` without being kept: a file
+    # that could not be read this time is read again next time, whatever its version.
     try:
         export = tcgcsv.parse(path.read_bytes(), source=path)
-    except (OSError, tcgcsv.MalformedCsv):
-        # Kept too: a half-written file changes its version when it is finished.
+    except tcgcsv.MalformedCsv:
+        # Kept: a half-written file changes its version when it is finished.
         return ()
     found: Dict[str, None] = {}
     for row in export.rows:
