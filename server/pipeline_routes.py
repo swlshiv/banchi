@@ -3105,7 +3105,12 @@ def _run_live_by_sku(
     live: Dict[Path, Dict[str, "run_resolve.LiveReading"]] = {}
     for path in {p for run in runs for p in run.exports_by_game.values()}:
         try:
-            live[path] = _EXPORT_LIVE.get(path, _live_of_file)
+            live[path] = _EXPORT_LIVE.get(
+                path,
+                lambda p: run_resolve.live_of_export(
+                    tcgcsv.read_export(p), str(run_files.describe_source(p)["mtime"])
+                ),
+            )
         except (OSError, ValueError, KeyError):
             continue
     # Runs over the same exports share one answer, so each distinct set is folded once.
@@ -3123,12 +3128,6 @@ def _run_live_by_sku(
 # the file alone (its rows and its time, `describe_source`), so it holds no store or corpus state. About
 # 12,000 `LiveReading`s an export, 5 MB over the owner's four exports. THE MAP IS SHARED and never edited.
 _EXPORT_LIVE = files.FileMemo()
-
-
-def _live_of_file(path: Path) -> Dict[str, "run_resolve.LiveReading"]:
-    return run_resolve.live_of_export(
-        tcgcsv.read_export(path), str(run_files.describe_source(path)["mtime"])
-    )
 
 
 def _catalog_rows(

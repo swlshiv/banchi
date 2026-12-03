@@ -1187,19 +1187,23 @@ class Market:
     def _cached(self, slug: str, ttl: float) -> Optional[Dict]:
         held = self._held(slug)
         entry = held.get(slug)
-        if entry is None and self.cache_dir is not None:
+        # A SHARED ENTRY THAT HAS EXPIRED MAY BE OLDER THAN THE DISK FILE (another process
+        # refreshed it), so it is looked up there again.
+        expired = entry is not None and held is not self._memory and self._now() - entry[0] > ttl
+        if (entry is None or expired) and self.cache_dir is not None:
             path = self._cache_path(slug)
             if path is not None and path.exists():
                 if held is not self._memory:
                     self._shared.disk_reads += 1
                 try:
                     stored = json.loads(path.read_text("utf-8"))
-                    entry = (float(stored["fetched_at"]), stored["payload"])
+                    disk = (float(stored["fetched_at"]), stored["payload"])
+                    entry = disk if entry is None or disk[0] > entry[0] else entry
                 except (OSError, ValueError, KeyError, TypeError):
                     # A CORRUPT CACHE ENTRY IS A CACHE MISS, NEVER A REFUSAL. This directory
                     # is derived and deletable by construction, so the only honest response
                     # to bytes we cannot read is to go and ask again.
-                    entry = None
+                    pass
         if entry is None:
             return None
         fetched_at, payload = entry

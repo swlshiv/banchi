@@ -249,12 +249,13 @@ def write_json(path: Path, payload: Any) -> None:
 
 
 def file_version(path) -> tuple:
-    """`(path, inode, modification time in ns, size)`: the key every file-keyed cache uses. A
-    file replaced, or rewritten in place with a new size or modification time, has a new key. A
-    rewrite that keeps both the size and the modification time is not seen. Raises `OSError` for
-    a file that is not there."""
+    """`(path, inode, modification time in ns, change time in ns, size)`: the key every file-keyed
+    cache uses. A file replaced, or rewritten in place, has a new key, even when the rewrite keeps
+    the size and sets the modification time back (`os.utime`, as `cmd_join` does for `pricing.json`):
+    the change time moves on every write and no caller can set it. Raises `OSError` for a file that
+    is not there."""
     stat = Path(path).stat()
-    return (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    return (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
 
 
 class FileMemo:
