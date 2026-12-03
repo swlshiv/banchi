@@ -2983,6 +2983,28 @@ class _Places:
 # -------------------------------------------------------------------------------- routes
 
 
+_PHASES = threading.local()
+
+
+def _phase(name: str) -> None:
+    """Mark the end of one stage of this thread's save. `_note_slow` prints the stages of a slow
+    one, so a 3 s save says where the 3 s went. One clock read; nothing is stored beyond the
+    request."""
+    marks = getattr(_PHASES, "marks", None)
+    if marks is not None:
+        marks.append((name, time.perf_counter()))
+
+
+def _phase_line() -> str:
+    """` phases=upload:0.01s,...` for the save this thread just ran, or empty."""
+    marks = getattr(_PHASES, "marks", None)
+    if not marks or len(marks) < 2:
+        return ""
+    return " phases=" + ",".join(
+        f"{name}:{at - before:.2f}s" for (_, before), (name, at) in zip(marks, marks[1:])
+    )
+
+
 def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
     """Allocate the next position in a box, store the photo, record the card.
 
@@ -2992,6 +3014,10 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
     raises, the exception leaves the block and the session commits nothing, so there is no
     record pointing at a file that was never written.
     """
+    if getattr(_PHASES, "marks", None) is None:
+        _PHASES.marks = [("start", time.perf_counter())]
+    else:
+        _phase("upload")
     box = require_box(payload)
     capture_id = _optional_text(payload, "capture_id")
     # THE SECTION TO FILE INTO, by its divider key (`docs/specs/subbox-capture.md` 1.2). The
@@ -3040,6 +3066,7 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
     # hears about the game first; both statements are true and either sends the client back
     # to fix its request.
     blob = _require_image(payload)
+    _phase("decode")
 
     # THE CARD'S NAME, FROM BYTES ALREADY IN RAM, AT ZERO EXTRA I/O (D172). `blob` is
     # decoded above, before the store lock is taken, so the shutter can never reach
@@ -3050,12 +3077,15 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
     # queues behind. ~1.9 MB of sha256 is under a millisecond, but the ordering is free and
     # the rule this file already follows is that nothing avoidable happens under the flock.
     cid = photos.sha256_of_bytes(blob)
+    _phase("name")
 
     with Store().write() as snapshot:
+        _phase("lock")
         card, created = snapshot.inventory.allocate_capture(
             box, capture_id=capture_id, cid=cid, section=section,
             layout_token=layout_token, **claims
         )
+        _phase("allocate")
         if created:
             # THE PATH IS KNOWABLE BEFORE THE INDEX NOW, and that is the change. It used to
             # be derived from `(card.box, card.index)` — which is why `card.photo` had to be
@@ -3067,6 +3097,7 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
                 sidecar_path(path), sidecar_payload(card.box, card.index, **claims)
             )
             card.photo = str(path)
+        _phase("photo")
         body = _card_summary(snapshot.inventory, card, created=created)
         # READ AFTER THE WRITE, so it is the key of the section the card is in now, after a
         # re-space too. Null for a pooled card, which has no section.
@@ -3076,6 +3107,8 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
         )
         # THE BOX'S TOKEN AFTER THE WRITE, which moves when this capture caused a re-space.
         body["layout_token"] = snapshot.inventory.layout_token(card.box) if located else None
+        _phase("answer")
+    _phase("commit")
 
     return (HTTPStatus.CREATED if created else HTTPStatus.OK), body
 
@@ -16622,6 +16655,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
             _inflight_leave()
             gate.release()
             self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before)
+            # The pool reuses this thread: a save's marks must not reach the next request's line.
+            _PHASES.marks = None
 
     def _note_slow(self, began, slot_wait, pool, busy_before, refused=False) -> None:
         """ONE LINE TO THE SERVER LOG when a request outlasts `SLOW_REQUEST_SECONDS`, naming why.
@@ -16642,6 +16677,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 f"{SLOW_LINE_PREFIX} {self.command} {route} total={total:.2f}s "
                 f"slot_wait={slot_wait:.2f}s ({pool} pool) lock_wait={files.lock_wait_seconds():.2f}s "
                 f"supervisor_busy={busy}" + (" refused" if refused else "")
+                + (_phase_line() if route == "/capture" else "")
             )
         except Exception:  # noqa: BLE001, S110
             pass
@@ -17236,6 +17272,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
         def run():
             path = urlparse(self.path).path.rstrip("/") or "/"
             if path == "/capture":
+                # FROM BEFORE THE BODY IS READ, so a slow upload shows as its own phase.
+                _PHASES.marks = [("start", time.perf_counter())]
                 status, body = do_capture(self._body())
                 return self._json(status, body)
             if path == "/boxes":

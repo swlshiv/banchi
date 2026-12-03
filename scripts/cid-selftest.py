@@ -1305,6 +1305,65 @@ def case_killed_with_minus_nine_leaves_the_store_unchanged() -> None:
           "and the next read simply runs the naming — the recovery procedure is nothing")
 
 
+# A SAVE READS THE BOX ONCE, AND THAT IS COUNTED RATHER THAN TIMED. The owner's log shows saves of
+# 2 to 4 s (`slow request: POST /capture`) in boxes past a thousand cards, and the cost was
+# whole-box reads: a capture asked the database for every card in its box eight times over. A timing
+# ratio cannot hold this line: on a seeded store main measured 8.4 to 8.9 times and the fix 5.4
+# to 10.8 times, the spread wider than the gap. The rows the save pulls from the database are
+# exact, the same on every machine, and equal 8 box-lengths before the fix and 1 after.
+SAVE_BOX_SIZE = 1000
+SAVE_ROWS_PER_BOX_LIMIT = 3
+
+
+def case_a_save_reads_the_box_a_bounded_number_of_times() -> None:
+    """One capture into a 1000-card box pulls at most 3 box-lengths of rows from the database."""
+    import base64
+    import json as _json
+
+    from server import capture_server
+    from store import db
+
+    home = fresh_home()
+    capture_server.do_capture({"box": 1, "image": base64.b64encode(photo_bytes("seed")).decode(),
+                               "capture_id": "seed"})
+    conn = sqlite3.connect(home / "inventory" / "store.sqlite")
+    columns = [row[1] for row in conn.execute("pragma table_info(cards)")]
+    base = list(conn.execute("select * from cards limit 1"))[0]
+    for n in range(2, SAVE_BOX_SIZE + 1):
+        row = dict(zip(columns, base))
+        payload = _json.loads(row["payload"])
+        cid = f"{n:064x}"
+        payload.update(index=n, order=float(n), cid=cid, capture_id=f"s{n}")
+        row.update(key=f"1/{n}", idx=n, ord=float(n), cid=cid, capture_id=f"s{n}",
+                   payload=_json.dumps(payload))
+        conn.execute(f"insert into cards({','.join(columns)}) values({','.join('?' * len(columns))})",
+                     [row[name] for name in columns])
+    conn.commit()
+    conn.close()
+
+    pulled = []
+    real = db.SqliteSource.select
+
+    def counting(self, cols, equals):
+        rows = real(self, cols, equals)
+        if self.table == "cards":
+            pulled.append(len(rows))
+        return rows
+
+    db.SqliteSource.select = counting
+    try:
+        status, body = capture_server.do_capture({
+            "box": 1, "image": base64.b64encode(photo_bytes("counted")).decode(),
+            "capture_id": "counted"})
+    finally:
+        db.SqliteSource.select = real
+    equal(body["index"], SAVE_BOX_SIZE + 1, "the capture landed behind the 1000 seeded cards")
+    lengths = sum(pulled) / SAVE_BOX_SIZE
+    check(lengths <= SAVE_ROWS_PER_BOX_LIMIT,
+          f"one save pulled {sum(pulled)} card rows from the database, {lengths:.1f} box-lengths "
+          f"in {len(pulled)} reads, limit {SAVE_ROWS_PER_BOX_LIMIT}")
+
+
 CASES = [
     case_the_seeding_names_every_card_from_its_own_bytes,
     case_the_four_column_rosters_agree,
@@ -1327,6 +1386,7 @@ CASES = [
     case_the_audit_says_not_known_rather_than_passing_over_nothing,
     case_only_a_store_with_photographs_left_behind_reports_a_residue,
     case_killed_with_minus_nine_leaves_the_store_unchanged,
+    case_a_save_reads_the_box_a_bounded_number_of_times,
 ]
 
 

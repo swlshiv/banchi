@@ -131,6 +131,12 @@ class Rows(MutableMapping):
         # missing row is a defect (a live claim) reads this and refuses; one that may skip reads nothing.
         self.dropped: List[str] = []
         self._track = track
+        # THE SOURCE'S ANSWERS TO `select`, KEPT FOR THE SESSION. A session reads one database
+        # transaction and writes only at its end (`flush_rows`), so the source cannot change
+        # under it; what changes is the loaded objects, which `select` lays over the answer
+        # live. A capture asks the same whole-box column read a dozen times, and each ask was a
+        # fresh pass over the box.
+        self._select_cache: Dict[Any, Any] = {}
         for key, obj in (objects or {}).items():
             self._loaded[str(key)] = obj
 
@@ -327,7 +333,7 @@ class Rows(MutableMapping):
                     out[key] = picked
             return [(key, out[key]) for key in sorted(out)]
         out = {}
-        for key, values in self.source.select(columns, equals):
+        for key, values in self._source_select(columns, equals):
             key = str(key)
             if key in self._deleted:
                 continue
@@ -346,6 +352,23 @@ class Rows(MutableMapping):
             else:
                 out.pop(key, None)
         return [(key, out[key]) for key in sorted(out)]
+
+    def _source_select(self, columns: Tuple[str, ...], equals: Dict[str, Any]) -> List[Tuple[Any, Tuple[Any, ...]]]:
+        """The source's `select`, read once per `equals` for the session and cut to `columns`.
+
+        Whole-box reads that differ only in which columns they take (a capture makes five
+        shapes of them) share one pass over the box's rows: the pass costs the rows, not the
+        columns. A source with no column list answers each shape on its own.
+        """
+        every = getattr(self.source, "columns", None)
+        if not every or not set(columns) <= set(every):
+            return list(self.source.select(columns, equals))
+        ask = tuple(sorted(equals.items(), key=lambda pair: pair[0]))
+        held = self._select_cache.get(ask)
+        if held is None:
+            held = self._select_cache[ask] = list(self.source.select(tuple(every), equals))
+        at = [every.index(name) for name in columns]
+        return [(key, tuple(values[i] for i in at)) for key, values in held]
 
     def pluck(self, column: str, keys: Iterable) -> Dict[str, Any]:
         """`{key: column value}` for those of `keys` that exist, with no object built.
@@ -389,12 +412,16 @@ class Rows(MutableMapping):
         """`MAX(column)` over matching rows (0 when none), straight off the source's index,
         or None when this mapping cannot answer that way and the caller must walk.
 
-        None means: memory-backed; a WRITE session (`track`), whose objects may be mutated
-        in place beyond the source's sight; anything written or deleted this session; or a
+        None means: memory-backed; a WRITE session (`track`) that has loaded an object, which
+        may be mutated in place beyond the source's sight; anything written or deleted this session; or a
         row anywhere with a NULL in `unreadable`, which the walk exists to refuse by name.
         A lock-free read snapshot changes nothing, so the source's answer is the answer.
         """
-        if self.source is None or self._track or self._touched or self._deleted:
+        # A write session may answer from the source while it has loaded nothing: an object it
+        # has not loaded cannot have been mutated, and nothing is written until the commit.
+        if self.source is None or self._touched or self._deleted:
+            return None
+        if self._track and self._loaded:
             return None
         top, bad = self.source.high_water(column, equals, tuple(unreadable))
         return None if bad else top
@@ -471,6 +498,8 @@ class Rows(MutableMapping):
         self._deleted = set()
         self._touched = set()
         self._absent = set()
+        # The source has changed under the cache: the next `select` reads it again.
+        self._select_cache = {}
 
     def to_dict(self) -> Dict[str, Any]:
         """Every record, key-ordered, as a plain dict. Loads the whole table."""
