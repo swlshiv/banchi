@@ -193,7 +193,7 @@ class Selection:
         `narrow` takes the store for an id and a section (the registry's) and a state and a
         capture time (the card record's). `box` and `game` are judged by the card record too, but
         through `places`, which `resolve` reads; `keys` too, by the card's record position, while a `run`
-        is judged by the key each sidecar kept or that position. `answered_by_store`
+        is judged by the key each sidecar kept, or for a moved card by its recorded photograph. `answered_by_store`
         below is the other question: which photographs `resolve` reads.
         """
         return bool(self.bid or self.section or self.state or self.since)
@@ -206,7 +206,7 @@ class Selection:
         and `section` always comes with a box or an id (`check`). `narrow` then judges each
         photograph read, by its card's record, so the store only narrows the reading.
         `keys` and `run` name positions and are answered by `resolve` through the store a
-        different way: `keys` by the card's record position, `run` by the capture key each photograph was taken under or its record position.
+        different way: `keys` by the card's record position, `run` by the capture key each photograph was taken under or, for a moved card, its recorded photograph.
         """
         return bool(self.state or self.since or self.box or self.bid or self.game)
 
@@ -605,6 +605,7 @@ def narrow(
     run_keys: Optional[Callable[[str], Sequence[str]]] = None,
     chosen: Optional[Sequence[Tuple[Any, ...]]] = None,
     places: Optional[Dict[str, Tuple[Any, Any, str]]] = None,
+    run_photos: Optional[Callable[[str], Sequence[str]]] = None,
 ) -> List[Any]:
     """The captures this selection is over, in the order they were scanned.
 
@@ -684,10 +685,24 @@ def narrow(
         if run_keys is None:  # pragma: no cover — a caller that ignored `needs_run`
             raise SelectionError("selection_invalid", "`run` needs the run directory to read.")
         wanted = set(run_keys(selection.run))
-        # A RUN NAMES THE PHOTOGRAPHS TAKEN IN IT: by the key each sidecar kept, for a run recorded before
-        # a card moved, and by the card's record position, for a run recorded since (`resolve` files a
-        # moved card there). Either names the card, so a moved card stays its run's.
-        out = [c for c in out if c.has_position and (c.key in wanted or _position_key(c, places) in wanted)]
+        # A RUN NAMES THE PHOTOGRAPHS TAKEN IN IT. A capture whose card is at the position its sidecar
+        # kept is the run's when the run names that key. A moved card's sidecar key and record position
+        # differ, and either may be the key a run recorded (before or after the move) while the same key
+        # can belong to a different card, so it is the run's when its PHOTOGRAPH is one the run recorded;
+        # a run that recorded none (`run_photos` absent or empty) is read by the sidecar key, as it was.
+        photos_taken: Optional[set] = None
+
+        def in_run(c: Any) -> bool:
+            nonlocal photos_taken
+            if not c.has_position:
+                return False
+            if _position_key(c, places) == c.key:
+                return c.key in wanted
+            if photos_taken is None and run_photos is not None:
+                photos_taken = {os.fspath(path) for path in run_photos(selection.run)}
+            return os.fspath(c.photo) in photos_taken if photos_taken else c.key in wanted
+
+        out = [c for c in out if in_run(c)]
 
     if selection.state is not None or selection.since is not None:
         if inventory is None:  # pragma: no cover — a caller that ignored `needs_store`
@@ -828,6 +843,7 @@ def resolve(
     assume_box: Optional[int] = None,
     variant_default: Optional[str] = None,
     run_keys: Optional[Callable[[str], Sequence[str]]] = None,
+    run_photos: Optional[Callable[[str], Sequence[str]]] = None,
 ) -> Tuple[List[Any], int]:
     """`(captures, scanned)`: the cards this selection is over, reading only what it needs.
 
@@ -838,8 +854,8 @@ def resolve(
     store (5,310 on the owner's), the walk this avoids.
     THE SET IS THE SAME AS THE SCAN'S, and `narrow` still runs over it. It judges the drawer
     terms, `state`, `since` and `keys` by the card's record where the photograph has a card, and the
-    `run` test by the key each sidecar RECORDED or the card's record position, because a run
-    names the photographs taken in it, before or after a move. Every capture a card owns is
+    `run` test by the key each sidecar RECORDED, or for a moved card by the photographs the run
+    recorded (`run_photos`), because a run names the photographs taken in it, before or after a move. Every capture a card owns is
     returned at its record position. A `keys` selection takes the fast
     path only when the store has a card for every photograph under the roots and every key
     resolves to a card with a photograph on disk; otherwise it falls back to the full scan, so a
@@ -956,7 +972,7 @@ def resolve(
                     raise
     scanned = len(captures)
     inventory = inventory_once() if selection.needs_store else None
-    kept = narrow(selection, captures, inventory=inventory, run_keys=reads_run, chosen=chosen, places=places)
+    kept = narrow(selection, captures, inventory=inventory, run_keys=reads_run, chosen=chosen, places=places, run_photos=run_photos)
     return [_at_its_record(capture, places) for capture in kept], scanned
 
 

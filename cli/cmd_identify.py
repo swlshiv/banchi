@@ -230,6 +230,15 @@ def _numbers(raw, term: str):
     return selection_mod._positives(values, term) if values else None
 
 
+def _run_photos_of(name: str) -> List[str]:
+    """Every photograph a run's own answers name; read only for a moved card, which the manifest's keys cannot place."""
+    try:
+        cards = runs.open_run(name).read_identifications().get("cards")
+    except Exception:  # noqa: BLE001
+        return []
+    return [str(card["photo"]) for card in cards.values() if isinstance(card, dict) and card.get("photo")] if isinstance(cards, dict) else []
+
+
 def _run_keys_of(name: str, say) -> List[str]:
     """Every position key a run's own answers name. `--run <name>`'s reader.
 
@@ -1221,6 +1230,7 @@ def _run(args, say) -> int:
             assume_box=getattr(args, "assume_box", None),
             variant_default=getattr(args, "variant", None),
             run_keys=lambda name: _run_keys_of(name, say),
+            run_photos=_run_photos_of,
         )
     except FileNotFoundError as exc:
         say(f"no capture directory at {exc.filename}")
