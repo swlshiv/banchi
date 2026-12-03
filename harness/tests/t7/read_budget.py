@@ -1721,7 +1721,7 @@ def check_set_hint_parse_budget(checks: Checks) -> None:
 # --------------------------------------------------------------------------- the per-request memos
 
 # A memo holds one value per file version (`store/files.py`'s `file_version`: inode, modification time and size).
-# A case gives a file a new version by setting its modification time, never by waiting for one (P5).
+# A case gives a file a new version by setting its modification time, never by waiting for one, so no verdict sleeps.
 _VERSIONS = itertools.count(1)
 # Every cache list in the market case is written and read at this one instant, so no verdict reads the wall clock.
 _SYNTHETIC_NOW = 1000.0
@@ -1805,8 +1805,8 @@ def check_memo_run_files_rereads(checks: Checks) -> None:
 
 
 def check_memo_sends_and_trends_rereads(checks: Checks) -> None:
-    """The receipts a send list reads (`_RECEIPT_RECORDS`) and the saved strips a trends read reads (`_TRENDS`). Empty first
-    (P8): no send on disk and nothing saved answer empty. Then two receipts and two saved SKUs, the full shape."""
+    """The receipts a send list reads (`_RECEIPT_RECORDS`) and the saved strips a trends read reads (`_TRENDS`).
+    Empty first: no send on disk and nothing saved answer empty. Then two receipts and two saved SKUs, the full shape."""
     checks.note("")
     checks.note("MEMO REREADS, SENDS AND SAVED TRENDS")
     with run_folder() as folder, isolated_home(folder):
@@ -1890,7 +1890,7 @@ def check_memo_held_trends(checks: Checks) -> None:
 
 def check_memo_markdown_facts_rereads(checks: Checks) -> None:
     """The four fields of a markdown's manifest the list draws (`_MARKDOWN_FACTS`). A markdown with no manifest answers the
-    empty facts first (P8), with no miss counted for a file that is not there."""
+    empty facts first, with no miss counted for a file that is not there."""
     checks.note("")
     checks.note("MEMO REREADS, MARKDOWN FACTS — the four fields the markdown list draws")
     memo = _memo(pipeline_routes, "_MARKDOWN_FACTS")
