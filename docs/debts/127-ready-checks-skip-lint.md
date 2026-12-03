@@ -1,4 +1,4 @@
-## DEBT-ready-checks-skip-lint — the merge ready checks skip ruff and the shared code check, so a lint error reaches CI
+## DEBT127 — the merge ready checks skip ruff and the shared code check, so a lint error reaches CI
 
 **What.** The merge ready checks do not run ruff or the shared code check, so a lint error passes the ready step and turns the pull request red in CI.
 

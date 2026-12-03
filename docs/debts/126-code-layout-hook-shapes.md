@@ -1,4 +1,4 @@
-## DEBT-code-layout-hook-shapes — the pre-commit code-layout check passes lowercase, spaced and en-dash code shapes, and skips added lines that start with two plus signs
+## DEBT126 — the pre-commit code-layout check passes lowercase, spaced and en-dash code shapes, and skips added lines that start with two plus signs
 
 **What.** The pre-commit `code-layout` check matches only the uppercase, hyphen-joined printed code, so a code written in lowercase, with spaces, or with an en dash commits clean.
 
