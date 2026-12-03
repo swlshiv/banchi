@@ -1,0 +1,10 @@
+{
+  "title": "A plain vs Alternate Art printing doubt goes to Review, like finish does",
+  "status": "doing",
+  "phase": "Review queue",
+  "why": "Owner gripe 2026-12-02 20:57 CST, relayed by the coordinator: search shows 11 copies in box WB1 R2 stored as \"Rengar, Unseen (Alternate Art)\". The app catches foil vs non-foil conflicts but not this kind.",
+  "note": "Lane \"Lane printing-ambiguity-review\", started 20:59 CST. Suspected cause, not measured by triage: identify/match.py folds the \"(Alternate Art)\" suffix and the alt-art letter into one card, so the printing is picked with no review entry.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-02T21:06:00-06:00"
+}
