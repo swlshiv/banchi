@@ -306,10 +306,12 @@ g3="[A-Z0-9]{3}"
 g4="[A-Z0-9]{4}"
 code_re="${g3}-${g4}-${g3}-${g3}"
 
-# A match made only of X (the spec's placeholder, in the code layout) is no live code, so it is
-# skipped. A match with any other letter or digit still refuses. -o prints each match alone, so a
-# placeholder and a real-looking code on one line still refuse.
-if git diff --cached -U0 | grep -E '^\+' | grep -vE '^\+\+\+' | grep -Eo "$code_re" | grep -Ev '^[Xx-]+$' >/dev/null; then
+# A code-shaped match is judged by its whole run of [A-Z0-9-], not by the layout match alone. The
+# run is skipped only when it is all X and hyphens (the spec's placeholder), so a real character
+# touching a placeholder still refuses. -o prints each run alone, so a placeholder and a
+# real-looking code on one line still refuse.
+code_run_re="[A-Z0-9-]*${code_re}[A-Z0-9-]*"
+if git diff --cached -U0 | grep -E '^\+' | grep -vE '^\+\+\+' | grep -Eo "$code_run_re" | grep -Ev '^[X-]+$' >/dev/null; then
   fail "staged content matches the printed code-card layout.
   Never commit a live code. Use a placeholder.
   Staged files: $(echo "$staged" | tr '\n' ' ')"
