@@ -709,17 +709,17 @@ def _row(report, check: str):
     return next(row for row in report.checks if row.check == check)
 
 
-def _id_claims_row(decisions: Path, label: str):
-    """The `id claims` row over one fixture decision folder. The debt, code and gate inputs are
-    held empty, so a finding can only come from the folder under test."""
+def _id_claims_row(decisions: Path, label: str, code: Path | None = None, debts: Path | None = None):
+    """The `id claims` row over fixture folders. A folder not passed is held empty, so a finding
+    can only come from the folders under test."""
     decisions_mod = _corpus("decisions_corpus.py", "fixture_" + label, decisions)
     debts_mod = _corpus("debts_corpus.py", "fixture_" + label + "_debts",
-                        _folder(decisions.parent / (label + "-debts"), {}))
-    code = _folder(decisions.parent / (label + "-code"), {})
+                        debts if debts is not None else _folder(decisions.parent / (label + "-debts"), {}))
+    code_dir = code if code is not None else _folder(decisions.parent / (label + "-code"), {})
     report = Report()
     with mock.patch.object(records, "_corpus", lambda: decisions_mod), \
             mock.patch.object(records, "_debts_corpus", lambda: debts_mod), \
-            mock.patch.object(records, "CODE_DIR", code), \
+            mock.patch.object(records, "CODE_DIR", code_dir), \
             mock.patch.object(records, "on_main", lambda: False), \
             mock.patch.object(records, "gates_text", lambda: ""):
         records.check_id_claims(report)
@@ -946,16 +946,12 @@ def _frontmatter_records(ok) -> None:
         ok(not [f for f in row.findings if PENDING in f.where],
            "control: id claims refuses a well-formed pending record", str([f.where for f in row.findings]))
 
-        bare = _folder(run_dir / "m2", {f"D-{SLUG}.md": PENDING_HEAD})
+        # The file names another slug, so arm B has no numbered twin to match it against. With
+        # arm A off this case goes red; a file named for its own slug would be caught by arm B.
+        bare = _folder(run_dir / "m2", {f"D-{OTHER}.md": PENDING_HEAD})
         row = _id_claims_row(bare, "m2")
-        ok(any(f"D-{SLUG}.md" in f.where for f in row.findings),
+        ok(any(f"D-{OTHER}.md" in f.where for f in row.findings),
            "id claims refuses a slug heading in a file not named _<slug>.md",
-           str([f.where for f in row.findings]))
-
-        mismatched = _folder(run_dir / "m5", {f"_{OTHER}.md": PENDING_HEAD})
-        row = _id_claims_row(mismatched, "m5")
-        ok(any(f"_{OTHER}.md" in f.where for f in row.findings),
-           "id claims refuses a slug heading whose file is named for another slug",
            str([f.where for f in row.findings]))
 
         repeat = _folder(run_dir / "m3", {NUMBERED: FRONT_CLAIMED + CLAIMED_HEAD, PENDING: FRONT + PENDING_HEAD})
@@ -972,6 +968,85 @@ def _frontmatter_records(ok) -> None:
         row = _id_claims_row(distinct, "m4")
         ok(not any(f"_{OTHER}.md" in f.where for f in row.findings),
            "control: a pending record whose tail matches no numbered record is not refused",
+           str([f.where for f in row.findings]))
+
+        # F1, the pending form check. One case per malformed form, each over a `_*.md` in the
+        # decision, code-card and debt folders at once. The control is the same three folders
+        # with a well-formed heading in each.
+        forms = (
+            ("whose first heading is missing", {
+                "dec": FRONT + "**A pending rule with no heading.**\n",
+                "code": FRONT + "**A pending card with no heading.**\n",
+                "debt": FRONT + "**A pending debt with no heading.**\n",
+            }),
+            ("whose first heading is a number", {
+                "dec": FRONT + f"# D{CLAIMED} — Frontmatter check\n\n**A pending rule.**\n",
+                "code": FRONT + f"# C{CLAIMED} — Frontmatter check\n\n**A pending card.**\n",
+                "debt": FRONT + f"## {CLAIMED} — Frontmatter check\n\n**A pending debt.**\n",
+            }),
+            ("whose first heading carries another slug", {
+                "dec": FRONT + f"# D-{OTHER} — Other check\n\n**A pending rule.**\n",
+                "code": FRONT + f"# C-{OTHER} — Other check\n\n**A pending card.**\n",
+                "debt": FRONT + f"## DEBT-{OTHER} — Other check\n\n**A pending debt.**\n",
+            }),
+            ("behind a frontmatter block that never closes", {
+                "dec": "---\nid:\ntitle: Frontmatter check\n" + PENDING_HEAD,
+                "code": "---\nid:\ntitle: Frontmatter check\n" + f"# C-{SLUG} — Frontmatter check\n",
+                "debt": "---\nid:\ntitle: Frontmatter check\n" + f"## DEBT-{SLUG} — Frontmatter check\n",
+            }),
+        )
+        for index, (form, texts) in enumerate(forms):
+            folders = {kind: _folder(run_dir / f"f1-{index}-{kind}", {PENDING: text})
+                       for kind, text in texts.items()}
+            row = _id_claims_row(folders["dec"], f"f1-{index}", code=folders["code"], debts=folders["debt"])
+            missing = [kind for kind, folder in folders.items()
+                       if not any(f.where.endswith(f"{folder.name}/{PENDING}") for f in row.findings)]
+            ok(not missing,
+               f"id claims refuses a pending record {form}, in each of the three folders",
+               f"not refused in: {missing}; findings: {[f.where for f in row.findings]}")
+
+        clean = {
+            "dec": FRONT + PENDING_HEAD,
+            "code": FRONT + f"# C-{SLUG} — Frontmatter check\n\n**A pending card.**\n",
+            "debt": FRONT + f"## DEBT-{SLUG} — Frontmatter check\n\n**A pending debt.**\n",
+        }
+        folders = {kind: _folder(run_dir / f"f1-ok-{kind}", {PENDING: text}) for kind, text in clean.items()}
+        row = _id_claims_row(folders["dec"], "f1-ok", code=folders["code"], debts=folders["debt"])
+        refused = [f.where for f in row.findings
+                   if any(f.where.endswith(f"{folder.name}/{PENDING}") for folder in folders.values())]
+        ok(not refused,
+           "control: id claims passes a well-formed pending record in each of the three folders",
+           f"refused: {refused}")
+
+        # F2, arm A: a slug heading in a file whose name is not `_<slug>.md`. A numbered-looking
+        # name is one no other check reads, so this case goes red when arm A is off alone.
+        numbered_name = f"D{CLAIMED + 2}-{OTHER}.md"
+        numbered_like = _folder(run_dir / "arm-a-numbered", {
+            numbered_name: f"# {DSLUG} — Frontmatter check\n\n**A slug heading in a numbered name.**\n",
+        })
+        row = _id_claims_row(numbered_like, "arm-a-numbered")
+        ok(any(f"{numbered_name}:" in f.where for f in row.findings),
+           "arm A refuses a slug heading in a numbered-looking file that names another slug, which no other arm reads",
+           str([f.where for f in row.findings]))
+
+        # F2, debt side of arm A, and of arm B (a pending slug whose tail a numbered debt carries).
+        # The debt file names another slug, for the same reason as the decision case above.
+        debt_name = f"DEBT-{OTHER}.md"
+        debt_bare = _folder(run_dir / "arm-a-debt", {
+            debt_name: f"## {DEBT_SLUG} — Frontmatter check\n\n**A debt slug heading in a file named for another slug.**\n",
+        })
+        row = _id_claims_row(_folder(run_dir / "arm-a-debt-dec", {}), "arm-a-debt", debts=debt_bare)
+        ok(any(f"{debt_name}:" in f.where for f in row.findings),
+           "debt side, arm A: id claims refuses a debt slug heading in a file not named _<slug>.md",
+           str([f.where for f in row.findings]))
+
+        debt_twin = _folder(run_dir / "arm-b-debt", {
+            PENDING: FRONT + f"## {DEBT_SLUG} — Frontmatter check\n\n**A pending debt.**\n",
+            NUMBERED_DEBT: f"## {CLAIMED} — Frontmatter check\n\n**A numbered debt.**\n",
+        })
+        row = _id_claims_row(_folder(run_dir / "arm-b-debt-dec", {}), "arm-b-debt", debts=debt_twin)
+        ok(any(f"{PENDING}:" in f.where for f in row.findings),
+           "debt side, arm B: id claims refuses a pending debt whose name repeats a numbered debt's tail",
            str([f.where for f in row.findings]))
 
         # check_claim_vocabulary: the grammar is read from cite.pattern's slug group.
