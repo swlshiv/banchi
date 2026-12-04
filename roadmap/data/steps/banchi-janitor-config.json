@@ -1,0 +1,10 @@
+{
+  "title": "Banchi frees idle worktrees through the janitor config",
+  "status": "blocked",
+  "phase": "Machine load",
+  "why": "Draft PR 1191 adds `.claude/janitor.json` so the shared sweep can free idle worktrees.",
+  "note": "Waiting on: the owner answers Q106 in the claude-settings Mac lane (step sweep-outside-link-throwaway): does the shared sweep treat a symlink that points outside a worktree as throwaway, in every repo. Coordinator recommends yes. Nothing in banchi is deleted meanwhile. Non-blocking for other work.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-04T17:04:25-06:00"
+}
