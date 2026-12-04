@@ -30,7 +30,7 @@ NPM_GUARD = @[ -d app/node_modules ] || { \
 	exit 1; }
 
 # A LINKED CHECKOUT CLAIMS ITS OWN PORT SLOT BEFORE IT SERVES OR TESTS
-# (D-a-claimed-slot-and-a-server-that-names-its-checkout). A hash into 300 slots put two live
+# (D261). A hash into 300 slots put two live
 # worktrees on one port. The claim records one slot per checkout in ~/.banchi/port-slots.json,
 # and server/ports.py and app/devPort.ts read it. The primary checkout claims nothing. It fails
 # open and says so: the ports then fall back to the hash, and app/checkoutIdentity.ts still
@@ -164,7 +164,7 @@ worktree-setup:
 	@echo "worktree ready. \`make harness\` should now be green without spending anything."
 
 # scripts/worktree-provision.sh's app/node_modules clone/install/staleness logic
-# (D-worktree-node-modules), proved against a throwaway two-tree fixture with a stubbed
+# (D257), proved against a throwaway two-tree fixture with a stubbed
 # `npm` — never a real network install. ITS SELF-TEST IS NOT IN `make check`, on
 # `catalog-index-selftest`'s precedent: it proves a mechanism this checkout's own session
 # start and `make worktree-setup` already exercise on every worktree, one step further from
@@ -388,7 +388,7 @@ map-fix:
 tests-page:
 	@python3 scripts/tests_page.py $(ARGS)
 
-# A DELETING GENERATOR, AND IT GATES NOTHING (D18; D-ratchets-become-offender-lists). It deletes
+# A DELETING GENERATOR, AND IT GATES NOTHING (D18; D280). It deletes
 # the STALE entries from the two shrinking offender lists, scripts/typed-interpunct-allow.json
 # and scripts/markdown-spelling-allow.json, and re-keys a
 # file that git's rename detection says moved. It never adds an entry. It reads with the rows'
@@ -409,7 +409,7 @@ offenders-prune:
 offenders-prune-selftest:
 	@python3 scripts/offenders-prune.py --selftest
 
-# THE THIRD PIECE OF THE OWNER'S 2026-09-23 RULING (D-text-shape-checks, supersedes D284): a
+# THE THIRD PIECE OF THE OWNER'S 2026-09-23 RULING (D284): a
 # REPEATABLE, ON-DEMAND density pass that prints a CUT TABLE, never a gate (D18: it writes one
 # receipt, `.serve/text-density.json`, gitignored). NOT A PREREQUISITE OF ANYTHING and never
 # wired to a hook, `map-fix`'s own standing. It runs `app/tests/text-checks.spec.ts` with
@@ -586,7 +586,7 @@ hand-search-selftest:
 # means nothing here stops the two diverging the next time the scale moves. `css-var-check`'s
 # sibling, opposite direction: that one catches a `var()` pointed at nothing, this one catches
 # a value that should have BEEN a `var()`. Reads `tokens.css` itself on every run — no copied
-# list. RATCHETED PER FILE (D-token-literals-are-pinned, D280's shape): main already carries
+# list. RATCHETED PER FILE (D256, D280's shape): main already carries
 # many of these, so the gate is a ceiling on each file's OWN count, not zero. Writes nothing;
 # `token-literal-check-pin.py --pin` is the one thing that may (D18). In `make check`, not the
 # git hook — same reasons as `css-var-check` immediately above.
@@ -603,7 +603,7 @@ token-literal-check:
 token-literal-check-selftest:
 	@python3 scripts/token-literal-check.py --self-test
 
-# EVERY SCREEN INHERITS THE PAGE SCAFFOLD (D-page-scaffold). The owner, 2026-09-23: a new page
+# EVERY SCREEN INHERITS THE PAGE SCAFFOLD (D275). The owner, 2026-09-23: a new page
 # in the sidebar inherits the properties of the other pages. R1: every ROUTES view renders
 # <Page> from the kit. R2: outside app/src/kit/, no screen hand-rolls a dialog, a search input,
 # a <select>, a kit class, a date format or a money format. Read from the TypeScript AST, like
@@ -628,7 +628,7 @@ kit-adoption-selftest:
 	@node scripts/kit-adoption.mjs --self-test
 
 # TWO THROWAWAY TREES FORCED INTO ONE PORT SLOT, AND A REAL VITE AND A REAL PLAYWRIGHT IN EACH
-# (D-a-claimed-slot-and-a-server-that-names-its-checkout). It goes red on the 2026-09-24
+# (D261). It goes red on the 2026-09-24
 # incident: with the identity check removed, a run in one tree passes against the other's
 # server. Then both claim, each gets its own slot on both sides, and the run passes on its own
 # server. It starts processes, binds ports and writes a registry under `mktemp -d`, so it is
@@ -1035,7 +1035,7 @@ reap-selftest:
 
 .PHONY: reap reap-selftest
 
-# THE ONE BINDING THAT PROTECTS A DOLLAR, PROVED BY VIOLATING IT (D-a-claim-on-the-cards).
+# THE ONE BINDING THAT PROTECTS A DOLLAR, PROVED BY VIOLATING IT (D174).
 # `store/submissions.py` refuses a second `identify` press over cards a live run has already
 # claimed, and that refusal cannot be exercised against the real thing: the press it stops
 # costs money at Anthropic, so "run two presses at the operator's store and read the invoice"
@@ -1234,7 +1234,7 @@ cid-audit:
 	@./banchi cards audit
 
 # THE MARKET-READING TABLE, PROVED AGAINST AN INDEPENDENT REIMPLEMENTATION OF ITS OWN WALK
-# (D-readings-table). `pipeline/readings.py:collect()` is compared to `golden()` — a second,
+# (D189). `pipeline/readings.py:collect()` is compared to `golden()` — a second,
 # separately-written transcription of the same two-source rule — over nine fixture shapes:
 # empty, run-only, live-only, a disagreement won each direction by the clock, an unparseable
 # live filename (must lose to everything, never fall back to an older readable file), adopt
@@ -1602,7 +1602,7 @@ suite-lock-selftest:
 	fi
 
 # The classifier's own matcher, recipe narrowing and spec map, proved on fixtures and on the
-# real tree (D-browser-spec-allow-list). Reads only; nothing here writes, so it sits beside
+# real tree (D215). Reads only; nothing here writes, so it sits beside
 # the other guard selftests rather than on the commit path (D18).
 browser-scope-selftest:
 	@python3 scripts/guard-scope.py classify --target browser-scope-selftest --base origin/main; rc=$$?; \
@@ -1768,7 +1768,7 @@ demo-photos:
 
 # Owner's Mac only: SOURCE=<checkout> names the store to scrub and commit into `demo-assets/mirror/`.
 # THE PUBLISHED DEMO IS THE OWNER'S REAL STORE, SCRUBBED (owner's ruling, 2026-09-26,
-# `D-demo-mirror`, docs/specs/demo.md §13 — supersedes `demo-seed`'s invented one below as
+# `D295`, docs/specs/demo.md §13 — supersedes `demo-seed`'s invented one below as
 # what `demo-static` publishes). `scripts/demo-mirror.py` reads a store COPY into gitignored
 # `demo-mirror/` and writes the scrubbed output to the tracked `demo-assets/mirror/`: every
 # buyer's full name, every address field blank, a shipping export rebuilt from the
