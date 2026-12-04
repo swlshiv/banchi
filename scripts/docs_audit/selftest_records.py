@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
+import io
 import json
 import re
 import tempfile
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -631,3 +634,364 @@ def decision_context_on_fixture(ok) -> None:
         ok(outside.returncode == 0 and not outside.stdout.strip(),
            "control: an edit outside the repo exits 0 and prints nothing",
            f"rc {outside.returncode}: {outside.stdout.strip()[:200]}")
+
+    _frontmatter_records(ok)
+
+
+# ----------------------------------------------------- records past a frontmatter block
+
+# A PENDING RECORD OPENS WITH A FRONTMATTER BLOCK, and its heading is the line after it:
+#
+#     ---
+#     id:
+#     title: <Title>
+#     ---
+#     # D-<slug> — <Title>
+#
+# Each reader below was written when line 1 WAS the heading. A reader that takes only the first
+# line reads `---` and reports the record absent. A claimed record keeps its block with its
+# number in `id:`, so the same reads fail on numbered files too.
+#
+# THE IDS ARE BUILT FROM PARTS, NEVER TYPED WHOLE. A literal `D-<slug>`, `DEBT-<slug>` or `D<n>`
+# in this file is a citation, and the audit's own id rows scan this file for them.
+SLUG = "frontmatter-check"
+OTHER = "other-check"
+PENDING = "_" + SLUG + ".md"
+DSLUG = "D-" + SLUG
+DEBT_SLUG = "DEBT-" + SLUG
+CLAIMED = 300  # a number past the corpus, so no real entry is named
+NUMBERED = f"D{CLAIMED}-{SLUG}.md"
+NUMBERED_OTHER = f"D{CLAIMED}-{OTHER}.md"
+NUMBERED_DEBT = f"{CLAIMED}-{SLUG}.md"
+PLAIN = f"D{CLAIMED + 1}-plain-check.md"
+FRONT = "---\nid:\ntitle: Frontmatter check\n---\n"
+FRONT_CLAIMED = f"---\nid: D{CLAIMED}\ntitle: Frontmatter check\n---\n"
+PENDING_HEAD = f"# {DSLUG} — Frontmatter check\n\n**A pending rule, read past its frontmatter.**\n"
+CLAIMED_HEAD = f"# D{CLAIMED} — Frontmatter check\n\n**A claimed rule, read past its frontmatter.**\n"
+PLAIN_HEAD = f"# D{CLAIMED + 1} — Plain check\n\n**A numbered rule with no frontmatter.**\n"
+
+
+def _script(name: str, alias: str):
+    """`scripts/<name>` loaded fresh and kept out of sys.modules, so a case can point its corpus
+    at a fixture folder and the next reader still gets the repo's own. Not a copy of the script."""
+    spec = importlib.util.spec_from_file_location(alias, ROOT / "scripts" / name)
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    return module
+
+
+def _folder(path: Path, files: dict, order=()) -> Path:
+    """A fixture corpus folder: each file as written, and an ORDER.json that lists `order`."""
+    path.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (path / name).write_text(text, encoding="utf-8")
+    (path / "ORDER.json").write_text(json.dumps({"order": list(order)}), encoding="utf-8")
+    return path
+
+
+def _corpus(script: str, alias: str, folder: Path):
+    """A corpus module (decisions_corpus or debts_corpus) read from `folder`, never from docs/."""
+    module = _script(script, alias)
+    module.DIRECTORY = folder
+    module.MANIFEST = folder / "ORDER.json"
+    return module
+
+
+def _capture(fn):
+    """Run a `selftest()` and return its exit code and the text it printed."""
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        code = fn()
+    return code, buf.getvalue()
+
+
+def _row(report, check: str):
+    return next(row for row in report.checks if row.check == check)
+
+
+def _id_claims_row(decisions: Path, label: str):
+    """The `id claims` row over one fixture decision folder. The debt, code and gate inputs are
+    held empty, so a finding can only come from the folder under test."""
+    decisions_mod = _corpus("decisions_corpus.py", "fixture_" + label, decisions)
+    debts_mod = _corpus("debts_corpus.py", "fixture_" + label + "_debts",
+                        _folder(decisions.parent / (label + "-debts"), {}))
+    code = _folder(decisions.parent / (label + "-code"), {})
+    report = Report()
+    with mock.patch.object(records, "_corpus", lambda: decisions_mod), \
+            mock.patch.object(records, "_debts_corpus", lambda: debts_mod), \
+            mock.patch.object(records, "CODE_DIR", code), \
+            mock.patch.object(records, "on_main", lambda: False), \
+            mock.patch.object(records, "gates_text", lambda: ""):
+        records.check_id_claims(report)
+    return _row(report, "id claims")
+
+
+def _frontmatter_records(ok) -> None:
+    from . import rules
+    from .selftest_paths_commands_2 import _run_folder
+
+    print("\na pending record past its frontmatter is read by every reader that reads records")
+    with _run_folder() as run_dir:
+        # decisions_corpus: the reader the others call, so its own answers come first.
+        pending = _corpus("decisions_corpus.py", "fixture_dc_pending",
+                          _folder(run_dir / "dc-pending", {PENDING: FRONT + PENDING_HEAD}))
+        scope = [p.name for p in pending.files()]
+        ok(PENDING in scope, "scope: the decision corpus lists the pending file (control)", str(scope))
+        found = pending.path_for(DSLUG)
+        ok(found is not None and found.name == PENDING,
+           "decisions_corpus.path_for finds a pending record by its heading past the frontmatter",
+           f"got: {found}")
+        ok(DSLUG in pending.idents(),
+           "decisions_corpus.idents lists a pending record's ident past the frontmatter",
+           f"got: {pending.idents()}")
+
+        superseded_slug = "superseded-check"
+        superseded = _corpus("decisions_corpus.py", "fixture_dc_superseded", _folder(
+            run_dir / "dc-superseded", {
+                "_" + superseded_slug + ".md": FRONT + (
+                    f"# D-{superseded_slug} — Superseded check\n\n"
+                    f"**Superseded by D{12}** — a later ruling.\n"),
+            }))
+        ok(("_" + superseded_slug + ".md") in [p.name for p in superseded.files()],
+           "scope: the decision corpus lists the superseded pending file (control)")
+        ok(superseded.supersession(f"D-{superseded_slug}") == {"kind": "full", "by": f"D{12}"},
+           "decisions_corpus.supersession reads a pending record's first body line past the frontmatter",
+           f"got: {superseded.supersession(f'D-{superseded_slug}')}")
+
+        claimed = _corpus("decisions_corpus.py", "fixture_dc_claimed",
+                          _folder(run_dir / "dc-claimed", {NUMBERED: FRONT_CLAIMED + CLAIMED_HEAD}))
+        found = claimed.path_for(f"D{CLAIMED}")
+        ok(found is not None and found.name == NUMBERED,
+           "decisions_corpus.path_for finds a claimed record whose block carries its number",
+           f"got: {found}")
+        ok(f"D{CLAIMED}" in claimed.idents(),
+           "decisions_corpus.idents lists a claimed record past its frontmatter",
+           f"got: {claimed.idents()}")
+
+        # records: the decision and code folders, then the debt readers.
+        mixed = _corpus("decisions_corpus.py", "fixture_dc_mixed",
+                        _folder(run_dir / "dc-mixed", {PLAIN: PLAIN_HEAD, PENDING: FRONT + PENDING_HEAD}))
+        with mock.patch.object(records, "_corpus", lambda: mixed):
+            names = [p.name for p in records.decision_files()]
+        ok(PLAIN in names, "scope: decision_files lists a numbered record with no frontmatter (control)",
+           str(names))
+        ok(PENDING in names, "records.decision_files lists a pending record past its frontmatter",
+           str(names))
+
+        with mock.patch.object(rules, "_corpus", lambda: claimed):
+            heading = rules._entry_heading("D", CLAIMED)
+        ok(heading == f"# D{CLAIMED} — Frontmatter check",
+           "rules._entry_heading returns a claimed record's heading, not its frontmatter's first line",
+           f"got: {heading!r}")
+
+        cards = _folder(run_dir / "code-cards", {
+            f"C{CLAIMED + 2}-plain-check.md": f"# C{CLAIMED + 2} — Plain check\n\n**A numbered card.**\n",
+            PENDING: FRONT + f"# C-{SLUG} — Frontmatter check\n\n**A pending card.**\n",
+        })
+        with mock.patch.object(records, "CODE_DIR", cards):
+            card_names = [p.name for p in records.code_files()]
+        ok(f"C{CLAIMED + 2}-plain-check.md" in card_names,
+           "scope: code_files lists a numbered card (control)", str(card_names))
+        ok(PENDING in card_names, "code_files sees a pending card, _<slug>.md", str(card_names))
+
+        debts_claimed = _corpus("debts_corpus.py", "fixture_db_claimed", _folder(
+            run_dir / "db-claimed", {
+                NUMBERED_DEBT: FRONT + f"## DEBT{CLAIMED} — Frontmatter check\n\n**A claimed debt.**\n",
+            }))
+        ok(str(CLAIMED) in debts_claimed.idents(),
+           "debts_corpus.idents lists a claimed debt past its frontmatter",
+           f"got: {debts_claimed.idents()}")
+        found = debts_claimed.path_for(f"DEBT{CLAIMED}")
+        ok(found is not None and found.name == NUMBERED_DEBT,
+           "debts_corpus.path_for finds a claimed debt whose block carries its number",
+           f"got: {found}")
+        with mock.patch.object(records, "_debts_corpus", lambda: debts_claimed):
+            heads = records.debt_heading_idents()
+        ok(f"DEBT{CLAIMED}" in heads,
+           "records.debt_heading_idents reads a claimed debt's heading past its frontmatter",
+           f"got: {sorted(heads)}")
+
+        debts_pending = _corpus("debts_corpus.py", "fixture_db_pending", _folder(
+            run_dir / "db-pending", {PENDING: FRONT + f"## {DEBT_SLUG} — Frontmatter check\n\n**A pending debt.**\n"}))
+        with mock.patch.object(records, "_debts_corpus", lambda: debts_pending):
+            heads = records.debt_heading_idents()
+        ok(DEBT_SLUG in heads, "records.debt_heading_idents reads a pending debt's ident past its frontmatter",
+           f"got: {sorted(heads)}")
+
+        # check_debt_index reads the stub too, so the fixture carries its own README.
+        index_root = run_dir / "debt-index"
+        index_mod = _corpus("debts_corpus.py", "fixture_debt_index", _folder(
+            index_root / "docs" / "debts",
+            {PENDING: FRONT + f"## {DEBT_SLUG} — Frontmatter check\n\n**A pending debt.**\n"}))
+        (index_root / "docs" / "debts" / "README.md").write_text(
+            "# Debts\n\n```\n" + f"{DEBT_SLUG} Frontmatter check\n" + "```\n", encoding="utf-8")
+        # The fixture holds one entry, far under the real corpus's pinned floor, so the floor is held at
+        # zero: this case tests what the index row reads, not how many entries there are.
+        with mock.patch.object(records, "ROOT", index_root), \
+                mock.patch.object(records, "_debts_corpus", lambda: index_mod), \
+                mock.patch.object(records, "_DEBTS_FLOOR", 0):
+            report = Report()
+            records.check_debt_index(report)
+        row = _row(report, "debt index")
+        ok(not row.findings,
+           "debt index: a pending debt listed under its ident and title is not an orphan",
+           str([f.message for f in row.findings]))
+        ok(row.scanned == 1, "debt index: the heading read counts the pending debt", f"scanned {row.scanned}")
+
+        # index-decisions: the title and ident of each spec's pending record.
+        index = _script("index-decisions.py", "fixture_index_decisions")
+        dec_index = _corpus("decisions_corpus.py", "fixture_idx_dec", _folder(run_dir / "idx-dec", {PENDING: FRONT + PENDING_HEAD}))
+        debt_index = _corpus("debts_corpus.py", "fixture_idx_debt", _folder(
+            run_dir / "idx-debt", {PENDING: FRONT + f"## {DEBT_SLUG} — Frontmatter check\n"}))
+        index.corpus = lambda root=None, spec=None: debt_index if spec is index.DEBT_SPEC else dec_index
+        lines = index.wanted(ROOT, index.DECISION_SPEC)
+        ok(f"{DSLUG} Frontmatter check" in lines,
+           "index-decisions wanted() reads a pending decision's ident and title past its frontmatter",
+           f"got: {lines}")
+        lines = index.wanted(ROOT, index.DEBT_SPEC)
+        ok(f"{DEBT_SLUG} Frontmatter check" in lines,
+           "index-decisions wanted() reads a pending debt's ident and title past its frontmatter",
+           f"got: {lines}")
+
+        # decision-context: a listed record and an unlisted one, read by the default corpus.
+        context = _script("decision-context.py", "fixture_decision_context")
+        listed_root = run_dir / "ctx-listed"
+        _folder(listed_root / "docs" / "decisions", {NUMBERED: FRONT_CLAIMED + CLAIMED_HEAD}, order=[NUMBERED])
+        context.ROOT = listed_root
+        gists = context.decision_gists()
+        ok(f"D{CLAIMED}" in gists and gists[f"D{CLAIMED}"][0] == "Frontmatter check",
+           "scope: decision_gists reads a listed claimed record's title past its frontmatter (control)",
+           str(gists))
+        unlisted_root = run_dir / "ctx-unlisted"
+        _folder(unlisted_root / "docs" / "decisions", {PENDING: FRONT + PENDING_HEAD}, order=[])
+        unlisted = _script("decision-context.py", "fixture_decision_context_unlisted")
+        unlisted.ROOT = unlisted_root
+        gists = unlisted.decision_gists()
+        ok(DSLUG in gists and gists[DSLUG][0] == "Frontmatter check",
+           "decision_gists reads an unlisted pending record's title past its frontmatter",
+           str(gists))
+        gists = context.decision_gists(path=unlisted_root / "docs" / "decisions" / PENDING)
+        ok(DSLUG in gists and gists[DSLUG][0] == "Frontmatter check",
+           "control: decision_gists(path=) reads a pending file's title past its frontmatter",
+           str(gists))
+
+        # ste_measure: a pending record keys to the same offender key as its claimed file.
+        # ste_measure is loaded the audit's own way: it declares dataclasses, which need the module
+        # registered before it runs, and `_sibling` does that.
+        ste = _sibling("ste_measure.py")
+        ok(ste is not None, "ste_measure.py loads from scripts/", "")
+        claimed_key = ste.list_key(f"docs/decisions/{NUMBERED}")
+        ok(claimed_key == f"docs/decisions/*-{SLUG}.md",
+           "scope: list_key keys a claimed record by its tail (control)", claimed_key)
+        pending_key = ste.list_key(f"docs/decisions/{PENDING}")
+        ok(pending_key == claimed_key,
+           "ste_measure list_key keys a pending record to the key its claimed file takes",
+           f"got: {pending_key}")
+
+        # split-decisions and split-debts: their --selftest, run on fixture folders.
+        split_decisions = _script("split-decisions.py", "fixture_split_decisions")
+        one = _folder(run_dir / "split-dec-one", {NUMBERED: FRONT_CLAIMED + CLAIMED_HEAD}, order=[NUMBERED])
+        split_decisions.TARGET = one
+        _, text = _capture(split_decisions.selftest)
+        counted = re.search(r"entries\s+(\d+)", text)
+        ok(counted is not None and counted.group(1) == "1",
+           "split-decisions --selftest counts a claimed record past its frontmatter", text[:240])
+
+        dup = _folder(run_dir / "split-dec-dup", {
+            NUMBERED: FRONT_CLAIMED + CLAIMED_HEAD,
+            NUMBERED_OTHER: FRONT_CLAIMED + CLAIMED_HEAD,
+        }, order=[NUMBERED, NUMBERED_OTHER])
+        split_decisions.TARGET = dup
+        code, text = _capture(split_decisions.selftest)
+        ok(code == 1 and "one id in two files" in text,
+           "split-decisions --selftest refuses one number in two claimed records, past their frontmatter",
+           text[-240:])
+
+        pend_dup = _folder(run_dir / "split-dec-pend", {
+            NUMBERED: FRONT_CLAIMED + CLAIMED_HEAD,
+            PENDING: FRONT + PENDING_HEAD,
+            f"_{OTHER}.md": FRONT + f"# {DSLUG} — Other check\n\n**Another pending rule.**\n",
+        }, order=[NUMBERED])
+        split_decisions.TARGET = pend_dup
+        code, text = _capture(split_decisions.selftest)
+        ok(code == 1 and "one id in two files" in text,
+           "split-decisions --selftest refuses one slug in two pending records, past their frontmatter",
+           text[-240:])
+
+        split_debts = _script("split-debts.py", "fixture_split_debts")
+        debt_one = _folder(run_dir / "split-deb-one", {
+            NUMBERED_DEBT: FRONT + f"## {CLAIMED} — Frontmatter check\n\n**A claimed debt.**\n",
+        }, order=[NUMBERED_DEBT])
+        split_debts.TARGET = debt_one
+        _, text = _capture(split_debts.selftest)
+        counted = re.search(r"entries\s+(\d+)", text)
+        ok(counted is not None and counted.group(1) == "1",
+           "split-debts --selftest counts a claimed debt past its frontmatter", text[:240])
+
+        debt_dup = _folder(run_dir / "split-deb-dup", {
+            NUMBERED_DEBT: FRONT + f"## {CLAIMED} — Frontmatter check\n\n**A claimed debt.**\n",
+            f"{CLAIMED}-{OTHER}.md": FRONT + f"## {CLAIMED} — Other check\n\n**Another claimed debt.**\n",
+        }, order=[NUMBERED_DEBT, f"{CLAIMED}-{OTHER}.md"])
+        split_debts.TARGET = debt_dup
+        code, text = _capture(split_debts.selftest)
+        ok(code == 1 and "one id in two files" in text,
+           "split-debts --selftest refuses one number in two claimed debts, past their frontmatter",
+           text[-240:])
+
+        # check_id_claims: each arm on its own folder, and the scope read first.
+        well_formed = _folder(run_dir / "m1", {PENDING: FRONT + PENDING_HEAD})
+        row = _id_claims_row(well_formed, "m1")
+        ok(row.scanned == 1, "id claims counts a pending record past its frontmatter as one unclaimed id",
+           f"scanned {row.scanned}")
+        ok(not [f for f in row.findings if PENDING in f.where],
+           "control: id claims refuses a well-formed pending record", str([f.where for f in row.findings]))
+
+        bare = _folder(run_dir / "m2", {f"D-{SLUG}.md": PENDING_HEAD})
+        row = _id_claims_row(bare, "m2")
+        ok(any(f"D-{SLUG}.md" in f.where for f in row.findings),
+           "id claims refuses a slug heading in a file not named _<slug>.md",
+           str([f.where for f in row.findings]))
+
+        mismatched = _folder(run_dir / "m5", {f"_{OTHER}.md": PENDING_HEAD})
+        row = _id_claims_row(mismatched, "m5")
+        ok(any(f"_{OTHER}.md" in f.where for f in row.findings),
+           "id claims refuses a slug heading whose file is named for another slug",
+           str([f.where for f in row.findings]))
+
+        repeat = _folder(run_dir / "m3", {NUMBERED: FRONT_CLAIMED + CLAIMED_HEAD, PENDING: FRONT + PENDING_HEAD})
+        row = _id_claims_row(repeat, "m3")
+        ok(any(PENDING in f.where for f in row.findings),
+           "id claims refuses a pending record whose name repeats a numbered record's tail",
+           str([f.where for f in row.findings]))
+        ok(not any(NUMBERED in f.where for f in row.findings),
+           "control: id claims does not refuse the numbered record it repeats",
+           str([f.where for f in row.findings]))
+
+        distinct = _folder(run_dir / "m4", {NUMBERED: FRONT_CLAIMED + CLAIMED_HEAD,
+                                            f"_{OTHER}.md": FRONT + f"# D-{OTHER} — Other check\n"})
+        row = _id_claims_row(distinct, "m4")
+        ok(not any(f"_{OTHER}.md" in f.where for f in row.findings),
+           "control: a pending record whose tail matches no numbered record is not refused",
+           str([f.where for f in row.findings]))
+
+        # check_claim_vocabulary: the grammar is read from cite.pattern's slug group.
+        stamp_new = run_dir / "stamp-new.json"
+        stamp_new.write_text(json.dumps({"cite": {
+            "pattern": "(DEBT|D|C)-([a-z][a-z0-9]*(?:-[a-z0-9]+)+)", "prefixGroup": 1, "slugGroup": 2,
+        }}), encoding="utf-8")
+        with mock.patch.object(records, "CLAIMER", stamp_new):
+            report = Report()
+            records.check_claim_vocabulary(report)
+        ok(not _row(report, "claim vocabulary").findings,
+           "claim vocabulary: the slug grammar is read from cite.pattern, with no slugRegex",
+           str([f.message for f in _row(report, "claim vocabulary").findings]))
+
+        stamp_bad = run_dir / "stamp-bad.json"
+        stamp_bad.write_text(json.dumps({"slugRegex": "[a-z][a-z0-9]*(?:-[a-z0-9]+)+", "cite": {
+            "pattern": "(DEBT|D|C)-([a-z][a-z0-9]*)", "prefixGroup": 1, "slugGroup": 2,
+        }}), encoding="utf-8")
+        with mock.patch.object(records, "CLAIMER", stamp_bad):
+            report = Report()
+            records.check_claim_vocabulary(report)
+        ok(bool(_row(report, "claim vocabulary").findings),
+           "claim vocabulary: a cite.pattern grammar that differs from the auditor's is refused")
