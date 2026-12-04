@@ -1,0 +1,1 @@
+- keyed-capture-poll-shares-name: `app/tests/leaveJudge.ts` gives a keyed Capture poll (`?keys`) the same name as Review's poll, so a leak of that read would pass unseen.
