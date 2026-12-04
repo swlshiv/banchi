@@ -139,6 +139,7 @@ whole repo:
   any republish, with the shared skill `waiting-page` (D327, the waiting page is a committed record; parent record
   `waiting-data-in-repo`, waiting data copies).
 - When compacting, also keep the fixture schema facts.
+- The coordinator archives a lane session once its PR has merged or closed and the lane is idle, without asking the owner (owner grant; shared rule `shared-trees-archive-then-delete` covers branches).
 
 ### Writing a brief
 
