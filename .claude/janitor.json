@@ -1,0 +1,3 @@
+{
+  "buildDirs": [".claude/launch.json", "harness/images", "harness/.cache", "app/test-results", ".serve"]
+}
