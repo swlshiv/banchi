@@ -1602,7 +1602,7 @@ suite-lock-selftest:
 	fi
 
 # The classifier's own matcher, recipe narrowing and spec map, proved on fixtures and on the
-# real tree (D141). Reads only; nothing here writes, so it sits beside
+# real tree (D215). Reads only; nothing here writes, so it sits beside
 # the other guard selftests rather than on the commit path (D18).
 browser-scope-selftest:
 	@python3 scripts/guard-scope.py classify --target browser-scope-selftest --base origin/main; rc=$$?; \
