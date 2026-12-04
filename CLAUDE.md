@@ -139,7 +139,7 @@ whole repo:
   any republish, with the shared skill `waiting-page` (D327, the waiting page is a committed record; parent record
   `waiting-data-in-repo`, waiting data copies).
 - When compacting, also keep the fixture schema facts.
-- The session that merges or closes a lane's PR archives that lane once it is idle, without asking the owner (D042, main moves only by pull request).
+- The session that merges or closes a lane's PR archives that lane once it is idle, without asking the owner (D42, main moves by pull request).
 
 ### Writing a brief
 
