@@ -418,7 +418,9 @@ jobs:
       # `ste-lint` fails the added or changed markdown lines of the diff only.
       - uses: swlshiv/claude-settings/actions/claude-md-cites@stable # tracks claude-settings stable
 
-      - uses: swlshiv/claude-settings/actions/ste-lint@stable # tracks claude-settings stable
+      # Named so `merge.readyChecks` can list it as `records:STE lint`: the merge tool runs this action's one home (`actions/ste-lint/run.sh`, through `bin/ste-changed`) over the changed markdown before the push.
+      - name: STE lint
+        uses: swlshiv/claude-settings/actions/ste-lint@stable # tracks claude-settings stable
 
   # THE SHARED CODE CHECK (claude-settings' `actions/code-check`). One type check and one bug lint
   # per language, read from that action's own table: ruff and mypy --strict for Python, tsc for
