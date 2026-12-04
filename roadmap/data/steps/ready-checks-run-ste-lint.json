@@ -1,0 +1,10 @@
+{
+  "title": "The ready checks run the ste-lint prose check",
+  "status": "todo",
+  "phase": "Machine load",
+  "why": "Banchi PR 1187: `merge --ready` passed, but CI's `records` job then went red on ste-lint, which cost one draft, push and CI cycle. Reported by the coordinator 2026-12-04 00:42 CST.",
+  "note": "Fix: add the STE prose lint (claude-settings `actions/ste-lint`, run by `lint/ste_lint.py` over the changed markdown) to `.github/stamp.json` `merge.readyChecks`. Owner: the coordinator builds it after #1187 merges. Related step: banchi-ready-checks.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-04T00:42:46-06:00"
+}
