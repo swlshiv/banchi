@@ -83,4 +83,4 @@ The slot is the `sha256` of the checkout's canonical path, first four bytes, mod
 
 **The limit: none of these cases can fail in the main checkout.** 5173 is correct there whichever way the list is built. So the guard runs only when someone runs the harness from a worktree. `make worktree-setup` and the Stop hook make that routine. That is why the case is worth having. The block says so in a note, so a green run is not misread.
 
-**Agentation's MCP server takes the same rule.** The dev-only note toolbar in `app/src/main.tsx` talks to a Claude session only when `VITE_AGENTATION_ENDPOINT` names a server, so a checkout never shares one fixed port such as 4747 with another tree; without it, a note is copied by hand.
+**Agentation's MCP endpoint is outside this rule.** The dev-only note toolbar in `app/src/main.tsx` talks to a Claude session only when `VITE_AGENTATION_ENDPOINT` names a server. The value is operator-set and taken verbatim (Vite also reads `app/.env*`), so nothing keeps two checkouts off one port such as 4747; the operator picks a port per checkout. Without it, a note is copied by hand, and under automation the toolbar does not mount.
