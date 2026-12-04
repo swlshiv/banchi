@@ -111,7 +111,6 @@ DEBT119 a stale list makes a network fault look like an unknown set
 DEBT121 a hold take-off writes a price with no posting
 DEBT122 the owner's 2 to 4 second saves are not fully reproduced
 DEBT123 a card retired as lost has no screen that takes it off TCGplayer
-DEBT124 no test goes red when the stacked-move wait is removed
 DEBT125 each export fetch keeps a new copy of the whole catalog
 DEBT126 the pre-commit code-layout check passes lowercase, spaced and en-dash code shapes, and skips added lines that start with two plus signs
 DEBT127 the merge ready checks skip ruff and the shared code check, so a lint error reaches CI
