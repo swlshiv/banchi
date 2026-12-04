@@ -186,7 +186,7 @@ def _entry_heading(kind: str, number: int) -> Optional[str]:
     """The heading line of decision `D<n>` or debt `DEBT<n>`, or None. One home: the corpus."""
     corpus = _corpus() if kind == "D" else _debts_corpus()
     path = corpus.path_for(f"D{number}" if kind == "D" else str(number)) if corpus else None
-    return read(path).split("\n", 1)[0] if path else None
+    return corpus.skip_frontmatter(read(path)).split("\n", 1)[0] if path else None
 
 
 def _gloss_words(s: str) -> Set[str]:

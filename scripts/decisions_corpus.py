@@ -45,7 +45,31 @@ STUB = ROOT / "docs" / "decisions" / "README.md"
 _ID = r"(?:[1-9][0-9]{0,2}|-[a-z][a-z0-9]*(?:-[a-z0-9]+)+)"
 HEADING_RE = re.compile(r"^#\s+(D" + _ID + r")\b")
 
+# A record claimed since the frontmatter format carries a block before its heading:
+#
+#     ---
+#     id: D<n>
+#     title: <Title>
+#     ---
+#     # D<n> — <Title>
+#
+# A numbered record that predates it has no block. Both stay in the corpus.
+_FRONTMATTER = re.compile(r"\A---[ \t]*\n(?:.*?\n)?---[ \t]*(?:\n|\Z)", re.DOTALL)
+
 _cache: Dict[str, object] = {}
+
+
+def skip_frontmatter(text: str) -> str:
+    """`text` without its leading `---` block, and without the blank lines after it.
+
+    THE ONE HOME of this rule. Every reader here and in `scripts/debts_corpus.py`,
+    `scripts/index-decisions.py`, `scripts/split-decisions.py`, `scripts/split-debts.py`,
+    `scripts/decision-context.py`, `scripts/ste_measure.py` and `scripts/docs_audit/` took
+    line 1 as the heading. Past a block line 1 is `---`, so the record read as absent: no row
+    reported it and no citation of it resolved. A text with no block comes back unchanged.
+    """
+    match = _FRONTMATTER.match(text)
+    return text[match.end():].lstrip("\n") if match else text
 
 
 def _rank(name: str) -> tuple:
@@ -116,12 +140,12 @@ def path_for(ident: str) -> Optional[Path]:
     """The file holding one entry, or None.
 
     THE HEADING IS THE AUTHORITY, NOT THE FILENAME. A slug is a convenience and may be
-    stale, truncated or disambiguated with a suffix; the `# D<id>` line inside the file is
-    what identifies it. `make merge` substitutes a claim slug for a number and renames the
+    stale, truncated or disambiguated with a suffix; the `# D<id>` line inside the file, past
+    its frontmatter block if it has one, is what identifies it. `make merge` substitutes a claim slug for a number and renames the
     file, and it is this function that has to keep answering across that.
     """
     for path in files():
-        head = path.read_text(encoding="utf-8").split("\n", 1)[0]
+        head = skip_frontmatter(path.read_text(encoding="utf-8")).split("\n", 1)[0]
         match = HEADING_RE.match(head)
         if match and match.group(1) == ident:
             return path
@@ -132,7 +156,8 @@ def idents() -> List[str]:
     """Every entry id, in corpus order. Sections are not entries."""
     out = []
     for path in files():
-        match = HEADING_RE.match(path.read_text(encoding="utf-8").split("\n", 1)[0])
+        head = skip_frontmatter(path.read_text(encoding="utf-8")).split("\n", 1)[0]
+        match = HEADING_RE.match(head)
         if match:
             out.append(match.group(1))
     return out
@@ -154,7 +179,7 @@ def supersession(ident: str) -> Optional[Dict[str, str]]:
     path = path_for(ident)
     if path is None:
         return None
-    lines = path.read_text(encoding="utf-8").split("\n")
+    lines = skip_frontmatter(path.read_text(encoding="utf-8")).split("\n")
     for line in lines[1:4]:
         m = _SUPERSEDED_BODY.match(line.strip())
         if m:

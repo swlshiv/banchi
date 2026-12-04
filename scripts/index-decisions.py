@@ -115,8 +115,10 @@ def corpus(root: Path = ROOT, spec: IndexSpec = DECISION_SPEC):
 def wanted(root: Path = ROOT, spec: IndexSpec = DECISION_SPEC) -> List[str]:
     out: List[str] = []
     fmt = _id_fmt(spec)
-    for path in corpus(root, spec).files():
-        match = spec.heading_re.match(path.read_text(encoding="utf-8").split("\n", 1)[0])
+    module = corpus(root, spec)
+    for path in module.files():
+        head = module.skip_frontmatter(path.read_text(encoding="utf-8")).split("\n", 1)[0]
+        match = spec.heading_re.match(head)
         if match:
             out.append(f"{fmt(match.group(1)):<4} {match.group(2).strip()}")
     return out

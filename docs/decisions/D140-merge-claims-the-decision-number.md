@@ -8,9 +8,11 @@
 
 **`D140`, cited as `(D140)`, in prose, in code comments and in `governed_by`.** A branch writes `D-<slug>` for a decision, `C-<slug>` for the code-card track and `DEBT-<slug>` for a debt. The letter names the namespace and the slug names the entry. A build step has no letter. Number it by hand. The tool refuses an unclaimed `step <slug>` marker (`unclaimed` in the config).
 
-**Two segments minimum.** `D-pad` is one segment and is ordinary prose. Two or more segments make an id. The slug grammar is `slugRegex` in `.github/stamp.json`. The docs-audit `claim vocabulary` row reconciles it with the auditor's own.
+**Two segments minimum.** `D-pad` is one segment and is ordinary prose. Two or more segments make an id. The slug grammar is the slug group of `cite.pattern` in `.github/stamp.json`. The docs-audit `claim vocabulary` row reconciles it with the auditor's own.
 
 **Lowercase, because the letter carries the namespace.** A mixed-case slug gives two spellings to one entry, and nothing says so.
+
+**A pending record is a file named `_<slug>.md`.** It opens with a frontmatter block, whose `id:` line is empty, and its title line carries the same slug. The tool finds a pending record by that name alone, and claims it by renaming it and filling in `id:`. It never reads the title line. The docs-audit `id claims` row reads every `_*.md` for that reason. It refuses one whose first heading is not `# D-<slug> — <title>` with the file's own slug, one whose frontmatter never closes, a slug title in a file with no `_` name, and a pending file whose slug a numbered record already carries.
 
 ### The claim is `max + 1` against main's tip, and the wait is the point
 
