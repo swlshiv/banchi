@@ -85,7 +85,8 @@
       "**/*.js",
       "**/*.mjs",
       "**/*.toml",
-      "scripts/githooks/*"
+      "scripts/githooks/*",
+      "Makefile"
     ],
     "excludeGlobs": [
       "**/.git/**",
