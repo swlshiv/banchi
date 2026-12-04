@@ -20,3 +20,20 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 )
+
+// DEV ONLY: Agentation, the click-an-element-and-leave-a-note toolbar the owner critiques screens
+// with. `import.meta.env.DEV` is replaced by `false` in `vite build`, so Rollup drops the branch
+// and the dynamic import inside it, and the production bundle never names the package. It mounts
+// in its own root beside #root, so App, its tree and its styles are untouched. The toolbar
+// reaches a Claude session through the MCP server only when VITE_AGENTATION_ENDPOINT names one;
+// without it, a note is copied by hand.
+if (import.meta.env.DEV) {
+  void import('agentation').then(({ Agentation }) => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const endpoint: unknown = import.meta.env.VITE_AGENTATION_ENDPOINT
+    createRoot(host).render(
+      <Agentation endpoint={typeof endpoint === 'string' && endpoint !== '' ? endpoint : undefined} />,
+    )
+  })
+}
