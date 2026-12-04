@@ -65,13 +65,23 @@ def _corpus_text() -> str:
     FAIL-SOFT ON PURPOSE. This hook is wrapped in `except Exception: sys.exit(0)` and is
     advisory by design (see .claude/settings.json); an unreadable corpus must cost the nudge
     and never the edit.
+
+    THE MANIFEST IS NOT THE WHOLE CORPUS. A branch's pending record `_<slug>.md` is not in
+    `ORDER.json` until the merge claims it, and reading the manifest alone skipped it, so a
+    session editing a file its own branch's pending record governs was never shown that
+    record. The unlisted files are appended after the listed ones, as
+    `decisions_corpus.order()` does. THAT IS A COPY, and deliberate: this hook is copied
+    alone into fixture checkouts and must read a corpus with no sibling module beside it.
     """
     try:
         import json
 
         directory = ROOT / "docs" / "decisions"
-        order = json.loads((directory / "ORDER.json").read_text(encoding="utf-8"))["order"]
-        return "\n".join(read(directory / name) for name in order)
+        listed = json.loads((directory / "ORDER.json").read_text(encoding="utf-8"))["order"]
+        known = set(listed)
+        unlisted = sorted(p.name for p in directory.glob("*.md")
+                          if p.name not in known and p.name != "README.md")
+        return "\n".join(read(directory / name) for name in listed + unlisted)
     except Exception:
         return ""
 

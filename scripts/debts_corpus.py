@@ -9,7 +9,7 @@ the same bytes, exactly as `scripts/decisions_corpus.py` already does for `docs/
 IDS ARE `§<n>` INSIDE THE CORPUS AND `DEBT<n>` EVERYWHERE ELSE (`docs/debts/`'s own "cite
 by id" rule). A NUMBER IS NOW CLAIMED AT THE MERGE, REUSING THE DECISION MACHINERY (D140):
 a branch writing a new finding gives it a slug heading, `## DEBT-<slug>`, in its own file
-`docs/debts/DEBT-<slug>.md`, and cites it as `DEBT-<slug>`. the shared merge tool allocates
+`docs/debts/_<slug>.md` under a frontmatter block, and cites it as `DEBT-<slug>`. The shared merge tool allocates
 the next free debt number at merge time exactly as it does for a decision slug, renames the
 file to `<n>-<tail>.md` (no letter — every real entry already sorts this way) and rewrites
 every citation to `DEBT<n>`. `HEADING_RE` below reads either spelling a CLAIMED entry may
@@ -29,8 +29,12 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from decisions_corpus import skip_frontmatter  # noqa: E402  the one frontmatter rule
 
 ROOT = Path(__file__).resolve().parent.parent
 DIRECTORY = ROOT / "docs" / "debts"
@@ -42,6 +46,8 @@ STUB = ROOT / "docs" / "debts" / "README.md"
 # citation, same as a decision's) — see that file's own comment above `DEBT_HEADING`. Either
 # way the captured group is the bare number, so `path_for`/`idents` need no change.
 HEADING_RE = re.compile(r"^##\s+(?:DEBT)?([0-9]+)\b")
+# It matches the heading line, which is line 1 of a numbered record and the first line past the
+# frontmatter block of a pending one. `skip_frontmatter` finds that line.
 
 _cache: Dict[str, object] = {}
 
@@ -97,7 +103,7 @@ def path_for(ident: str) -> Optional[Path]:
     """
     number = ident[4:] if ident.upper().startswith("DEBT") else ident
     for path in files():
-        head = path.read_text(encoding="utf-8").split("\n", 1)[0]
+        head = skip_frontmatter(path.read_text(encoding="utf-8")).split("\n", 1)[0]
         match = HEADING_RE.match(head)
         if match and match.group(1) == number:
             return path
@@ -108,7 +114,8 @@ def idents() -> List[str]:
     """Every entry number, in corpus order."""
     out = []
     for path in files():
-        match = HEADING_RE.match(path.read_text(encoding="utf-8").split("\n", 1)[0])
+        head = skip_frontmatter(path.read_text(encoding="utf-8")).split("\n", 1)[0]
+        match = HEADING_RE.match(head)
         if match:
             out.append(match.group(1))
     return out

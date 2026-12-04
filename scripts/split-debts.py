@@ -32,6 +32,9 @@ import sys
 from pathlib import Path
 from typing import List, NamedTuple, Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from decisions_corpus import skip_frontmatter  # noqa: E402  the one frontmatter rule
+
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "docs" / "DEBTS.md"
 TARGET = ROOT / "docs" / "debts"
@@ -151,7 +154,7 @@ def selftest() -> int:
     order = [n for n in list(manifest["order"]) + pending if n not in set(missing)]
     ids: dict = {}
     for name in order:
-        head = (TARGET / name).read_text(encoding="utf-8").split("\n", 1)[0]
+        head = skip_frontmatter((TARGET / name).read_text(encoding="utf-8")).split("\n", 1)[0]
         match = ENTRY_RE.match(head)
         if match:
             ids.setdefault(match.group(1), []).append(name)

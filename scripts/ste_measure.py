@@ -280,10 +280,10 @@ IDENTITY_HEX = 10
 LABEL_CHARS = 72
 
 # A DECISION ENTRY'S FILE IS KEYED BY ITS TAIL, NOT ITS NUMBER, for the same reason as the
-# fold above: the claim renames `docs/decisions/D-<slug>.md` to `D<nnn>-<slug>.md`
-# (the claimer's rename). Both names key to
+# fold above: the claim renames a pending `docs/decisions/_<slug>.md` to `D<nnn>-<slug>.md`
+# (the claimer's rename; the old `D-<slug>.md` name keys the same way). Each name keys to
 # `docs/decisions/*-<slug>.md`, which holds no decision token for the claim to rewrite.
-_DECISION_FILE = re.compile(r"^docs/decisions/D(?:\d+)?-(?P<tail>[^/]+\.md)$")
+_DECISION_FILE = re.compile(r"^docs/decisions/(?:D(?:\d+)?-|_)(?P<tail>[^/]+\.md)$")
 
 
 def list_key(relpath: str) -> str:

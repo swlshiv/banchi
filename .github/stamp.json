@@ -1,57 +1,131 @@
 {
-  "format": "heading",
   "defaultBranch": "main",
   "regenerate": "python3 scripts/index-decisions.py --write && python3 scripts/index-decisions.py --debts --write && python3 scripts/tests_page.py --write",
-  "slugRegex": "[a-z][a-z0-9]*(?:-[a-z0-9]+)+",
   "kinds": [
     {
       "id": "decision",
       "prefix": "D",
       "folder": "docs/decisions",
-      "manifest": "docs/decisions/ORDER.json",
-      "manifestKey": "order",
-      "manifestAscii": true,
-      "pendingRegex": "^#{1,2}\\s+D([0-9-]\\S*)",
-      "numberedRegex": "^#{1,2}\\s+D([1-9][0-9]{0,2})(?![\\p{L}\\p{N}_])",
+      "excludeFiles": [
+        "README.md"
+      ],
+      "location": "frontmatter+filename",
+      "filenamePendingPrefix": "_",
+      "filenameTemplate": "{prefix}{n}-{rest}.md",
       "idTemplate": "{prefix}{n}",
       "pad": 0,
-      "filenameTemplate": "{prefix}{n}-{rest}.md",
       "filenamePad": 3,
-      "pathCite": "`?docs/decisions/{token}[-\\p{L}\\p{N}_]*\\.md`?",
-      "numbering": "max_plus_one"
+      "pendingRegex": "^id:[ \\t]*$",
+      "requireFieldsOnPending": [
+        "title"
+      ],
+      "order": "filename",
+      "numbering": "max_plus_one",
+      "pathCite": "`?docs/decisions/_{token}\\.md`?"
     },
     {
       "id": "debt",
       "prefix": "DEBT",
       "folder": "docs/debts",
-      "manifest": "docs/debts/ORDER.json",
-      "pendingRegex": "^##\\s+DEBT([0-9-]\\S*)",
-      "numberedRegex": "^##\\s+(?:DEBT)?([1-9][0-9]{0,2})(?![\\p{L}\\p{N}_])",
+      "excludeFiles": [
+        "README.md",
+        "notes.md"
+      ],
+      "location": "frontmatter+filename",
+      "filenamePendingPrefix": "_",
+      "filenameTemplate": "{n}-{rest}.md",
       "idTemplate": "{prefix}{n}",
       "pad": 0,
-      "filenameTemplate": "{n}-{rest}.md",
       "filenamePad": 3,
-      "pathCite": "`?docs/debts/{token}[-\\p{L}\\p{N}_]*\\.md`?",
-      "numbering": "max_plus_one"
+      "pendingRegex": "^id:[ \\t]*$",
+      "requireFieldsOnPending": [
+        "title"
+      ],
+      "order": "filename",
+      "numbering": "max_plus_one",
+      "pathCite": "`?docs/debts/_{token}\\.md`?"
     },
     {
       "id": "code",
       "prefix": "C",
       "folder": "docs/specs/code-cards",
-      "pendingRegex": "^#{1,2}\\s+C([0-9-]\\S*)",
-      "numberedRegex": "^#{1,2}\\s+C([1-9][0-9]{0,2})(?![\\p{L}\\p{N}_])",
+      "location": "frontmatter+filename",
+      "filenamePendingPrefix": "_",
+      "filenameTemplate": "{prefix}{n}-{rest}.md",
       "idTemplate": "{prefix}{n}",
       "pad": 0,
-      "filenameTemplate": "{prefix}{n}-{rest}.md",
       "filenamePad": 3,
-      "pathCite": "`?docs/specs/code-cards/{token}[-\\p{L}\\p{N}_]*\\.md`?",
-      "numbering": "max_plus_one"
+      "pendingRegex": "^id:[ \\t]*$",
+      "requireFieldsOnPending": [
+        "title"
+      ],
+      "order": "filename",
+      "numbering": "max_plus_one",
+      "pathCite": "`?docs/specs/code-cards/_{token}\\.md`?"
     }
   ],
   "cite": {
-    "before": "(?<![-\\p{L}\\p{N}_])",
-    "after": "(?![-\\p{L}\\p{N}_])",
-    "glossFirstUse": ["CLAUDE.md", ".claude/rules/*.md"]
+    "pattern": "(?<![-A-Za-z0-9_])(DEBT|D|C)-([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?![-A-Za-z0-9_])",
+    "prefixGroup": 1,
+    "slugGroup": 2,
+    "template": "{id}",
+    "form": "{prefix}-{slug}",
+    "scanGlobs": [
+      "**/*.md",
+      "**/*.py",
+      "**/*.ts",
+      "**/*.tsx",
+      "**/*.css",
+      "**/*.html",
+      "**/*.json",
+      "**/*.txt",
+      "**/*.yml",
+      "**/*.yaml",
+      "**/*.sh",
+      "**/*.js",
+      "**/*.mjs",
+      "**/*.toml",
+      "scripts/githooks/*"
+    ],
+    "excludeGlobs": [
+      "**/.git/**",
+      "**/.github/**",
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/dist-demo/**",
+      "**/captures/**",
+      "**/inventory/**",
+      "**/runs/**",
+      "**/__pycache__/**",
+      "**/.venv/**",
+      "**/venv/**",
+      "**/test-results/**",
+      "**/playwright-report/**",
+      "**/.serve/**",
+      "**/worktrees/**",
+      "**/.pytest_cache/**",
+      "**/.ruff_cache/**",
+      "**/.mypy_cache/**",
+      "**/.cache/**",
+      "**/.vite/**",
+      "**/demo-assets/**",
+      "**/harness/images/**"
+    ],
+    "glossFirstUse": [
+      "CLAUDE.md",
+      ".claude/rules/*.md"
+    ],
+    "stemLines": [
+      {
+        "files": [
+          "docs/map/**/*.md"
+        ],
+        "line": "^\\s*- Debts:",
+        "kinds": [
+          "debt"
+        ]
+      }
+    ]
   },
   "unclaimed": [
     {
@@ -61,18 +135,27 @@
       "message": "This engine does not number a step. Number it by hand, the way this repo's own rule says."
     }
   ],
-  "walk": {
-    "textSuffixes": [".md", ".py", ".ts", ".tsx", ".css", ".html", ".json", ".txt", ".yml", ".yaml", ".sh", ".js", ".mjs", ".toml"],
-    "skipDirs": [".git", ".github", "node_modules", "dist", "dist-demo", "captures", "inventory", "runs", "__pycache__", ".venv", "venv", "test-results", "playwright-report", ".serve", "worktrees", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".cache", ".vite", "demo-assets", "harness/images"],
-    "skipDotDirs": false,
-    "extensionlessDirs": ["scripts/githooks"]
-  },
   "merge": {
     "method": "merge",
-    "requiredChecks": ["all-jobs-passed"],
+    "requiredChecks": [
+      "all-jobs-passed"
+    ],
     "deadlineMinutes": 65,
-    "afterMerge": ["python3 scripts/primary_sync.py --confirm"],
+    "afterMerge": [
+      "python3 scripts/primary_sync.py --confirm"
+    ],
     "deleteBranch": true,
-    "readyChecks": ["Unit tests", "Typecheck", "Screen freshness", "Screen freshness self-test", "CSS variable check", "Token literal check", "Docs audit", "Python lint", "Code check", "records:STE lint"]
+    "readyChecks": [
+      "Unit tests",
+      "Typecheck",
+      "Screen freshness",
+      "Screen freshness self-test",
+      "CSS variable check",
+      "Token literal check",
+      "Docs audit",
+      "Python lint",
+      "Code check",
+      "records:STE lint"
+    ]
   }
 }

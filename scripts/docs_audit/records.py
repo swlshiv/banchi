@@ -177,14 +177,15 @@ def _corpus():
 
 
 def code_files() -> List[Path]:
-    """Every record file of the codes track, `docs/specs/code-cards/C<nnn>-<slug>.md`, in name order.
+    """Every record file of the codes track, in name order: `docs/specs/code-cards/C<nnn>-<slug>.md`,
+    and a branch's pending `_<slug>.md`.
 
     ONE FOLDER, ONE FILE PER RECORD, like `docs/decisions/`; the `code` kind of `.github/stamp.json`
     is the same folder. The three-digit pad makes name order number order. A missing folder is an
     empty list, and `decision ids` then reports every cited `C<n>` as dangling.
     """
     try:
-        return sorted(CODE_DIR.glob("C*.md"))
+        return sorted([*CODE_DIR.glob("C*.md"), *CODE_DIR.glob("_*.md")])
     except OSError:
         return []
 
@@ -208,7 +209,8 @@ def decision_files() -> List[Path]:
         return []
     try:
         head = re.compile(r"^#{1,2}\s+D[0-9-]")
-        return [p for p in corpus.files() if head.match(read(p).split("\n", 1)[0])]
+        return [p for p in corpus.files()
+                if head.match(corpus.skip_frontmatter(read(p)).split("\n", 1)[0])]
     except Exception:
         return []
 
@@ -477,7 +479,21 @@ def on_main() -> bool:
     )
 
 
+def _slug_of(heading_id: str) -> str:
+    """The slug of a pending heading id: `D-<slug>`, `C-<slug>` or `DEBT-<slug>` gives `<slug>`."""
+    return heading_id.split("-", 1)[1]
+
+
 def check_id_claims(report: Report) -> None:
+    """A pending record is `_<slug>.md` and its heading names the same `<slug>`.
+
+    `.github/stamp.json` finds a pending record by its `_` filename and its empty `id:`, and
+    claims it by renaming the file. Two things it cannot see are read here: a file whose
+    name and heading disagree on the slug (stamp claims the file by its name, so a citation of
+    the heading's slug is rewritten to a record with another slug), and a pending file whose
+    slug a numbered record in the same folder already carries (the claim would write a second
+    record of one slug). The first is checked per file and the second per folder.
+    """
     findings: List[Finding] = []
 
     unclaimed: List[str] = []
@@ -487,6 +503,11 @@ def check_id_claims(report: Report) -> None:
         (decision_files() + code_files(), _LOOSE_SLUG_HEADING, _STRICT_SLUG_HEADING),
         (debt_files, _LOOSE_SLUG_HEADING_DEBT, _STRICT_SLUG_HEADING_DEBT),
     ):
+        # `<slug>.md` of each numbered record, by folder: `D<n>-<slug>.md`, `<n>-<slug>.md`.
+        numbered_tails: Dict[Path, Dict[str, Path]] = {}
+        for path in paths:
+            if not path.name.startswith("_") and "-" in path.name:
+                numbered_tails.setdefault(path.parent, {})[path.name.split("-", 1)[1]] = path
         for path in paths:
             if not exists(path):
                 continue
@@ -503,6 +524,23 @@ def check_id_claims(report: Report) -> None:
                         f"more lowercase segments, never one — `D-pad` is prose.",
                     ))
                     continue
+                slug = _slug_of(loose.group(1))
+                if path.name != f"_{slug}.md":
+                    findings.append(Finding(
+                        f"{rel(path)}:{number}",
+                        f"`{loose.group(1)}` heads a file named `{path.name}`. A pending record is "
+                        f"`_{slug}.md`: the merge tool finds it by that name and claims it by "
+                        f"renaming it, so any other name is never claimed.",
+                    ))
+                    continue
+                twin = numbered_tails.get(path.parent, {}).get(f"{slug}.md")
+                if twin is not None:
+                    findings.append(Finding(
+                        f"{rel(path)}:{number}",
+                        f"`{loose.group(1)}` repeats the slug of `{twin.name}`, a record the merge tool "
+                        f"already numbered. Claiming this one would write a second record of one "
+                        f"slug. Cite `{twin.name}`'s own id, or pick another slug.",
+                    ))
                 unclaimed.append(loose.group(1))
 
     # A STEP IS CITED BY A SLUG THAT SOME `0.` MARKER DECLARES, or it is a dangling id — the
@@ -548,12 +586,47 @@ def check_id_claims(report: Report) -> None:
 # --------------------------------------------------- the claimer speaks the same vocabulary
 
 # TWO DECLARATIONS AND A READER, this repo's standing answer to a shape it keeps meeting.
-# The shared merge tool reads its slug grammar from `.github/stamp.json`'s `slugRegex`, and this
-# auditor writes it again as `_STEP_SLUG`, so the two are reconciled. A widen that reaches one of
-# them leaves the other refusing an id the first just allocated, which is silent in both
-# directions.
+# The shared merge tool reads its slug grammar from `.github/stamp.json`'s `cite.pattern`, in
+# the capture group that `cite.slugGroup` names, and this auditor writes it again as
+# `_STEP_SLUG`, so the two are reconciled. A widen that reaches one of them leaves the other
+# refusing an id the first just allocated, which is silent in both directions.
 
 CLAIMER = ROOT / ".github" / "stamp.json"
+
+
+def _capture_group(pattern: str, number: int) -> Optional[str]:
+    """The source text of capture group `number` (1-based) of a regex, or None.
+
+    A paren scan rather than `re`, which cannot give a group's source back. Reads a backslash
+    escape as one unit and a `[...]` class as one unit, so a `(` in either opens nothing. A
+    group is capturing unless it opens `(?` — except a named group, `(?<name>` or `(?P<name>`,
+    which `(?<=`, `(?<!` and `(?:` are not.
+    """
+    stack: List[Tuple[int, Optional[int]]] = []
+    count, i = 0, 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char == "[":
+            i += 1
+            while i < len(pattern) and pattern[i] != "]":
+                i += 2 if pattern[i] == "\\" else 1
+        elif char == "(":
+            rest = pattern[i + 1:i + 4]
+            named = rest.startswith("?P<") or (rest.startswith("?<") and rest[2:3] not in ("=", "!"))
+            capturing = not rest.startswith("?") or named
+            if capturing:
+                count += 1
+            stack.append((i, count if capturing else None))
+        elif char == ")" and stack:
+            start, owned = stack.pop()
+            if owned == number:
+                inner = pattern[start + 1:i]
+                return re.sub(r"^\?P?<[^>]*>", "", inner) if inner.startswith("?") else inner
+        i += 1
+    return None
 
 
 def check_claim_vocabulary(report: Report) -> None:
@@ -563,15 +636,16 @@ def check_claim_vocabulary(report: Report) -> None:
                    [Finding(rel(CLAIMER), "does not exist, so no branch can claim an id.")])
         return
     try:
-        theirs = json.loads(CLAIMER.read_text(encoding="utf-8")).get("slugRegex")
-    except ValueError:
+        cite = json.loads(CLAIMER.read_text(encoding="utf-8")).get("cite") or {}
+        theirs = _capture_group(str(cite.get("pattern") or ""), int(cite.get("slugGroup") or 0))
+    except (ValueError, TypeError, AttributeError):
         theirs = None
     # `_ID_SLUG` is the same grammar with the leading hyphen that separates it from the
     # letter; `_STEP_SLUG` is it bare, because a step wears no letter.
     if theirs != _STEP_SLUG:
         findings.append(Finding(
             rel(CLAIMER),
-            "declares slugRegex as {0!r}; scripts/docs-audit.py's `_STEP_SLUG` is {1!r}.\n"
+            "declares the slug group of cite.pattern as {0!r}; scripts/docs-audit.py's `_STEP_SLUG` is {1!r}.\n"
             "  The auditor decides what is an id and the merge tool decides what gets a number. "
             "Disagreeing, one of them refuses an id the other just allocated.".format(
                 theirs, _STEP_SLUG)))
@@ -847,7 +921,7 @@ def check_debt_index(report: Report) -> None:
     heading_re = re.compile(r"^##\s+((?:DEBT)?\d+|DEBT" + _ID_SLUG + r")\s*[—-]\s*(.+)$")
     want: List[Tuple[str, str]] = []
     for path in corpus.files():
-        m = heading_re.match(read(path).split("\n", 1)[0])
+        m = heading_re.match(corpus.skip_frontmatter(read(path)).split("\n", 1)[0])
         if m:
             ident = m.group(1)
             want.append((ident if ident.startswith("DEBT") else f"DEBT{ident}",
@@ -897,7 +971,7 @@ def debt_heading_idents() -> Set[str]:
     heading_re = re.compile(r"^##\s+((?:DEBT)?\d+|DEBT" + _ID_SLUG + r")\b")
     out: Set[str] = set()
     for path in corpus.files():
-        m = heading_re.match(read(path).split("\n", 1)[0])
+        m = heading_re.match(corpus.skip_frontmatter(read(path)).split("\n", 1)[0])
         if m:
             ident = m.group(1)
             out.add(ident if ident.startswith("DEBT") else f"DEBT{ident}")
