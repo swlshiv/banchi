@@ -12,7 +12,7 @@
 
 **Lowercase, because the letter carries the namespace.** A mixed-case slug gives two spellings to one entry, and nothing says so.
 
-**A pending record is a file named `_<slug>.md`.** It opens with a frontmatter block, whose `id:` line is empty, and its title line carries the same slug. The tool finds a pending record by that name and an empty `id:`, and claims it by renaming it. The docs-audit `id claims` row refuses a slug title in a file named any other way, and a pending file whose slug a numbered record already carries.
+**A pending record is a file named `_<slug>.md`.** It opens with a frontmatter block, whose `id:` line is empty, and its title line carries the same slug. The tool finds a pending record by that name alone, and claims it by renaming it and filling in `id:`. It never reads the title line. The docs-audit `id claims` row reads every `_*.md` for that reason. It refuses one whose first heading is not `# D-<slug> — <title>` with the file's own slug, one whose frontmatter never closes, a slug title in a file with no `_` name, and a pending file whose slug a numbered record already carries.
 
 ### The claim is `max + 1` against main's tip, and the wait is the point
 

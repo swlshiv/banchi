@@ -484,15 +484,52 @@ def _slug_of(heading_id: str) -> str:
     return heading_id.split("-", 1)[1]
 
 
-def check_id_claims(report: Report) -> None:
-    """A pending record is `_<slug>.md` and its heading names the same `<slug>`.
+def _pending_findings(paths: Iterable[Path], prefix: str, hashes: str) -> List[Finding]:
+    """Every `_*.md` among `paths` whose first heading is not `<hashes> <prefix>-<slug> — <title>`.
 
-    `.github/stamp.json` finds a pending record by its `_` filename and its empty `id:`, and
-    claims it by renaming the file. Two things it cannot see are read here: a file whose
-    name and heading disagree on the slug (stamp claims the file by its name, so a citation of
-    the heading's slug is rewritten to a record with another slug), and a pending file whose
-    slug a numbered record in the same folder already carries (the claim would write a second
-    record of one slug). The first is checked per file and the second per folder.
+    THE FILE NAME IS WHAT MAKES A RECORD PENDING, so a `_<slug>.md` is read whatever it holds.
+    Its heading is what every reader and citation of the claimed record goes by. A file with no
+    slug heading, or a number heading, or a slug that is not its file name's, is claimed into a
+    numbered file that every heading reader drops. A frontmatter block that never closes hides
+    the heading the same way, and `skip_frontmatter` leaves such a text whole, so it is refused
+    by name here.
+    """
+    out: List[Finding] = []
+    wanted = re.compile(r"^" + hashes + r"\s+" + prefix + r"-(" + _STEP_SLUG + r")\s+[—-]\s+\S")
+    for path in paths:
+        if not path.name.startswith("_") or not exists(path):
+            continue
+        text = read(path)
+        corpus = _corpus()
+        body = corpus.skip_frontmatter(text) if corpus is not None else text
+        if text.startswith("---") and body == text:
+            out.append(Finding(rel(path), "opens a frontmatter block that never closes, so no heading "
+                               "after it can be read. Close it with a `---` line."))
+            continue
+        heading = next((line for line in body.splitlines() if line.startswith("#")), None)
+        match = wanted.match(heading) if heading is not None else None
+        if match is None or f"_{match.group(1)}.md" != path.name:
+            shown = heading if heading is not None else "no heading at all"
+            out.append(Finding(
+                rel(path),
+                f"is a pending record, and its first heading is {shown!r}, not "
+                f"`{hashes} {prefix}-<slug> — <title>` with the slug its file name carries. The merge "
+                f"tool claims the file by its name, so a record headed any other way is numbered "
+                f"into a file that no heading reader and no citation can find.",
+            ))
+    return out
+
+
+def check_id_claims(report: Report) -> None:
+    """A pending record is `_<slug>.md` and its first heading names the same `<slug>`.
+
+    `.github/stamp.json` finds a pending record by its `_` file name alone, and claims it by
+    renaming the file and filling its `id:` line. It never reads the heading. Three things it
+    cannot see are read here: a pending file whose first heading is missing, a number, or not
+    its own slug (`_pending_findings`); a slug heading in a file with no `_` name, which the tool
+    never claims; and a pending file whose slug a numbered record in the same folder already
+    carries (the claim would write a second record of one slug). The first reads each pending
+    file, the second each heading line, and the third each folder.
     """
     findings: List[Finding] = []
 
@@ -525,6 +562,8 @@ def check_id_claims(report: Report) -> None:
                     ))
                     continue
                 slug = _slug_of(loose.group(1))
+                if path.name.startswith("_") and path.name != f"_{slug}.md":
+                    continue  # a pending file with another slug: `_pending_findings` reports it
                 if path.name != f"_{slug}.md":
                     findings.append(Finding(
                         f"{rel(path)}:{number}",
@@ -542,6 +581,11 @@ def check_id_claims(report: Report) -> None:
                         f"slug. Cite `{twin.name}`'s own id, or pick another slug.",
                     ))
                 unclaimed.append(loose.group(1))
+
+    decisions = _corpus()
+    findings.extend(_pending_findings(decisions.files() if decisions is not None else [], "D", "#{1,2}"))
+    findings.extend(_pending_findings(code_files(), "C", "#{1,2}"))
+    findings.extend(_pending_findings(debt_files, "DEBT", "##"))
 
     # A STEP IS CITED BY A SLUG THAT SOME `0.` MARKER DECLARES, or it is a dangling id — the
     # same superset rule the letter namespaces get from `decision ids`, which cannot see this
