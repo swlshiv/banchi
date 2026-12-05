@@ -1,10 +1,10 @@
 {
   "title": "Capture save is slow (the owner's gripe)",
-  "status": "doing",
+  "status": "done",
   "phase": "Machine load",
   "why": "The owner's capture-slowness gripe, relayed by the coordinator 2026-12-02 20:24 CST. The lane started 20:10 CST.",
-  "note": "Lane capture-save-slowdown. Not measured by triage.",
+  "note": "Done: PR 1161 merged as b71fad93f.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-02T20:24:48-06:00"
+  "updatedAt": "2026-12-05T16:03:58-06:00"
 }

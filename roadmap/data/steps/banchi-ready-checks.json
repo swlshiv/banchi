@@ -1,10 +1,10 @@
 {
   "title": "Declare merge.readyChecks in banchi's .github/stamp.json",
-  "status": "doing",
+  "status": "done",
   "phase": "Machine load",
   "why": "Banchi's .github/stamp.json declares no merge.readyChecks (read by triage 2026-11-23 20:53 CST; reported by the Orders session). So `merge.py --ready` prints `unknown pre-ready: no merge.readyChecks declared` and runs no lint, and agents' cheap-lint reports read unknown. claude-settings declares 15 (.github/stamp.json).",
-  "note": "Fix: a lane lists the names of banchi's cheap checks-job steps (step names in .github/workflows) under merge.readyChecks in .github/stamp.json, then runs `merge.py --ready` on a draft to see it pass. Pick the cheap checks only. Home: claude-settings merge/merge.py, MERGE_FIELDS and the readyChecks line in the usage text. Started 2026-12-02 20:10 CST by the coordinator: dev lane banchi-ready-checks.",
+  "note": "Done: PR 1155 merged as a5d7378d7; stamp.json on main declares the ready checks.",
   "ask": null,
-  "updatedAt": "2026-12-02T20:24:48-06:00",
+  "updatedAt": "2026-12-05T16:03:58-06:00",
   "order": 999
 }

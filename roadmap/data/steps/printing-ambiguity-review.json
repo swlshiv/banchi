@@ -1,10 +1,10 @@
 {
   "title": "Search asks which card when a query matches several",
-  "status": "doing",
+  "status": "done",
   "phase": "Review queue",
   "why": "Owner answer 2026-12-02 21:06 CST, relayed by the coordinator: typing \"rengar\" should ask whether to pick one card or show all. Replaces the earlier printing-doubt scope, whose premise the lane disproved.",
-  "note": "Lane \"Lane printing-ambiguity-review\" builds it. Earlier finding: all 10 WB1 R2 Rengar copies print 024a/219 (Alternate Art); 189 printing-SKU copies store-wide are bound by the printed letter or a Showcase rarity claim, so no store defect.",
+  "note": "Done: PR 1167 merged as cf739c8cb.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-02T21:08:03-06:00"
+  "updatedAt": "2026-12-05T16:03:58-06:00"
 }
