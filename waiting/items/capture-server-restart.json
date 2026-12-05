@@ -1,7 +1,8 @@
 {
   "added": "2026-12-03T12:11:00-06:00",
   "checked_with": "local_f4b73600-897b-4791-80b5-656073768bef",
-  "context": "Goal: fast capture saves on the live server.\nProblem (risk): the live capture server on port 8000 still runs code from before PR 1169 and PR 1177, so saves stay slow until it restarts, and a restart drops any request in flight, which cannot be undone and is why it needs your word.\nBased on (ruling): ruled:own-goal-dont-wait-on-me (2026-11-14), may be stale: it says not to wait on you when nothing cannot be undone, but a dropped in-flight capture save cannot be undone, and banchi's CLAUDE.md says to ask you before make up ARGS=--restart.\nBased on (notes): the Coordinator reports PR 1169 (merge commit 8c91811ff, set-name cache) and PR 1177 (dea6ee990, file caches) are merged on main; I did not read the server's running code.\nDeparts from: main as the server runs today, on the old code \u2014 the server reloads the merged code.\nWaiting on: the restart waits on your answer; the Coordinator restarts it on a.",
+  "closed": "2026-12-03T16:58:00-06:00",
+  "context": "Goal: fast capture saves on the live server.\nProblem (risk): the live capture server on port 8000 ran code from before PR 1169 and PR 1177, and a restart drops any request in flight.\nYou picked a (the Coordinator restarts it when you are not capturing) at 2026-12-03 16:53 CST, and asked: \"is there no way to know im not doing anything and so you can just restart the server without asking me?\"\nAnswer, from the Banchi Coordinator: yes, and it already exists. Banchi's supervisor (decision D176) restarts the capture server by itself once you have been idle 5 minutes, holding a restart up to two hours. It did this at 12:55 CST today on commit 8f79092be, which holds PR 1169 (save fix), 1177 (file caches) and 1171 (box presses). Source: `.serve/capture.pid` `started_at` in the primary checkout, pid 35835. No restart was needed. The item came from the Coordinator's mistake: it did not check the supervisor before asking.\nClosed 2026-12-03 17:00 CST: item 179 was answered by D176's supervisor.",
   "holds": "The server restart waits on this answer.",
   "home": "the Banchi Coordinator (make up ARGS=--restart)",
   "id": "capture-server-restart",
@@ -43,7 +44,7 @@
       "label": "You restart it yourself later"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Restart the live capture server so the faster saves go live?",
   "why": "Saves stay slow until the restart, and a few seconds of downtime at a quiet moment costs little."
 }

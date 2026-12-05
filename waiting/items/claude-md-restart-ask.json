@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-03T16:57:51-06:00",
+  "checked_with": "local_f4b73600-897b-4791-80b5-656073768bef",
+  "context": "Goal: you are never asked about routine server reloads.\nProblem (rule): banchi's CLAUDE.md makes every session ask you before any restart, yet a supervisor that keeps your main checkout in step with merged code (decision D176) already restarts the capture server after 5 idle minutes, so the ask only interrupts you.\nBased on (ruling): banchi's CLAUDE.md line \"Ask the owner before make up, make down, make up ARGS=--restart or make restart-now\", and your 2026-11-14 ruling \"don't wait on me for an act that can be undone\", which may be stale here: a forced restart while you are capturing still cannot be undone.\nBased on (notes): the Coordinator reports the supervisor restarted the server today at 12:55 CST on the merged code; I did not read the server's own start record.\nDeparts from: CLAUDE.md asks you before every restart \u2014 it would add \"A merged change needs no ask: the supervisor restarts on 5 idle minutes; read the capture server's pid file to confirm.\"\nWaiting on: nothing stopped; the Coordinator edits CLAUDE.md in a pull request on a.",
+  "home": "banchi CLAUDE.md, Commands section",
+  "id": "claude-md-restart-ask",
+  "kind": "decision",
+  "n": 180,
+  "options": [
+    {
+      "gain": "You are never asked about routine reloads again.",
+      "how": "CLAUDE.md gains the sentence; the ask stays for a forced restart while you are capturing.",
+      "id": "adopt",
+      "key": "a",
+      "label": "Adopt it: a merged change needs no ask",
+      "lose": "A session may rely on the supervisor and skip a check you would have wanted."
+    },
+    {
+      "gain": "You approve every restart.",
+      "how": "CLAUDE.md stays as it is.",
+      "id": "keep-asking",
+      "key": "b",
+      "label": "Keep asking every time",
+      "lose": "You get asked about reloads the supervisor does anyway."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "recommended": "a",
+  "ref": "banchi CLAUDE.md line \"Ask the owner before make up, make down, make up ARGS=--restart or make restart-now\"; decision D176 (the primary checkout syncs itself)",
+  "repo": "swlshiv/banchi",
+  "short": "Restart ask rule",
+  "shown": [
+    {
+      "id": "adopt",
+      "key": "a",
+      "label": "Adopt it: a merged change needs no ask"
+    },
+    {
+      "id": "keep-asking",
+      "key": "b",
+      "label": "Keep asking every time"
+    }
+  ],
+  "status": "open",
+  "title": "Stop asking before a routine capture-server reload?",
+  "why": "The supervisor already waits for your idle time, so the ask adds interruption and no safety."
+}
