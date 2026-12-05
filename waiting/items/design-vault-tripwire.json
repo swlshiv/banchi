@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It needs your yes.\nBased on (read): docs/design/ideas/vault-tripwire/notes.md:11 (lines 11-25) (branch design-mock/gallery).\nDeparts from: you ruled out a separate price-drift tool \u2014 a held listing is left out of price uploads\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It needs your yes.\nBased on (read): docs/design/ideas/vault-tripwire/notes.md:11 (lines 11-25) (branch design-mock/gallery).\nDeparts from: the pricing spec has drift alerts still open \u2014 a held listing is left out of price uploads\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,

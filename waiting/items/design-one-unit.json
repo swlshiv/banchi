@@ -16,7 +16,7 @@
       "lose": "Orders, cards owed and listings need new words."
     },
     {
-      "gain": "Matches the card records.",
+      "gain": "Matches the card records, the one unit your search ruling already uses.",
       "how": "Every count says cards.",
       "id": "cards",
       "key": "b",

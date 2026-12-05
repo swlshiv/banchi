@@ -1,6 +1,6 @@
 {
   "added": "2026-10-28T04:55:00Z",
-  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (PR 961 closed unmerged; no decision retires the words).\nGoal: the screens and records say the words you chose, not 'run' and 'box'.\nProblem (goal): how far the clean-up reaches sets what you read on screen and in the records, and what the lane changes.\nBased on (notes): an earlier sweep read that the glossary draft and the term-audit spec keep 'Box'; on 2026-12-05 the spec on main holds no 'box', so that half is out of date.\nDeparts from: main's screens and records say 'run' and 'box' \u2014 a lane replaces them with your words\nWaiting on: the clean-up lane waits on your answer; the Banchi Coordinator briefs it.\nThe sweep you asked for is done. No old branch retires 'run' or 'box', and none picks replacement words or bans them. The glossary draft (PR 961) keeps 'Box', and the term-audit spec on main says 'Box everywhere', which is the opposite of this cull. So the lane starts fresh. It rewrites the glossary's Box row and term-audit clash 14 to your words first, so the records do not contradict the cull.",
+  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (PR 961 closed unmerged; no decision retires the words).\nGoal: the screens and records say the words you chose, not 'run' and 'box'.\nProblem (goal): how far the clean-up reaches sets what you read on screen and in the records, and what the lane changes.\nBased on (read): docs/specs/term-audit.md:59 proposes 'Box' everywhere; an earlier sweep read that the glossary draft keeps 'Box' too.\nDeparts from: main's screens and records say 'run' and 'box' \u2014 a lane replaces them with your words\nWaiting on: the clean-up lane waits on your answer; the Banchi Coordinator briefs it.\nThe sweep you asked for is done. No old branch retires 'run' or 'box', and none picks replacement words or bans them. The glossary draft (PR 961) keeps 'Box', and the term-audit spec on main says 'Box everywhere', which is the opposite of this cull. So the lane starts fresh. It rewrites the glossary's Box row and term-audit clash 14 to your words first, so the records do not contradict the cull.",
   "home": "a new decision record for the retired words",
   "id": "cull-runs-boxes-scope",
   "kind": "decision",
@@ -34,7 +34,7 @@
   "owner": "banchi-coordinator",
   "rank": 9,
   "recommended": "a",
-  "ref": "Your note on item 37; D180 (a press names the cards), D291 (runs fold into Review), D259 (boxes show names only)",
+  "ref": "Your earlier note asking to stop using the words 'run' and 'box'",
   "repo": "swlshiv/banchi",
   "shown": [
     {
