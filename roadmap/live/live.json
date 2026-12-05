@@ -1,5 +1,5 @@
 {
- "readAt": "2026-11-24T21:36:27Z",
+ "readAt": "2026-12-05T22:04:13Z",
  "pulls": [],
  "branches": [
   {
@@ -22,6 +22,9 @@
   },
   {
    "name": "archive/claude/dreamy-swanson-c1b224"
+  },
+  {
+   "name": "archive/code-records-folder"
   },
   {
    "name": "archive/fix/batch-38-ci"
@@ -52,6 +55,18 @@
   },
   {
    "name": "archive/primary-index-tests-per-file"
+  },
+  {
+   "name": "archive/retire-run/debt112"
+  },
+  {
+   "name": "archive/retire-run/debt112-b"
+  },
+  {
+   "name": "archive/retire-run/debt124"
+  },
+  {
+   "name": "archive/retire-run/debt124-b"
   },
   {
    "name": "archive/scratch/banner-bottom"
@@ -100,6 +115,9 @@
   },
   {
    "name": "archive/waiting-page-export"
+  },
+  {
+   "name": "archive/walk-pane-tally-focus"
   },
   {
    "name": "archive/worktree-agent-a184713aa19ea527b"
@@ -156,6 +174,9 @@
    "name": "archive/worktree-agent-affd5cfeb1b6968a8"
   },
   {
+   "name": "archive/worktree-debt112-sweep-abort-439568"
+  },
+  {
    "name": "artifact-pages-export"
   },
   {
@@ -204,6 +225,9 @@
    "name": "claude/zealous-archimedes-617174"
   },
   {
+   "name": "code-records-folder"
+  },
+  {
    "name": "design-mock/feature-ideas"
   },
   {
@@ -247,6 +271,9 @@
   },
   {
    "name": "design/card-header"
+  },
+  {
+   "name": "design/fulfillment-queued"
   },
   {
    "name": "design/tcgt-labels"
@@ -324,9 +351,6 @@
    "name": "lane/walk-sales-queue"
   },
   {
-   "name": "main"
-  },
-  {
    "name": "notes/bash-branch-delete-refused"
   },
   {
@@ -345,10 +369,10 @@
    "name": "perf/photo-lane-probe"
   },
   {
-   "name": "roadmap"
+   "name": "seed/banchi-roadmap"
   },
   {
-   "name": "seed/banchi-roadmap"
+   "name": "stamp-drop-code-file-kind"
   },
   {
    "name": "ux/pr4b-D-plan"
@@ -358,80 +382,745 @@
   },
   {
    "name": "worktree-agent-a7fd361bea7a504e3"
-  }
- ],
- "sessions": [
-  {
-   "id": "local_4b9a5874-466e-45fe-9f26-825f678b757c",
-   "tags": [],
-   "session_status": "active"
   },
   {
-   "id": "local_320f9051-c813-4936-a2ad-124c423394c2",
-   "tags": [],
-   "session_status": "active"
+   "name": "worktree-debt112-sweep-abort-439568"
   }
  ],
  "items": [
   {
+   "n": 180,
+   "status": "open",
+   "home": "banchi CLAUDE.md, Commands section",
+   "owner": "banchi-coordinator"
+  },
+  {
    "n": 94,
    "status": "open",
    "home": "a new decision record for the retired words",
-   "lane": null
+   "owner": "banchi-coordinator"
   },
   {
    "n": 95,
    "status": "open",
    "home": "a new decision record for the retired words",
-   "lane": null
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 159,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 157,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 165,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 166,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 152,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 164,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 161,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 167,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 168,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 153,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 163,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 160,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 154,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 139,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 141,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 142,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 140,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 155,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 162,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 143,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 145,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 144,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 172,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 170,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 135,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 137,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 138,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 136,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 146,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 147,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 156,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 171,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 169,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 158,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 149,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 150,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 148,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 151,
+   "status": "open",
+   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 175,
+   "status": "open",
+   "home": "docs-audit lift (claude-settings)",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 174,
+   "status": "open",
+   "home": "docs-audit row \"numbered record growth\"",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 176,
+   "status": "open",
+   "home": "PR 1164",
+   "owner": "banchi-coordinator"
   },
   {
    "n": 21,
    "status": "open",
    "home": "the value report lane's brief",
-   "lane": null
+   "owner": "banchi-coordinator"
   },
   {
    "n": 114,
    "status": "open",
    "home": "the value report lane's brief",
-   "lane": null
+   "owner": "banchi-coordinator"
   },
   {
    "n": 120,
    "status": "open",
    "home": "docs/specs/order-pipeline.md (Screens paragraph)",
-   "lane": null
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 173,
+   "status": "open",
+   "home": "PR 1163",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 177,
+   "status": "open",
+   "home": "PR 1171 and decision D180 (one selection grammar)",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 178,
+   "status": "open",
+   "home": "decision D180 (one selection grammar) and page item 177",
+   "owner": "banchi-coordinator"
   },
   {
    "n": 32,
    "status": "open",
    "home": "docs/specs/pricing-suggest.md section 9",
-   "lane": null
+   "owner": "banchi-coordinator"
   },
   {
    "n": 116,
    "status": "open",
    "home": "docs/specs/pricing-suggest.md",
-   "lane": null
+   "owner": "banchi-coordinator"
   },
   {
    "n": 118,
    "status": "open",
    "home": "docs/specs/pricing-suggest.md",
-   "lane": null
+   "owner": "banchi-coordinator"
   },
   {
    "n": 113,
    "status": "open",
    "home": "D326, the TCGTracking pipe",
-   "lane": null
+   "owner": "banchi-coordinator"
+  }
+ ],
+ "landedPulls": [
+  {
+   "number": 1191,
+   "branch": "janitor-buildDirs",
+   "head": "73b197defc2ce70e9c1bb475d211cbd621da7ef4",
+   "merged": true
   },
   {
-   "n": 126,
-   "status": "open",
-   "home": "the triage handoff",
-   "lane": null
+   "number": 1190,
+   "branch": "makefile-scan-cites",
+   "head": "d1015e9b87c2a32afb0ddf9bdd5eb6503eb6a34f",
+   "merged": true
+  },
+  {
+   "number": 1189,
+   "branch": "records-to-frontmatter",
+   "head": "f2898a5658d7a42b656bffb225fbccad52e22f64",
+   "merged": true
+  },
+  {
+   "number": 1188,
+   "branch": "ready-checks-ste-lint",
+   "head": "7a5718cccf49612373c8a536cca8e5b649dacfc5",
+   "merged": true
+  },
+  {
+   "number": 1187,
+   "branch": "agentation-dev-only",
+   "head": "2207114baa7853cf58e7efb7cbf22b6780fbc204",
+   "merged": true
+  },
+  {
+   "number": 1186,
+   "branch": "note-1183-red-proof-margin",
+   "head": "ee7920c0cf2f40c9d143c05129930cdeb694b3a9",
+   "merged": true
+  },
+  {
+   "number": 1183,
+   "branch": "debt124-red-proof",
+   "head": "eac03691a57255ad4dd48e2ca55be38327c04114",
+   "merged": true
+  },
+  {
+   "number": 1182,
+   "branch": "debt112-delete",
+   "head": "7d02d2fb942a942fb278f53a5e1e0daf85eb41c7",
+   "merged": true
+  },
+  {
+   "number": 1185,
+   "branch": "archive-grant-cite",
+   "head": "f4a70508b871e3867bfff1b25710acfba7d69d1b",
+   "merged": true
+  },
+  {
+   "number": 1184,
+   "branch": "archive-grant",
+   "head": "fde75939df0f3cfc71d7bb3290ae3364906ebf20",
+   "merged": true
+  },
+  {
+   "number": 1181,
+   "branch": "leftover-review-findings",
+   "head": "0242f5c8f904db8f4e3f9d3a92343dfbbd300709",
+   "merged": true
+  },
+  {
+   "number": 1180,
+   "branch": "ready-checks-lint",
+   "head": "20852216208e7cb22bf0f184e6b3bb6a4330d751",
+   "merged": true
+  },
+  {
+   "number": 1171,
+   "branch": "fix/selection-store-scope",
+   "head": "383809ab4eb33d593a1637ea7393604e1855b672",
+   "merged": true
+  },
+  {
+   "number": 1177,
+   "branch": "cache-per-request-rereads",
+   "head": "2353f28a76e1db839920a4c9b284ed08345b915b",
+   "merged": true
+  },
+  {
+   "number": 1176,
+   "branch": "code-records-folder",
+   "head": "37e23d9c70b6e68ca4dadeeb36f395dbba295b9c",
+   "merged": false
+  },
+  {
+   "number": 1179,
+   "branch": "code-records-kind",
+   "head": "77c4c3d84caa39d1d121773c58697e5e753a67a4",
+   "merged": true
+  },
+  {
+   "number": 1178,
+   "branch": "code-records-files",
+   "head": "2aa5f62eb5b759790e918abb8d891cd1ad16ce0c",
+   "merged": true
+  },
+  {
+   "number": 1175,
+   "branch": "cites-shared-form",
+   "head": "9c676c302874bb88f92b8273631fd75546e527d0",
+   "merged": true
+  },
+  {
+   "number": 1174,
+   "branch": "owner-rulings-174-176",
+   "head": "e7096a9618632568bf1146ff3d78c65d516fb85e",
+   "merged": true
+  },
+  {
+   "number": 1169,
+   "branch": "setnames-cache",
+   "head": "4507650cecc78a379726359f08a08d6b4fad5dba",
+   "merged": true
+  },
+  {
+   "number": 1163,
+   "branch": "worktree-capture-double-trigger-a929f8",
+   "head": "5dbf344b0ceb780b532e9204b372dc649737dadc",
+   "merged": true
+  },
+  {
+   "number": 1173,
+   "branch": "config/waiting-page-gmail",
+   "head": "db7094bdb4853c57640db36bbe3030222540fb0a",
+   "merged": true
+  },
+  {
+   "number": 1172,
+   "branch": "records/overnight-debts",
+   "head": "262f43069c789dd68b6d24c2e4029425a86bc9b5",
+   "merged": true
+  },
+  {
+   "number": 1167,
+   "branch": "worktree-printing-ambiguity-review-677f80",
+   "head": "85751df061947ce3fda43bea270ab249532988ef",
+   "merged": true
+  },
+  {
+   "number": 1161,
+   "branch": "capture-save-slowdown",
+   "head": "f6a430b108fdb74b3bc6a4f37c298dd51472b676",
+   "merged": true
+  },
+  {
+   "number": 1170,
+   "branch": "notes/flake-note-pause",
+   "head": "26938d139523a617bd1d033afb4443ca5035c57f",
+   "merged": true
+  },
+  {
+   "number": 1166,
+   "branch": "fix/inventory-5xx-move-flake",
+   "head": "261e8ef2923b7fd1e6474643d9adb1fbea06aa69",
+   "merged": true
+  },
+  {
+   "number": 1168,
+   "branch": "stamp-drop-code-file-kind",
+   "head": "24aa2f12d40765c0844b985844cbd350b7012126",
+   "merged": false
+  },
+  {
+   "number": 1164,
+   "branch": "lane/install-step-cap",
+   "head": "78eac2802a8ba76c6982be03eab1b0a27e8ed880",
+   "merged": true
+  },
+  {
+   "number": 1165,
+   "branch": "docs-audit-drop-shared-dupes",
+   "head": "1ae444b9ae4b205caf7cd3ef8197cbdda2d5ea42",
+   "merged": true
+  },
+  {
+   "number": 1162,
+   "branch": "lane/debt112-leave-judge",
+   "head": "8867bffa18270bae738da7e0c98c08dd58451273",
+   "merged": true
+  },
+  {
+   "number": 1160,
+   "branch": "worktree-debt112-sweep-abort-439568",
+   "head": "a139083d248ac54e10c787ba90fffa09852c145a",
+   "merged": false
+  },
+  {
+   "number": 1157,
+   "branch": "dependabot/npm_and_yarn/app/cross-spawn-7.1.2",
+   "head": "72ce79a3de429710795eedeaf76c08adcb8548d3",
+   "merged": false
+  },
+  {
+   "number": 1159,
+   "branch": "lane/bump-cross-spawn-alert-18",
+   "head": "1ae4ffa223274b14704a383840070d6400641f4f",
+   "merged": true
+  },
+  {
+   "number": 1158,
+   "branch": "notes/ci-flakes-dec2",
+   "head": "39f0d0eeaed5210bcaf0973546ebf5b20c0743cc",
+   "merged": true
+  },
+  {
+   "number": 1155,
+   "branch": "worktree-banchi-ready-checks-1d4910",
+   "head": "85719110d56f9038ac6539b51311a46936b52ce7",
+   "merged": true
+  },
+  {
+   "number": 1156,
+   "branch": "worktree-dev-tooling-fixes-96f31c",
+   "head": "c1a56e84362bb06371cc89eafecd56d7e8303bf9",
+   "merged": true
+  },
+  {
+   "number": 1154,
+   "branch": "lane/bump-minimatch-alert-16",
+   "head": "4c914204977f6973da6a1cdc91b77049784f8e88",
+   "merged": true
+  },
+  {
+   "number": 1153,
+   "branch": "docs/org-move-links",
+   "head": "4812cffa970a8ec450f04a691c08e2eccf6cb4fc",
+   "merged": true
+  },
+  {
+   "number": 1150,
+   "branch": "lane/queued-dropped-presses",
+   "head": "0abe61e85456e08ece354cf33683ad94072c2853",
+   "merged": true
+  },
+  {
+   "number": 1152,
+   "branch": "org-pages-swlshiv",
+   "head": "195c4dd259aa3631cb635a3911d5c19ae7cd57c3",
+   "merged": true
+  },
+  {
+   "number": 1151,
+   "branch": "org-owner-swlshiv",
+   "head": "405466dd408136d072c6d61aaaae97886bf7a151",
+   "merged": true
+  },
+  {
+   "number": 1149,
+   "branch": "lane/press-queued-state",
+   "head": "ec2f2b2aafe13bf6f2b62cb1c3a5e4e936cb541c",
+   "merged": true
+  },
+  {
+   "number": 1148,
+   "branch": "lane/notes-5xx-copy",
+   "head": "e7cf5f5ed069140901505dc5efd11df40c981782",
+   "merged": true
+  },
+  {
+   "number": 1147,
+   "branch": "lane/orders-pricing-5xx-copy",
+   "head": "020ca37d022615f187a605b98ecf146514abe02c",
+   "merged": true
+  },
+  {
+   "number": 1146,
+   "branch": "lane/reread-notes-2",
+   "head": "7b0b0bcea325a779d43c3b40065e97512b10118b",
+   "merged": true
+  },
+  {
+   "number": 1145,
+   "branch": "lane/reread-followon",
+   "head": "48f7417b7e38ab19160dc915ce0a26ed1fa05684",
+   "merged": true
+  },
+  {
+   "number": 1143,
+   "branch": "lane/rest-screens-reread",
+   "head": "7b127de2ea8739c32470c5ede2c39bbccd48b971",
+   "merged": true
+  },
+  {
+   "number": 1144,
+   "branch": "lane/reread-notes",
+   "head": "51fdfef327d3c816a6c9a780d13bbaf52e6c1ccc",
+   "merged": true
+  },
+  {
+   "number": 1142,
+   "branch": "lane/inventory-reread",
+   "head": "4998533ae1933aea0752cc6ad89c5491343b39ad",
+   "merged": true
+  },
+  {
+   "number": 1141,
+   "branch": "lane/freshness-child-writer",
+   "head": "bda0a6b331f09a82868ad87464de34176ca64222",
+   "merged": true
+  },
+  {
+   "number": 1140,
+   "branch": "lane/fulfillment-reread",
+   "head": "de13ea495da7463a35859c82a47561ebc981af04",
+   "merged": true
+  },
+  {
+   "number": 1139,
+   "branch": "lane/freshness-counter-reg",
+   "head": "e62b061d2041fc44c5c3ee0d7f76841185d2c6bd",
+   "merged": true
+  },
+  {
+   "number": 1138,
+   "branch": "lane/notes-reread-cancel",
+   "head": "d5b778ede7dd05202178d5df41dafbe480f57cce",
+   "merged": true
+  },
+  {
+   "number": 1137,
+   "branch": "lane/orders-reread",
+   "head": "9ec7dbaf753e6cdae1765ea3b3f0535c0e097988",
+   "merged": true
+  },
+  {
+   "number": 1135,
+   "branch": "lane/undo-after-cancel",
+   "head": "aa8b25466664fb399a61317ac9c20f2cb22d6ca3",
+   "merged": true
+  },
+  {
+   "number": 1128,
+   "branch": "lane/orders-pull-status",
+   "head": "223ef7578eb000f90928e887d287b6fe691c62bb",
+   "merged": true
+  },
+  {
+   "number": 1136,
+   "branch": "lane/demo-mirror-frozen",
+   "head": "9dd42e477973fb407ee319109806174dec55965b",
+   "merged": true
+  },
+  {
+   "number": 1134,
+   "branch": "lane/notes-toast-guard",
+   "head": "d158340e8725b7184ae16128e4f63a879301cd3c",
+   "merged": true
+  },
+  {
+   "number": 1132,
+   "branch": "lane/walk-refusal-focus",
+   "head": "f6fcd7367c422dd20d951d320cf47b5363c5c4b4",
+   "merged": true
+  },
+  {
+   "number": 1130,
+   "branch": "lane/orders-notes",
+   "head": "537dab1a981dd77e5a8e21dac8839f6fbdd27335",
+   "merged": true
+  },
+  {
+   "number": 1133,
+   "branch": "lane/inventory-receipt-undo",
+   "head": "4aa7a0264f603cf605ea55a2e565f00b934f52f2",
+   "merged": true
+  },
+  {
+   "number": 1131,
+   "branch": "lane/freshness-scope-server-ts",
+   "head": "7906ee0d7b941fd856acc57a8428d5ecf6e79848",
+   "merged": true
+  },
+  {
+   "number": 1129,
+   "branch": "lane/orders-undo-u",
+   "head": "afd0a9e933c531e75c711b6b6e0dfcfc47ccb6fd",
+   "merged": true
+  },
+  {
+   "number": 1125,
+   "branch": "revert-guard-skip-record-branch",
+   "head": "e3f03cca30853f8e4d956a7c0ec8d257d32ea27c",
+   "merged": true
+  },
+  {
+   "number": 1127,
+   "branch": "lane/focus-shared-buttons",
+   "head": "db583764dc80136462e361a6ad79d1ef4b563b81",
+   "merged": true
+  },
+  {
+   "number": 1126,
+   "branch": "lane/walkplan-owed-stops",
+   "head": "c5e96ed9684e938d504e9f91d21ee2995784c9aa",
+   "merged": true
+  },
+  {
+   "number": 1124,
+   "branch": "lane/orders-walk-fixes",
+   "head": "6d8a511fc375d5c3cb4fc59c2624da3697b82026",
+   "merged": true
   }
  ]
 }
