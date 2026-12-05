@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Your rulings it draws: the take-off press sits on the retire receipt at once; an unpressed or failed take-off goes on the owed list on Pricing.\nBased on (read): inventory-retire-notes.md (items 1-8) on branch design-mock/gallery; spec docs/specs/master-set.md sections 2 and 5.\nDeparts from: Inventory.RetirePanel and cardState.RETIRE_REASONS (four reasons) and the retire toast, which holds one action \u2014 adds a fifth reason and a second toast action (four toast kit changes)\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It draws your rulings: the take-off press sits on the retire receipt at once, and an unpressed or failed take-off goes on the owed list in Pricing.\nBased on (read): docs/design/inventory-retire-notes.md:1 (items 1-8) on branch design-mock/gallery; spec docs/specs/master-set.md:1 sections 2 and 5.\nDeparts from: retiring a card offers four reasons and one button on its pop-up note \u2014 adds a fifth reason and a second button\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/inventory-retire.html"
         }
       ],
-      "lose": "The toast kit needs four changes (second action, no dismiss on press, line updates in place, busy state)."
+      "lose": "The pop-up note after retiring gets a second button and stays up while it works."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 25,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-inventory-retire",
+  "repo": "swlshiv/banchi",
   "short": "Retire to master set",
   "shown": [
     {

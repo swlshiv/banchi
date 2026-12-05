@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. \"Cost unknown\" would never show as zero.\nBased on (read): docs/design/ideas/lot-tag/notes.md.\nDeparts from: the sales plan's cost basis (one cost per purchase) \u2014 each card gets a share\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. An unknown cost would never show as zero.\nBased on (read): docs/design/ideas/lot-tag/notes.md:1 (branch design-mock/gallery).\nDeparts from: each purchase has one cost \u2014 gives each card a share of that cost\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -20,7 +20,7 @@
   "n": 153,
   "options": [
     {
-      "gain": "Cost per card shows, using the repo's own word \"purchase\".",
+      "gain": "You see what each card cost you.",
       "how": "A lane builds it on main as drawn.",
       "id": "build",
       "key": "a",
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/lot-tag/lot-tag-1440-light.png"
         }
       ],
-      "lose": "The idea name and the brief's cost line say \"lot\"."
+      "lose": "The screen says \"lot\" where other screens say \"purchase\"."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 31,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-lot-tag",
+  "repo": "swlshiv/banchi",
   "short": "Lot tag",
   "shown": [
     {
@@ -87,5 +88,5 @@
   ],
   "status": "open",
   "title": "Lot tag: tag each capture run with its purchase lot so cost per card shows?",
-  "why": "D214 keeps sales gross; profit lenses wait on your call."
+  "why": "Your ruling keeps sales shown before costs; profit lenses wait on your call."
 }

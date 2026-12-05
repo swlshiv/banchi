@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T23:33:39-06:00",
-  "context": "Goal: no duplicate cards from the double-photo bug.\nProblem (goal): a camera fire before the dispenser says COMPLETE can make a phantom duplicate card, and refusing it changes what capture accepts.\nBased on (read): PR 1163; 8 phantom duplicate cards on 2026-12-01 (reported by the Coordinator).\nDeparts from: main accepts a photo in either order \u2014 this refuses a fire before COMPLETE\nWaiting on: nothing stopped; the Coordinator merges or reworks PR 1163 on your answer.",
+  "context": "Goal: no duplicate cards from the double-photo bug.\nProblem (goal): a camera fire before the dispenser says COMPLETE can make a phantom duplicate card, and refusing it changes what capture accepts.\nBased on (notes): PR 1163; 8 phantom duplicate cards on 2026-12-01 (reported by the Coordinator).\nDeparts from: main accepts a photo in either order \u2014 this refuses a fire before COMPLETE\nWaiting on: nothing stopped; the Coordinator merges or reworks PR 1163 on your answer.",
   "home": "PR 1163",
   "id": "pr-1163-camera-order",
   "kind": "decision",
@@ -26,6 +26,7 @@
   "owner": "banchi-coordinator",
   "recommended": "a",
   "ref": "PR 1163 (double-photo fix)",
+  "repo": "swlshiv/banchi",
   "short": "Camera before COMPLETE",
   "shown": [
     {

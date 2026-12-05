@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The notes say you signed it off. Open parts: the unsold-days number, the outside-signal slot, a fall past the limit, and the PriceMovers block.\nBased on (read): pricing-suggest/list-notes.md (items 1-13); spec docs/specs/pricing-suggest.md. Open questions already on this page: pricing-drift-loudness, pricing-fall-past-limit, pricing-signal-slot; also the label-screen-design item.\nDeparts from: Pricing today \u2014 a list grouped by reason with a fixed send bar (see pricing-suggest spec section 1)\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The notes say you signed it off. Still open: the unsold-days number, the outside-signal slot, a fall past the limit and the price-movers block.\nBased on (read): docs/design/pricing-suggest/list-notes.md:1 (items 1-13); spec docs/specs/pricing-suggest.md:1. Still waiting on you separately: how loud drift alerts are, a price fall past the limit, the outside-signal slot and the label screen (branch design-mock/gallery).\nDeparts from: Pricing today \u2014 a list grouped by reason with a fixed send bar\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 17,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-pricing-list",
+  "repo": "swlshiv/banchi",
   "short": "Pricing by suggestion",
   "shown": [
     {

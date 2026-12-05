@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It matches the Orders walk count and puts Pull on the first screen.\nBased on (read): pull-informed-1-notes.md (lines 31-50, 84-96): its First Copy Shown option departs from D97; its \"N Left\" label departs from B23.\nDeparts from: Cards to Pull today draws every copy with its own Pull (D279) \u2014 shows one \"Pull N\" row per card\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It matches the order walk's count and puts Pull on the first screen.\nBased on (read): docs/design/pull-informed-1-notes.md:31 (lines 31-50, 84-96): its First Copy Shown option departs from the rule that the copies list never picks a copy for you; its \"N Left\" label departs from an earlier wording rule (not confirmed on main) (branch design-mock/gallery).\nDeparts from: every copy shows with its own Pull press \u2014 one \"Pull N\" row per card\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -20,7 +20,7 @@
   "n": 136,
   "options": [
     {
-      "gain": "Count matches the Orders walk; Pull is on the first screen at 1440.",
+      "gain": "The count matches the order walk, and Pull is on the first screen.",
       "how": "A lane builds it on main as drawn.",
       "id": "build",
       "key": "a",
@@ -62,6 +62,7 @@
   "rank": 22,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-pull-informed",
+  "repo": "swlshiv/banchi",
   "short": "Pull: next card beside",
   "shown": [
     {
@@ -87,5 +88,5 @@
   ],
   "status": "open",
   "title": "Cards to Pull with \"Pull N\" per card and the next card beside the list?",
-  "why": "Most grounded in today's screens, but it touches D97 and B23, so a variant is likelier than as drawn."
+  "why": "Most grounded in today's screens, but it touches the never-pick-a-copy rule and a wording rule, so a variant is likelier than as drawn."
 }

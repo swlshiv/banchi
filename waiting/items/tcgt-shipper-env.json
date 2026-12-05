@@ -1,7 +1,10 @@
 {
   "added": "2026-11-02T16:05:00Z",
-  "command": "echo 'TCG_TRACKING_SHIPPER_NUMBER=<your number>' >> /Users/shivinate/Developer/banchi/.env",
-  "context": "Staleness check 2026-11-23 10:25 CST: the code on main still needs the variable (`server/tcgtracking.py:41`, `:120`); whether `.env` holds it is unknown (the env-file guard refuses agent reads).\nThe label lanes need your TCGTracking shipper number in the main checkout's settings file.\nWhy yours: the env-file guard refuses every agent write to .env (tcgtracking session, 2026-10-27 23:51 CDT, and this session's read was refused 2026-11-02), and Claude in Chrome was not connected on two tries to look the number up in your TCGTracking account.",
+  "command": {
+    "mac": "cd /Users/shivinate/Developer/banchi\necho 'TCG_TRACKING_SHIPPER_NUMBER=<your number>' >> .env",
+    "powershell": "cd \"$HOME\\Developer\\banchi\"\nAdd-Content .env 'TCG_TRACKING_SHIPPER_NUMBER=<your number>'"
+  },
+  "context": "Staleness check 2026-11-23 10:25 CST: the code on main still needs the variable (`server/tcgtracking.py:41`, `:120`); whether `.env` holds it is unknown (the env-file guard refuses agent reads).\nThe label lanes need your TCGTracking shipper number in the main checkout's settings file.\nWhy yours: the env-file guard refuses every agent write to .env (tcgtracking session, 2026-10-27 23:51 CDT, and this session's read was refused 2026-11-02), and Claude in Chrome was not connected on two tries to look the number up in your TCGTracking account. (measured 2026-11-02, an agent read of .env was refused by the env-file guard)",
   "home": "D326, the TCGTracking pipe",
   "id": "tcgt-shipper-env",
   "kind": "task",
@@ -16,6 +19,7 @@
   "owner": "banchi-coordinator",
   "rank": 6,
   "ref": "Item 105 (shipper number); D326, the TCGTracking pipe",
+  "repo": "swlshiv/banchi",
   "short": "Shipper number in .env",
   "status": "open",
   "steps": [

@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Blind draft, no earlier decision cited.\nBased on (read): pull-blind-1-notes.md on branch design-mock/pull-blind-1 (lines 17-26).\nDeparts from: main \u2014 adds a new Cards to Pull layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It was drawn without reading earlier decisions.\nBased on (read): docs/design/pull-blind-1-notes.md:1 on branch design-mock/pull-blind-1 (lines 17-26).\nDeparts from: main \u2014 adds a new layout for the Cards to Pull screen\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 40,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-pull-blind",
+  "repo": "swlshiv/banchi",
   "short": "Pull: three layouts",
   "shown": [
     {

@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. A wrong card could not be sold, but every card costs a camera step.\nBased on (read): phone-pull-directed-1-notes.md (lines 15-24). Same question as the open camera-check item below.\nDeparts from: Fulfillment.actionFor, where Pull is a press today \u2014 a camera read gates Mark It Sold\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. A wrong card could not be sold, but every card costs a camera step.\nBased on (read): docs/design/phone-pull-directed-1-notes.md:15 (lines 15-24). It asks the same thing as the question of whether a camera check should replace the Pull press (branch design-mock/gallery).\nDeparts from: Pull is a single press \u2014 a camera reading is required before Mark It Sold\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 35,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-phone-directed1",
+  "repo": "swlshiv/banchi",
   "short": "Phone: camera check",
   "shown": [
     {

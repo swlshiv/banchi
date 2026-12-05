@@ -1,6 +1,6 @@
 {
   "added": "2026-10-28T04:55:00Z",
-  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (no replacement words picked in any record).\nGoal: plain words for 'box' and 'run' on every screen.\nProblem (goal): these are the words you will read every day; only you can pick them.\nBased on (read): the sweep found no earlier pick of replacement words.\nThe sweep found no earlier pick of replacement words. The glossary draft and term-audit spec lean the other way ('Box everywhere', 'Run price table'), so whatever you pick here overrides them. Options are as before.",
+  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (no replacement words picked in any record).\nGoal: plain words for 'box' and 'run' on every screen.\nProblem (goal): these are the words you will read every day; only you can pick them.\nBased on (notes): the sweep found no earlier pick of replacement words.\nDeparts from: main's screens say 'box' and 'run' \u2014 your new words take their place\nWaiting on: the clean-up lane waits on your answer; the Banchi Coordinator briefs it.\nThe sweep found no earlier pick of replacement words. The glossary draft and term-audit spec lean the other way ('Box everywhere', 'Run price table'), so whatever you pick here overrides them.",
   "home": "a new decision record for the retired words",
   "id": "cull-runs-boxes-words",
   "kind": "decision",
@@ -9,22 +9,37 @@
     {
       "gain": "Both words are already in the records, so less to teach.",
       "how": "Box becomes drawer. A run becomes the selection it covers, or the send when it lists.",
-      "key": "drawer-selection",
+      "id": "drawer-selection",
+      "key": "a",
       "label": "Drawer, and selection or send",
       "lose": "'Drawer' may not fit how you think of your storage."
     },
     {
       "gain": "Neutral words with no history.",
       "how": "Box becomes location. A run becomes a batch.",
-      "key": "location-batch",
+      "id": "location-batch",
+      "key": "b",
       "label": "Location, and batch",
       "lose": "New words to teach, and 'batch' also means the merge batches."
     }
   ],
   "owner": "banchi-coordinator",
-  "pick": "drawer-selection",
   "rank": 10,
+  "recommended": "a",
   "ref": "Item 94; D56 and D153 (drawer); D180 (selection); D273 (send)",
+  "repo": "swlshiv/banchi",
+  "shown": [
+    {
+      "id": "drawer-selection",
+      "key": "a",
+      "label": "Drawer, and selection or send"
+    },
+    {
+      "id": "location-batch",
+      "key": "b",
+      "label": "Location, and batch"
+    }
+  ],
   "status": "open",
   "title": "Which words replace 'box' and 'run'?",
   "why": "Both are already settled terms in the records."

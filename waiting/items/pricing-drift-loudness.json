@@ -1,6 +1,6 @@
 {
   "added": "2026-10-27T16:50:00Z",
-  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (spec section 9a marks drift alerts Open; the drift block is still mounted).\nGoal: know when a live price should change, without noise.\nProblem (money): drift costs sales on cards priced over market; how loud the alert is decides what you act on.\nBased on (measured): the count over your 832 live listings below.\nDrift helps one decision: should this live price change now? A count over your 832 live listings with a market price:\n- 7 are more than 10% under market. Together they lose $0.46.\n- 444 are more than 10% over market, $3,124 in all.\n- 11 cards are each $5 or more over market, and hold $2,845.\nSo drift never costs money by selling too cheap. It costs sales by pricing over what buyers pay, and it sits in 11 cards. The count cannot tell which of those you hold high on purpose.\nThis also answers whether the price-movers block goes: options 1 and 2 remove it, and its read becomes the market-moved rows (list mockup notes, point 10).",
+  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (spec section 9a marks drift alerts Open; the drift block is still mounted).\nGoal: know when a live price should change, without noise.\nProblem (money): drift costs sales on cards priced over market; how loud the alert is decides what you act on.\nBased on (measured): the count over your 832 live listings below.\nDeparts from: main shows a price-movers drift block \u2014 moves drift into the pricing list\nWaiting on: nothing stopped; the Banchi Coordinator files your answer in the pricing spec.\nDrift helps one decision: should this live price change now? A count over your 832 live listings with a market price:\n- 7 are more than 10% under market. Together they lose $0.46.\n- 444 are more than 10% over market, $3,124 in all.\n- 11 cards are each $5 or more over market, and hold $2,845.\nSo drift never costs money by selling too cheap. It costs sales by pricing over what buyers pay, and it sits in 11 cards. The count cannot tell which of those you hold high on purpose.\nThis also answers whether the price-movers block goes: options a and b remove it, and its read becomes the market-moved rows.",
   "group": "pricing-list-mockup",
   "home": "docs/specs/pricing-suggest.md section 9",
   "id": "pricing-drift-loudness",
@@ -10,29 +10,50 @@
     {
       "gain": "Nothing new to learn; the 11 cards show first.",
       "how": "The one pricing list carries it: an over-market listing shows as a suggested cut, and a high-value one lands on top in Needs you.",
-      "key": "cut",
+      "id": "cut",
+      "key": "a",
       "label": "Cut drift as a separate tool",
       "lose": "You see drift only when you open Pricing."
     },
     {
       "gain": "You see it without opening Pricing.",
       "how": "As above, and Home says e.g. '11 listings priced $2,845 over market' with one press to them, only when a high-value card is past the limit.",
-      "key": "home",
+      "id": "home",
+      "key": "b",
       "label": "One list plus a Home line",
       "lose": "One more line on Home."
     },
     {
       "gain": "Narrow and named.",
       "how": "Only cards above the value line are watched on the daily price refresh; each crossing names the card.",
-      "key": "watch",
+      "id": "watch",
+      "key": "c",
       "label": "Expensive-card watch",
       "lose": "A new alert surface; cheap cards wait for the list."
     }
   ],
   "owner": "banchi-coordinator",
-  "pick": "cut",
   "rank": 3,
+  "recommended": "a",
   "ref": "pricing-suggest spec section 9",
+  "repo": "swlshiv/banchi",
+  "shown": [
+    {
+      "id": "cut",
+      "key": "a",
+      "label": "Cut drift as a separate tool"
+    },
+    {
+      "id": "home",
+      "key": "b",
+      "label": "One list plus a Home line"
+    },
+    {
+      "id": "watch",
+      "key": "c",
+      "label": "Expensive-card watch"
+    }
+  ],
   "status": "open",
   "title": "What should drift alerts do?",
   "why": "The measured cost is 11 cards, and the one list already puts those on top. A separate alert would repeat it."

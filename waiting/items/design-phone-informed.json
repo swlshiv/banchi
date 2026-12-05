@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It merges two screens into one tab.\nBased on (read): phone-pull-informed-1-notes.md (lines 30-33).\nDeparts from: #/fulfillment and the Orders walk, two screens over one walk-plan route \u2014 one Pull tab\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It merges two screens into one tab.\nBased on (read): docs/design/phone-pull-informed-1-notes.md:30 (lines 30-33) (branch design-mock/gallery).\nDeparts from: pulling and the order walk are two screens \u2014 one Pull tab\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/phone-pull-informed-1.html"
         }
       ],
-      "lose": "The Orders walk and Fulfillment become one tab."
+      "lose": "The order walk and the pull screen become one tab."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 36,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-phone-informed",
+  "repo": "swlshiv/banchi",
   "short": "Phone: Pull tab",
   "shown": [
     {

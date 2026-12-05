@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Blind draft, no earlier decision cited.\nBased on (read): phone-pull-blind-1-notes.md (lines 34-41).\nDeparts from: main \u2014 adds a phone pull layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It was drawn without reading earlier decisions.\nBased on (read): docs/design/phone-pull-blind-1-notes.md:34 (lines 34-41) (branch design-mock/gallery).\nDeparts from: main \u2014 adds a phone layout for pulling cards\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 34,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-phone-blind",
+  "repo": "swlshiv/banchi",
   "short": "Phone pull: 3 layouts",
   "shown": [
     {

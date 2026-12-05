@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Held with a plan and no drawing: a leave-ready check, owner-set calls with cut-offs\nBased on (read): docs/design/ideas/plans/p-resilience-further.md on branch design-mock/gallery.\nDeparts from: main \u2014 adds a leave-ready check, owner-set calls with cut-offs\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It has a plan and no drawing: a check that you are ready to be away, with cut-off times you set.\nBased on (read): docs/design/ideas/plans/p-resilience-further.md:1 on branch design-mock/gallery.\nDeparts from: main \u2014 adds that ready-to-leave check\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "group": "design-ideas",
   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
   "id": "design-away-mode",
@@ -36,6 +36,7 @@
   "rank": 28,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-away-mode",
+  "repo": "swlshiv/banchi",
   "short": "Away mode",
   "shown": [
     {

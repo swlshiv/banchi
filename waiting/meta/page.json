@@ -1,5 +1,5 @@
 {
-  "checked": "Rebuilt in this account at 2026-11-22 19:56 CST from record-branch commit 73d70157a (export of the outlook page DCs2UMoFfYKWR4rxKLqv9N, which matched its live data). 60 docs loaded.",
+  "checked": "Loaded into the outlook page DCs2UMoFfYKWR4rxKLqv9N from origin/roadmap 0c0f37eb9, 2026-12-05.",
   "identity": {
     "brand": "#3d5af1",
     "face": "sans",
@@ -7,6 +7,6 @@
     "name": "banchi"
   },
   "parked": [],
-  "repo": "shivinate7/banchi",
-  "writer": "local_320f9051-c813-4936-a2ad-124c423394c2"
+  "repo": "swlshiv/banchi",
+  "writer": "Banchi Triage - Outlook"
 }

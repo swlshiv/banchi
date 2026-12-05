@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The plan lists your grant as pending; the word \"sitting\" clashes with a capture sitting (D121, D164).\nBased on (read): docs/design/ideas/weekly-sitting/notes.md (lines 21-23).\nDeparts from: the pricing spec section 2, D273 and UX-099 \u2014 a weekly queue with a cut line\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It needs your yes; its word \"sitting\" already means something else at capture.\nBased on (read): docs/design/ideas/weekly-sitting/notes.md:21 (lines 21-23) (branch design-mock/gallery).\nDeparts from: pricing has no weekly queue \u2014 adds a weekly queue with a cut-off line\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 48,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-weekly-sitting",
+  "repo": "swlshiv/banchi",
   "short": "Weekly sitting",
   "shown": [
     {

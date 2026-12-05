@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It touches Orders, the buyer panel, the Ship stage and the Fulfiller card at once.\nBased on (read): orders-ship-to/ship-to-notes.md (items 1-7).\nDeparts from: .orders-panel-shipto, .orders-ship-to and .shipping-ship-to (three looks today) \u2014 one look; the order number goes from 18px to 16px\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It touches Orders, the buyer panel, the shipping step and the pull screen at once.\nBased on (read): docs/design/orders-ship-to/ship-to-notes.md:1 (items 1-7) (branch design-mock/gallery).\nDeparts from: the ship-to address looks three different ways \u2014 one look, with a slightly smaller order number\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 24,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-ship-to",
+  "repo": "swlshiv/banchi",
   "short": "Ship To line",
   "shown": [
     {

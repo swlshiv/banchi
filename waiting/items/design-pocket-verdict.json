@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The app does no pricing today.\nBased on (read): docs/design/ideas/pocket-verdict/notes.md.\nDeparts from: capture-app section 9 (the app does no pricing and keeps no second store) \u2014 adds an offline price verdict\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The app does no pricing offline today.\nBased on (read): docs/design/ideas/pocket-verdict/notes.md:1 (branch design-mock/gallery).\nDeparts from: the app does no pricing and keeps no second copy of data \u2014 adds a price verdict that works offline\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -20,7 +20,7 @@
   "n": 155,
   "options": [
     {
-      "gain": "An 80 pt Buy figure is the number buyers haggle against.",
+      "gain": "The Buy figure you haggle against is very large.",
       "how": "A lane builds it on main as drawn.",
       "id": "build",
       "key": "a",
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/pocket-verdict/pocket-verdict-light.png"
         }
       ],
-      "lose": "80 pt is not a system text style."
+      "lose": "The large figure does not follow your phone's text size."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 37,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-pocket-verdict",
+  "repo": "swlshiv/banchi",
   "short": "Pocket verdict",
   "shown": [
     {

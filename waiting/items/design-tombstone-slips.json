@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The plan lists your grant as pending; it changes how positions count.\nBased on (read): docs/design/ideas/tombstone-slips/notes.md (lines 12-25).\nDeparts from: D58 (a card number counts on-hand cards), D83 (the word tombstone) and record_pull \u2014 a slip takes the slot\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It changes how card positions are counted, and needs your yes.\nBased on (read): docs/design/ideas/tombstone-slips/notes.md:12 (lines 12-25) (branch design-mock/gallery).\nBased on (ruling): decisions/D058-card-number-counts-cards (time unknown), may be stale: it counts only the cards in the box, and this idea would let a paper slip hold a pulled card's place.\nDeparts from: a card's number counts only cards on hand \u2014 a paper slip holds a pulled card's place\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 47,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-tombstone-slips",
+  "repo": "swlshiv/banchi",
   "short": "Tombstone slips",
   "shown": [
     {

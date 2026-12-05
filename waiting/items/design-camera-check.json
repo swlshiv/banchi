@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. A wrong card could not be sold, but each card needs a camera step.\nBased on (read): phone-pull-directed-1-notes.md (lines 15-24).\nDeparts from: Fulfillment.actionFor and DESIGN.md \"Two-step pull\" \u2014 a camera read gates Mark It Sold\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. A wrong card could not be sold, but each card needs a camera step.\nBased on (read): docs/design/phone-pull-directed-1-notes.md:15 (lines 15-24) (branch design-mock/gallery).\nDeparts from: pulling a card is two presses with no camera \u2014 a camera reading is required before Mark It Sold\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -33,10 +33,10 @@
       "id": "optional",
       "key": "b",
       "label": "Camera as an option",
-      "lose": "Two paths to maintain."
+      "lose": "You have two ways to pull a card."
     },
     {
-      "gain": "No change.",
+      "gain": "Pulling works as it does now.",
       "how": "Keep Pull as is.",
       "id": "no",
       "key": "c",
@@ -48,6 +48,7 @@
   "rank": 14,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-camera-check",
+  "repo": "swlshiv/banchi",
   "short": "Camera check",
   "shown": [
     {

@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T23:33:39-06:00",
-  "context": "Goal: fewer checks that repeat a shared one.\nProblem (goal): banchi's docs-audit row \"numbered record growth\" may repeat the shared `stamp` check, which covers it except an id-less numbered filename and the commit-time refusal.\nBased on (read): the Coordinator's read (unmeasured here).\nDeparts from: make docs-audit has the row \"numbered record growth\" \u2014 removes it\nWaiting on: nothing stopped; the Coordinator deletes the row on a yes.",
+  "context": "Goal: fewer checks that repeat a shared one.\nProblem (goal): one of banchi's own document checks, on new numbered records, may repeat a check all your projects share. The shared one covers it except two cases: a numbered file with no number inside it, and refusing at the moment of saving a change.\nBased on (notes): the Banchi Coordinator's reading (not measured here).\nDeparts from: banchi runs its own check on new numbered records \u2014 removes it\nWaiting on: nothing stopped; the Coordinator deletes the row on a yes.",
   "home": "docs-audit row \"numbered record growth\"",
   "id": "docs-audit-numbered-growth",
   "kind": "decision",
@@ -26,6 +26,7 @@
   "owner": "banchi-coordinator",
   "recommended": "a",
   "ref": "banchi make docs-audit",
+  "repo": "swlshiv/banchi",
   "short": "Delete numbered-growth r",
   "shown": [
     {

@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It departs from one Pull per copy.\nBased on (read): phone-pull-directed-2-notes.md (lines 49-61, 88).\nDeparts from: Fulfillment.tsx one Pull per copy and the Orders walk starting with nothing ticked \u2014 one card per screen, Pull above and Mark Sold below the thumb\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It departs from one Pull press per copy.\nBased on (read): docs/design/phone-pull-directed-2-notes.md:49 (lines 49-61, 88) (branch design-mock/gallery).\nDeparts from: one Pull press per copy, and an order walk that starts with nothing ticked \u2014 one card per screen, with Pull above and Mark Sold under your thumb\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 23,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-phone-directed2",
+  "repo": "swlshiv/banchi",
   "short": "Phone: one card/screen",
   "shown": [
     {

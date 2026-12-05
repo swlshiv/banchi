@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Held with a plan and no drawing: packing build and postage per order\nBased on (read): docs/design/ideas/plans/p-supplies-further.md on branch design-mock/gallery.\nDeparts from: main \u2014 adds packing build and postage per order\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It has a plan and no drawing: packing build-up and postage worked out per order.\nBased on (read): docs/design/ideas/plans/p-supplies-further.md:1 on branch design-mock/gallery.\nDeparts from: main \u2014 adds packing and postage per order\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "group": "design-ideas",
   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
   "id": "design-pack-recipe",
@@ -36,6 +36,7 @@
   "rank": 32,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-pack-recipe",
+  "repo": "swlshiv/banchi",
   "short": "Pack recipe",
   "shown": [
     {

@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It adds a forward guess to Sales, a look-back screen.\nBased on (read): docs/design/ideas/season-clock/notes.md; D214 (sales shows gross).\nDeparts from: Sales as a look-back only \u2014 adds a forward calendar lens\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It adds a forward guess to Sales, a look-back screen.\nBased on (read): docs/design/ideas/season-clock/notes.md:1; your ruling that sales show before costs (branch design-mock/gallery).\nDeparts from: Sales only looks back \u2014 adds a calendar that looks ahead\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 45,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-season-clock",
+  "repo": "swlshiv/banchi",
   "short": "Season clock",
   "shown": [
     {

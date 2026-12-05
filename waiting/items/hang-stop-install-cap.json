@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T23:33:39-06:00",
-  "context": "Goal: a hung CI install stops without a false kill.\nProblem (goal): PR 1164 (merged) gave the Install step a 6-minute cap and no 150-second per-command kills, and the ruling behind it may be stale.\nBased on (read): ruling decisions/hang-stop (2026-11-23 10:49), which may be stale: banchi CI lacks bin/verdict's hang detector, so a step cap is the only stop for a hung install (unmeasured).\nDeparts from: the 150-second per-command kill on CI installs \u2014 a 6-minute step cap\nWaiting on: nothing stopped; the Coordinator removes the cap on a \"Remove\".",
+  "context": "Goal: a hung CI install stops without a false kill.\nProblem (goal): a merged change (number 1164) limits the setup step of the automated test run to 6 minutes, with no shorter limit on each command, and the ruling behind it may be out of date.\nBased on (ruling): your 2026-11-23 ruling on stopping hung commands, which may be stale: banchi's automated test run has no tool that notices a hang, so this step limit is the only stop for a stuck setup (unmeasured).\nDeparts from: each setup command is killed after 150 seconds \u2014 one 6-minute limit on the whole step\nWaiting on: nothing stopped; the Coordinator removes the cap on a \"Remove\".",
   "home": "PR 1164",
   "id": "hang-stop-install-cap",
   "kind": "decision",
@@ -26,6 +26,7 @@
   "owner": "banchi-coordinator",
   "recommended": "a",
   "ref": "PR 1164",
+  "repo": "swlshiv/banchi",
   "short": "CI install step cap",
   "shown": [
     {

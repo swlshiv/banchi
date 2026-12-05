@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Related open items on this page: pricing-drift-loudness, pricing-fall-past-limit, pricing-signal-slot.\nBased on (read): pricing-blind-1-notes.md (lines 15, 27, 41).\nDeparts from: main \u2014 adds a Pricing layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Your answers on drift alerts, a price fall past the limit and the outside-signal slot also shape this screen.\nBased on (read): docs/design/pricing-blind-1-notes.md:15 (lines 15, 27, 41) (branch design-mock/gallery).\nDeparts from: main \u2014 adds a new Pricing layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -20,7 +20,7 @@
   "n": 143,
   "options": [
     {
-      "gain": "Desk: fastest through 34 cards. Band: one drag shows which prices need you. Manifest: what a send will do on one page.",
+      "gain": "You compare three layouts: fastest row by row, a one-drag view of which prices need you, and a one-page view of what a send will do.",
       "how": "A lane builds it on main as drawn.",
       "id": "build",
       "key": "a",
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-blind-1.html"
         }
       ],
-      "lose": "Desk hides patterns; Band is new to learn; Manifest is a long form."
+      "lose": "The first hides patterns, the second is new to learn, the third is a long form."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 39,
   "recommended": "c",
   "ref": "design-mock/gallery pricing-blind-1",
+  "repo": "swlshiv/banchi",
   "short": "Pricing: three layouts",
   "shown": [
     {

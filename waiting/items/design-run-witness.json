@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It infers a card from its neighbours, which goes against \"never guess an identification\" and D76; the plan lists your grant as pending.\nBased on (read): docs/design/ideas/run-witness/notes.md (line 12) on branch design-mock/feature-ideas; plan question 1 is the grant.\nDeparts from: CLAUDE.md \"Never guess an identification\" and D76 \u2014 a card that fits its run skips a person\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It works out a card from its neighbours, which goes against your rule never to guess an identification; your yes is needed.\nBased on (read): docs/design/ideas/run-witness/notes.md:12 (line 12) on branch design-mock/feature-ideas; the plan waits on your yes to let a card that fits its neighbours skip a person's check.\nDeparts from: a card is never identified by guesswork \u2014 a card that fits its neighbours skips a person's check\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/run-witness/run-witness-1440-light.png"
         }
       ],
-      "lose": "40 px per strip and a key to learn; breaks the never-guess rule unless you grant it."
+      "lose": "Each strip takes screen height and has a key to learn, and it breaks your never-guess rule unless you allow it."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 44,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-run-witness",
+  "repo": "swlshiv/banchi",
   "short": "Run witness",
   "shown": [
     {

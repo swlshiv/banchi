@@ -10,24 +10,38 @@
     {
       "gain": "You see the real market drop, and nothing goes without your tick.",
       "how": "A fall past the limit shows its full drop in Needs you, unticked.",
-      "key": "full",
+      "id": "full",
+      "key": "a",
       "label": "Full depth, waits for your tick",
       "lose": "One tick sends a drop bigger than 25%."
     },
     {
       "gain": "No single send drops a price more than 25%.",
       "how": "A fall past the limit is cut to 25% and waits in Needs you.",
-      "key": "stop",
+      "id": "stop",
+      "key": "b",
       "label": "Stop at the limit, like raises",
       "lose": "A card that truly fell stays over market until the next pass."
     }
   ],
   "owner": "banchi-coordinator",
-  "pick": "full",
   "rank": 2,
-  "recommended": "full",
+  "recommended": "a",
   "ref": "pricing-suggest spec section 1 (a cap both ways); list mockup notes, point 7",
+  "repo": "swlshiv/banchi",
   "short": "Fall past the limit",
+  "shown": [
+    {
+      "id": "full",
+      "key": "a",
+      "label": "Full depth, waits for your tick"
+    },
+    {
+      "id": "stop",
+      "key": "b",
+      "label": "Stop at the limit, like raises"
+    }
+  ],
   "status": "open",
   "title": "Does a price fall past the 25% limit also stop at the limit?",
   "why": "The tick already guards it, and a card stuck over market does not sell."

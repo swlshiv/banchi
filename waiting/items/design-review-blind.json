@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Blind draft, no earlier decision cited.\nBased on (read): review-blind-1-notes.md (lines 21-31).\nDeparts from: main \u2014 adds a Review layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It was drawn without reading earlier decisions.\nBased on (read): docs/design/review-blind-1-notes.md:21 (lines 21-31) (branch design-mock/gallery).\nDeparts from: main \u2014 adds a new Review layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -20,7 +20,7 @@
   "n": 146,
   "options": [
     {
-      "gain": "Bench is the plainest path; the Sorting table keeps reference images still so each answer is one comparison.",
+      "gain": "One layout is the plainest path; the other holds reference pictures still so each answer is one comparison.",
       "how": "A lane builds it on main as drawn.",
       "id": "build",
       "key": "a",
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/review-blind-1.html"
         }
       ],
-      "lose": "Bench printings change every card; a pile of one is the Bench with more chrome."
+      "lose": "The first changes picture with every card; the second adds frame when only one card waits."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 43,
   "recommended": "c",
   "ref": "design-mock/gallery review-blind-1",
+  "repo": "swlshiv/banchi",
   "short": "Review: Bench or table",
   "shown": [
     {

@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It closes two send-bar debts, but departs from D273 on the review sheet.\nBased on (read): pricing-informed-1-notes.md (lines 33-38, 81-84).\nDeparts from: the pricing spec rule \"still on screen\" and D273 (one press sends listings live) \u2014 a fixed 80px send line and a review sheet before send\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It closes two known faults in the send bar, but departs from your rule that one press puts listings live.\nBased on (read): docs/design/pricing-informed-1-notes.md:33 (lines 33-38, 81-84) (branch design-mock/gallery).\nDeparts from: one press sends listings live \u2014 a thin fixed send line and a review sheet before sending\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -20,7 +20,7 @@
   "n": 144,
   "options": [
     {
-      "gain": "Closes two send-bar debts by shape; the first price row starts at 308px, not 753px.",
+      "gain": "The first price row sits much higher, and the send bar is shorter.",
       "how": "A lane builds it on main as drawn.",
       "id": "build",
       "key": "a",
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-informed-1.html"
         }
       ],
-      "lose": "A standing receipt shows one line; its names need a press."
+      "lose": "A past send shows as one line; you press to see its names."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 16,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-pricing-informed",
+  "repo": "swlshiv/banchi",
   "short": "Pricing: one send line",
   "shown": [
     {
@@ -87,5 +88,5 @@
   ],
   "status": "open",
   "title": "Pricing with one fixed send line and every count in copies?",
-  "why": "Grounded in today's pain points; the review sheet before send contradicts D273, so a variant."
+  "why": "Grounded in today's pain points; the review sheet before send contradicts your one-press-sends ruling, so a variant."
 }

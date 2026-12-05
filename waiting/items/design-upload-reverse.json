@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Reverse is not a full undo: a sold card cannot be unsold.\nBased on (read): docs/design/ideas/upload-reverse/notes.md (lines 20-23).\nDeparts from: D277 question 7 (\"no press puts old prices back\"), DESIGN.md UX-099 and D273 \u2014 adds a check and a reverse\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Reversing is not a full undo: a sold card cannot be unsold.\nBased on (read): docs/design/ideas/upload-reverse/notes.md:20 (lines 20-23) (branch design-mock/gallery).\nDeparts from: no press puts old prices back \u2014 adds a check and a reverse press\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 21,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-upload-reverse",
+  "repo": "swlshiv/banchi",
   "short": "Upload reverse",
   "shown": [
     {

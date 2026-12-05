@@ -1,6 +1,6 @@
 {
   "added": "2026-11-02T19:10:00Z",
-  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (`holdings-roster` prints \"units received unknown\").\nGoal: a holdings value report that counts what you actually received.\nProblem (risk): the units received live in the mailaudit ledger outside this repo, which holds names; reading it widens what the lane sees.\nBased on (notes): the coordinator's notes on the holdings value report lane.\nThe report can still ship without it, labeled 'units received unknown'.",
+  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (`holdings-roster` prints \"units received unknown\").\nGoal: a holdings value report that counts what you actually received.\nProblem (risk): the units received live in the mailaudit ledger outside this repo, which holds names; reading it widens what the lane sees.\nBased on (notes): the coordinator's notes on the holdings value report lane.\nDeparts from: holdings-roster on main prints \"units received unknown\" \u2014 adds a source for the counts\nWaiting on: nothing stopped; the Banchi Coordinator puts your answer in the lane's brief.\nThe report can still ship without it, labeled 'units received unknown'.",
   "group": "holdings-report",
   "home": "the value report lane's brief",
   "id": "holdings-units-received",
@@ -10,30 +10,51 @@
     {
       "gain": "No work for you.",
       "how": "The lane reads the ledger outside the repo for units received.",
-      "key": "ledger",
+      "id": "ledger",
+      "key": "a",
       "label": "Lane reads the mailaudit ledger",
       "lose": "The lane reads a file with names in it, outside this repo."
     },
     {
       "gain": "Exact counts, and no names reach the lane.",
       "how": "You give product id and units received only, with no names.",
-      "key": "extract",
+      "id": "extract",
+      "key": "b",
       "label": "You give an extract",
       "lose": "A few minutes of your time to make the extract."
     },
     {
       "gain": "Ships now, no work.",
       "how": "The report says units received unknown.",
-      "key": "unknown",
+      "id": "unknown",
+      "key": "c",
       "label": "Ship it as unknown",
       "lose": "The report cannot say how much of each buy you still hold."
     }
   ],
   "owner": "banchi-coordinator",
-  "pick": "extract",
   "rank": 5,
+  "recommended": "b",
   "ref": "item 21 (holdings sales export), mailaudit holdings value report",
+  "repo": "swlshiv/banchi",
   "short": "Units received source",
+  "shown": [
+    {
+      "id": "ledger",
+      "key": "a",
+      "label": "Lane reads the mailaudit ledger"
+    },
+    {
+      "id": "extract",
+      "key": "b",
+      "label": "You give an extract"
+    },
+    {
+      "id": "unknown",
+      "key": "c",
+      "label": "Ship it as unknown"
+    }
+  ],
   "status": "open",
   "title": "Where should the holdings report get units received?",
   "why": "Exact counts without names leaving the ledger."

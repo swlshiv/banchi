@@ -1,14 +1,14 @@
 {
   "added": "2026-12-03T09:32:00-06:00",
   "checked_with": "local_f4b73600-897b-4791-80b5-656073768bef",
-  "context": "Goal: no card is silently dropped from a pipeline press.\nProblem (goal): a press by state (for example \"captured\") or by date compares the photo's old position with the card's current one, so a moved card is silently left out. On your store, 100 of 5,310 cards have moved since capture (94 identified). This is on main today, so PR 1171 does not cause it, and your item 177 answer covered drawer terms only.\nBased on (ruling): page item 177, drawer terms use the card's current drawer (your answer b, 2026-12-03 09:18 CST).\nBased on (measured): 100 moved cards of 5,310, from a read-only store read by the Coordinator.\nDeparts from: main drops a moved card from state and date presses \u2014 this would include the card where its record says it is.\nAnswered 2026-12-03 09:40 CST (saved on the page): A, include moved cards, judged by the record. Sent to the Banchi Coordinator.\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane or folds it into PR 1171.",
+  "context": "Goal: no card is silently dropped from a pipeline press.\nProblem (goal): a press by state (for example \"captured\") or by date compares the photo's old position with the card's current one, so a moved card is silently left out. On your store, 100 of 5,310 cards have moved since capture (94 identified). This is on main today, so PR 1171 does not cause it, and your answer about presses by drawer covered only those.\nBased on (ruling): your answer that presses by drawer use the card's current drawer ( 2026-12-03 09:18 CST).\nBased on (measured): 100 moved cards of 5,310, from a read-only store read by the Coordinator.\nDeparts from: main drops a moved card from state and date presses \u2014 this would include the card where its record says it is.\nAnswered 2026-12-03 09:40 CST (saved on the page): A, include moved cards, judged by the record. Sent to the Banchi Coordinator.\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane or folds it into PR 1171.",
   "home": "decision D180 (one selection grammar) and page item 177",
   "id": "press-state-date-moved-cards",
   "kind": "decision",
   "n": 178,
   "options": [
     {
-      "gain": "No silent drops, and it matches item 177.",
+      "gain": "No silent drops, and it matches how presses by drawer work.",
       "how": "State and date presses judge a moved card by the store's record, as drawer presses will.",
       "id": "include-moved",
       "key": "a",

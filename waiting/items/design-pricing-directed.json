@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The first price needing you is on screen at once, but cards of one set no longer sit together.\nBased on (read): pricing-directed-1-notes.md (lines 17-29, 61-64).\nDeparts from: the pricing spec and the \"Send All N SKUs...\" press label \u2014 a queue opening on the next price that needs you\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The first price needing you is on screen at once, but cards of one set no longer sit together.\nBased on (read): docs/design/pricing-directed-1-notes.md:17 (lines 17-29, 61-64) (branch design-mock/gallery).\nDeparts from: Pricing lists cards and has a button that sends them all \u2014 opens a queue on the next price that needs you\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -20,7 +20,7 @@
   "n": 145,
   "options": [
     {
-      "gain": "The first price needing you is on screen; today about nine status lines sit above row 1 of 1,110.",
+      "gain": "The first price needing you is on screen; today about nine status lines come before the first of 1,110 rows.",
       "how": "A lane builds it on main as drawn.",
       "id": "build",
       "key": "a",
@@ -62,6 +62,7 @@
   "rank": 15,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-pricing-directed",
+  "repo": "swlshiv/banchi",
   "short": "Pricing: one at a time",
   "shown": [
     {
@@ -87,5 +88,5 @@
   ],
   "status": "open",
   "title": "Pricing as one question at a time, with the price table as a second view?",
-  "why": "Answers the biggest pain (nine lines above row 1) most directly."
+  "why": "Answers the biggest pain (nine lines before the first row) most directly."
 }

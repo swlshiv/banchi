@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The notes say you dropped Take All, so only per-entry presses stay.\nBased on (read): pricing-owed-notes.md (items 1-7; top line \"Take All superseded\").\nDeparts from: SendCard in the send bar \u2014 adds an owed line and a fold listing each card still on TCGplayer\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The notes say you dropped the take-all press, so only one press per entry is left.\nBased on (read): docs/design/pricing-owed-notes.md:1 (items 1-7; top line \"Take All superseded\") (branch design-mock/gallery).\nDeparts from: the send bar shows a send card \u2014 adds an owed line and a fold listing each card still on TCGplayer\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 18,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-pricing-owed",
+  "repo": "swlshiv/banchi",
   "short": "Pricing: take-offs owed",
   "shown": [
     {

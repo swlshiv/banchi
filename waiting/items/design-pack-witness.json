@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It adds a packing step after Mark it sold.\nBased on (read): docs/design/ideas/pack-witness/notes.md.\nDeparts from: Orders and Shipping (no photo of what left) and Cards to Pull \u2014 adds a packing photo step\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It adds a packing step after Mark It Sold.\nBased on (read): docs/design/ideas/pack-witness/notes.md:1 (branch design-mock/gallery).\nDeparts from: no photo records what left \u2014 adds a photo step at packing\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 33,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-pack-witness",
+  "repo": "swlshiv/banchi",
   "short": "Pack witness",
   "shown": [
     {

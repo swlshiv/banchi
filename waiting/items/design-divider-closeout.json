@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The rig would stay quiet unless something is wrong.\nBased on (read): docs/design/ideas/divider-closeout/notes.md.\nDeparts from: capture-app sections 5.6 and 5.4 and D10 (fixed index) \u2014 adds a check at each divider\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The camera rig would be quiet unless something is wrong.\nBased on (read): docs/design/ideas/divider-closeout/notes.md:1 (branch design-mock/gallery).\nDeparts from: capture does not check anything at a divider \u2014 adds a check at each divider\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/feature-ideas/docs/design/ideas/divider-closeout/divider-closeout-1440-light.png"
         }
       ],
-      "lose": "Loud on a small screen."
+      "lose": "The colour is loud on a small screen."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 29,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-divider-closeout",
+  "repo": "swlshiv/banchi",
   "short": "Divider closeout",
   "shown": [
     {

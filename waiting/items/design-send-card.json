@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The failed review measured the old shape at about 166px; this one moves \"Prices as of\" down only 60px.\nBased on (read): pricing-send-notices/send-card-notes.md (items 1-8); spec docs/specs/pricing-suggest.md.\nDeparts from: SendCard.SuggestionNotes \u2014 one compact notice replaces today's two\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. An earlier drawing failed review for taking too much height; this one moves the price date down much less.\nBased on (read): docs/design/pricing-send-notices/send-card-notes.md:1 (items 1-8); spec docs/specs/pricing-suggest.md:1 (branch design-mock/gallery).\nDeparts from: the send card shows two notices \u2014 one compact notice\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -20,7 +20,7 @@
   "n": 171,
   "options": [
     {
-      "gain": "Prices as of stays near the top (60px push at 1440).",
+      "gain": "The price date stays near the top.",
       "how": "A lane builds it on main as drawn.",
       "id": "build",
       "key": "a",
@@ -31,7 +31,7 @@
           "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-send-notices/send-card.html"
         }
       ],
-      "lose": "The tone covers both kinds, so the list headings name the kind."
+      "lose": "Both kinds of notice share one colour, so the list headings name the kind."
     },
     {
       "gain": "Keeps the idea and fixes what you dislike.",
@@ -62,6 +62,7 @@
   "rank": 19,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-send-card",
+  "repo": "swlshiv/banchi",
   "short": "Send card notices",
   "shown": [
     {

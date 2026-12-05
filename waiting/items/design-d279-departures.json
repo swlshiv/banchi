@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. D279 says pick a count and show every copy; two drawings show one place at a time.\nBased on (read): pull-directed-1-notes.md (line 52), pull-directed-2-notes.md (lines 40-48).\nDeparts from: D279 (pick a count, show every copy) \u2014 shows only the copies at one place\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Your earlier ruling is to pick a count and show every copy; two drawings show one place at a time.\nBased on (read): docs/design/pull-directed-1-notes.md:52 (line 52), docs/design/pull-directed-2-notes.md:40 (lines 40-48) (branch design-mock/gallery).\nDeparts from: the pull screen shows every copy of a card \u2014 shows only the copies at one place\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -34,7 +34,7 @@
       "how": "Every copy stays visible.",
       "id": "keep",
       "key": "a",
-      "label": "Keep D279",
+      "label": "Keep showing every copy",
       "lose": "Over-pulling stays easy."
     },
     {
@@ -42,7 +42,7 @@
       "how": "Show one place at a time.",
       "id": "change",
       "key": "b",
-      "label": "Change D279",
+      "label": "Change the show-every-copy ruling",
       "lose": "Copies on hand not all visible."
     },
     {
@@ -58,17 +58,18 @@
   "rank": 12,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-d279-departures",
-  "short": "D279 departures",
+  "repo": "swlshiv/banchi",
+  "short": "Show every copy",
   "shown": [
     {
       "id": "keep",
       "key": "a",
-      "label": "Keep D279"
+      "label": "Keep showing every copy"
     },
     {
       "id": "change",
       "key": "b",
-      "label": "Change D279"
+      "label": "Change the show-every-copy ruling"
     },
     {
       "id": "either",
@@ -77,6 +78,6 @@
     }
   ],
   "status": "open",
-  "title": "May Cards to Pull stop showing every copy at once (two drawings depart from D279)?",
-  "why": "D279 was ruled; change it only if a picture earns it."
+  "title": "May Cards to Pull stop showing every copy at once (two drawings depart from your show-every-copy ruling)?",
+  "why": "You ruled on showing every copy; change it only if a picture earns it."
 }

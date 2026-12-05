@@ -1,6 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
-  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It departs from D279 and from one Pull per copy.\nBased on (read): pull-directed-2-notes.md (lines 19-48).\nDeparts from: D279 and the Owed type in Fulfillment.tsx \u2014 one Pull per stop with a chip per copy\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
+  "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It departs from showing every copy and from one Pull press per copy.\nBased on (read): docs/design/pull-directed-2-notes.md:19 (lines 19-48) (branch design-mock/gallery).\nDeparts from: every copy shows, each with its own Pull press \u2014 one Pull press per stop, with a tag per copy\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
       "drawn": 1440,
@@ -62,6 +62,7 @@
   "rank": 42,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-pull-directed2",
+  "repo": "swlshiv/banchi",
   "short": "Pull: route first",
   "shown": [
     {
@@ -87,5 +88,5 @@
   ],
   "status": "open",
   "title": "Cards to Pull route-first: the walk as a box map, \"Pull 2\" per stop?",
-  "why": "Park until the D279 choice below is answered."
+  "why": "Park until you choose whether to keep showing every copy."
 }

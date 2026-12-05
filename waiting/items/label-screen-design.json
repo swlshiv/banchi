@@ -1,24 +1,29 @@
 {
   "added": "2026-11-03T00:35:00Z",
-  "context": "Staleness check 2026-11-23 10:25 CST against main: still open. The branch is unchanged since 2026-11-02, so no designer round followed your 2026-11-03 \"none\"; the label screen is NOT BUILT on main. The Orders session says it does not own this screen: who does is open.\nGoal: a shipping label screen you are happy to use every day.\nProblem (goal): the label screen build starts only once you approve how it looks.\nBased on (read): branch design/tcgt-labels at df8bae374 holds the Shipping mockup in 12 states and the Orders mockup in 9, each at 1440 and 820 in both themes. Asked in chat at 13:40 CST, with no answer yet.\nThe five pictures above are the new parts of Shipping at 1440, light. Use Prev and Next to page through them, or Open full size to enlarge. The first four show the Make Labels panel, and the fifth shows the new no-file note.\nThe no-file note reads: \"Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.\"\nYour notes so far:\n2026-11-02 20:38 CST, \"I don't see anything in the photo\": the pictures were cut off. They were replaced with links.\n2026-11-03 14:43 CST, \"bring those links into this question\": the pictures are now on this card.\n2026-11-03 14:48 CST, \"none of these\": you want the cards in each order shown, on hover or some other way, and the screen does not look good enough yet. That asks for changes. banchi-coordinator sends it to the designer for another round, and this item is rewritten with the new mockups.\nAll 21 states, if you want them: https://github.com/shivinate7/banchi/tree/design/tcgt-labels/docs/design",
+  "context": "Staleness check 2026-11-23 10:25 CST against main: still open. The branch is unchanged since 2026-11-02, so no designer round followed your 2026-11-03 \"none\"; the label screen is NOT BUILT on main. The Orders session says it does not own this screen: who does is open.\nGoal: a shipping label screen you are happy to use every day.\nProblem (goal): the label screen build starts only once you approve how it looks.\nBased on (notes): branch design/tcgt-labels at df8bae374 holds the Shipping mockup in 12 states and the Orders mockup in 9, each at 1440 and 820 in both themes.\nDeparts from: main \u2014 adds a shipping label screen\nWaiting on: the label screen build waits on your approval; the Banchi Coordinator sends your notes to a designer.\nThe five pictures above are the new parts of Shipping at 1440, light. Use Prev and Next to page through them, or Open full size to enlarge. The first four show the Make Labels panel, and the fifth shows the new no-file note.\nThe no-file note reads: \"Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.\"\nYour notes so far:\n2026-11-02 20:38 CST, \"I don't see anything in the photo\": the pictures were cut off. They were replaced with links.\n2026-11-03 14:43 CST, \"bring those links into this question\": the pictures are now on this card.\n2026-11-03 14:48 CST, \"none of these\": you want the cards in each order shown, on hover or some other way, and the screen does not look good enough yet. That asks for changes. banchi-coordinator sends it to the designer for another round, and this item is rewritten with the new mockups.\nAll 21 states, if you want them: https://github.com/swlshiv/banchi/tree/design/tcgt-labels/docs/design",
   "designs": [
     {
+      "file": "docs/design/shipping-labels.html",
       "label": "Make Labels, before you press",
       "slug": "labels-preview"
     },
     {
+      "file": "docs/design/shipping-labels.html",
       "label": "Making the labels",
       "slug": "labels-progress"
     },
     {
+      "file": "docs/design/shipping-labels.html",
       "label": "Stopped part way",
       "slug": "labels-stopped"
     },
     {
+      "file": "docs/design/shipping-labels.html",
       "label": "Labels made",
       "slug": "labels-receipt"
     },
     {
+      "file": "docs/design/shipping-labels.html",
       "label": "No file yet, with the new note",
       "slug": "labels-nofile"
     }
@@ -32,23 +37,38 @@
     {
       "gain": "The screen build starts now.",
       "how": "The screen build starts on these mockups.",
-      "key": "approve",
+      "id": "approve",
+      "key": "a",
       "label": "Approve as drawn",
-      "lose": "Nothing."
+      "lose": "The changes your 2026-11-03 \"none of these\" asked for are not made."
     },
     {
       "gain": "It matches what you want.",
       "how": "Say in a note what to change, and the designer redraws it.",
-      "key": "changes",
+      "id": "changes",
+      "key": "b",
       "label": "Ask for changes",
       "lose": "Another design round before the build."
     }
   ],
   "owner": "banchi-coordinator",
-  "pick": "approve",
   "rank": 8,
+  "recommended": "a",
   "ref": "branch design/tcgt-labels at df8bae374 (shipping label mockups)",
+  "repo": "swlshiv/banchi",
   "short": "Label screen design",
+  "shown": [
+    {
+      "id": "approve",
+      "key": "a",
+      "label": "Approve as drawn"
+    },
+    {
+      "id": "changes",
+      "key": "b",
+      "label": "Ask for changes"
+    }
+  ],
   "status": "open",
   "title": "Approve the shipping label screen design?",
   "why": "The mockups cover every state at both widths and in both themes, and the build is waiting on them."

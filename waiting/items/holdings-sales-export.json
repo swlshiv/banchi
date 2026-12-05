@@ -10,6 +10,7 @@
   "owner": "banchi-coordinator",
   "rank": 4,
   "ref": "item 20 (holdings watch), mailaudit holdings value report",
+  "repo": "swlshiv/banchi",
   "status": "open",
   "steps": [
     "Find or download the TCGplayer sales export that covers your investment-buy sales.",
