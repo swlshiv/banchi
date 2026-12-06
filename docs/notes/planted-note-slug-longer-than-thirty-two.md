@@ -1,0 +1,1 @@
+- planted-note-slug-longer-than-thirty-two: planted defect, cites `scripts/planted-missing-file.py`.
