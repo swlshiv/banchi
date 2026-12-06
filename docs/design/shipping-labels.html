@@ -4171,7 +4171,9 @@ body { background: var(--bn-surface-2); }
    and each line's SKU photo through `getSkuPhotosSettled`. Two layouts: the strip (the pick) and
    the peek (the alternative). */
 .bn-ordercards { display: flex; align-items: center; gap: var(--bn-3); min-width: 0; }
-.bn-ordercards-fan { display: flex; flex: none; }
+/* One width for every fan, three tiles wide, so the names start on one line down a list. */
+.bn-ordercards-fan { display: flex; flex: none; width: calc(40px + 2 * (40px - var(--bn-4))); }
+.bn-ordercards-fan.bn-ordercards-fan-xs { width: calc(28px + 2 * (28px - var(--bn-3))); }
 /* The fan overlaps its thumbs on purpose: an offset on a rung, not a gap between siblings. */
 .bn-ordercards-fan > * + * { margin-inline-start: calc(-1 * var(--bn-4)); }
 .bn-ordercards-fan > * { position: relative; box-shadow: 0 0 0 2px var(--bn-surface), var(--bn-shadow-1); }
@@ -4275,6 +4277,11 @@ body { background: var(--bn-surface-2); }
 
 /* The summary: one large figure and what it counts, then the envelope and the fee, quiet. */
 .labels-summary { display: flex; flex-direction: column; gap: var(--bn-3); }
+/* The cell keeps the tallest state's height (D313); a short state's last line sits at its foot,
+   so the band under the figure holds the fee line instead of standing empty. An offset, not a gap. */
+.labels-summary-foot { margin-block-start: auto; }
+.mk-skbar { display: inline-block; vertical-align: middle; border-radius: var(--bn-r-xs); }
+.labels-hero-figure .mk-skbar { align-self: center; border-radius: var(--bn-r); }
 .labels-hero { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--bn-2) var(--bn-6); }
 .labels-hero-figure { display: flex; align-items: baseline; gap: var(--bn-2); }
 .labels-hero-figure b { font-family: var(--bn-font-display); font-size: var(--bn-fs-5xl); font-weight: 800; line-height: 1; letter-spacing: var(--bn-tracking-tight); color: var(--bn-ink); }
@@ -4328,19 +4335,24 @@ body { background: var(--bn-surface-2); }
 .labels-checked { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); min-block-size: 1lh; }
 .labels-list { list-style: none; display: flex; flex-direction: column; border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
 .labels-item {
-  display: grid; grid-template-columns: minmax(16rem, 1.5fr) 6rem 8rem minmax(0, 1fr) auto;
+  display: grid; grid-template-columns: minmax(16rem, 1.5fr) 6rem 12rem minmax(0, 1fr) auto;
   grid-template-areas: 'cards made word scan act';
   align-items: center; gap: var(--bn-2) var(--bn-4); min-height: 76px; padding: var(--bn-2) var(--bn-4);
 }
 .labels-item + .labels-item { box-shadow: inset 0 1px 0 var(--bn-line); }
 .labels-item > .bn-ordercards { grid-area: cards; }
 .labels-item > .labels-made { grid-area: made; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
-.labels-item > .labels-word { grid-area: word; }
+/* The scan word and, when there is one, the Insured chip: one cluster, in one place at both widths. */
+.labels-item > .labels-word { grid-area: word; justify-self: start; justify-content: flex-start; display: flex; align-items: center; flex-wrap: wrap; gap: var(--bn-1-5); }
 .labels-item > .labels-scan { grid-area: scan; display: flex; align-items: center; gap: var(--bn-2); min-width: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .labels-item > .labels-act { grid-area: act; }
 .labels-act .mk-cell > * { justify-self: end; }
-.mk-frame[data-w='820'] .labels-item { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; grid-template-areas: 'cards word act' 'cards scan act'; row-gap: var(--bn-1); }
-.mk-frame[data-w='820'] .labels-item > .labels-made { display: none; }
+/* At 820 the date and the word share the top line and the scan takes the line under them; the
+   pair is centred on the row, so the chip lines up with the cards and the reprint button. */
+.mk-frame[data-w='820'] .labels-item { grid-template-columns: minmax(0, 1fr) 6.5rem 12rem auto; grid-template-areas: 'cards made word act' 'cards scan scan act'; grid-template-rows: 1fr 1fr; row-gap: var(--bn-1); column-gap: var(--bn-3); }
+.mk-frame[data-w='820'] .labels-item > .labels-made, .mk-frame[data-w='820'] .labels-item > .labels-word { align-self: end; }
+.mk-frame[data-w='820'] .labels-item > .labels-scan { align-self: start; min-block-size: 1lh; }
+.mk-frame[data-w='820'] .labels-item > .bn-ordercards, .mk-frame[data-w='820'] .labels-item > .labels-act { align-self: center; }
 .labels-more { align-self: flex-start; }
 .labels-fail { color: var(--bn-danger); }
 .labels-scan-cell { min-width: 0; }
@@ -4373,6 +4385,8 @@ body { background: var(--bn-surface-2); }
 .mk-solo .mk-bar, .mk-solo .mk-caption, .mk-solo .mk-options { display: none; }
 .mk-solo .mk-sample { margin: 0; border-radius: 0; max-width: none; }
 .mk-solo .mk-frame { border-radius: 0; box-shadow: none; }
+/* A still is the screen at rest: no entrance, no transition caught part way. */
+.mk-solo .mk-frame *, .mk-solo .mk-frame *::before, .mk-solo .mk-frame *::after { animation: none !important; transition: none !important; }
 /* Every entrance is settled in the mockup: a still caught mid-fade reads as a faded screen. */
 .mk-frame .shipping-row, .mk-frame .bn-page, .mk-frame .shipping-guide, .mk-frame .bn-menu, .mk-frame .shipping-caveats p { animation: none; }
 .mk-opt-head b { font-family: var(--bn-font-ui); font-size: var(--bn-fs-sm); color: var(--bn-accent); }
@@ -4620,9 +4634,11 @@ function thumb(l, size = 'sm') {
   const qty = l.q > 1 ? `<span class="bn-ordercards-qty">${l.q}</span>` : ''
   return `<span class="bn-thumb bn-thumb-${size}"><img class="bn-thumb-img mk-photo" src="${photo(l.i)}" alt="${esc(name)}">${qty}</span>`
 }
+/* At most three tiles, so every fan has one width: three photos, or two and a count of the rest. */
 function fan(lines, { max = 3, size = 'sm' } = {}) {
-  const shown = lines.slice(0, max)
-  const rest = totalOf(lines.slice(max))
+  const keep = lines.length > max ? max - 1 : max
+  const shown = lines.slice(0, keep)
+  const rest = totalOf(lines.slice(keep))
   return `<span class="bn-ordercards-fan${size === 'xs' ? ' bn-ordercards-fan-xs' : ''}" aria-hidden="true">${shown.map((l) => thumb(l, size)).join('')}${rest ? `<span class="bn-ordercards-more">+${rest}</span>` : ''}</span>`
 }
 function names(lines) {
@@ -4807,8 +4823,8 @@ function labelsSection(s, layout) {
     const sayIt = { idle: scan, opening: scan, failed: `<span class="labels-fail" id="why-${o.id}">Banchi could not open this label's file. Nothing was bought.</span>` }
     const lead = layout === 'peek' ? `<div class="bn-ordercards"><span class="bn-mono labels-id">${o.id}</span>${countBtn(o)}</div>` : strip(o)
     return `<li class="labels-item">${lead}<span class="labels-made">Made ${made}</span>
-      <span class="labels-word">${cell(SCAN_WORD, shown)}</span>
-      <span class="labels-scan">${cell(sayIt, r, 'labels-scan-cell')}${ins ? `<span class="bn-pill bn-pill-outline">Insured</span>` : ''}</span>
+      <span class="labels-word">${cell(SCAN_WORD, shown)}${ins ? `<span class="bn-pill bn-pill-outline">Insured</span>` : ''}</span>
+      <span class="labels-scan">${cell(sayIt, r, 'labels-scan-cell')}</span>
       <span class="labels-act">${cell({ idle: reprintBtn('idle', o.id), opening: reprintBtn('opening', o.id), failed: reprintBtn('failed', o.id) }, r)}</span></li>`
   }).join('')
   return `<section class="bn-section labels-section" aria-label="Labels" id="labels-list" data-mk="new" data-part="New: Labels">
@@ -4822,6 +4838,8 @@ function labelsSection(s, layout) {
 
 /* ---- the Make Labels sheet: preview, progress, receipt ---- */
 function sk(on, text) { return on ? `<span class="bn-skeleton bn-skeleton-text">${text}</span>` : text }
+/* A loading bar with no text under it. */
+function skBar(w, h) { return `<span class="bn-skeleton mk-skbar" style="width:${w};height:${h}" aria-hidden="true"></span>` }
 function sw(on, disabled, id) {
   return `<input type="checkbox" role="switch" class="labels-switch" aria-label="Insure order ${id}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}>`
 }
@@ -4850,8 +4868,10 @@ function sheet(s) {
     const focus = (s === 'preview' && i === 0) || (s === 'names' && i === 0) || (s === 'unread' && o.lines === null)
     let lead
     if (reading) {
-      lead = `<div class="bn-ordercards"><span class="bn-ordercards-fan" aria-hidden="true">${'<span class="bn-thumb bn-thumb-sm" data-pending="true"></span>'.repeat(Math.min(3, o.lines ? o.lines.length : 1))}</span>
-        <span class="bn-ordercards-text"><span class="bn-ordercards-names">${sk(true, o.lines ? names(o.lines) : 'Not read yet')}</span><span class="bn-ordercards-id">${sk(true, o.id)}</span></span></div>`
+      /* Bars, not hidden text: nothing of the answer shows before it lands. Each row keeps the
+         strip's box, so nothing moves when it does. */
+      lead = `<div class="bn-ordercards"><span class="bn-ordercards-fan" aria-hidden="true">${'<span class="bn-thumb bn-thumb-sm" data-pending="true"></span>'.repeat(3)}</span>
+        <span class="bn-ordercards-text">${skBar(`${9 + (i % 4) * 2}rem`, 'var(--bn-fs-md)')}${skBar('8rem', 'var(--bn-fs-xs)')}</span></div>`
     } else if (layout === 'peek') {
       const open = s === 'peek' && i === 2
       lead = `<span class="labels-id"><span>${o.id}</span>${countBtn(o, open)}${open ? peek(o, 'top: calc(100% - 8px); left: 120px;') : ''}</span>`
@@ -4861,26 +4881,27 @@ function sheet(s) {
       lead = strip(o, { focus })
     }
     return `<li class="${cls}"${s === 'unread' && o.lines === null ? ' data-scroll-to' : ''}>${lead}
-      <span>${sk(reading, money(value(o)))}</span>
+      <span>${reading ? skBar('3rem', 'var(--bn-fs-md)') : money(value(o))}</span>
       <span>${reading ? '' : sw(insured(i), running || answered, o.id)}</span>
       <span>${cell(ROW_WORD, word)}</span></li>`
   }).join('')
   const held = heldFor(s)
   const heldCount = held.reduce((sum, [, os]) => sum + os.length, 0)
-  const facts = (k) => `<dl class="labels-hero-facts"><div><dt>Envelope</dt><dd>${sk(k, '#10 letter')}</dd></div></dl>`
-  const hero = (fig, words, k = false, ic = '') => `<div class="labels-hero"><div class="labels-hero-figure">${ic ? icon(ic, 28) : ''}<b>${sk(k, fig)}</b><span>${words}</span></div>${facts(k)}</div>`
-  const fee = `<p class="labels-fee">Fee per your TCGTracking account. Nothing is bought until you press Make ${n} Labels.</p>`
+  const facts = (k) => `<dl class="labels-hero-facts"><div><dt>Envelope</dt><dd>${k ? skBar('4.5rem', 'var(--bn-fs-sm)') : '#10 letter'}</dd></div></dl>`
+  const hero = (fig, words, k = false, ic = '') => `<div class="labels-hero"><div class="labels-hero-figure">${ic ? icon(ic, 28) : ''}${k ? skBar('3.5rem', 'var(--bn-fs-5xl)') : `<b>${fig}</b>`}<span>${words}</span></div>${facts(k)}</div>`
+  /* The fee line sits at the foot of the summary's cell, in the band the tallest state holds open. */
+  const fee = `<p class="labels-fee labels-summary-foot">Fee per your TCGTracking account. Nothing is bought until you press Make ${n} Labels.</p>`
   const bar = (k) => `<div class="bn-progress" role="progressbar" aria-valuenow="${k}" aria-valuemin="0" aria-valuemax="${n}" aria-label="Labels made"><span style="width:${(k / n) * 100}%"></span></div>`
   const previewSum = `${hero(n, 'envelopes to label')}${fee}`
   /* Every state's summary sits in one cell, so the list under it never moves. */
   const summary = {
-    reading: `${hero('15', 'envelopes to label', true)}<p class="labels-fee">Counting the orders. Nothing is bought yet.</p>`,
+    reading: `${hero('', 'envelopes to label', true)}<p class="labels-fee labels-summary-foot">Counting the orders. Nothing is bought yet.</p>`,
     preview: previewSum, peek: previewSum, names: previewSum, unread: previewSum, again: previewSum,
     nokey: notice('danger', 'alert', 'Banchi has no TCGTracking key on this Mac, so it cannot buy labels. Add the key to Banchi\'s settings file, then press Read Again. Nothing is bought.'),
     progress: `<div class="labels-hero"><div class="labels-hero-figure"><b>5</b><span>of ${n} made</span></div></div>${bar(5)}<p class="labels-progress-line">Made one at a time, top to bottom. Stop After This Label ends it cleanly.</p>`,
     stopping: `<div class="labels-hero"><div class="labels-hero-figure"><b>5</b><span>of ${n} made</span></div></div>${bar(5)}<p class="labels-progress-line">Stopping once the label being made is done.</p>`,
     stopped: notice('info', 'info', 'Stopped after 6 labels, as you asked. 9 were not tried. Make the Other 9 asks for those only, and the 6 made are not bought twice.'),
-    receipt: `${hero(n, 'labels made', false, 'check')}<p class="labels-fee">Print them all now, or reprint one later from the Labels list.</p>`,
+    receipt: `${hero(n, 'labels made', false, 'check')}<p class="labels-fee labels-summary-foot">Print them all now, or reprint one later from the Labels list.</p>`,
     partial: notice('warn', 'alert', 'Stopped after 6 labels. TCGTracking asked Banchi to slow down, so 1 was refused and 8 were not tried. Make the Other 9 asks for those only. The 6 made are not bought twice.', { said: 'Too many requests. Retry after 60 seconds.', code: 'tracking_rate_limited' }),
   }
   const make = (k) => btn(`Make ${k} Labels`, { variant: 'primary', ic: 'mail' })

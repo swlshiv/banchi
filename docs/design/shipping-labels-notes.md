@@ -21,8 +21,9 @@ outline marks what this design adds. The card photos are the repo's demo photogr
 
 ## Which cards are in each order
 
-1. **Each order shows its cards: the card strip.** Up to three photos, fanned, then a "+N"
-   count of the rest. A copy count sits on a photo when the order holds more than one copy,
+1. **Each order shows its cards: the card strip.** Three tiles at most, fanned: three photos,
+   or two and a "+N" count of the rest. The fan is always three tiles wide, so the names start
+   at one line down every list. A copy count sits on a photo when the order holds more than one copy,
    as `app/src/OrdersWalkPane.tsx` `WalkStrip` does. The names follow, two lines at most, then
    the order number in small mono. The full list is the strip's name for a screen reader.
    Gain: before a label is bought, you see what goes in the envelope, at a glance, at 1440 and
@@ -56,8 +57,9 @@ outline marks what this design adds. The card photos are the repo's demo photogr
    - a photo not answered yet: the kit's pending thumb (`CardThumb` `pending`).
    - a SKU with no photo of either kind: the kit's no-photo thumb.
    - a line nothing has named: "Not Identified Yet", the walk's own words.
-   While `GET /orders` has not answered, each row's strip is a placeholder that holds its size
-   (`#s=reading`, D313).
+   While the preview reads (`#s=reading`), each row is loading bars in the strip's box, with no
+   text under them, and the large figure is a bar too: no count shows while the line says
+   "Counting the orders." Nothing moves when the answer lands (D313).
 
 ## The look
 
@@ -69,7 +71,7 @@ outline marks what this design adds. The card photos are the repo's demo photogr
 9. **The rows sit in one well**, divided by hairlines, so fifteen orders read as one list. The
    label being made is tinted; rows not tried are dimmed; made rows keep full color.
 10. **The order number recedes.** It is a machine string, so it is small mono under the cards
-    (the rule for machine strings: the mono face carries SKUs, card numbers and other machine strings). The cards carry the row.
+    (the mono face is for machine strings). The cards carry the row.
 11. **The sheet is 600 px**, not the kit's 420 px: a row holds the strip, the value, the switch
     and the row's answer.
 12. **Still images settle every entrance.** The earlier stills caught the lane rows mid-fade
@@ -80,8 +82,10 @@ outline marks what this design adds. The card photos are the repo's demo photogr
 
 13. **The preview is free, and the confirm is absent until it answers** (spec T4). While it
     reads, the foot holds an empty slot the size of the confirm (`bn-slot`). Every state's
-    summary sits in one grid cell, so the list under it never moves (D313). The cost of that
-    cell: the gap under the summary is the height of the tallest state, the stopped notice.
+    summary sits in one grid cell, so the list under it never moves (D313). The cell keeps the
+    tallest state's height; in a shorter state the last line (the fee line, "Counting the
+    orders", the receipt's print line) sits at the cell's foot, so the band under the figure is
+    not left empty.
 14. **Insurance is a switch on each row, off by default** (D326). The confirm sends the orders
     whose switch is on as `insured`. After the confirm the switches are off, with the choice
     still shown.
@@ -135,7 +139,10 @@ outline marks what this design adds. The card photos are the repo's demo photogr
 
 23. **The Labels list is read from the store and sits last on the page** (spec T5). Each label
     leads with its cards. Delivered labels fold under "Show 12 Delivered". The list is on the
-    page with no export read (`#s=nofile`).
+    page with no export read (`#s=nofile`). The scan word and the Insured chip are one cluster,
+    in one place at both widths. At 820 the made date and that cluster share the top line and
+    the scan line sits under them; the pair is centered on the row, at the same height in every
+    row.
 24. **Check Scans is one press, on demand.** Its answer lands on the line under the title,
     held from the first paint. The order of rows does not change on a check.
 25. **Six scan words**: "Not Checked", "No Scan Yet", "On Its Way", "Delivered", "Held Up"

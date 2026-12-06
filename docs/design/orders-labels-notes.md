@@ -4,14 +4,13 @@ Designer kind: informed. Mockup: `orders-labels.html`. Spec: `docs/specs/order-p
 sections "T4" (`#/orders` may show a status word only, D69, the order screen and its lanes) and
 "T5". The Shipping half, where labels are made and scans are checked, is `shipping-labels.html`,
 and its notes hold the card strip's shared items (`shipping-labels-notes.md` items 1 to 7). The
-frame draws my pick. The alternative has its own state and an entry in the Options panel, with a
-control that hides it.
+frame draws my pick. The alternative, the card peek, is drawn on Shipping only (item 2).
 
 Deep links: `#s=none`, `#s=made`, `#s=moving`, `#s=delivered`, `#s=held`, `#s=several`,
-`#s=parcel`, `#s=manage`, `#s=order`, `#s=peek`. Add `&w=820` and `&t=dark` (or
+`#s=parcel`, `#s=manage`, `#s=order`. Add `&w=820` and `&t=dark` (or
 `abyssal-bloom`, `carnival-midway`). With no `t`, the page follows `prefers-color-scheme`.
-`&tags=0` hides the Today and New tags. `&solo=1` draws the banner and the frame only. `&h=peek`
-hides the option. The element that carries the choice has the id `order-cards`. Images:
+`&tags=0` hides the Today and New tags. `&solo=1` draws the banner and the frame only, at rest.
+The element that carries the choice has the id `order-cards`. Images:
 `orders-labels/<state>-<width>-<theme>.png`.
 
 Components: `app/src/Orders.tsx` `OrderPanel` (the buyer's panel at the top of the walk),
@@ -24,17 +23,16 @@ and marked Today. The card photos are the repo's demo photographs; every figure 
 
 1. **Pick: each order in the buyer's panel is a block with its cards** (`#s=none` to
    `#s=several`). The card strip (photos, names, the order number), then the order's status
-   when the buyer has several orders, then its label word. Gain: the walk merges a buyer's
-   orders into one pick list (`app/src/OrdersWalkPane.tsx` `useOrderWalk`), so today nothing on the main
-   view says which card went in which order; the block says it. It also holds for a done order,
-   whose walk has nothing left to show. Loss: the panel grows, about 120 px per order, and
-   pushes the walk down in the rail. Pick: yes.
-2. **Alternative: the card peek** (`#s=peek`). The panel and the buyer rows stay as today.
-   Hovering or focusing a buyer row opens its orders and their cards beside the row. Gain:
-   nothing grows. Loss: hover only; at 820 a press opens the buyer, as today, so the peek never
-   shows there; and nothing shows the cards at a glance. It also adds behavior to a row that
-   `BuyerRow`'s comment records the owner's ruling on: a row carries a name and one figure, no
-   status chip. **Owner grant: yes**, if picked. Pick: no.
+   when the buyer has several orders, then its label word. Names keep to two lines; the order
+   number is never cut, and wraps at its hyphens in the narrow rail. Gain: the walk merges a
+   buyer's orders into one pick list (`app/src/OrdersWalkPane.tsx` `useOrderWalk`), so today
+   nothing on the main view says which card went in which order; the block says it. It also
+   holds for a done order, whose walk has nothing left to show. Loss: the panel grows, about
+   120 px per order, and pushes the walk down in the rail. Pick: yes.
+2. **No card peek on Orders.** A peek here would hang off a buyer row, and `BuyerRow`'s
+   comment records the owner's ruling that a row carries a name and one figure. The card peek
+   stays the alternative on Shipping (`shipping-labels-notes.md` item 2); if it is picked, Orders
+   uses it on the panel's order line, never on a buyer row.
 3. **Manage, the buyer's orders** (`#s=manage`): each order's line leads with its cards; its
    status and label word sit at the end. Today's line is the number and a detail.
 4. **Manage, one order** (`#s=order`): "What Was Ordered" lists every card: photo, name, set
