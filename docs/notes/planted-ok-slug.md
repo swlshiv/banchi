@@ -1,0 +1,1 @@
+- planted-ok-slug: a valid short note that cites `scripts/docs-audit.py`.
