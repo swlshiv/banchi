@@ -41,7 +41,7 @@ import { demoSplit } from './demoSplit'
 // still works. Nothing else is restricted: scripts, images and frames are untouched.
 const operatorCapture = process.env.VITE_CAPTURE_SERVER ?? ''
 const DEV_CSP = [
-  `connect-src 'self' data: ws: wss: http://*:${CAPTURE_PORT} http://*:${NOTES_PORT} ${operatorCapture}`.trim(),
+  `connect-src 'self' data: blob: ws: wss: http://*:${CAPTURE_PORT} http://*:${NOTES_PORT} ${operatorCapture}`.trim(),
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
 ].join('; ')
