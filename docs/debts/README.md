@@ -88,7 +88,7 @@ DEBT92 the tile lead check fails a proper noun after the first word
 DEBT93 the Show Held and Price Them clears have never gone red
 DEBT94 a five-digit count can wrap a tile note and grow the send bar
 DEBT96 Fulfillment still shows the owner's photo first
-DEBT99 the empty-slot check decodes every uncached photo at full size
+DEBT99 the empty-slot check still takes about 7 ms an uncached photograph
 DEBT100 the free number reader for same-art printings is shelved
 DEBT101 a sent copy whose SKU left the live export is refused every time
 DEBT102 a send writes its import file outside the store lock
