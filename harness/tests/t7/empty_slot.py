@@ -1121,6 +1121,45 @@ def check_retired_empty_slot_owes_no_review_answer_until_undone(checks: Checks) 
         checks.equal(owed(), ["8/1", "8/2"], "and Review owes the card's question again")
 
 
+def check_p99_histogram_matches_numpy(checks: Checks) -> None:
+    """`match._p99_from_histogram` reads the 99th percentile off an 8-bit histogram and is exact against
+    `numpy.percentile(pixels, 99)`. The explicit arrays put the 99% point between two different values,
+    once on each side of the interpolation (gamma 0.91 and gamma 0.40). The random arrays run from one
+    pixel to a full frame. The histogram of no pixels has no percentile."""
+    fn = getattr(match, "_p99_from_histogram", None)
+    checks.ok(callable(fn), "identify.match exposes _p99_from_histogram",
+              "no _p99_from_histogram in identify/match.py")
+    if not callable(fn):
+        return
+    rng = np.random.default_rng(1)
+    between = {
+        "gamma 0.91, 10 and 200": np.array([10] * 9 + [200], np.uint8),
+        "gamma 0.40, 50 and 120": np.array([50] * 60 + [120], np.uint8),
+    }
+    random_arrays = {f"{size} pixels": rng.integers(0, 256, size, dtype=np.uint8)
+                     for size in (1, 2, 3, 10, 61, 255, 1000)}
+    random_arrays[f"full frame {FRAME}"] = rng.integers(0, 256, FRAME, dtype=np.uint8)
+    random_arrays["full frame, sparse bright"] = np.where(rng.random(FRAME) < 0.02, 255, 0).astype(np.uint8)
+
+    def wrong(arrays: dict) -> list:
+        out = []
+        for label, pixels in arrays.items():
+            counts = np.bincount(pixels.ravel(), minlength=256).tolist()
+            got, want = fn(counts), float(np.percentile(pixels, 99))
+            if got != want:
+                out.append(f"{label}: histogram {got!r}, numpy {want!r}")
+        return out
+
+    bad_between = wrong(between)
+    checks.ok(not bad_between, "the 99th percentile equals numpy's where it falls between two different values",
+              "\n".join(bad_between))
+    bad_random = wrong(random_arrays)
+    checks.ok(not bad_random, "the 99th percentile equals numpy's on random arrays, one pixel to a full frame",
+              "\n".join(bad_random))
+    empty = fn([0] * 256)
+    checks.ok(empty is None, "a histogram of no pixels has no 99th percentile", f"got {empty!r}")
+
+
 CHECKS = (
     check_empty_slot_fixtures,
     check_empty_slot_boundary,
@@ -1151,4 +1190,5 @@ CHECKS = (
     check_quote_counts_what_the_press_retires,
     check_summary_claims_no_queue_move_that_did_not_happen,
     check_retired_empty_slot_owes_no_review_answer_until_undone,
+    check_p99_histogram_matches_numpy,
 )
