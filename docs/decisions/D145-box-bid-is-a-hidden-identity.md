@@ -48,7 +48,7 @@ The ruling names two jobs and one value that does both. The fix separates the jo
 
 **Schema 1 to 2 runs under the store lock. It is additive and writes a receipt to `inventory/migrations/box-ids.json`.** Every box gains an id in ascending box NUMBER. That is the only stable order available. A legacy box's `created_at` is optional, because `Inventory.parse`'s v1 backfill creates entries with none. Ordering by it would make the result depend on SQLite's row order. Which box gets id 3 does not matter. What matters is that one store always produces one answer.
 
-**Lossless, and the harness says so.** No column is dropped, no payload key is overwritten, and no row is removed. The receipt states the reverse in four statements. T7's legacy-import case asserts "everything the file said, plus exactly these two facts", and names both facts. The test was not loosened to ignore unknown keys, because that would stop it testing losslessness.
+**Lossless, and the harness says so.** No column is dropped, no payload key is overwritten, and no row is removed. The receipt states the reverse in four statements. T7's legacy-import case asserts "everything the file said, plus exactly these two facts", and names both facts. The test was not loosened to ignore unknown keys, because that would stop it testing losslessness. D331 (the glossary word rulings) overrides this for stored names, which are renamed in one lane.
 
 **A store loaded from the legacy JSON files is numbered on the way in.** The staging database is created fresh at the current version. It never passes through the upgrade step.
 
