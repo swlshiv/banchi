@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T00:56:00Z",
-  "context": "Goal: One word for one reason on every screen.\nProblem (goal): The same reason reads 'Pulled' in Review and 'Removed' in Inventory, and 'pull' also means picking an order, which sells the card.\nBased on (read): app/src/ReviewQueue.tsx:646 labels it 'Pulled'.\nBased on (read): app/src/cardState.ts:156 labels it 'Removed'.\nDeparts from: Review says 'Pulled' and Inventory says 'Removed' \u2014 both screens show one label for this reason\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "context": "Goal: One word for one reason on every screen.\nProblem (goal): The same reason reads 'Pulled' in Review and 'Removed' in Inventory, and 'pull' also means picking an order, which sells the card.\nBased on (read): app/src/ReviewQueue.tsx:646 labels it 'Pulled'.\nBased on (read): app/src/cardState.ts:156 labels it 'Removed'.\nDeparts from: Review says 'Pulled' and Inventory says 'Removed' \u2014 both screens show one label for this reason\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",

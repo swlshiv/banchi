@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T00:56:00Z",
-  "context": "Goal: You know why a card was skipped and what to do.\nProblem (goal): The count band says some cards were 'set aside', which does not say that the free reader, the one that runs on your Mac, failed on them.\nBased on (read): app/src/ReviewBand.tsx:160 shows a count 'set aside'.\nDeparts from: the count band says cards were 'set aside' \u2014 the band says the free reader failed on those photos\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "context": "Goal: You know why a card was skipped and what to do.\nProblem (goal): The count band says some cards were 'set aside', which does not say that the free reader, the one that runs on your Mac, failed on them.\nBased on (read): app/src/ReviewBand.tsx:160 shows a count 'set aside'.\nDeparts from: the count band says cards were 'set aside' \u2014 the band says the free reader failed on those photos\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",

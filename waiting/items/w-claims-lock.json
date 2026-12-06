@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T00:56:00Z",
-  "context": "Goal: A word that tells you whether something is your note or a safety hold.\nProblem (goal): 'Claim' names your labels on a card and also the hold a paid read puts on cards so they cannot be paid for twice.\nBased on (read): app/src/BoxOps.tsx:712 titles the editor 'Set Claims'.\nBased on (read): server/capture_server.py:5294 tells you to release the claim before a move.\nDeparts from: 'claim' is used for your labels and for the safety hold \u2014 'claim' means your labels only, and the hold is called a lock\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "context": "Goal: A word that tells you whether something is your note or a safety hold.\nProblem (goal): 'Claim' names your labels on a card and also the hold a paid read puts on cards so they cannot be paid for twice.\nBased on (read): app/src/BoxOps.tsx:712 titles the editor 'Set Claims'.\nBased on (read): server/capture_server.py:5294 tells you to release the claim before a move.\nDeparts from: 'claim' is used for your labels and for the safety hold \u2014 'claim' means your labels only, and the hold is called a lock\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",

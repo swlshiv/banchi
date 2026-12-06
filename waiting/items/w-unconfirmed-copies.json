@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T00:56:00Z",
-  "context": "Goal: You can tell at a glance which copies may not be for sale.\nProblem (goal): The copies that have a 'Take Back' button have no single short name.\nBased on (read): app/src/SendCard.tsx:990 says copies were 'written, not confirmed at TCGplayer'.\nDeparts from: the send card says copies were written, not confirmed at TCGplayer \u2014 one short name is used for this group everywhere\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "context": "Goal: You can tell at a glance which copies may not be for sale.\nProblem (goal): The copies that have a 'Take Back' button have no single short name.\nBased on (read): app/src/SendCard.tsx:990 says copies were 'written, not confirmed at TCGplayer'.\nDeparts from: the send card says copies were written, not confirmed at TCGplayer \u2014 one short name is used for this group everywhere\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",

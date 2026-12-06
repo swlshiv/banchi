@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:56:00Z",
+  "context": "Goal: One price line, so cheap cards are treated the same on every screen.\nProblem (money): One default is $0.40 and another is $0.49; how many of your cards fall between them has not been measured.\nBased on (read): pipeline/pricing.py:65 sets 0.40.\nBased on (read): pipeline/corpus.py:84 sets 0.49.\nBased on (notes): your terminology audit still lists this as needing your ruling, and an unmerged draft word list had already proposed an answer.\nDeparts from: two defaults exist, $0.40 and $0.49, and Review colours use a fixed $0.40 \u2014 every screen reads one price line that you can edit\nWaiting on: how cheap cards are treated waits on your answer. The Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 196,
+  "options": [
+    {
+      "gain": "Matches the default for the price cheap cards list at.",
+      "how": "The $0.40 values go.",
+      "id": "start-49",
+      "key": "a",
+      "label": "One line, starting at $0.49",
+      "lose": "Cards from $0.40 to $0.48 may be treated as cheap where they were not before."
+    },
+    {
+      "gain": "Fewer cards fall under the line.",
+      "how": "The $0.49 default goes.",
+      "id": "start-40",
+      "key": "b",
+      "label": "One line, starting at $0.40",
+      "lose": "Cheap cards may list at a lower price than before."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 15,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Price line default",
+  "shown": [
+    {
+      "id": "start-49",
+      "key": "a",
+      "label": "One line, starting at $0.49"
+    },
+    {
+      "id": "start-40",
+      "key": "b",
+      "label": "One line, starting at $0.40"
+    }
+  ],
+  "status": "open",
+  "title": "Which single default should the price line use?",
+  "why": "Nothing may list under the line, and $0.49 is the higher, safer start."
+}

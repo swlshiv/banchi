@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:56:00Z",
+  "context": "Goal: You know what the box action does before you press it.\nProblem (goal): The box shows 'Listing-held', one of eight meanings of 'held', and what the action does at TCGplayer has not been checked.\nBased on (read): app/src/BoxOps.tsx:605 labels the count 'Listing-held'.\nBased on (notes): your terminology audit still lists this as needing your ruling, and an unmerged draft word list had already proposed an answer.\nDeparts from: the box says 'Listing-held' and offers to release the listing hold \u2014 the count and its button get new words\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 195,
+  "options": [
+    {
+      "gain": "Does not suggest that the press touches TCGplayer.",
+      "how": "The words say it is a count the app keeps.",
+      "id": "counted-listed",
+      "key": "a",
+      "label": "'Counted as listed' and 'Stop counting as listed'",
+      "lose": "Longer words on the box."
+    },
+    {
+      "gain": "Short.",
+      "how": "The words say the cards remain listed.",
+      "id": "still-listed",
+      "key": "b",
+      "label": "'Still listed' and 'Release'",
+      "lose": "Reads as a fact about TCGplayer that has not been checked."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 14,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Box hold wording",
+  "shown": [
+    {
+      "id": "counted-listed",
+      "key": "a",
+      "label": "'Counted as listed' and 'Stop counting as listed'"
+    },
+    {
+      "id": "still-listed",
+      "key": "b",
+      "label": "'Still listed' and 'Release'"
+    }
+  ],
+  "status": "open",
+  "title": "What is the box action that holds listings called?",
+  "why": "It claims only what the app itself knows."
+}

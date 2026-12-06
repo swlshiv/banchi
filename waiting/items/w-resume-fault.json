@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:56:00Z",
+  "context": "Goal: You can tell your own pause from a fault.\nProblem (goal): Both say 'paused' and 'Resume', and whether 'Resume motion' clears a fault has not been checked.\nBased on (read): app/src/CaptureScreen.tsx:138 says 'Captures are paused' for a server fault.\nBased on (read): app/src/CaptureScreen.tsx:4924 labels the button 'Resume motion (Space)'.\nBased on (notes): your terminology audit still lists this as needing your ruling, and an unmerged draft word list had already proposed an answer.\nDeparts from: a fault halt and your own pause both say 'paused' \u2014 a fault says 'Captures stopped' with a 'Start captures again' button\nWaiting on: this wording waits on your answer. The Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 197,
+  "options": [
+    {
+      "gain": "A fault cannot pass for something you did.",
+      "how": "Faults get their own words; 'paused' means your pause only.",
+      "id": "stopped",
+      "key": "a",
+      "label": "'Captures stopped' and 'Start captures again'",
+      "lose": "One more label to learn."
+    },
+    {
+      "gain": "Smaller change.",
+      "how": "Only the message changes.",
+      "id": "stopped-text",
+      "key": "b",
+      "label": "'Captures stopped', keep the Resume button",
+      "lose": "The button still sounds the same for a pause and a fault."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 16,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Fault halt wording",
+  "shown": [
+    {
+      "id": "stopped",
+      "key": "a",
+      "label": "'Captures stopped' and 'Start captures again'"
+    },
+    {
+      "id": "stopped-text",
+      "key": "b",
+      "label": "'Captures stopped', keep the Resume button"
+    }
+  ],
+  "status": "open",
+  "title": "What does the screen call a capture halted by a fault?",
+  "why": "The words then match what happened."
+}

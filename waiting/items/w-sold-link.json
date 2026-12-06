@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T00:56:00Z",
-  "context": "Goal: One sold figure you can trust.\nProblem (goal): Home shows a sold count that opens Sales, and Sales counts buyer orders, so the two figures can differ.\nBased on (read): app/src/Home.tsx:391 notes that the two counts differ on purpose.\nDeparts from: Home counts cards marked sold in your inventory \u2014 Home counts copies from buyer orders, matching the screen it opens\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "context": "Goal: One sold figure you can trust.\nProblem (goal): Home shows a sold count that opens Sales, and Sales counts buyer orders, so the two figures can differ.\nBased on (read): app/src/Home.tsx:391 notes that the two counts differ on purpose.\nDeparts from: Home counts cards marked sold in your inventory \u2014 Home counts copies from buyer orders, matching the screen it opens\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",

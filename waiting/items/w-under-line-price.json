@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T00:56:00Z",
-  "context": "Goal: The price line and the price cheap cards get have different names.\nProblem (goal): Cards worth less than your price line all list at one price, and the screen calls that price the 'floor', a word also used for the line.\nBased on (read): app/src/Pricing.tsx:4391 says cheap cards 'list at the floor'.\nDeparts from: the pricing panel says cheap cards 'list at the floor' \u2014 that price gets its own name in screen text and help\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "context": "Goal: The price line and the price cheap cards get have different names.\nProblem (goal): Cards worth less than your price line all list at one price, and the screen calls that price the 'floor', a word also used for the line.\nBased on (read): app/src/Pricing.tsx:4391 says cheap cards 'list at the floor'.\nDeparts from: the pricing panel says cheap cards 'list at the floor' \u2014 that price gets its own name in screen text and help\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",

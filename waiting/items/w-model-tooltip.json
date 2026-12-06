@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:56:00Z",
+  "context": "Goal: The tooltip tells the truth about what reads your photos.\nProblem (goal): The tooltip names version 4.5 while the paid read uses version 5.5; the accuracy score on record was measured on 4.5.\nBased on (read): app/src/engines.ts:18 says 'Claude Haiku 4.5'.\nBased on (read): identify/prompt.py:60 uses claude-haiku-5-5.\nBased on (notes): your terminology audit still lists this as needing your ruling, and an unmerged draft word list had already proposed an answer.\nDeparts from: the tooltip says 'Claude Haiku 4.5' \u2014 the tooltip names the model in a new way\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 194,
+  "options": [
+    {
+      "gain": "It cannot go out of date again.",
+      "how": "The version number is dropped.",
+      "id": "no-version",
+      "key": "a",
+      "label": "'Claude Haiku', no version",
+      "lose": "You cannot tell the version from the screen."
+    },
+    {
+      "gain": "You see exactly what is reading.",
+      "how": "The tooltip names the version in use.",
+      "id": "current-version",
+      "key": "b",
+      "label": "'Claude Haiku 5.5'",
+      "lose": "It goes out of date at the next model change unless someone updates it."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 13,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Paid reader tooltip",
+  "shown": [
+    {
+      "id": "no-version",
+      "key": "a",
+      "label": "'Claude Haiku', no version"
+    },
+    {
+      "id": "current-version",
+      "key": "b",
+      "label": "'Claude Haiku 5.5'"
+    }
+  ],
+  "status": "open",
+  "title": "What should the paid reader's tooltip call the model?",
+  "why": "A tooltip with no version cannot go stale."
+}
