@@ -32,7 +32,7 @@ import numpy as np
 from PIL import Image
 
 from harness.tests import Checks
-from harness.tests.home import isolated_home
+from harness.tests.home import isolated_home, run_folder
 from harness.tests.t7.common import answers, card_photo, entry, events_for, photo_of, quiet, refusal, tree_digest, write_export
 from identify import match
 
@@ -125,9 +125,9 @@ def check_empty_slot_keeps_thin_lines(checks: Checks) -> None:
 
 def check_read_names_empty_slot(checks: Checks) -> None:
     """A dark crop is ranked, then answered `empty_slot` with its luminance and its best raw cosine.
-    It is never accepted, however strong that cosine is."""
-    with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp)
+    It is never accepted, however strong that cosine is. A dark pass that already read the p99
+    (`Request.p99`) is taken as read: the photograph is not opened again for its luminance."""
+    with run_folder() as folder:
         result = _ranked_read(_dark_slot(folder), 0.95)
         checks.equal(result.code, CODE, "read answers the code empty_slot for a dark crop")
         checks.ok(not result.accepted, "the empty slot is not accepted, though its best match is strong")
@@ -147,6 +147,17 @@ def check_read_names_empty_slot(checks: Checks) -> None:
         result, _, _ = _read_one(folder / "absent.jpg", stub_crop=False)
         checks.equal(result.code, "photo_unreadable",
                      "a missing photograph is the named photo_unreadable failure")
+        dark = _dark_slot(folder)
+        known = _p99(dark)  # taken before the spy, so only the opens `read` makes are counted
+        with mock.patch.object(Image, "open", wraps=Image.open) as given:
+            result = _ranked_read(dark, 0.95, p99=known)
+        checks.equal(result.code, CODE, "read answers empty_slot from a p99 the dark pass already read")
+        checks.equal(getattr(result, "p99", "unset"), known, "and carries the p99 it was given")
+        checks.equal(given.call_count, 0, "and does not open the photograph again for its luminance")
+        with mock.patch.object(Image, "open", wraps=Image.open) as unread:
+            _ranked_read(dark, 0.95)
+        checks.ok(unread.call_count >= 1, "control: with no p99 given, read opens the photograph for its luminance",
+                  f"Image.open calls: {unread.call_count}")
 
 
 def _write_caps(caps: Path) -> None:
@@ -332,12 +343,13 @@ def _whole_pool_answer(index, game: str):
         return f"raised {type(exc).__name__}"
 
 
-def _ranked_read(photo: Path, top: float):
+def _ranked_read(photo: Path, top: float, p99=None):
     """One request through `match.read` with a real ranking over one set. The crop and the embed are
-    stubbed; the query is the unit vector, so the top printing's raw cosine is `top`."""
+    stubbed; the query is the unit vector, so the top printing's raw cosine is `top`. `p99` is the
+    dark pass's reading, passed as `Request.p99` when given."""
     query = np.array([1.0, 0.0], np.float32)
     index = _PoolIndex({"Set": [("1", "1", top), ("2", "2", 0.0)]})
-    request = match.Request("k", photo, "riftbound", "tcg")
+    request = match.Request("k", photo, "riftbound", "tcg", p99=p99)
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch.object(match, "_resolve_pool", lambda *_a: (("Set",), None, "")))
         stack.enter_context(mock.patch.object(match, "_crop", lambda *_a: object()))
