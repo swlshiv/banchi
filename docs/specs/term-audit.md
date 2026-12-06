@@ -71,8 +71,8 @@ Point: 25 clashes confirmed. Worst: "Match" covers three steps, and the free rea
  Proposed: "Claims" = operator's statements (game, finish, rarity, set hint); "Set claims" retires. Paid-press lock = "lock".
  Size: small. Code keeps `claim`, `set_hint`.
 18. **Paused.** "Paused" is a trigger you chose and a fault halt. Both say "Resume".
- Where: CaptureScreen.tsx "Pause motion — Space"/"Resume motion";  "Captures are paused. Resume them above."; dealer.ts SAID_DROPPED.
- Ruled (waiting-page item 197, w-resume-fault, option b): "Paused" = trigger only. A fault halt says "Captures stopped"; the button stays "Resume motion (Space)".
+ Where: CaptureScreen.tsx "Pause motion — Space"/"Resume motion";  "Captures stopped. Resume them above."; dealer.ts SAID_DROPPED.
+ Ruled (waiting-page item 197, w-resume-fault, option b): "Paused" = trigger only. A fault halt says "Captures stopped"; the button stays "Resume motion (Space)". Does "Resume motion" clear a fault halt? No. `CaptureScreen` `switchTrigger` never clears the halt; the "Resume captures" control does.
  Size: small. Strings only.
 19. **Sold / Sales.** Home's "N sold" links to a screen built from the order ledger.
  Where: Home.tsx (comment says "different universes on purpose"); MixView.tsx Page "Sales".
