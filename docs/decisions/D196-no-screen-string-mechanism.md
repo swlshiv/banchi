@@ -60,7 +60,7 @@ Reasoning stays in the decision, screens state facts; a note about zero does not
 ### One named exception: the free pick's hover tooltip
 
 Owner ruling: plain words on the engine control, with the free pick's model name in its hover tooltip.
-The paid pick's tooltip reads "Banchi AI" and names no model (the glossary ruling, item 194).
+The paid pick's tooltip reads "Banchi AI" and names no model (D331, the glossary rulings).
 `docs/specs/identify-engine-pick.md` section 6 draws the control. This is the only exception to the rule.
 
 - The exempt string is `MATCHER_NAME_TOOLTIP`, exported from `app/src/engines.ts`.
