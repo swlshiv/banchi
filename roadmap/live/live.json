@@ -1,5 +1,5 @@
 {
- "readAt": "2026-12-05T22:04:13Z",
+ "readAt": "2026-12-06T00:50:58Z",
  "pulls": [],
  "branches": [
   {
@@ -390,20 +390,20 @@
  "items": [
   {
    "n": 180,
-   "status": "open",
+   "status": "closed",
    "home": "banchi CLAUDE.md, Commands section",
    "owner": "banchi-coordinator"
   },
   {
    "n": 94,
-   "status": "open",
-   "home": "a new decision record for the retired words",
+   "status": "closed",
+   "home": "the glossary decision record the rename lane writes",
    "owner": "banchi-coordinator"
   },
   {
    "n": 95,
    "status": "open",
-   "home": "a new decision record for the retired words",
+   "home": "step glossary-full-rename",
    "owner": "banchi-coordinator"
   },
   {
@@ -636,19 +636,31 @@
   },
   {
    "n": 175,
-   "status": "open",
+   "status": "closed",
    "home": "docs-audit lift (claude-settings)",
    "owner": "banchi-coordinator"
   },
   {
    "n": 174,
-   "status": "open",
+   "status": "closed",
    "home": "docs-audit row \"numbered record growth\"",
    "owner": "banchi-coordinator"
   },
   {
-   "n": 176,
+   "n": 183,
    "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 184,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 176,
+   "status": "closed",
    "home": "PR 1164",
    "owner": "banchi-coordinator"
   },
@@ -672,19 +684,19 @@
   },
   {
    "n": 173,
-   "status": "open",
+   "status": "closed",
    "home": "PR 1163",
    "owner": "banchi-coordinator"
   },
   {
    "n": 177,
-   "status": "open",
+   "status": "closed",
    "home": "PR 1171 and decision D180 (one selection grammar)",
    "owner": "banchi-coordinator"
   },
   {
    "n": 178,
-   "status": "open",
+   "status": "closed",
    "home": "decision D180 (one selection grammar) and page item 177",
    "owner": "banchi-coordinator"
   },
@@ -714,6 +726,12 @@
   }
  ],
  "landedPulls": [
+  {
+   "number": 1192,
+   "branch": "restart-no-ask-merged",
+   "head": "3697a05730088dea39f880825ed204123db2b52e",
+   "merged": true
+  },
   {
    "number": 1191,
    "branch": "janitor-buildDirs",
