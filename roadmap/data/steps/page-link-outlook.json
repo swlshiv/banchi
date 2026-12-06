@@ -1,0 +1,10 @@
+{
+  "title": "The registered waiting page link and writer name the Outlook page",
+  "status": "todo",
+  "phase": "Machine load",
+  "why": "Owner asked 22:30 CST Dec 5 (update it to be urs): .claude/layout-extras.json waiting-page and page-writer name the Outlook page and its writer session.",
+  "note": "Branch page-link-outlook, builder in a worktree; opened as a PR, merge waits on the owner naming it.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-05T22:33:00-06:00"
+}
