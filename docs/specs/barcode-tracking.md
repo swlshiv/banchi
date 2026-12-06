@@ -78,13 +78,13 @@ and the Pirate Ship file covers parcels (`docs/specs/order-pipeline.md`).
 - **Lock-in:** a label home in TCGTracking ties the ship step to one vendor's key and one free tier
   (100 free orders per D326's reading of the API). TCGplayer's slip has no key but is a portal press,
   so tracking comes back only by reading the portal.
-- **Cost:** TCGplayer: slip fee not stated. TCGTracking: unmeasured for this store (the API shows no
+- **Cost:** TCGplayer: no charge for the slip, stamp as before (S11). TCGTracking: unmeasured for this store (the API shows no
   fee, per D326).
 - **Data leaving the store:** TCGTracking holds the buyer address by design (D326 item on what
   Banchi keeps). The public demo scrub drops it (D295). The Bridge exposes the portal session to an
   extension (S8; permissions unread).
 - **Staleness:** TCGplayer's rules moved within weeks (the address-check change is reported by a
-  competitor, S3). Re-read before a build.
+  competitor, S9). Re-read before a build.
 - **Slip conflicts with a third-party barcode:** TCGplayer's slip bars any added barcode (S11). Banchi's
   Envelope lane must choose per order, never print both.
 - **Slip and Banchi's data:** the slip's tracking number is only on the portal's order details page
