@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agentation": {
+      "command": "python3",
+      "args": ["scripts/notes-mcp.py"]
+    }
+  }
+}

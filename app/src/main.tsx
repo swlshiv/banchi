@@ -33,16 +33,26 @@ createRoot(root).render(
 // assertions the launcher and the wrapped timers would disturb, and never the owner's dev use. An
 // opt-in switch was refused because it would hide the toolbar from the owner until they set it.
 //
-// The toolbar reaches a Claude session through the MCP server only when VITE_AGENTATION_ENDPOINT
-// names one; without it, a note is copied by hand. The endpoint is operator-set, taken verbatim,
-// and outside D43's port-slot rule.
+// NOTES REACH A CLAUDE SESSION through THIS checkout's own notes server: `vite.config.ts` bakes
+// its port (`VITE_NOTES_PORT`, from `server/ports.py` `notes_port`'s twin in `devPort.ts`), and
+// `scripts/notes-mcp.py` (registered in `.mcp.json`) binds it. The endpoint is always set,
+// because the toolbar's own fallback is to look for a server on 4747, which another checkout
+// may hold. `VITE_AGENTATION_ENDPOINT` still wins as the operator's explicit override.
+//
+// REACT-GRAB sits beside it (`devGrab.ts`): hover an element, press Cmd+C, and the paste carries
+// the element with its components' file and line. It adds no network call that
+// `vite.config.ts`'s dev CSP does not name.
 if (import.meta.env.DEV && !navigator.webdriver) {
   void import('agentation').then(({ Agentation }) => {
     const host = document.createElement('div')
     document.body.append(host)
-    const endpoint: unknown = import.meta.env.VITE_AGENTATION_ENDPOINT
-    createRoot(host).render(
-      <Agentation endpoint={typeof endpoint === 'string' && endpoint !== '' ? endpoint : undefined} />,
-    )
+    const override: unknown = import.meta.env.VITE_AGENTATION_ENDPOINT
+    const port: unknown = import.meta.env.VITE_NOTES_PORT
+    const endpoint =
+      typeof override === 'string' && override !== '' ? override : `http://localhost:${String(port)}`
+    createRoot(host).render(<Agentation endpoint={endpoint} />)
+  })
+  void import('./devGrab').then(({ startGrab }) => {
+    startGrab()
   })
 }

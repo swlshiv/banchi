@@ -1,0 +1,9 @@
+{
+  "name": "banchi-notes-mcp",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Dev-only home of the pinned Agentation notes server. Run by scripts/notes-mcp.py; nothing in app/ or CI installs it.",
+  "dependencies": {
+    "agentation-mcp": "1.3.2"
+  }
+}

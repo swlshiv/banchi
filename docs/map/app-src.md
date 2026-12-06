@@ -218,6 +218,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D58`, `D57`, `D26`, `D28`, `D37`, `D86`, `D103`, `D20`, `D10`, `D43`, `D172`
 - `app/src/demoShared.ts` — What the demo's runtime and its build step agree on: the canonical key spelling, the two derived Home reads (`recentCards`, `historyCards`) and the folder the split recording lives in.
   - Decisions: `D172`
+- `app/src/devGrab.ts` — Dev-only React Grab start: telemetry off, and the paste carries each component's repo path and source line (React Grab alone gives a bare file name and no line outside Next.js). Decisions: D43.
 - `app/src/deviceMemory.ts` — Every `localStorage` key the shell owns — the theme, the rail, which order statuses this device bothers fetching (D91), whether the inventory walk folds sold rows away, when this browser last reached for each box (D132.
   - Decisions: `D27`, `D13`, `D91`, `D193`, `D132`, `D142`, `D145`, `D153`, `D164`, `D258`, `D94`, `D95`, `D277`
 - `app/src/encode-worker.ts` — The capture JPEG encode, on a worker thread the main thread's idle scheduler cannot starve; one reused OffscreenCanvas, fed transferred ImageBitmaps by useCamera's grabFrameJpeg.
@@ -293,7 +294,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D285`, `D132`, `D217`
 - `app/src/liveCheck.ts` — WHEN THE LIVE CHECK AFTER A SEND RUNS (the owner's Q3 ruling).
   - Decisions: `D273`
-- `app/src/main.tsx` — Mounts App, and fixes the stylesheet order: tokens, then base, then the kit — every later sheet resolves against tokens, and a screen sheet outranks the kit by arriving after it. In `vite dev` only, and only in a browser no test runner drives, it also mounts the Agentation note toolbar in a root of its own beside `#root`; `vite build` drops it.
+- `app/src/main.tsx` — Mounts App, and fixes the stylesheet order: tokens, then base, then the kit — every later sheet resolves against tokens, and a screen sheet outranks the kit by arriving after it. In `vite dev` only, and only in a browser no test runner drives, it also mounts the Agentation note toolbar in a root of its own beside `#root`, aimed at this checkout's notes port, and starts React Grab (`devGrab.ts`); `vite build` drops both. Decisions: D43.
   - Decisions: `D13`, `D94`, `D43`
 - `app/src/mixPivot.ts` — The Mix pivot's pure math: nine dimensions, eight measures, `pivot`, `optionCounts`, `priceBand` and `soldShare` (a SKU's refund-adjusted gross over its copies, from `salesOf`).
   - Decisions: `D225`, `D214`
