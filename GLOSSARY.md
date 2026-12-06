@@ -13,9 +13,8 @@ The terms are grouped by stage of work, in order: capture, read, match to produc
 TCGplayer, sell and ship, and boxes. Words that every stage uses come last.
 
 Each row's Home lists the decision file that rules the word. Rows still pending cite
-docs/decisions/D331-glossary-rulings.md, the glossary rulings record. That record is on the
-glossary-rulings branch and is not on main until PR 1200 merges. A row marked Ruled cites its
-owner item in Meaning. Every other row says pending item 193, the review of each row one by one.
+docs/decisions/D331-glossary-rulings.md, the glossary rulings record. A row marked Ruled cites
+its owner item in Meaning. Every other row says pending item 193, the review of each row one by one.
 Box and Run say pending item 95, which picks their new words.
 
 Owner items, glossed at first use. Each is a waiting-page item on the owner's page:
@@ -60,7 +59,7 @@ Decision ids in this file, glossed at first use:
 - D284, three text checks replace a ceiling.
 - D294, each card carries a fraction order key.
 - D321, runs join themselves.
-- D331, the glossary rulings record (on PR 1200).
+- D331, the glossary rulings record.
 - T1, the read-accuracy test.
 
 The Not column lists retired phrases and identifiers, matched without case, one name per

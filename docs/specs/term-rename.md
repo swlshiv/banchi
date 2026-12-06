@@ -15,7 +15,7 @@ Ids and owner items in this spec, glossed at first use:
 - D239, four stored-data identity checks. D243, every posted price is recorded once.
 - D271, every search uses one matcher. D284, three text checks replace a ceiling.
 - D313, nothing on screen moves unless the person moved it. D321, runs join themselves.
-- D331, the glossary rulings record (on PR 1200, not on main yet).
+- D331, the glossary rulings record.
 - Items 94 and 183, the rename is full. Item 184, stored names rename too.
 - Item 95, the owner's page item that picks the new words for Box and Run.
 - Item 193, the owner's page item that reviews each glossary row.
@@ -35,7 +35,7 @@ string or line confirmed on main. The other three rested on two or more finders.
 | 2 | Free reader: 11 names for one on-Mac image reader | Free Reader, Free read, Free read in background (switch), Set up Free Reader (setup press) | medium | The Free Reader row says "Set up free reader", the code map says "Set up Free Reader". The code map spelling is used. |
 | 3 | Paid read: 6 names for one paid Claude read | Paid read, Paid Reader | small | Closed by item 194: the note names the paid reader Banchi AI, and its tooltip names no model (D331). `app/tests/run-panel.spec.ts` still pins Haiku 4.5, so a code lane must move that pin. Retitle D2 (its title is stale, and its body is the source), pending item 193. |
 | 4 | Identify: whole step, free first, and "Identified" | Read (replaces Identify and Identified), Matched (has a SKU) | small to medium | None. |
-| 5 | Held: eight states with eight fixes | Withheld, Waiting for you, Trimmed, Disputed, Reserved for order, Counted as listed, Removed by you | medium | None. The box action word is ruled: Counted as listed and Stop counting as listed. |
+| 5 | Held: eight states with eight fixes | Withheld, Waiting for you, Trimmed, Disputed, Reserved for order, Counted as listed, Removed by you | medium | None. The box action word is ruled by item 195: Counted as listed and Stop counting as listed. |
 | 6 | Read: a photo answer, a price snapshot, a count age, a press setting, and `identity_source=read` | Read, Market Price, Counted, Photo Settings, prose "identity_source read" becomes Disputed | medium | Delete `docs/specs/batch-script.md`, which lists a read card state as open. D321 says it was dropped. Not done in this change. |
 | 7 | Cut-off: 5 names and 2 defaults on one price line | Threshold, Flat Price, Envelope Limit (the $50 shipping line), Move Size (the 10% movers line), "Parked under the Threshold" | medium (screen small, duplicate wire field and constants medium) | The default value: 0.40 in `pipeline/pricing.py` against 0.49 in `corpus.py` DEFAULT_CUTOFF. Unmeasured: does Review parking follow an edited cut-off? |
 | 8 | Review queue, parked, answered: one flag, two meanings | Review, To Review, Parked, Answered, Closed (was stood down), Reader failed (was set aside) | small to medium | None. The code map renames MAIN and `cleared_by_human`. |
@@ -48,7 +48,7 @@ string or line confirmed on main. The other three rested on two or more finders.
 | 15 | Captured and On Hand: one card state and a lifetime count, and one number under three names | Captured (state pill only), Photographed (lifetime), On Hand (copies in boxes now). Bare "stock" is never used. | small | None. Main's label is "On Hand" with capital H. |
 | 16 | Listed and live: four meanings of "live" | Product (the SKU bound), Live (copies on TCGplayer now), Running (a process), `--listed-only` becomes `--above-threshold-only`, `import-listed.csv` becomes `import-above-threshold.csv` | small | None. |
 | 17 | Claim: labels, a paid-press lock, a port slot, a listing count | Claims (the owner's own labels), Lock (the paid-press hold). "Set claims" retires. | small | None. Code keeps `claim` and `set_hint`. |
-| 18 | Paused: a trigger you chose and a fault halt, both with "Resume" | Paused (you paused it), Stopped (a fault) | small | Items 205 and 197 b rule the words Paused and Stopped. Resume motion does not clear a fault halt. The fault control's text stays "Resume captures" until item 193 decides the draft's "Start captures again". |
+| 18 | Paused: a trigger you chose and a fault halt, both with "Resume" | Paused (you paused it), Stopped (a fault) | small | Items 205 and 197 b rule the words Paused and Stopped. A fault halt says "Captures stopped". Resume motion does not clear a fault halt: `switchTrigger` in `app/src/CaptureScreen.tsx` never clears it, and the "Resume captures" control does. The fault control's text stays "Resume captures" until item 193 decides the draft's "Start captures again". |
 | 19 | Sold and Sales: a store flag and an order ledger | Sold (bought, per the order ledger), Sold on Banchi (the store's flag), Sales (the ledger and its screen) | small | None. The audit's first wording, "Sold = marked sold in store", is replaced by the draft. |
 | 20 | Pulled: one retire code shown as Pulled and Removed, "Pull" also an order pick | Taken out (retire reason), Pull (order pick only) | small | None. Stored `pulled` becomes `taken_out` (code map). |
 | 21 | Name: printed name and card id (`cid`) | Name, Card ID | small | The CLI `cards name` rename is medium. The `types.ts` comment needs a fix (a code comment, not in this change). |
