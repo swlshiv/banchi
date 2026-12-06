@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T00:56:00Z",
-  "context": "Goal: Every word in your list has your yes before the rename uses it.\nProblem (goal): These meanings were written or corrected for you and still wait for your word: Captured (photographed, not read yet), Finish (normal, holo or foil), Accepted (the free reader is sure), Not matched yet (no TCGplayer product yet), SKU (TCGplayer's product id), Parked (Review's low-value pile), Threshold (your one price line), Removed by you (listings you took down by hand), Envelope Limit (the order value that needs tracking), Box Number, Section (cards started by a divider), card number (counted within its section), Key (never shown), Moved (went to another box), plus keeping 'floor' for design rules and 'product' for code cards.\nBased on (notes): your draft word list marks these rows as new or corrected and says they wait for your word.\nDeparts from: these meanings are proposals only \u2014 they become the agreed meanings\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
+  "context": "Goal: The rename follows one word list that you have confirmed.\nProblem (goal): A draft word list says its unmarked words are your earlier rulings, but no record of those answers has been found, so only you can confirm the list.\nBased on (read): docs/GLOSSARY.md:168 on the unmerged draft branch says every unmarked word is your ruling.\nDeparts from: main has no confirmed word list \u2014 adopts the draft list as the one the rename follows\nWaiting on: the rename lanes wait for a confirmed word list; the Banchi Coordinator briefs them.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",
@@ -8,34 +8,55 @@
   "options": [
     {
       "gain": "The rename can start with a complete word list.",
-      "how": "All listed meanings are adopted.",
+      "how": "Every word in the linked draft is adopted: your recorded ones, such as Post in place of Send and Read then Match in place of Identify, and the newly proposed meanings.",
       "id": "approve-all",
       "key": "a",
-      "label": "Approve them all as written",
-      "lose": "A meaning you would have worded differently goes in unnoticed."
+      "label": "Confirm the whole list",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "A word you would have chosen differently goes in unnoticed.",
+      "note": "Now means: this covers the whole draft word list, not only the proposed meanings."
     },
     {
       "gain": "You fix only what bothers you.",
-      "how": "Write the words to change in the note box.",
+      "how": "Open the linked draft and write the words to change in the note box. A word you answer on its own follows that answer.",
       "id": "approve-except",
       "key": "b",
-      "label": "Approve, except the ones I note",
-      "lose": "Takes a read of the whole list."
+      "label": "Confirm all except rows I note",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "Takes a read of the whole list.",
+      "note": "Now means: this covers the whole draft word list, not only the proposed meanings."
     },
     {
-      "gain": "Each meaning gets your full attention.",
-      "how": "Each word becomes its own question.",
+      "gain": "Each word gets your full attention.",
+      "how": "The linked draft is split into separate questions, one for each row.",
       "id": "one-by-one",
       "key": "c",
-      "label": "Ask me one at a time",
-      "lose": "About fifteen more questions before the rename."
+      "label": "Review it row by row",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "Many more questions before the rename.",
+      "note": "Now means: this covers the whole draft word list, not only the proposed meanings."
     }
   ],
   "owner": "banchi-coordinator",
   "rank": 12,
   "recommended": "b",
   "repo": "swlshiv/banchi",
-  "short": "Other word meanings",
+  "short": "Draft word list",
   "shown": [
     {
       "id": "approve-all",
@@ -54,6 +75,6 @@
     }
   ],
   "status": "open",
-  "title": "Approve the other proposed word meanings as written?",
-  "why": "You correct only what bothers you, with no extra questions."
+  "title": "Is the draft word list the one the rename follows?",
+  "why": "You correct only what bothers you, and nothing unconfirmed is treated as your ruling."
 }
