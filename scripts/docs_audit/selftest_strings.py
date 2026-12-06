@@ -38,17 +38,18 @@ def run(ok) -> None:
        "the no-mechanism-on-screen exemption is pinned to exactly one file, `Gallery.tsx`",
        f"got: {sorted(NO_MECHANISM_EXEMPT_FILES)}")
 
-    print("\nno mechanism: the two model-name exceptions cover the word-list hit and nothing else")
+    print("\nno mechanism: the matcher's tooltip is the one model-name exception, and nothing else is")
     marqo_tip = "Marqo ecommerce-B, run on this Mac"
     haiku_tip = "Claude Haiku, read through the Batch API"
+    no_model_tip = "Banchi AI"   # the paid pick's text as the app declares it: it names no model
     both = (haiku_tip, marqo_tip)
 
     def row(line, text):
         return {"file": "app/src/RunsComposer.tsx", "line": line, "text": text}
 
-    found, _used = _no_mechanism_findings([row(1, marqo_tip), row(2, haiku_tip), row(3, marqo_tip + ", v2"), row(4, "Read by Haiku")], {}, both)
-    ok([f.where.split(":")[-1] for f in found] == ["3", "4"],
-       "both exempt tooltips pass; a longer string that holds one, and any other model name, are caught")
+    found, _used = _no_mechanism_findings([row(1, marqo_tip), row(2, haiku_tip), row(3, marqo_tip + ", v2"), row(4, "Read by Haiku")], {}, (marqo_tip,))
+    ok([f.where.split(":")[-1] for f in found] == ["2", "3", "4"],
+       "the matcher's tooltip passes; a longer string that holds it, the Haiku tooltip, and any other model name are caught")
     found_none, _used = _no_mechanism_findings([row(1, marqo_tip), row(2, haiku_tip)], {}, ())
     ok(len(found_none) == 2, "with no constants in the code, the same two strings are caught")
     found_one, _used = _no_mechanism_findings([row(1, marqo_tip), row(2, haiku_tip)], {}, (marqo_tip,))
@@ -72,7 +73,7 @@ def run(ok) -> None:
             )
 
         declare(haiku_tip, marqo_tip)
-        ok(_model_name_constants(probe) == (both, []), "both exception texts are read from their exported constants")
+        ok(_model_name_constants(probe) == (both, []), "both model-name constants are read from their exported declarations")
         ok(_model_name_constants(Path(exc_dir) / "absent.ts") == ((), []), "no file, no exception")
         probe.write_text("export const MATCHER_NAME_TOOLTIP = 'Marqo\\'s ecommerce-B'\n")
         got_text, got_problems = _model_name_constants(probe)
@@ -96,11 +97,13 @@ def run(ok) -> None:
             module_globals()["_machine_words_allow"] = lambda: {}
             declare(haiku_tip, marqo_tip)
             found_row = findings_of(lambda: _read_constants(probe))
-            ok(not found_row, "the row reads both constants and passes their tooltips", "; ".join(f.message for f in found_row))
-            declare(haiku_tip, "Marqo ecommerce-B (" + "D" + "301)")
+            ok(len(found_row) == 1 and "engines.ts" in found_row[0].where,
+               "the row catches HAIKU_NAME_TOOLTIP's own declared text, because it names Haiku, and passes the matcher's",
+               "; ".join(f.message for f in found_row) or "no finding: the Haiku tooltip is still an exception")
+            declare(no_model_tip, "Marqo ecommerce-B (" + "D" + "301)")
             ok(len(findings_of(lambda: _read_constants(probe))) == 1,
                "the row fails a constant that carries a decision id: the constant's text is checked")
-            declare(haiku_tip, marqo_tip)
+            declare(no_model_tip, marqo_tip)
             ok(not findings_of(lambda: ((), [])), "dropping the wiring leaves nothing to check, and the screen strings alone pass")
             module_globals()["_run_user_strings"] = lambda _a: [row(7, marqo_tip)]
             ok(len(findings_of(lambda: ((), []))) == 1,
@@ -387,3 +390,27 @@ def run(ok) -> None:
            {"files": {"app/src/A.tsx": {"lane": "kit", R: ["a · b"]}}}, rules)[2] == [],
        "and a well-formed entry reads back with no error, so the refusals above are about the "
        "shape and not a broken reader")
+
+
+if __name__ == "__main__":
+    # Run as `python3 -m scripts.docs_audit.selftest_strings` from the repo root: this file's cases
+    # alone, so `bin/red-run` can name them. The whole `--self-test` reads git (selftest_env_map),
+    # and a red-run copy has no .git. The `ok` prints one line per case, a FAIL with its detail, and
+    # exits 1 on any FAIL. The FAIL sits at column 0: `bin/red-run` reads a FAIL line only there.
+    import importlib
+    import sys
+
+    failures = []
+
+    def ok(condition, label, detail=""):
+        if condition:
+            print(f"  ok   {label}")
+            return
+        failures.append(label)
+        print(f"FAIL {label}")
+        for line in detail.splitlines():
+            print(f"       {line}")
+
+    ok.unknown = lambda label: print(f"  UNKNOWN {label}")
+    importlib.import_module(__package__ + ".selftest_strings").run(ok)
+    sys.exit(1 if failures else 0)
