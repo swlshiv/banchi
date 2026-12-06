@@ -346,7 +346,13 @@ def serve_env(tree: Path, env: Optional[dict] = None) -> dict:
     child_env = dict(os.environ)
     child_env["BANCHI_HOME"] = str(tree / "home")
     child_env["BANCHI_PORT"] = str(PORTS[tree])
-    child_env["PATH"] = f"{tree.parent / 'bin'}{os.pathsep}{child_env.get('PATH', '')}"
+    # A throwaway tree has no `.venv`, so `serve.python_executable` falls back to a bare
+    # "python3" resolved off this PATH. A PATH whose first python3 has no Pillow then kills
+    # the capture server on start. This test runs under the venv that has the packages, so
+    # that venv's directory goes ahead of whatever the caller's PATH holds.
+    child_env["PATH"] = os.pathsep.join(
+        [str(tree.parent / "bin"), str(Path(sys.executable).parent), child_env.get("PATH", "")]
+    )
     child_env.update(env or {})
     return child_env
 
@@ -823,6 +829,10 @@ def check_dispatch_marks_before_handler() -> None:
         try:
             up = wait_until(lambda: get(port, "/status")[0] == 200)
             check(up, "the capture server comes up")
+            if not up:
+                # The probe needs a live server to write to. A dead one has failed the check
+                # above, and an uncaught refusal here would end the run before its summary.
+                return
             body = json.dumps({"name": "Mid-write probe"}).encode("utf-8")
             before = activity_mtime(tree)
             with socket.create_connection(("127.0.0.1", port), timeout=10) as wire:
@@ -1182,6 +1192,13 @@ def check_real_build() -> None:
 
 
 def main() -> int:
+    # macOS keeps `lsof` in /usr/sbin, and `port_split` asks for it by name. A PATH without
+    # that directory reads every port as "unknown", so the system sbin dirs go on the end of
+    # this run's PATH, and each server it starts inherits them.
+    path_dirs = os.environ.get("PATH", "").split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join(
+        path_dirs + [d for d in ("/usr/sbin", "/sbin") if d not in path_dirs]
+    )
     print("supervisor self-test — the build job, against a throwaway tree (D138)")
     check_port_split()
     check_idle_restart()
