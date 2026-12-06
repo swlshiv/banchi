@@ -1,9 +1,15 @@
 {
   "added": "2026-10-28T04:55:00Z",
+  "closed": "2026-12-06T00:31:46Z",
   "context": "Staleness check 2026-11-23 10:25 CST against main: still open (PR 961 closed unmerged; no decision retires the words).\nGoal: the screens and records say the words you chose, not 'run' and 'box'.\nProblem (goal): how far the clean-up reaches sets what you read on screen and in the records, and what the lane changes.\nBased on (read): docs/specs/term-audit.md:59 proposes 'Box' everywhere; an earlier sweep read that the glossary draft keeps 'Box' too.\nDeparts from: main's screens and records say 'run' and 'box' \u2014 a lane replaces them with your words\nWaiting on: the clean-up lane waits on your answer; the Banchi Coordinator briefs it.\nThe sweep you asked for is done. No old branch retires 'run' or 'box', and none picks replacement words or bans them. The glossary draft (PR 961) keeps 'Box', and the term-audit spec on main says 'Box everywhere', which is the opposite of this cull. So the lane starts fresh. It rewrites the glossary's Box row and term-audit clash 14 to your words first, so the records do not contradict the cull.",
-  "home": "a new decision record for the retired words",
+  "home": "the glossary decision record the rename lane writes",
   "id": "cull-runs-boxes-scope",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T00:28:00Z",
+    "choice": "b",
+    "note": "full rename, code and everything (typed in the Banchi Coordinator's chat)"
+  },
   "n": 94,
   "options": [
     {
@@ -53,7 +59,7 @@
       "label": "Screen only"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How far should the 'run' and 'box' clean-up go?",
   "why": "It removes the words from everything you and the agents read, and keeps stored data and the wire stable."
 }
