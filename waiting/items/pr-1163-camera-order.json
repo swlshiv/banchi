@@ -1,9 +1,15 @@
 {
   "added": "2026-12-02T23:33:39-06:00",
+  "closed": "2026-12-06T00:34:30Z",
   "context": "Goal: no duplicate cards from the double-photo bug.\nProblem (goal): a camera fire before the dispenser says COMPLETE can make a phantom duplicate card, and refusing it changes what capture accepts.\nBased on (notes): PR 1163; 8 phantom duplicate cards on 2026-12-01 (reported by the Coordinator).\nDeparts from: main accepts a photo in either order \u2014 this refuses a fire before COMPLETE\nWaiting on: nothing stopped; the Coordinator merges or reworks PR 1163 on your answer.",
   "home": "PR 1163",
   "id": "pr-1163-camera-order",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-03T15:18:19.503Z",
+    "choice": "a",
+    "note": "the camera and dispensors logic in general should probalby be intertwined.."
+  },
   "n": 173,
   "options": [
     {
@@ -40,7 +46,7 @@
       "label": "No, keep accepting both orders"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "PR 1163: refuse a camera fire that comes before the dispenser's COMPLETE?",
   "why": "Phantoms cost you cards in the store; a loud stop costs one retake."
 }

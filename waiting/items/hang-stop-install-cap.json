@@ -1,9 +1,15 @@
 {
   "added": "2026-12-02T23:33:39-06:00",
+  "closed": "2026-12-06T00:34:30Z",
   "context": "Goal: a hung CI install stops without a false kill.\nProblem (goal): a merged change (number 1164) limits the setup step of the automated test run to 6 minutes, with no shorter limit on each command, and the ruling behind it may be out of date.\nBased on (ruling): your 2026-11-23 ruling on stopping hung commands, which may be stale: banchi's automated test run has no tool that notices a hang, so this step limit is the only stop for a stuck setup (unmeasured).\nDeparts from: each setup command is killed after 150 seconds \u2014 one 6-minute limit on the whole step\nWaiting on: nothing stopped; the Coordinator removes the cap on a \"Remove\".",
   "home": "PR 1164",
   "id": "hang-stop-install-cap",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-03T15:18:19.503Z",
+    "choice": "b",
+    "note": "just use the caps claude-settings has "
+  },
   "n": 176,
   "options": [
     {
@@ -40,7 +46,7 @@
       "label": "Remove the cap"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Confirm PR 1164 (merged): keep the 6-minute step cap on the CI Install step?",
   "why": "With no hang detector in banchi CI, the cap is the only stop."
 }

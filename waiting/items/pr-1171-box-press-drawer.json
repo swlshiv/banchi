@@ -1,10 +1,16 @@
 {
   "added": "2026-12-03T00:54:00-06:00",
+  "closed": "2026-12-06T00:34:30Z",
   "context": "Goal: pipeline presses by box, section or game run in about 0.15 s instead of 1-3 s, with no card silently dropped.\nProblem (rule): D180 says a photo's own record (its sidecar) decides its drawer. PR 1171 answers from the store, where a moved card sits in its new drawer, so a moved card stops appearing under the drawer it left.\nBased on (ruling): D180 (one selection grammar).\nBased on (ruling): D183 leaves a moved card's sidecar stale by design.\nDeparts from: main judges a drawer by the sidecar \u2014 PR 1171 judges it by the store's current drawer, and D180 is amended.\nWaiting on: PR 1171 waits on your answer; the Coordinator merges or reworks it.",
   "holds": "PR 1171 waits on this answer.",
   "home": "PR 1171 and decision D180 (one selection grammar)",
   "id": "pr-1171-box-press-drawer",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-03T15:18:19.503Z",
+    "choice": "b",
+    "note": "d180 sounds incredibly stale and probalby in conflict with more recent rulings "
+  },
   "n": 177,
   "options": [
     {
@@ -41,7 +47,7 @@
       "label": "Use the card's current drawer"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "stops": [
     "PR #1171"
   ],

@@ -1,9 +1,15 @@
 {
   "added": "2026-12-02T23:33:39-06:00",
+  "closed": "2026-12-06T00:34:30Z",
   "context": "Goal: fewer checks that repeat a shared one.\nProblem (goal): one of banchi's own document checks, on new numbered records, may repeat a check all your projects share. The shared one covers it except two cases: a numbered file with no number inside it, and refusing at the moment of saving a change.\nBased on (notes): the Banchi Coordinator's reading (not measured here).\nDeparts from: banchi runs its own check on new numbered records \u2014 removes it\nWaiting on: nothing stopped; the Coordinator deletes the row on a yes.",
   "home": "docs-audit row \"numbered record growth\"",
   "id": "docs-audit-numbered-growth",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-03T15:18:19.503Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 174,
   "options": [
     {
@@ -40,7 +46,7 @@
       "label": "Keep it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Delete the docs-audit row \"numbered record growth\"?",
   "why": "The shared stamp already covers almost all of it."
 }

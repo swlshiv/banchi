@@ -27,6 +27,8 @@
   "owner": "banchi-coordinator",
   "recommended": "a",
   "ref": "banchi CLAUDE.md line \"Ask the owner before make up, make down, make up ARGS=--restart or make restart-now\"; decision D176 (the primary checkout syncs itself)",
+  "replied": "2026-12-05T18:33:00-06:00",
+  "reply": "Your pick is with the Banchi Coordinator to check and file. CLAUDE.md is unchanged until it does.",
   "repo": "swlshiv/banchi",
   "short": "Restart ask rule",
   "shown": [
