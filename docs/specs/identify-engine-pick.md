@@ -208,14 +208,14 @@ The spike ran the same comparison on all 500 photographs and all 1,365 stock ima
 
 **Where.** The runs sheet. `Runs.tsx` draws `RunsComposer`, the staged composer for the one press that can spend money. Its second stage, "One reading for this press", already holds a per-press choice about how photographs are read. The pick is a segmented control above that choice, labeled "Who reads these cards". The free read is the default pick each time the composer opens. The pick is not stored on the device. It is one term of the press, so the selection stays the cards the operator named (D180, a press names the cards it covers). Nothing else about selection changes.
 
-**What each pick says.** The labels are the operator's words. D196 (no screen string names a mechanism) rules out model names on screen, with two named exceptions. The owner ruled plain words on the control, and each pick's model name in its hover tooltip. The two tooltips are the constants `HAIKU_NAME_TOOLTIP` and `MATCHER_NAME_TOOLTIP`, both exported from `app/src/engines.ts`. D196 records the exceptions. The `no mechanism on screen` row exempts exactly those two strings. It reads each from its constant. It exempts a word-list hit only. The build lane must export both constants under those names, or the exemption finds nothing.
+**What each pick says.** The labels are the operator's words. D196 (no screen string names a mechanism) rules out model names on screen, with one named exception. The owner ruled plain words on the control, and the free pick's model name in its hover tooltip. The paid pick's tooltip reads "Banchi AI" and names no model. The two tooltips are the constants `HAIKU_NAME_TOOLTIP` and `MATCHER_NAME_TOOLTIP`, both exported from `app/src/engines.ts`. D196 records the exception. The `no mechanism on screen` row reads both constants and checks both texts as screen strings. It exempts exactly one string, `MATCHER_NAME_TOOLTIP`, and only its `Marqo` word-list hit. The build lane must export both constants under those names, or the row finds nothing to read.
 
 | Pick | Label | Line under it |
 |---|---|---|
 | `haiku` | Read from the photo | Reads the name, the number and the foil. Costs about the quoted amount. |
 | `marqo-b` | Match to stock photos | Reads every card free first. Cards it is unsure of get a second look from the paid read, then wait in your review queue. |
 
-**A tooltip on each pick.** Both picks carry a `title` tooltip, and both name their model. The Haiku pick uses `HAIKU_NAME_TOOLTIP`. The matcher pick uses `MATCHER_NAME_TOOLTIP`.
+**A tooltip on each pick.** Both picks carry a `title` tooltip. The matcher pick names its model. The Haiku pick says "Banchi AI" and names none. The Haiku pick uses `HAIKU_NAME_TOOLTIP`. The matcher pick uses `MATCHER_NAME_TOOLTIP`.
 
 - The cost line comes from the free preflight. `POST /pipeline/preflight` takes the engine. It returns a dollar amount for both. The matcher's amount covers only the second look.
 - The accuracy line carries no percentage. The two figures do not compare. The line names outcomes: what the engine reads, what it cannot read, and where doubt goes.
@@ -369,10 +369,10 @@ A worker that dies inside a chunk, even by an out-of-memory kill, leaves the fil
 - Dropped on the owner's word: the option that skips names with two or more printings, and the twin-margin options.
 - D301 is amended for one fingerprint read of each stock image. A model change rebuilds every fingerprint (section 4).
 - The model file is a release asset of `swlshiv/banchi`, with a pinned hash, downloaded when the owner presses a control (section 5).
-- The control uses plain words. The model name sits in one hover tooltip, as a named exception in D196 (section 6).
+- The control uses plain words. The free pick's model name sits in one hover tooltip, as the one named exception in D196 (section 6).
 - Before adoption, a held-out check confirms the thresholds. That is a build-lane gate (section 3).
 - Process only: the build starts on fp32. The build lane commits the eval scripts.
-- The free read is the default pick. Both tooltips name their model. D196 holds both as named exceptions (section 6).
+- The free read is the default pick. Only its tooltip names a model. D196 holds it as the one named exception (section 6).
 - The free read may run in the background, always, if its idle memory is barely any. D1 and D273 are rewritten for it (section 8).
 - A printing with no stock image blocks only a match that shares its card name. Radiance is no special case (section 2).
 - The pass marks for idle memory and capture speed are not set. Measure first, then bring the numbers to the owner (section 8).
