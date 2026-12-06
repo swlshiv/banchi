@@ -37,13 +37,13 @@ The slot is the `sha256` of the checkout's canonical path, first four bytes, mod
 
 ### One file was missed, and it is the one a human looks through
 
-`.claude/launch.json` was fixed in a later change. It was tracked, and it hardcoded `"port": 5173`. That is right in the main tree and wrong in every linked worktree. `vite.config.ts`, `playwright.config.ts`, `server/capture_server.py` and `app/src/server.ts` all use the derivation. The Browser pane's launch config did not. So `preview_start` would start THIS tree's dev server on its own port, then open a tab on 5173.
+`.claude/launch.json` was fixed in a later change. It was tracked, and it hardcoded `"port": 5173`. That is right in the main tree and wrong in every linked worktree. `vite.config.ts`, `playwright.config.ts`, `server/capture_server.py` and `app/src/server.ts` all use the derivation. The Browser pane's launch config did not. So `preview_start` would start THIS tree's dev server on its own port, then open a tab on 5173. <!-- ste-disable-line STALE003 -->
 
 **This is the same defect in a different form, and the worse half.** A dead tab is a nuisance. A tab on 5173 while the main tree's `make dev` runs is a worktree **previewing main and looking like it worked**. `app/devPort.ts` records the same silent-wrong-answer shape for `make design-check`. It calls it the worst shape a check can fail in, because the only signal it gives is the one you were hoping for.
 
-**A tracked file cannot hold a per-checkout value, so the file is no longer tracked.** `.claude/launch.json` is gitignored. `make launch-config` writes it from `server/ports.py`, the same derivation the other four readers use, so all five agree. The target hangs off `make venv`, the documented first step in a fresh clone, and `make worktree-setup` calls it. It is also a standalone target, because **the port follows the PATH**. A renamed worktree needs the file written again.
+**A tracked file cannot hold a per-checkout value, so the file is no longer tracked.** `.claude/launch.json` is gitignored. `make launch-config` writes it from `server/ports.py`, the same derivation the other four readers use, so all five agree. The target hangs off `make venv`, the documented first step in a fresh clone, and `make worktree-setup` calls it. It is also a standalone target, because **the port follows the PATH**. A renamed worktree needs the file written again. <!-- ste-disable-line STALE003 -->
 
-**The precedent is `.claude/settings.local.json`, which is already gitignored beside it.** What every checkout shares is tracked. What one machine or one checkout answers is not. Nothing in the repo reads `launch.json`. No doc names it, and no audit check resolves it. So removing it from tracking cost nothing.
+**The precedent is `.claude/settings.local.json`, which is already gitignored beside it.** What every checkout shares is tracked. What one machine or one checkout answers is not. Nothing in the repo reads `launch.json`. No doc names it, and no audit check resolves it. So removing it from tracking cost nothing. <!-- ste-disable-line STALE003 -->
 
 **What this gives up:** a fresh clone has no launch config until `make venv` runs. Before, it had a wrong one at once. That is the right direction for a file whose only failure is pointing somewhere plausible and wrong.
 
@@ -67,7 +67,7 @@ The slot is the `sha256` of the checkout's canonical path, first four bytes, mod
 
 ### A second file decided whether a worktree could write at all
 
-`server/capture_server.py:DEFAULT_ALLOWED_ORIGINS` was the literal tuple `("http://localhost:5173", "http://127.0.0.1:5173")`. That is the CSRF allowlist for the only origins allowed to POST, PUT or DELETE. This entry moved the dev port, `vite.config.ts`, `playwright.config.ts`, `app/src/server.ts` and later `.claude/launch.json` onto one derivation. It left the allowlist on the constant.
+`server/capture_server.py:DEFAULT_ALLOWED_ORIGINS` was the literal tuple `("http://localhost:5173", "http://127.0.0.1:5173")`. That is the CSRF allowlist for the only origins allowed to POST, PUT or DELETE. This entry moved the dev port, `vite.config.ts`, `playwright.config.ts`, `app/src/server.ts` and later `.claude/launch.json` onto one derivation. It left the allowlist on the constant. <!-- ste-disable-line STALE003 -->
 
 **So a linked worktree served an app whose every write its own server refused.** The app comes from that tree's derived dev port. The gate expects 5173, so the answer is 403 `origin_not_allowed`. It was observed on the worktree at `.claude/worktrees/inventory-delete-feedback-2b96fa`. Capture, undo, mark-sold, retire, the mid-box delete and the claim editor were all refused. **Reads are ungated,** so every screen rendered, the inventory drew, and the walk worked. A branch's app could look at its store and never change it. The only way to find out was to press something. `BANCHI_ALLOWED_ORIGINS` was the workaround, and nothing pointed to it until the refusal appeared.
 

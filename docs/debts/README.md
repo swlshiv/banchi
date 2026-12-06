@@ -115,4 +115,6 @@ DEBT125 each export fetch keeps a new copy of the whole catalog
 DEBT126 the pre-commit code-layout check passes lowercase, spaced and en-dash code shapes, and skips added lines that start with two plus signs
 DEBT127 the merge ready checks skip ruff and the shared code check, so a lint error reaches CI
 DEBT128 the waiting route's store read creates an empty store file when none exists
+DEBT129 the compliance scorecard rewrite drops its STALE003 marks, so tree-cites reds every PR
+DEBT130 an ste-disable-line STALE003 mark silences its whole line, and nothing limits marks to gitignored cites
 ```

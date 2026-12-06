@@ -32,7 +32,7 @@ Where the launcher must survive to do its own cleanup, as `design-check`'s suite
 
 Four targets call `$(PORT_CLAIM)` first, as their own recipe line: `make dev`, `make server`, `make up`, and `make design-check` (and its `-quiet` twin). `$(PORT_CLAIM)` runs `scripts/port-slots.py claim --quiet`. That line could not be the mark site, since it is a sibling of the real server, never its ancestor. Each target's own FINAL recipe line now marks first.
 
-`scripts/launch-config.py` also calls `port-slots.py claim`, through its own `claim_slot()`. It starts no long-running process of its own. It writes `.claude/launch.json`, then exits. It needs no mark, and gets none. The brief named it as a possible launcher. Reading the code showed it starts nothing. That finding is recorded here, not dropped.
+`scripts/launch-config.py` also calls `port-slots.py claim`, through its own `claim_slot()`. It starts no long-running process of its own. It writes `.claude/launch.json`, then exits. It needs no mark, and gets none. The brief named it as a possible launcher. Reading the code showed it starts nothing. That finding is recorded here, not dropped. <!-- ste-disable-line STALE003 -->
 
 ### The four cases `_ownership_verdict` decides
 

@@ -53,7 +53,7 @@ output — the recorded bundle and the QR-cleared photographs — is committed, 
 - `commit_output()` copies the built bundle and photographs into the tracked
   `demo-assets/mirror/`. It refuses if the photographs are over the 512 MB cap.
 - `--install` is CI's only mode. It copies the committed `demo-assets/mirror/` into
-  `app/demo/bundle.json` and `app/public/demo/photos/`. It reads no store and touches no
+  `app/demo/bundle.json` and `app/public/demo/photos/`. It reads no store and touches no <!-- ste-disable-line STALE003 -->
   network.
 
 **One walk-plan subject list change, forced by scale.** The invented demo seeds seven
@@ -87,7 +87,7 @@ C4 named three guards over that seed's own bundle. `demo-determinism-selftest` r
 `make check`. `demo-determinism` ran on every demo publish, `.github/workflows/demo.yml`.
 `demo-freshness` gated neither. All three retire together. `demo-determinism.py` and
 `demo-freshness.py` are gone from the tree. None of the three ever tested the mirror this
-entry publishes. `--install` still writes `app/demo/bundle.json`, rebuilt from the committed
+entry publishes. `--install` still writes `app/demo/bundle.json`, rebuilt from the committed <!-- ste-disable-line STALE003 -->
 chunks, because `app/tests/demo-coverage.spec.ts` reads one file.
 
 **Amended (the hold).** The committed mirror is a recording, and a recording goes stale when a

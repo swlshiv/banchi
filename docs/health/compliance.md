@@ -8,8 +8,8 @@ Rewritten in place on each run by compliance-check.
 | Outcomes: supersede | pass | in shape | in shape, 10 files | compliance_probes.py supersede . |
 | Outcomes: restates | pass | in shape | in shape, 10 files | compliance_probes.py restates . |
 | Outcomes: local rule checks | pass | in shape | each local rule has a check or a NOT MECHANIZED line | make docs-audit, rule enforcement |
-| Roles | in shape | in shape | test branches exist (test/*, sales-stock-*-tests, banchi-retire-map-py-tests*); the model-raise file is gitignored and unreadable here | GitHub list_branches; git check-ignore -v .claude/settings.local.json |
-| Roles: stale model raise | unknown | in shape | .claude/settings.local.json is untracked and absent in this worktree | git check-ignore -v .claude/settings.local.json |
+| Roles | in shape | in shape | test branches exist (test/*, sales-stock-*-tests, banchi-retire-map-py-tests*); the model-raise file is gitignored and unreadable here | GitHub list_branches; git check-ignore -v .claude/settings.local.json | <!-- ste-disable-line STALE003 -->
+| Roles: stale model raise | unknown | in shape | .claude/settings.local.json is untracked and absent in this worktree | git check-ignore -v .claude/settings.local.json | <!-- ste-disable-line STALE003 -->
 | Roles: test-first order | partial | in shape | read from branch names only, commit order not walked | GitHub list_branches |
 | Parallelism | in shape | in shape | .claude/worktrees/ ignored, worktrees in use, lanecap probe reads 1 brief or plan file and finds no cap | .gitignore; compliance_probes.py lanecap . |
 | Shared trees | in shape | in shape | 0 stashes, live hooks equal the clone's, Playwright reuse has globalSetup checkoutIdentity.ts and vite strictPort is true | git stash list; compliance_probes.py hooks; app/playwright.config.ts; app/vite.config.ts |

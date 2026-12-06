@@ -11,7 +11,7 @@
       step's own estimate of the whole upstream tree, written before the fetch. The number
       moved because the tree grew and because this snapshot deliberately copies a narrower
       slice of it.
-    - **BUILT.** The SQLite index — `vendor/pokemon-tcg-data/catalog.sqlite`, built by
+    - **BUILT.** The SQLite index — `vendor/pokemon-tcg-data/catalog.sqlite`, built by <!-- ste-disable-line STALE003 -->
       `make catalog-index` (`scripts/catalog-index.py`). Cards join to sets by *filename* —
       `printedTotal` is only in `sets/en.json`, and it is half the join key. Measured: 174
       sets, 20,444 cards, zero card files naming a set absent from `sets/en.json`. Guarded

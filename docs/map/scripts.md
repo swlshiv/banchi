@@ -27,7 +27,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D15`
 - `scripts/catalog-index-selftest.py` — Scripts/catalog-index.py and pipeline/catalog.py, proved against a throwaway two-set fixture rather than the real `26` MB snapshot, so it is fast enough for `make check`.
   - Decisions: `D15`, `D18`
-- `scripts/catalog-index.py` — Build-order step `9`, piece `2`: build vendor/pokemon-tcg-data/catalog.sqlite from the vendored snapshot — cards join to sets BY FILENAME, because printedTotal lives only in sets/en.json.
+- `scripts/catalog-index.py` — Build-order step `9`, piece `2`: build vendor/pokemon-tcg-data/catalog.sqlite from the vendored snapshot — cards join to sets BY FILENAME, because printedTotal lives only in sets/en.json. <!-- ste-disable-line STALE003 -->
   - Decisions: `D15`, `D18`
 - `scripts/catalog-refresh.py` — Build-order step `9`, piece `1` (D15): shallow-clone PokemonTCG/pokemon-tcg-data, diff it against the committed vendor/pokemon-tcg-data/ snapshot, and — unless `--dry-run` — replace it and record the upstream commit SHA in SNAPSHOT.json.
   - Decisions: `D15`, `D18`
@@ -68,7 +68,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D18`
 - `scripts/demo-record-walkplan-selftest.py` — `record_walk_plans`, proved on the failure a real `71`-open-order rebuild hit: the OLD rule recorded every SUBSET of the ticked open orders (`2^n` sets), refusing outright past `7` — shown here to reach an astronomical count at `71` and to have been refused by the real recorder's own message.
   - Decisions: `D18`, `D97`, `D220`, `D269`, `D295`
-- `scripts/demo-record.py` — Spawns its own capture server over the demo store on its own port, sweeps every GET the client can build against the parameter space the store actually holds, and writes app/demo/bundle.json plus the photographs Vite will bundle.
+- `scripts/demo-record.py` — Spawns its own capture server over the demo store on its own port, sweeps every GET the client can build against the parameter space the store actually holds, and writes app/demo/bundle.json plus the photographs Vite will bundle. <!-- ste-disable-line STALE003 -->
   - Decisions: `D301`, `D295`, `D216`, `D76`, `D61`, `D278`, `D213`, `D277`, `D298`, `D227`, `D183`, `D13`, `D43`, `D70`, `D86`, `D88`, `D97`, `D172`, `D193`, `D220`, `D269`
 - `scripts/demo-seed.py` — Writes a demo store — real catalog rows out of fixtures/, invented positions, drawn card photographs, a corpus with three deliberate holds, and two run directories in the shape `identify` leaves behind.
   - Decisions: `D67`, `D10`, `D21`, `D277`, `D26`, `D83`, `D172`, `D7`, `D87`, `D4`, `D77`, `D216`, `D39`, `D3`, `D13`, `D20`, `D25`, `D43`, `D86`, `D70`, `D213`, `D219`, `D227`, `D236`
@@ -145,7 +145,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D173`, `D275`, `D311`, `D288`, `D259`, `D18`, `D280`
 - `scripts/lan-check.py` — Answers whether the owner's LAN URL still works, end to end and from this machine: the name resolves and to an address this Mac actually holds, Vite accepts the Host, the capture server answers on the same name, and A REAL WRITE IS ACCEPTED FROM THAT ORIGIN.
   - Decisions: `D138`, `D43`, `D47`
-- `scripts/launch-config.py` — Writes `.claude/launch.json` for THIS checkout's dev port, which is what the Browser pane opens.
+- `scripts/launch-config.py` — Writes `.claude/launch.json` for THIS checkout's dev port, which is what the Browser pane opens. <!-- ste-disable-line STALE003 -->
   - Decisions: `D261`, `D18`, `D43`
 - `scripts/launchagent.py` — The shared launchd install and remove for a daily job on the owner's Mac, main tree only.
   - Decisions: `D295`
