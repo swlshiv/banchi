@@ -158,6 +158,15 @@ outline marks what this design adds. The card photos are the repo's demo photogr
     draw it. Cards are not buyer info. The public demo shows buyer names on Orders only, with
     every address blank (D295).
 
+## Alternatives drawn before, not redrawn (each pick stands)
+
+- The preview as an inline panel under the Envelope labels card, not a sheet. Pick: the sheet.
+- Progress by one confirm per order, sent by the screen in turn. Pick: the list read (item 17).
+- Make Labels as the primary button and Download as default. Pick: no swap.
+- A label word on each envelope lane row too. Pick: no; the word would show twice.
+- The Labels list with no Delivered fold. Pick: the fold.
+- No Reprint on the receipt. Pick: Reprint on each row.
+
 ## Kit gaps (described, not built)
 
 28. **`OrderCards`** (item 4). Its strip is `.bn-ordercards` in the mockup; its peek is the

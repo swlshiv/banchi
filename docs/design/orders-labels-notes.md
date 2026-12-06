@@ -73,9 +73,10 @@ and marked Today. The card photos are the repo's demo photographs; every figure 
 12. **Cards lead, numbers recede.** The order number is small mono under the cards (the mono
     face is for machine strings). Blocks sit on the sunken surface with a
     hairline, so they read as parts of the panel, not panels of their own.
-13. **The rest of the screen is drawn, not stood in for.** The headline, the walk, the buyer
-    list and the card pane are drawn as today's screen draws them, simply, so the page is judged
-    whole. Their look is unchanged by this design.
+13. **The rest of the screen is drawn, not stood in for**, so the page is judged whole. The
+    headline, the walk, the buyer list and the card pane are approximated from the code
+    (`Orders.css` and the components named above), not captured from the running screen; the
+    walk's section name and the hero's layout are guesses. This design does not change them.
 14. **Still images settle every entrance**, so no part is caught mid-fade.
 
 ## Buyer privacy
@@ -83,6 +84,13 @@ and marked Today. The card photos are the repo's demo photographs; every figure 
 15. **As today: the buyer's display name and nothing else** (`OrderRow.buyer`, D193). No
     address, email or payment shows. The public demo shows buyer names with every address blank
     (D295). Cards are not buyer info.
+
+## Alternatives drawn before, not redrawn (each pick stands)
+
+- The label word on each buyer row. Pick: no; a row carries a name and one figure.
+- A Show choice per label word in the filter bar. Pick: no; Shipping's Labels list sorts these.
+- The label word in place of the lane pill once a label exists. Pick: no; it loses the lane word.
+- The label word in the walk's done line. Pick: no; it shows only once every card is sold.
 
 Needs wire field: none. The blocks read `OrderRow.lines`, its status and the stored scan answer.
 A `pending` label row draws no word: only a `made` label is a label.

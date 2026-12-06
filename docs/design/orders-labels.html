@@ -5497,7 +5497,7 @@ function panel(s, layout) {
   const single = orders[0]
   const sub = several ? `${n} orders` : layout === 'peek' ? `Order <span class="bn-mono orders-buyer-order-id">${single.id}</span>` : ''
   const blocks = layout === 'peek' ? ''
-    : `<ul class="orders-panel-orders" data-mk="new" data-part="New: each order's cards">${orders.map((o, i) => orderBlock(o, { several, focus: i === 0 })).join('')}</ul>`
+    : `<ul class="orders-panel-orders" data-mk="new" data-part="New: each order's cards">${orders.map((o, i) => orderBlock(o, { several, focus: i === 0 && s !== 'manage' && s !== 'order' })).join('')}</ul>`
   return `<div class="orders-panel">
     <div class="orders-panel-top"><div class="orders-panel-text"><h2 class="orders-panel-name">${name}</h2>${sub ? `<p class="orders-panel-order">${sub}</p>` : ''}</div>
       ${iconBtn('settings', 'Manage This Buyer\'s Orders')}</div>

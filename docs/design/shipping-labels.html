@@ -4339,12 +4339,12 @@ body { background: var(--bn-surface-2); }
 .labels-item > .labels-scan { grid-area: scan; display: flex; align-items: center; gap: var(--bn-2); min-width: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .labels-item > .labels-act { grid-area: act; }
 .labels-act .mk-cell > * { justify-self: end; }
-.mk-frame[data-w='820'] .labels-item { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'cards word act' 'cards scan act'; row-gap: var(--bn-1); }
+.mk-frame[data-w='820'] .labels-item { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; grid-template-areas: 'cards word act' 'cards scan act'; row-gap: var(--bn-1); }
 .mk-frame[data-w='820'] .labels-item > .labels-made { display: none; }
 .labels-more { align-self: flex-start; }
 .labels-fail { color: var(--bn-danger); }
 .labels-scan-cell { min-width: 0; }
-.bn-skeleton-text .bn-money { color: transparent; }
+.bn-skeleton-text .bn-money, .bn-skeleton-text .bn-ordercards-n { color: transparent; }
 
 /* The no-file page: the drop, then the true note in one quiet line, then the Labels list. */
 .labels-nofile-note { display: flex; align-items: flex-start; justify-content: center; gap: var(--bn-2); max-width: 64ch; margin-inline: auto; font-size: var(--bn-fs-sm); line-height: var(--bn-lh-base); color: var(--bn-ink-3); text-align: left; }
@@ -4842,7 +4842,7 @@ function sheet(s) {
   const layout = layoutOf(s)
   const list = s === 'again' ? TO_LABEL.slice(6) : TO_LABEL
   const n = list.length
-  const insured = (i) => i === 2 && !['preview', 'again', 'reading', 'peek', 'names', 'unread'].includes(s)
+  const insured = (i) => i === 2 && !['preview', 'again', 'reading', 'peek', 'names', 'unread', 'nokey'].includes(s)
   const rows = list.map((o, i) => {
     const word = rowWordFor(s, i)
     const cls = ['labels-row', layout !== 'strip' ? 'labels-row-compact' : '', layout === 'names' ? 'labels-row-names' : '',
