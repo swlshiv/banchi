@@ -83,9 +83,9 @@ outline marks what this design adds. The card photos are the repo's demo photogr
 13. **The preview is free, and the confirm is absent until it answers** (spec T4). While it
     reads, the foot holds an empty slot the size of the confirm (`bn-slot`). Every state's
     summary sits in one grid cell, so the list under it never moves (D313). The cell keeps the
-    tallest state's height; in a shorter state the last line (the fee line, "Counting the
-    orders", the receipt's print line) sits at the cell's foot, so the band under the figure is
-    not left empty.
+    tallest state's height. Each line sits directly under the one before it: the fee line,
+    "Counting the orders" and the receipt's print line sit under the figure, and the spare
+    height falls below them as the space before the list.
 14. **Insurance is a switch on each row, off by default** (D326). The confirm sends the orders
     whose switch is on as `insured`. After the confirm the switches are off, with the choice
     still shown.

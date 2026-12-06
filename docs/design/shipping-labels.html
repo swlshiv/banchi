@@ -4277,10 +4277,12 @@ body { background: var(--bn-surface-2); }
 
 /* The summary: one large figure and what it counts, then the envelope and the fee, quiet. */
 .labels-summary { display: flex; flex-direction: column; gap: var(--bn-3); }
-/* The cell keeps the tallest state's height (D313); a short state's last line sits at its foot,
-   so the band under the figure holds the fee line instead of standing empty. An offset, not a gap. */
-.labels-summary-foot { margin-block-start: auto; }
-.mk-skbar { display: inline-block; vertical-align: middle; border-radius: var(--bn-r-xs); }
+/* The cell keeps the tallest state's height (D313). Each line sits under the one before it, the fee
+   line directly under the figure, and the spare height falls below as the space before the list. */
+.mk-skbar { display: inline-block; vertical-align: middle; max-width: 100%; border-radius: var(--bn-r-xs); }
+/* A loading row's text column takes the row's free width, so each bar is a share of it and never
+   reaches the Value column. */
+.labels-row .mk-skbar-text { flex: 1 1 0; min-width: 0; }
 .labels-hero-figure .mk-skbar { align-self: center; border-radius: var(--bn-r); }
 .labels-hero { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--bn-2) var(--bn-6); }
 .labels-hero-figure { display: flex; align-items: baseline; gap: var(--bn-2); }
@@ -4377,6 +4379,8 @@ body { background: var(--bn-surface-2); }
 .mk-frame .bn-sheet[data-part]::before { top: var(--bn-1); right: 64px; transform: none; }
 .mk-frame [data-part][data-mk='new']::before { border-color: var(--bn-accent); color: var(--bn-accent); }
 .mk-frame [data-part].mk-inline::before { display: none; }
+/* A tag that would cover its part's text sits outside the outline, beside it. */
+.mk-frame [data-part][data-tag='side']::before { top: 0; right: auto; left: calc(100% + var(--bn-3)); transform: none; }
 /* Tags off (`&tags=0`): the screen as the person sees it, with no outline, tag or struck note. */
 .mk-frame.mk-clean [data-part] { outline: none; }
 .mk-frame.mk-clean [data-part]::before, .mk-frame.mk-clean .mk-annotation { display: none; }
@@ -4578,8 +4582,11 @@ function apply() {
       ${hidden.size ? `<p class="mk-caption">Hidden: ${[...hidden].join(', ')}. <button type="button" id="mk-unhide">Show all</button></p>` : ''}</section>`
   /* A state whose subject sits low in a scrolling sheet opens scrolled to it, as a person would. */
   const subject = stage.querySelector('.mk-frame [data-scroll-to]')
-  const pane = subject && subject.closest('.bn-overlay-body')
-  if (pane) pane.scrollTop = subject.getBoundingClientRect().top - pane.getBoundingClientRect().top - 160
+  const sheet = subject && subject.closest('.bn-overlay-body')
+  const main = !sheet && subject && subject.closest('.mk-main')
+  const below = main && subject.getBoundingClientRect().bottom > main.getBoundingClientRect().bottom - 24
+  const pane = sheet || (below ? main : null)
+  if (pane) pane.scrollTop += subject.getBoundingClientRect().top - pane.getBoundingClientRect().top - (sheet ? 160 : pane.clientHeight / 2)
   stage.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = () => writeHash({ h: [...hidden, b.dataset.hide] })))
   const un = document.getElementById('mk-unhide')
   if (un) un.onclick = () => writeHash({ h: [] })
@@ -4822,7 +4829,7 @@ function labelsSection(s, layout) {
     const r = reprintOf(i)
     const sayIt = { idle: scan, opening: scan, failed: `<span class="labels-fail" id="why-${o.id}">Banchi could not open this label's file. Nothing was bought.</span>` }
     const lead = layout === 'peek' ? `<div class="bn-ordercards"><span class="bn-mono labels-id">${o.id}</span>${countBtn(o)}</div>` : strip(o)
-    return `<li class="labels-item">${lead}<span class="labels-made">Made ${made}</span>
+    return `<li class="labels-item"${r === 'failed' ? ' data-scroll-to' : ''}>${lead}<span class="labels-made">Made ${made}</span>
       <span class="labels-word">${cell(SCAN_WORD, shown)}${ins ? `<span class="bn-pill bn-pill-outline">Insured</span>` : ''}</span>
       <span class="labels-scan">${cell(sayIt, r, 'labels-scan-cell')}</span>
       <span class="labels-act">${cell({ idle: reprintBtn('idle', o.id), opening: reprintBtn('opening', o.id), failed: reprintBtn('failed', o.id) }, r)}</span></li>`
@@ -4871,7 +4878,7 @@ function sheet(s) {
       /* Bars, not hidden text: nothing of the answer shows before it lands. Each row keeps the
          strip's box, so nothing moves when it does. */
       lead = `<div class="bn-ordercards"><span class="bn-ordercards-fan" aria-hidden="true">${'<span class="bn-thumb bn-thumb-sm" data-pending="true"></span>'.repeat(3)}</span>
-        <span class="bn-ordercards-text">${skBar(`${9 + (i % 4) * 2}rem`, 'var(--bn-fs-md)')}${skBar('8rem', 'var(--bn-fs-xs)')}</span></div>`
+        <span class="bn-ordercards-text mk-skbar-text">${skBar(`${62 + (i % 4) * 9}%`, 'var(--bn-fs-md)')}${skBar('48%', 'var(--bn-fs-xs)')}</span></div>`
     } else if (layout === 'peek') {
       const open = s === 'peek' && i === 2
       lead = `<span class="labels-id"><span>${o.id}</span>${countBtn(o, open)}${open ? peek(o, 'top: calc(100% - 8px); left: 120px;') : ''}</span>`
@@ -4889,19 +4896,19 @@ function sheet(s) {
   const heldCount = held.reduce((sum, [, os]) => sum + os.length, 0)
   const facts = (k) => `<dl class="labels-hero-facts"><div><dt>Envelope</dt><dd>${k ? skBar('4.5rem', 'var(--bn-fs-sm)') : '#10 letter'}</dd></div></dl>`
   const hero = (fig, words, k = false, ic = '') => `<div class="labels-hero"><div class="labels-hero-figure">${ic ? icon(ic, 28) : ''}${k ? skBar('3.5rem', 'var(--bn-fs-5xl)') : `<b>${fig}</b>`}<span>${words}</span></div>${facts(k)}</div>`
-  /* The fee line sits at the foot of the summary's cell, in the band the tallest state holds open. */
-  const fee = `<p class="labels-fee labels-summary-foot">Fee per your TCGTracking account. Nothing is bought until you press Make ${n} Labels.</p>`
+  /* The fee line sits directly under the figure; the cell's spare height falls below it. */
+  const fee = `<p class="labels-fee">Fee per your TCGTracking account. Nothing is bought until you press Make ${n} Labels.</p>`
   const bar = (k) => `<div class="bn-progress" role="progressbar" aria-valuenow="${k}" aria-valuemin="0" aria-valuemax="${n}" aria-label="Labels made"><span style="width:${(k / n) * 100}%"></span></div>`
   const previewSum = `${hero(n, 'envelopes to label')}${fee}`
   /* Every state's summary sits in one cell, so the list under it never moves. */
   const summary = {
-    reading: `${hero('', 'envelopes to label', true)}<p class="labels-fee labels-summary-foot">Counting the orders. Nothing is bought yet.</p>`,
+    reading: `${hero('', 'envelopes to label', true)}<p class="labels-fee">Counting the orders. Nothing is bought yet.</p>`,
     preview: previewSum, peek: previewSum, names: previewSum, unread: previewSum, again: previewSum,
     nokey: notice('danger', 'alert', 'Banchi has no TCGTracking key on this Mac, so it cannot buy labels. Add the key to Banchi\'s settings file, then press Read Again. Nothing is bought.'),
     progress: `<div class="labels-hero"><div class="labels-hero-figure"><b>5</b><span>of ${n} made</span></div></div>${bar(5)}<p class="labels-progress-line">Made one at a time, top to bottom. Stop After This Label ends it cleanly.</p>`,
     stopping: `<div class="labels-hero"><div class="labels-hero-figure"><b>5</b><span>of ${n} made</span></div></div>${bar(5)}<p class="labels-progress-line">Stopping once the label being made is done.</p>`,
     stopped: notice('info', 'info', 'Stopped after 6 labels, as you asked. 9 were not tried. Make the Other 9 asks for those only, and the 6 made are not bought twice.'),
-    receipt: `${hero(n, 'labels made', false, 'check')}<p class="labels-fee labels-summary-foot">Print them all now, or reprint one later from the Labels list.</p>`,
+    receipt: `${hero(n, 'labels made', false, 'check')}<p class="labels-fee">Print them all now, or reprint one later from the Labels list.</p>`,
     partial: notice('warn', 'alert', 'Stopped after 6 labels. TCGTracking asked Banchi to slow down, so 1 was refused and 8 were not tried. Make the Other 9 asks for those only. The 6 made are not bought twice.', { said: 'Too many requests. Retry after 60 seconds.', code: 'tracking_rate_limited' }),
   }
   const make = (k) => btn(`Make ${k} Labels`, { variant: 'primary', ic: 'mail' })
@@ -4945,8 +4952,8 @@ function page(s) {
       <label class="shipping-drop" data-mk="today" data-part="Today: the drop"><span class="shipping-drop-art" aria-hidden="true">${icon('upload', 24)}</span>
         <span class="shipping-drop-title">Drop the Export Shipping file here</span>
         <span class="shipping-drop-body">or <span class="shipping-drop-link">choose it</span>. It comes from TCGplayer's Orders → Export Shipping.</span></label>
-      <p class="shipping-empty-note mk-strike mk-annotation" data-mk="today" data-part="Today: no longer true">Nothing is saved, and the file is forgotten after 30 minutes. No buyer info shows here, only in the file you download.</p>
-      <p class="labels-nofile-note" data-mk="new" data-part="New: the note" id="nofile-note">${icon('lock', 14)}<span>Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.</span></p>
+      <p class="shipping-empty-note mk-strike mk-annotation" data-mk="today" data-part="Today: no longer true" data-tag="side">Nothing is saved, and the file is forgotten after 30 minutes. No buyer info shows here, only in the file you download.</p>
+      <p class="labels-nofile-note" data-mk="new" data-part="New: the note" data-tag="side" id="nofile-note">${icon('lock', 14)}<span>Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.</span></p>
       </div>${labelsSection(s, 'strip')}`
   } else {
     const showLabels = ['receipt', 'partial', 'stopped', 'labels', 'checking', 'reprint'].includes(s)
