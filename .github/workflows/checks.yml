@@ -434,8 +434,8 @@ jobs:
       # argument the script reads claude-settings' own tree, never this repo's, so this step names the record files the
       # PR adds and the script judges their file-name length (at most 32 characters, `.md` not counted, the `D-`, `_`
       # or `D<n>-` prefix counted). Its note-form, Seen and feel-fix checks need the no-argument form and do not run here.
-      # The step skips when the PR adds no file: an empty argument list is that no-argument form. `CI` is set so an
-      # unreadable git is red. The shared copy is the one the `uses:` lines above downloaded, as in the map job.
+      # The step skips when the PR adds no file: an empty argument list is that no-argument form. The file form reads
+      # no git, so `CI` (set as claude-settings' own step sets it) changes nothing here. The shared copy is the one the `uses:` lines above downloaded, as in the map job.
       - name: Record slug length
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
