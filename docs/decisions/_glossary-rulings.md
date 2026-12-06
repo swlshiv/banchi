@@ -25,7 +25,7 @@ Home: GLOSSARY.md
 
 **Fixtures are never modified.**
 
-**This overrides two add-only rules:** the rule that every migration step is additive, stated in `store/db.py` `migrate`, and the lossless rule in D145 (a box's bid is hidden) where it says the same.
+**This overrides two add-only rules:** the rule that every migration step is additive, stated in `store/db.py` `_upgrade`, and the lossless rule in D145 (a box's bid is hidden) where it says the same.
 
 ## Pause and fault
 
