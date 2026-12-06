@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-05T22:29:38-06:00",
+  "context": "Goal: A session can refresh your shared Claude tools without asking you each time.\nProblem (rule): you closed a pull request eleven minutes after it opened, with no reason; it would have widened the list of commands Claude may run without asking, in a public repo.\nBased on (notes): the closed pull request is https://github.com/swlshiv/banchi/pull/1114; it named a path that exists only in the cloud setup, and the settings file lists eight allowed commands, none for this refresh.\nDeparts from: the refresh asks you each time \u2014 it runs without a prompt\nWaiting on: nothing stopped; the Banchi Coordinator applies your answer.",
+  "group": "closed-prs-owed",
+  "home": "Banchi note on never-merged pull requests",
+  "kind": "decision",
+  "n": 203,
+  "options": [
+    {
+      "gain": "No wider list of allowed commands; the Coordinator reports the Mac's own install refreshes itself and stalled only once, on hand edits.",
+      "how": "The refresh keeps asking when a session starts it.",
+      "id": "leave-closed",
+      "key": "a",
+      "label": "Leave it closed",
+      "lose": "A stuck refresh still needs a session to ask you."
+    },
+    {
+      "gain": "No prompt for the refresh.",
+      "how": "The refresh command is added to the allowed list.",
+      "id": "redo-mac-path",
+      "key": "b",
+      "label": "Redo it with the Mac path",
+      "lose": "A wider list of allowed commands in a public repo."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 22,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Allow tools refresh",
+  "shown": [
+    {
+      "id": "leave-closed",
+      "key": "a",
+      "label": "Leave it closed"
+    },
+    {
+      "id": "redo-mac-path",
+      "key": "b",
+      "label": "Redo it with the Mac path"
+    }
+  ],
+  "status": "open",
+  "title": "Allow the shared-tools refresh command without asking?",
+  "why": "The refresh already runs by itself, so the wider list buys little."
+}

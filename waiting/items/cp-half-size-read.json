@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-05T22:29:38-06:00",
+  "context": "Goal: A quote dry run that does not stall.\nProblem (goal): main still reads every uncached photo at full size for the empty-slot check, so a dry run over a large new box waits for minutes; a closed pull request read them at half size and was closed as dropped.\nBased on (read): docs/debts/099-empty-slot-check-decodes-all.md:1 records the slow check as an open known gap.\nBased on (notes): the closed pull request is https://github.com/swlshiv/banchi/pull/944, closed without merging on Nov 8.\nDeparts from: main reads uncached photos at full size for the empty-slot check \u2014 reads them at half size\nWaiting on: nothing stopped; the Banchi Coordinator starts or drops the work on your answer.",
+  "group": "closed-prs-owed",
+  "home": "Banchi note on never-merged pull requests",
+  "kind": "decision",
+  "n": 202,
+  "options": [
+    {
+      "gain": "A faster dry run.",
+      "how": "The half-size read is rebuilt and timed against the current code.",
+      "id": "reopen",
+      "key": "a",
+      "label": "Reopen it as a fresh piece of work, measured on today's code",
+      "lose": "One piece of work, and the half-size read must still catch every empty slot."
+    },
+    {
+      "gain": "No work spent.",
+      "how": "Nothing changes.",
+      "id": "leave-closed",
+      "key": "b",
+      "label": "Leave it closed",
+      "lose": "The slow dry run stays."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 21,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Half-size photo read",
+  "shown": [
+    {
+      "id": "reopen",
+      "key": "a",
+      "label": "Reopen it as a fresh piece of work, measured on today's code"
+    },
+    {
+      "id": "leave-closed",
+      "key": "b",
+      "label": "Leave it closed"
+    }
+  ],
+  "status": "open",
+  "title": "Bring back the half-size photo read for the dry-run quote?",
+  "why": "The slow quote waits on you every large box, and the fix was already written once."
+}
