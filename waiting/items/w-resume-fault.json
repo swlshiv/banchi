@@ -1,9 +1,15 @@
 {
   "added": "2026-12-06T00:56:00Z",
+  "closed": "2026-12-06T05:00:40Z",
   "context": "Goal: You can tell your own pause from a fault.\nProblem (goal): Both say 'paused' and 'Resume', and whether 'Resume motion' clears a fault has not been checked.\nBased on (read): app/src/CaptureScreen.tsx:138 says 'Captures are paused' for a server fault.\nBased on (read): app/src/CaptureScreen.tsx:4924 labels the button 'Resume motion (Space)'.\nBased on (notes): your terminology audit still lists this as needing your ruling, and an unmerged draft word list had already proposed an answer.\nDeparts from: a fault halt and your own pause both say 'paused' \u2014 a fault says 'Captures stopped' with a 'Start captures again' button\nWaiting on: this wording waits on your answer. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T04:32:51.042Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 197,
   "options": [
     {
@@ -40,7 +46,7 @@
       "label": "'Captures stopped', keep the Resume button"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What does the screen call a capture halted by a fault?",
   "why": "The words then match what happened."
 }
