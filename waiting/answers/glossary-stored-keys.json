@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T05:19:23.890Z",
+  "choice": "b",
+  "item": "glossary-stored-keys",
+  "label": "B: Rename the stored names too",
+  "n": 184,
+  "note": "\"Based on (read): store/db.py:519 says every upgrade step only adds.\" this is stale",
+  "optionId": "rename-stored"
+}

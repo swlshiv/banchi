@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-06T04:33:24.959Z",
-  "choice": "none",
+  "at": "2026-12-06T05:19:23.890Z",
+  "choice": "c",
   "item": "w-model-tooltip",
-  "label": "none of these",
+  "label": "C: Just 'Paid read', no model name",
   "n": 194,
-  "note": "maybe just \"paid read\" or \"paid model\"?"
+  "note": "fuck it call it \"Banchi AI\" or something ",
+  "optionId": "paid-read-only"
 }
