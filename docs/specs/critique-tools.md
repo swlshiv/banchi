@@ -14,6 +14,10 @@ component and source file. Two tools, both dev-only: Agentation (notes and threa
    `agentation_resolve`. `agentation_watch_annotations` blocks until the next note.
 5. For exact file and line without a note: the React Grab pill (bottom-middle) turns on select mode; click an element and paste.
 
+On the owner's real store (the main checkout), once the change is on main and the checkout has synced: run
+`python3 scripts/notes-mcp.py --install` in that folder, start `claude` there and approve `agentation`, then open the
+dev site. Its notes port is the dev port plus 1000. Neither tool is in a production or demo build.
+
 Each checkout has its own notes port, the Vite port plus 1000 (`server/ports.py` `notes_port`, twin
 `app/devPort.ts` `notesPort`; `python3 scripts/notes-mcp.py --print-port`). Vite bakes it into the page, so a worktree's toolbar posts only to that
 worktree's server. The first session in a checkout starts the HTTP server; a second session finds the port taken and reads from it.
