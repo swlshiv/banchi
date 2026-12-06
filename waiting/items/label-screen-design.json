@@ -1,46 +1,61 @@
 {
-  "added": "2026-11-03T00:35:00Z",
-  "context": "Staleness check 2026-11-23 10:25 CST against main: still open. The branch is unchanged since 2026-11-02, so no designer round followed your 2026-11-03 \"none\"; the label screen is NOT BUILT on main. The Orders session says it does not own this screen: who does is open.\nGoal: a shipping label screen you are happy to use every day.\nProblem (goal): the label screen build starts only once you approve how it looks.\nBased on (notes): branch design/tcgt-labels at df8bae374 holds the Shipping mockup in 12 states and the Orders mockup in 9, each at 1440 and 820 in both themes.\nDeparts from: main \u2014 adds a shipping label screen\nWaiting on: the label screen build waits on your approval; the Banchi Coordinator sends your notes to a designer.\nThe five pictures above are the new parts of Shipping at 1440, light. Use Prev and Next to page through them, or Open full size to enlarge. The first four show the Make Labels panel, and the fifth shows the new no-file note.\nThe no-file note reads: \"Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.\"\nYour notes so far:\n2026-11-02 20:38 CST, \"I don't see anything in the photo\": the pictures were cut off. They were replaced with links.\n2026-11-03 14:43 CST, \"bring those links into this question\": the pictures are now on this card.\n2026-11-03 14:48 CST, \"none of these\": you want the cards in each order shown, on hover or some other way, and the screen does not look good enough yet. That asks for changes. banchi-coordinator sends it to the designer for another round, and this item is rewritten with the new mockups.\nAll 21 states, if you want them: https://github.com/swlshiv/banchi/tree/design/tcgt-labels/docs/design",
+  "added": "2026-12-05T19:43:41-06:00",
+  "context": "Goal: A shipping label screen you are happy to use every day, where you can see which cards were ordered.\nProblem (goal): the label screen build starts only once you approve how it looks.\nBased on (notes): you asked to see the ordered cards and said the first drawing did not look good enough.\nBased on (measured): the redrawn screen passed a design review at wide and narrow widths, light and dark.\nDeparts from: main has no label screen \u2014 adds one\nWaiting on: the label screen build waits on your approval; the Banchi Coordinator briefs it.\nThe card strip is up to three card photos, then names, then a small order number. It works on a narrow screen, which cannot hover.\nThe new no-file note reads: \"Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.\" Approving includes this wording; to reword it, write the new words in the note.\nAll drawn states: https://github.com/swlshiv/banchi/tree/design/tcgt-labels-r2/docs/design",
   "designs": [
     {
+      "drawn": 1440,
       "file": "docs/design/shipping-labels.html",
-      "label": "Make Labels, before you press",
-      "slug": "labels-preview"
+      "label": "Card strip on every order",
+      "option": "a",
+      "slug": "lbl2-strip",
+      "width": "Wide"
     },
     {
+      "drawn": 820,
       "file": "docs/design/shipping-labels.html",
-      "label": "Making the labels",
-      "slug": "labels-progress"
+      "label": "Card strip, narrow screen",
+      "option": "a",
+      "slug": "lbl2-strip-820",
+      "width": "Narrow"
     },
     {
+      "drawn": 1440,
       "file": "docs/design/shipping-labels.html",
-      "label": "Stopped part way",
-      "slug": "labels-stopped"
+      "label": "Hover peek instead of the strip",
+      "option": "c",
+      "slug": "lbl2-peek"
     },
     {
-      "file": "docs/design/shipping-labels.html",
-      "label": "Labels made",
-      "slug": "labels-receipt"
+      "drawn": 1440,
+      "file": "docs/design/orders-labels.html",
+      "label": "Orders: each order's cards",
+      "slug": "lbl2-orders"
     },
     {
+      "drawn": 1440,
       "file": "docs/design/shipping-labels.html",
       "label": "No file yet, with the new note",
-      "slug": "labels-nofile"
+      "slug": "lbl2-nofile"
     }
   ],
   "holds": "The label screen build waits on this approval.",
   "home": "docs/specs/order-pipeline.md (Screens paragraph)",
-  "id": "label-screen-design",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-03T20:48:43.293Z",
+    "note": "can it be upon hover of cards or somethign im able to see what the cards were that were ordered? also in general not the most aesthetic.. "
+  },
   "n": 120,
   "options": [
     {
-      "gain": "The screen build starts now.",
-      "how": "The screen build starts on these mockups.",
+      "design": "lbl2-strip",
+      "gain": "You see each order's cards without doing anything, on any screen.",
+      "how": "The build starts on these drawings, with photos and names on every order.",
       "id": "approve",
       "key": "a",
-      "label": "Approve as drawn",
-      "lose": "The changes your 2026-11-03 \"none of these\" asked for are not made."
+      "label": "Approve with the card strip",
+      "lose": "Each order's row is taller, so fewer fit at once.",
+      "note": "Now means: approve the redrawn screens."
     },
     {
       "gain": "It matches what you want.",
@@ -49,14 +64,23 @@
       "key": "b",
       "label": "Ask for changes",
       "lose": "Another design round before the build."
+    },
+    {
+      "design": "lbl2-peek",
+      "gain": "Shorter rows, and the peek shows set, condition and price per card.",
+      "how": "Rows show a card count, and hovering it lists the cards.",
+      "id": "approve-peek",
+      "key": "c",
+      "label": "Approve, with a hover peek instead",
+      "lose": "You must hover to see cards, and a touch screen cannot hover."
     }
   ],
   "owner": "banchi-coordinator",
   "rank": 8,
   "recommended": "a",
-  "ref": "branch design/tcgt-labels at df8bae374 (shipping label mockups)",
-  "replied": "2026-12-05T18:34:30-06:00",
-  "reply": "The Banchi Coordinator is starting a screen lane for your note: designer, builder, then design review. This stays open until it merges.",
+  "ref": "branch design/tcgt-labels-r2 at b3b17f65b (shipping label mockups)",
+  "replied": "2026-12-05T19:43:41-06:00",
+  "reply": "Redrawn: every order now shows its cards as a strip of photos and names, and a hover version is offered as a second approve choice. The screens were also restyled.",
   "repo": "swlshiv/banchi",
   "short": "Label screen design",
   "shown": [
@@ -69,9 +93,14 @@
       "id": "changes",
       "key": "b",
       "label": "Ask for changes"
+    },
+    {
+      "id": "approve-peek",
+      "key": "c",
+      "label": "Approve, with a hover peek instead"
     }
   ],
   "status": "open",
   "title": "Approve the shipping label screen design?",
-  "why": "The mockups cover every state at both widths and in both themes, and the build is waiting on them."
+  "why": "It answers your note and works on screens that cannot hover."
 }
