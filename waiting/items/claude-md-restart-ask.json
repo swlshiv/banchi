@@ -1,10 +1,16 @@
 {
   "added": "2026-12-03T16:57:51-06:00",
   "checked_with": "local_f4b73600-897b-4791-80b5-656073768bef",
+  "closed": "2026-12-06T00:50:41Z",
   "context": "Goal: you are never asked about routine server reloads.\nProblem (rule): banchi's CLAUDE.md makes every session ask you before any restart, yet a supervisor that keeps your main checkout in step with merged code (decision D176) already restarts the capture server after 5 idle minutes, so the ask only interrupts you.\nBased on (ruling): banchi's CLAUDE.md line \"Ask the owner before make up, make down, make up ARGS=--restart or make restart-now\", and your 2026-11-14 ruling \"don't wait on me for an act that can be undone\", which may be stale here: a forced restart while you are capturing still cannot be undone.\nBased on (notes): the Coordinator reports the supervisor restarted the server today at 12:55 CST on the merged code; I did not read the server's own start record.\nDeparts from: CLAUDE.md asks you before every restart \u2014 it would add \"A merged change needs no ask: the supervisor restarts on 5 idle minutes; read the capture server's pid file to confirm.\"\nWaiting on: nothing stopped; the Coordinator edits CLAUDE.md in a pull request on a.",
   "home": "banchi CLAUDE.md, Commands section",
   "id": "claude-md-restart-ask",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T00:29:07.594Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 180,
   "options": [
     {
@@ -43,7 +49,7 @@
       "label": "Keep asking every time"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Stop asking before a routine capture-server reload?",
   "why": "The supervisor already waits for your idle time, so the ask adds interruption and no safety."
 }
