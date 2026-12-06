@@ -181,7 +181,17 @@ export function capturePort(): number {
   return portFor(CAPTURE_BASE_PORT, CAPTURE_LOW)
 }
 
+// The Agentation notes server's port, a fixed 1000 above this checkout's Vite port, so it
+// rides the same slot. `server/ports.py:notes_port` is the twin and `scripts/notes-mcp.py`
+// binds it. Dev-only: nothing in a shipped build names it.
+export const NOTES_PORT_OFFSET = 1000
+
+export function notesPort(): number {
+  return devPort() + NOTES_PORT_OFFSET
+}
+
 export const DEV_PORT = devPort()
 export const DEV_URL = `http://localhost:${DEV_PORT}`
 export const CAPTURE_PORT = capturePort()
+export const NOTES_PORT = notesPort()
 export const CAPTURE_URL = `http://localhost:${CAPTURE_PORT}`

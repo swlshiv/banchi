@@ -293,6 +293,18 @@ def dev_port(root: Path = REPO_ROOT) -> int:
     return _port(root, DEV_BASE_PORT, DEV_LOW)
 
 
+# THE NOTES PORT (dev-only critique tools). The Agentation notes server, one per checkout,
+# sits a fixed 1000 above the checkout's Vite port: 6173 in the main tree, 6200-6499 in a
+# worktree. It rides the same slot, so a claimed slot moves all three ports together and
+# `app/devPort.ts:notesPort` is the twin. Nothing here binds it; `scripts/notes-mcp.py` does.
+NOTES_PORT_OFFSET = 1000
+
+
+def notes_port(root: Path = REPO_ROOT) -> int:
+    """The port this checkout's Agentation notes server listens on: `dev_port` + 1000."""
+    return dev_port(root) + NOTES_PORT_OFFSET
+
+
 def agent_label(root: Path = REPO_ROOT) -> str:
     """The LaunchAgent's label for this checkout — `make launch-agent` installs under it.
 

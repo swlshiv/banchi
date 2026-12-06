@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { CAPTURE_PORT, CAPTURE_URL, DEV_PORT } from './devPort'
+import { CAPTURE_PORT, CAPTURE_URL, DEV_PORT, NOTES_PORT } from './devPort'
 import { checkoutIdentityPlugin } from './checkoutIdentity'
 import { demoSplit } from './demoSplit'
 
@@ -29,6 +29,23 @@ import { demoSplit } from './demoSplit'
 // `server.host` so Vite answers on the LAN at all. The capture server has bound every
 // interface since it was written; Vite was the half still listening only on the loopback, so
 // the app could not be opened from the phone even though its server could be reached.
+// THE DEV SERVER'S OWN OUTBOUND FENCE for the two critique toolbars (Agentation, react-grab),
+// sent as a response header on the dev server only (`server.headers` is not read by
+// `vite build` or `vite preview`). Both tools are told not to phone home, and this makes a
+// miss visible: the browser refuses any request the page makes to an origin not listed, and
+// the console names it. `connect-src` lists this tree's own capture and notes ports on any
+// host name (the page may be opened at `banchi.lan`) and the dev socket, and `data:` (not a network call: react-grab
+// reads Vite's inline source map through `fetch` to turn a stack frame into the real source line). `style-src` and
+// `font-src` close react-grab's Google Fonts `@import`, which it injects into its own shadow
+// root. Operator-set capture servers (`VITE_CAPTURE_SERVER`) are added so that override
+// still works. Nothing else is restricted: scripts, images and frames are untouched.
+const operatorCapture = process.env.VITE_CAPTURE_SERVER ?? ''
+const DEV_CSP = [
+  `connect-src 'self' data: blob: ws: wss: http://*:${CAPTURE_PORT} http://*:${NOTES_PORT} ${operatorCapture}`.trim(),
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
+].join('; ')
+
 export default defineConfig({
   // WHERE THE BUILD WILL BE SERVED FROM, and it is a build input because only the publisher
   // knows. GitHub Pages serves a project site under `/<repo>/`, not at the root, and a bundle
@@ -44,6 +61,7 @@ export default defineConfig({
   server: {
     port: DEV_PORT,
     strictPort: true,
+    headers: { 'Content-Security-Policy': DEV_CSP },
     host: true,
     // `host: true` makes Vite LISTEN on every interface; it does not make it ACCEPT every
     // name. Vite refuses a request whose Host header it does not recognise — DNS-rebinding
@@ -62,6 +80,9 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_CAPTURE_DEFAULT': JSON.stringify(CAPTURE_URL),
     'import.meta.env.VITE_CAPTURE_PORT': JSON.stringify(CAPTURE_PORT),
+    // THIS CHECKOUT'S AGENTATION NOTES SERVER (dev only). Read inside the `import.meta.env.DEV`
+    // branch of `src/main.tsx`, which `vite build` removes, so the number is in no shipped bundle.
+    'import.meta.env.VITE_NOTES_PORT': JSON.stringify(NOTES_PORT),
     // DEFINED HERE OR IT DOES NOT FOLD, and this one is a correctness matter rather than a
     // size one. `make demo-static` builds with VITE_DEMO=1; every other build must eliminate
     // the demo branches entirely, including the dynamic `import()`s of `demoServer.ts` and

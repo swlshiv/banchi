@@ -173,6 +173,9 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/motion-literal-allow.json` — The files allowed to carry a raw motion literal. It holds none.
 - `scripts/mutate-guards.py` — A mutation runner over five of this repo's guards (guard-shell.py, silent-write-guard.py, reap.py, primary_sync.py, revert-audit.py), built because the hand-kept arm counts drift — a sentence once claimed sixteen arms over a file that held eighteen, caught by a person rather than a check.
   - Decisions: `D18`, `D42`, `D138`, `D133`, `D158`, `D305`, `D171`, `D173`
+- `scripts/notes-mcp.py` — Runs this checkout's pinned Agentation notes server for a Claude session (registered in `.mcp.json`), on `server/ports.py`'s `notes_port`, memory store, cloud and webhook settings removed. Decisions: D43.
+- `scripts/notes-mcp/package.json` — Pins `agentation-mcp`; installed only by `scripts/notes-mcp.py --install`. Decisions: D43.
+- `scripts/notes-mcp/package-lock.json` — The lockfile for the pinned notes server; `npm ci` in that folder reads it. Decisions: D43.
 - `scripts/no-owner-quotes-allow.json` — The shrinking offender list for the no-owner-quotes row: file to lane, and marker to one marker per occurrence in `docs/`.
   - Decisions: `D280`, `D318`, `D100`, `D136`, `D141`, `D287`, `D103`, `D134`, `D145`, `D155`, `D162`, `D164`, `D176`, `D179`, `D213`, `D220`, `D241`, `D242`, `D254`, `D259`, `D260`, `D264`, `D271`, `D272`, `D273`, `D291`, `D293`, `D296`, `D299`, `D300`, `D301`, `D307`
 - `scripts/offenders-prune.py` — `make offenders-prune` — delete the STALE entries from the three shrinking offender lists (`typed-interpunct-allow.json`, `markdown-spelling-allow.json`, `no-owner-quotes-allow.json`), and re-key a listed file that git's rename detection (`git diff -M` from the merge-base with origin/main) says moved.

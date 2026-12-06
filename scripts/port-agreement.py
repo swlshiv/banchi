@@ -97,6 +97,7 @@ def node_answers(paths: list[str], copies: list[str]) -> dict:
         "  slots: paths.map((p) => m.slotFor(p)),\n"
         "  devPort: m.DEV_PORT,\n"
         "  capturePort: m.CAPTURE_PORT,\n"
+        "  notesPort: m.NOTES_PORT,\n"
         "  trees,\n"
         "}));\n" % json.dumps((ROOT / "app" / "devPort.ts").as_uri())
     )
@@ -295,6 +296,7 @@ def main() -> int:
         for label, want, got in (
             ("capture port", ports.capture_port(), theirs["capturePort"]),
             ("dev port", ports.dev_port(), theirs["devPort"]),
+            ("notes port", ports.notes_port(), theirs["notesPort"]),
         ):
             if want != got:
                 failures.append(f"{label} disagrees for this checkout: python {want}, node {got}")
