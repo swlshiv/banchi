@@ -26,8 +26,20 @@ Notes live in memory (`AGENTATION_STORE=memory`) and end with the session that s
 | Agentation 3.1.2 | yes (`<App> <ReadScope> <Home> <Page> h1`) | file yes, line wrong. It reported a line in `src/kit/Page.tsx` that was the wrong place for the `<h1>`, which sits far below it. Trust the chain, not the line. |
 | React Grab 0.2.0 with `app/src/devGrab.ts` | yes | right file and line (the `Page` component's `<h1>`, in `app/src/kit/Page.tsx`) |
 
+A second check on the owner's own notes: Agentation reported `src/App.tsx` line 1544 for the sidebar's "Capture" link, but
+`app/src/App.tsx` has 1538 lines. For the empty-box message it reported `src/BoxBrowse.tsx` line 494, a comment line, while the
+element is drawn in `app/src/kit/index.tsx` (`EmptyState`). Agentation's line is not reliable here, and its file can name the wrong component.
+
 React Grab as shipped writes no line outside Next.js, and Vite's source maps leave it only a file's bare name.
 `devGrab.ts` supplies both. It depends on React Grab reading Vite's inline source map through `fetch`, which the dev CSP allows for `data:`.
+
+## Thread round trip, proved on the owner's note
+
+The owner's note "does this work" (Sidebar's "Capture" link, `<App> <Sidebar> <NavLink>`) arrived in `/pending` on the notes port
+with its component chain, CSS path and computed styles. Acknowledge, reply and resolve were applied to it, and the note ended
+`resolved` with three agent messages in its thread. Those three acts ran as the same HTTP calls the MCP tools make
+(`PATCH /annotations/<id>`, `POST /annotations/<id>/thread`), because the session that ran them had not loaded the project
+MCP server. A session that has loaded it calls the `agentation_*` tools; the earlier stdio client test covers those.
 
 ## Outbound calls
 
