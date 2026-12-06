@@ -1,9 +1,15 @@
 {
   "added": "2026-12-06T00:56:00Z",
+  "closed": "2026-12-06T06:09:00Z",
   "context": "Goal: A word that tells you whether something is your note or a safety hold.\nProblem (goal): 'Claim' names your labels on a card and also the hold a paid read puts on cards so they cannot be paid for twice.\nBased on (read): app/src/BoxOps.tsx:712 titles the editor 'Set Claims'.\nBased on (read): server/capture_server.py:5294 tells you to release the claim before a move.\nDeparts from: 'claim' is used for your labels and for the safety hold \u2014 'claim' means your labels only, and the hold is called a lock\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T05:19:23.890Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 191,
   "options": [
     {
@@ -26,6 +32,8 @@
   "owner": "banchi-coordinator",
   "rank": 10,
   "recommended": "a",
+  "replied": "2026-12-06T06:09:00Z",
+  "reply": "Filed: D331 (PR 1200, 9068d960b) records 'Claims' and 'lock'.",
   "repo": "swlshiv/banchi",
   "short": "Claims and locks",
   "shown": [
@@ -40,7 +48,7 @@
       "label": "Rename the editor title only"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should 'claim' mean only your own labels on a card?",
   "why": "A blocked move then names the real cause."
 }

@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-05T23:36:37-06:00",
+  "context": "Goal: Live critique of the site with Agentation notes and React Grab, in development only.\nProblem (goal): the local check fails at the server self-test, and CI skips draft pull requests, so only a ready pull request can show whether the failure is real.\nBased on (measured): the lane's full check run at 23:30 CST Dec 5 failed at serve-selftest after the map and docs checks were fixed; PR 1199 shows only CodeQL green and the rest skipped.\nBased on (ruling): decisions/draft-until-reviewed (2026-10-10), may be stale: it makes every PR open as a draft and CI skip drafts, which is why PR 1199 has no CI proof; it may be stale because it leaves a lane with no way to get CI on a failing local check without your ready mark.\nDeparts from: main has no critique-tools notes endpoint or React Grab \u2014 PR 1199 adds both, and you decide whether it goes ready for CI now\nWaiting on: the lane waits on your answer and keeps its two dev servers running; the lane marks the pull request ready.",
+  "home": "PR 1199 (lane:critique-tools)",
+  "kind": "decision",
+  "n": 273,
+  "options": [
+    {
+      "gain": "CI proves the failure or clears it.",
+      "how": "The lane marks the draft ready and CI runs on it.",
+      "id": "mark-ready",
+      "key": "a",
+      "label": "Mark PR 1199 ready so CI runs",
+      "links": [
+        {
+          "label": "PR 1199",
+          "url": "https://github.com/swlshiv/banchi/pull/1199"
+        }
+      ],
+      "lose": "A possibly red pull request is visible to the merge coordinator."
+    },
+    {
+      "gain": "No red pull request is shown while the cause is unknown.",
+      "how": "The lane keeps debugging the server self-test in its worktree.",
+      "id": "not-yet",
+      "key": "b",
+      "label": "Not yet, debug locally first",
+      "lose": "There is no CI proof until you say ready."
+    }
+  ],
+  "owner": "local_22f9de65-ea2c-4618-9268-e197c37c8882",
+  "rank": 92,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "PR 1199 ready?",
+  "shown": [
+    {
+      "id": "mark-ready",
+      "key": "a",
+      "label": "Mark PR 1199 ready so CI runs"
+    },
+    {
+      "id": "not-yet",
+      "key": "b",
+      "label": "Not yet, debug locally first"
+    }
+  ],
+  "status": "open",
+  "title": "Mark PR 1199 (live critique tools) ready so CI runs?",
+  "why": "CI is the only way to prove or clear the failure while the local cause is unproven."
+}

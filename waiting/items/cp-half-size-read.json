@@ -1,9 +1,15 @@
 {
   "added": "2026-12-05T22:29:38-06:00",
+  "closed": "2026-12-06T05:37:05Z",
   "context": "Goal: A quote dry run that does not stall.\nProblem (goal): main still reads every uncached photo at full size for the empty-slot check, so a dry run over a large new box waits for minutes; a closed pull request read them at half size and was closed as dropped.\nBased on (read): docs/debts/099-empty-slot-check-decodes-all.md:1 records the slow check as an open known gap.\nBased on (notes): the closed pull request is https://github.com/swlshiv/banchi/pull/944, closed without merging on Nov 8.\nDeparts from: main reads uncached photos at full size for the empty-slot check \u2014 reads them at half size\nWaiting on: nothing stopped; the Banchi Coordinator starts or drops the work on your answer.",
   "group": "closed-prs-owed",
   "home": "Banchi note on never-merged pull requests",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T04:31:59.365Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 202,
   "options": [
     {
@@ -26,6 +32,8 @@
   "owner": "banchi-coordinator",
   "rank": 21,
   "recommended": "a",
+  "replied": "2026-12-06T05:37:05Z",
+  "reply": "Filed: PR 1198 merged (f5888ad33). The empty-slot check reads a frame once; 119 s down to 18 s on 2,500 synthetic photos.",
   "repo": "swlshiv/banchi",
   "short": "Half-size photo read",
   "shown": [
@@ -40,7 +48,7 @@
       "label": "Leave it closed"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Bring back the half-size photo read for the dry-run quote?",
   "why": "The slow quote waits on you every large box, and the fix was already written once."
 }
