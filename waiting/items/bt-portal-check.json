@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-06T04:20:00Z",
+  "context": "Goal: Replace unread facts with measured ones before anything is built.\nProblem (risk): TCGplayer's help article would not load for the research lane, so fees, which seller tiers qualify and the seller-side view are unconfirmed, and only you can sign in.\nBased on (notes): the help article is at https://help.tcgplayer.com/hc/en-us/articles/44065704451479-How-Does-Envelope-Tracking-Work-for-My-TCGplayer-Orders\nDeparts from: main has no record of the slip \u2014 adds one read of your own seller portal\nWaiting on: the envelope path question gets measured facts from your answer; the barcode tracking lane records it.",
+  "group": "barcode-tracking",
+  "home": "PR 1194 (barcode tracking record)",
+  "kind": "decision",
+  "n": 200,
+  "options": [
+    {
+      "gain": "The envelope path question is decided on measured facts.",
+      "how": "Open the article, paste its text in the note, and say whether 'packing slip with tracking' shows on an eligible order.",
+      "id": "paste-article",
+      "key": "a",
+      "label": "Paste the help article text and say whether the slip shows",
+      "links": [
+        {
+          "label": "TCGplayer help article",
+          "url": "https://help.tcgplayer.com/hc/en-us/articles/44065704451479-How-Does-Envelope-Tracking-Work-for-My-TCGplayer-Orders"
+        }
+      ],
+      "lose": "A few minutes of your time."
+    },
+    {
+      "gain": "No wait.",
+      "how": "Nothing is checked.",
+      "id": "skip",
+      "key": "b",
+      "label": "Skip it and decide on the public facts",
+      "lose": "Fees and which seller tiers qualify stay unconfirmed."
+    }
+  ],
+  "owner": "local_6d572329-1d7a-4318-b60b-25172db1467e",
+  "rank": 19,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Seller portal check",
+  "shown": [
+    {
+      "id": "paste-article",
+      "key": "a",
+      "label": "Paste the help article text and say whether the slip shows"
+    },
+    {
+      "id": "skip",
+      "key": "b",
+      "label": "Skip it and decide on the public facts"
+    }
+  ],
+  "status": "open",
+  "title": "Can you check two facts in your TCGplayer seller portal?",
+  "why": "Fees decide whether the free slip beats labels, and only your portal shows them."
+}

@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-06T04:20:00Z",
+  "context": "Goal: Know where every card physically is at the shelf, with no typing.\nProblem (goal): neither TCGplayer nor TCGTracking scans a code to find or pull a card, and TCGTracking lists its pick and pack pages as coming soon, so only Banchi can build it.\nBased on (notes): TCGTracking's Assisted Pick page says coming soon: https://tcgt.help/order-management/assisted-pick/\nBased on (read): docs/specs/box-map.md:1 says the box map holds each card's place today.\nBased on (read): docs/specs/order-walk-plan.md:1 says the walk plans pulls from the Orders screen.\nDeparts from: main finds a card by the walk and the box map, with no scan \u2014 adds printed codes and a scanner step in the walk\nWaiting on: nothing stopped; the barcode tracking lane records your answer.",
+  "group": "barcode-tracking",
+  "home": "PR 1194 (barcode tracking record)",
+  "kind": "decision",
+  "n": 199,
+  "options": [
+    {
+      "gain": "No new screens while the label question is open.",
+      "how": "No scan work is started.",
+      "id": "not-now",
+      "key": "a",
+      "label": "Not now, revisit if TCGTracking ships Assisted Pick",
+      "lose": "Pulling stays by eye on the walk."
+    },
+    {
+      "gain": "A pull is confirmed by scan.",
+      "how": "A print sheet, a reader and a scan step in the walk are built.",
+      "id": "build-scan",
+      "key": "b",
+      "label": "Build position codes and scan to pull",
+      "lose": "The largest build, with a print sheet, a reader and a screen to maintain."
+    },
+    {
+      "gain": "Cheap, and a box is easier to find by eye.",
+      "how": "Each section gets a printed label.",
+      "id": "section-label",
+      "key": "c",
+      "label": "Print a section label only, with no scan",
+      "lose": "No scan check on a pull."
+    }
+  ],
+  "owner": "local_6d572329-1d7a-4318-b60b-25172db1467e",
+  "rank": 18,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Shelf scan",
+  "shown": [
+    {
+      "id": "not-now",
+      "key": "a",
+      "label": "Not now, revisit if TCGTracking ships Assisted Pick"
+    },
+    {
+      "id": "build-scan",
+      "key": "b",
+      "label": "Build position codes and scan to pull"
+    },
+    {
+      "id": "section-label",
+      "key": "c",
+      "label": "Print a section label only, with no scan"
+    }
+  ],
+  "status": "open",
+  "title": "Should Banchi build its own shelf scan?",
+  "why": "Nothing is lost by waiting, and the label question may change what is worth building."
+}

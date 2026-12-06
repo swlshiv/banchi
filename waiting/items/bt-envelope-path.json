@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-06T04:20:00Z",
+  "context": "Goal: Ship envelope orders in the fewest steps with no label spending.\nProblem (rule): your earlier ruling says to reopen the label plan if TCGplayer ships its own envelope tracking, and it now does, so you decide before any money is spent on the label build.\nBased on (ruling): decisions/D326-tcgtracking-pipe (time unknown), may be stale: it plans labels from TCGTracking for every envelope order, written before TCGplayer's free packing slip with a postal barcode.\nBased on (notes): TCGplayer's seller blog says the slip is free for domestic single-window envelope orders of $49.99 or less, rolling out from November 2: https://seller.tcgplayer.com/blog/introducing-free-tracking-for-eligible-single-windowed-envelope-orders\nBased on (notes): TCGplayer's own help article would not load for the research lane, so fees, claim terms and whether the tracking number fills in the Export Shipping file are unread; the research is in the open pull request https://github.com/swlshiv/banchi/pull/1194\nDeparts from: main plans TCGTracking labels for every envelope order, not built yet \u2014 adds TCGplayer's free packing slip as a path, or replaces the label build\nWaiting on: the label build waits on your answer; the barcode tracking lane records it.",
+  "group": "barcode-tracking",
+  "home": "PR 1194 (barcode tracking record)",
+  "kind": "decision",
+  "n": 198,
+  "options": [
+    {
+      "gain": "No label cost, and no address data goes to a third party for small orders.",
+      "how": "Small envelope orders use the free slip; the label build still covers what the slip cannot.",
+      "id": "slip-first",
+      "key": "a",
+      "label": "Use the slip first, keep labels for the rest",
+      "lose": "Two paths to maintain, and tracking is read back only for labelled orders."
+    },
+    {
+      "gain": "No key, no fee, no data leaving the store, and less to build.",
+      "how": "The label plan is withdrawn and the earlier ruling amended.",
+      "id": "slip-only",
+      "key": "b",
+      "label": "Use the slip only, drop the label build",
+      "lose": "You lose insurance and the batched envelope file, and tracking depends on TCGplayer filling the export column, which is unconfirmed."
+    },
+    {
+      "gain": "One path, already designed.",
+      "how": "The label build goes ahead as ruled.",
+      "id": "labels-only",
+      "key": "c",
+      "label": "Ignore the slip, build the labels as planned",
+      "lose": "It spends money on orders TCGplayer now covers for free."
+    }
+  ],
+  "owner": "local_6d572329-1d7a-4318-b60b-25172db1467e",
+  "rank": 17,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Envelope ship path",
+  "shown": [
+    {
+      "id": "slip-first",
+      "key": "a",
+      "label": "Use the slip first, keep labels for the rest"
+    },
+    {
+      "id": "slip-only",
+      "key": "b",
+      "label": "Use the slip only, drop the label build"
+    },
+    {
+      "id": "labels-only",
+      "key": "c",
+      "label": "Ignore the slip, build the labels as planned"
+    }
+  ],
+  "status": "open",
+  "title": "Envelope orders of $49.99 or less: which shipping path?",
+  "why": "It saves label spend on small orders and keeps your planned build for everything else."
+}
