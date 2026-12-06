@@ -89,6 +89,8 @@
     "125-exports-pile-up.md",
     "126-code-layout-hook-shapes.md",
     "127-ready-checks-skip-lint.md",
-    "128-waiting-route-creates-store.md"
+    "128-waiting-route-creates-store.md",
+    "129-compliance-rewrite-drops-marks.md",
+    "130-stale003-mark-silences-line.md"
   ]
 }

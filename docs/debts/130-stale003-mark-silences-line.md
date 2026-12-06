@@ -1,9 +1,9 @@
 ---
-id:
+id: DEBT130
 title: an ste-disable-line STALE003 mark silences its whole line, and nothing limits marks to gitignored cites
 ---
 
-## DEBT-stale003-mark-silences-line — an ste-disable-line STALE003 mark silences its whole line, and nothing limits marks to gitignored cites
+## DEBT130 — an ste-disable-line STALE003 mark silences its whole line, and nothing limits marks to gitignored cites
 
 **What.** An `ste-disable-line STALE003` mark silences STALE003 for every cite on its line, and no check limits a mark to a cite of a gitignored file, so a later mark on a line with a dead cite passes.
 

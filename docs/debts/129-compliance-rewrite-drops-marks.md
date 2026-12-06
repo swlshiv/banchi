@@ -1,9 +1,9 @@
 ---
-id:
+id: DEBT129
 title: the compliance scorecard rewrite drops its STALE003 marks, so tree-cites reds every PR
 ---
 
-## DEBT-compliance-rewrite-drops-marks — the compliance scorecard rewrite drops its STALE003 marks, so tree-cites reds every PR
+## DEBT129 — the compliance scorecard rewrite drops its STALE003 marks, so tree-cites reds every PR
 
 **What.** `docs/health/compliance.md` is rewritten on each compliance-check run, which drops the two `ste-disable-line STALE003` marks on its rows, so the shared tree check then flags two cites of a gitignored file and every pull request goes red.
 
