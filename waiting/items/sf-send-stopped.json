@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-05T22:49:32-06:00",
+  "context": "Goal: The word 'paused' always means your own pause.\nProblem (goal): your answer on captures covered captures only, and when a send to TCGplayer halts on a fault, the send card still says 'Sending is paused'.\nBased on (read): app/src/SendCard.tsx:1543 titles the card 'Sending is paused'.\nBased on (read): server/pipeline_routes.py:1087 words a fault as 'Sending is paused because one saved record cannot be read'.\nDeparts from: a send fault says 'Sending is paused' \u2014 it says 'Sending stopped'\nWaiting on: nothing stopped; the Banchi Coordinator applies your answer.",
+  "group": "glossary-words",
+  "home": "draft PR 1196 (captures stopped wording)",
+  "kind": "decision",
+  "n": 205,
+  "options": [
+    {
+      "gain": "'Paused' means your own pause everywhere.",
+      "how": "A send fault reads 'Sending stopped', the same rule as for captures.",
+      "id": "say-stopped",
+      "key": "a",
+      "label": "Yes, say 'Sending stopped' for a fault",
+      "lose": "One more wording to learn."
+    },
+    {
+      "gain": "No change.",
+      "how": "Nothing changes on the send card.",
+      "id": "leave-paused",
+      "key": "b",
+      "label": "Leave the send wording as it is",
+      "lose": "A send fault can look like something you did."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 14,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Send fault wording",
+  "shown": [
+    {
+      "id": "say-stopped",
+      "key": "a",
+      "label": "Yes, say 'Sending stopped' for a fault"
+    },
+    {
+      "id": "leave-paused",
+      "key": "b",
+      "label": "Leave the send wording as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Should a sending fault also say 'stopped' instead of 'paused'?",
+  "why": "One meaning for 'paused' everywhere, matching your answer on captures."
+}
