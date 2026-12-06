@@ -1,9 +1,15 @@
 {
   "added": "2026-12-02T23:33:39-06:00",
+  "closed": "2026-12-06T00:35:30Z",
   "context": "Goal: one home for each check.\nProblem (goal): banchi still runs its own checks that its documents match its code, and moving the rest into the settings repo all your projects share is work outside banchi, where the shared checks may miss mistakes that banchi's catch.\nBased on (ruling): your 2026-10-27 ruling that projects share one version of each tool, which may be stale: the shared checks may miss mistakes banchi's catch (unmeasured). Four shared checks need fixes first: record file names, which tool version the automated test run uses, reading side copies of the project, and 81 known false reports on out-of-date references.\nDeparts from: banchi runs its own document checks \u2014 moves them into the shared settings repo\nWaiting on: nothing stopped; the Coordinator starts a lane on a yes.",
   "home": "docs-audit lift (claude-settings)",
   "id": "docs-audit-lift-to-shared",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-03T15:18:19.503Z",
+    "choice": "none",
+    "note": "id message sim manager - gmail to even see the merits of it (it's claude-settings ) "
+  },
   "n": 175,
   "options": [
     {
@@ -26,8 +32,8 @@
   "owner": "banchi-coordinator",
   "recommended": "b",
   "ref": "banchi docs-audit",
-  "replied": "2026-12-05T18:30:10-06:00",
-  "reply": "I asked Sim Manager to judge the merits, as you said. This stays open until it answers.",
+  "replied": "2026-12-05T18:35:30-06:00",
+  "reply": "Sim Manager's verdict: keep the document checks in banchi and move nothing wholesale, since most check banchi-only facts. Next, banchi adopts two shared checks (outdated references, record names), then re-measures what its own checks still catch.",
   "repo": "swlshiv/banchi",
   "short": "Lift docs audit to share",
   "shown": [
@@ -42,7 +48,7 @@
       "label": "Not now"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Lift the rest of banchi's docs audit into claude-settings?",
   "why": "The shared checks still miss defects banchi catches, so moving rows first would lose coverage."
 }
