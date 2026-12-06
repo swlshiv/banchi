@@ -129,7 +129,7 @@ whole repo:
 ## Working agreement
 
 - Screen work: experience is everything (D307, rulings CLAUDE.md carried).
-- An owner's Opus grant goes in `.claude/settings.local.json`.
+- An owner's Opus grant goes in `.claude/settings.local.json`. <!-- ste-disable-line STALE003 -->
 - A builder commits and pushes its branch after every pass, even red. Each commit message ends with `Done:` and
   `Next:` lines, so a lane resumes from its branch alone.
 - Read `docs/decisions/` before you propose an architecture change (`scripts/decision-context.py` finds the entry,

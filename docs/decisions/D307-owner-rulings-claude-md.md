@@ -35,7 +35,7 @@ A session's role comes from its own `cs-build` tag (claude-settings decision ses
 `agent-model-cap`. Sonnet is the default and the ceiling. Plan, the built-in advisor, the designer, the design
 reviewer, the refuter and a builder's third try run Opus. Reviewers run Sonnet from round 2; round 1 uses the role's model.
 Any other Opus agent needs the owner's grant. It is said in one line first, and raised only on the owner's grant
-in `.claude/settings.local.json`.
+in `.claude/settings.local.json`. <!-- ste-disable-line STALE003 -->
 
 **A builder commits and pushes its branch after every pass, even when a check is red.**
 Each commit message ends with a `Done:` line and a `Next:` line.

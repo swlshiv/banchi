@@ -7,7 +7,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
 - `pipeline/__init__.py` — Makes `pipeline` a package.
 - `pipeline/cardladder.py` — The Card Ladder client for My Slabs: the owner's refresh token exchanged for a one-hour ID token, then one function per read point of spec `3.1` to `3.6`.
   - Decisions: `D63`, `D320`, `D319`
-- `pipeline/catalog.py` — Build-order step `9`, piece `2`'s READER: opens vendor/pokemon-tcg-data/catalog.sqlite (built by scripts/catalog-index.py) and answers cards_by_join_key, cards_by_name, card_by_id and set_by_id.
+- `pipeline/catalog.py` — Build-order step `9`, piece `2`'s READER: opens vendor/pokemon-tcg-data/catalog.sqlite (built by scripts/catalog-index.py) and answers cards_by_join_key, cards_by_name, card_by_id and set_by_id. <!-- ste-disable-line STALE003 -->
   - Decisions: `D15`, `D18`, `D77`
 - `pipeline/corpus.py` — Inventory/prices.json — ONE listing answer per SKU for the whole store, plus the standing policy (rule, basis, sub_threshold) and an optional per-run policy override.
   - Decisions: `D99`, `D9`, `D86`, `D7`, `D277`, `D8`, `D43`, `D180`, `D278`, `D100`, `D103`

@@ -419,8 +419,44 @@ jobs:
       - uses: swlshiv/claude-settings/actions/claude-md-cites@stable # tracks claude-settings stable
 
       # Named so `merge.readyChecks` can list it as `records:STE lint`: the merge tool runs this action's one home (`actions/ste-lint/run.sh`, through `bin/ste-changed`) over the changed markdown before the push.
+      #
+      # `tree-cites: 'true'` runs `lint/stale_cites.py --tree` too (decision stale-cites-whole-tree): a path a tracked
+      # Markdown file names that the tree does not hold fails, also on a line the change never touched. The range
+      # check (a path or Python name the change removed) runs in every setting. A cite of a gitignored local file
+      # carries an `ste-disable-line STALE003` mark until the shared check skips gitignored files
+      # (`docs/notes/tree-cites-gitignored-cites.md`).
       - name: STE lint
         uses: swlshiv/claude-settings/actions/ste-lint@stable # tracks claude-settings stable
+        with:
+          tree-cites: 'true'
+
+      # THE SHARED RECORD SLUG CHECK (claude-settings' `lint/check_record_slugs.py`), in its file-argument form. With no
+      # argument the script reads claude-settings' own tree, never this repo's, so this step names the record files the
+      # PR adds and the script judges their file-name length (at most 32 characters, `.md` not counted, the `D-`, `_`
+      # or `D<n>-` prefix counted). Its note-form, Seen and feel-fix checks need the no-argument form and do not run here.
+      # The step skips when the PR adds no file: an empty argument list is that no-argument form. `CI` is set so an
+      # unreadable git is red. The shared copy is the one the `uses:` lines above downloaded, as in the map job.
+      - name: Record slug length
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+          CI: "true"
+        run: |
+          set -eu
+          cached="$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings"
+          set -- "$cached"/*/
+          if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
+            echo "expected exactly one claude-settings download under $cached, found: $*" >&2
+            exit 1
+          fi
+          checker="${1%/}/lint/check_record_slugs.py"
+          git diff -z --name-only --diff-filter=A "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/added.nul"
+          added=()
+          while IFS= read -r -d '' f; do added+=("$f"); done < "$RUNNER_TEMP/added.nul"
+          if [ "${#added[@]}" -eq 0 ]; then
+            echo "Record slug length: the PR adds no file, nothing to check."
+            exit 0
+          fi
+          python3 "$checker" "${added[@]}"
 
   # THE SHARED CODE CHECK (claude-settings' `actions/code-check`). One type check and one bug lint
   # per language, read from that action's own table: ruff and mypy --strict for Python, tsc for

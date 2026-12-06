@@ -89,7 +89,7 @@ catalog lookup, the variant ladder and the cap arithmetic are the pipeline's own
 
 `make demo-record` (`scripts/demo-record.py`) spawns its own capture server over the demo store,
 on its own port. It sweeps every GET the client can build against the parameter space the store
-holds. It records every 200 response into `app/demo/bundle.json`, plus the photographs Vite
+holds. It records every 200 response into `app/demo/bundle.json`, plus the photographs Vite <!-- ste-disable-line STALE003 -->
 bundles, and it stops that server. It never starts, restarts or binds `make up`'s port, which in
 the main checkout is the owner's live process over their real inventory (D43, D138). A 404
 recorded here means that the path is not a read this demo replays.
@@ -310,7 +310,7 @@ issue on a failure only. A chunk file that is missing or unreadable fails `hold`
 closed), so nothing publishes and the alarm does open. The next weekly refresh, or `make demo-mirror` by hand, records against
 the current wire and ends the hold.
 
-`demo-freshness` and `demo-determinism` are retired (D295, the public demo is the scrubbed real store). They read `app/demo/bundle.json` as
+`demo-freshness` and `demo-determinism` are retired (D295, the public demo is the scrubbed real store). They read `app/demo/bundle.json` as <!-- ste-disable-line STALE003 -->
 the invented seed's own recorder left it, which is not what the workflow publishes. The workflow
 installs the committed mirror, and `install()` rebuilds that file from the chunks for the coverage
 spec (§8a) to read.
@@ -369,7 +369,7 @@ fine. Photos are capped at 512 MB. A buyer shows by full real name. An address n
 address field is blank. D295 is the decision. This section is the mechanism.
 
 `demo-static` depends on `demo-mirror-install`. The build step is unchanged: `VITE_DEMO=1 npx vite
-build` (§6). Every reader downstream of `app/demo/bundle.json` is unchanged too: `demoServer.ts`
+build` (§6). Every reader downstream of `app/demo/bundle.json` is unchanged too: `demoServer.ts` <!-- ste-disable-line STALE003 -->
 and the coverage spec (§8a). Only the bundle's source changed.
 
 Three commands, three machines:
