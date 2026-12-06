@@ -1540,7 +1540,7 @@ export function SendCard({
           tone="warn"
           compact
           className="send-standing send-unreadable"
-          title="Sending is paused"
+          title="Sending stopped"
           action={
             <Button size="sm" busy={releasing} disabled={releasing} onClick={() => void release(row.key)}>
               {armed === row.key ? 'Release it anyway' : 'Release this record'}
@@ -1565,7 +1565,7 @@ export function SendCard({
             <IconButton icon="undo" label="Undo" name="Put the record back" busy={releasing} disabled={releasing} onClick={() => void restore(freed)} />
           }
         >
-          Sending is open again. Undo puts the record back and pauses sending.
+          Sending is open again. Undo puts the record back and stops sending.
         </Notice>
       )}
 
