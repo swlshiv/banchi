@@ -40,6 +40,7 @@
   ],
   "holds": "The label screen build waits on this approval.",
   "home": "docs/specs/order-pipeline.md (Screens paragraph)",
+  "id": "label-screen-design",
   "kind": "decision",
   "lastAnswer": {
     "at": "2026-11-03T20:48:43.293Z",

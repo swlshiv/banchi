@@ -1,9 +1,13 @@
 {
-  "added": "2026-12-06T00:56:00Z",
+  "added": "2026-12-05T22:34:19-06:00",
   "context": "Goal: The tooltip tells the truth about what reads your photos.\nProblem (goal): The tooltip names version 4.5 while the paid read uses version 5.5; the accuracy score on record was measured on 4.5.\nBased on (read): app/src/engines.ts:18 says 'Claude Haiku 4.5'.\nBased on (read): identify/prompt.py:60 uses claude-haiku-5-5.\nBased on (notes): your terminology audit still lists this as needing your ruling, and an unmerged draft word list had already proposed an answer.\nDeparts from: the tooltip says 'Claude Haiku 4.5' \u2014 the tooltip names the model in a new way\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T04:33:24.959Z",
+    "note": "maybe just \"paid read\" or \"paid model\"?"
+  },
   "n": 194,
   "options": [
     {
@@ -21,11 +25,29 @@
       "key": "b",
       "label": "'Claude Haiku 5.5'",
       "lose": "It goes out of date at the next model change unless someone updates it."
+    },
+    {
+      "gain": "It matches the word you use for it and cannot go out of date.",
+      "how": "The tooltip names the kind of read and no model.",
+      "id": "paid-read-only",
+      "key": "c",
+      "label": "Just 'Paid read', no model name",
+      "lose": "You cannot tell from the screen which model reads."
+    },
+    {
+      "gain": "Short, and says it is a model that costs money.",
+      "how": "The tooltip says 'Paid model' and no version.",
+      "id": "paid-model",
+      "key": "d",
+      "label": "'Paid model'",
+      "lose": "'Model' is a technical word, and the tooltip still does not say which one."
     }
   ],
   "owner": "banchi-coordinator",
   "rank": 13,
-  "recommended": "a",
+  "recommended": "c",
+  "replied": "2026-12-05T22:34:19-06:00",
+  "reply": "Added two choices from your note: just 'Paid read', and 'Paid model'. I recommend 'Paid read'.",
   "repo": "swlshiv/banchi",
   "short": "Paid reader tooltip",
   "shown": [
@@ -38,9 +60,19 @@
       "id": "current-version",
       "key": "b",
       "label": "'Claude Haiku 5.5'"
+    },
+    {
+      "id": "paid-read-only",
+      "key": "c",
+      "label": "Just 'Paid read', no model name"
+    },
+    {
+      "id": "paid-model",
+      "key": "d",
+      "label": "'Paid model'"
     }
   ],
   "status": "open",
   "title": "What should the paid reader's tooltip call the model?",
-  "why": "A tooltip with no version cannot go stale."
+  "why": "It matches your own word for it and cannot go stale."
 }
