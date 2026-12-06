@@ -1,12 +1,14 @@
 {
   "added": "2026-12-05T22:34:19-06:00",
+  "closed": "2026-12-06T05:21:40Z",
   "context": "Goal: The tooltip tells the truth about what reads your photos.\nProblem (goal): The tooltip names version 4.5 while the paid read uses version 5.5; the accuracy score on record was measured on 4.5.\nBased on (read): app/src/engines.ts:18 says 'Claude Haiku 4.5'.\nBased on (read): identify/prompt.py:60 uses claude-haiku-5-5.\nBased on (notes): your terminology audit still lists this as needing your ruling, and an unmerged draft word list had already proposed an answer.\nDeparts from: the tooltip says 'Claude Haiku 4.5' \u2014 the tooltip names the model in a new way\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-06T04:33:24.959Z",
-    "note": "maybe just \"paid read\" or \"paid model\"?"
+    "at": "2026-12-06T05:19:23.890Z",
+    "choice": "c",
+    "note": "fuck it call it \"Banchi AI\" or something "
   },
   "n": 194,
   "options": [
@@ -46,8 +48,8 @@
   "owner": "banchi-coordinator",
   "rank": 13,
   "recommended": "c",
-  "replied": "2026-12-05T22:34:19-06:00",
-  "reply": "Added two choices from your note: just 'Paid read', and 'Paid model'. I recommend 'Paid read'.",
+  "replied": "2026-12-06T05:21:40Z",
+  "reply": "Filed: the paid reader's tooltip will say 'Banchi AI' and name no model. The Banchi Coordinator makes the change, and it is on the roadmap as a step.",
   "repo": "swlshiv/banchi",
   "short": "Paid reader tooltip",
   "shown": [
@@ -72,7 +74,7 @@
       "label": "'Paid model'"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should the paid reader's tooltip call the model?",
   "why": "It matches your own word for it and cannot go stale."
 }

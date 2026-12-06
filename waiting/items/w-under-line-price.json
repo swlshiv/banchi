@@ -1,9 +1,13 @@
 {
-  "added": "2026-12-06T00:56:00Z",
+  "added": "2026-12-05T23:20:45-06:00",
   "context": "Goal: The price line and the price cheap cards get have different names.\nProblem (goal): Cards worth less than your price line all list at one price, and the screen calls that price the 'floor', a word also used for the line.\nBased on (read): app/src/Pricing.tsx:4391 says cheap cards 'list at the floor'.\nDeparts from: the pricing panel says cheap cards 'list at the floor' \u2014 that price gets its own name in screen text and help\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T05:19:23.890Z",
+    "note": "Low Value Cards?"
+  },
   "n": 189,
   "options": [
     {
@@ -21,11 +25,21 @@
       "key": "b",
       "label": "'Low Card Price'",
       "lose": "Can be read as the TCGplayer low price."
+    },
+    {
+      "gain": "Says which cards it covers, in your own words.",
+      "how": "The one price for cheap cards is called Low Value Cards.",
+      "id": "low-value-cards",
+      "key": "c",
+      "label": "'Low Value Cards'",
+      "lose": "It names the cards, not the price they get."
     }
   ],
   "owner": "banchi-coordinator",
   "rank": 8,
-  "recommended": "a",
+  "recommended": "c",
+  "replied": "2026-12-05T23:20:45-06:00",
+  "reply": "Added 'Low Value Cards' from your note.",
   "repo": "swlshiv/banchi",
   "short": "Cheap card price",
   "shown": [
@@ -38,9 +52,14 @@
       "id": "low-card-price",
       "key": "b",
       "label": "'Low Card Price'"
+    },
+    {
+      "id": "low-value-cards",
+      "key": "c",
+      "label": "'Low Value Cards'"
     }
   ],
   "status": "open",
   "title": "What is the single price for cheap cards called?",
-  "why": "It cannot be confused with a market figure."
+  "why": "It is the name you suggested, and it says which cards."
 }

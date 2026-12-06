@@ -1,9 +1,13 @@
 {
-  "added": "2026-12-06T00:56:00Z",
+  "added": "2026-12-05T23:20:45-06:00",
   "context": "Goal: You know which cards cost money to read next.\nProblem (money): Review says 'Paid Look', while your draft word list calls the thing a paid read, the reading that costs money.\nBased on (read): app/src/ReviewBand.tsx:23 shows 'Waiting for a Paid Look'.\nDeparts from: the count band says 'Waiting for a Paid Look' \u2014 the count band names these cards with the words 'paid read'\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T05:19:23.890Z",
+    "note": "prob some banchi ai wording"
+  },
   "n": 187,
   "options": [
     {
@@ -21,11 +25,21 @@
       "key": "b",
       "label": "'Needs Paid Read'",
       "lose": "Sounds like a demand rather than a queue."
+    },
+    {
+      "gain": "A short name of your own for the paid reader.",
+      "how": "The label reads 'Waiting for Banchi AI', naming the paid reader as you suggested.",
+      "id": "waiting-banchi-ai",
+      "key": "c",
+      "label": "'Waiting for Banchi AI'",
+      "lose": "It no longer says that this step costs money."
     }
   ],
   "owner": "banchi-coordinator",
   "rank": 6,
-  "recommended": "a",
+  "recommended": "c",
+  "replied": "2026-12-05T23:20:45-06:00",
+  "reply": "Added 'Waiting for Banchi AI' from your note.",
   "repo": "swlshiv/banchi",
   "short": "Paid wait label",
   "shown": [
@@ -38,9 +52,14 @@
       "id": "needs-read",
       "key": "b",
       "label": "'Needs Paid Read'"
+    },
+    {
+      "id": "waiting-banchi-ai",
+      "key": "c",
+      "label": "'Waiting for Banchi AI'"
     }
   ],
   "status": "open",
   "title": "What are cards waiting for the paid reader called?",
-  "why": "It changes one word of a label you already know."
+  "why": "It uses the name you suggested for the paid reader."
 }

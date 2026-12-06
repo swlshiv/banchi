@@ -1,9 +1,13 @@
 {
-  "added": "2026-12-05T22:48:27-06:00",
-  "context": "Goal: A dry-run quote you do not wait on.\nProblem (goal): the empty-slot check went from about 2 minutes to about 18 seconds on test photos, the known gap asks for a few seconds, and more speed needs more threads, which loads the machine beside the capture server, or skipping the check in a dry run.\nBased on (measured): the Coordinator's measurement in the draft pull request https://github.com/swlshiv/banchi/pull/1198, on 2,500 synthetic photos, one run per step: 119 seconds, then 63, then 18; decoding one photo costs about 13 ms at any size.\nBased on (notes): photos from your real rig were not read, so the real time is unmeasured.\nDeparts from: main takes about 2 minutes for the check \u2014 the check takes about 18 seconds, and the known gap is closed or left open by your answer\nWaiting on: nothing stopped; the Banchi Coordinator applies your answer to the draft pull request.",
+  "added": "2026-12-05T23:20:45-06:00",
+  "context": "Goal: A dry-run quote you do not wait on.\nProblem (goal): the empty-slot check went from about 2 minutes to about 18 seconds on test photos, the known gap asks for a few seconds, and more speed needs more threads, which loads the machine beside the capture server, or skipping the check in a dry run.\nBased on (measured): the Coordinator's measurement in the draft pull request https://github.com/swlshiv/banchi/pull/1198, on 2,500 synthetic photos, one run per step: 119 seconds, then 63, then 18; decoding one photo costs about 13 ms at any size.\nBased on (read): docs/debts/099-empty-slot-check-decodes-all.md:7 says the gap closes when a measured dry run over 2,500 uncached photos takes a few seconds.\nBased on (notes): photos from your real rig were not read, so the real time is unmeasured.\nDeparts from: main takes about 2 minutes for the check \u2014 the check takes about 18 seconds, and the known gap is closed or left open by your answer\nWaiting on: nothing stopped; the Banchi Coordinator applies your answer to the draft pull request.",
   "group": "closed-prs-owed",
   "home": "draft PR 1198 (empty-slot check speed)",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T05:19:23.890Z",
+    "note": "\"the known gap asks for a few seconds,\"?"
+  },
   "n": 204,
   "options": [
     {
@@ -34,6 +38,8 @@
   "owner": "banchi-coordinator",
   "rank": 23,
   "recommended": "a",
+  "replied": "2026-12-05T23:20:45-06:00",
+  "reply": "The 'few seconds' comes from the closing condition written in the record of this known gap, now cited above. That record asks for a few seconds; the change reaches about 18 on test photos.",
   "repo": "swlshiv/banchi",
   "short": "Quote speed enough?",
   "shown": [
