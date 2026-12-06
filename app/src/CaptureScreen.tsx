@@ -135,67 +135,67 @@ const NO_CLAIM_LABEL = 'None'
  *  mean the frame the camera handed the screen was not a usable photograph. */
 const HALT_CODE_INFO: Record<string, { headline: string; resume: string }> = {
   server_busy: {
-    headline: 'Captures are paused — the server is answering too many requests right now.',
+    headline: 'Captures stopped — the server is answering too many requests right now.',
     resume: 'Nothing was read or written. Wait a moment, then resume.',
   },
   origin_not_allowed: {
-    headline: 'Captures are paused — this page is not the one the server trusts to write.',
+    headline: 'Captures stopped — this page is not the one the server trusts to write.',
     resume: 'Reload the page from the address the server expects, then resume.',
   },
   store_busy: {
-    headline: 'Captures are paused — the store is busy.',
+    headline: 'Captures stopped — the store is busy.',
     resume: 'An identify or a send is using it. Wait for it to finish, then resume.',
   },
   store_unavailable: {
-    headline: 'Captures are paused — the store could not be reached.',
+    headline: 'Captures stopped — the store could not be reached.',
     resume: 'Check that the app is still running on the Mac, then resume.',
   },
   inventory_conflict: {
-    headline: 'Captures are paused — the store disagreed with what this screen expected.',
+    headline: 'Captures stopped — the store disagreed with what this screen expected.',
     resume: 'Reload the page before you resume, so this screen reads the store fresh.',
   },
   game_invalid: {
-    headline: 'Captures are paused — this device is capturing as a game the server does not know.',
+    headline: 'Captures stopped — this device is capturing as a game the server does not know.',
     resume: 'Reload the page to pick up the current game list, then choose Game again.',
   },
   game_unverified: {
-    headline: 'Captures are paused — this game has no export to check its cards against.',
+    headline: 'Captures stopped — this game has no export to check its cards against.',
     resume: 'Choose a different game, or leave this one for a note-only capture, then resume.',
   },
   rarity_claim_invalid: {
-    headline: 'Captures are paused — the Rarity claim no longer matches this game.',
+    headline: 'Captures stopped — the Rarity claim no longer matches this game.',
     resume: 'Reopen Rarity and re-pick your claim, then resume.',
   },
   variant_invalid: {
-    headline: 'Captures are paused — the Finish claim no longer matches this game.',
+    headline: 'Captures stopped — the Finish claim no longer matches this game.',
     resume: 'Reopen Finish and re-pick your claim, then resume.',
   },
   box_required: {
-    headline: 'Captures are paused — no box reached the server.',
+    headline: 'Captures stopped — no box reached the server.',
     resume: 'Reopen the Box field and pick one again, then resume.',
   },
   box_invalid: {
-    headline: 'Captures are paused — the box number did not reach the server whole.',
+    headline: 'Captures stopped — the box number did not reach the server whole.',
     resume: 'Reopen the Box field and pick one again, then resume.',
   },
   image_required: {
-    headline: 'Captures are paused — no photograph reached the server.',
+    headline: 'Captures stopped — no photograph reached the server.',
     resume: 'Check the camera feed is live, then resume.',
   },
   image_invalid: {
-    headline: 'Captures are paused — the photograph did not reach the server intact.',
+    headline: 'Captures stopped — the photograph did not reach the server intact.',
     resume: 'Check the camera feed is live, then resume.',
   },
   image_too_large: {
-    headline: 'Captures are paused — the photograph was too large to send.',
+    headline: 'Captures stopped — the photograph was too large to send.',
     resume: 'Check the camera resolution, then resume.',
   },
   image_not_jpeg: {
-    headline: 'Captures are paused — the camera sent a frame the server will not store.',
+    headline: 'Captures stopped — the camera sent a frame the server will not store.',
     resume: 'Check the camera feed is live, then resume.',
   },
   server_error: {
-    headline: 'Captures are paused — the server hit a problem.',
+    headline: 'Captures stopped — the server hit a problem.',
     resume: 'Wait a moment, then resume. If it repeats, restart the app on the Mac.',
   },
 }
@@ -4116,7 +4116,7 @@ export function CaptureScreen() {
       icon: 'alert',
       tone: 'warn',
       // A failed save has its own notice: one notice, not two.
-      text: halt.where === 'server' && photoHeld() && triggerMode !== 'manual' ? null : 'Captures are paused. Resume them above.',
+      text: halt.where === 'server' && photoHeld() && triggerMode !== 'manual' ? null : 'Captures stopped. Resume them above.',
       fix: null,
     })
   } else {
@@ -4695,8 +4695,8 @@ export function CaptureScreen() {
             <div className="capture-halt-text">
               <h2 className="capture-halt-title">
                 {halt.ordinal === null
-                  ? 'Captures are paused — that section is gone.'
-                  : `Captures are paused — section ${halt.ordinal}${halt.name === null ? '' : ` (${halt.name})`} changed after a re-space.`}
+                  ? 'Captures stopped — that section is gone.'
+                  : `Captures stopped — section ${halt.ordinal}${halt.name === null ? '' : ` (${halt.name})`} changed after a re-space.`}
               </h2>
               <p className="capture-halt-message">
                 Nothing was written. Choose where the next capture goes, then resume.
@@ -4751,7 +4751,7 @@ export function CaptureScreen() {
             <div className="capture-halt-text">
               <h2 className="capture-halt-title">
                 {halt.where === 'camera'
-                  ? 'Captures are paused — no frame came from the camera.'
+                  ? 'Captures stopped — no frame came from the camera.'
                   /* UX-023: this used to say "the card was not recorded", a certainty the
                      next line already contradicted ("if it was already recorded..."). A
                      server halt means the response was lost, not that the write was — the
@@ -4761,7 +4761,7 @@ export function CaptureScreen() {
                      UX-076: a KNOWN code overrides this generic sentence with its own —
                      `HALT_CODE_INFO` — since a known cause is a stronger, truer headline
                      than "unconfirmed" and D196 forbids printing the code itself here. */
-                  : (haltCodeInfo?.headline ?? 'Captures are paused — check whether that card was recorded.')}
+                  : (haltCodeInfo?.headline ?? 'Captures stopped — check whether that card was recorded.')}
               </h2>
               <p className="capture-halt-message">
                 {halt.where === 'camera'
@@ -4773,7 +4773,7 @@ export function CaptureScreen() {
               {triggerMode !== 'manual' && swallowed.halted > 0 ? (
                 <p className="capture-halt-message capture-halt-count">
                   <span className="capture-inline-count">{count(swallowed.halted, 'card')}</span> may have passed the lens unrecorded
-                  while captures were paused. Set them aside and re-feed them after you resume.
+                  while captures were stopped. Set them aside and re-feed them after you resume.
                 </p>
               ) : null}
               {triggerMode !== 'manual' && halt.where === 'server' ? (

@@ -1,12 +1,14 @@
-## DEBT99 — the empty-slot check decodes every uncached photo at full size
+## DEBT99 — the empty-slot check still takes about 7 ms an uncached photograph
 
-**What.** The empty-slot check decodes each photograph that has no cached answer, at full size, before the quote is printed. `cli/cmd_identify._run` reads each of them at full size through `identify/match.py:luminance_p99`, the read behind `empty_slot`. The check runs before the dry-run quote can skip it, so a dry run pays for the whole pass. On 2,500 new cards the pass takes 100 to 300 s.
+**What.** The empty-slot check reads each photograph that has no cached answer at full size, before the quote is printed. `cli/cmd_identify._run` reads them through `identify/match.py` `luminance_p99_all`, which `_run` calls directly. The check runs before the dry-run quote can skip it, so a dry run pays for the whole pass.
 
-- **Result:** a dry run over a large new box waits for minutes before it prints a quote. The screen's quote waits with it.
-- **Not fixed because** the check is correct and catches the empty slots it was built for. Only its cost is wrong.
-- **Closes when** the dry run no longer decodes each uncached photograph at full size. A reduced decode, or no check in the dry run, would do. A measured dry run over 2,500 uncached photographs takes a few seconds. The check keeps its result on the stored photographs, with no false catch.
+- **Measured** on 2,500 synthetic 3840x2160 JPEGs (real card art on a noisy mat, not rig photographs), `identify --engine haiku --dry-run`, 15 cores: 119 s (47.7 ms a photo) before; 63 s with the exact histogram read; 18 s (7.3 ms a photo) with it on 4 threads. `match.read` no longer repeats the luminance read of a frame the dark pass read (6.3 ms a photo on 4 threads, measured on an empty index). A frame that is not dark is still opened once at the crop, which is the free reader's own read and not this debt's cost.
+- **Left:** the JPEG entropy decode, about 13 ms a photo of CPU at any scale (a 1/8-scale draft still takes 13 ms), so more threads are the only lever left. The half-size read was measured and dropped: it saves about 4 ms and can dilute thin bright lines.
+- **Result:** a dry run over 2,500 new photographs waits about 18 s before it prints a quote.
+- **Not fixed because** the check is correct and catches the empty slots it was built for. Only its cost is left.
+- **Closes when** a measured dry run over 2,500 uncached photographs takes a few seconds, on rig photographs. Options: more threads, or no check in the dry run (the quote then counts empty slots as sends).
 - **Points to** D1 (capture is dumb, batch identifies later). The check is a free step that runs before any paid send.
 
 **Note: card 2/95.** Haiku named a black photograph "Mewtwo ex" at high confidence. The owner says the card was not a Mewtwo. The dark check before any paid send now catches this class: a dark photograph is queued as an empty slot and is not sent.
 
-**Outcome at risk.** The owner waits minutes for a quote on every large new box, and may press without one.
+**Outcome at risk.** The owner waits about 18 s for a quote on a 2,500-card new box, and may press without one.

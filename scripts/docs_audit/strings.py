@@ -236,10 +236,12 @@ def _machine_words_allow() -> Dict[str, Dict[str, str]]:
     return {k: v for k, v in raw.items() if k != "_about"}
 
 
-# THE TWO NAMED EXCEPTIONS (D196, the owner's word): each engine pick's hover tooltip may name its
-# model, and the row exempts EXACTLY these two constants. An exemption covers ONE thing: a word-list
-# hit (`Haiku`, `Marqo`) in a string that equals one of the constants. A decision id, a repository
-# path or a CLI string inside that same text still fails.
+# THE ONE NAMED EXCEPTION (D196, the owner's word): the free pick's hover tooltip may name its
+# model, and only the word `Marqo` is exempt. Both constants below are READ and checked as screen
+# strings, but a hit on any other word-list word (`Haiku`) is never exempt, so the paid pick's
+# tooltip, `HAIKU_NAME_TOOLTIP`, is caught the moment it names a model. An exemption covers ONE
+# thing: a `Marqo` word-list hit in a string that equals one of the constants. A decision id, a
+# repository path or a CLI string inside that same text still fails.
 #
 # WHY THE CONSTANTS ARE THE THING CHECKED. The AST walk reads string literals at the use site. The
 # control writes `title={MATCHER_NAME_TOOLTIP}`, an identifier, and a walk cannot follow an
@@ -251,6 +253,7 @@ def _machine_words_allow() -> Dict[str, Dict[str, str]]:
 # is declared any other way is a finding, so the reader never truncates a string quietly.
 MODEL_NAME_CONSTANT_FILE = ROOT / "app" / "src" / "engines.ts"
 MODEL_NAME_CONSTANTS = ("HAIKU_NAME_TOOLTIP", "MATCHER_NAME_TOOLTIP")
+MODEL_NAME_EXEMPT_WORDS = frozenset({"marqo"})
 
 
 def _model_name_constants(
@@ -319,8 +322,12 @@ def _no_mechanism_findings(
             )
             continue
         word_hit = _NO_MECHANISM_RE.search(text)
-        if word_hit is not None and text in exception_texts:
-            continue    # the named exception covers the word-list hit only; the code checks above already ran
+        if (
+            word_hit is not None
+            and text in exception_texts
+            and all(hit.group(0).lower() in MODEL_NAME_EXEMPT_WORDS for hit in _NO_MECHANISM_RE.finditer(text))
+        ):
+            continue    # the named exception covers the matcher's word hit only; the code checks above already ran
         if word_hit is not None:
             canon = word_hit.group(0).lower()
             why = _WHY_BY_LOWER.get(canon, "")

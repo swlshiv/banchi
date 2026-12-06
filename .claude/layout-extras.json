@@ -19,12 +19,12 @@
     "vendor": {"path": "vendor"}
   },
   "rolled-out": true,
-  "waiting-page": "https://claude.ai/artifact/SGAN1BgSkSd1rSsFjzcGND",
-  "page-writer": "local_320f9051-c813-4936-a2ad-124c423394c2",
+  "waiting-page": "https://claude.ai/artifact/DCs2UMoFfYKWR4rxKLqv9N",
+  "page-writer": "local_1c34a229-213f-4fcf-a5cc-d06af8a4bca1",
   "visibility": "public",
   "artifacts": [
     {"id": "banchi-answer-desk", "role": "reference", "collections": [], "export": "artifacts/banchi-answer-desk", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/4Y1AU7esAtpAs8q183b3HT"}]},
-    {"id": "banchi-cockpit", "role": "waiting-page", "export": "waiting", "links": [{"account": "gmail", "url": "https://claude.ai/artifact/SGAN1BgSkSd1rSsFjzcGND"}, {"account": "outlook", "url": "https://claude.ai/artifact/DCs2UMoFfYKWR4rxKLqv9N"}]},
+    {"id": "banchi-cockpit", "role": "waiting-page", "export": "waiting", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/DCs2UMoFfYKWR4rxKLqv9N"}, {"account": "gmail", "url": "https://claude.ai/artifact/SGAN1BgSkSd1rSsFjzcGND"}]},
     {"id": "riftbound-card-sort", "role": "reference", "collections": [], "export": "artifacts/riftbound-card-sort", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/1orNpfgim8fQDsYHYjPMnK"}]},
     {"id": "slabs-mockups", "role": "reference", "collections": [], "export": "artifacts/slabs-mockups", "links": [{"account": "gmail", "url": "https://claude.ai/artifact/338o1cSFMdRVBguXiYPQab"}]},
     {"id": "text-box-hints", "role": "reference", "collections": [], "export": "artifacts/text-box-hints", "links": [{"account": "gmail", "url": "https://claude.ai/artifact/T1B4QRKoZFsC6Wsgyy8Jf1"}]},

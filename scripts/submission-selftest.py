@@ -84,7 +84,7 @@ def ok(what: str) -> None:
 def bad(what: str) -> None:
     global FAIL
     FAIL += 1
-    print(f"  FAIL   {what}")
+    print(f"FAIL   {what}")  # column 0: the red-run classifier reads an assertion from a FAIL line at the start of a line
 
 
 def check(condition: bool, what: str) -> bool:
@@ -832,8 +832,12 @@ def case_the_press_precheck_refuses_an_unreadable_claim() -> None:
         check(False, "_claim_conflict refuses over an unreadable claim (it returned instead)")
     except routes.PipelineRefusal as exc:
         check(
-            exc.status == HTTPStatus.CONFLICT and exc.code == "claim_unreadable" and str(exc) == routes.UNREADABLE_CLAIM_SENTENCE,
+            exc.status == HTTPStatus.CONFLICT and exc.code == "claim_unreadable",
             f"_claim_conflict refuses with claim_unreadable: {exc}",
+        )
+        check(
+            str(exc) == "Sending stopped because one saved record cannot be read. Nothing was sent.",
+            f"_claim_conflict words the refusal as the owner ruled (stopped, not paused): {exc}",
         )
 
 

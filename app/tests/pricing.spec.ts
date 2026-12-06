@@ -9665,8 +9665,8 @@ test('reread follow-on: an on-its-way answer does not outlive a later owed read 
 })
 
 /* THE SEND CARD'S OTHER WRITES, CONTROLS. Take back, dismiss, and the unreadable-claim release and restore each already read the
-   send status (`refreshLive`, GET /pipeline/sends) in a `finally`, whatever the answer. These pass by design; they hold that read
-   against a later change. */
+   send status (`refreshLive`, GET /pipeline/sends) in a `finally`, whatever the answer. They hold that read against a later
+   change, and the unreadable-record notices they stand on also pin their wording. */
 const ROLLED_SEND = sendSummary({
   stamp: '20260924-120000-cccccc',
   state: 'failed',
@@ -9709,6 +9709,7 @@ for (const failure of [
 
   test(`reread follow-on control: a Release of an unreadable record that the server fails with ${failure.label} re-reads the send status`, async ({ page }) => {
     await open(page, { sends: () => ({ ...SENDS_NONE, unreadable_claims: 1, unreadable: [STUCK_CLAIM] }) })
+    await expect(page.locator('.send-unreadable .bn-notice-title'), 'the unreadable record is titled Sending stopped, not paused').toHaveText('Sending stopped')
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify(failure.body) }))
     const sent = recordSent(page)
     await page.getByRole('button', { name: 'Release this record' }).click()
@@ -9726,6 +9727,7 @@ for (const failure of [
     await page.getByRole('button', { name: 'Release it anyway' }).click()
     const undo = page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i })
     await expect(undo, 'precondition: the released record offers Undo').toBeVisible()
+    await expect(page.locator('.send-released'), 'the released notice says Undo puts the record back and stops sending').toContainText('Undo puts the record back and stops sending.')
     const sent = recordSent(page)
     await undo.click()
     await expect.poll(() => readAfterWrite(sent, 'POST', `/pipeline/sends/unreadable/${STUCK_CLAIM.key}/restore`, '/pipeline/sends'), {

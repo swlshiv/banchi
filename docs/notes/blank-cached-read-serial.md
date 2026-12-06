@@ -1,0 +1,1 @@
+- blank-cached-read-serial: `cli/cmd_identify.py` `_run` calls `match.empty_slot` once per blank cached answer, serial and outside the thread pool, a full-size read of about 41 ms each. It is not part of DEBT99's cost.

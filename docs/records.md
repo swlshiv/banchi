@@ -21,6 +21,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D324-holdings-watch` | Banchi values the owner's investment holdings at its own prices, then flags lines of $100 or more a unit when a price signal fires. | [`docs/decisions/D324-holdings-watch.md`](../docs/decisions/D324-holdings-watch.md) |
 | `D327-waiting-page-export` | The page writer copies the waiting page's database to folder `waiting/` on the record branch, with the shared waiting-page tool. | [`docs/decisions/D327-waiting-page-export.md`](../docs/decisions/D327-waiting-page-export.md) |
 | `D328-heavy-spec-split-across-shards` | A browser spec that costs more than the mean shard load is cut in two by Playwright's own `--shard`, and each half gets a shard to itself. | [`docs/decisions/D328-heavy-spec-split-across-shards.md`](../docs/decisions/D328-heavy-spec-split-across-shards.md) |
+| `D331-glossary-rulings` | **The rulings below are settled, and every glossary term is renamed everywhere it appears, stored names included; the Pending words are not.** | [`docs/decisions/D331-glossary-rulings.md`](../docs/decisions/D331-glossary-rulings.md) |
 
 ## Build designs
 
@@ -346,7 +347,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `093-tile-presses-guard-unproven` | The guards for the "Show Held" and "Price Them" presses have never gone red. | [`docs/debts/093-tile-presses-guard-unproven.md`](../docs/debts/093-tile-presses-guard-unproven.md) |
 | `094-tile-room-four-digit-count` | The send bar's tile rooms are sized for four wide digits. | [`docs/debts/094-tile-room-four-digit-count.md`](../docs/debts/094-tile-room-four-digit-count.md) |
 | `096-fulfill-stock-art` | The owner ruled that Fulfillment shows the catalog image first, with the owner's own photo one press away (lean-server spec, section 6, Q2 and Q6). | [`docs/debts/096-fulfill-stock-art.md`](../docs/debts/096-fulfill-stock-art.md) |
-| `099-empty-slot-check-decodes-all` | The empty-slot check decodes each photograph that has no cached answer, at full size, before the quote is printed. | [`docs/debts/099-empty-slot-check-decodes-all.md`](../docs/debts/099-empty-slot-check-decodes-all.md) |
+| `099-empty-slot-check-decodes-all` | The empty-slot check reads each photograph that has no cached answer at full size, before the quote is printed. | [`docs/debts/099-empty-slot-check-decodes-all.md`](../docs/debts/099-empty-slot-check-decodes-all.md) |
 | `100-same-art-reader-shelved` | Two printings of one card can share their art. | [`docs/debts/100-same-art-reader-shelved.md`](../docs/debts/100-same-art-reader-shelved.md) |
 | `101-correction-sku-absent-from-export` | A sent copy whose SKU is missing from the live export keeps `live` at 1 or more, and the correction refuses it every time. | [`docs/debts/101-correction-sku-absent-from-export.md`](../docs/debts/101-correction-sku-absent-from-export.md) |
 | `102-send-file-outside-lock` | A send plans and writes its import file, then takes the store lock to stamp. | [`docs/debts/102-send-file-outside-lock.md`](../docs/debts/102-send-file-outside-lock.md) |

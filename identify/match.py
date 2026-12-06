@@ -84,7 +84,7 @@ TOP_N = 3
 # AN EMPTY SLOT HAS NO BRIGHT PIXEL. Measured at full size on the rig's photographs: the 99th-percentile
 # luminance (0 to 255) of seven empty-slot photographs is 75 or less, one black photograph of a retired
 # card is 4, and every other one of the 5,088 stored photographs is 127 or more (the dimmest real card).
-# The cut sits between. Read at full size (about 41 ms a photograph): a downscaled decode dilutes thin
+# The cut sits between. Read at full size, never downscaled (DEBT99 holds the cost): a downscaled decode dilutes thin
 # bright detail and would call a dark card with fine white lines empty. PONYTAIL CEILING: a fixed
 # exposure is assumed. A rig session shot far darker than the others would send its real cards to the
 # main queue as "empty", never to a wrong listing; widen with a second feature if one is ever measured.
@@ -577,6 +577,9 @@ class Request:
     strategy: str
     set_hint: Optional[str] = None
     rarity_claim: Optional[Sequence[str]] = None  # the card's own `rarity_claim` cells
+    # The photograph's `luminance_p99` when the caller already read it (the dark pass in
+    # `cli/cmd_identify.py`), so `read` does not decode the same frame twice. None: read it here.
+    p99: Optional[float] = None
 
 
 @dataclass
@@ -595,17 +598,59 @@ class Result:
     best_match: Optional[float] = None
 
 
+def _p99_from_histogram(histogram: Sequence[int]) -> Optional[float]:
+    """The 99th percentile of an 8-bit histogram, equal to `numpy.percentile(pixels, 99)` to the bit.
+
+    numpy's default is linear: it sorts the pixels, takes the two neighbours around position
+    `0.99 * (n - 1)` and interpolates between them with its own `_lerp` (the `t >= 0.5` branch
+    counts back from the upper neighbour, which keeps the result exact at both ends). Here the
+    two neighbours are read off the cumulative histogram and the same `_lerp` forms are used, so no
+    pixel is sorted (a 3840x2160 frame's sort took half the check). None for an empty image."""
+    counts = [int(c) for c in histogram]
+    total = sum(counts)
+    if total == 0:
+        return None
+    virtual = (total - 1) * (99 / 100)
+    below = int(virtual)
+    gamma = virtual - below
+    above = min(below + 1, total - 1)
+
+    def value_at(rank: int) -> int:  # the pixel value at sorted position `rank` (0-based)
+        seen = 0
+        for value, count in enumerate(counts):
+            seen += count
+            if seen > rank:
+                return value
+        return len(counts) - 1
+
+    low, high = float(value_at(below)), float(value_at(above))
+    step = high - low
+    return high - step * (1 - gamma) if gamma >= 0.5 else low + step * gamma
+
+
 def luminance_p99(photo: Path) -> Optional[float]:
     """The photograph's 99th-percentile luminance (0 to 255), at full size, or None when it will not
     open (the crop step names that `photo_unreadable`). The one read behind `empty_slot`."""
-    import numpy as np
     from PIL import Image
 
     try:
         with Image.open(photo) as image:
-            return float(np.percentile(np.asarray(image.convert("L")), 99))
+            return _p99_from_histogram(image.convert("L").histogram())
     except Exception:
         return None
+
+
+# Decoding releases the GIL, so threads share the cores. Few enough that a dry run does not starve the
+# capture server it runs beside, and each in-flight frame holds one decoded image (about 25 MB at 4K).
+LUMINANCE_WORKERS = min(4, os.cpu_count() or 1)
+
+
+def luminance_p99_all(photos: Sequence[Path], workers: int = LUMINANCE_WORKERS) -> List[Optional[float]]:
+    """`luminance_p99` of each photograph, in order, read on a thread pool (the pattern `build_index` uses)."""
+    if len(photos) < 2 or workers < 2:
+        return [luminance_p99(p) for p in photos]
+    with ThreadPoolExecutor(workers) as pool:
+        return list(pool.map(luminance_p99, photos))
 
 
 def empty_slot(photo: Path) -> bool:
@@ -912,8 +957,10 @@ def _read_chunk(
     # (`_whole_pool`) and nowhere else: a wrong hint or a missing set would give a real dark card a
     # weak score and retire it. No whole pool, no best match.
     dark: Dict[str, float] = {}
+    unread = [r for r in requests if r.p99 is None]
+    read_here = dict(zip((r.key for r in unread), luminance_p99_all([r.photo for r in unread])))
     for request in requests:
-        p99 = luminance_p99(request.photo)
+        p99 = request.p99 if request.p99 is not None else read_here[request.key]
         if p99 is not None and p99 < EMPTY_SLOT_P99:
             dark[request.key] = p99
     for request in requests:
