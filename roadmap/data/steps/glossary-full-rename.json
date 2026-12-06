@@ -1,0 +1,10 @@
+{
+  "title": "One glossary, then a full rename of retired terms",
+  "status": "todo",
+  "phase": "In flight (open PRs)",
+  "why": "One glossary on main, then a full rename of retired terms across screens, docs, records, CLI and code. Owner picked the full rename on page item 94 (2026-12-05 18:28 CST, typed to the coordinator).",
+  "note": "An Opus plan and a question workflow run in the coordinator. Blocked on page item 95, the replacement words.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-05T18:32:02-06:00"
+}
