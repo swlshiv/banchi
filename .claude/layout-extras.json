@@ -19,8 +19,8 @@
     "vendor": {"path": "vendor"}
   },
   "rolled-out": true,
-  "waiting-page": "https://claude.ai/artifact/SGAN1BgSkSd1rSsFjzcGND",
-  "page-writer": "local_320f9051-c813-4936-a2ad-124c423394c2",
+  "waiting-page": "https://claude.ai/artifact/DCs2UMoFfYKWR4rxKLqv9N",
+  "page-writer": "local_1c34a229-213f-4fcf-a5cc-d06af8a4bca1",
   "visibility": "public",
   "artifacts": [
     {"id": "banchi-answer-desk", "role": "reference", "collections": [], "export": "artifacts/banchi-answer-desk", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/4Y1AU7esAtpAs8q183b3HT"}]},
