@@ -36,6 +36,8 @@ writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<t
 
 - **Ask the owner before `make up`, `make down`, `make up ARGS=--restart` or `make restart-now`, and name the reason.**
   The capture server is threaded and holds the owner's live store (`.claude/rules/server.md`).
+  One exception: the restart that follows a merged change needs no ask. The D176 (the primary checkout syncs) supervisor fires it after
+  5 idle minutes, or at its 2-hour cap. Read `.serve/capture.pid` to confirm it. Every command above still asks.
 - `BANCHI_SERVE_SCOPE=all` and `BANCHI_GUARD_SCOPE=all` run every path-gated self-test (run-everything, not a hatch). `BANCHI_CSS_VARS=off`
   and `BANCHI_TOKEN_LITERALS=off` skip `make css-var-check` and `make token-literal-check`: owner-only.
 - `./banchi identify` costs money: `--dry-run` first. `make reap` stops what this session started
