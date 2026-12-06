@@ -1888,14 +1888,14 @@ test('the band says why when the server refuses to count', async ({ page }) => {
       body: JSON.stringify({
         error: {
           code: 'claim_unreadable',
-          message: 'Sending is paused because one saved record cannot be read. Nothing was sent.',
+          message: 'Sending stopped because one saved record cannot be read. Nothing was sent.',
         },
       }),
     }),
   )
   await open(page)
   const notice = page.locator('.review-identify-refusal')
-  await expect(notice).toContainText('saved record cannot be read')
+  await expect(notice).toContainText('Sending stopped because one saved record cannot be read. Nothing was sent.')
   await expect(press(page)).toHaveCount(0)
 })
 

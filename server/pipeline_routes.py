@@ -1084,7 +1084,7 @@ def _send_keys(captures: Sequence["sidecar.Capture"]) -> List[str]:
     return [capture.key for capture in captures if capture.has_position]
 
 
-UNREADABLE_CLAIM_SENTENCE = "Sending is paused because one saved record cannot be read. Nothing was sent."
+UNREADABLE_CLAIM_SENTENCE = "Sending stopped because one saved record cannot be read. Nothing was sent."
 
 
 def _unreadable_claim_sentence(exc: Exception) -> str:

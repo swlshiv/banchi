@@ -357,6 +357,9 @@ class Item:
     # bytes could not be READ at all. A photograph that hashed and then failed to DECODE
     # keeps its digest, so `blind` is strictly smaller than it was.
     photo_sha256: Optional[str] = None
+    # The photograph's 99th-percentile luminance from the dark pass, handed to `match.Request` so the
+    # free reader does not read it again. None until that pass runs, or when the photograph will not open.
+    p99: Optional[float] = None
     error: Optional[str] = None
     cached: bool = False
     stale_prompt: bool = False
@@ -678,6 +681,7 @@ def _match_request(item: Item) -> match.Request:
         strategy=str(item.strategy),
         set_hint=item.capture.set_hint,
         rarity_claim=item.capture.rarity_claim,
+        p99=item.p99,
     )
 
 
@@ -1453,10 +1457,11 @@ def _run(args, say) -> int:
     # `STAGE_PENDING`, so this filter must be read here and not before it.
     # AN EMPTY SLOT IS NEVER SENT, ON ANY ENGINE. `--engine haiku` skips the free reader, so the check
     # runs here, before the send list is taken. `unread` carries the reason `cli/resolve.py` reads.
-    for item in items:
-        if item.stage != STAGE_PENDING:
-            continue
-        p99 = match.luminance_p99(Path(item.capture.photo))
+    # THE READS RUN ON A THREAD POOL (`match.luminance_p99_all`), and the answer rides on the item so the free
+    # reader's `match.read` does not decode the same frame again (`Request.p99`).
+    unchecked = [i for i in items if i.stage == STAGE_PENDING]
+    for item, p99 in zip(unchecked, match.luminance_p99_all([Path(i.capture.photo) for i in unchecked])):
+        item.p99 = p99
         if p99 is not None and p99 < match.EMPTY_SLOT_P99:
             # No best match yet: the free reader's one read below ranks it, when it runs at all.
             item.unread = match.Result(item.key, False, code=UNREAD_EMPTY_SLOT, detail="the slot holds no card", p99=p99)
