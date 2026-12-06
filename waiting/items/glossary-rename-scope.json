@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:41:00Z",
+  "context": "Goal: every word on screen and in the code means one thing.\nProblem (goal): you asked for the full box and run clean-up; the glossary draft also renames many other words, and the amount of work differs a lot between the two.\nBased on (ruling): your full-rename answer on the box and run clean-up, typed on 2026-12-05.\nBased on (notes): a planning agent's reading of the glossary draft branch and of the list of 25 word clashes on main.\nDeparts from: screens and code say box and run, plus other known word clashes \u2014 the rename covers every glossary row, or box and run only\nWaiting on: the first rename work waits on your answer; the Banchi Coordinator starts it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 183,
+  "options": [
+    {
+      "gain": "One clean vocabulary everywhere.",
+      "how": "All glossary rows are renamed the same way: screens, documents, records and code.",
+      "id": "every-row",
+      "key": "a",
+      "label": "Every term in the glossary",
+      "lose": "Much more work and more questions before it is done."
+    },
+    {
+      "gain": "The fastest to finish.",
+      "how": "The other rows stay a list for later.",
+      "id": "box-run-only",
+      "key": "b",
+      "label": "Box and run only",
+      "lose": "The other clashing words stay on screen."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 1,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Rename scope",
+  "shown": [
+    {
+      "id": "every-row",
+      "key": "a",
+      "label": "Every term in the glossary"
+    },
+    {
+      "id": "box-run-only",
+      "key": "b",
+      "label": "Box and run only"
+    }
+  ],
+  "status": "open",
+  "title": "Does the full rename cover every word in the glossary draft, or only box and run?",
+  "why": "One pass leaves no second rename."
+}

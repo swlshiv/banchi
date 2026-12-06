@@ -1,8 +1,8 @@
 {
   "added": "2026-10-28T04:55:00Z",
-  "context": "Staleness check 2026-11-23 10:25 CST against main: still open (no replacement words picked in any record).\nGoal: plain words for 'box' and 'run' on every screen.\nProblem (goal): these are the words you will read every day; only you can pick them.\nBased on (notes): the sweep found no earlier pick of replacement words.\nDeparts from: main's screens say 'box' and 'run' \u2014 your new words take their place\nWaiting on: the clean-up lane waits on your answer; the Banchi Coordinator briefs it.\nThe sweep found no earlier pick of replacement words. The glossary draft and term-audit spec lean the other way ('Box everywhere', 'Run price table'), so whatever you pick here overrides them.",
-  "home": "a new decision record for the retired words",
-  "id": "cull-runs-boxes-words",
+  "context": "Staleness check 2026-12-05: still open. Your full-rename answer makes this the next pick, and both of the first two choices were found to reuse words already in use.\nGoal: plain words for 'box' and 'run' on every screen.\nProblem (goal): these are the words you will read every day; only you can pick them.\nBased on (read): docs/GLOSSARY.md:148 on the glossary draft branch retires 'drawer', and docs/GLOSSARY.md:181 there replaces 'send' with 'Post'.\nBased on (notes): 'batch' already names a set of merged code changes in your shared tools.\nDeparts from: main's screens say 'box' and 'run' \u2014 your new words take their place\nWaiting on: the rename of box and run waits on your words; the Banchi Coordinator draws new choices if you pick c.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
   "kind": "decision",
   "n": 95,
   "options": [
@@ -21,12 +21,20 @@
       "key": "b",
       "label": "Location, and batch",
       "lose": "New words to teach, and 'batch' also means the merge batches."
+    },
+    {
+      "gain": "Your pick creates no new clash.",
+      "how": "The Banchi Coordinator checks new choices against both word lists and adds them here.",
+      "id": "redraw",
+      "key": "c",
+      "label": "Draw new words that clash with nothing",
+      "lose": "One more round before the rename can start."
     }
   ],
   "owner": "banchi-coordinator",
-  "rank": 10,
-  "recommended": "a",
-  "ref": "Item 94; D56 and D153 (drawer); D180 (selection); D273 (send)",
+  "rank": 3,
+  "recommended": "c",
+  "ref": "Your full-rename answer on the box and run clean-up",
   "repo": "swlshiv/banchi",
   "shown": [
     {
@@ -38,9 +46,14 @@
       "id": "location-batch",
       "key": "b",
       "label": "Location, and batch"
+    },
+    {
+      "id": "redraw",
+      "key": "c",
+      "label": "Draw new words that clash with nothing"
     }
   ],
   "status": "open",
   "title": "Which words replace 'box' and 'run'?",
-  "why": "Both are already settled terms in the records."
+  "why": "The first two choices each reuse a word that already means something else."
 }

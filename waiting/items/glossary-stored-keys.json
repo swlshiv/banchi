@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:41:00Z",
+  "context": "Goal: the rename reaches your saved data without losing any card's details.\nProblem (cannot undo): today a store upgrade only ever adds fields; renaming box and run inside saved records breaks that, and a mistake there could lose data.\nBased on (read): store/db.py:519 says every upgrade step only adds.\nBased on (notes): a second planning agent found that renaming only the code's field name would drop the saved values when read.\nDeparts from: store upgrades only add fields \u2014 one upgrade renames the saved box and run fields after a backup, or the old names are translated when read\nWaiting on: the stored-data part of the rename waits on your answer; the Banchi Coordinator plans it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 184,
+  "options": [
+    {
+      "gain": "No stored data is touched, so no risk to your cards' details.",
+      "how": "The saved files are not changed.",
+      "id": "translate",
+      "key": "a",
+      "label": "Keep stored names and translate when read",
+      "lose": "The old words stay inside the store files."
+    },
+    {
+      "gain": "The old words are gone everywhere.",
+      "how": "Back up first; the change happens at a restart you run, with a way back.",
+      "id": "rename-stored",
+      "key": "b",
+      "label": "Rename the stored names too",
+      "lose": "A one-time risky change to your live store, and the only-add rule changes."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 2,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Stored names",
+  "shown": [
+    {
+      "id": "translate",
+      "key": "a",
+      "label": "Keep stored names and translate when read"
+    },
+    {
+      "id": "rename-stored",
+      "key": "b",
+      "label": "Rename the stored names too"
+    }
+  ],
+  "status": "open",
+  "title": "May the rename change the field names saved inside your card store?",
+  "why": "No risk to your data, and no screen shows the stored names."
+}
