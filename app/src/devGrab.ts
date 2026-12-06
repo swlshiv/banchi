@@ -43,9 +43,66 @@ const describe = async (element: Element): Promise<string> => {
   })
 }
 
+// WHY SELECT MODE HIDES PAGE CLICKS FROM AGENTATION. While Agentation's toolbar is open it reads
+// every click on the page and opens a note box, so a click meant for React Grab copied nothing.
+// Both listen on `document` (capture): React Grab from load, Agentation from when its toolbar opens.
+// A `document` listener added right after `init` therefore runs between them. While select mode is
+// on it stops the event there, and every later listener on `document` with it. Agentation's own toolbar keeps its clicks. Select mode ends on the
+// click that copies, a hair before the rest of that gesture, so the flag drops a moment late.
+const MOUSE_EVENTS = ['mousedown', 'mouseup', 'mousemove', 'click'] as const
+
+const hideClicksFromAgentation = (isOn: () => boolean): void => {
+  for (const type of MOUSE_EVENTS) {
+    document.addEventListener(
+      type,
+      (event) => {
+        if (!isOn()) return
+        const inToolbar = event
+          .composedPath()
+          .some((node) => node instanceof Element && node.tagName === 'AGENTATION-TOOLBAR')
+        if (!inToolbar) event.stopImmediatePropagation()
+      },
+      { capture: true },
+    )
+  }
+}
+
+// Agentation leaves alone any click whose path holds `data-feedback-toolbar`. React Grab's overlay
+// (one host element on `body`, with `data-react-grab`) gets that mark, so a press on the pill never
+// opens a note box. The host is made after `init`, so wait for it.
+const markGrabHost = (): void => {
+  const mark = (): boolean => {
+    const host = document.querySelector('[data-react-grab]')
+    host?.setAttribute('data-feedback-toolbar', 'true')
+    return host !== null
+  }
+  if (mark()) return
+  const watch = new MutationObserver(() => {
+    if (mark()) watch.disconnect()
+  })
+  watch.observe(document.body, { childList: true })
+  setTimeout(() => watch.disconnect(), 10_000)
+}
+
 export const startGrab = (): void => {
-  init({
+  const api = init({
     telemetry: false,
     getContent: async (elements) => (await Promise.all(elements.map(describe))).join('\n\n'),
+  })
+  markGrabHost()
+  let selecting = false
+  hideClicksFromAgentation(() => selecting)
+  api.registerPlugin({
+    name: 'hide-clicks-from-agentation',
+    hooks: {
+      onActivate: () => {
+        selecting = true
+      },
+      onDeactivate: () => {
+        setTimeout(() => {
+          selecting = false
+        }, 300)
+      },
+    },
   })
 }

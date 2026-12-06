@@ -42,17 +42,20 @@ createRoot(root).render(
 // REACT-GRAB sits beside it (`devGrab.ts`): hover an element, press Cmd+C, and the paste carries
 // the element with its components' file and line. It adds no network call that
 // `vite.config.ts`'s dev CSP does not name.
+// React Grab starts first: its click shield (`devGrab.ts`) must sit before Agentation's listeners.
 if (import.meta.env.DEV && !navigator.webdriver) {
-  void import('agentation').then(({ Agentation }) => {
-    const host = document.createElement('div')
-    document.body.append(host)
-    const override: unknown = import.meta.env.VITE_AGENTATION_ENDPOINT
-    const port: unknown = import.meta.env.VITE_NOTES_PORT
-    const endpoint =
-      typeof override === 'string' && override !== '' ? override : `http://localhost:${String(port)}`
-    createRoot(host).render(<Agentation endpoint={endpoint} />)
-  })
-  void import('./devGrab').then(({ startGrab }) => {
-    startGrab()
-  })
+  void import('./devGrab')
+    .then(({ startGrab }) => {
+      startGrab()
+    })
+    .then(() => import('agentation'))
+    .then(({ Agentation }) => {
+      const host = document.createElement('div')
+      document.body.append(host)
+      const override: unknown = import.meta.env.VITE_AGENTATION_ENDPOINT
+      const port: unknown = import.meta.env.VITE_NOTES_PORT
+      const endpoint =
+        typeof override === 'string' && override !== '' ? override : `http://localhost:${String(port)}`
+      createRoot(host).render(<Agentation endpoint={endpoint} />)
+    })
 }

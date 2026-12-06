@@ -36,10 +36,21 @@ React Grab as shipped writes no line outside Next.js, and Vite's source maps lea
 ## Thread round trip, proved on the owner's note
 
 The owner's note "does this work" (Sidebar's "Capture" link, `<App> <Sidebar> <NavLink>`) arrived in `/pending` on the notes port
-with its component chain, CSS path and computed styles. Acknowledge, reply and resolve were applied to it, and the note ended
-`resolved` with three agent messages in its thread. Those three acts ran as the same HTTP calls the MCP tools make
-(`PATCH /annotations/<id>`, `POST /annotations/<id>/thread`), because the session that ran them had not loaded the project
-MCP server. A session that has loaded it calls the `agentation_*` tools; the earlier stdio client test covers those.
+with its component chain, CSS path and computed styles. Acknowledge, reply and resolve left it `resolved` with three agent
+messages in its thread. The first pass ran as the HTTP calls the MCP tools make, because that session had not loaded the project
+MCP server. A session started afterwards had the `agentation_*` tools loaded, and `agentation_get_all_pending`,
+`agentation_acknowledge`, `agentation_reply` and `agentation_resolve` did the same on the owner's "test" note (the "No boxes yet"
+empty state). That is the real path a session uses.
+
+## React Grab and Agentation share clicks
+
+Both read page clicks on `document`. With Agentation's toolbar open, a click meant for React Grab opened Agentation's note box
+and copied nothing, so React Grab looked dead. `app/src/devGrab.ts` now (1) marks React Grab's overlay with
+`data-feedback-toolbar`, which Agentation ignores, so the pill takes its own presses, and (2) while select mode is on, stops page
+clicks before Agentation's listeners (`stopImmediatePropagation` on `document`, added right after React Grab starts; `main.tsx`
+starts React Grab first so its listener comes before Agentation's). Agentation's own toolbar keeps its clicks. Checked in the
+Browser pane with the toolbar open: the click copied the empty-state heading's component, `EmptyState` in `app/src/kit/index.tsx` (the right file, where Agentation named `BoxBrowse.tsx`), and opened no note box.
+Not checked: the Cmd+C key gesture, and the paste in a real browser tab (the pane showed the copy call, not the clipboard).
 
 ## Outbound calls
 
