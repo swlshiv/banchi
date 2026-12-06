@@ -12,6 +12,7 @@ counts what the press then retires, and the summary claims no queue move that di
 fixtures are synthetic images written to a temporary folder at run time, so no photograph is committed.
 
 INTERFACE ASSUMED (the builder may rename, then re-point here): `match.empty_slot(Path) -> bool`,
+`match.luminance_p99_all(photos, workers=...) -> list`, `match._p99_from_histogram(counts) -> float or None`,
 `match.read(requests, index, model, aspect, log, promo_games)`, which reads `index.meta` once and
 `index.pool` per printing set; `cli.cmd_identify.run`, whose paid transport is `batch.run_batch`; and
 the retire event written to `history.jsonl`. The codes and event names are asserted as the wire
@@ -32,7 +33,7 @@ import numpy as np
 from PIL import Image
 
 from harness.tests import Checks
-from harness.tests.home import isolated_home
+from harness.tests.home import isolated_home, run_folder
 from harness.tests.t7.common import answers, card_photo, entry, events_for, photo_of, quiet, refusal, tree_digest, write_export
 from identify import match
 
@@ -125,9 +126,9 @@ def check_empty_slot_keeps_thin_lines(checks: Checks) -> None:
 
 def check_read_names_empty_slot(checks: Checks) -> None:
     """A dark crop is ranked, then answered `empty_slot` with its luminance and its best raw cosine.
-    It is never accepted, however strong that cosine is."""
-    with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp)
+    It is never accepted, however strong that cosine is. A dark pass that already read the p99
+    (`Request.p99`) is taken as read: the photograph is not opened again for its luminance."""
+    with run_folder() as folder:
         result = _ranked_read(_dark_slot(folder), 0.95)
         checks.equal(result.code, CODE, "read answers the code empty_slot for a dark crop")
         checks.ok(not result.accepted, "the empty slot is not accepted, though its best match is strong")
@@ -147,6 +148,17 @@ def check_read_names_empty_slot(checks: Checks) -> None:
         result, _, _ = _read_one(folder / "absent.jpg", stub_crop=False)
         checks.equal(result.code, "photo_unreadable",
                      "a missing photograph is the named photo_unreadable failure")
+        dark = _dark_slot(folder)
+        known = _p99(dark)  # taken before the spy, so only the opens `read` makes are counted
+        with mock.patch.object(Image, "open", wraps=Image.open) as given:
+            result = _ranked_read(dark, 0.95, p99=known)
+        checks.equal(result.code, CODE, "read answers empty_slot from a p99 the dark pass already read")
+        checks.equal(getattr(result, "p99", "unset"), known, "and carries the p99 it was given")
+        checks.equal(given.call_count, 0, "and does not open the photograph again for its luminance")
+        with mock.patch.object(Image, "open", wraps=Image.open) as unread:
+            _ranked_read(dark, 0.95)
+        checks.ok(unread.call_count >= 1, "control: with no p99 given, read opens the photograph for its luminance",
+                  f"Image.open calls: {unread.call_count}")
 
 
 def _write_caps(caps: Path) -> None:
@@ -332,12 +344,13 @@ def _whole_pool_answer(index, game: str):
         return f"raised {type(exc).__name__}"
 
 
-def _ranked_read(photo: Path, top: float):
+def _ranked_read(photo: Path, top: float, p99=None):
     """One request through `match.read` with a real ranking over one set. The crop and the embed are
-    stubbed; the query is the unit vector, so the top printing's raw cosine is `top`."""
+    stubbed; the query is the unit vector, so the top printing's raw cosine is `top`. `p99` is the
+    dark pass's reading, passed as `Request.p99` when given."""
     query = np.array([1.0, 0.0], np.float32)
     index = _PoolIndex({"Set": [("1", "1", top), ("2", "2", 0.0)]})
-    request = match.Request("k", photo, "riftbound", "tcg")
+    request = match.Request("k", photo, "riftbound", "tcg", p99=p99)
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch.object(match, "_resolve_pool", lambda *_a: (("Set",), None, "")))
         stack.enter_context(mock.patch.object(match, "_crop", lambda *_a: object()))
@@ -1121,6 +1134,73 @@ def check_retired_empty_slot_owes_no_review_answer_until_undone(checks: Checks) 
         checks.equal(owed(), ["8/1", "8/2"], "and Review owes the card's question again")
 
 
+def check_p99_histogram_matches_numpy(checks: Checks) -> None:
+    """`match._p99_from_histogram` reads the 99th percentile off an 8-bit histogram and is exact against
+    `numpy.percentile(pixels, 99)`. The explicit arrays put the 99% point between two different values,
+    once on each side of the interpolation (gamma 0.91 and gamma 0.40). The random arrays run from one
+    pixel to a full frame. The histogram of no pixels has no percentile."""
+    fn = getattr(match, "_p99_from_histogram", None)
+    checks.ok(callable(fn), "identify.match exposes _p99_from_histogram",
+              "no _p99_from_histogram in identify/match.py")
+    if not callable(fn):
+        return
+    rng = np.random.default_rng(1)
+    between = {
+        "gamma 0.91, 10 and 200": np.array([10] * 9 + [200], np.uint8),
+        "gamma 0.40, 50 and 120": np.array([50] * 60 + [120], np.uint8),
+    }
+    random_arrays = {f"{size} pixels": rng.integers(0, 256, size, dtype=np.uint8)
+                     for size in (1, 2, 3, 10, 61, 255, 1000)}
+    random_arrays[f"full frame {FRAME}"] = rng.integers(0, 256, FRAME, dtype=np.uint8)
+    random_arrays["full frame, sparse bright"] = np.where(rng.random(FRAME) < 0.02, 255, 0).astype(np.uint8)
+
+    def wrong(arrays: dict) -> list:
+        out = []
+        for label, pixels in arrays.items():
+            counts = np.bincount(pixels.ravel(), minlength=256).tolist()
+            got, want = fn(counts), float(np.percentile(pixels, 99))
+            if got != want:
+                out.append(f"{label}: histogram {got!r}, numpy {want!r}")
+        return out
+
+    bad_between = wrong(between)
+    checks.ok(not bad_between, "the 99th percentile equals numpy's where it falls between two different values",
+              "\n".join(bad_between))
+    bad_random = wrong(random_arrays)
+    checks.ok(not bad_random, "the 99th percentile equals numpy's on random arrays, one pixel to a full frame",
+              "\n".join(bad_random))
+    empty = fn([0] * 256)
+    checks.ok(empty is None, "a histogram of no pixels has no 99th percentile", f"got {empty!r}")
+
+
+def check_luminance_all_keeps_order(checks: Checks) -> None:
+    """`match.luminance_p99_all` returns one reading per photograph, in the order given, on one thread
+    or on the pool. A photograph that will not open reads None, and so does a file that is not an
+    image. Flat PNG frames are lossless, so each readable reading is the frame's own value."""
+    fn = getattr(match, "luminance_p99_all", None)
+    checks.ok(callable(fn), "identify.match exposes luminance_p99_all",
+              "no luminance_p99_all in identify/match.py")
+    if not callable(fn):
+        return
+    with run_folder() as folder:
+        def flat(name: str, value: int) -> Path:
+            photo = folder / name
+            Image.new("L", FRAME, value).save(photo, "PNG")
+            return photo
+
+        junk = folder / "junk.jpg"
+        junk.write_bytes(b"not a photograph")
+        photos = [flat("a.png", 200), folder / "absent.jpg", flat("b.png", 10), junk, flat("c.png", 99)]
+        for workers in (1, 4):
+            got = fn(photos, workers=workers)
+            tag = f"workers={workers}"
+            checks.equal(got[1], None, f"{tag}: a photograph that will not open reads None")
+            checks.equal(got[3], None, f"{tag}: a file that is not an image reads None")
+            checks.equal([got[0], got[2], got[4]], [200.0, 10.0, 99.0],
+                         f"{tag}: the readings come back in the order of the photographs")
+        checks.equal(fn([]), [], "no photographs read no readings")
+
+
 CHECKS = (
     check_empty_slot_fixtures,
     check_empty_slot_boundary,
@@ -1151,4 +1231,6 @@ CHECKS = (
     check_quote_counts_what_the_press_retires,
     check_summary_claims_no_queue_move_that_did_not_happen,
     check_retired_empty_slot_owes_no_review_answer_until_undone,
+    check_p99_histogram_matches_numpy,
+    check_luminance_all_keeps_order,
 )
