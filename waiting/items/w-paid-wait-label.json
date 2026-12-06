@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:56:00Z",
+  "context": "Goal: You know which cards cost money to read next.\nProblem (money): Review says 'Paid Look', while your draft word list calls the thing a paid read, the reading that costs money.\nBased on (read): app/src/ReviewBand.tsx:23 shows 'Waiting for a Paid Look'.\nDeparts from: the count band says 'Waiting for a Paid Look' \u2014 the count band names these cards with the words 'paid read'\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 187,
+  "options": [
+    {
+      "gain": "Matches the name of the press that costs money.",
+      "how": "One word changes in the label.",
+      "id": "waiting-read",
+      "key": "a",
+      "label": "'Waiting for a Paid Read'",
+      "lose": "Slightly long for a count label."
+    },
+    {
+      "gain": "Takes less room.",
+      "how": "A shorter label.",
+      "id": "needs-read",
+      "key": "b",
+      "label": "'Needs Paid Read'",
+      "lose": "Sounds like a demand rather than a queue."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 6,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Paid wait label",
+  "shown": [
+    {
+      "id": "waiting-read",
+      "key": "a",
+      "label": "'Waiting for a Paid Read'"
+    },
+    {
+      "id": "needs-read",
+      "key": "b",
+      "label": "'Needs Paid Read'"
+    }
+  ],
+  "status": "open",
+  "title": "What are cards waiting for the paid reader called?",
+  "why": "It changes one word of a label you already know."
+}

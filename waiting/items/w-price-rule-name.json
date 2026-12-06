@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:56:00Z",
+  "context": "Goal: One name for the setting that prices cards at or over your price line.\nProblem (goal): The panel is titled 'Pricing rule' and its parts use other forms of the name.\nBased on (read): app/src/Pricing.tsx:4384 titles the panel 'Pricing rule'.\nDeparts from: the panel is titled 'Pricing rule' \u2014 the panel and its headings say 'Price Rule'\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 190,
+  "options": [
+    {
+      "gain": "One name everywhere.",
+      "how": "Title and headings say Price Rule.",
+      "id": "price-rule",
+      "key": "a",
+      "label": "Use 'Price Rule'",
+      "lose": "A small relabel to notice."
+    },
+    {
+      "gain": "Matches the title you know.",
+      "how": "Title and headings say Pricing Rule.",
+      "id": "pricing-rule",
+      "key": "b",
+      "label": "Use 'Pricing Rule'",
+      "lose": "Differs from your draft word list."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 9,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Price Rule name",
+  "shown": [
+    {
+      "id": "price-rule",
+      "key": "a",
+      "label": "Use 'Price Rule'"
+    },
+    {
+      "id": "pricing-rule",
+      "key": "b",
+      "label": "Use 'Pricing Rule'"
+    }
+  ],
+  "status": "open",
+  "title": "Should the pricing setting be named 'Price Rule'?",
+  "why": "It matches the draft word list and is shorter."
+}

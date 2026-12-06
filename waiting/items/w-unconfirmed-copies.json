@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:56:00Z",
+  "context": "Goal: You can tell at a glance which copies may not be for sale.\nProblem (goal): The copies that have a 'Take Back' button have no single short name.\nBased on (read): app/src/SendCard.tsx:990 says copies were 'written, not confirmed at TCGplayer'.\nDeparts from: the send card says copies were written, not confirmed at TCGplayer \u2014 one short name is used for this group everywhere\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 188,
+  "options": [
+    {
+      "gain": "Short, and says a later check may still find them.",
+      "how": "A check has not found them live.",
+      "id": "not-found-yet",
+      "key": "a",
+      "label": "'Not found yet'",
+      "lose": "Does not say the copies were written to a file."
+    },
+    {
+      "gain": "Close to today's wording.",
+      "how": "The words you see now, shortened.",
+      "id": "not-confirmed",
+      "key": "b",
+      "label": "'Not confirmed'",
+      "lose": "Does not suggest that a later check may find them."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 7,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Unconfirmed copies",
+  "shown": [
+    {
+      "id": "not-found-yet",
+      "key": "a",
+      "label": "'Not found yet'"
+    },
+    {
+      "id": "not-confirmed",
+      "key": "b",
+      "label": "'Not confirmed'"
+    }
+  ],
+  "status": "open",
+  "title": "What are copies sent but not seen at TCGplayer called?",
+  "why": "It is short and does not claim the copies failed."
+}

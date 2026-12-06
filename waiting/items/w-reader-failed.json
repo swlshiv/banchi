@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T00:56:00Z",
+  "context": "Goal: You know why a card was skipped and what to do.\nProblem (goal): The count band says some cards were 'set aside', which does not say that the free reader, the one that runs on your Mac, failed on them.\nBased on (read): app/src/ReviewBand.tsx:160 shows a count 'set aside'.\nDeparts from: the count band says cards were 'set aside' \u2014 the band says the free reader failed on those photos\nWaiting on: this wording waits on your answer; if you pick box and run only for the rename, it can wait. The Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 192,
+  "options": [
+    {
+      "gain": "Says what went wrong.",
+      "how": "The band names the failure.",
+      "id": "reader-failed",
+      "key": "a",
+      "label": "'Reader failed'",
+      "lose": "Sounds more alarming."
+    },
+    {
+      "gain": "Points you to retake the photo.",
+      "how": "The band blames the photo.",
+      "id": "not-readable",
+      "key": "b",
+      "label": "'Not readable'",
+      "lose": "Blames the photo when the cause is unproven."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 11,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Crashed photo label",
+  "shown": [
+    {
+      "id": "reader-failed",
+      "key": "a",
+      "label": "'Reader failed'"
+    },
+    {
+      "id": "not-readable",
+      "key": "b",
+      "label": "'Not readable'"
+    }
+  ],
+  "status": "open",
+  "title": "What are photos the free reader crashed on called?",
+  "why": "It states the known fact without guessing at the cause."
+}
