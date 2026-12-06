@@ -1565,7 +1565,7 @@ test('an unmapped code falls back to the honest, hedged sentence', async ({ page
   await page.keyboard.press('c')
 
   await expect(page.locator('.capture-halt-title')).toHaveText(
-    'Captures are paused — check whether that card was recorded.',
+    'Captures stopped — check whether that card was recorded.',
   )
   await expect(page.locator('.capture-halt-code')).toHaveText('a_code_this_roster_does_not_know')
 })
