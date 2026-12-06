@@ -1,0 +1,10 @@
+{
+  "title": "A fault halt says Captures stopped, the Resume button unchanged",
+  "status": "todo",
+  "phase": "In flight (open PRs)",
+  "why": "Page item 197, answer b (owner, 22:32 CST Dec 5). Lane fault-says-stopped (Coordinator's builder): the fault message reads 'Captures stopped'; the Resume button is unchanged.",
+  "note": "Taken by the Banchi Coordinator 2026-12-05.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-05T22:36:19-06:00"
+}
