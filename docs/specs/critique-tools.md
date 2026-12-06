@@ -6,7 +6,7 @@ component and source file. Two tools, both dev-only: Agentation (notes and threa
 ## How a session connects to the notes
 
 1. `python3 scripts/notes-mcp.py --install` once per checkout. It runs `npm ci` in `scripts/notes-mcp/`
-   (pinned `agentation-mcp`). The script launches nothing until this is done.
+   (pinned `agentation-mcp`; install scripts are off). The notes server binds 127.0.0.1 only. The script launches nothing until this is done.
 2. Start `claude` in the checkout. `.mcp.json` registers `agentation`, which runs `scripts/notes-mcp.py`. Approve the
    project server when Claude Code asks.
 3. `make dev`, open the site, click the Agentation button (bottom-right), click an element, type, press Return.
@@ -66,7 +66,7 @@ Not checked: the Cmd+C key gesture, and the paste in a real browser tab (the pan
 | `react-grab.com/open-file?url=<local path>` | not in `core`; the dev CSP does not name it |
 | `agentation-mcp-cloud.vercel.app` | only with `AGENTATION_API_KEY`, which the launcher removes |
 | Webhooks | only with `AGENTATION_WEBHOOK_URL` or `AGENTATION_WEBHOOKS`, which the launcher removes |
-| `npm ci` in `scripts/notes-mcp/` | npm registry, and GitHub releases for `better-sqlite3`'s prebuilt binary; only on `--install` |
+| `npm ci --ignore-scripts` in `scripts/notes-mcp/` | npm registry only (install scripts off, so no GitHub fetch for `better-sqlite3`); only on `--install` |
 
 The dev CSP (`vite.config.ts` `DEV_CSP`) lists the only origins the page may reach. No Agentation or React Grab
 code, and none of their ports, is in the production or demo bundle (`make` builds checked, see the PR).

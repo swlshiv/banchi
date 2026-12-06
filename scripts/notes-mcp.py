@@ -21,9 +21,11 @@ WHAT IT SETS, and why each one is not left to the caller's environment:
     removed. The first switches the server into the vendor's cloud mode; the next two send
     every note to a URL; the last opens the port to the LAN. None is wanted.
 
-`--print-port` prints the port and exits. `--install` runs `npm ci` in `scripts/notes-mcp/`
-(it fetches from the npm registry, and `better-sqlite3` fetches a prebuilt binary from GitHub
-releases); a launch without the install refuses, so the fetch never happens by surprise.
+`--print-port` prints the port and exits. `--install` runs `npm ci --ignore-scripts` in
+`scripts/notes-mcp/` (it fetches from the npm registry only: install scripts are off, so
+`better-sqlite3` does not fetch its prebuilt binary from GitHub, and the memory store never
+loads it); a launch without the install refuses, so the fetch never happens by surprise.
+The server binds 127.0.0.1 only (`--host`), never every interface.
 """
 
 from __future__ import annotations
@@ -49,7 +51,7 @@ def main(argv: list[str]) -> int:
         print(port)
         return 0
     if "--install" in argv:
-        return subprocess.run(["npm", "ci", "--prefix", str(PKG_DIR)], check=False).returncode
+        return subprocess.run(["npm", "ci", "--ignore-scripts", "--prefix", str(PKG_DIR)], check=False).returncode
     if not CLI.is_file():
         print(
             "notes-mcp: agentation-mcp is not installed. Run: python3 scripts/notes-mcp.py --install",
@@ -59,7 +61,7 @@ def main(argv: list[str]) -> int:
     env = {k: v for k, v in os.environ.items() if k not in DROPPED_ENV}
     env["AGENTATION_STORE"] = "memory"
     node = os.environ.get("NODE", "node")
-    os.execvpe(node, [node, str(CLI), "server", "--port", str(port)], env)
+    os.execvpe(node, [node, str(CLI), "server", "--port", str(port), "--host", "127.0.0.1"], env)
     return 1  # unreachable
 
 
