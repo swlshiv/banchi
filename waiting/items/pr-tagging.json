@@ -1,0 +1,58 @@
+{
+  "added": "2026-12-05T22:21:45-06:00",
+  "context": "Goal: Every Banchi pull request that never merged says what kind it was and why it never landed, so you can see what ought to have landed.\nProblem (rule): the shared tools read the reason from a pointer line in a pull request comment, and tagging writes to Banchi's public pull requests.\nBased on (notes): your earlier answer for the shared tools was that closed pull requests from before November 14 stay marked unknown, and their own label writer is switched off.\nBased on (measured): 45 closed unmerged Banchi pull requests and 1 open draft, read from GitHub at 22:20 CST Dec 5; a read-only classifier is working out each one's reason now.\nDeparts from: unmerged Banchi pull requests carry no type or reason labels \u2014 each gets type and reason labels, and a one-line comment saying why\nWaiting on: the classification runs meanwhile; nothing is written to GitHub until you answer; the Banchi Coordinator does the tagging.",
+  "home": "Banchi note on never-merged pull requests",
+  "kind": "decision",
+  "n": 201,
+  "options": [
+    {
+      "gain": "The same form the shared tools read, so their audits count Banchi too, and each pull request shows its reason.",
+      "how": "Each never-merged pull request gets a type label, a reason label and one comment saying why.",
+      "id": "labels-comment",
+      "key": "a",
+      "label": "Add labels and one pointer comment per pull request",
+      "lose": "45 public comments on old pull requests, which send notification emails to anyone watching."
+    },
+    {
+      "gain": "Quiet, with no notifications.",
+      "how": "Each gets a type label and a reason label, and the detail goes in a Banchi note.",
+      "id": "labels-only",
+      "key": "b",
+      "label": "Add labels only, no comments",
+      "lose": "The detail, such as which pull request replaced it, lives only in a Banchi note, and the shared tools read every one as unknown."
+    },
+    {
+      "gain": "Nothing public changes.",
+      "how": "The table of types and reasons is kept as a note in the repo.",
+      "id": "note-only",
+      "key": "c",
+      "label": "Write nothing to GitHub, keep a Banchi note only",
+      "lose": "The pull requests themselves stay untagged."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 20,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Tag unmerged PRs",
+  "shown": [
+    {
+      "id": "labels-comment",
+      "key": "a",
+      "label": "Add labels and one pointer comment per pull request"
+    },
+    {
+      "id": "labels-only",
+      "key": "b",
+      "label": "Add labels only, no comments"
+    },
+    {
+      "id": "note-only",
+      "key": "c",
+      "label": "Write nothing to GitHub, keep a Banchi note only"
+    }
+  ],
+  "status": "open",
+  "title": "How should the 45 never-merged pull requests be tagged?",
+  "why": "It uses the form the shared tools already read, and the notification cost is a one-time burst."
+}
