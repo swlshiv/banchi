@@ -12,12 +12,16 @@ no store data.
    inventory row. A search for an inventory or pick barcode found none (sources S1, S2, S9).
 2. **TCGTracking's barcode is the same kind of thing, and older.** It prints an IMb on its own
    envelope PDF. Its card scanner is a separate tool that names cards, and its pick and pack pages
-   are empty placeholders (S4, S5, S6, S7). Its Chrome extension, the Bridge, is the only inventory
-   path, and it works by reading and writing the TCGplayer seller portal as the seller (S8).
-3. **They do not clearly work together.** TCGplayer does not allow the IMb on custom or third-party
-   packing slips (S2, a reviewer's claim, unconfirmed against TCGplayer's own page). No page read
-   says TCGTracking supports TCGplayer's slip barcode or syncs its tracking number. Both vendors
-   issue a barcode per order, so one envelope carries one or the other, never both (inference).
+   are empty placeholders (S4, S5, S6, S7). It does have its own inventory with shelf, box and divider
+   locations, off by default (S12), and a Chrome extension, the Bridge, that reads and writes the
+   TCGplayer seller portal as the seller (S8). None of these pages is TCGTracking's own site: the
+   help pages say they are community-run and not affiliated (S12).
+3. **They do not clearly work together.** TCGplayer's own help page says the slip must come from
+   TCGplayer and no barcode can go on a custom or third-party slip (S11). TCGTracking's changelog
+   says it can "add IMB to packslips" it is given (S13, an Aug 2025 entry that predates TCGplayer's
+   barcode). A rival says a slip that already has TCGplayer's barcode is left alone, because two
+   barcodes in one window can confuse USPS (S14). No page read says TCGTracking syncs TCGplayer's
+   tracking number. One envelope carries one barcode, never both (S11, S14).
 
 **D326's own reopen sentence has fired.** `docs/decisions/D326-tcgtracking-pipe.md` says to reopen if
 TCGplayer ships its own envelope tracking. TCGplayer did (S1). Banchi's label work (`T4`, `T5` in
@@ -30,13 +34,13 @@ TCGplayer ships its own envelope tracking. TCGplayer did (S1). Banchi's label wo
 | Question | TCGplayer's slip barcode | TCGTracking | Good for Banchi |
 |---|---|---|---|
 | What is scanned | Nothing by the seller. USPS scans the IMb on the envelope (S1) | Cards: its scanner names a card from the camera (S6). Envelopes: USPS scans the IMb (S7) | Every card's place is known without a human typing it (capture, then identify, then position) |
-| What is printed | Packing slip with an IMb below the address, letter paper, 100% scale, #10 single-window envelope (S1, S2) | Envelope PDF with a unique IMb per order, in #10, A2, 6x9 and PWE sizes, up to 100 orders a batch (S7); carrier labels bought through EasyPost (S7, S3) | A label per order that Banchi prints from the Orders screen with no retyping |
-| Link to an order | Made per order when the seller picks "packing slip with tracking" in the new Orders page; USPS scans attach to the order (S1, S2) | Orders come in by CSV, API, packing-slip PDF upload, or the Bridge; the IMb is tied to that order (S3, S6, S8) | The order id on the label is the order id Banchi pulled for |
-| Link to inventory | None stated | The Bridge pulls inventory from the portal and pushes quantity and price back (S8). The scanner shows a location field, use not stated (S6) | The card's box and position on the slip, and sold copies leave the shelf in one write |
-| Cost to the seller | No fee for the slip stated. Postage is the seller's. Help-center terms unread (S1, S2) | Core tracking free. Insurance 0.70 to 0.85 percent of value. A $9.99 monthly tier lowers it. Labels billed per the account. Two pages disagree on one figure (S6, S3) | Known cost before a press, shown on the preview (D326 item on the preview) |
-| Who gets it | "All sellers", Pro status not stated, orders $49.99 and under, domestic, single-window envelope (S1) | Any signed-up seller; Bridge needs Chrome and a TCGplayer login (S8) | The owner's own store, today's tier |
-| API or export | None stated. Slips print singly or in bulk from the portal (S1) | REST API for order creation and tracking (S6); no webhooks, no void, masked tracking number (`docs/specs/order-pipeline.md` §"The TCGTracking pipe"); an "APIs" help page reads "Coming soon" (S10) | A call a screen can press, with a free preview and a receipt |
-| Seller still does by hand | Pick the slip option, print, fold, stamp, ship; mark shipped on TCGplayer (S1) | Import orders, print envelopes, add insurance, ship; the Bridge's sync is a manual press and labelled beta (S8) | Pulling and shipping with the walk doing the finding |
+| What is printed | Packing slip with an IMb below the address, letter paper at 100% scale and at least 300 dpi, #10 window envelope; "no separate label" and no extra postage (S11) | Envelope PDF with a unique IMb per order, in #10, A2, 6x9 and PWE sizes, up to 100 orders a batch (S7); carrier labels bought through EasyPost (S7, S3) | A label per order that Banchi prints from the Orders screen with no retyping |
+| Link to an order | Made per order when the seller picks "packing slip with tracking" in the new Orders page, single or bulk; the tracking number shows on the order's details page and goes to the buyer (S11) | Orders come in by CSV, API, packing-slip PDF upload, or the Bridge; the IMb is tied to that order (S3, S6, S8) | The order id on the label is the order id Banchi pulled for |
+| Link to inventory | None stated | Built-in inventory with Shelf-Box-Divider locations such as "A-1-A", each with per-marketplace sync toggles, off by default (S12). The Bridge pulls inventory from the portal and pushes quantity and price back (S8). No barcode on any inventory page (S12) | The card's box and position on the slip, and sold copies leave the shelf in one write |
+| Cost to the seller | No charge: stamp as before, tracking via USPS at no extra cost (S11) | Core tracking free. Insurance 0.70 to 0.85 percent of value. A $9.99 monthly tier lowers it. Labels billed per the account. Two pages disagree on one figure (S6, S3) | Known cost before a press, shown on the preview (D326 item on the preview) |
+| Who gets it | "All sellers" (S1); the help page names no tier. Orders $49.99 and under, USPS-verified domestic address (APO, FPO and territories count), #10 window envelope, new Orders page only, no international (S11) | Any signed-up seller; Bridge needs Chrome and a TCGplayer login (S8) | The owner's own store, today's tier |
+| API or export | None stated. Slips print singly or in bulk from the portal; the number is read off the order details page (S1, S11) | REST API for order creation and tracking (S6); no webhooks, no void, masked tracking number (`docs/specs/order-pipeline.md` §"The TCGTracking pipe"); an "APIs" help page reads "Coming soon" (S10) | A call a screen can press, with a free preview and a receipt |
+| Seller still does by hand | Pick the slip option, print at 100%, fold so the address and barcode show in the window, stamp, ship; ineligible orders in a bulk print get no barcode and need a standard reprint (S11) | Import orders, print envelopes, add insurance, ship; the Bridge's sync is a manual press and labeled beta (S8) | Pulling and shipping with the walk doing the finding |
 | Where the data goes | Stays inside TCGplayer and USPS | To TCGTracking's servers for labels; the Bridge talks from the browser straight to TCGplayer (S8) | Nothing leaves the store that a screen did not name |
 
 ## 3. What each would change in Banchi
@@ -55,6 +59,9 @@ and the Pirate Ship file covers parcels (`docs/specs/order-pipeline.md`).
 - **TCGTracking's IMb is the same step, with more control.** It prints the envelope itself, so Banchi
   can batch one print file per walk (D326's plan). It costs the key, a fee per account terms, and
   address data held in TCGTracking.
+- **TCGTracking's inventory is the nearest rival to Banchi's boxes.** Its Shelf-Box-Divider names are a
+  typed location per stock line, with no card position and no photo (S12). Banchi's positions are
+  finer, so nothing there is worth adopting.
 - **TCGTracking's scanner and Bridge are not a fit.** Banchi already identifies cards with its own
   pipeline and keeps positions the Bridge has no notion of. The Bridge writes to the portal by
   driving the seller's login in the browser; Banchi already calls the portal's own staged-upload
@@ -78,9 +85,13 @@ and the Pirate Ship file covers parcels (`docs/specs/order-pipeline.md`).
   extension (S8; permissions unread).
 - **Staleness:** TCGplayer's rules moved within weeks (the address-check change is reported by a
   competitor, S3). Re-read before a build.
-- **Unread:** TCGplayer's own help article on the slip returned a refusal to automated reads (S11).
-  Fees, claims and seller-side view are unconfirmed. TCGTracking's changelog, locations, auto-price
-  and inventory pages were not read.
+- **Slip conflicts with a third-party barcode:** TCGplayer's slip bars any added barcode (S11). Banchi's
+  Envelope lane must choose per order, never print both.
+- **Slip and Banchi's data:** the slip's tracking number is only on the portal's order details page
+  (S11). Whether Export Shipping's `Tracking #` column fills is unconfirmed, so Banchi may need a
+  read of the portal to learn it.
+- **Unread:** claim amounts and the Safeguard terms. TCGTracking's own site pages beyond those listed
+  in section 6. The community help site may lag the product (S12).
 - **Public repo:** this file names no store figure, code or key. Keep it so.
 
 ## 5. Plan options
@@ -119,8 +130,12 @@ stamp is given when it had one.
 | S8 | https://tcgt.help/utilities/tcgtracking-bridge/ | 2026-12-05 | Bridge v2.4.2, stamped 2026-12-03 |
 | S9 | https://www.tcghaultracker.com/resources/tcgplayer-tracked-slips | 2026-12-05 | Competitor page on the slip |
 | S10 | https://tcgt.help/utilities/apis/ | 2026-12-05 | "Coming soon" |
-| S11 | https://help.tcgplayer.com/hc/en-us/articles/44065704451479-How-Does-Envelope-Tracking-Work-for-My-TCGplayer-Orders | 2026-12-05 | **Unread**: the fetch was refused (HTTP 403) |
+| S11 | https://help.tcgplayer.com/hc/en-us/articles/44065704451479-How-Does-Envelope-Tracking-Work-for-My-TCGplayer-Orders | 2026-12-05 | TCGplayer's own help article, read in the built-in browser, no sign-in |
+| S12 | https://tcgt.help/inventory-management/overview/ , /locations/ , /order-management/importing-orders/ , / | 2026-12-05 | Community help site; says it is not affiliated with TCGTracking; Auto-Price page "Coming soon" |
+| S13 | https://tcgtracking.com/update_log.php | 2026-12-05 | Changelog; newest entry Aug 2025; packslip upload and "add IMB" entry Aug 2025 |
+| S14 | https://www.tcghaultracker.com/resources/tcgplayer-tracked-slips | 2026-12-05 | Same page as S9, read for the two-barcode claim (competitor) |
 
-Unconfirmed: the claim that TCGplayer bars the IMb on third-party slips (S2 only); the address-check
-change (S9 only); every TCGTracking fee beyond the home page's figures; whether `Tracking #` in the
-Export Shipping file fills for a slip order.
+Unconfirmed: the address-check change (S9 only); every TCGTracking fee beyond the home page's
+figures; whether TCGTracking now handles TCGplayer's new slip (changelog silent); whether `Tracking #`
+in the Export Shipping file fills for a slip order. S2's claim about third-party slips is now
+confirmed by S11.
