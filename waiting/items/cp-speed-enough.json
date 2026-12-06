@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-05T22:48:27-06:00",
+  "context": "Goal: A dry-run quote you do not wait on.\nProblem (goal): the empty-slot check went from about 2 minutes to about 18 seconds on test photos, the known gap asks for a few seconds, and more speed needs more threads, which loads the machine beside the capture server, or skipping the check in a dry run.\nBased on (measured): the Coordinator's measurement in the draft pull request https://github.com/swlshiv/banchi/pull/1198, on 2,500 synthetic photos, one run per step: 119 seconds, then 63, then 18; decoding one photo costs about 13 ms at any size.\nBased on (notes): photos from your real rig were not read, so the real time is unmeasured.\nDeparts from: main takes about 2 minutes for the check \u2014 the check takes about 18 seconds, and the known gap is closed or left open by your answer\nWaiting on: nothing stopped; the Banchi Coordinator applies your answer to the draft pull request.",
+  "group": "closed-prs-owed",
+  "home": "draft PR 1198 (empty-slot check speed)",
+  "kind": "decision",
+  "n": 204,
+  "options": [
+    {
+      "gain": "Done, with nothing more to build.",
+      "how": "The slow-check gap is closed once the pull request merges.",
+      "id": "good-enough",
+      "key": "a",
+      "label": "Good enough, close the known gap after the change merges",
+      "lose": "The check still takes about 18 seconds."
+    },
+    {
+      "gain": "Near-instant quote.",
+      "how": "A dry run skips the empty-slot check.",
+      "id": "skip-in-dry-run",
+      "key": "b",
+      "label": "Skip the check in dry runs only",
+      "lose": "The quote no longer warns about empty slots before you pay."
+    },
+    {
+      "gain": "Faster still.",
+      "how": "The check gets more worker threads.",
+      "id": "more-threads",
+      "key": "c",
+      "label": "Use more threads",
+      "lose": "More load while you capture, which has not been measured."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 23,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Quote speed enough?",
+  "shown": [
+    {
+      "id": "good-enough",
+      "key": "a",
+      "label": "Good enough, close the known gap after the change merges"
+    },
+    {
+      "id": "skip-in-dry-run",
+      "key": "b",
+      "label": "Skip the check in dry runs only"
+    },
+    {
+      "id": "more-threads",
+      "key": "c",
+      "label": "Use more threads"
+    }
+  ],
+  "status": "open",
+  "title": "Is about 18 seconds for 2,500 photos fast enough for the dry-run quote?",
+  "why": "18 seconds is a large drop, the check still warns about empty slots, and more speed costs capture-time load."
+}

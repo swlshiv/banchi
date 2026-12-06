@@ -1,8 +1,0 @@
-{
-  "at": "2026-12-06T04:32:51.042Z",
-  "choice": "none",
-  "item": "w-one-price-line",
-  "label": "none of these",
-  "n": 196,
-  "note": "\n\n\"Based on (read): pipeline/pricing.py:65 sets 0.40.\nBased on (read): pipeline/corpus.py:84 sets 0.49.\" both are stale"
-}
