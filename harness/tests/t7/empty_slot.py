@@ -12,6 +12,7 @@ counts what the press then retires, and the summary claims no queue move that di
 fixtures are synthetic images written to a temporary folder at run time, so no photograph is committed.
 
 INTERFACE ASSUMED (the builder may rename, then re-point here): `match.empty_slot(Path) -> bool`,
+`match.luminance_p99_all(photos, workers=...) -> list`, `match._p99_from_histogram(counts) -> float or None`,
 `match.read(requests, index, model, aspect, log, promo_games)`, which reads `index.meta` once and
 `index.pool` per printing set; `cli.cmd_identify.run`, whose paid transport is `batch.run_batch`; and
 the retire event written to `history.jsonl`. The codes and event names are asserted as the wire
@@ -1172,6 +1173,34 @@ def check_p99_histogram_matches_numpy(checks: Checks) -> None:
     checks.ok(empty is None, "a histogram of no pixels has no 99th percentile", f"got {empty!r}")
 
 
+def check_luminance_all_keeps_order(checks: Checks) -> None:
+    """`match.luminance_p99_all` returns one reading per photograph, in the order given, on one thread
+    or on the pool. A photograph that will not open reads None, and so does a file that is not an
+    image. Flat PNG frames are lossless, so each readable reading is the frame's own value."""
+    fn = getattr(match, "luminance_p99_all", None)
+    checks.ok(callable(fn), "identify.match exposes luminance_p99_all",
+              "no luminance_p99_all in identify/match.py")
+    if not callable(fn):
+        return
+    with run_folder() as folder:
+        def flat(name: str, value: int) -> Path:
+            photo = folder / name
+            Image.new("L", FRAME, value).save(photo, "PNG")
+            return photo
+
+        junk = folder / "junk.jpg"
+        junk.write_bytes(b"not a photograph")
+        photos = [flat("a.png", 200), folder / "absent.jpg", flat("b.png", 10), junk, flat("c.png", 99)]
+        for workers in (1, 4):
+            got = fn(photos, workers=workers)
+            tag = f"workers={workers}"
+            checks.equal(got[1], None, f"{tag}: a photograph that will not open reads None")
+            checks.equal(got[3], None, f"{tag}: a file that is not an image reads None")
+            checks.equal([got[0], got[2], got[4]], [200.0, 10.0, 99.0],
+                         f"{tag}: the readings come back in the order of the photographs")
+        checks.equal(fn([]), [], "no photographs read no readings")
+
+
 CHECKS = (
     check_empty_slot_fixtures,
     check_empty_slot_boundary,
@@ -1203,4 +1232,5 @@ CHECKS = (
     check_summary_claims_no_queue_move_that_did_not_happen,
     check_retired_empty_slot_owes_no_review_answer_until_undone,
     check_p99_histogram_matches_numpy,
+    check_luminance_all_keeps_order,
 )
