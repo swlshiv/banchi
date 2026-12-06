@@ -327,7 +327,7 @@ test('R10: manual mode, a server halt with a held photo keeps its banner and Res
   const wire = await slowCapture(page, 300, (n) => n === 1) // the first save fails, later ones succeed
   await captureButton(page).click()
   await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
-  await expect(page.getByText(/Captures are paused/i).first()).toBeVisible()
+  await expect(page.getByText(/Captures stopped/i).first()).toBeVisible()
   const resume = page.getByRole('button', { name: /^Resume captures/ })
   await expect(resume).toBeVisible()
   await expect(unsaved(page).first()).toContainText(/Box 5, Card 1 was not saved/)
@@ -351,7 +351,7 @@ test('R11: a camera halt keeps its banner and Resume', async ({ page }) => {
     for (const track of stream?.getTracks() ?? []) track.stop()
   })
   await captureButton(page).click({ force: true })
-  await expect(page.getByText(/Captures are paused/i).first()).toBeVisible({ timeout: 8_000 })
+  await expect(page.getByText(/Captures stopped/i).first()).toBeVisible({ timeout: 8_000 })
   await expect(page.getByRole('button', { name: /^Resume captures/ })).toBeVisible()
 })
 
@@ -475,7 +475,7 @@ for (const [width, height] of [[1440, 900], [820, 1100]] as const) {
     })
     expect(fits, 'Retry saving is clipped by the viewport').toBe(true)
     await expect(page.getByText(/check whether that card was recorded/i)).toHaveCount(0)
-    await expect(page.getByText(/Captures are paused/i)).toHaveCount(0)
+    await expect(page.getByText(/Captures stopped/i)).toHaveCount(0)
     await expect(notice).toContainText(/Nothing after it was sent\. Press Retry saving\./)
     await retry.click() // no force: nothing sits over it
     await expect.poll(wire.answered, { timeout: 10_000 }).toBe(4)
