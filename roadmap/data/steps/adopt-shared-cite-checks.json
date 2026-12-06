@@ -1,0 +1,10 @@
+{
+  "title": "Banchi runs the shared cite and record-name checks in CI",
+  "status": "todo",
+  "phase": "Machine load",
+  "why": "Sim Manager's verdict on page item 175: keep the docs audit in banchi, adopt claude-settings lint/stale_cites.py and check_record_slugs, then re-measure what the five kept docs-audit rows still catch.",
+  "note": "Lane adopt-shared-cite-checks, taken by the Banchi Coordinator 2026-12-05.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-05T18:38:20-06:00"
+}
