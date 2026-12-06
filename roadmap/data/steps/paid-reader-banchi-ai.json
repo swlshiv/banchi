@@ -1,10 +1,10 @@
 {
   "title": "The paid reader's tooltip says Banchi AI",
-  "status": "todo",
+  "status": "doing",
   "phase": "In flight (open PRs)",
   "why": "Page item 194 (owner, 23:19 CST Dec 5): the paid reader's tooltip says 'Banchi AI' and names no model (today 'Claude Haiku 4.5').",
-  "note": "For the Banchi Coordinator. Item 187's label may follow the same name, still open on the page.",
+  "note": "For the Banchi Coordinator. Item 187's label may follow the same name, still open on the page. In the send-wording lane (branch send-fault-stopped) with item 205, Coordinator 23:36 CST Dec 5.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-05T23:22:28-06:00"
+  "updatedAt": "2026-12-05T23:37:20-06:00"
 }
