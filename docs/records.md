@@ -21,7 +21,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D324-holdings-watch` | Banchi values the owner's investment holdings at its own prices, then flags lines of $100 or more a unit when a price signal fires. | [`docs/decisions/D324-holdings-watch.md`](../docs/decisions/D324-holdings-watch.md) |
 | `D327-waiting-page-export` | The page writer copies the waiting page's database to folder `waiting/` on the record branch, with the shared waiting-page tool. | [`docs/decisions/D327-waiting-page-export.md`](../docs/decisions/D327-waiting-page-export.md) |
 | `D328-heavy-spec-split-across-shards` | A browser spec that costs more than the mean shard load is cut in two by Playwright's own `--shard`, and each half gets a shard to itself. | [`docs/decisions/D328-heavy-spec-split-across-shards.md`](../docs/decisions/D328-heavy-spec-split-across-shards.md) |
-| `_glossary-rulings` | **The rulings below are settled, and every glossary term is renamed everywhere it appears, stored names included; the Pending words are not.** | [`docs/decisions/_glossary-rulings.md`](../docs/decisions/_glossary-rulings.md) |
+| `D331-glossary-rulings` | **The rulings below are settled, and every glossary term is renamed everywhere it appears, stored names included; the Pending words are not.** | [`docs/decisions/D331-glossary-rulings.md`](../docs/decisions/D331-glossary-rulings.md) |
 
 ## Build designs
 

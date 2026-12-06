@@ -1,8 +1,8 @@
 ---
-id:
+id: D331
 title: Glossary word rulings
 ---
-# D-glossary-rulings — Glossary word rulings
+# D331 — Glossary word rulings
 
 **The rulings below are settled, and every glossary term is renamed everywhere it appears, stored names included; the Pending words are not.**
 
