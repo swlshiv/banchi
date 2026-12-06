@@ -1,6 +1,25 @@
 {
- "readAt": "2026-12-06T00:50:58Z",
- "pulls": [],
+ "readAt": "2026-12-06T05:40:36Z",
+ "pulls": [
+  {
+   "number": 1200,
+   "title": "Glossary rulings record",
+   "branch": "glossary-rulings",
+   "draft": false,
+   "createdAt": "2026-12-06T05:28:17Z",
+   "head": "b5d90724926b878a7b92437f77ff4c46399d0579",
+   "url": "https://github.com/swlshiv/banchi/pull/1200"
+  },
+  {
+   "number": 1199,
+   "title": "Live critique tools: per-checkout notes server and React Grab (dev only)",
+   "branch": "worktree-critique-tools-0bcc06",
+   "draft": true,
+   "createdAt": "2026-12-06T05:01:27Z",
+   "head": "49c9daed2b10a5fc26f18db5234f052b2f8d650e",
+   "url": "https://github.com/swlshiv/banchi/pull/1199"
+  }
+ ],
  "branches": [
   {
    "name": "allow-install-refresh"
@@ -279,6 +298,9 @@
    "name": "design/tcgt-labels"
   },
   {
+   "name": "design/tcgt-labels-r2"
+  },
+  {
    "name": "docs/glossary"
   },
   {
@@ -372,6 +394,9 @@
    "name": "seed/banchi-roadmap"
   },
   {
+   "name": "send-fault-stopped"
+  },
+  {
    "name": "stamp-drop-code-file-kind"
   },
   {
@@ -389,9 +414,45 @@
  ],
  "items": [
   {
+   "n": 198,
+   "status": "open",
+   "home": "PR 1194 (barcode tracking record)",
+   "owner": "local_6d572329-1d7a-4318-b60b-25172db1467e"
+  },
+  {
+   "n": 200,
+   "status": "open",
+   "home": "PR 1194 (barcode tracking record)",
+   "owner": "local_6d572329-1d7a-4318-b60b-25172db1467e"
+  },
+  {
+   "n": 199,
+   "status": "open",
+   "home": "PR 1194 (barcode tracking record)",
+   "owner": "local_6d572329-1d7a-4318-b60b-25172db1467e"
+  },
+  {
    "n": 180,
    "status": "closed",
    "home": "banchi CLAUDE.md, Commands section",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 202,
+   "status": "open",
+   "home": "Banchi note on never-merged pull requests",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 203,
+   "status": "closed",
+   "home": "Banchi note on never-merged pull requests",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 204,
+   "status": "open",
+   "home": "draft PR 1198 (empty-slot check speed)",
    "owner": "banchi-coordinator"
   },
   {
@@ -647,6 +708,408 @@
    "owner": "banchi-coordinator"
   },
   {
+   "n": 213,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 233,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 236,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 262,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 206,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 264,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 272,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 271,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 248,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 234,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 227,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 249,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 244,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 243,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 247,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 266,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 223,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 261,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 208,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 214,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 212,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 252,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 251,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 254,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 246,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 265,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 237,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 219,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 220,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 238,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 268,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 269,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 222,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 211,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 267,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 255,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 216,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 215,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 270,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 231,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 217,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 207,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 240,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 241,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 228,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 226,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 225,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 258,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 209,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 221,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 210,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 245,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 259,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 229,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 257,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 263,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 260,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 235,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 224,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 256,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 253,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 218,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 230,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 242,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 232,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 250,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 239,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
    "n": 183,
    "status": "open",
    "home": "step glossary-full-rename",
@@ -695,6 +1158,12 @@
    "owner": "banchi-coordinator"
   },
   {
+   "n": 201,
+   "status": "open",
+   "home": "Banchi note on never-merged pull requests",
+   "owner": "banchi-coordinator"
+  },
+  {
    "n": 178,
    "status": "closed",
    "home": "decision D180 (one selection grammar) and page item 177",
@@ -719,13 +1188,133 @@
    "owner": "banchi-coordinator"
   },
   {
+   "n": 205,
+   "status": "open",
+   "home": "draft PR 1196 (captures stopped wording)",
+   "owner": "banchi-coordinator"
+  },
+  {
    "n": 113,
    "status": "open",
    "home": "D326, the TCGTracking pipe",
    "owner": "banchi-coordinator"
+  },
+  {
+   "n": 195,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 191,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 194,
+   "status": "closed",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 196,
+   "status": "closed",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 193,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 187,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 190,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 192,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 197,
+   "status": "closed",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 186,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 185,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 188,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
+  },
+  {
+   "n": 189,
+   "status": "open",
+   "home": "step glossary-full-rename",
+   "owner": "banchi-coordinator"
   }
  ],
  "landedPulls": [
+  {
+   "number": 1198,
+   "branch": "empty-slot-fast",
+   "head": "828947738e36423cea407395c4e5c6cc0a9388bc",
+   "merged": true
+  },
+  {
+   "number": 1195,
+   "branch": "page-link-outlook",
+   "head": "c60dea225d3254f459adbb2222ad632975c66c6d",
+   "merged": true
+  },
+  {
+   "number": 1196,
+   "branch": "fault-says-stopped",
+   "head": "38ce31c7c2c95db01dce5015999448630a22cf74",
+   "merged": true
+  },
+  {
+   "number": 1197,
+   "branch": "barcode-spec-fixes",
+   "head": "955a903d5e42d6a332e9bb1e29b4a76185647d79",
+   "merged": true
+  },
+  {
+   "number": 1194,
+   "branch": "worktree-barcode-compare-810fea",
+   "head": "f54b4be56335bcf5e19abf9f7da83243dc422544",
+   "merged": true
+  },
+  {
+   "number": 1193,
+   "branch": "adopt-shared-cite-checks",
+   "head": "71398bbd07ac36dbaa0346d234e88c67e5153589",
+   "merged": true
+  },
   {
    "number": 1192,
    "branch": "restart-no-ask-merged",
