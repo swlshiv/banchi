@@ -1,0 +1,1 @@
+- serve-selftest-python-check-or: `scripts/serve-selftest.py` `main`'s minimal-PATH arm ORs `Path(sys.executable).name.startswith("python")` into its "still has python" check. That is true for any interpreter named python*, so the check cannot fail. Fix: drop the `or`. Seen: 2026-12-06 x1

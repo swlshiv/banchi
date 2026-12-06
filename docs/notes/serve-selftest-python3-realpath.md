@@ -1,0 +1,1 @@
+- serve-selftest-python3-realpath: `scripts/serve-selftest.py` `serve_env` prepends the directory of `sys.executable` to PATH and relies on the `python3` there being the same interpreter. Nothing asserts that their realpaths match. Seen: 2026-12-06 x1
