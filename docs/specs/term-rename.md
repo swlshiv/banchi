@@ -7,16 +7,20 @@ holds the order of the renames, the names not yet mapped, and the count commands
 Each clash from the terminology audit is mapped below to a glossary row or a row of this spec.
 
 Ids and owner items in this spec, glossed at first use:
-- D2, identification is Haiku vision, end to end. D3, variants resolve by a fixed ladder.
+- D2, the owner picks the engine for each run, Haiku or the free matcher, and the free read is the default. D3, variants resolve by a fixed ladder.
+- D145, a box's bid is a hidden identity. D196, no screen text names a mechanism.
 - D9, the cut-off is also the price floor. D50, interactive feedback belongs to the product.
 - D76, a set hint's width is per game. D86, one pricing file for the store.
 - D89, a sold card's photo is reclaimed deliberately. D113, a line closes three ways.
 - D239, four stored-data identity checks. D243, every posted price is recorded once.
-- D271, every search uses one matcher. D313, nothing on screen moves unless the person moved it.
-- D321, runs join themselves.
+- D271, every search uses one matcher. D284, three text checks replace a ceiling.
+- D313, nothing on screen moves unless the person moved it. D321, runs join themselves.
+- D331, the glossary rulings record (on PR 1200, not on main yet).
+- Items 94 and 183, the rename is full. Item 184, stored names rename too.
 - Item 95, the owner's page item that picks the new words for Box and Run.
 - Item 193, the owner's page item that reviews each glossary row.
-- Item 197, the owner's page item that ruled the Paused and Stopped words.
+- Items 194 and 205, the paid reader's name and the words for an owner pause and a fault.
+- Item 197 b, stopped on capture faults.
 - T1, the read-accuracy test.
 
 ## Clashes from the terminology audit
@@ -29,7 +33,7 @@ string or line confirmed on main. The other three rested on two or more finders.
 |---|---|---|---|---|
 | 1 | Match: join step, free image read, live check, At Market rule, search | Match, Read, Free read, Check what is live, At Market. Search stays "search". | small | None. The code map renames `banchi join` to `banchi match`. |
 | 2 | Free reader: 11 names for one on-Mac image reader | Free Reader, Free read, Free read in background (switch), Set up Free Reader (setup press) | medium | The Free Reader row says "Set up free reader", the code map says "Set up Free Reader". The code map spelling is used. |
-| 3 | Paid read: 6 names for one paid Claude read | Paid read, Paid Reader | small | The tooltip's model version: the audit found it unmeasured, and `app/tests/run-panel.spec.ts` pins Haiku 4.5. Retitle D2 if its title still says Haiku does all (the audit said so). |
+| 3 | Paid read: 6 names for one paid Claude read | Paid read, Paid Reader | small | Closed by item 194: the note names the paid reader Banchi AI, and its tooltip names no model (D331). `app/tests/run-panel.spec.ts` still pins Haiku 4.5, so a code lane must move that pin. Retitle D2 (its title is stale, and its body is the source), pending item 193. |
 | 4 | Identify: whole step, free first, and "Identified" | Read (replaces Identify and Identified), Matched (has a SKU) | small to medium | None. |
 | 5 | Held: eight states with eight fixes | Withheld, Waiting for you, Trimmed, Disputed, Reserved for order, Counted as listed, Removed by you | medium | None. The box action word is ruled: Counted as listed and Stop counting as listed. |
 | 6 | Read: a photo answer, a price snapshot, a count age, a press setting, and `identity_source=read` | Read, Market Price, Counted, Photo Settings, prose "identity_source read" becomes Disputed | medium | Delete `docs/specs/batch-script.md`, which lists a read card state as open. D321 says it was dropped. Not done in this change. |
@@ -44,7 +48,7 @@ string or line confirmed on main. The other three rested on two or more finders.
 | 15 | Captured and On Hand: one card state and a lifetime count, and one number under three names | Captured (state pill only), Photographed (lifetime), On Hand (copies in boxes now). Bare "stock" is never used. | small | None. Main's label is "On Hand" with capital H. |
 | 16 | Listed and live: four meanings of "live" | Product (the SKU bound), Live (copies on TCGplayer now), Running (a process), `--listed-only` becomes `--above-threshold-only`, `import-listed.csv` becomes `import-above-threshold.csv` | small | None. |
 | 17 | Claim: labels, a paid-press lock, a port slot, a listing count | Claims (the owner's own labels), Lock (the paid-press hold). "Set claims" retires. | small | None. Code keeps `claim` and `set_hint`. |
-| 18 | Paused: a trigger you chose and a fault halt, both with "Resume" | Paused (you paused it), Stopped (a fault) | small | The fault control's text. Waiting-page item 197 (owner ruling) keeps "Resume captures" as the control that clears a fault halt, and Resume motion does not clear it. The draft renames that control "Start captures again" (pending item 193). |
+| 18 | Paused: a trigger you chose and a fault halt, both with "Resume" | Paused (you paused it), Stopped (a fault) | small | Items 205 and 197 b rule the words Paused and Stopped. Resume motion does not clear a fault halt. The fault control's text stays "Resume captures" until item 193 decides the draft's "Start captures again". |
 | 19 | Sold and Sales: a store flag and an order ledger | Sold (bought, per the order ledger), Sold on Banchi (the store's flag), Sales (the ledger and its screen) | small | None. The audit's first wording, "Sold = marked sold in store", is replaced by the draft. |
 | 20 | Pulled: one retire code shown as Pulled and Removed, "Pull" also an order pick | Taken out (retire reason), Pull (order pick only) | small | None. Stored `pulled` becomes `taken_out` (code map). |
 | 21 | Name: printed name and card id (`cid`) | Name, Card ID | small | The CLI `cards name` rename is medium. The `types.ts` comment needs a fix (a code comment, not in this change). |
@@ -56,6 +60,8 @@ string or line confirmed on main. The other three rested on two or more finders.
 Dropped from the audit because they were not found on main: Pricing.tsx "readings not matched"
 and "wait on a re-link", and BoxOps.tsx stat "Captured". Also dropped: RunPanel.tsx "Take a new
 reading" claim and the Pricing.tsx string "Which live listings to show". Neither was re-checked.
+
+Also not on main, so no row: "N stock photos ready", which the audit proposed as Free Reader wording.
 
 The audit's own glossary table is replaced by the rows of `GLOSSARY.md`.
 
@@ -84,7 +90,7 @@ own row. "Names with two meanings", after the tables, tells you which is which.
   kebab-case for command flags. A note in parentheses says why a name avoids the obvious one.
   These words mark special rows:
   - **migrates**: a stored value. The upgrade step rewrites it after a backup and an undo exist,
-    and readers accept both spellings (GLOSSARY.md Rulings, "Stored values are rewritten").
+    and readers accept both spellings (the rules under Rename order, "Stored values are rewritten").
   - **keep**: a ruling keeps the name. The row names the ruling.
   - **cannot move**: the row says why, in one line.
   - **delete**: the ruling removes the thing, so it gets no new name.
@@ -105,7 +111,7 @@ own row. "Names with two meanings", after the tables, tells you which is which.
 | Term | Layer | Name today | New name | Where | Count |
 |---|---|---|---|---|---|
 | Stopped | screen | "Captures are paused" | "Captures stopped" | CaptureScreen | 25 |
-| Stopped | screen | "Resume captures" | "Start captures again" | dealer.SAID_DROPPED | 11 |
+| Stopped | screen | "Resume captures" | "Start captures again" (pending item 193) | dealer.SAID_DROPPED | 11 |
 | Claims | screen | "Set Claims" | "Claims" | BoxOps, the claim editor title | 1 |
 | Finish | wire | `metadata_finish` | `finish` | photos.CLAIM_WIRE_NAMES | 236 |
 | Finish | stored | `metadata_finish` (a card's stored field) | `finish`, migrates | master.Card | 2 † |
@@ -192,8 +198,8 @@ own row. "Names with two meanings", after the tables, tells you which is which.
 | Paid Reader | stored | `"haiku"` (the engine in cache rows and run manifests) | `"paid"`, migrates | cache.ENGINE_HAIKU | 2 † |
 | Paid Reader | CLI | `--engine haiku` | `--engine paid` | cli/__main__.py | 13 |
 | Paid Reader | code | `ENGINE_HAIKU` | `ENGINE_PAID` | cache.ENGINE_HAIKU | 18 |
-| Paid Reader | code | `HAIKU_NAME_TOOLTIP` | `PAID_READER_TOOLTIP`, with the value "Claude Haiku" | engines.HAIKU_NAME_TOOLTIP | 12 |
-| Paid Reader | screen | "Claude Haiku 4.5" | "Claude Haiku" | engines.HAIKU_NAME_TOOLTIP | 2 |
+| Paid Reader | code | `HAIKU_NAME_TOOLTIP` | `PAID_READER_TOOLTIP`, with a value that names no model (item 194) | engines.HAIKU_NAME_TOOLTIP | 12 |
+| Paid Reader | screen | "Claude Haiku 4.5" | "Banchi AI" in the note, and the tooltip names no model (item 194) | engines.HAIKU_NAME_TOOLTIP | 2 |
 | Paid Reader | stored | `second_look` (run manifest, cache marker, card field) | `paid_read`, migrates | cmd_identify, join.default_router | 89 |
 | Paid Reader | stored | `"second_look_unsure"` (review reason) | `"paid_read_unsure"`, migrates | routing.SECOND_LOOK_UNSURE | 4 |
 | Paid Reader | code | `SECOND_LOOK_UNSURE` | `PAID_READ_UNSURE` | routing.SECOND_LOOK_UNSURE | 11 |
@@ -205,8 +211,8 @@ own row. "Names with two meanings", after the tables, tells you which is which.
 | Paid Reader | screen | "Read from the photo" | "Paid Reader" | RunsComposer | 8 |
 | Paid read batch | screen | "Not read" (the pill while a batch is out) | "Paid read out" | RunsStage | 1 † |
 | Paid read batch | screen | "Nothing in this send was paid" | "Nothing in this batch was paid" | RunsComposer | 1 |
-| Paid read batch | code | `to_send`, `RunSend` (the cards a Read press gives the Paid Reader) | keep: the owner ruled a Paid read batch is "sent to Claude" | cmd_identify, types.RunSend | 82 |
-| Paid Reader | code | the prompt text that prompt_fingerprint hashes | rename: the owner ruled the prompt is renamed with no re-measure, T1's pinned fingerprint is re-pinned, and its banked score is marked as measured on the old wording | identify.prompt |
+| Paid read batch | code | `to_send`, `RunSend` (the cards a Read press gives the Paid Reader) | keep: the draft says a Paid read batch is "sent to Claude" (pending item 193) | cmd_identify, types.RunSend | 82 |
+| Paid Reader | code | the prompt text that prompt_fingerprint hashes | rename: the prompt is renamed with no re-measure (pending item 193), T1's pinned fingerprint is re-pinned, and its banked score is marked as measured on the old wording | identify.prompt |
 | Photo Settings | code | `DEFAULT_READING` | `DEFAULT_PHOTO_SETTINGS` | RunsComposer.DEFAULT_READING | 4 |
 
 ### Match to product renames
@@ -405,6 +411,22 @@ own row. "Names with two meanings", after the tables, tells you which is which.
 | Catalog | docs | "`catalogue`" | "catalog" | docs, comments | 553 |
 | Finish | docs | "PRINTING" (Normal / Foil, TCGplayer's subTypeName) | "finish" | pricehistory | 3 |
 
+### Term-audit strings
+
+These strings come from the terminology audit. Each one has a row here, or is named under the
+dropped paragraph of the clashes table.
+
+| Term | Layer | Name today | New name | Where | Count |
+|---|---|---|---|---|---|
+| Read | help | "THE ONE THAT COSTS MONEY" (the `identify` command's help) | "Only the paid read costs money." | cli/__main__.py | 1 |
+| Read | screen | "Identify it first" (two refusals) | "Match it first" when the card has no SKU, or "Answer it in Review" when Review owes an answer | server/capture_server.py, server/pipeline_routes.py | 2 |
+| Match | screen | "Matched N free. N got a second look from the paid read, waiting to be matched." (the run line. The audit wrote "Matched N cards free … waiting to be matched") | open: the audit splits this sentence into two steps and gives no wording | app/src/RunPanel.tsx | 3 |
+| Counted as posted | CLI | "pushed" (the emit summary line, `pushed           N copy(ies) across N SKU(s)`) | "wrote the import file" | cli/cmd_emit.py | 2 |
+| Card 17 | screen | "A section starts at a card number" (the box hint) | open: the audit gives no wording. Card 17 is the count in the box | app/src/BoxOps.tsx | 1 |
+| Photographed | screen | "Cards captured" (the mix pivot label) | "Photographed" | app/src/mixPivot.ts | 5 |
+| Captured | screen | "Sold of captured" (the mix pivot label and its help text) | open: the audit gives no wording | app/src/mixPivot.ts, app/src/MixView.tsx | 7 |
+| On Hand | screen | "on hand" (the `censusStats` label) | "On Hand" | app/src/BoxOps.tsx | 1 |
+
 ### Names with two meanings
 
 Each line names the meanings that share an old name, and how to tell them apart. A meaning that
@@ -492,6 +514,24 @@ These names contain an old word. They are not renames: `identifier`, `identity` 
 `UNREAD_*` are not renames either. Match whole words only (`git grep -w`).
 
 ### Rename order
+
+Rules for every rename. They come from the glossary rulings (D331, items 94, 183 and 184) unless
+marked pending item 193.
+
+- Every layer is renamed: screen, help, docs, code, wire, stored values and command names. The
+  order below governs renames that share a name.
+- Stored names rename too. Stored values are rewritten after a backup and an undo exist. Readers
+  accept both spellings for old run folders, the events log and sidecars. The events table is
+  history, so it is never rewritten. One atomic lane renames stored names and code fields together.
+  It runs on the owner's store only at an owner restart, after an owner-run `make backup`. D331
+  overrides the add-only migration rule and the lossless rule of D145.
+- Route paths are wire, and rename with their fields (pending item 193).
+- Old command names refuse and print the new name, with no alias. The command-rename merge comes
+  with a planned server restart (pending item 193).
+- Every caller reads the store's Threshold, including Review's color bands and Review's parking
+  (`routing.route`) (pending item 193).
+- "Parked" and "Staged" leave the machine-word list (`scripts/machine-words.json`), amending D196
+  and D284 (pending item 193).
 
 Some old names pass to a new meaning. Those renames go in this order, in separate merges:
 
@@ -660,3 +700,11 @@ A row with a † count, a quoted value, a case-blind phrase or a pattern counts 
 - `release the claim` (Lock, screen): `git grep -h -i -F -e 'release the claim' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
 - `catalogue` (Catalog, docs): `git grep -h -i -F -e 'catalogue' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
 - `PRINTING` (Finish, docs): `git grep -h -P -e 'is the PRINTING' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
+- `THE ONE THAT COSTS MONEY` (Read, help): `git grep -h -F -e 'THE ONE THAT COSTS MONEY' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
+- `Identify it first` (Read, screen): `git grep -h -F -e 'Identify it first' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
+- `waiting to be matched` (Match, screen): `git grep -h -F -e 'waiting to be matched' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
+- `pushed           ` (Counted as posted, CLI): `git grep -h -F -e 'pushed           ' -- cli/cmd_emit.py`
+- `A section starts at a card number` (Card 17, screen): `git grep -h -F -e 'A section starts at a card number' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
+- `Cards captured` (Photographed, screen): `git grep -h -F -e 'Cards captured' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
+- `Sold of captured` (Captured, screen): `git grep -h -F -e 'Sold of captured' -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
+- `label: 'on hand'` (On Hand, screen): `git grep -h -F -e "label: 'on hand'" -- . ':!fixtures' ':!vendor' ':!demo-assets' ':!GLOSSARY.md' ':!docs/specs/term-rename.md'`
