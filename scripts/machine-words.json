@@ -18,8 +18,8 @@
     "Staged": "TCGplayer's own Import-to-Staged terminology (D87) — a fact about that other product's workflow, not this store; the operator reads what changed in their own store",
     "make demo": "a shell invocation for seeding the public demo (docs/specs/demo.md) — a command this repository's own tooling runs, never something an operator at the rig types",
     "/pipeline/": "a request path under pipeline/'s own routes — a URL fact about this codebase's wiring, never a sentence about a card, a box or an order",
-    "Haiku": "the vendor model that reads a card (D2) - naming it is naming a technique, not a fact about a card. ONE string is exempt on the owner's word (D196's named exception): the matcher control's hover tooltip, read from `MATCHER_NAME_TOOLTIP` in app/src/engines.ts",
-    "Marqo": "the vendor model that matches a card to stock photos (D2) - same reason, same one exempt string",
+    "Haiku": "the vendor model that reads a card (D2) - naming it is naming a technique, not a fact about a card. No string is exempt: the paid reader's tooltip says \"Banchi AI\" and names no model",
+    "Marqo": "the vendor model that matches a card to stock photos (D2) - same reason. ONE string is exempt on the owner's word (D196's named exception): the matcher control's hover tooltip, read from `MATCHER_NAME_TOOLTIP` in app/src/engines.ts",
     "manual:c": "a run's own reason code for a card started from a terminal rather than a capture (see Notice's disclosure) — the operator reads what happened to their card, never the code that logs it"
   },
   "repoTopDirs": [

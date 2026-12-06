@@ -3829,7 +3829,7 @@ test('a Close press that straddles the preview landing still closes the sheet', 
   await expect(page.locator('.runs-composer')).toHaveCount(0)
 })
 
-test('both picks carry a hover tooltip that names their model, and nothing else on the sheet does', async ({
+test("the free pick's tooltip names its model, the paid pick's names none, and nothing else on the sheet does", async ({
   page,
 }) => {
   await open(page)
@@ -3838,8 +3838,10 @@ test('both picks carry a hover tooltip that names their model, and nothing else 
   await expect(picked(page, 'Match to stock photos')).toHaveAttribute('title', MATCHER_NAME_TOOLTIP)
   await expect(picked(page, 'Read from the photo')).toHaveAttribute('title', HAIKU_NAME_TOOLTIP)
   expect(MATCHER_NAME_TOOLTIP).toContain('Marqo ecommerce-B')
-  expect(HAIKU_NAME_TOOLTIP).toContain('Claude Haiku 4.5')
-  /* THE TWO NAMED EXCEPTIONS (D196): every other word on the sheet leaves the models unnamed. */
+  expect(HAIKU_NAME_TOOLTIP).toContain('Banchi AI')
+  expect(HAIKU_NAME_TOOLTIP).not.toContain('Claude')
+  expect(HAIKU_NAME_TOOLTIP).not.toContain('Haiku')
+  /* THE ONE NAMED EXCEPTION (D196): every other word on the sheet leaves the models unnamed. */
   const text = (await page.locator('.runs-composer').innerText()).toLowerCase()
   expect(text).not.toMatch(/marqo|haiku|claude|onnx/)
 })
