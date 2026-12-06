@@ -4166,26 +4166,96 @@ body { background: var(--bn-surface-2); }
 .mk-frame[data-w='820'] .shipping-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mk-frame[data-w='820'] .shipping-files { grid-template-columns: 1fr; }
 
-/* ===== PROPOSED: the Envelope lane's labels ===== */
+/* ===== PROPOSED: OrderCards, one kit home for "which cards are in this order" =====
+   Shipping and Orders both draw it. It reads `OrderRow.lines` (name, number, condition, quantity)
+   and each line's SKU photo through `getSkuPhotosSettled`. Two layouts: the strip (the pick) and
+   the peek (the alternative). */
+.bn-ordercards { display: flex; align-items: center; gap: var(--bn-3); min-width: 0; }
+.bn-ordercards-fan { display: flex; flex: none; }
+/* The fan overlaps its thumbs on purpose: an offset on a rung, not a gap between siblings. */
+.bn-ordercards-fan > * + * { margin-inline-start: calc(-1 * var(--bn-4)); }
+.bn-ordercards-fan > * { position: relative; box-shadow: 0 0 0 2px var(--bn-surface), var(--bn-shadow-1); }
+.bn-ordercards-fan > :nth-child(1) { z-index: 4; }
+.bn-ordercards-fan > :nth-child(2) { z-index: 3; }
+.bn-ordercards-fan > :nth-child(3) { z-index: 2; }
+.bn-ordercards-fan > :nth-child(4) { z-index: 1; }
+.bn-ordercards-fan-xs > * + * { margin-inline-start: calc(-1 * var(--bn-3)); }
+.bn-ordercards-more {
+  display: grid; place-items: center; flex: none; width: 40px; aspect-ratio: 63 / 88;
+  border-radius: var(--bn-r-xs); background: var(--bn-surface-2); color: var(--bn-ink-2);
+  font-size: var(--bn-fs-xs); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+/* The count sits in the part the thumb before it leaves uncovered. */
+.bn-ordercards-fan > .bn-ordercards-more { padding-inline-start: var(--bn-4); }
+.bn-ordercards-fan-xs .bn-ordercards-more { width: 28px; padding-inline-start: var(--bn-3); font-size: var(--bn-fs-2xs); }
+.bn-ordercards-qty {
+  position: absolute; right: var(--bn-0-5); bottom: var(--bn-0-5); z-index: 1;
+  min-width: 16px; padding: 0 var(--bn-0-75); border-radius: var(--bn-r-xs);
+  background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-1);
+  font-size: var(--bn-fs-2xs); font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.bn-ordercards-text { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
+.bn-ordercards-names {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: var(--bn-fs-md); font-weight: 600; line-height: var(--bn-lh-snug); color: var(--bn-ink);
+}
+.bn-ordercards-names .is-unnamed { font-weight: 400; font-style: italic; color: var(--bn-ink-3); }
+.bn-ordercards-n { font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+.bn-ordercards-id { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Unknown, never empty: the order is not among the orders Banchi has read, so it has no card list. */
+.bn-ordercards-unknown .bn-ordercards-names { font-weight: 400; color: var(--bn-ink-3); }
+.bn-thumb.is-unread { background: transparent; box-shadow: inset 0 0 0 1.5px var(--bn-line-strong); }
+.bn-ordercards-fan > .bn-thumb.is-unread { box-shadow: inset 0 0 0 1.5px var(--bn-line-strong); }
+.bn-thumb-xs { width: 28px; border-radius: var(--bn-r-xs); }
+.bn-thumb[data-pending='true'] { background: var(--bn-line); }
+/* A sample photograph is the rig's whole frame; this crops it to the card, as `cropStyle` does. */
+.bn-thumb-img.mk-photo { transform: scale(1.24); transform-origin: 48% 44%; }
+
+/* The peek, the alternative: the count is the control. Hover, focus or a press opens the list. */
+.bn-ordercards-count {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-1);
+  min-width: 40px; min-height: 32px; padding: 0 var(--bn-2); border: 0; border-radius: var(--bn-r-full);
+  background: var(--bn-surface); color: var(--bn-ink); box-shadow: inset 0 0 0 1px var(--bn-line-strong);
+  font: 600 var(--bn-fs-sm) / 1 var(--bn-font-ui); font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: background-color var(--bn-t-fast) var(--bn-ease), color var(--bn-t-fast) var(--bn-ease);
+}
+.bn-ordercards-count::after { content: ''; position: absolute; inset: -4px; }
+.bn-ordercards-count:hover, .bn-ordercards-count[aria-expanded='true'] { background: var(--bn-accent-tint); color: var(--bn-accent-hover); }
+.bn-ordercards-peek { position: absolute; z-index: 70; width: 400px; padding: var(--bn-2); font-family: var(--bn-font-ui); }
+.bn-ordercards-peek .bn-cardline-facts { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+.bn-ordercards-peek-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bn-2); padding: var(--bn-1) var(--bn-2) var(--bn-2); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+.bn-ordercards-peek-head b { font-family: var(--bn-font-display); font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink); }
+.bn-ordercards-list { list-style: none; display: flex; flex-direction: column; gap: var(--bn-0-5); }
+.bn-ordercards-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--bn-3); padding: var(--bn-1-5) var(--bn-2); border-radius: var(--bn-r); }
+.bn-ordercards-item .bn-thumb { position: relative; }
+.bn-ordercards-item .bn-cardline-name { font-size: var(--bn-fs-md); }
+.bn-ordercards-item-end { display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-0-5); font-size: var(--bn-fs-sm); }
+.bn-ordercards-times { color: var(--bn-ink-3); font-size: var(--bn-fs-xs); font-variant-numeric: tabular-nums; }
+
+/* ===== PROPOSED: Shipping, the Envelope lane's labels ===== */
 .mk-cell { display: inline-grid; }
-.mk-cell > * { grid-area: 1 / 1; }
+.mk-cell > * { grid-area: 1 / 1; align-self: center; justify-self: start; }
 .mk-cell > [data-off] { visibility: hidden; }
-.mk-cell > * { align-self: center; justify-self: start; }
 .labels-summary-cell { display: grid; }
 .labels-summary-cell > * { grid-area: 1 / 1; }
 .labels-summary-cell > [data-off] { visibility: hidden; }
 
-/* Three cards in the file row at the desk: the export, the envelope labels, the Pirate Ship
-   import. Lane order: envelope before parcel. */
+/* Three cards in the file row at the desk: the export, the envelope labels, the Pirate Ship import. */
 .mk-frame[data-w='1440'] .labels-files { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .labels-card .shipping-file-icon { background: var(--bn-ok-tint); color: var(--bn-ok); }
-.labels-card-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 700; color: var(--bn-ink); }
+.labels-card-title { display: grid; font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 700; color: var(--bn-ink); }
+.labels-card-meta { display: grid; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 
-/* The switch. No kit primitive exists; this is BoxOps' `.boxops-check`, with the hit pad taken
-   to 40px (-11px) rather than its 38px. */
+/* The lane rows gain their cards: the strip leads; the order number and the value follow. */
+.shipping-row.has-cards { gap: var(--bn-2); }
+.shipping-row.has-cards .shipping-order { font-size: var(--bn-fs-xs); font-weight: 500; color: var(--bn-ink-3); }
+.shipping-row.has-cards .shipping-figures { flex: none; }
+.shipping-row.has-cards .shipping-says { font-size: var(--bn-fs-sm); }
+
+/* The switch. No kit primitive exists: BoxOps' `.boxops-check`, its hit pad taken to 40px. */
 .labels-switch {
-  appearance: none; flex: none; position: relative; cursor: pointer;
-  width: 36px; height: 20px; border-radius: 999px; background: var(--bn-line-strong);
+  appearance: none; flex: none; position: relative; cursor: pointer; margin: 0;
+  width: 36px; height: 20px; border-radius: var(--bn-r-full); background: var(--bn-line-strong);
   transition: background-color var(--bn-t-fast) var(--bn-ease);
 }
 .labels-switch::before {
@@ -4196,88 +4266,116 @@ body { background: var(--bn-surface-2); }
 .labels-switch:checked { background: var(--bn-accent); }
 .labels-switch:checked::before { transform: translateX(16px); }
 .labels-switch::after { content: ''; position: absolute; inset: -11px -4px; }
-.labels-switch:disabled { opacity: 0.45; cursor: default; }
+.labels-switch:disabled { opacity: var(--bn-disabled); cursor: default; }
 
-/* The sheet. Wider than the kit's 420px: a row holds an order, its cards, its value, the
-   insurance switch and the row's answer. */
-.labels-sheet { width: min(560px, 100%); }
-.labels-sheet-body { display: flex; flex-direction: column; gap: var(--bn-5); }
+/* The sheet: wider than the kit's 420px, because a row now leads with the order's cards. */
+.labels-sheet { width: min(600px, 100%); }
+.labels-sheet .bn-overlay-body { padding: 0; }
+.labels-sheet-body { display: flex; flex-direction: column; gap: var(--bn-6); padding: var(--bn-5) var(--bn-5) var(--bn-6); }
+
+/* The summary: one large figure and what it counts, then the envelope and the fee, quiet. */
 .labels-summary { display: flex; flex-direction: column; gap: var(--bn-3); }
-.labels-fee { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.labels-hero { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--bn-2) var(--bn-6); }
+.labels-hero-figure { display: flex; align-items: baseline; gap: var(--bn-2); }
+.labels-hero-figure b { font-family: var(--bn-font-display); font-size: var(--bn-fs-5xl); font-weight: 800; line-height: 1; letter-spacing: var(--bn-tracking-tight); color: var(--bn-ink); }
+.labels-hero-figure span { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 700; color: var(--bn-ink-2); }
+.labels-hero-figure .bn-icon { align-self: center; color: var(--bn-ok); }
+.labels-hero-facts { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); margin: 0; padding-bottom: var(--bn-1); font-size: var(--bn-fs-sm); }
+.labels-hero-facts div { display: flex; gap: var(--bn-1-5); }
+.labels-hero-facts dt { color: var(--bn-ink-3); }
+.labels-hero-facts dd { margin: 0; font-weight: 600; color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+.labels-fee { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .labels-progress-line { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
+
 .labels-group { display: flex; flex-direction: column; gap: var(--bn-2); }
-.labels-group-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink); }
-.labels-rows { list-style: none; display: flex; flex-direction: column; }
-.labels-row, .labels-rows-head {
-  display: grid; grid-template-columns: minmax(0, 1fr) 3.5rem 4.5rem 3.5rem 7rem;
-  align-items: center; gap: var(--bn-3); min-height: 44px; padding: 0 var(--bn-1);
-  box-shadow: inset 0 -1px 0 var(--bn-line);
-}
-.labels-rows-head { min-height: 28px; font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); }
-.labels-rows-head > :nth-child(n+2), .labels-row > :nth-child(n+2) { justify-self: end; }
-.labels-row > :nth-child(4) { justify-self: center; }
-.labels-rows-head > :nth-child(4) { justify-self: center; }
-.labels-id { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); color: var(--bn-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.labels-num { font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
-.labels-held li { display: flex; flex-direction: column; gap: var(--bn-0-5); padding: var(--bn-2) var(--bn-1); box-shadow: inset 0 -1px 0 var(--bn-line); }
-.labels-held .labels-why { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.labels-group-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink); padding-inline: var(--bn-1); }
+
+/* The rows sit in one well, so fifteen orders read as one list, not fifteen boxes. */
+.labels-rows { list-style: none; display: flex; flex-direction: column; padding: var(--bn-1); border-radius: var(--bn-r-lg); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+.labels-row, .labels-rows-head { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem 3rem 5.5rem; align-items: center; gap: var(--bn-3); }
+.labels-row { position: relative; min-height: 72px; padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); }
+.labels-row + .labels-row { box-shadow: inset 0 1px 0 var(--bn-line); }
+.labels-rows-head { padding: 0 var(--bn-4); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); }
+.labels-row > :nth-child(2), .labels-rows-head > :nth-child(2) { justify-self: end; }
+.labels-row > :nth-child(3), .labels-rows-head > :nth-child(3) { justify-self: center; display: inline-flex; }
+.labels-row > :nth-child(4) { justify-self: end; }
+.labels-row .mk-cell > * { justify-self: end; }
+.labels-row.is-current { background: var(--bn-accent-tint); box-shadow: none; }
+.labels-row.is-current + .labels-row { box-shadow: none; }
+.labels-row.is-untried .bn-ordercards { opacity: 0.55; }
+.labels-row .bn-money { font-size: var(--bn-fs-md); font-weight: 600; }
+/* The peek and the names-only layouts: no fan, so the row is shorter. */
+.labels-row-compact { min-height: 52px; }
+.labels-row-compact .labels-id { display: flex; align-items: center; gap: var(--bn-3); min-width: 0; font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); color: var(--bn-ink); }
+.labels-row-compact .labels-id > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.labels-row-names .bn-ordercards-names { font-size: var(--bn-fs-md); }
+
+/* Held back: one sentence per reason, then the orders it covers, each as its cards. */
+.labels-held { list-style: none; display: flex; flex-direction: column; gap: var(--bn-2); }
+.labels-held > li { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-3) var(--bn-4); border-radius: var(--bn-r-lg); box-shadow: inset 0 0 0 1px var(--bn-line); }
+.labels-why { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); line-height: var(--bn-lh-base); }
+.labels-held-orders { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--bn-3) var(--bn-4); }
+.labels-held-orders .bn-ordercards { gap: var(--bn-2); }
+.labels-held-orders .bn-ordercards-names { font-size: var(--bn-fs-sm); -webkit-line-clamp: 1; }
+
 .labels-foot { display: grid; width: 100%; }
 .labels-foot > * { grid-area: 1 / 1; display: flex; flex-wrap: wrap; gap: var(--bn-2); align-items: center; }
 .labels-foot > [data-off] { visibility: hidden; }
-.labels-foot .labels-foot-end { margin-inline-start: auto; }
 
-/* The Labels list: read from the store, so it is on the page with or without an export. It sits
-   last on the stage, so a label that lands moves nothing above it. */
+/* The Labels list: read from the store, last on the stage. Each label leads with its cards. */
 .labels-section { display: flex; flex-direction: column; gap: var(--bn-3); }
 .labels-section .bn-section-head { margin-bottom: 0; }
 .labels-checked { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); min-block-size: 1lh; }
 .labels-list { list-style: none; display: flex; flex-direction: column; border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
 .labels-item {
-  display: grid; grid-template-columns: 15rem 7rem 8rem minmax(0, 1fr) auto;
-  grid-template-areas: 'id made word scan act';
-  align-items: center; gap: var(--bn-2) var(--bn-4); min-height: 56px; padding: var(--bn-2) var(--bn-4);
-  box-shadow: inset 0 -1px 0 var(--bn-line);
+  display: grid; grid-template-columns: minmax(16rem, 1.5fr) 6rem 8rem minmax(0, 1fr) auto;
+  grid-template-areas: 'cards made word scan act';
+  align-items: center; gap: var(--bn-2) var(--bn-4); min-height: 76px; padding: var(--bn-2) var(--bn-4);
 }
-.labels-item:last-child { box-shadow: none; }
-.labels-item > .labels-id { grid-area: id; }
+.labels-item + .labels-item { box-shadow: inset 0 1px 0 var(--bn-line); }
+.labels-item > .bn-ordercards { grid-area: cards; }
 .labels-item > .labels-made { grid-area: made; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 .labels-item > .labels-word { grid-area: word; }
-.labels-item > .labels-scan { grid-area: scan; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); min-width: 0; }
+.labels-item > .labels-scan { grid-area: scan; display: flex; align-items: center; gap: var(--bn-2); min-width: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .labels-item > .labels-act { grid-area: act; }
-.labels-ins { margin-inline-start: var(--bn-2); }
+.labels-act .mk-cell > * { justify-self: end; }
+.mk-frame[data-w='820'] .labels-item { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'cards word act' 'cards scan act'; row-gap: var(--bn-1); }
+.mk-frame[data-w='820'] .labels-item > .labels-made { display: none; }
 .labels-more { align-self: flex-start; }
-@container bn-page (max-width: 899px) {
-  .labels-item { grid-template-columns: 13rem minmax(0, 1fr) auto; grid-template-areas: 'id word act' 'made scan act'; }
-}
-.labels-row > * { display: inline-flex; align-items: center; }
-.bn-skeleton-text .bn-money { color: transparent; }
-/* Held back, one line per reason: the sentence, then the orders it covers. */
-.labels-held-ids { display: flex; flex-wrap: wrap; gap: var(--bn-0-5) var(--bn-3); }
-.labels-held-ids .labels-id { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
-.labels-card-title { display: grid; }
-.labels-card-meta { display: grid; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
-/* A reprint that failed says so in the scan line's own place. */
-.labels-scan-cell { min-width: 0; }
-.labels-act .mk-cell > *, .labels-row .mk-cell > * { justify-self: end; }
 .labels-fail { color: var(--bn-danger); }
-.labels-scan { display: flex; align-items: center; min-width: 0; }
+.labels-scan-cell { min-width: 0; }
+.bn-skeleton-text .bn-money { color: transparent; }
+
+/* The no-file page: the drop, then the true note in one quiet line, then the Labels list. */
+.labels-nofile-note { display: flex; align-items: flex-start; justify-content: center; gap: var(--bn-2); max-width: 64ch; margin-inline: auto; font-size: var(--bn-fs-sm); line-height: var(--bn-lh-base); color: var(--bn-ink-3); text-align: left; }
+.labels-nofile-note .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-ink-3); }
+.mk-strike { text-decoration: line-through; }
 
 /* ===== mockup chrome: the Sample banner and the Today and New tags ===== */
 .mk-sample { max-width: 1440px; margin-bottom: var(--bn-2); padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); background: var(--bn-warn-tint); color: var(--bn-ink); font-size: var(--bn-fs-sm); font-weight: 600; }
-.mk-frame [data-part] { outline: 1.5px dashed var(--bn-line-strong); outline-offset: 3px; }
+.mk-frame [data-part] { outline: 1px dashed var(--bn-line-strong); outline-offset: 4px; }
 .mk-frame [data-part][data-mk='new'] { outline-color: var(--bn-accent); }
 .mk-frame [data-part]:not(.bn-sheet) { position: relative; }
 .mk-frame [data-part]::before {
-  content: attr(data-part); position: absolute; z-index: 5; top: 0; right: 0; transform: translateY(-60%);
-  padding: 0 var(--bn-1); border-radius: var(--bn-r-sm); background: var(--bn-surface);
+  content: attr(data-part); position: absolute; z-index: 5; top: 0; right: 0; transform: translateY(-70%);
+  padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-surface);
   border: 1px dashed var(--bn-line-strong); color: var(--bn-ink-3);
-  font: 600 var(--bn-fs-xs) / 1.5 var(--bn-font-ui); pointer-events: none; white-space: nowrap;
+  font: 500 var(--bn-fs-2xs) / 1.6 var(--bn-font-ui); pointer-events: none; white-space: nowrap;
 }
 .mk-frame .bn-sheet[data-part]::before { top: var(--bn-1); right: 64px; transform: none; }
 .mk-frame [data-part][data-mk='new']::before { border-color: var(--bn-accent); color: var(--bn-accent); }
-.mk-strike { text-decoration: line-through; }
-/* A tag on a small inline part is the outline alone; the banner names the two outlines. */
 .mk-frame [data-part].mk-inline::before { display: none; }
+/* Tags off (`&tags=0`): the screen as the person sees it, with no outline, tag or struck note. */
+.mk-frame.mk-clean [data-part] { outline: none; }
+.mk-frame.mk-clean [data-part]::before, .mk-frame.mk-clean .mk-annotation { display: none; }
+/* Shot mode (`&solo=1`): the banner and the frame only. */
+.mk-solo .mk-stage { padding: 0; }
+.mk-solo .mk-bar, .mk-solo .mk-caption, .mk-solo .mk-options { display: none; }
+.mk-solo .mk-sample { margin: 0; border-radius: 0; max-width: none; }
+.mk-solo .mk-frame { border-radius: 0; box-shadow: none; }
+/* Every entrance is settled in the mockup: a still caught mid-fade reads as a faded screen. */
+.mk-frame .shipping-row, .mk-frame .bn-page, .mk-frame .shipping-guide, .mk-frame .bn-menu, .mk-frame .shipping-caveats p { animation: none; }
+.mk-opt-head b { font-family: var(--bn-font-ui); font-size: var(--bn-fs-sm); color: var(--bn-accent); }
 
 </style>
 </head>
@@ -4372,20 +4470,19 @@ const ICONS = {
 "grip": "M9 5.3v1.4 M9 11.3v1.4 M9 17.3v1.4 M15 5.3v1.4 M15 11.3v1.4 M15 17.3v1.4",
 "printer": "M7 9V3h10v6 M7 17H4v-7h16v7h-3 M7 14h10v7H7z"
 }
-/* Mockup chrome: the hash holds the state (s), the theme (t), the width (w) and the hidden options (h). */
+/* ---- mockup chrome: the hash holds the state (s), theme (t), width (w), hidden options (h),
+   tags (tags=0 hides them) and the shot mode (solo=1) ---- */
 function icon(name, size = 16) {
   return `<svg class="bn-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`
 }
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1))
-  return { s: p.get('s'), t: p.get('t'), w: p.get('w'), h: (p.get('h') || '').split(',').filter(Boolean) }
+  return { s: p.get('s'), t: p.get('t'), w: p.get('w'), h: (p.get('h') || '').split(',').filter(Boolean), tags: p.get('tags'), solo: p.get('solo') }
 }
 function writeHash(next) {
   const cur = { ...readHash(), ...next }
   const p = new URLSearchParams()
-  if (cur.s) p.set('s', cur.s)
-  if (cur.t) p.set('t', cur.t)
-  if (cur.w) p.set('w', cur.w)
+  for (const k of ['s', 't', 'w', 'tags', 'solo']) if (cur[k]) p.set(k, cur[k])
   if (cur.h.length) p.set('h', cur.h.join(','))
   history.replaceState(null, '', '#' + p.toString().replace(/%2C/g, ','))
   apply()
@@ -4411,16 +4508,13 @@ function btn(label, { variant = '', size = '', ic = '', busy = false, disabled =
 function iconBtn(ic, label, extra = '') {
   return `<button type="button" class="bn-btn bn-btn-icon bn-icon-btn" aria-label="${label}"${extra}>${icon(ic, 16)}</button>`
 }
-function stat(value, label, sm) {
-  return `<div class="bn-stat${sm ? ' bn-stat-sm' : ''}"><span class="bn-stat-value">${value}</span><span class="bn-stat-label">${label}</span></div>`
-}
-function notice(tone, ic, title, { said = '', code = '', action = '', compact = false } = {}) {
+function notice(tone, ic, title, { said = '', code = '' } = {}) {
   const disc = said ? `<details class="bn-notice-said"><summary>What the server said</summary><div class="bn-notice-said-body"><div>${said}</div>${code ? `<code class="bn-notice-code">${code}</code>` : ''}</div></details>` : ''
-  return `<div class="bn-notice${tone !== 'info' ? ' bn-notice-' + tone : ''}${compact ? ' bn-notice-compact' : ''}" role="${tone === 'danger' ? 'alert' : 'status'}">${icon(ic, 16)}
-    <div class="bn-notice-text"><div class="bn-notice-title">${title}</div></div>${disc}${action ? `<div class="bn-notice-action">${action}</div>` : ''}</div>`
+  return `<div class="bn-notice${tone !== 'info' ? ' bn-notice-' + tone : ''}" role="${tone === 'danger' ? 'alert' : 'status'}">${icon(ic, 16)}
+    <div class="bn-notice-text"><div class="bn-notice-title">${title}</div></div>${disc}</div>`
 }
-/* One grid cell that holds every state of one thing, only the current one visible, so the box is
-   the tallest state's from the first paint (D313). An off state is aria-hidden. */
+/* One grid cell holds every state of one thing, only the current one visible, so the box is the
+   tallest state's from the first paint (D313). An off state is aria-hidden. */
 function cell(map, current, cls = '') {
   return `<span class="mk-cell ${cls}">${Object.entries(map).map(([k, v]) => `<span${k === current ? '' : ' data-off aria-hidden="true"'}>${v}</span>`).join('')}</span>`
 }
@@ -4431,11 +4525,13 @@ function mountChrome({ title, kind, current, states, options, render }) {
   bar.innerHTML = `<strong>${title}</strong><span class="mk-kind">${kind}</span>
     <label>State <select id="mk-s">${states.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
     <label>Width <select id="mk-w"><option value="1440">1440</option><option value="820">820</option></select></label>
-    <label>Theme <select id="mk-t"><option value="light">Light</option><option value="dark">Dark</option><option value="abyssal-bloom">Abyssal Bloom</option><option value="carnival-midway">Carnival Midway</option></select></label>`
+    <label>Theme <select id="mk-t"><option value="light">Light</option><option value="dark">Dark</option><option value="abyssal-bloom">Abyssal Bloom</option><option value="carnival-midway">Carnival Midway</option></select></label>
+    <label><input type="checkbox" id="mk-tags"> Today and New tags</label>`
   document.body.prepend(bar)
   bar.querySelector('#mk-s').onchange = (e) => writeHash({ s: e.target.value })
   bar.querySelector('#mk-w').onchange = (e) => writeHash({ w: e.target.value })
   bar.querySelector('#mk-t').onchange = (e) => writeHash({ t: e.target.value })
+  bar.querySelector('#mk-tags').onchange = (e) => writeHash({ tags: e.target.checked ? null : '0' })
   window.__mk = { current, states, options, render }
   addEventListener('hashchange', apply)
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply)
@@ -4451,41 +4547,152 @@ function apply() {
   document.documentElement.dataset.theme = theme
   if (palette) document.documentElement.dataset.palette = palette
   else delete document.documentElement.dataset.palette
+  document.documentElement.classList.toggle('mk-solo', h.solo === '1')
   document.getElementById('mk-s').value = s
   document.getElementById('mk-w').value = w
   document.getElementById('mk-t').value = t
+  document.getElementById('mk-tags').checked = h.tags !== '0'
   const hidden = new Set(h.h)
   const stage = document.getElementById('mk-stage')
   const st = states.find(([id]) => id === s)
-  stage.innerHTML = `<p class="mk-sample">Sample. No figure on this page is real: every name, order number, value, date and scan is made up. A dashed gray outline marks what exists today; a dashed accent outline marks what this design adds.</p>
+  stage.innerHTML = `<p class="mk-sample">Sample. No figure on this page is real: every order number, value, date and scan is made up. The card photos are sample photos.</p>
     <p class="mk-caption"><b>${st[1]}.</b> ${st[2] || ''}</p>
-    <div class="mk-frame" data-w="${w}">${sideHtml(current)}<div class="mk-main">${render(s, w, hidden)}</div></div>
+    <div class="mk-frame${h.tags === '0' ? ' mk-clean' : ''}" data-w="${w}">${sideHtml(current)}<div class="mk-main">${render(s, w, hidden)}</div></div>
     <section class="mk-options"><h2>Options</h2>${options.map((o) => `<div class="mk-opt" data-opt="${o.id}"${hidden.has(o.id) ? ' hidden' : ''}>
-      <div class="mk-opt-head"><b>${o.id}</b><span>${o.title}</span><button type="button" data-hide="${o.id}">Hide this option</button></div>
+      <div class="mk-opt-head"><b>${o.name}</b><span>${o.title}</span><button type="button" data-hide="${o.id}">Hide this option</button></div>
       <div class="mk-opt-body">${o.render(s, w)}</div></div>`).join('')}
       ${hidden.size ? `<p class="mk-caption">Hidden: ${[...hidden].join(', ')}. <button type="button" id="mk-unhide">Show all</button></p>` : ''}</section>`
+  /* A state whose subject sits low in a scrolling sheet opens scrolled to it, as a person would. */
+  const subject = stage.querySelector('.mk-frame [data-scroll-to]')
+  const pane = subject && subject.closest('.bn-overlay-body')
+  if (pane) pane.scrollTop = subject.getBoundingClientRect().top - pane.getBoundingClientRect().top - 160
   stage.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = () => writeHash({ h: [...hidden, b.dataset.hide] })))
   const un = document.getElementById('mk-unhide')
   if (un) un.onclick = () => writeHash({ h: [] })
 }
 
-/* ---- sample data: placeholders, no real order, buyer or tracking number ---- */
+/* ---- sample cards: the repo's own demo photographs, with their catalogue names. Prices are made up. ---- */
+const CAT = {
+  0: ['Piercing Light', 'Spiritforged', '023/221', 'Near Mint Foil'], 1: ['Gentle Gemdragon', 'Unleashed', '104/219', 'Near Mint'],
+  2: ['Bellows Breath', 'Spiritforged', '080/221', 'Near Mint Foil'], 6: ['Wuju Master', 'Unleashed', '191/219', 'Near Mint Foil'],
+  7: ['Long Sword', 'Spiritforged', '022/221', 'Near Mint Foil'], 8: ['Rell', 'Spiritforged', '024/221', 'Near Mint Foil'],
+  10: ['Moonfall', 'Unleashed', '198/219', 'Near Mint Foil'], 14: ['Double Trouble', 'Unleashed', '032/219', 'Near Mint'],
+  15: ['Rift Herald', 'Unleashed', '179/219', 'Near Mint Foil'], 16: ['Towering Combatant', 'Unleashed', '099/219', 'Near Mint'],
+  18: ['Ashe, Focused', 'Unleashed', '169/219', 'Near Mint Foil'], 20: ['Alpha Wildclaw', 'Unleashed', '057/219', 'Near Mint Foil'],
+  21: ['Rumble, Scrapper', 'Spiritforged', '089/221', 'Near Mint Foil'], 22: ['Death from Below', 'Unleashed', '186/219', 'Near Mint Foil'],
+  24: ['Rengar, Trophy Hunter', 'Unleashed', '120/219', 'Near Mint Foil'], 25: ['Spectral Centaur', 'Unleashed', '068/219', 'Near Mint'],
+  26: ['Death Mark', 'Vendetta', '144/166', 'Near Mint Foil'], 28: ['Mirror Image', 'Unleashed', '200/219', 'Near Mint Foil'],
+  30: ['Twisted Fate, Gambler', 'Origins', '200/298', 'Near Mint Foil'], 31: ['Guardian Angel', 'Spiritforged', '051/221', 'Near Mint Foil'],
+  33: ['Viktor, Innovator', 'Origins', '117/298', 'Near Mint Foil'], 34: ['Xerath, Freed', 'Unleashed', '026/219', 'Near Mint Foil'],
+  36: ['Akshan, Mischievous', 'Spiritforged', '109/221', 'Near Mint Foil'], 37: ['Miss Fortune, Buccaneer', 'Origins', '193/298', 'Near Mint Foil'],
+  40: ['Sivir, Ambitious', 'Spiritforged', '120/221', 'Near Mint Foil'], 41: ['Draven, Audacious', 'Spiritforged', '148/221', 'Near Mint Foil'],
+  42: ['Diana, Scorn of the Moon', 'Unleashed', '197/219', 'Near Mint Foil'], 50: ['Nasus, Ascended', 'Vendetta', '046/166', 'Near Mint Foil'],
+  52: ['Vilemaw', 'Unleashed', '060/219', 'Near Mint Foil'], 53: ['Dominus', 'Vendetta', '142/166', 'Near Mint Foil'],
+  54: ['Xin Zhao, Vigilant', 'Spiritforged', '176/221', 'Near Mint Foil'], 55: ["Rek'Sai, Swarm Queen", 'Spiritforged', '170/221', 'Near Mint Foil'],
+  56: ['Vi, Hotheaded', 'Unleashed', '030/219', 'Near Mint Foil'], 57: ['Ezreal, Dashing', 'Spiritforged', '082/221', 'Near Mint Foil'],
+  60: ['Yuumi, Magical Cat', 'Unleashed', '056/219', 'Near Mint Foil'], 61: ['Atakhan', 'Unleashed', '170/219', 'Near Mint Foil'],
+  65: ['Akali, Deadly Weapon', 'Vendetta', '021/166', 'Near Mint Foil'], 66: ['Heimerdinger, Inventor', 'Origins', '111/298', 'Near Mint Foil'],
+  67: ['Premonition', 'Spiritforged', '087/221', 'Near Mint Foil'], 68: ['Gloomist', 'Unleashed', '193/219', 'Near Mint Foil'],
+  69: ['Hextech Gauntlets', 'Unleashed', '188/219', 'Near Mint Foil'], 70: ['Ornn, Forge God', 'Spiritforged', '085/221', 'Near Mint Foil'],
+  71: ['Green Father', 'Unleashed', '195/219', 'Near Mint Foil'], 75: ['Lucian, Merciless', 'Spiritforged', '113/221', 'Near Mint Foil'],
+  82: ['Kennen, Storm of Shuriken', 'Vendetta', '113/166', 'Near Mint Foil'], 83: ['Teemo, Scout', 'Origins', '197/298', 'Near Mint Foil'],
+  89: ['Virtuoso', 'Unleashed', '181/219', 'Near Mint Foil'], 90: ['Card Sharp', 'Spiritforged', '081/221', 'Near Mint Foil'],
+  91: ['Lee Sin, Ionia', 'Origins', '151/298', 'Near Mint Foil'], 102: ['Abra', null, '054', 'Near Mint'],
+  111: ['Chikorita', null, '008', 'Near Mint'], 112: ['Celebi', null, '012', 'Near Mint'], 118: ['Bulbasaur', null, '001', 'Near Mint'],
+  122: ['Marshadow', null, '050', 'Near Mint'], 124: ['Vulpix', null, '019', 'Near Mint'], 130: ['Rare Candy', null, '125', 'Near Mint'],
+  131: ['Riolu', null, '076', 'Near Mint'],
+}
+const photo = (i) => `../../demo-assets/photos/${String(i).padStart(4, '0')}.jpg`
+const priceOf = (i) => Math.round((0.19 + ((i * 37) % 260) / 100) * 100) / 100
+/* A line: [photo index, quantity] or a special state. `u` is a line nothing has named yet,
+   `p` a photo still pending, `n` a SKU with no photo of either kind. */
+const L = (i, q = 1, flag = '') => ({ i, q, flag })
+function lineName(l) { return l.flag === 'u' ? null : CAT[l.i][0] }
+function totalOf(lines) { return lines.reduce((s, l) => s + l.q, 0) }
+function valueOf(lines) { return lines.reduce((s, l) => s + (l.flag === 'u' ? 1.5 : priceOf(l.i)) * l.q, 0) }
+const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&#39;')
+
+/* ---- OrderCards: the strip (pick), the peek (alternative), and names only ---- */
+function thumb(l, size = 'sm') {
+  const name = lineName(l)
+  if (l.flag === 'p') return `<span class="bn-thumb bn-thumb-${size}" data-pending="true" aria-busy="true"></span>`
+  if (l.flag === 'u' || l.flag === 'n') return `<span class="bn-thumb bn-thumb-${size}" data-missing="true" role="img" aria-label="${esc(name ?? 'Not Identified Yet')}: no photo">${icon('image', 14)}</span>`
+  const qty = l.q > 1 ? `<span class="bn-ordercards-qty">${l.q}</span>` : ''
+  return `<span class="bn-thumb bn-thumb-${size}"><img class="bn-thumb-img mk-photo" src="${photo(l.i)}" alt="${esc(name)}">${qty}</span>`
+}
+function fan(lines, { max = 3, size = 'sm' } = {}) {
+  const shown = lines.slice(0, max)
+  const rest = totalOf(lines.slice(max))
+  return `<span class="bn-ordercards-fan${size === 'xs' ? ' bn-ordercards-fan-xs' : ''}" aria-hidden="true">${shown.map((l) => thumb(l, size)).join('')}${rest ? `<span class="bn-ordercards-more">+${rest}</span>` : ''}</span>`
+}
+function names(lines) {
+  return lines.map((l) => {
+    const n = lineName(l)
+    return n === null ? '<span class="is-unnamed">Not Identified Yet</span>' : `${esc(n)}${l.q > 1 ? ` <span class="bn-ordercards-n">×${l.q}</span>` : ''}`
+  }).join(', ')
+}
+function said(lines) { return `${totalOf(lines)} ${totalOf(lines) === 1 ? 'card' : 'cards'}: ${lines.map((l) => (lineName(l) ?? 'Not Identified Yet') + (l.q > 1 ? `, ${l.q} copies` : '')).join('; ')}` }
+/* The strip: the photos, the names, then the order number in small mono. Unknown is said, never blank. */
+function strip(o, { max = 3, size = 'sm', id = true, focus = false } = {}) {
+  const idLine = id ? `<span class="bn-ordercards-id">${o.id}</span>` : ''
+  if (o.lines === null) {
+    return `<div class="bn-ordercards bn-ordercards-unknown"${focus ? ' id="order-cards"' : ''}><span class="bn-ordercards-fan" aria-hidden="true"><span class="bn-thumb bn-thumb-${size} is-unread"></span></span>
+      <span class="bn-ordercards-text"><span class="bn-ordercards-names">Banchi has not read this order's cards yet.</span>${idLine}</span></div>`
+  }
+  return `<div class="bn-ordercards" role="group" aria-label="${esc(said(o.lines))}"${focus ? ' id="order-cards"' : ''}>${fan(o.lines, { max, size })}
+    <span class="bn-ordercards-text"><span class="bn-ordercards-names">${names(o.lines)}</span>${idLine}</span></div>`
+}
+/* The peek: the full list, one card a line, with its facts and its price. */
+function peek(o, style = '') {
+  const items = o.lines.map((l) => {
+    const n = lineName(l)
+    /* The set and number on one line, the condition (which carries the finish) whole on the next. */
+    const facts = l.flag === 'u' ? '' : [[CAT[l.i][1], ''], [CAT[l.i][2], ' bn-cardline-number']].filter(([f]) => f).map(([f, c]) => `<span class="bn-cardline-fact${c}">${esc(f)}</span>`).join(' ')
+    const cond = l.flag === 'u' ? '' : `<span class="bn-cardline-facts"><span class="bn-cardline-fact">${esc(CAT[l.i][3])}</span></span>`
+    return `<li class="bn-ordercards-item">${thumb({ ...l, q: 1 }, 'sm')}
+      <span class="bn-cardline bn-cardline-stack"><span class="bn-cardline-name${n === null ? ' is-unknown' : ''}">${esc(n ?? 'Not Identified Yet')}</span>${facts ? `<span class="bn-cardline-facts bn-facts">${facts}</span>` : ''}${cond}</span>
+      <span class="bn-ordercards-item-end">${money(l.flag === 'u' ? 1.5 : priceOf(l.i))}${l.q > 1 ? `<span class="bn-ordercards-times">${l.q} copies</span>` : ''}</span></li>`
+  }).join('')
+  return `<div class="bn-menu bn-popover bn-ordercards-peek" role="dialog" aria-label="Cards in order ${o.id}" id="order-cards" style="${style}">
+    <div class="bn-ordercards-peek-head"><b>${totalOf(o.lines)} cards</b><span class="bn-mono">${o.id}</span></div>
+    <ul class="bn-ordercards-list">${items}</ul></div>`
+}
+function countBtn(o, open = false) {
+  const n = o.lines === null ? '?' : totalOf(o.lines)
+  return `<button type="button" class="bn-ordercards-count" aria-haspopup="dialog" aria-expanded="${open}" aria-label="${o.lines === null ? 'Cards not read yet' : esc(said(o.lines))}">${icon('layers', 14)}${n}</button>`
+}
+
+/* ---- sample orders: placeholders, no real order, buyer or tracking number ---- */
+const O = (code, lines, extra = {}) => ({ id: `1A2B3C4D-${code}`, lines, ...extra })
 const ENV = [
-  ['1A2B3C4D-0E61F2-0A1B3', 3, 4.12], ['1A2B3C4D-17C0D4-0B2C4', 1, 1.05], ['1A2B3C4D-2B9E31-0C3D5', 6, 11.4],
-  ['1A2B3C4D-3D02A7-0D4E6', 2, 2.3], ['1A2B3C4D-4F18B9-0E5F7', 4, 7.85], ['1A2B3C4D-50A3CE-0F608', 1, 0.62],
-  ['1A2B3C4D-61B4DF-10719', 2, 3.1], ['1A2B3C4D-72C5E0-1182A', 9, 24.5], ['1A2B3C4D-83D6F1-1293B', 1, 1.99],
-  ['1A2B3C4D-94E702-13A4C', 3, 5.2], ['1A2B3C4D-A5F813-14B5D', 2, 2.75], ['1A2B3C4D-B60924-15C6E', 8, 18.9],
-  ['1A2B3C4D-C71A35-16D7F', 1, 0.89], ['1A2B3C4D-D82B46-17E80', 5, 9.6], ['1A2B3C4D-E93C57-18F91', 2, 4.4],
-  ['1A2B3C4D-FA4D68-190A2', 1, 2.05],
+  O('0E61F2-0A1B3', [L(2), L(0), L(1)]),
+  O('17C0D4-0B2C4', [L(18)]),
+  O('2B9E31-0C3D5', [L(24), L(56, 2), L(7), L(10), L(8)]),
+  O('3D02A7-0D4E6', [L(118), L(111)]),
+  O('4F18B9-0E5F7', [L(30), L(31), L(34), L(68)]),
+  O('50A3CE-0F608', [L(102)]),
+  O('61B4DF-10719', [L(41), L(52)]),
+  O('72C5E0-1182A', [L(42, 2), L(50), L(52), L(53), L(54), L(55), L(56), L(57)]),
+  O('83D6F1-1293B', [L(112)]),
+  O('94E702-13A4C', [L(60), L(61), L(0, 1, 'u')]),
+  O('A5F813-14B5D', [L(130, 2)]),
+  O('B60924-15C6E', [L(65), L(66), L(67), L(70), L(61), L(25), L(26), L(54)]),
+  O('C71A35-16D7F', [L(131, 1, 'p')]),
+  O('D82B46-17E80', [L(75), L(82), L(91), L(90), L(89)]),
+  O('E93C57-18F91', null, { value: 4.4 }),
+  O('FA4D68-190A2', [L(122, 1, 'n')]),
 ]
-const PARCEL = [['1A2B3C4D-0C77A1-2A0B1', 12, 64.2], ['1A2B3C4D-1D88B2-2B1C2', 3, 52.0], ['1A2B3C4D-2E99C3-2C2D3', 7, 58.75]]
-const UNJUDGED = [['1A2B3C4D-3FAAD4-2D3E4', 'No value on the row, so the threshold cannot be asked.']]
+const PARCEL = [
+  O('0C77A1-2A0B1', [L(15), L(20), L(21), L(22), L(26), L(34), L(36), L(37), L(14), L(16), L(25), L(124)]),
+  O('1D88B2-2B1C2', [L(24), L(42), L(65)]),
+  O('2E99C3-2C2D3', [L(53, 2), L(50), L(70), L(55), L(57), L(66)]),
+]
+const UNJUDGED = [O('3FAAD4-2D3E4', [L(1), L(14)], { why: 'No value on the row, so the threshold cannot be asked.' })]
+const value = (o) => o.value ?? valueOf(o.lines)
 /* The envelope order the export gives no full street address. */
 const NO_ADDRESS = 6
-const TO_LABEL = ENV.map((o, i) => [...o, i]).filter((o) => o[3] !== NO_ADDRESS)
+const TO_LABEL = ENV.filter((o, i) => i !== NO_ADDRESS)
 
-/* Held back: one sentence per reason, keyed by the preview row's `reason`. The four codes are
-   proposals; the contract pins only that a held-back row carries a reason. */
 const n1 = (n, one, many) => (n === 1 ? one : many)
 const HELD_WHY = {
   parcel: (n) => `${n} ${n1(n, 'order goes', 'orders go')} in a parcel, so ${n1(n, 'it ships', 'they ship')} with the Pirate Ship file.`,
@@ -4494,16 +4701,17 @@ const HELD_WHY = {
   already_labelled: (n) => `${n} ${n1(n, 'order has', 'orders have')} a label already, so ${n1(n, 'it is', 'they are')} not bought twice.`,
 }
 function heldFor(s) {
-  const groups = [
-    ['parcel', PARCEL.map((o) => o[0])],
-    ['needs_a_look', UNJUDGED.map((o) => o[0])],
-    ['no_full_street', [ENV[NO_ADDRESS][0]]],
-  ]
-  if (s === 'again') groups.unshift(['already_labelled', TO_LABEL.slice(0, 6).map((o) => o[0])])
+  const groups = [['parcel', PARCEL], ['needs_a_look', UNJUDGED], ['no_full_street', [ENV[NO_ADDRESS]]]]
+  if (s === 'again') groups.unshift(['already_labelled', TO_LABEL.slice(0, 6)])
   return groups
 }
 
-/* The row's answer: every word in one cell, so a row keeps its size from the preview to the receipt. */
+/* Reprint: one press per order, against that order's stored label file. Three states in one cell. */
+function reprintBtn(state, id = '') {
+  if (state === 'failed') return btn('Try Again', { size: 'sm', variant: 'quiet', ic: 'refresh', extra: ` aria-describedby="why-${id}"` })
+  const busy = state === 'opening' ? ' data-busy="true" aria-busy="true" disabled' : ''
+  return `<button type="button" class="bn-btn bn-btn-icon bn-icon-btn" title="Reprint" aria-label="Reprint the label${id ? ' for order ' + id : ''}"${busy}>${icon('printer', 16)}</button>`
+}
 const ROW_WORD = {
   none: '',
   made: pill('Made', 'ok', 'check'),
@@ -4512,15 +4720,8 @@ const ROW_WORD = {
   untried: pill('Not Tried', ''),
   reprint: reprintBtn('idle'),
 }
-/* Reprint: one press per order, against the per-order label file. Three states in one cell. */
-function reprintBtn(state, id = '') {
-  if (state === 'failed') return btn('Try Again', { size: 'sm', variant: 'quiet', ic: 'refresh', extra: ` aria-describedby="why-${id}"` })
-  /* Icon only: the word would show on every row (one label per screen). Its name and its tooltip say Reprint. */
-  const busy = state === 'opening' ? ' data-busy="true" aria-busy="true" disabled' : ''
-  return `<button type="button" class="bn-btn bn-btn-icon bn-icon-btn" title="Reprint" aria-label="Reprint the label${id ? ' for order ' + id : ''}"${busy}>${icon('printer', 16)}</button>`
-}
-/* The scan words. Each maps from the label service's own status word; that vocabulary is
-   unmeasured until the first live lookup. */
+/* The scan words. Each maps from the label service's own status; that vocabulary is unmeasured
+   until the first live lookup. */
 const SCAN_WORD = {
   unchecked: pill('Not Checked', ''),
   none: pill('No Scan Yet', ''),
@@ -4550,9 +4751,8 @@ function pirateCard() {
     <div class="shipping-file-actions">${btn('Locations', { ic: 'pin' })}<a class="bn-btn bn-btn-primary shipping-file shipping-download">${icon('download', 16)}<span>Download</span><span class="shipping-download-count">3 orders</span></a></div>
   </section>`
 }
-/* The Make Labels step. Its title and meta each hold their space across the card's states. */
 function labelsCard(s) {
-  const made = s === 'labels' || s === 'checking' || s === 'reprint'
+  const made = ['labels', 'checking', 'reprint'].includes(s)
   const title = cell({ before: '16 orders need a label', after: '15 of 16 have a label' }, made ? 'after' : 'before', 'labels-card-title')
   const meta = cell({ before: 'None has a label yet.', after: '1 is held back. Make Labels says why.' }, made ? 'after' : 'before', 'labels-card-meta')
   return `<section class="bn-panel shipping-ship labels-card" aria-label="Envelope labels" id="labels-card" data-mk="new" data-part="New: envelope labels">
@@ -4561,50 +4761,55 @@ function labelsCard(s) {
     <div class="shipping-file-actions">${btn('Make Labels', { ic: 'mail' })}</div>
   </section>`
 }
-function laneCol(lane, label, says, rows, folded) {
-  const items = rows.map(([id, a, b], i) => `<li class="shipping-row shipping-row-${lane}" style="--i:${i}">
-    <div class="shipping-row-top"><span class="shipping-order">${id}</span>${lane === 'unjudged' ? '' : `<span class="shipping-quality shipping-quality-certain">${icon('check', 11)}</span>`}</div>
-    ${lane === 'unjudged' ? `<p class="shipping-says">${a}</p>` : `<div class="shipping-row-meta"><span class="shipping-figures"><span class="shipping-figure">${money(b)}</span><span class="shipping-figure">${a} ${a === 1 ? 'item' : 'items'}</span></span></div>`}
-  </li>`).join('')
+/* A lane row: its cards first, then today's row as it is: the order number, the certain mark,
+   the value and the export's item count. */
+function laneRow(lane, o, i, layout) {
+  const mark = lane === 'unjudged' ? '' : `<span class="shipping-quality shipping-quality-certain">${icon('check', 11)}</span>`
+  const top = `<div class="shipping-row-top"><span class="shipping-order">${o.id}</span>${layout === 'peek' ? countBtn(o) : mark}</div>`
+  const lead = layout === 'peek' ? '' : layout === 'names'
+    ? `<span class="bn-ordercards-names">${o.lines === null ? "Banchi has not read this order's cards yet." : names(o.lines)}</span>`
+    : strip(o, { id: false })
+  const items = o.lines === null ? 2 : totalOf(o.lines)
+  const meta = lane === 'unjudged' ? '' : `<div class="shipping-row-meta"><span class="shipping-figures"><span class="shipping-figure">${money(value(o))}</span><span class="shipping-figure">${items} ${items === 1 ? 'item' : 'items'}</span></span></div>`
+  return `<li class="shipping-row shipping-row-${lane} has-cards" style="--i:${i}">${lead}${top}${lane === 'unjudged' ? `<p class="shipping-says">${o.why}</p>` : ''}${meta}</li>`
+}
+function laneCol(lane, label, says, rows, folded, layout) {
   const ic = { envelope: 'mail', parcel: 'package', unjudged: 'alert' }[lane]
   return `<section class="shipping-lane-col shipping-lane-col-${lane}" data-on="${!folded}">
     <button type="button" class="shipping-chip shipping-chip-${lane}${folded ? '' : ' shipping-chip-on'}" aria-pressed="${!folded}">
       <span class="shipping-chip-icon">${icon(ic, 16)}</span><span class="shipping-chip-text"><span class="shipping-chip-label">${label}</span><span class="shipping-chip-says">${says}</span></span>
       <span class="shipping-chip-count">${rows.length}</span>${icon(folded ? 'chevronDown' : 'chevronUp', 14)}</button>
-    ${folded ? '' : `<ol class="shipping-list">${items}</ol>`}</section>`
+    ${folded ? '' : `<ol class="shipping-list">${rows.map((o, i) => laneRow(lane, o, i, layout)).join('')}</ol>`}</section>`
 }
-function lanes(folded) {
-  return `<div data-mk="today" data-part="Today: the three lanes"><p class="shipping-quality-legend">${icon('check', 11)} Certain ${icon('circle', 11)} Inferred</p>
+function lanes(folded, layout) {
+  return `<div data-mk="today" data-part="Today: the three lanes, New: their cards"><p class="shipping-quality-legend">${icon('check', 11)} Certain ${icon('circle', 11)} Inferred</p>
     <div class="shipping-lanes" role="group" aria-label="The three lanes">
-      ${laneCol('envelope', 'Envelope', 'Light', ENV, folded)}${laneCol('parcel', 'Parcel', 'Heavy', PARCEL, folded)}${laneCol('unjudged', 'Needs a Look', 'Manual', UNJUDGED, folded)}
+      ${laneCol('envelope', 'Envelope', 'Light', ENV, folded, layout)}${laneCol('parcel', 'Parcel', 'Heavy', PARCEL, folded, layout)}${laneCol('unjudged', 'Needs a Look', 'Manual', UNJUDGED, folded, layout)}
     </div></div>`
 }
 
 /* ---- the Labels list, read from the store ---- */
 const LABELS = [
-  ['1A2B3C4D-0E61F2-0A1B3', 'Today', 'none', '', false], ['1A2B3C4D-17C0D4-0B2C4', 'Today', 'none', '', false],
-  ['1A2B3C4D-2B9E31-0C3D5', 'Today', 'none', '', true],
-  ['1A2B3C4D-7AC120-0912F', 'Oct 25', 'moving', 'Last scan Oct 26, 6:40 PM', false],
-  ['1A2B3C4D-8BD231-0A230', 'Oct 25', 'moving', 'Last scan Oct 26, 9:02 PM', false],
-  ['1A2B3C4D-9CE342-0B341', 'Oct 24', 'held', 'No scan for 3 days. Last scan Oct 24, 5:15 PM', true],
-  ['1A2B3C4D-ADF453-0C452', 'Oct 23', 'delivered', 'Delivered Oct 26', false],
+  [ENV[0], 'Today', 'none', '', false], [ENV[1], 'Today', 'none', '', false], [ENV[2], 'Today', 'none', '', true],
+  [O('7AC120-0912F', [L(36), L(37), L(34), L(26)]), 'Oct 25', 'moving', 'Last scan Oct 26, 6:40 PM', false],
+  [O('8BD231-0A230', [L(124), L(20)]), 'Oct 25', 'moving', 'Last scan Oct 26, 9:02 PM', false],
+  [O('9CE342-0B341', [L(15), L(21), L(22)]), 'Oct 24', 'held', 'No scan for 3 days. Last scan Oct 24, 5:15 PM', true],
+  [O('ADF453-0C452', [L(16)]), 'Oct 23', 'delivered', 'Delivered Oct 26', false],
 ]
-function labelsSection(s) {
+function labelsSection(s, layout) {
   const checked = s === 'labels' || s === 'reprint'
   const checking = s === 'checking'
-  const line = {
-    before: 'Scans were last checked yesterday at 4:10 PM.',
-    after: 'Checked just now. 3 labels moved since the last check.',
-  }
+  const line = { before: 'Scans were last checked yesterday at 4:10 PM.', after: 'Checked just now. 3 labels moved since the last check.' }
   const reprintOf = (i) => (s !== 'reprint' ? 'idle' : i === 0 ? 'opening' : i === 3 ? 'failed' : 'idle')
-  const rows = LABELS.map(([id, made, word, scan, ins], i) => {
+  const rows = LABELS.map(([o, made, word, scan, ins], i) => {
     const shown = checked ? word : word === 'none' ? 'unchecked' : word
     const r = reprintOf(i)
-    const said = { idle: scan, opening: scan, failed: `<span class="labels-fail" id="why-${id}">Banchi could not open this label's file. Nothing was bought.</span>` }
-    return `<li class="labels-item"><span class="labels-id">${id}</span><span class="labels-made">Made ${made}</span>
+    const sayIt = { idle: scan, opening: scan, failed: `<span class="labels-fail" id="why-${o.id}">Banchi could not open this label's file. Nothing was bought.</span>` }
+    const lead = layout === 'peek' ? `<div class="bn-ordercards"><span class="bn-mono labels-id">${o.id}</span>${countBtn(o)}</div>` : strip(o)
+    return `<li class="labels-item">${lead}<span class="labels-made">Made ${made}</span>
       <span class="labels-word">${cell(SCAN_WORD, shown)}</span>
-      <span class="labels-scan">${cell(said, r, 'labels-scan-cell')}${ins ? `<span class="bn-pill bn-pill-outline labels-ins">Insured</span>` : ''}</span>
-      <span class="labels-act">${cell({ idle: reprintBtn('idle', id), opening: reprintBtn('opening', id), failed: reprintBtn('failed', id) }, r)}</span></li>`
+      <span class="labels-scan">${cell(sayIt, r, 'labels-scan-cell')}${ins ? `<span class="bn-pill bn-pill-outline">Insured</span>` : ''}</span>
+      <span class="labels-act">${cell({ idle: reprintBtn('idle', o.id), opening: reprintBtn('opening', o.id), failed: reprintBtn('failed', o.id) }, r)}</span></li>`
   }).join('')
   return `<section class="bn-section labels-section" aria-label="Labels" id="labels-list" data-mk="new" data-part="New: Labels">
     <div class="bn-section-head"><h2 class="bn-section-title">Labels <span class="bn-section-count">7</span></h2>
@@ -4616,7 +4821,6 @@ function labelsSection(s) {
 }
 
 /* ---- the Make Labels sheet: preview, progress, receipt ---- */
-/* A skeleton over the loaded text, transparent, so it wraps and sizes as the answer will (D313). */
 function sk(on, text) { return on ? `<span class="bn-skeleton bn-skeleton-text">${text}</span>` : text }
 function sw(on, disabled, id) {
   return `<input type="checkbox" role="switch" class="labels-switch" aria-label="Insure order ${id}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}>`
@@ -4628,122 +4832,140 @@ function rowWordFor(s, i) {
   if (s === 'partial') return i < 6 ? 'reprint' : i === 6 ? 'refused' : 'untried'
   return 'none'
 }
-const SHEET_STATES = ['reading', 'preview', 'again', 'nokey', 'progress', 'stopping', 'stopped', 'receipt', 'partial']
+const SHEET_STATES = ['reading', 'preview', 'peek', 'names', 'unread', 'again', 'nokey', 'progress', 'stopping', 'stopped', 'receipt', 'partial']
+/* Which layout draws the cards: the pick (strip), or one of the alternatives. */
+const layoutOf = (s) => (s === 'peek' ? 'peek' : s === 'names' ? 'names' : 'strip')
 function sheet(s) {
   const reading = s === 'reading'
   const running = s === 'progress' || s === 'stopping'
   const answered = ['receipt', 'partial', 'stopped'].includes(s)
+  const layout = layoutOf(s)
   const list = s === 'again' ? TO_LABEL.slice(6) : TO_LABEL
   const n = list.length
-  const insured = (i) => i === 2 && !['preview', 'again', 'reading'].includes(s)
-  const rows = list.map(([id, cards, value], i) => `<li class="labels-row">
-      <span class="labels-id">${sk(reading, id)}</span>
-      <span class="labels-num">${sk(reading, cards)}</span><span class="labels-num">${sk(reading, money(value))}</span>
-      <span>${reading ? '' : sw(insured(i), running || answered, id)}</span>
-      <span>${cell(ROW_WORD, rowWordFor(s, i))}</span>
-    </li>`).join('')
+  const insured = (i) => i === 2 && !['preview', 'again', 'reading', 'peek', 'names', 'unread'].includes(s)
+  const rows = list.map((o, i) => {
+    const word = rowWordFor(s, i)
+    const cls = ['labels-row', layout !== 'strip' ? 'labels-row-compact' : '', layout === 'names' ? 'labels-row-names' : '',
+      word === 'making' ? 'is-current' : '', word === 'untried' ? 'is-untried' : ''].filter(Boolean).join(' ')
+    const focus = (s === 'preview' && i === 0) || (s === 'names' && i === 0) || (s === 'unread' && o.lines === null)
+    let lead
+    if (reading) {
+      lead = `<div class="bn-ordercards"><span class="bn-ordercards-fan" aria-hidden="true">${'<span class="bn-thumb bn-thumb-sm" data-pending="true"></span>'.repeat(Math.min(3, o.lines ? o.lines.length : 1))}</span>
+        <span class="bn-ordercards-text"><span class="bn-ordercards-names">${sk(true, o.lines ? names(o.lines) : 'Not read yet')}</span><span class="bn-ordercards-id">${sk(true, o.id)}</span></span></div>`
+    } else if (layout === 'peek') {
+      const open = s === 'peek' && i === 2
+      lead = `<span class="labels-id"><span>${o.id}</span>${countBtn(o, open)}${open ? peek(o, 'top: calc(100% - 8px); left: 120px;') : ''}</span>`
+    } else if (layout === 'names') {
+      lead = `<span class="bn-ordercards-text"${focus ? ' id="order-cards"' : ''}><span class="bn-ordercards-names">${o.lines === null ? "Banchi has not read this order's cards yet." : names(o.lines)}</span><span class="bn-ordercards-id">${o.id}</span></span>`
+    } else {
+      lead = strip(o, { focus })
+    }
+    return `<li class="${cls}"${s === 'unread' && o.lines === null ? ' data-scroll-to' : ''}>${lead}
+      <span>${sk(reading, money(value(o)))}</span>
+      <span>${reading ? '' : sw(insured(i), running || answered, o.id)}</span>
+      <span>${cell(ROW_WORD, word)}</span></li>`
+  }).join('')
   const held = heldFor(s)
-  const heldCount = held.reduce((sum, [, ids]) => sum + ids.length, 0)
-  const fee = '<p class="labels-fee">Fee per your TCGTracking account.</p>'
-  /* The summary: every state's block in one cell, so the list under it never moves. */
+  const heldCount = held.reduce((sum, [, os]) => sum + os.length, 0)
+  const facts = (k) => `<dl class="labels-hero-facts"><div><dt>Envelope</dt><dd>${sk(k, '#10 letter')}</dd></div></dl>`
+  const hero = (fig, words, k = false, ic = '') => `<div class="labels-hero"><div class="labels-hero-figure">${ic ? icon(ic, 28) : ''}<b>${sk(k, fig)}</b><span>${words}</span></div>${facts(k)}</div>`
+  const fee = `<p class="labels-fee">Fee per your TCGTracking account. Nothing is bought until you press Make ${n} Labels.</p>`
+  const bar = (k) => `<div class="bn-progress" role="progressbar" aria-valuenow="${k}" aria-valuemin="0" aria-valuemax="${n}" aria-label="Labels made"><span style="width:${(k / n) * 100}%"></span></div>`
+  const previewSum = `${hero(n, 'envelopes to label')}${fee}`
+  /* Every state's summary sits in one cell, so the list under it never moves. */
   const summary = {
-    preview: `<div class="bn-stat-row">${stat(n, 'to label')}${stat(heldCount, 'held back')}</div>
-      <dl class="bn-kv"><dt>Envelope</dt><dd>#10 letter</dd></dl>${fee}`,
-    again: `<div class="bn-stat-row">${stat(n, 'to label')}${stat(heldCount, 'held back')}</div>
-      <dl class="bn-kv"><dt>Envelope</dt><dd>#10 letter</dd></dl>${fee}`,
-    reading: `<div class="bn-stat-row">${stat(sk(true, '15'), 'to label')}${stat(sk(true, '5'), 'held back')}</div>
-      <dl class="bn-kv"><dt>Envelope</dt><dd>${sk(true, '#10 letter')}</dd></dl>
-      <p class="labels-fee">Counting the orders. Nothing is bought yet.</p>`,
+    reading: `${hero('15', 'envelopes to label', true)}<p class="labels-fee">Counting the orders. Nothing is bought yet.</p>`,
+    preview: previewSum, peek: previewSum, names: previewSum, unread: previewSum, again: previewSum,
     nokey: notice('danger', 'alert', 'Banchi has no TCGTracking key on this Mac, so it cannot buy labels. Add the key to Banchi\'s settings file, then press Read Again. Nothing is bought.'),
-    progress: `<div class="bn-progress" role="progressbar" aria-valuenow="5" aria-valuemin="0" aria-valuemax="${n}" aria-label="Labels made"><span style="width:${(5 / n) * 100}%"></span></div>
-      <p class="labels-progress-line">5 of ${n} made. They are made one at a time, top to bottom.</p>${fee}`,
-    stopping: `<div class="bn-progress" role="progressbar" aria-valuenow="5" aria-valuemin="0" aria-valuemax="${n}" aria-label="Labels made"><span style="width:${(5 / n) * 100}%"></span></div>
-      <p class="labels-progress-line">5 of ${n} made. Stopping once the label being made is done.</p>${fee}`,
+    progress: `<div class="labels-hero"><div class="labels-hero-figure"><b>5</b><span>of ${n} made</span></div></div>${bar(5)}<p class="labels-progress-line">Made one at a time, top to bottom. Stop After This Label ends it cleanly.</p>`,
+    stopping: `<div class="labels-hero"><div class="labels-hero-figure"><b>5</b><span>of ${n} made</span></div></div>${bar(5)}<p class="labels-progress-line">Stopping once the label being made is done.</p>`,
     stopped: notice('info', 'info', 'Stopped after 6 labels, as you asked. 9 were not tried. Make the Other 9 asks for those only, and the 6 made are not bought twice.'),
-    receipt: notice('ok', 'check', `${n} labels made. Print them all now, or reprint one later from the Labels list.`),
+    receipt: `${hero(n, 'labels made', false, 'check')}<p class="labels-fee">Print them all now, or reprint one later from the Labels list.</p>`,
     partial: notice('warn', 'alert', 'Stopped after 6 labels. TCGTracking asked Banchi to slow down, so 1 was refused and 8 were not tried. Make the Other 9 asks for those only. The 6 made are not bought twice.', { said: 'Too many requests. Retry after 60 seconds.', code: 'tracking_rate_limited' }),
   }
   const make = (k) => btn(`Make ${k} Labels`, { variant: 'primary', ic: 'mail' })
+  const cancel = btn('Cancel', { variant: 'ghost' })
   const foot = {
-    preview: `${make(n)}${btn('Cancel', { variant: 'ghost' })}`,
-    again: `${make(n)}${btn('Cancel', { variant: 'ghost' })}`,
-    reading: `<span class="bn-slot" aria-hidden="true"><span class="bn-slot-ghost">${make(n)}</span></span>${btn('Cancel', { variant: 'ghost' })}`,
-    nokey: `${btn('Read Again', { ic: 'refresh' })}${btn('Cancel', { variant: 'ghost' })}`,
+    preview: `${make(n)}${cancel}`, peek: `${make(n)}${cancel}`, names: `${make(n)}${cancel}`, unread: `${make(n)}${cancel}`, again: `${make(n)}${cancel}`,
+    reading: `<span class="bn-slot" aria-hidden="true"><span class="bn-slot-ghost">${make(n)}</span></span>${cancel}`,
+    nokey: `${btn('Read Again', { ic: 'refresh' })}${cancel}`,
     progress: `${btn('Stop After This Label', { ic: 'pause' })}`,
     stopping: `${btn('Stop After This Label', { ic: 'pause', busy: true, disabled: true })}`,
     stopped: `${btn('Print All 6 Labels', { variant: 'primary', ic: 'printer' })}${btn('Make the Other 9', { ic: 'mail' })}${btn('Close', { variant: 'ghost' })}`,
     receipt: `${btn(`Print All ${n} Labels`, { variant: 'primary', ic: 'printer' })}${btn('Close', { variant: 'ghost' })}`,
     partial: `${btn('Print All 6 Labels', { variant: 'primary', ic: 'printer' })}${btn('Make the Other 9', { ic: 'mail' })}${btn('Close', { variant: 'ghost' })}`,
   }
-  const heldHtml = `<div class="labels-group" id="labels-held"><h3 class="labels-group-title">Held Back</h3><ul class="labels-held">
-    ${held.map(([code, ids]) => `<li><span class="labels-why">${HELD_WHY[code](ids.length)}</span><span class="labels-held-ids">${ids.map((id) => `<span class="labels-id">${id}</span>`).join('')}</span></li>`).join('')}</ul></div>`
+  const heldOrder = (o) => layout === 'peek'
+    ? `<div class="bn-ordercards"><span class="bn-mono labels-id">${o.id}</span>${countBtn(o)}</div>`
+    : layout === 'names' ? `<span class="bn-ordercards-text"><span class="bn-ordercards-names">${names(o.lines)}</span><span class="bn-ordercards-id">${o.id}</span></span>`
+      : strip(o, { max: 2, size: 'xs' })
+  const heldHtml = `<div class="labels-group" id="labels-held"><h3 class="labels-group-title">Held Back <span class="bn-section-count">${heldCount}</span></h3><ul class="labels-held">
+    ${held.map(([code, os]) => `<li><span class="labels-why">${HELD_WHY[code](os.length)}</span><div class="labels-held-orders">${os.map(heldOrder).join('')}</div></li>`).join('')}</ul></div>`
+  const headCols = `<div class="labels-rows-head"><span>${layout === 'peek' ? 'Order' : 'Cards'}</span><span>Value</span><span>Insure</span><span></span></div>`
   return `<div class="bn-scrim"></div>
     <div class="bn-sheet bn-overlay labels-sheet" role="dialog" aria-modal="true" aria-label="Make Labels" data-mk="new" data-part="New: Make Labels">
       <div class="bn-overlay-head"><span class="bn-overlay-icon">${icon('mail', 18)}</span><h2 class="bn-overlay-title">Make Labels</h2>
         ${iconBtn('x', 'Close', running ? ' disabled title="Labels are being made. Stop After This Label ends it."' : '')}</div>
-      <div class="bn-overlay-body labels-sheet-body">
+      <div class="bn-overlay-body"><div class="labels-sheet-body">
         <div class="labels-summary-cell" id="labels-summary">${SHEET_STATES.map((k) => `<div class="labels-summary"${k === s ? '' : ' data-off aria-hidden="true"'}>${summary[k]}</div>`).join('')}</div>
-        <div class="labels-group"><h3 class="labels-group-title">To Label</h3>
-          <div class="labels-rows-head"><span>Order</span><span>Cards</span><span>Value</span><span>Insure</span><span></span></div>
-          <ul class="labels-rows">${rows}</ul></div>
+        <div class="labels-group"><h3 class="labels-group-title">To Label</h3>${headCols}<ul class="labels-rows">${rows}</ul></div>
         ${heldHtml}
-      </div>
+      </div></div>
       <div class="bn-overlay-foot"><div class="labels-foot" id="labels-foot">${SHEET_STATES.map((k) => `<div${k === s ? '' : ' data-off aria-hidden="true"'}>${foot[k]}</div>`).join('')}</div></div>
     </div>`
 }
 
 function page(s) {
   const sheetOpen = SHEET_STATES.includes(s)
+  const layout = layoutOf(s)
   let body
   if (s === 'nofile') {
     body = `<div class="bn-empty-frame shipping-empty">
       <label class="shipping-drop" data-mk="today" data-part="Today: the drop"><span class="shipping-drop-art" aria-hidden="true">${icon('upload', 24)}</span>
         <span class="shipping-drop-title">Drop the Export Shipping file here</span>
         <span class="shipping-drop-body">or <span class="shipping-drop-link">choose it</span>. It comes from TCGplayer's Orders → Export Shipping.</span></label>
-      <p class="shipping-empty-note mk-strike" data-mk="today" data-part="Today: no longer true">Nothing is saved, and the file is forgotten after 30 minutes. No buyer info shows here, only in the file you download.</p>
-      <p class="shipping-empty-note" data-mk="new" data-part="New: the note" id="nofile-note">Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.</p>
-      </div>${labelsSection(s)}`
+      <p class="shipping-empty-note mk-strike mk-annotation" data-mk="today" data-part="Today: no longer true">Nothing is saved, and the file is forgotten after 30 minutes. No buyer info shows here, only in the file you download.</p>
+      <p class="labels-nofile-note" data-mk="new" data-part="New: the note" id="nofile-note">${icon('lock', 14)}<span>Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.</span></p>
+      </div>${labelsSection(s, 'strip')}`
   } else {
     const showLabels = ['receipt', 'partial', 'stopped', 'labels', 'checking', 'reprint'].includes(s)
     body = `<div class="shipping-files labels-files">${exportCard()}${labelsCard(s)}${pirateCard()}</div>
-      ${lanes(['labels', 'checking', 'reprint'].includes(s))}${showLabels ? labelsSection(s) : ''}`
+      ${lanes(['labels', 'checking', 'reprint'].includes(s), layout)}${showLabels ? labelsSection(s, layout) : ''}`
   }
   return `<div class="bn-page" data-bn-page="">${head()}<div class="bn-page-body"><div class="shipping-stage">${body}</div></div></div>
     ${sheetOpen ? sheet(s) : ''}`
 }
 
 const STATES = [
-  ['rest', 'Envelope lane at rest', 'An export is read. The file row gains the Envelope labels card, between the export and the Pirate Ship import, in lane order. Make Labels is free: it opens the preview and buys nothing.'],
-  ['reading', 'Preview, reading', 'The sheet opens at once and counts. The confirm is absent: an empty slot the size of the button holds its place, so the foot does not grow when the preview answers.'],
-  ['preview', 'Preview, answered', 'Free. The count to label, the orders held back grouped by reason with one sentence each, the envelope, a per-order insurance switch (all off), and the fee line. Only now does the confirm exist, and it carries the count.'],
-  ['again', 'Preview, after a stop', 'Make the Other 9 opens this preview again. The 6 made are held back with their own sentence, so the confirm names 9.'],
-  ['nokey', 'Preview, no label account', 'The preview says the TCGTracking key is missing, so the confirm is absent and nothing can be bought. Read Again asks the free preview again once the key is set. A missing shipper number reads the same way.'],
-  ['progress', 'Making, order by order', 'One at a time, top to bottom. The store\'s label list, read during this press only, marks each order pending or made: the pending one says Making, and only a made one says Made. Close is off while labels are made; Stop After This Label ends it cleanly.'],
-  ['stopping', 'Stop pressed', 'The Stop press turns its ring in its own place. The label being made is finished, so nothing is left half bought, and no other is started.'],
-  ['stopped', 'Receipt, stopped by the person', 'Made and not tried show on each row. Print All prints the one file for every label made so far. Make the Other 9 opens a new preview over the rest only.'],
+  ['rest', 'Envelope lane at rest', 'An export is read. Every order in the three lanes now leads with its cards: their photos, then their names, then the order number in small type. The file row gains the Envelope labels card, between the export and the Pirate Ship import.'],
+  ['reading', 'Make Labels, reading', 'The sheet opens at once and counts. Each row holds its size with a placeholder, and the confirm is an empty slot the size of the button, so nothing moves when the preview answers.'],
+  ['preview', 'Make Labels, answered (pick: card strip)', 'Free. Each order shows its cards before you buy its label: up to three photos, every name, and the order number under them. The one large figure is what the press will buy. The confirm carries the count.'],
+  ['peek', 'Make Labels, answered (alternative: card peek)', 'The rows stay short: the order number and a card count. Hover, focus or a press on the count opens the list, with each card\'s set, number, condition and price. Drawn open on the third row.'],
+  ['names', 'Make Labels, answered (alternative: names only)', 'The names without photos. No photo reads at all, and the rows are shorter; the cards are slower to tell apart at a glance.'],
+  ['unread', 'Make Labels, an order with no card list', 'The export names an order that the orders Banchi has read do not hold. Its label can still be made, from the export. Its cards are said to be unknown, never shown as none.'],
+  ['again', 'Make Labels, after a stop', 'Make the Other 9 opens this preview again. The 6 made are held back with their own sentence, so the confirm names 9.'],
+  ['nokey', 'Make Labels, no label account', 'The preview says the TCGTracking key is missing, so the confirm is absent and nothing can be bought. Read Again asks the free preview again once the key is set.'],
+  ['progress', 'Making, order by order', 'One at a time, top to bottom. The row being made is tinted; only a made label says Made. Close is off while labels are made; Stop After This Label ends it cleanly.'],
+  ['stopping', 'Stop pressed', 'The Stop press turns its ring in its own place. The label being made is finished, so nothing is left half bought.'],
+  ['stopped', 'Receipt, stopped by you', 'Made and not tried show on each row; the rows not tried are dimmed. Make the Other 9 opens a new preview over the rest only.'],
   ['receipt', 'Receipt, all made', 'One print file for every label of this press, and a Reprint on each order.'],
-  ['partial', 'Receipt, stopped by a refusal', 'The press stopped at the first refusal. Made, refused and not tried show on each row. Make the Other 9 opens a new preview over the rest only.'],
-  ['labels', 'Labels list, after Check Scans', 'The person folded the three lanes. The Labels list is read from the store and sits last, so a label that lands moves nothing above it. Check Scans is free and on demand. Its answer lands on the line under the title, in a line held from the first paint. The order of rows does not change on a check.'],
+  ['partial', 'Receipt, stopped by a refusal', 'The press stopped at the first refusal. Made, refused and not tried show on each row.'],
+  ['labels', 'Labels list, after Check Scans', 'You folded the three lanes. Each label leads with the cards it carries. Check Scans answers on the line under the title; the order of rows does not change.'],
   ['checking', 'Labels list, checking', 'The press turns its ring in its own place. The rows keep their words until the answer lands.'],
-  ['reprint', 'Reprint, opening and failed', 'Reprint reads one order\'s stored label file and opens it to print. It costs nothing. The first row is opening; the fourth could not open its file, says so in its own line, and offers Try Again in the same place.'],
-  ['nofile', 'No export read, labels in the store', 'The export is forgotten after 30 minutes. The Labels list is read from the store, so scans are checked on a later day with no file read. The old note is no longer true and is struck.'],
+  ['reprint', 'Reprint, opening and failed', 'Reprint opens one order\'s stored label file to print. It costs nothing. The first row is opening; the fourth could not open its file and offers Try Again in the same place.'],
+  ['nofile', 'No export read, labels in the store', 'The export is forgotten after 30 minutes. The Labels list is read from the store, so scans are checked on a later day with no file read. With tags on, the old note shows struck above the new one.'],
 ]
 
 const OPTS = [
-  { id: 'P1', title: 'The preview as an inline panel under the Envelope labels card, not a sheet', render: () => `<div style="width:900px">
-    <div class="bn-panel bn-panel-pad"><div class="labels-summary">${'<div class="bn-stat-row">' + stat(15, 'to label') + stat(5, 'held back') + '</div><p class="labels-fee">Fee per your TCGTracking account.</p>'}</div>
-    <p class="labels-fee">The panel opens in the page and pushes the lanes down by the height of 15 rows. The sheet keeps the page still.</p></div></div>` },
-  { id: 'H1', title: 'Held back as one row per order, each with its own sentence', render: () => `<div style="width:520px"><ul class="labels-held">${PARCEL.map((o) => `<li><span class="labels-id">${o[0]}</span><span class="labels-why">Goes in a parcel, so it ships with the Pirate Ship file.</span></li>`).join('')}</ul>
-    <p class="labels-fee">The same sentence three times over, and more with every parcel order.</p></div>` },
-  { id: 'Q1', title: 'Progress by one confirm per order, sent by the screen in turn', render: () => `<div style="width:560px"><p class="labels-fee">Each press answers for its own order, so each row lands from its own answer, and Stop is the screen not sending the next one. No new field is needed. The loss: the stop at the first error is then the screen's logic, a second home beside the server's, and closing the tab stops the labels half made.</p></div>` },
-  { id: 'C1', title: 'Make Labels as the primary button, Download as default', render: () => `<div style="width:900px;display:flex;gap:8px">${btn('Make Labels', { variant: 'primary', ic: 'mail' })}${btn('Download', { ic: 'download' })}</div>` },
-  { id: 'W1', title: 'A label word on each envelope-lane row too', render: () => `<div style="width:360px"><ol class="shipping-list"><li class="shipping-row shipping-row-envelope"><div class="shipping-row-top"><span class="shipping-order">1A2B3C4D-0E61F2-0A1B3</span>${pill('Made', 'ok', 'check')}</div></li></ol>
-    <p class="labels-fee">The word then shows twice on one screen, once here and once in Labels.</p></div>` },
-  { id: 'F1', title: 'Labels list shows every label, delivered ones too, with no fold', render: () => `<div style="width:900px"><p class="labels-fee">The list grows by every label ever made. The fold keeps it to the ones still on their way.</p></div>` },
-  { id: 'R1', title: 'No Reprint on the receipt: each row says Made, and reprints come from the Labels list only', render: () => `<div style="width:560px"><ul class="labels-rows"><li class="labels-row"><span class="labels-id">1A2B3C4D-0E61F2-0A1B3</span><span class="labels-num">3</span><span class="labels-num">${money(4.12)}</span><span></span><span>${pill('Made', 'ok', 'check')}</span></li></ul></div>` },
+  { id: 'peek', name: 'Card peek', title: 'Rows keep the order number and a card count; hover, focus or a press on the count shows the cards', render: () => `<div style="width:380px;position:relative;min-height:330px">
+    <div class="labels-rows"><div class="labels-row labels-row-compact" style="grid-template-columns:minmax(0,1fr)"><span class="labels-id"><span>${ENV[2].id}</span>${countBtn(ENV[2], true)}</span></div></div>
+    ${peek(ENV[2], 'top: 60px; left: 20px;').replace(' id="order-cards"', '')}</div>
+    <p class="mk-caption" style="max-width:380px">Shorter rows. At 820 there is no hover, so the count is a 40 px press. Fifteen orders take fifteen opens to check. State: Make Labels, answered (alternative: card peek).</p>` },
+  { id: 'names', name: 'Names only', title: 'The card names with no photos', render: () => `<div style="width:420px"><div class="labels-rows"><div class="labels-row labels-row-compact labels-row-names" style="grid-template-columns:minmax(0,1fr)"><span class="bn-ordercards-text"><span class="bn-ordercards-names">${names(ENV[2].lines)}</span><span class="bn-ordercards-id">${ENV[2].id}</span></span></div></div>
+    <p class="mk-caption">No photo reads; a card is told apart by its name only.</p></div>` },
 ]
 
-mountChrome({ title: 'Shipping: envelope labels', kind: 'Lane kind: informed', current: 'Shipping', states: STATES, options: OPTS, render: page })
+mountChrome({ title: 'Shipping: envelope labels', kind: 'Designer kind: informed', current: 'Shipping', states: STATES, options: OPTS, render: page })
 </script>
 </body>
 </html>

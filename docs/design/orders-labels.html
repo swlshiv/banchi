@@ -5073,29 +5073,117 @@ body { background: var(--bn-surface-2); }
 /* A plain stand-in for a part of the screen this mockup does not change. */
 .mk-standin { display: grid; place-items: center; min-height: 240px; padding: var(--bn-6); border-radius: var(--bn-r-lg); border: 1.5px dashed var(--bn-line-strong); color: var(--bn-ink-3); font-size: var(--bn-fs-sm); text-align: center; }
 
+/* ===== PROPOSED: OrderCards, one kit home for "which cards are in this order" =====
+   The same component `shipping-labels.html` draws: it reads `OrderRow.lines` and each line's SKU
+   photo through `getSkuPhotosSettled`. The strip is the pick; the peek is the alternative. */
+.bn-ordercards { display: flex; align-items: center; gap: var(--bn-3); min-width: 0; }
+.bn-ordercards-fan { display: flex; flex: none; }
+/* The fan overlaps its thumbs on purpose: an offset on a rung, not a gap between siblings. */
+.bn-ordercards-fan > * + * { margin-inline-start: calc(-1 * var(--bn-4)); }
+.bn-ordercards-fan > * { position: relative; box-shadow: 0 0 0 2px var(--bn-surface), var(--bn-shadow-1); }
+.bn-ordercards-fan > :nth-child(1) { z-index: 4; }
+.bn-ordercards-fan > :nth-child(2) { z-index: 3; }
+.bn-ordercards-fan > :nth-child(3) { z-index: 2; }
+.bn-ordercards-fan > :nth-child(4) { z-index: 1; }
+.bn-ordercards-fan-xs > * + * { margin-inline-start: calc(-1 * var(--bn-3)); }
+.bn-ordercards-more {
+  display: grid; place-items: center; flex: none; width: 40px; aspect-ratio: 63 / 88;
+  border-radius: var(--bn-r-xs); background: var(--bn-surface-2); color: var(--bn-ink-2);
+  font-size: var(--bn-fs-xs); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+/* The count sits in the part the thumb before it leaves uncovered. */
+.bn-ordercards-fan > .bn-ordercards-more { padding-inline-start: var(--bn-4); }
+.bn-ordercards-fan-xs .bn-ordercards-more { width: 28px; padding-inline-start: var(--bn-3); font-size: var(--bn-fs-2xs); }
+.bn-ordercards-qty {
+  position: absolute; right: var(--bn-0-5); bottom: var(--bn-0-5); z-index: 1;
+  min-width: 16px; padding: 0 var(--bn-0-75); border-radius: var(--bn-r-xs);
+  background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-1);
+  font-size: var(--bn-fs-2xs); font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.bn-ordercards-text { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
+.bn-ordercards-names {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: var(--bn-fs-md); font-weight: 600; line-height: var(--bn-lh-snug); color: var(--bn-ink);
+}
+.bn-ordercards-names .is-unnamed { font-weight: 400; font-style: italic; color: var(--bn-ink-3); }
+.bn-ordercards-n { font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+.bn-ordercards-id { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn-ordercards-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--bn-1) var(--bn-2); min-width: 0; }
+.bn-ordercards-meta .bn-pill { height: var(--bn-pill-h-sm); }
+.bn-thumb-xs { width: 28px; border-radius: var(--bn-r-xs); }
+.bn-thumb[data-pending='true'] { background: var(--bn-line); }
+/* A sample photograph is the rig's whole frame; this crops it to the card, as `cropStyle` does. */
+.bn-thumb-img.mk-photo { transform: scale(1.24); transform-origin: 48% 44%; }
 
-/* ===== PROPOSED: the label word on Orders ===== */
-.orders-panel-pills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
-.mk-standin-thin { min-height: 56px; padding: var(--bn-3); }
-.mk-standin-tall { min-height: 640px; }
+/* The peek, the alternative: hover, focus or a press opens the list. */
+.bn-ordercards-peek { position: absolute; z-index: 70; width: 400px; padding: var(--bn-2); font-family: var(--bn-font-ui); }
+.bn-ordercards-peek-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bn-2); padding: var(--bn-1) var(--bn-2) var(--bn-2); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+.bn-ordercards-peek-head b { font-family: var(--bn-font-display); font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink); }
+.bn-ordercards-peek-group + .bn-ordercards-peek-group { margin-top: var(--bn-2); padding-top: var(--bn-2); box-shadow: inset 0 1px 0 var(--bn-line); }
+.bn-ordercards-list { list-style: none; display: flex; flex-direction: column; gap: var(--bn-0-5); }
+.bn-ordercards-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--bn-3); padding: var(--bn-1-5) var(--bn-2); border-radius: var(--bn-r); }
+.bn-ordercards-item .bn-thumb { position: relative; }
+.bn-ordercards-item .bn-cardline-name { font-size: var(--bn-fs-md); }
+.bn-ordercards-item .bn-cardline-facts { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+.bn-ordercards-item-end { display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-0-5); font-size: var(--bn-fs-sm); }
+.bn-ordercards-times { color: var(--bn-ink-3); font-size: var(--bn-fs-xs); font-variant-numeric: tabular-nums; }
+
+/* ===== PROPOSED: Orders, each order with its cards ===== */
+/* The buyer's panel: one block per order, the cards first, then the number and its words. */
+.orders-panel-orders { list-style: none; display: flex; flex-direction: column; gap: var(--bn-2); }
+.orders-panel-orders > li { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-3); border-radius: var(--bn-r-lg); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+.orders-panel-orders > li > .bn-ordercards-meta { gap: var(--bn-1-5); }
+.orders-panel-orders .bn-ordercards-names { font-size: var(--bn-fs-sm); -webkit-line-clamp: 3; }
+.orders-headline-bar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--bn-4); }
+.mk-filterbar { display: flex; gap: var(--bn-2); align-items: center; }
+.mk-filterbar .bn-input { width: 260px; }
+
+/* Manage: each order's line leads with its cards, its words at the end. */
+.orders-manage-op { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--bn-3); width: 100%; min-height: 72px; padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); text-align: left; }
+.orders-manage-op + .orders-manage-op { box-shadow: inset 0 1px 0 var(--bn-line); }
+.orders-manage-op:hover { background: var(--bn-hover); }
+.orders-manage-op .bn-set-op-detail { display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-1); }
+.orders-manage-ops { display: flex; flex-direction: column; padding: var(--bn-1); border-radius: var(--bn-r-lg); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+
+/* One order, opened: what was ordered, always, done or not. */
+.orders-ordered { display: flex; flex-direction: column; gap: var(--bn-2); }
+.orders-ordered-title { display: flex; align-items: baseline; justify-content: space-between; font-family: var(--bn-font-display); font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink); }
+.orders-ordered-title span { font-family: var(--bn-font-ui); font-size: var(--bn-fs-xs); font-weight: 500; color: var(--bn-ink-3); }
+.orders-ordered .bn-ordercards-list { padding: var(--bn-1); border-radius: var(--bn-r-lg); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+.orders-ordered .bn-ordercards-item + .bn-ordercards-item { box-shadow: inset 0 1px 0 var(--bn-line); border-radius: 0; }
+
+/* The card pane, today's: the strip of the open buyer's cards above the hero. Drawn simply. */
+.mk-hero { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--bn-5); padding: var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
+.mk-hero-photo { position: relative; aspect-ratio: 63 / 88; overflow: hidden; border-radius: var(--bn-r-lg); background: var(--bn-surface-2); box-shadow: var(--bn-shadow-2); }
+.mk-hero-photo img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.24); transform-origin: 48% 44%; }
+.mk-hero-text { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; }
+.mk-hero-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-2xl); font-weight: 800; color: var(--bn-ink); }
+.mk-frame[data-w='820'] .mk-hero { grid-template-columns: 1fr; }
+.mk-frame[data-w='820'] .mk-hero-photo { width: 200px; }
 
 /* ===== mockup chrome: the Sample banner and the Today and New tags ===== */
 .mk-sample { max-width: 1440px; margin-bottom: var(--bn-2); padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); background: var(--bn-warn-tint); color: var(--bn-ink); font-size: var(--bn-fs-sm); font-weight: 600; }
-.mk-frame [data-part] { outline: 1.5px dashed var(--bn-line-strong); outline-offset: 3px; }
+.mk-frame [data-part] { outline: 1px dashed var(--bn-line-strong); outline-offset: 4px; }
 .mk-frame [data-part][data-mk='new'] { outline-color: var(--bn-accent); }
-.mk-frame [data-part]:not(.bn-sheet) { position: relative; }
+.mk-frame [data-part]:not(.bn-sheet):not(.bn-popover) { position: relative; }
 .mk-frame [data-part]::before {
-  content: attr(data-part); position: absolute; z-index: 5; top: 0; right: 0; transform: translateY(-60%);
-  padding: 0 var(--bn-1); border-radius: var(--bn-r-sm); background: var(--bn-surface);
+  content: attr(data-part); position: absolute; z-index: 5; top: 0; right: 0; transform: translateY(-70%);
+  padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-surface);
   border: 1px dashed var(--bn-line-strong); color: var(--bn-ink-3);
-  font: 600 var(--bn-fs-xs) / 1.5 var(--bn-font-ui); pointer-events: none; white-space: nowrap;
+  font: 500 var(--bn-fs-2xs) / 1.6 var(--bn-font-ui); pointer-events: none; white-space: nowrap;
 }
 .mk-frame .bn-sheet[data-part]::before { top: var(--bn-1); right: 64px; transform: none; }
 .mk-frame [data-part][data-mk='new']::before { border-color: var(--bn-accent); color: var(--bn-accent); }
-.mk-strike { text-decoration: line-through; }
-/* A tag on a small inline part is the outline alone; the banner names the two outlines. */
 .mk-frame [data-part].mk-inline::before { display: none; }
-.mk-frame .orders-index > li, .mk-frame .orders-order { animation: none; }
+.mk-frame.mk-clean [data-part] { outline: none; }
+.mk-frame.mk-clean [data-part]::before { display: none; }
+.mk-solo .mk-stage { padding: 0; }
+.mk-solo .mk-bar, .mk-solo .mk-caption, .mk-solo .mk-options { display: none; }
+.mk-solo .mk-sample { margin: 0; border-radius: 0; max-width: none; }
+.mk-solo .mk-frame { border-radius: 0; box-shadow: none; }
+/* Every entrance is settled in the mockup: a still caught mid-fade reads as a faded screen. */
+.mk-frame .bn-page, .mk-frame .orders-index > li, .mk-frame .orders-order, .mk-frame .orders-walk-group, .mk-frame .bn-menu { animation: none; }
+.mk-opt-head b { font-family: var(--bn-font-ui); font-size: var(--bn-fs-sm); color: var(--bn-accent); }
 
 </style>
 </head>
@@ -5190,20 +5278,19 @@ const ICONS = {
 "grip": "M9 5.3v1.4 M9 11.3v1.4 M9 17.3v1.4 M15 5.3v1.4 M15 11.3v1.4 M15 17.3v1.4",
 "printer": "M7 9V3h10v6 M7 17H4v-7h16v7h-3 M7 14h10v7H7z"
 }
-/* Mockup chrome: the hash holds the state (s), the theme (t), the width (w) and the hidden options (h). */
+/* ---- mockup chrome: the hash holds the state (s), theme (t), width (w), hidden options (h),
+   tags (tags=0 hides them) and the shot mode (solo=1) ---- */
 function icon(name, size = 16) {
   return `<svg class="bn-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`
 }
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1))
-  return { s: p.get('s'), t: p.get('t'), w: p.get('w'), h: (p.get('h') || '').split(',').filter(Boolean) }
+  return { s: p.get('s'), t: p.get('t'), w: p.get('w'), h: (p.get('h') || '').split(',').filter(Boolean), tags: p.get('tags'), solo: p.get('solo') }
 }
 function writeHash(next) {
   const cur = { ...readHash(), ...next }
   const p = new URLSearchParams()
-  if (cur.s) p.set('s', cur.s)
-  if (cur.t) p.set('t', cur.t)
-  if (cur.w) p.set('w', cur.w)
+  for (const k of ['s', 't', 'w', 'tags', 'solo']) if (cur[k]) p.set(k, cur[k])
   if (cur.h.length) p.set('h', cur.h.join(','))
   history.replaceState(null, '', '#' + p.toString().replace(/%2C/g, ','))
   apply()
@@ -5221,26 +5308,12 @@ function sideHtml(current) {
     <div class="mk-nav-group">Library</div>${row('box', 'Inventory')}${row('grid', 'Codes')}${row('layers', 'Slabs')}</aside>`
 }
 function money(v) { return `<span class="bn-money">$${v.toFixed(2)}</span>` }
-function pill(text, tone, ic) { return `<span class="bn-pill${tone ? ' bn-pill-' + tone : ''}">${ic ? icon(ic, 12) : ''}${text}</span>` }
-function btn(label, { variant = '', size = '', ic = '', busy = false, disabled = false, title = '', extra = '' } = {}) {
-  const cls = ['bn-btn', variant && 'bn-btn-' + variant, size && 'bn-btn-' + size].filter(Boolean).join(' ')
-  return `<button type="button" class="${cls}"${busy ? ' data-busy="true" aria-busy="true"' : ''}${disabled ? ' disabled' : ''}${title ? ` title="${title}"` : ''}${extra}>${ic ? icon(ic, 16) : ''}${label}</button>`
-}
+function pill(text, tone, ic, extra = '') { return `<span class="bn-pill${tone ? ' bn-pill-' + tone : ''}"${extra}>${ic ? icon(ic, 12) : ''}${text}</span>` }
 function iconBtn(ic, label, extra = '') {
   return `<button type="button" class="bn-btn bn-btn-icon bn-icon-btn" aria-label="${label}"${extra}>${icon(ic, 16)}</button>`
 }
 function stat(value, label, sm) {
   return `<div class="bn-stat${sm ? ' bn-stat-sm' : ''}"><span class="bn-stat-value">${value}</span><span class="bn-stat-label">${label}</span></div>`
-}
-function notice(tone, ic, title, { said = '', code = '', action = '', compact = false } = {}) {
-  const disc = said ? `<details class="bn-notice-said"><summary>What the server said</summary><div class="bn-notice-said-body"><div>${said}</div>${code ? `<code class="bn-notice-code">${code}</code>` : ''}</div></details>` : ''
-  return `<div class="bn-notice${tone !== 'info' ? ' bn-notice-' + tone : ''}${compact ? ' bn-notice-compact' : ''}" role="${tone === 'danger' ? 'alert' : 'status'}">${icon(ic, 16)}
-    <div class="bn-notice-text"><div class="bn-notice-title">${title}</div></div>${disc}${action ? `<div class="bn-notice-action">${action}</div>` : ''}</div>`
-}
-/* One grid cell that holds every state of one thing, only the current one visible, so the box is
-   the tallest state's from the first paint (D313). An off state is aria-hidden. */
-function cell(map, current, cls = '') {
-  return `<span class="mk-cell ${cls}">${Object.entries(map).map(([k, v]) => `<span${k === current ? '' : ' data-off aria-hidden="true"'}>${v}</span>`).join('')}</span>`
 }
 
 function mountChrome({ title, kind, current, states, options, render }) {
@@ -5249,11 +5322,13 @@ function mountChrome({ title, kind, current, states, options, render }) {
   bar.innerHTML = `<strong>${title}</strong><span class="mk-kind">${kind}</span>
     <label>State <select id="mk-s">${states.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
     <label>Width <select id="mk-w"><option value="1440">1440</option><option value="820">820</option></select></label>
-    <label>Theme <select id="mk-t"><option value="light">Light</option><option value="dark">Dark</option><option value="abyssal-bloom">Abyssal Bloom</option><option value="carnival-midway">Carnival Midway</option></select></label>`
+    <label>Theme <select id="mk-t"><option value="light">Light</option><option value="dark">Dark</option><option value="abyssal-bloom">Abyssal Bloom</option><option value="carnival-midway">Carnival Midway</option></select></label>
+    <label><input type="checkbox" id="mk-tags"> Today and New tags</label>`
   document.body.prepend(bar)
   bar.querySelector('#mk-s').onchange = (e) => writeHash({ s: e.target.value })
   bar.querySelector('#mk-w').onchange = (e) => writeHash({ w: e.target.value })
   bar.querySelector('#mk-t').onchange = (e) => writeHash({ t: e.target.value })
+  bar.querySelector('#mk-tags').onchange = (e) => writeHash({ tags: e.target.checked ? null : '0' })
   window.__mk = { current, states, options, render }
   addEventListener('hashchange', apply)
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply)
@@ -5269,17 +5344,19 @@ function apply() {
   document.documentElement.dataset.theme = theme
   if (palette) document.documentElement.dataset.palette = palette
   else delete document.documentElement.dataset.palette
+  document.documentElement.classList.toggle('mk-solo', h.solo === '1')
   document.getElementById('mk-s').value = s
   document.getElementById('mk-w').value = w
   document.getElementById('mk-t').value = t
+  document.getElementById('mk-tags').checked = h.tags !== '0'
   const hidden = new Set(h.h)
   const stage = document.getElementById('mk-stage')
   const st = states.find(([id]) => id === s)
-  stage.innerHTML = `<p class="mk-sample">Sample. No figure on this page is real: every name, order number, value, date and scan is made up. A dashed gray outline marks what exists today; a dashed accent outline marks what this design adds.</p>
+  stage.innerHTML = `<p class="mk-sample">Sample. No figure on this page is real: every buyer name, order number, value, date and scan is made up. The card photos are sample photos.</p>
     <p class="mk-caption"><b>${st[1]}.</b> ${st[2] || ''}</p>
-    <div class="mk-frame" data-w="${w}">${sideHtml(current)}<div class="mk-main">${render(s, w, hidden)}</div></div>
+    <div class="mk-frame${h.tags === '0' ? ' mk-clean' : ''}" data-w="${w}">${sideHtml(current)}<div class="mk-main">${render(s, w, hidden)}</div></div>
     <section class="mk-options"><h2>Options</h2>${options.map((o) => `<div class="mk-opt" data-opt="${o.id}"${hidden.has(o.id) ? ' hidden' : ''}>
-      <div class="mk-opt-head"><b>${o.id}</b><span>${o.title}</span><button type="button" data-hide="${o.id}">Hide this option</button></div>
+      <div class="mk-opt-head"><b>${o.name}</b><span>${o.title}</span><button type="button" data-hide="${o.id}">Hide this option</button></div>
       <div class="mk-opt-body">${o.render(s, w)}</div></div>`).join('')}
       ${hidden.size ? `<p class="mk-caption">Hidden: ${[...hidden].join(', ')}. <button type="button" id="mk-unhide">Show all</button></p>` : ''}</section>`
   stage.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = () => writeHash({ h: [...hidden, b.dataset.hide] })))
@@ -5287,128 +5364,226 @@ function apply() {
   if (un) un.onclick = () => writeHash({ h: [] })
 }
 
-/* ---- sample data: placeholders, no real order, buyer or tracking number ---- */
-/* The label word: one per order, from the store's label row joined on the order number, read
-   with the orders themselves. Same words as Shipping's Labels list, in this screen's casing. */
+/* ---- sample cards: the repo's own demo photographs, with their catalogue names. Prices are made up. ---- */
+const CAT = {
+  0: ['Piercing Light', 'Spiritforged', '023/221', 'Near Mint Foil'], 1: ['Gentle Gemdragon', 'Unleashed', '104/219', 'Near Mint'],
+  2: ['Bellows Breath', 'Spiritforged', '080/221', 'Near Mint Foil'], 6: ['Wuju Master', 'Unleashed', '191/219', 'Near Mint Foil'],
+  7: ['Long Sword', 'Spiritforged', '022/221', 'Near Mint Foil'], 8: ['Rell', 'Spiritforged', '024/221', 'Near Mint Foil'],
+  10: ['Moonfall', 'Unleashed', '198/219', 'Near Mint Foil'], 15: ['Rift Herald', 'Unleashed', '179/219', 'Near Mint Foil'],
+  18: ['Ashe, Focused', 'Unleashed', '169/219', 'Near Mint Foil'], 20: ['Alpha Wildclaw', 'Unleashed', '057/219', 'Near Mint Foil'],
+  21: ['Rumble, Scrapper', 'Spiritforged', '089/221', 'Near Mint Foil'], 22: ['Death from Below', 'Unleashed', '186/219', 'Near Mint Foil'],
+  24: ['Rengar, Trophy Hunter', 'Unleashed', '120/219', 'Near Mint Foil'], 26: ['Death Mark', 'Vendetta', '144/166', 'Near Mint Foil'],
+  34: ['Xerath, Freed', 'Unleashed', '026/219', 'Near Mint Foil'], 56: ['Vi, Hotheaded', 'Unleashed', '030/219', 'Near Mint Foil'], 30: ['Twisted Fate, Gambler', 'Origins', '200/298', 'Near Mint Foil'],
+  36: ['Akshan, Mischievous', 'Spiritforged', '109/221', 'Near Mint Foil'], 37: ['Miss Fortune, Buccaneer', 'Origins', '193/298', 'Near Mint Foil'],
+  40: ['Sivir, Ambitious', 'Spiritforged', '120/221', 'Near Mint Foil'], 41: ['Draven, Audacious', 'Spiritforged', '148/221', 'Near Mint Foil'],
+  60: ['Yuumi, Magical Cat', 'Unleashed', '056/219', 'Near Mint Foil'], 61: ['Atakhan', 'Unleashed', '170/219', 'Near Mint Foil'],
+  112: ['Celebi', null, '012', 'Near Mint'], 118: ['Bulbasaur', null, '001', 'Near Mint'], 124: ['Vulpix', null, '019', 'Near Mint'],
+  130: ['Rare Candy', null, '125', 'Near Mint'],
+}
+const photo = (i) => `../../demo-assets/photos/${String(i).padStart(4, '0')}.jpg`
+const priceOf = (i) => Math.round((0.19 + ((i * 37) % 260) / 100) * 100) / 100
+const L = (i, q = 1, flag = '') => ({ i, q, flag })
+function lineName(l) { return l.flag === 'u' ? null : CAT[l.i][0] }
+function totalOf(lines) { return lines.reduce((s, l) => s + l.q, 0) }
+const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&#39;')
+
+/* ---- OrderCards: the strip (pick) and the peek (alternative) ---- */
+function thumb(l, size = 'sm') {
+  const name = lineName(l)
+  if (l.flag === 'p') return `<span class="bn-thumb bn-thumb-${size}" data-pending="true" aria-busy="true"></span>`
+  if (l.flag === 'u' || l.flag === 'n') return `<span class="bn-thumb bn-thumb-${size}" data-missing="true" role="img" aria-label="${esc(name ?? 'Not Identified Yet')}: no photo">${icon('image', 14)}</span>`
+  const qty = l.q > 1 ? `<span class="bn-ordercards-qty">${l.q}</span>` : ''
+  return `<span class="bn-thumb bn-thumb-${size}"><img class="bn-thumb-img mk-photo" src="${photo(l.i)}" alt="${esc(name)}">${qty}</span>`
+}
+function fan(lines, { max = 3, size = 'sm' } = {}) {
+  const rest = totalOf(lines.slice(max))
+  return `<span class="bn-ordercards-fan${size === 'xs' ? ' bn-ordercards-fan-xs' : ''}" aria-hidden="true">${lines.slice(0, max).map((l) => thumb(l, size)).join('')}${rest ? `<span class="bn-ordercards-more">+${rest}</span>` : ''}</span>`
+}
+function names(lines) {
+  return lines.map((l) => {
+    const n = lineName(l)
+    return n === null ? '<span class="is-unnamed">Not Identified Yet</span>' : `${esc(n)}${l.q > 1 ? ` <span class="bn-ordercards-n">×${l.q}</span>` : ''}`
+  }).join(', ')
+}
+function said(lines) { return `${totalOf(lines)} ${totalOf(lines) === 1 ? 'card' : 'cards'}: ${lines.map((l) => (lineName(l) ?? 'Not Identified Yet') + (l.q > 1 ? `, ${l.q} copies` : '')).join('; ')}` }
+function strip(lines, meta, { max = 3, size = 'sm', id = '' } = {}) {
+  return `<div class="bn-ordercards" role="group" aria-label="${esc(said(lines))}"${id ? ` id="${id}"` : ''}>${fan(lines, { max, size })}
+    <span class="bn-ordercards-text"><span class="bn-ordercards-names">${names(lines)}</span>${meta}</span></div>`
+}
+function itemsOf(lines) {
+  return lines.map((l) => {
+    const n = lineName(l)
+    /* The set and number on one line, the condition (which carries the finish) whole on the next. */
+    const facts = l.flag === 'u' ? '' : [[CAT[l.i][1], ''], [CAT[l.i][2], ' bn-cardline-number']].filter(([f]) => f).map(([f, c]) => `<span class="bn-cardline-fact${c}">${esc(f)}</span>`).join(' ')
+    const cond = l.flag === 'u' ? '' : `<span class="bn-cardline-facts"><span class="bn-cardline-fact">${esc(CAT[l.i][3])}</span></span>`
+    return `<li class="bn-ordercards-item">${thumb({ ...l, q: 1 }, 'sm')}
+      <span class="bn-cardline bn-cardline-stack"><span class="bn-cardline-name${n === null ? ' is-unknown' : ''}">${esc(n ?? 'Not Identified Yet')}</span>${facts ? `<span class="bn-cardline-facts bn-facts">${facts}</span>` : ''}${cond}</span>
+      <span class="bn-ordercards-item-end">${money(priceOf(l.i))}${l.q > 1 ? `<span class="bn-ordercards-times">${l.q} copies</span>` : ''}</span></li>`
+  }).join('')
+}
+
+/* ---- sample buyers and orders: placeholders ---- */
 const WORD = {
-  made: { label: 'Label made', tone: '', ic: '' },
-  moving: { label: 'On its way', tone: 'accent', ic: 'truck' },
-  delivered: { label: 'Delivered', tone: 'ok', ic: '' },
-  held: { label: 'Held up', tone: 'warn', ic: 'alert' },
+  made: ['Label made', '', ''],
+  moving: ['On its way', 'accent', 'truck'],
+  delivered: ['Delivered', 'ok', 'check'],
+  held: ['Held up', 'warn', 'alert'],
 }
+const labelPill = (w) => (w ? pill(WORD[w][0], WORD[w][1], WORD[w][2]) : '')
 const STATUS = { done: ['Done', '', 'check'], ready: ['Ready', 'ok', 'check'] }
-function labelPill(word, extra = '') {
-  const w = WORD[word]
-  return `<span class="bn-pill${w.tone ? ' bn-pill-' + w.tone : ''}"${extra || ' id="label-word"'}>${w.ic ? icon(w.ic, 12) : ''}${w.label}</span>`
-}
-function countPill(made, of) {
-  return `<span class="bn-pill" id="label-word">${made} of ${of} labeled</span>`
-}
+const statusPill = (st) => pill(STATUS[st][0], STATUS[st][1], STATUS[st][2])
+const ROBIN = { id: '1A2B3C4D-0E61F2-0A1B3', lines: [L(2), L(0), L(1)], lane: 'envelope', status: 'done', placed: 'Oct 28' }
+const SAM = [
+  { id: '1A2B3C4D-2B9E31-0C3D5', lines: [L(24), L(56, 2), L(7), L(10), L(8)], lane: 'envelope', status: 'done', word: 'made', placed: 'Oct 28' },
+  { id: '1A2B3C4D-7AC120-0912F', lines: [L(36), L(37), L(34), L(26)], lane: 'envelope', status: 'done', word: 'moving', placed: 'Oct 25' },
+  { id: '1A2B3C4D-61B4DF-10719', lines: [L(18), L(1), L(60, 1, 'u')], lane: 'envelope', status: 'ready', owed: 2, placed: 'Oct 30' },
+]
+const KAI = { id: '1A2B3C4D-0C77A1-2A0B1', lines: [L(15), L(20), L(21), L(22), L(30)], lane: 'parcel', status: 'done', placed: 'Oct 27' }
+const LEE = [
+  { id: '1A2B3C4D-8BD231-0A230', lines: [L(124), L(20)], status: 'ready' },
+  { id: '1A2B3C4D-94E702-13A4C', lines: [L(118, 2), L(112), L(130)], status: 'ready' },
+]
 const BUYERS = [
   ['Robin Example', 1, '3 sold'], ['Sam Placeholder', 3, '2'], ['Kai Sample', 1, '5 sold'], ['Ari Fictional', 1, '4'],
   ['Lee Madeup', 2, '6'], ['Noor Invented', 1, '1'], ['Pat Pretend', 1, '2 sold'],
 ]
-const PICK = { none: 0, made: 0, moving: 0, delivered: 0, held: 0, several: 1, parcel: 2, manage: 1, order: 1 }
-const SAM = [
-  ['1A2B3C4D-2B9E31-0C3D5', 'done', 'made', 'Oct 28'],
-  ['1A2B3C4D-7AC120-0912F', 'done', 'moving', 'Oct 25'],
-  ['1A2B3C4D-61B4DF-10719', 'ready', null, 'Oct 30'],
-]
+const PICK = { none: 0, made: 0, moving: 0, delivered: 0, held: 0, several: 1, parcel: 2, manage: 1, order: 1, peek: 0 }
+const SINGLE_WORD = { made: 'made', moving: 'moving', delivered: 'delivered', held: 'held' }
+function ordersOf(s) {
+  const sel = PICK[s]
+  if (sel === 1) return SAM
+  if (sel === 2) return [KAI]
+  return [{ ...ROBIN, word: SINGLE_WORD[s] }]
+}
 
 function head() {
   return `<header class="bn-head bn-page-head"><div class="bn-head-text"><h1 class="bn-title">${icon('cart', 22)}Orders</h1></div></header>`
 }
-function buyerList(sel) {
+function headline() {
+  return `<div class="orders-headline-bar" data-mk="today" data-part="Today: the headline"><div class="orders-headline bn-stat-row">
+    ${stat(14, 'copies owed')}${stat(7, 'buyers')}${stat(11, 'to pick')}${stat(3, 'not in boxes')}</div></div>`
+}
+/* The buyer list: today's rows, one name and one figure. The peek hangs off a row on hover. */
+function buyerList(sel, s) {
+  const peekOpen = s === 'peek'
   return `<div class="orders-buyers" data-mk="today" data-part="Today: the buyer list"><div class="bn-panel orders-buyers-panel"><ol class="orders-index">
-    ${BUYERS.map(([name, n, fig], i) => `<li class="orders-index-item${i === sel ? ' is-selected' : ''}"><span class="orders-index-tick" aria-hidden="true"></span>
+    ${BUYERS.map(([name, n, fig], i) => `<li class="orders-index-item${i === sel ? ' is-selected' : ''}"${peekOpen && i === 4 ? ' style="background: var(--bn-hover)"' : ''}><span class="orders-index-tick" aria-hidden="true"></span>
       <button type="button" class="orders-index-row"${i === sel ? ' aria-current="true"' : ''}><span class="orders-index-main"><span class="orders-index-number">${name}</span>
       ${n > 1 ? `<span class="orders-index-meta"><span class="orders-index-count">${n} orders</span></span>` : ''}</span>
       <span class="orders-index-figure">${fig.endsWith('sold') ? `<b>${fig.split(' ')[0]}</b> sold` : `<b>${fig}</b>`}</span></button></li>`).join('')}
   </ol></div></div>`
 }
-/* The buyer's panel: the status pill, then the label word, then the three figures. */
-function panel(s) {
+/* The peek over the buyer list: every open order of the hovered buyer, each with its cards. */
+function buyerPeek(w) {
+  /* Beside the hovered row, never over it. */
+  const style = w === '820' ? 'top: 560px; left: 372px;' : 'top: 470px; left: 584px;'
+  return `<div class="bn-menu bn-popover bn-ordercards-peek" role="dialog" aria-label="Lee Madeup's orders" id="order-cards" style="${style}" data-mk="new" data-part="New: card peek">
+    <div class="bn-ordercards-peek-head"><b>Lee Madeup</b><span>2 orders, 6 cards</span></div>
+    ${LEE.map((o) => `<div class="bn-ordercards-peek-group"><div class="bn-ordercards-peek-head"><span class="bn-mono">${o.id}</span></div><ul class="bn-ordercards-list">${itemsOf(o.lines)}</ul></div>`).join('')}</div>`
+}
+/* One order in the panel: its cards, then the number, the status where it differs, the label word. */
+function orderBlock(o, { several, focus }) {
+  const status = several ? (o.status === 'ready' ? pill(`Ready, ${o.owed} cards owed`, 'ok', 'check') : statusPill('done')) : ''
+  const words = status || o.word ? `<span class="bn-ordercards-meta">${status}${o.word ? `<span class="mk-inline" data-mk="new" data-part="New: label word">${labelPill(o.word)}</span>` : ''}</span>` : ''
+  return `<li${focus ? ' id="order-cards"' : ''}>${strip(o.lines, `<span class="bn-ordercards-id">${o.id}</span>`)}${words}</li>`
+}
+function panel(s, layout) {
   const sel = PICK[s]
   const [name, n] = BUYERS[sel]
   const several = n > 1
-  const status = several ? STATUS.ready : STATUS.done
-  const word = { made: labelPill('made'), moving: labelPill('moving'), delivered: labelPill('delivered'), held: labelPill('held') }[s]
-    ?? (several ? countPill(2, 3) : '')
+  const orders = ordersOf(s)
+  const status = several ? statusPill('ready') : statusPill('done')
   const figs = several ? [stat(2, 'to pick', true), stat(0, 'not in boxes', true), stat(7, 'sold', true)] : [stat(0, 'to pick', true), stat(0, 'not in boxes', true), stat(sel === 2 ? 5 : 3, 'sold', true)]
+  const single = orders[0]
+  const sub = several ? `${n} orders` : layout === 'peek' ? `Order <span class="bn-mono orders-buyer-order-id">${single.id}</span>` : ''
+  const blocks = layout === 'peek' ? ''
+    : `<ul class="orders-panel-orders" data-mk="new" data-part="New: each order's cards">${orders.map((o, i) => orderBlock(o, { several, focus: i === 0 })).join('')}</ul>`
   return `<div class="orders-panel">
-    <div class="orders-panel-top"><div class="orders-panel-text"><h2 class="orders-panel-name">${name}</h2>
-      <p class="orders-panel-order">${several ? '3 orders' : `Order <span class="bn-mono orders-buyer-order-id">${sel === 2 ? '1A2B3C4D-0C77A1-2A0B1' : '1A2B3C4D-0E61F2-0A1B3'}</span>`}</p></div>
-      ${iconBtn('settings', 'Manage')}</div>
-    <div class="orders-panel-facts"><span class="orders-panel-pills"><span class="bn-pill${status[1] ? ' bn-pill-' + status[1] : ''}">${icon(status[2], 12)}${status[0]}</span>${word ? `<span class="mk-inline" data-mk="new" data-part="New: label word">${word}</span>` : ''}</span>
-      <div class="orders-panel-figures">${figs.join('')}</div></div>
+    <div class="orders-panel-top"><div class="orders-panel-text"><h2 class="orders-panel-name">${name}</h2>${sub ? `<p class="orders-panel-order">${sub}</p>` : ''}</div>
+      ${iconBtn('settings', 'Manage This Buyer\'s Orders')}</div>
+    <div class="orders-panel-facts">${status}<div class="orders-panel-figures">${figs.join('')}</div></div>
+    ${blocks}
   </div>`
 }
-function walk(s) {
+function walk(s, layout) {
   const several = BUYERS[PICK[s]][1] > 1
   const body = several
-    ? `<div class="mk-standin">The walk for this buyer: unchanged.</div>`
-    : `<div class="orders-walk-done"><p>${icon('check', 16)} All ${PICK[s] === 2 ? 5 : 3} sold.</p><a class="bn-btn bn-btn-primary" href="#">${icon('truck', 16)}Go to Shipping</a></div>`
-  return `<section class="bn-panel orders-walk" aria-label="The walk"><header class="orders-walk-head">${panel(s)}</header>${body}</section>`
+    ? `<ul class="orders-walk-list" data-mk="today" data-part="Today: the walk"><li class="orders-walk-group"><button type="button" class="orders-walk-sect" aria-expanded="true">${icon('chevronDown', 14).replace('bn-icon', 'bn-icon orders-walk-chev')}<span>Blue Box</span><span class="orders-walk-sectcount">2</span></button>
+        <ul class="orders-walk-rows">
+          <li class="orders-walk-line"><button type="button" class="orders-walk-press" aria-current="true"><span class="orders-walk-slot">#14</span><span class="orders-walk-name">Ashe, Focused</span><span class="orders-walk-pick">Pick <span class="orders-walk-pick-count">1 of 1</span></span></button></li>
+          <li class="orders-walk-line"><button type="button" class="orders-walk-press"><span class="orders-walk-slot">#31</span><span class="orders-walk-name">Gentle Gemdragon</span><span class="orders-walk-pick">Pick <span class="orders-walk-pick-count">1 of 1</span></span></button></li>
+        </ul></li></ul>`
+    : `<div class="orders-walk-done" data-mk="today" data-part="Today: the done line"><p>${icon('check', 16)} All ${PICK[s] === 2 ? 5 : 3} sold.</p><a class="bn-btn bn-btn-primary" href="#">${icon('truck', 16)}Go to Shipping</a></div>`
+  return `<section class="bn-panel orders-walk" aria-label="The walk"><header class="orders-walk-head">${panel(s, layout)}</header>${body}</section>`
 }
-/* The Manage sheet: the buyer's orders, each with its detail line. */
+/* Today's card pane, drawn simply: the strip of the open buyer's cards, then the hero. */
+function cardPane(s) {
+  const orders = ordersOf(s)
+  const lines = PICK[s] === 1 ? orders[2].lines.slice(0, 2) : orders[0].lines
+  const first = lines[0]
+  return `<div class="orders-cardcol" data-mk="today" data-part="Today: the card pane">
+    <div class="orders-strip"><ol class="orders-strip-row">${lines.map((l, i) => `<li><button type="button" class="orders-strip-card${i === 0 ? ' is-current' : ''}" title="${esc(lineName(l) ?? '')}">${thumb({ ...l, q: 1 }, 'md')}<span class="orders-strip-count">${l.q}</span></button></li>`).join('')}</ol></div>
+    <div class="mk-hero"><div class="mk-hero-photo"><img src="${photo(first.i)}" alt="${esc(CAT[first.i][0])}"></div>
+      <div class="mk-hero-text"><span class="mk-hero-name">${esc(CAT[first.i][0])}</span>
+        <span class="bn-cardline-facts bn-facts"><span class="bn-cardline-fact">${CAT[first.i][1] ?? ''}</span> <span class="bn-cardline-fact bn-cardline-number">${CAT[first.i][2]}</span> <span class="bn-cardline-fact">${CAT[first.i][3]}</span></span>
+        <span class="bn-muted">The hero, the copies and their places: unchanged.</span></div></div>
+  </div>`
+}
+/* The Manage sheet: the buyer's orders, each line leading with its cards. */
 function manage(s) {
-  const op = ([num, st, word]) => {
-    const said = STATUS[st][0] + (word ? `, ${WORD[word].label.toLowerCase()}` : ', 2 cards owed')
-    return `<button type="button" class="bn-set-op"${word === 'moving' ? ' id="label-word"' : ''}><span class="bn-set-op-icon">${icon('package', 16)}</span><span class="bn-set-op-label">${num}</span>
-      <span class="bn-set-op-detail">${said}</span>${icon('chevronRight', 14).replace('bn-icon', 'bn-icon bn-set-op-chev')}</button>`
+  const op = (o, i) => {
+    const said = o.status === 'ready' ? `Ready, ${o.owed} cards owed` : 'Done'
+    /* The sheet is narrow, so the status and the label word go under the number, not beside it. */
+    const meta = `<span class="bn-ordercards-id">${o.id}</span><span class="bn-ordercards-meta"><span class="bn-set-op-detail">${said}</span>${o.word ? labelPill(o.word) : ''}</span>`
+    return `<button type="button" class="orders-manage-op"${i === 0 ? ' id="order-cards"' : ''}>${strip(o.lines, meta)}${icon('chevronRight', 14).replace('bn-icon', 'bn-icon bn-set-op-chev')}</button>`
   }
   const list = `<div class="orders-manage-orders">
-      <div class="orders-manage-status"><span class="bn-pill bn-pill-ok">${icon('check', 12)}Ready</span></div>
+      <div class="orders-manage-status">${statusPill('ready')}</div>
       <section class="bn-set-group"><h3 class="bn-label">Orders<span class="bn-set-group-note">Open one to see its lines</span></h3>
-        <div class="bn-set-ops mk-inline" data-mk="new" data-part="New: label word in each line">${SAM.map(op).join('')}</div></section></div>`
-  const [num, st, word, placed] = SAM[1]
+        <div class="orders-manage-ops" data-mk="new" data-part="New: each order's cards">${SAM.map(op).join('')}</div></section></div>`
+  const o = SAM[1]
   const one = `<div class="orders-manage-orders"><div class="bn-set-editor">
       <button type="button" class="bn-set-back">${icon('chevronLeft', 14)} All Orders</button>
       <h3 class="bn-set-editor-title">This Order</h3>
-      <article class="bn-panel orders-order orders-order-done" aria-label="Order ${num}">
-        <header class="orders-order-head"><div class="orders-order-id"><h2 class="orders-order-number">${num}</h2>
-          <span class="orders-order-meta"><time>placed ${placed}</time><span class="orders-feed-word">TCGplayer</span></span></div>
-          <div class="orders-order-side"><span class="bn-pill bn-pill-ok bn-pill-outline">${icon('mail', 12)}Envelope</span>
-            <span class="bn-pill">${icon('check', 12)}Done</span><span class="mk-inline" data-mk="new" data-part="New: label word">${labelPill(word)}</span></div></header>
+      <article class="bn-panel orders-order orders-order-done" aria-label="Order ${o.id}">
+        <header class="orders-order-head"><div class="orders-order-id"><h2 class="orders-order-number">${o.id}</h2>
+          <span class="orders-order-meta"><time>placed ${o.placed}</time><span class="orders-feed-word">TCGplayer</span></span></div>
+          <div class="orders-order-side"><span class="bn-pill bn-pill-ok bn-pill-outline">${icon('mail', 12)}Envelope</span>${statusPill('done')}${labelPill(o.word)}</div></header>
         <div class="orders-order-progress"><span class="orders-order-figure">All 4 sold</span><span class="bn-progress bn-progress-ok"><span style="width:100%"></span></span></div>
+        <section class="orders-ordered" id="order-cards" data-mk="new" data-part="New: what was ordered"><h4 class="orders-ordered-title">What Was Ordered<span>${totalOf(o.lines)} cards</span></h4>
+          <ul class="bn-ordercards-list">${itemsOf(o.lines)}</ul></section>
       </article></div></div>`
   return `<div class="bn-scrim"></div>
     <div class="bn-sheet bn-overlay orders-manage-sheet" role="dialog" aria-modal="true" aria-label="Sam Placeholder's Orders">
       <div class="bn-overlay-head"><span class="bn-overlay-icon">${icon('settings', 18)}</span><h2 class="bn-overlay-title">Sam Placeholder's Orders</h2>${iconBtn('x', 'Close')}</div>
       <div class="bn-overlay-body">${s === 'order' ? one : list}</div></div>`
 }
-function page(s) {
+function page(s, w) {
   const sheetOpen = s === 'manage' || s === 'order'
+  const layout = s === 'peek' ? 'peek' : 'strip'
   return `<div class="bn-page" data-bn-page="">${head()}<div class="bn-page-body"><div class="orders-stage">
-    <div class="mk-standin mk-standin-thin">The headline and the filter bar: unchanged.</div>
-    <div class="orders-body"><div class="orders-layout">${walk(s)}${buyerList(PICK[s])}
-      <div class="orders-cardcol"><div class="mk-standin mk-standin-tall">The card pane: unchanged.</div></div></div></div>
-  </div></div></div>${sheetOpen ? manage(s) : ''}`
+    ${headline()}
+    <div class="orders-body"><div class="orders-layout">${walk(s, layout)}${buyerList(PICK[s], s)}${cardPane(s)}</div></div>
+  </div></div></div>${s === 'peek' ? buyerPeek(w) : ''}${sheetOpen ? manage(s) : ''}`
 }
 
 const STATES = [
-  ['none', 'Envelope order, no label yet', 'What the panel shows today. An order with no label row draws no label word, so nothing on this screen changes until a label is made.'],
-  ['made', 'Label made', 'The label exists and no scan has come back, or scans were never checked. The word sits after the status pill, in the facts row, and arrives with the first read: the label list is read with the orders.'],
-  ['moving', 'On its way', 'The last Check Scans on Shipping found a scan. The word is the only label fact on this screen; dates, scans and reprints stay on Shipping.'],
+  ['none', 'One envelope order, no label yet (pick: card strip)', 'The open buyer\'s panel now shows the order as its cards: up to three photos, every name, then the order number in small type. It holds this for a done order too, when the walk has nothing left to show.'],
+  ['made', 'Label made', 'The label word sits on the order it belongs to, after the order number. It arrives with the first read: the label list is read with the orders.'],
+  ['moving', 'On its way', 'The last Check Scans on Shipping found a scan. Dates, scans and reprints stay on Shipping.'],
   ['delivered', 'Delivered', 'The last check found the delivery.'],
   ['held', 'Held up', 'No new scan for 3 days, or the label service named a problem. Warn tone, so it reads apart from the calm words.'],
-  ['several', 'A buyer with several orders', 'Each order has its own word, so the buyer panel counts instead: 2 of 3 labeled. Held up anywhere wins over the count, as one word naming that order count.'],
-  ['parcel', 'Parcel order', 'Parcel orders ship through Pirate Ship, which Banchi does not read back, so they draw no label word.'],
-  ['manage', 'Manage, the buyer\'s orders', 'Each order\'s detail line gains its label word after its status. An order with no label keeps today\'s line.'],
-  ['order', 'Manage, one order', 'The order\'s own head: lane, status, then the label word, in the side row that already holds pills.'],
+  ['several', 'A buyer with several orders', 'The walk merges the orders into one pick list, so the panel is where each order keeps its own cards: one block per order, each with its status and its own label word. The third order has a line nothing has named yet.'],
+  ['parcel', 'Parcel order', 'Five cards: three photos and a count of the rest. Parcel orders ship through Pirate Ship, which Banchi does not read back, so they draw no label word.'],
+  ['manage', 'Manage, the buyer\'s orders', 'Each order\'s line leads with its cards; its status and label word sit at the end.'],
+  ['order', 'Manage, one order', 'What Was Ordered lists every card with its set, number, condition and price, also for a done order, which today shows no lines.'],
+  ['peek', 'Alternative: card peek', 'The panel and the buyer rows stay as they are today. Hovering or focusing a buyer row opens its orders and their cards beside it. On a touch screen there is no hover: a press opens the buyer, as today.'],
 ]
 const OPTS = [
-  { id: 'O1', title: 'The label word on each buyer row in the list too', render: () => `<div style="width:300px"><div class="bn-panel"><ol class="orders-index"><li class="orders-index-item"><span class="orders-index-tick"></span><button type="button" class="orders-index-row"><span class="orders-index-main"><span class="orders-index-number">Robin Example</span><span class="orders-index-meta">${labelPill('moving', ' data-o')}</span></span><span class="orders-index-figure"><b>3</b> sold</span></button></li></ol></div>
-    <p class="mk-caption">Seen without opening a buyer. Against the owner's ruling that a row carries no status chip, so not picked.</p></div>` },
-  { id: 'O2', title: 'A Show choice for label words in the filter bar', render: () => `<div style="width:520px"><div style="display:flex;gap:8px;flex-wrap:wrap">${['No label', 'Label made', 'On its way', 'Held up'].map((w) => `<span class="bn-pill bn-pill-outline">${w}</span>`).join('')}</div>
-    <p class="mk-caption">Finds every held-up order at once. Four more choices in a facet that already holds eight. Shipping's Labels list already sorts these out, so not picked.</p></div>` },
-  { id: 'O3', title: 'The label word replaces the lane pill once a label exists', render: () => `<div style="width:420px"><div class="orders-order-side"><span class="bn-pill">${icon('check', 12)}Done</span>${labelPill('moving', ' data-o')}</div>
-    <p class="mk-caption">One pill fewer, since a label implies the envelope. Loses the lane word the order's head shows today, so not picked.</p></div>` },
-  { id: 'O4', title: 'The word in the walk\'s done line instead of the panel', render: () => `<div style="width:300px"><div class="orders-walk-done"><p>${icon('check', 16)} All 3 sold. On its way.</p></div>
-    <p class="mk-caption">Shows only once every card is sold, and not for a buyer still being picked. Not picked.</p></div>` },
+  { id: 'peek', name: 'Card peek', title: 'No cards in the panel; hover or focus a buyer row to see its orders\' cards', render: () => `<div style="width:420px"><p class="mk-caption">Keeps the panel as it is. The rule that a buyer row carries nothing but a name and one figure holds. Loss: the cards show only on hover, never at 820, and never in a screenshot. State: Alternative: card peek.</p></div>` },
 ]
 
-mountChrome({ title: 'Orders: the label word', kind: 'Lane kind: informed', current: 'Orders', states: STATES, options: OPTS, render: page })
+mountChrome({ title: 'Orders: each order\'s cards and its label word', kind: 'Designer kind: informed', current: 'Orders', states: STATES, options: OPTS, render: page })
 </script>
 </body>
 </html>
