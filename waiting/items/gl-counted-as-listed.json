@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-05T23:25:10-06:00",
+  "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Counted as listed' for this: A box's copies counted as listed: posted, staged or live. Stopping the count changes nothing at TCGplayer.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main shows the older words: Listing-held; Release the listing hold \u2014 the word is 'Counted as listed'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 244,
+  "options": [
+    {
+      "gain": "One agreed word, as drafted.",
+      "how": "The rename uses 'Counted as listed' for this. You meet it in a new word on the box button.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Counted as listed'",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "A word you would have chosen differently goes in."
+    },
+    {
+      "gain": "You choose the word.",
+      "how": "Write the word you want in the note box.",
+      "id": "change",
+      "key": "b",
+      "label": "Change it",
+      "lose": "A little more work before the rename can use it."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 63,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Counted as listed",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Counted as listed'"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change it"
+    }
+  ],
+  "status": "open",
+  "title": "Keep 'Counted as listed' as the word for this?",
+  "why": "It is the draft's word, and you can change it in the note."
+}

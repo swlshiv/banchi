@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-05T23:25:10-06:00",
+  "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Finish' for this: Normal, holo or reverse holo for Pokemon; normal or foil for Riftbound and One Piece; a misc card has none.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your word with its meaning corrected to match the product.\nDeparts from: main has no confirmed word for this \u2014 the word is 'Finish'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 208,
+  "options": [
+    {
+      "gain": "One agreed word, as drafted.",
+      "how": "The rename uses 'Finish' for this. You meet it in the Finish field on Review and Capture.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Finish'",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "A word you would have chosen differently goes in."
+    },
+    {
+      "gain": "You choose the word.",
+      "how": "Write the word you want in the note box.",
+      "id": "change",
+      "key": "b",
+      "label": "Change it",
+      "lose": "A little more work before the rename can use it."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 27,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Finish",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Finish'"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change it"
+    }
+  ],
+  "status": "open",
+  "title": "Keep 'Finish' as the word for this?",
+  "why": "It is the draft's word, and you can change it in the note."
+}

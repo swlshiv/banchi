@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-05T23:25:10-06:00",
+  "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Card 17' for this: A card's count within its section, starting at the far back; it closes up when a card ahead leaves.\nBased on (ruling): decisions/D260-numbers-count-within-section (time unknown), may be stale: it says the number counts within the section and card 1 is at the far back; the draft word list marks 'Card 17' as your word with its meaning corrected to match.\nDeparts from: main shows the older words: slot numbers are not the truth \u2014 the word is 'Card 17'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 264,
+  "options": [
+    {
+      "gain": "One agreed word, as drafted.",
+      "how": "The rename uses 'Card 17' for this. You meet it in the place lines.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Card 17'",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "A word you would have chosen differently goes in."
+    },
+    {
+      "gain": "You choose the word.",
+      "how": "Write the word you want in the note box.",
+      "id": "change",
+      "key": "b",
+      "label": "Change it",
+      "lose": "A little more work before the rename can use it."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 83,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Card 17",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Card 17'"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change it"
+    }
+  ],
+  "status": "open",
+  "title": "Keep 'Card 17' as the word for this?",
+  "why": "It is the draft's word, and you can change it in the note."
+}

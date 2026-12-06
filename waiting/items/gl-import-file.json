@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-05T23:25:10-06:00",
+  "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Import File' for this: The file a run writes for TCGplayer's import.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main has no confirmed word for this \u2014 the word is 'Import File'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 252,
+  "options": [
+    {
+      "gain": "One agreed word, as drafted.",
+      "how": "The rename uses 'Import File' for this. You meet it in the run sheet and downloads.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Import File'",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "A word you would have chosen differently goes in."
+    },
+    {
+      "gain": "You choose the word.",
+      "how": "Write the word you want in the note box.",
+      "id": "change",
+      "key": "b",
+      "label": "Change it",
+      "lose": "A little more work before the rename can use it."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 71,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Import File",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Import File'"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change it"
+    }
+  ],
+  "status": "open",
+  "title": "Keep 'Import File' as the word for this?",
+  "why": "It is the draft's word, and you can change it in the note."
+}

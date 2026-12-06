@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-05T23:25:10-06:00",
+  "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Read' for this: The step that looks at each photo and says which card it shows; the Free Reader goes first, the Paid Reader takes the rest.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main shows the older words: Identify; Identified \u2014 the word is 'Read'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 210,
+  "options": [
+    {
+      "gain": "One agreed word, as drafted.",
+      "how": "The rename uses 'Read' for this. You meet it in the Read button and the run pills, in place of Identify.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Read'",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "A word you would have chosen differently goes in."
+    },
+    {
+      "gain": "You choose the word.",
+      "how": "Write the word you want in the note box.",
+      "id": "change",
+      "key": "b",
+      "label": "Change it",
+      "lose": "A little more work before the rename can use it."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 29,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Read",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Read'"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change it"
+    }
+  ],
+  "status": "open",
+  "title": "Keep 'Read' as the word for this?",
+  "why": "It is the draft's word, and you can change it in the note."
+}

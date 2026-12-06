@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-05T23:25:10-06:00",
+  "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Section' for this: A run of cards in a box, started by a divider you put in with S on Capture.\nBased on (ruling): decisions/D260-numbers-count-within-section (time unknown), may be stale: it says the card count restarts at every divider; the draft word list proposes 'Section' as the new word for that run and waits for your yes.\nDeparts from: main has no confirmed word for this \u2014 the word is 'Section'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 263,
+  "options": [
+    {
+      "gain": "One agreed word, as drafted.",
+      "how": "The rename uses 'Section' for this. You meet it in the box and place lines, such as Section 6.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Section'",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "A word you would have chosen differently goes in."
+    },
+    {
+      "gain": "You choose the word.",
+      "how": "Write the word you want in the note box.",
+      "id": "change",
+      "key": "b",
+      "label": "Change it",
+      "lose": "A little more work before the rename can use it."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 82,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Section",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Section'"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change it"
+    }
+  ],
+  "status": "open",
+  "title": "Keep 'Section' as the word for this?",
+  "why": "It is the draft's word, and you can change it in the note."
+}

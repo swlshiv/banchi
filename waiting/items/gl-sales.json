@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-05T23:25:10-06:00",
+  "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Sales' for this: The order ledger and its screen; gross only.\nBased on (ruling): decisions/D214-sales-shows-gross-never-profit (time unknown), may be stale: it labels the revenue screen Sales and shows gross only; the draft word list marks 'Sales' as your earlier ruling and no record of that answer has been found.\nDeparts from: main labels the screen Sales \u2014 the word list confirms 'Sales' as the word for the order ledger and its screen\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
+  "group": "glossary-words",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "n": 257,
+  "options": [
+    {
+      "gain": "One agreed word, as drafted.",
+      "how": "The rename uses 'Sales' for this. You meet it in the Sales item in the menu.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Sales'",
+      "links": [
+        {
+          "label": "The draft word list",
+          "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
+        }
+      ],
+      "lose": "A word you would have chosen differently goes in."
+    },
+    {
+      "gain": "You choose the word.",
+      "how": "Write the word you want in the note box.",
+      "id": "change",
+      "key": "b",
+      "label": "Change it",
+      "lose": "A little more work before the rename can use it."
+    }
+  ],
+  "owner": "banchi-coordinator",
+  "rank": 76,
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Sales",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep 'Sales'"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change it"
+    }
+  ],
+  "status": "open",
+  "title": "Keep 'Sales' as the word for this?",
+  "why": "It is the draft's word, and you can change it in the note."
+}
