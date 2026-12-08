@@ -1,5 +1,5 @@
 {
-  "checked": "Loaded into the outlook page DCs2UMoFfYKWR4rxKLqv9N from origin/roadmap 0c0f37eb9, 2026-12-05.",
+  "checked": "Rebuilt from origin/roadmap 16411fa16 into the new outlook-account page HTsuCzoTvTTsGMxTj7xMCV, 2026-12-07T17:33:21-06:00.",
   "identity": {
     "brand": "#3d5af1",
     "face": "sans",
@@ -7,7 +7,8 @@
     "name": "banchi"
   },
   "parked": [],
+  "placed": "2026-12-07T17:36:00-06:00",
   "repo": "swlshiv/banchi",
-  "woke": "2026-12-06T00:30:10Z",
+  "woke": "2026-12-07T17:33:21-06:00",
   "writer": "local_1c34a229-213f-4fcf-a5cc-d06af8a4bca1"
 }
