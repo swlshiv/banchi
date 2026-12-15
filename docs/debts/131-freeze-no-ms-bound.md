@@ -1,8 +1,8 @@
 ---
-id:
+id: DEBT131
 title: Nothing refuses a fixed millisecond bar in the capture-freeze cases
 ---
-## DEBT-freeze-no-ms-bound — Nothing refuses a fixed millisecond bar in the capture-freeze cases
+## DEBT131 — Nothing refuses a fixed millisecond bar in the capture-freeze cases
 
 **What.** No check refuses a fixed millisecond bound on a long-task read in `app/tests/capture-freeze.spec.ts`, though the file's own comment above `GROWTH` says a fixed number does not carry across machines and that long tasks are "not the bar".
 
