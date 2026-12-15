@@ -81,8 +81,15 @@ const blockedMs = (page: Page) => page.evaluate(() => Math.round((window as unkn
 
 /** The wire, and one distinct real-size JPEG per photo index, made once in a scratch page so the encode never
  *  lands in the page under test. `seeded` cards are already in the store's open sitting (box 4, so none collides
- *  with a deal into box 5): what a reload brings back, and what makes a sitting long without dealing every card. */
-async function stubWire(page: Page, count: number, seeded = 0): Promise<{ undone: string[] }> {
+ *  with a deal into box 5): what a reload brings back, and what makes a sitting long without dealing every card.
+ *  `opts.sitting` holds the sitting's answer until it resolves. `opts.highWater` is box 5's `next_index`; a value
+ *  of 2 or more gives the reload's synthetic row, the one the rail shows while the sitting is still out. */
+async function stubWire(
+  page: Page,
+  count: number,
+  seeded = 0,
+  opts: { sitting?: Promise<void>; highWater?: number } = {},
+): Promise<{ undone: string[] }> {
   const undone: string[] = []
   const scratch = await page.context().newPage()
   const photos = await scratch.evaluate((n) => {
@@ -108,7 +115,7 @@ async function stubWire(page: Page, count: number, seeded = 0): Promise<{ undone
   }, count)
   await scratch.close()
   await page.route(/\/games$/, (r) => r.fulfill(json({ default: 'pokemon', products: [], product_game: 'pokemon_code', games: [GAME] })))
-  await page.route(/\/status$/, (r) => r.fulfill(json({ cards: 0, next_index: { '5': 1 } })))
+  await page.route(/\/status$/, (r) => r.fulfill(json({ cards: 0, next_index: { '5': opts.highWater ?? 1 } })))
   await page.route(/\/boxes$/, (r) => r.fulfill(json({ boxes: [BOX] })))
   await page.route(/\/pipeline\/match\/sweep$/, (r) => r.fulfill(json({ on: false, running: false, matched: 0 })))
   const seed = (index: number) => ({
@@ -116,8 +123,10 @@ async function stubWire(page: Page, count: number, seeded = 0): Promise<{ undone
     photo: `/tmp/4-${index}.jpg`, capture_id: null, place: { box_total: index, located: true, label: `Box 4, Card ${index}` },
     captured_at: new Date(Date.now() - (seeded - index) * 1000).toISOString(), set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
   })
-  await page.route(/\/capture\/sitting$/, (r) =>
-    r.fulfill(json({ open: true, gap_minutes: 30, cards: Array.from({ length: seeded }, (_, i) => seed(i + 1)) })))
+  await page.route(/\/capture\/sitting$/, async (r) => {
+    await opts.sitting
+    await r.fulfill(json({ open: true, gap_minutes: 30, cards: Array.from({ length: seeded }, (_, i) => seed(i + 1)) }))
+  })
   let next = 1
   await page.route(/\/capture$/, (r) => {
     const index = next++
@@ -222,6 +231,13 @@ function prefixFault(batches: RailBatch[], seeded: number): string {
     if (at !== -1) return `batch ${batch} (${drawn.count} tiles): tile ${at} reads "${drawn.labels[at]}", want one ending "${want(at)}"`
   }
   return ''
+}
+
+/** A promise the test opens, for an answer the page must wait on. */
+function gate(): { promise: Promise<void>; open: () => void } {
+  let open: () => void = () => undefined
+  const promise = new Promise<void>((resolve) => { open = () => resolve() })
+  return { promise, open: () => open() }
 }
 
 /* THE CHECK IS A GROWTH CHECK, MEASURED IN ONE REGIME. Every case runs with the CPU throttled 4x
@@ -547,6 +563,34 @@ test('Stop over an 800-card sitting draws the rail without a long stall', async 
   expect(Math.max(0, ...steps), 'no backfill step adds more than one step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
   expect(prefixFault(batches, SEEDED), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
   expect(Math.max(0, ...longs), 'no one task stalls the page after Stop').toBeLessThan(150)
+})
+
+test('a reload that hydrates an 800-card sitting draws the rail in backfill steps, not all at once', async ({ page }) => {
+  const SEEDED = 800
+  test.setTimeout(300_000)
+  await observeLongTasks(page)
+  await handCamera(page)
+  /* A reload's status answers before its sitting does, so the rail holds one synthetic row (box 5's high-water
+   * mark) until `/capture/sitting` lands. The answer is held until the page shows that row: an event, not a clock. */
+  const sitting = gate()
+  await stubWire(page, 1, SEEDED, { sitting: sitting.promise, highWater: SEEDED + 1 })
+  await pickCameraAndBox(page)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await expect(tiles(page), 'while the sitting is out the rail is the one synthetic row').toHaveCount(1)
+  await recordRail(page)
+  await clearLong(page)
+  await throttle(page, MEASURED_RATE)
+  sitting.open()
+  await expect(tiles(page)).toHaveCount(SEEDED, { timeout: 60_000 })
+  const batches = await railBatches(page)
+  const longs = await longTasks(page)
+  const blocked = await blockedMs(page)
+  const steps = batches.slice(1).map((drawn, i) => drawn.count - (batches[i]?.count ?? 0))
+  console.log(`HYDRATE ${SEEDED} cards: batches ${batches.length}, first after the cards land ${batches[1]?.count ?? 'none'} tiles, largest step ${Math.max(0, ...steps)}, longest task ${Math.max(0, ...longs)} ms, blocked ${blocked} ms, long tasks ${longs.join('+') || 'none'}`)
+  expect(batches.at(-1)?.count, 'the batch log reached the whole sitting').toBe(SEEDED)
+  expect(batches[1]?.count ?? 0, 'right after the cards land the rail draws at most the newest tiles plus one backfill step').toBeLessThanOrEqual(DEALING_RAIL_TILES + BACKFILL_STEP)
+  expect(Math.max(0, ...steps), 'no mutation batch adds more than one backfill step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
+  expect(Math.max(0, ...longs), 'no one task stalls the page while the sitting hydrates').toBeLessThan(150)
 })
 
 /** The rail's shape: tile count, distinct tile rows, and the list's height. */
