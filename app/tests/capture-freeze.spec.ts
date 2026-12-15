@@ -224,6 +224,9 @@ async function startDealing(page: Page, count: number, seeded = 0) {
   await fakeBluetooth(page)
   const wire = await stubWire(page, count, seeded)
   await pickCameraAndBox(page)
+  /* A seeded sitting is drawn in idle batches after the load. The rig's presses below time out at 1 s each, so
+   * they wait for the rail to finish and arm on a quiet page, as the owner does after a reload. */
+  if (seeded > 0) await expect(tiles(page)).toHaveCount(seeded, { timeout: 120_000 })
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await settleAnimations(page)
   await armMotion(page)
