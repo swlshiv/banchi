@@ -552,7 +552,7 @@ test('past 15 cards the rail keeps its height across Stop and nothing below it m
   expect(stopped.below, 'nothing below the rail moves').toEqual(dealing.below)
 })
 
-test('Stop over an 800-card sitting draws the rail without a long stall', async ({ page }) => {
+test('Stop over an 800-card sitting draws the newest 15 first and backfills in shrinking steps', async ({ page }) => {
   const SEEDED = 800
   test.setTimeout(300_000)
   const { dealOne } = await startDealing(page, 1, SEEDED)
