@@ -79,9 +79,17 @@ const clearLong = (page: Page) =>
   })
 const blockedMs = (page: Page) => page.evaluate(() => Math.round((window as unknown as { __jank: { ms: number } }).__jank.ms))
 
-/** The wire, and one distinct real-size JPEG per photo index, made once in a scratch page so the
- *  encode never lands in the page under test. */
-async function stubWire(page: Page, count: number): Promise<{ undone: string[] }> {
+/** The wire, and one distinct real-size JPEG per photo index, made once in a scratch page so the encode never
+ *  lands in the page under test. `seeded` cards are already in the store's open sitting (box 4, so none collides
+ *  with a deal into box 5): what a reload brings back, and what makes a sitting long without dealing every card.
+ *  `opts.sitting` holds the sitting's answer until it resolves. `opts.highWater` is box 5's `next_index`; a value
+ *  of 2 or more gives the reload's synthetic row, the one the rail shows while the sitting is still out. */
+async function stubWire(
+  page: Page,
+  count: number,
+  seeded = 0,
+  opts: { sitting?: Promise<void>; highWater?: number } = {},
+): Promise<{ undone: string[] }> {
   const undone: string[] = []
   const scratch = await page.context().newPage()
   const photos = await scratch.evaluate((n) => {
@@ -107,10 +115,18 @@ async function stubWire(page: Page, count: number): Promise<{ undone: string[] }
   }, count)
   await scratch.close()
   await page.route(/\/games$/, (r) => r.fulfill(json({ default: 'pokemon', products: [], product_game: 'pokemon_code', games: [GAME] })))
-  await page.route(/\/status$/, (r) => r.fulfill(json({ cards: 0, next_index: { '5': 1 } })))
+  await page.route(/\/status$/, (r) => r.fulfill(json({ cards: 0, next_index: { '5': opts.highWater ?? 1 } })))
   await page.route(/\/boxes$/, (r) => r.fulfill(json({ boxes: [BOX] })))
   await page.route(/\/pipeline\/match\/sweep$/, (r) => r.fulfill(json({ on: false, running: false, matched: 0 })))
-  await page.route(/\/capture\/sitting$/, (r) => r.fulfill(json({ open: true, gap_minutes: 30, cards: [] })))
+  const seed = (index: number) => ({
+    box: 4, index, key: `4/${index}`, label: `Box 4, Card ${index}`, section: 1, card: index, new_box: false, created: true,
+    photo: `/tmp/4-${index}.jpg`, capture_id: null, place: { box_total: index, located: true, label: `Box 4, Card ${index}` },
+    captured_at: new Date(Date.now() - (seeded - index) * 1000).toISOString(), set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
+  })
+  await page.route(/\/capture\/sitting$/, async (r) => {
+    await opts.sitting
+    await r.fulfill(json({ open: true, gap_minutes: 30, cards: Array.from({ length: seeded }, (_, i) => seed(i + 1)) }))
+  })
   let next = 1
   await page.route(/\/capture$/, (r) => {
     const index = next++
@@ -178,6 +194,67 @@ const rail = (page: Page) => page.locator('footer.capture-undo')
 const tiles = (page: Page) => rail(page).locator('.capture-undo-row')
 const lastPanel = (page: Page) => page.locator('aside.capture-last')
 
+/* THE RAIL'S BACKFILL STEP. `BACKFILL_TILES` in `app/src/CaptureScreen.tsx` is not exported, so this is the value
+ * the product names (`RAIL_COLUMNS * 5`); a change there changes this too. */
+const BACKFILL_STEP = 25
+/** How many tiles of backfill the cases wait for and check: a slow runner reaches it, and it holds steps drawn at 300 tiles. */
+const BACKFILL_WINDOW = 300
+/* THE CLOCK IS NOT THE BAR: a task's length moves with the runner's speed as much as with the product's, so a millisecond bound fails a slow CI runner on a correct build, and the clock-free asserts catch the defects instead: the first-batch assert fails all 801 tiles drawn at once, and the shrink assert (`SHRUNK_FROM`) fails a fixed 25-tile step. */
+
+/* THE TILES THE RAIL DRAWS, BATCH BY BATCH. `recordRail` installs a MutationObserver on the rail's footer, so a list
+ * that React replaces is still watched. It keeps one entry per batch that changes what the rail draws: the tile
+ * count, and each tile's label in order. The first entry is the rail as it stood at install. */
+type RailBatch = { count: number; labels: string[] }
+async function recordRail(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const footer = document.querySelector('footer.capture-undo') as HTMLElement
+    const batches: { count: number; labels: string[] }[] = []
+    let last = ''
+    const sample = () => {
+      const labels = [...footer.querySelectorAll('.capture-undo-row')].map((row) => row.getAttribute('aria-label') ?? '')
+      const key = labels.join('\n')
+      if (key === last) return
+      last = key
+      batches.push({ count: labels.length, labels })
+    }
+    ;(window as unknown as { __rail: { batches: unknown[] } }).__rail = { batches }
+    sample()
+    new MutationObserver(sample).observe(footer, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] })
+  })
+}
+const railBatches = (page: Page): Promise<RailBatch[]> =>
+  page.evaluate(() => (window as unknown as { __rail: { batches: RailBatch[] } }).__rail.batches.slice())
+
+/** The first drawn tile that is not the label `want(rank)` names for its rank, named by batch and tile, or '' when every
+ *  batch from `skip` on holds the wanted prefix. `want` is per sitting: see `dealtThenSeeded` and `seededOnly`. */
+function prefixFault(batches: RailBatch[], want: (rank: number) => string, skip = 0): string {
+  for (const [batch, drawn] of batches.entries()) {
+    if (batch < skip) continue
+    const at = drawn.labels.findIndex((label, rank) => !label.endsWith(want(rank)))
+    if (at !== -1) return `batch ${batch} (${drawn.count} tiles): tile ${at} reads "${drawn.labels[at]}", want one ending "${want(at)}"`
+  }
+  return ''
+}
+/** The tiles each step drew, for the steps taken from `from` tiles or more. The product's step shrinks as the rail grows
+ *  (its cost over the tiles drawn), so a step taken from enough tiles is under a full step, and a step read here must be. */
+const stepsFrom = (batches: RailBatch[], from: number): number[] =>
+  batches.slice(1).flatMap((drawn, i) => ((batches[i]?.count ?? 0) >= from ? [drawn.count - (batches[i]?.count ?? 0)] : []))
+/** The tile count from which a backfill step must be under `BACKFILL_STEP`. The product draws 9 there and 6 at 300; a fixed
+ *  step draws 25 at every size, and this assert is what fails it. This holds only while `BACKFILL_COST` in
+ *  `app/src/CaptureScreen.tsx` is under 4900: at 4900 or more, a step from 200 tiles rounds to 25 and this assert fails on a legitimate tune. */
+const SHRUNK_FROM = 200
+/** A dealing run's rail: tile 0 is the card dealt into box 5, then the `seeded` box-4 cards from the newest down. */
+const dealtThenSeeded = (seeded: number) => (rank: number) => (rank === 0 ? 'Box 5, Card 1' : `Box 4, Card ${seeded - rank + 1}`)
+/** A reload's rail: no card dealt, so tile 0 is the newest of the `seeded` box-4 cards, then down. */
+const seededOnly = (seeded: number) => (rank: number) => `Box 4, Card ${seeded - rank}`
+
+/** A promise the test opens, for an answer the page must wait on. */
+function gate(): { promise: Promise<void>; open: () => void } {
+  let open: () => void = () => undefined
+  const promise = new Promise<void>((resolve) => { open = () => resolve() })
+  return { promise, open: () => open() }
+}
+
 /* THE CHECK IS A GROWTH CHECK, MEASURED IN ONE REGIME. Every case runs with the CPU throttled 4x
  * (`observeLongTasks`), so a fast Mac and a slow runner see the same slowdown and a fixed number
  * means the same thing on both. Each capture's cost is the main-thread blocked time in its window
@@ -201,7 +278,7 @@ function judge(cost: number[], long: number[][], window: number, firstAt = 0): s
 /** The dispenser connected and dealing into box 5. `dealOne(n)` waits for the machine to settle
  *  on the empty stand, lands card n in front of the lens, and resolves once the Last capture
  *  panel shows it at full size. */
-async function startDealing(page: Page, count: number) {
+async function startDealing(page: Page, count: number, seeded = 0) {
   await observeLongTasks(page)
   await throttle(page, DRIVE_RATE)
   /* THE DEALER'S NO-PHOTO WAIT IS A WALL-CLOCK WINDOW, AND A SLOW RUNNER CAN LAND A CARD AFTER IT. These
@@ -214,8 +291,11 @@ async function startDealing(page: Page, count: number) {
       real(fn, ms === save ? save * 10 : ms, ...args)) as typeof window.setTimeout
   }, SAVE_WAIT_MS)
   await fakeBluetooth(page)
-  const wire = await stubWire(page, count)
+  const wire = await stubWire(page, count, seeded)
   await pickCameraAndBox(page)
+  /* A seeded sitting is drawn in idle batches after the load. The rig's presses below time out at 1 s each, so
+   * they wait for the rail to finish and arm on a quiet page, as the owner does after a reload. */
+  if (seeded > 0) await expect(tiles(page)).toHaveCount(seeded, { timeout: 120_000 })
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await settleAnimations(page)
   await armMotion(page)
@@ -470,6 +550,82 @@ test('past 15 cards the rail keeps its height across Stop and nothing below it m
   expect(stopped.list, 'the rail list holds its height across Stop').toBe(dealing.list)
   expect(stopped.footerTop, 'the rail does not move').toBe(dealing.footerTop)
   expect(stopped.below, 'nothing below the rail moves').toEqual(dealing.below)
+})
+
+test('Stop over an 800-card sitting draws the rail without a long stall', async ({ page }) => {
+  const SEEDED = 800
+  test.setTimeout(300_000)
+  const { dealOne } = await startDealing(page, 1, SEEDED)
+  await dealOne(1)
+  await clearLong(page)
+  await throttle(page, MEASURED_RATE)
+  await recordRail(page) // installed before the press, so every batch after it is the Stop's own or a backfill step
+  /* `noWaitAfter`: the press itself is what this times, and Playwright's own wait for the page to settle
+   * after a click runs out at 15 s when the page is the thing that is stalled. */
+  await control(page, 'Stop dispenser').click({ noWaitAfter: true })
+  await expect(control(page, 'Start dispenser')).toBeVisible({ timeout: 120_000 })
+  /* The older tiles arrive in idle steps after the press. A CI runner is several times slower than a Mac at the
+   * same throttle, so the asserts read the first `BACKFILL_WINDOW` tiles of backfill, and that the backfill
+   * reaches the last tile is the next case's claim, over a sitting small enough to finish on any runner. */
+  await expect(tiles(page)).not.toHaveCount(DEALING_RAIL_TILES, { timeout: 60_000 })
+  await expect.poll(() => tiles(page).count(), { timeout: 120_000 }).toBeGreaterThanOrEqual(BACKFILL_WINDOW)
+  const batches = await railBatches(page)
+  const longs = await longTasks(page)
+  const blocked = await blockedMs(page)
+  const steps = batches.slice(1).map((drawn, i) => drawn.count - (batches[i]?.count ?? 0))
+  console.log(`PAUSE over ${SEEDED + 1} cards: batches ${batches.length}, first after Stop ${batches[1]?.count ?? 'none'} tiles, largest step ${Math.max(0, ...steps)}, longest task ${Math.max(0, ...longs)} ms, blocked ${blocked} ms, long tasks ${longs.join('+') || 'none'}`)
+  expect(batches[0]?.count, 'while dealing the rail draws the newest tiles only').toBe(DEALING_RAIL_TILES)
+  expect(batches.length, 'the rail changed after Stop').toBeGreaterThan(1)
+  expect(batches.at(-1)?.count ?? 0, 'the backfill is running').toBeGreaterThanOrEqual(BACKFILL_WINDOW)
+  expect(batches[1]?.count ?? 0, 'the first batch after Stop adds at most one backfill step to the newest tiles').toBeLessThanOrEqual(DEALING_RAIL_TILES + BACKFILL_STEP)
+  expect(Math.max(0, ...steps), 'no backfill step adds more than one step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
+  expect(Math.max(0, ...stepsFrom(batches, SHRUNK_FROM)), 'a step from 200 tiles or more is under one full step: the steps shrink as the rail grows').toBeLessThan(BACKFILL_STEP)
+  expect(prefixFault(batches, dealtThenSeeded(SEEDED)), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
+})
+
+test('a reload that hydrates an 800-card sitting draws the rail in backfill steps, not all at once', async ({ page }) => {
+  const SEEDED = 800
+  test.setTimeout(300_000)
+  await observeLongTasks(page)
+  await handCamera(page)
+  /* A reload's status answers before its sitting does, so the rail holds one synthetic row (box 5's high-water
+   * mark) until `/capture/sitting` lands. The answer is held until the page shows that row: an event, not a clock. */
+  const sitting = gate()
+  await stubWire(page, 1, SEEDED, { sitting: sitting.promise, highWater: SEEDED + 1 })
+  await pickCameraAndBox(page)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await expect(tiles(page), 'while the sitting is out the rail is the one synthetic row').toHaveCount(1)
+  await recordRail(page)
+  await clearLong(page)
+  await throttle(page, MEASURED_RATE)
+  sitting.open()
+  await expect.poll(() => tiles(page).count(), { timeout: 120_000 }).toBeGreaterThanOrEqual(BACKFILL_WINDOW)
+  const batches = await railBatches(page)
+  const longs = await longTasks(page)
+  const blocked = await blockedMs(page)
+  const steps = batches.slice(1).map((drawn, i) => drawn.count - (batches[i]?.count ?? 0))
+  console.log(`HYDRATE ${SEEDED} cards: batches ${batches.length}, first after the cards land ${batches[1]?.count ?? 'none'} tiles, largest step ${Math.max(0, ...steps)}, longest task ${Math.max(0, ...longs)} ms, blocked ${blocked} ms, long tasks ${longs.join('+') || 'none'}`)
+  expect(batches.at(-1)?.count ?? 0, 'the backfill is running').toBeGreaterThanOrEqual(BACKFILL_WINDOW)
+  expect(batches[1]?.count ?? 0, 'right after the cards land the rail draws at most the newest tiles plus one backfill step').toBeLessThanOrEqual(DEALING_RAIL_TILES + BACKFILL_STEP)
+  expect(Math.max(0, ...steps), 'no mutation batch adds more than one backfill step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
+  expect(Math.max(0, ...stepsFrom(batches, SHRUNK_FROM)), 'a step from 200 tiles or more is under one full step: the steps shrink as the rail grows').toBeLessThan(BACKFILL_STEP)
+  /* Batch 0 is the synthetic row (no card, so no label): the sitting's own batches are the ones that hold the prefix. */
+  expect(prefixFault(batches, seededOnly(SEEDED), 1), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch after the synthetic row').toBe('')
+})
+
+test('Stop over a 120-card sitting backfills to the last tile, newest first, in steps of at most one step', async ({ page }) => {
+  const SEEDED = 120
+  test.setTimeout(300_000)
+  const { dealOne } = await startDealing(page, 1, SEEDED)
+  await dealOne(1)
+  await recordRail(page)
+  await control(page, 'Stop dispenser').click({ noWaitAfter: true })
+  await expect(tiles(page)).toHaveCount(SEEDED + 1, { timeout: 120_000 })
+  const batches = await railBatches(page)
+  const steps = batches.slice(1).map((drawn, i) => drawn.count - (batches[i]?.count ?? 0))
+  expect(batches[0]?.count, 'while dealing the rail draws the newest tiles only').toBe(DEALING_RAIL_TILES)
+  expect(Math.max(0, ...steps), 'no backfill step adds more than one step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
+  expect(prefixFault(batches, dealtThenSeeded(SEEDED)), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
 })
 
 /** The rail's shape: tile count, distinct tile rows, and the list's height. */

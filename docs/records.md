@@ -1,6 +1,6 @@
 # Records index
 
-This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
+This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
 The merge tool writes this page again when a pull request merges, so a pull request need not carry a fresh one. To write it by hand, run `python3 lint/hook_catalog.py` from the claude-settings checkout, with `--root` set to this repo. The check on the default branch fails when the page is stale.
 
@@ -376,3 +376,4 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `128-waiting-route-creates-store` | The waiting route reads the store, and when no store file exists that read creates one, although the route's docstring says it writes nothing. | [`docs/debts/128-waiting-route-creates-store.md`](../docs/debts/128-waiting-route-creates-store.md) |
 | `129-compliance-drops-marks` | `docs/health/compliance.md` is rewritten on each compliance-check run, which drops the two `ste-disable-line STALE003` marks on its rows, so the shared tree check then flags two cites of a gitignored file and every pull request goes red. | [`docs/debts/129-compliance-drops-marks.md`](../docs/debts/129-compliance-drops-marks.md) |
 | `130-stale003-mark-silences-line` | An `ste-disable-line STALE003` mark silences STALE003 for every cite on its line, and no check limits a mark to a cite of a gitignored file, so a later mark on a line with a dead cite passes. | [`docs/debts/130-stale003-mark-silences-line.md`](../docs/debts/130-stale003-mark-silences-line.md) |
+| `131-freeze-no-ms-bound` | No check refuses a fixed millisecond bound on a long-task read in `app/tests/capture-freeze.spec.ts`, though the file's own comment above `GROWTH` says a fixed number does not carry across machines and that long tasks are "not the bar". | [`docs/debts/131-freeze-no-ms-bound.md`](../docs/debts/131-freeze-no-ms-bound.md) |

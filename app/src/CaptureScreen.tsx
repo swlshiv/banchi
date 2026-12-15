@@ -1045,6 +1045,13 @@ type RailEntry = { target: UndoTarget; nonce: string; spans: boolean; el: ReactN
 
 /** The Recent rail's grid columns: `.capture-undo-list`'s `repeat(5, ...)` and the spacer's row count read the same five. */
 const RAIL_COLUMNS = 5
+/** The most older tiles one idle moment draws once dealing stops: five rows. */
+const BACKFILL_TILES = RAIL_COLUMNS * 5
+/** A backfill step's cost is about its tiles times the tiles already drawn (each new tile is laid out and observed
+ *  against the whole list), so a step draws `BACKFILL_COST / drawn` tiles, between 3 and `BACKFILL_TILES`: every
+ *  step is about the same length: 3 tiles at 800 drawn, `BACKFILL_TILES` while 72 or fewer are drawn. */
+const BACKFILL_COST = 1800
+const backfillStep = (drawn: number) => Math.max(3, Math.min(BACKFILL_TILES, Math.round(BACKFILL_COST / Math.max(1, drawn))))
 
 /** A slot's photo nonce: its own stamp and the box's revision. The one place it is composed. */
 function nonceOf(stamps: Record<string, number>, revision: number, box: number, index: number): string {
@@ -4355,18 +4362,48 @@ export function CaptureScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new sitting starts when its first shot changes
   }, [sittingFirst])
   useEffect(() => () => pruneTaken(new Set()), [])
+  /* THE OLDEST TILES NOT DRAWN YET. While dealing it is everything past the newest `DEALING_RAIL_TILES`; once
+   * dealing stops (Pause, Stop, a halt) it falls by `backfillStep` tiles per idle moment to 0, so the stop draws the
+   * same 15 tiles and the rest arrive in short steps, never as one stall that grows with the sitting. It
+   * counts from the OLD end, so a capture or an undo at the newest end moves no hidden count. A ref written in
+   * render, like `railCache`: the same value every render of one state, and a dropped ref restarts at 15 drawn. */
+  const hiddenOldRef = useRef<number | null>(null)
+  const stackLenRef = useRef(0)
+  const [backfillTick, setBackfillTick] = useState(0)
+  const olderThanNewest = Math.max(0, undoStack.length - DEALING_RAIL_TILES)
+  /* A BULK ARRIVAL IS UNDRAWN, NOT ONE CAPTURE: a reload's hydrated sitting replaces a one-entry stack with
+   * hundreds, so a jump of more than one is hidden like a stop's older tiles, and the ref cannot stay at the 0
+   * the one-entry stack gave it. A single capture or an undo moves the stack by one and keeps the old edge. */
+  if (dealing || hiddenOldRef.current === null || undoStack.length - stackLenRef.current > 1) hiddenOldRef.current = olderThanNewest
+  stackLenRef.current = undoStack.length
+  const hiddenOld = Math.min(hiddenOldRef.current ?? 0, olderThanNewest)
+  const drawnNow = undoStack.length - hiddenOld
+  useEffect(() => {
+    if (dealing || hiddenOld === 0) return
+    const step = () => {
+      hiddenOldRef.current = Math.max(0, hiddenOld - backfillStep(drawnNow))
+      setBackfillTick((n) => n + 1)
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(step, { timeout: 250 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = window.setTimeout(step, 50)
+    return () => window.clearTimeout(id)
+  }, [dealing, hiddenOld, drawnNow, backfillTick])
   const railListRef = useRef<HTMLUListElement>(null)
   const railList = useMemo(() => {
-    const shown = dealing ? undoStack.slice(0, DEALING_RAIL_TILES) : undoStack
+    const shown = dealing ? undoStack.slice(0, DEALING_RAIL_TILES) : hiddenOld > 0 ? undoStack.slice(0, undoStack.length - hiddenOld) : undoStack
+    const spaced = dealing || hiddenOld > 0
     /* THE CARDS NOT DRAWN WHILE DEALING ARE ONE SPACER, NOT ONE CELL EACH: its size is the hidden
      * count times the tile's own size (CaptureScreen.css), so the rail keeps the height it will
      * have when they load in, and a capture's cost does not grow with the sitting (D313). */
     const total = Math.max(stripFloor, undoStack.length)
-    const hidden = dealing ? total - shown.length : 0
+    const hidden = spaced ? total - shown.length : 0
     /* ROWS, NOT CARDS, FROM THE TOTAL: the full rail draws ceil(total / columns) rows, and the shown
      * tiles already fill ceil(shown / columns) of them, partial last row included. */
     const spacerRows = Math.ceil(total / RAIL_COLUMNS) - Math.ceil(shown.length / RAIL_COLUMNS)
-    const floor = dealing ? 0 : stripFloor
+    const floor = spaced ? 0 : stripFloor
     const used = new Map<string, RailEntry>()
     const list = (
       <ul className="capture-undo-list" ref={railListRef}>
@@ -4410,7 +4447,7 @@ export function CaptureScreen() {
     )
     railCache.current = used
     return list
-  }, [dealing, undoStack, slotStamps, revision, spansDrawers, stripFloor, onUndoCell, onRemoveCell])
+  }, [dealing, hiddenOld, undoStack, slotStamps, revision, spansDrawers, stripFloor, onUndoCell, onRemoveCell])
   /* THE RANK-DEPENDENT FACE OF A TILE, WRITTEN ONTO THE DOM. A tile's rank moves for every tile on a
    * capture, and React would have to render all N to say so. This writes six values per tile
    * instead (no element is created), and only for the tiles a person can reach or see: the newest

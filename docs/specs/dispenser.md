@@ -87,7 +87,7 @@ card's photo is taken.
   reported a fault. Check it, then connect again.", "Bluetooth is off. Turn it on, then connect again.",
   "Could not connect. Check it is on, then try again." A canceled chooser says nothing. The line is
   muted small text with two lines reserved.
-- While `state` is `dealing`, the Recent rail (`footer.capture-undo`) stays live but draws only the newest `DEALING_RAIL_TILES` (15) and says so in one reserved line. When dealing ends, including a no-photo stop or an error, older tiles load in below, with no animation and no scroll change. `aside.capture-last` stays live. Undo and its keys read the live whole-sitting stack, and a tile names its card.
+- While `state` is `dealing`, the Recent rail (`footer.capture-undo`) stays live but draws only the newest `DEALING_RAIL_TILES` (15) and says so in one reserved line. When dealing ends, including a no-photo stop or an error, the rail still draws only the newest 15, and older tiles load in below while the page is idle, in steps of 25 tiles that shrink to 3 as the rail grows (`BACKFILL_TILES`, `backfillStep`), so a long sitting costs the stop no more than a short one, with no animation and no scroll change. A reload that brings back a long sitting draws the same way: the newest 15 first, the rest in idle steps. `aside.capture-last` stays live. Undo and its keys read the live whole-sitting stack, and a tile names its card.
 - Tokens only. No hotkey. No storage key.
 
 ## Code
