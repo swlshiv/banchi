@@ -226,16 +226,28 @@ async function recordRail(page: Page): Promise<void> {
 const railBatches = (page: Page): Promise<RailBatch[]> =>
   page.evaluate(() => (window as unknown as { __rail: { batches: RailBatch[] } }).__rail.batches.slice())
 
-/** The first drawn tile that is not the newest prefix of a sitting: tile 0 is the card dealt into box 5, and tile k
- *  is the k-th newest of the `seeded` cards in box 4. Named by batch and tile, or '' when every batch holds the prefix. */
-function prefixFault(batches: RailBatch[], seeded: number): string {
-  const want = (rank: number) => (rank === 0 ? 'Box 5, Card 1' : `Box 4, Card ${seeded - rank + 1}`)
+/** The first drawn tile that is not the label `want(rank)` names for its rank, named by batch and tile, or '' when every
+ *  batch from `skip` on holds the wanted prefix. `want` is per sitting: see `dealtThenSeeded` and `seededOnly`. */
+function prefixFault(batches: RailBatch[], want: (rank: number) => string, skip = 0): string {
   for (const [batch, drawn] of batches.entries()) {
+    if (batch < skip) continue
     const at = drawn.labels.findIndex((label, rank) => !label.endsWith(want(rank)))
     if (at !== -1) return `batch ${batch} (${drawn.count} tiles): tile ${at} reads "${drawn.labels[at]}", want one ending "${want(at)}"`
   }
   return ''
 }
+/** The tiles each step drew, for the steps taken from `from` tiles or more. The product's step shrinks as the rail grows
+ *  (its cost over the tiles drawn), so a step taken from enough tiles is under a full step, and a step read here must be. */
+const stepsFrom = (batches: RailBatch[], from: number): number[] =>
+  batches.slice(1).flatMap((drawn, i) => ((batches[i]?.count ?? 0) >= from ? [drawn.count - (batches[i]?.count ?? 0)] : []))
+/** The tile count from which a backfill step must be under `BACKFILL_STEP`. The product draws 9 there and 6 at 300; a fixed
+ *  step draws 25 at every size, which the long-task bound does not reliably catch. This holds only while `BACKFILL_COST` in
+ *  `app/src/CaptureScreen.tsx` is under 4900: at 4900 or more, a step from 200 tiles rounds to 25 and this assert fails on a legitimate tune. */
+const SHRUNK_FROM = 200
+/** A dealing run's rail: tile 0 is the card dealt into box 5, then the `seeded` box-4 cards from the newest down. */
+const dealtThenSeeded = (seeded: number) => (rank: number) => (rank === 0 ? 'Box 5, Card 1' : `Box 4, Card ${seeded - rank + 1}`)
+/** A reload's rail: no card dealt, so tile 0 is the newest of the `seeded` box-4 cards, then down. */
+const seededOnly = (seeded: number) => (rank: number) => `Box 4, Card ${seeded - rank}`
 
 /** A promise the test opens, for an answer the page must wait on. */
 function gate(): { promise: Promise<void>; open: () => void } {
@@ -568,7 +580,8 @@ test('Stop over an 800-card sitting draws the rail without a long stall', async 
   expect(batches.at(-1)?.count ?? 0, 'the backfill is running').toBeGreaterThanOrEqual(BACKFILL_WINDOW)
   expect(batches[1]?.count ?? 0, 'the first batch after Stop adds at most one backfill step to the newest tiles').toBeLessThanOrEqual(DEALING_RAIL_TILES + BACKFILL_STEP)
   expect(Math.max(0, ...steps), 'no backfill step adds more than one step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
-  expect(prefixFault(batches, SEEDED), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
+  expect(Math.max(0, ...stepsFrom(batches, SHRUNK_FROM)), 'a step from 200 tiles or more is under one full step: the steps shrink as the rail grows').toBeLessThan(BACKFILL_STEP)
+  expect(prefixFault(batches, dealtThenSeeded(SEEDED)), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
   expect(Math.max(0, ...longs), 'no one task stalls the page after Stop').toBeLessThan(LONG_TASK_BOUND_MS)
 })
 
@@ -597,6 +610,9 @@ test('a reload that hydrates an 800-card sitting draws the rail in backfill step
   expect(batches.at(-1)?.count ?? 0, 'the backfill is running').toBeGreaterThanOrEqual(BACKFILL_WINDOW)
   expect(batches[1]?.count ?? 0, 'right after the cards land the rail draws at most the newest tiles plus one backfill step').toBeLessThanOrEqual(DEALING_RAIL_TILES + BACKFILL_STEP)
   expect(Math.max(0, ...steps), 'no mutation batch adds more than one backfill step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
+  expect(Math.max(0, ...stepsFrom(batches, SHRUNK_FROM)), 'a step from 200 tiles or more is under one full step: the steps shrink as the rail grows').toBeLessThan(BACKFILL_STEP)
+  /* Batch 0 is the synthetic row (no card, so no label): the sitting's own batches are the ones that hold the prefix. */
+  expect(prefixFault(batches, seededOnly(SEEDED), 1), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch after the synthetic row').toBe('')
   expect(Math.max(0, ...longs), 'no one task stalls the page while the sitting hydrates').toBeLessThan(LONG_TASK_BOUND_MS)
 })
 
@@ -612,7 +628,7 @@ test('Stop over a 120-card sitting backfills to the last tile, newest first, in 
   const steps = batches.slice(1).map((drawn, i) => drawn.count - (batches[i]?.count ?? 0))
   expect(batches[0]?.count, 'while dealing the rail draws the newest tiles only').toBe(DEALING_RAIL_TILES)
   expect(Math.max(0, ...steps), 'no backfill step adds more than one step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
-  expect(prefixFault(batches, SEEDED), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
+  expect(prefixFault(batches, dealtThenSeeded(SEEDED)), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
 })
 
 /** The rail's shape: tile count, distinct tile rows, and the list's height. */
