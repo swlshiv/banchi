@@ -81,7 +81,9 @@ const blockedMs = (page: Page) => page.evaluate(() => Math.round((window as unkn
 
 /** The wire, and one distinct real-size JPEG per photo index, made once in a scratch page so the
  *  encode never lands in the page under test. */
-async function stubWire(page: Page, count: number): Promise<{ undone: string[] }> {
+/** `seeded` cards already in the store's open sitting (box 4, so none collides with a deal into box 5),
+ *  which is what a reload brings back and what makes a sitting long without dealing every card. */
+async function stubWire(page: Page, count: number, seeded = 0): Promise<{ undone: string[] }> {
   const undone: string[] = []
   const scratch = await page.context().newPage()
   const photos = await scratch.evaluate((n) => {
@@ -110,7 +112,13 @@ async function stubWire(page: Page, count: number): Promise<{ undone: string[] }
   await page.route(/\/status$/, (r) => r.fulfill(json({ cards: 0, next_index: { '5': 1 } })))
   await page.route(/\/boxes$/, (r) => r.fulfill(json({ boxes: [BOX] })))
   await page.route(/\/pipeline\/match\/sweep$/, (r) => r.fulfill(json({ on: false, running: false, matched: 0 })))
-  await page.route(/\/capture\/sitting$/, (r) => r.fulfill(json({ open: true, gap_minutes: 30, cards: [] })))
+  const seed = (index: number) => ({
+    box: 4, index, key: `4/${index}`, label: `Box 4, Card ${index}`, section: 1, card: index, new_box: false, created: true,
+    photo: `/tmp/4-${index}.jpg`, capture_id: null, place: { box_total: index, located: true, label: `Box 4, Card ${index}` },
+    captured_at: new Date(Date.now() - (seeded - index) * 1000).toISOString(), set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
+  })
+  await page.route(/\/capture\/sitting$/, (r) =>
+    r.fulfill(json({ open: true, gap_minutes: 30, cards: Array.from({ length: seeded }, (_, i) => seed(i + 1)) })))
   let next = 1
   await page.route(/\/capture$/, (r) => {
     const index = next++
@@ -201,7 +209,7 @@ function judge(cost: number[], long: number[][], window: number, firstAt = 0): s
 /** The dispenser connected and dealing into box 5. `dealOne(n)` waits for the machine to settle
  *  on the empty stand, lands card n in front of the lens, and resolves once the Last capture
  *  panel shows it at full size. */
-async function startDealing(page: Page, count: number) {
+async function startDealing(page: Page, count: number, seeded = 0) {
   await observeLongTasks(page)
   await throttle(page, DRIVE_RATE)
   /* THE DEALER'S NO-PHOTO WAIT IS A WALL-CLOCK WINDOW, AND A SLOW RUNNER CAN LAND A CARD AFTER IT. These
@@ -214,7 +222,7 @@ async function startDealing(page: Page, count: number) {
       real(fn, ms === save ? save * 10 : ms, ...args)) as typeof window.setTimeout
   }, SAVE_WAIT_MS)
   await fakeBluetooth(page)
-  const wire = await stubWire(page, count)
+  const wire = await stubWire(page, count, seeded)
   await pickCameraAndBox(page)
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await settleAnimations(page)
@@ -470,6 +478,26 @@ test('past 15 cards the rail keeps its height across Stop and nothing below it m
   expect(stopped.list, 'the rail list holds its height across Stop').toBe(dealing.list)
   expect(stopped.footerTop, 'the rail does not move').toBe(dealing.footerTop)
   expect(stopped.below, 'nothing below the rail moves').toEqual(dealing.below)
+})
+
+test('Stop over an 800-card sitting draws the rail without a long stall', async ({ page }) => {
+  const SEEDED = 800
+  test.setTimeout(300_000)
+  const { dealOne } = await startDealing(page, 1, SEEDED)
+  await dealOne(1)
+  await clearLong(page)
+  await throttle(page, MEASURED_RATE)
+  /* `noWaitAfter`: the press itself is what this times, and Playwright's own wait for the page to settle
+   * after a click runs out at 15 s when the page is the thing that is stalled. */
+  await control(page, 'Stop dispenser').click({ noWaitAfter: true })
+  await expect(control(page, 'Start dispenser')).toBeVisible({ timeout: 120_000 })
+  const longs = await longTasks(page)
+  const blocked = await blockedMs(page)
+  const drawn = await tiles(page).count()
+  console.log(`PAUSE over ${SEEDED + 1} cards: tiles drawn at once ${drawn}, longest task ${Math.max(0, ...longs)} ms, blocked ${blocked} ms, long tasks ${longs.join('+') || 'none'}`)
+  expect(Math.max(0, ...longs), 'no one task stalls the page after Stop').toBeLessThan(150)
+  expect(drawn, 'Stop draws a few rows, not the sitting; the older tiles backfill after').toBeLessThanOrEqual(DEALING_RAIL_TILES + 75)
+  await expect(tiles(page)).toHaveCount(SEEDED + 1, { timeout: 60_000 })
 })
 
 /** The rail's shape: tile count, distinct tile rows, and the list's height. */
