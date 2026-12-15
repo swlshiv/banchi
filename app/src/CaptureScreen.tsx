@@ -1045,8 +1045,13 @@ type RailEntry = { target: UndoTarget; nonce: string; spans: boolean; el: ReactN
 
 /** The Recent rail's grid columns: `.capture-undo-list`'s `repeat(5, ...)` and the spacer's row count read the same five. */
 const RAIL_COLUMNS = 5
-/** How many older tiles one idle moment draws once dealing stops: five rows. */
+/** The most older tiles one idle moment draws once dealing stops: five rows. */
 const BACKFILL_TILES = RAIL_COLUMNS * 5
+/** A backfill step's cost is about its tiles times the tiles already drawn (each new tile is laid out and observed
+ *  against the whole list), so a step draws `BACKFILL_COST / drawn` tiles, between 3 and `BACKFILL_TILES`: every
+ *  step is about the same length, 3 tiles at 800 drawn, 25 near the newest 100. */
+const BACKFILL_COST = 2500
+const backfillStep = (drawn: number) => Math.max(3, Math.min(BACKFILL_TILES, Math.round(BACKFILL_COST / Math.max(1, drawn))))
 
 /** A slot's photo nonce: its own stamp and the box's revision. The one place it is composed. */
 function nonceOf(stamps: Record<string, number>, revision: number, box: number, index: number): string {
@@ -4372,10 +4377,11 @@ export function CaptureScreen() {
   if (dealing || hiddenOldRef.current === null || undoStack.length - stackLenRef.current > 1) hiddenOldRef.current = olderThanNewest
   stackLenRef.current = undoStack.length
   const hiddenOld = Math.min(hiddenOldRef.current ?? 0, olderThanNewest)
+  const drawnNow = undoStack.length - hiddenOld
   useEffect(() => {
     if (dealing || hiddenOld === 0) return
     const step = () => {
-      hiddenOldRef.current = Math.max(0, hiddenOld - BACKFILL_TILES)
+      hiddenOldRef.current = Math.max(0, hiddenOld - backfillStep(drawnNow))
       setBackfillTick((n) => n + 1)
     }
     if (typeof window.requestIdleCallback === 'function') {
@@ -4384,7 +4390,7 @@ export function CaptureScreen() {
     }
     const id = window.setTimeout(step, 50)
     return () => window.clearTimeout(id)
-  }, [dealing, hiddenOld, backfillTick])
+  }, [dealing, hiddenOld, drawnNow, backfillTick])
   const railListRef = useRef<HTMLUListElement>(null)
   const railList = useMemo(() => {
     const shown = dealing ? undoStack.slice(0, DEALING_RAIL_TILES) : hiddenOld > 0 ? undoStack.slice(0, undoStack.length - hiddenOld) : undoStack
