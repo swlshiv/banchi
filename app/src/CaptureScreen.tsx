@@ -4363,8 +4363,8 @@ export function CaptureScreen() {
   }, [sittingFirst])
   useEffect(() => () => pruneTaken(new Set()), [])
   /* THE OLDEST TILES NOT DRAWN YET. While dealing it is everything past the newest `DEALING_RAIL_TILES`; once
-   * dealing stops (Pause, Stop, a halt) it falls by `BACKFILL_TILES` per idle moment to 0, so the stop draws the
-   * same 15 tiles and the rest arrive a few rows at a time, never as one stall that grows with the sitting. It
+   * dealing stops (Pause, Stop, a halt) it falls by `backfillStep` tiles per idle moment to 0, so the stop draws the
+   * same 15 tiles and the rest arrive in short steps, never as one stall that grows with the sitting. It
    * counts from the OLD end, so a capture or an undo at the newest end moves no hidden count. A ref written in
    * render, like `railCache`: the same value every render of one state, and a dropped ref restarts at 15 drawn. */
   const hiddenOldRef = useRef<number | null>(null)
