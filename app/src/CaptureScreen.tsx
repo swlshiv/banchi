@@ -1049,8 +1049,8 @@ const RAIL_COLUMNS = 5
 const BACKFILL_TILES = RAIL_COLUMNS * 5
 /** A backfill step's cost is about its tiles times the tiles already drawn (each new tile is laid out and observed
  *  against the whole list), so a step draws `BACKFILL_COST / drawn` tiles, between 3 and `BACKFILL_TILES`: every
- *  step is about the same length, 3 tiles at 800 drawn, 25 near the newest 100. */
-const BACKFILL_COST = 2500
+ *  step is about the same length: 3 tiles at 800 drawn, `BACKFILL_TILES` while 72 or fewer are drawn. */
+const BACKFILL_COST = 1800
 const backfillStep = (drawn: number) => Math.max(3, Math.min(BACKFILL_TILES, Math.round(BACKFILL_COST / Math.max(1, drawn))))
 
 /** A slot's photo nonce: its own stamp and the box's revision. The one place it is composed. */
