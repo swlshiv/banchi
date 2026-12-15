@@ -79,10 +79,9 @@ const clearLong = (page: Page) =>
   })
 const blockedMs = (page: Page) => page.evaluate(() => Math.round((window as unknown as { __jank: { ms: number } }).__jank.ms))
 
-/** The wire, and one distinct real-size JPEG per photo index, made once in a scratch page so the
- *  encode never lands in the page under test. */
-/** `seeded` cards already in the store's open sitting (box 4, so none collides with a deal into box 5),
- *  which is what a reload brings back and what makes a sitting long without dealing every card. */
+/** The wire, and one distinct real-size JPEG per photo index, made once in a scratch page so the encode never
+ *  lands in the page under test. `seeded` cards are already in the store's open sitting (box 4, so none collides
+ *  with a deal into box 5): what a reload brings back, and what makes a sitting long without dealing every card. */
 async function stubWire(page: Page, count: number, seeded = 0): Promise<{ undone: string[] }> {
   const undone: string[] = []
   const scratch = await page.context().newPage()
@@ -185,6 +184,45 @@ async function pickCameraAndBox(page: Page): Promise<void> {
 const rail = (page: Page) => page.locator('footer.capture-undo')
 const tiles = (page: Page) => rail(page).locator('.capture-undo-row')
 const lastPanel = (page: Page) => page.locator('aside.capture-last')
+
+/* THE RAIL'S BACKFILL STEP. `BACKFILL_TILES` in `app/src/CaptureScreen.tsx` is not exported, so this is the value
+ * the product names (`RAIL_COLUMNS * 5`); a change there changes this too. */
+const BACKFILL_STEP = 25
+
+/* THE TILES THE RAIL DRAWS, BATCH BY BATCH. `recordRail` installs a MutationObserver on the rail's footer, so a list
+ * that React replaces is still watched. It keeps one entry per batch that changes what the rail draws: the tile
+ * count, and each tile's label in order. The first entry is the rail as it stood at install. */
+type RailBatch = { count: number; labels: string[] }
+async function recordRail(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const footer = document.querySelector('footer.capture-undo') as HTMLElement
+    const batches: { count: number; labels: string[] }[] = []
+    let last = ''
+    const sample = () => {
+      const labels = [...footer.querySelectorAll('.capture-undo-row')].map((row) => row.getAttribute('aria-label') ?? '')
+      const key = labels.join('\n')
+      if (key === last) return
+      last = key
+      batches.push({ count: labels.length, labels })
+    }
+    ;(window as unknown as { __rail: { batches: unknown[] } }).__rail = { batches }
+    sample()
+    new MutationObserver(sample).observe(footer, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] })
+  })
+}
+const railBatches = (page: Page): Promise<RailBatch[]> =>
+  page.evaluate(() => (window as unknown as { __rail: { batches: RailBatch[] } }).__rail.batches.slice())
+
+/** The first drawn tile that is not the newest prefix of a sitting: tile 0 is the card dealt into box 5, and tile k
+ *  is the k-th newest of the `seeded` cards in box 4. Named by batch and tile, or '' when every batch holds the prefix. */
+function prefixFault(batches: RailBatch[], seeded: number): string {
+  const want = (rank: number) => (rank === 0 ? 'Box 5, Card 1' : `Box 4, Card ${seeded - rank + 1}`)
+  for (const [batch, drawn] of batches.entries()) {
+    const at = drawn.labels.findIndex((label, rank) => !label.endsWith(want(rank)))
+    if (at !== -1) return `batch ${batch} (${drawn.count} tiles): tile ${at} reads "${drawn.labels[at]}", want one ending "${want(at)}"`
+  }
+  return ''
+}
 
 /* THE CHECK IS A GROWTH CHECK, MEASURED IN ONE REGIME. Every case runs with the CPU throttled 4x
  * (`observeLongTasks`), so a fast Mac and a slow runner see the same slowdown and a fixed number
@@ -490,17 +528,25 @@ test('Stop over an 800-card sitting draws the rail without a long stall', async 
   await dealOne(1)
   await clearLong(page)
   await throttle(page, MEASURED_RATE)
+  await recordRail(page) // installed before the press, so every batch after it is the Stop's own or a backfill step
   /* `noWaitAfter`: the press itself is what this times, and Playwright's own wait for the page to settle
    * after a click runs out at 15 s when the page is the thing that is stalled. */
   await control(page, 'Stop dispenser').click({ noWaitAfter: true })
   await expect(control(page, 'Start dispenser')).toBeVisible({ timeout: 120_000 })
+  // The older tiles arrive in idle steps after the press, so the cost is read only once every tile is drawn.
+  await expect(tiles(page)).toHaveCount(SEEDED + 1, { timeout: 60_000 })
+  const batches = await railBatches(page)
   const longs = await longTasks(page)
   const blocked = await blockedMs(page)
-  const drawn = await tiles(page).count()
-  console.log(`PAUSE over ${SEEDED + 1} cards: tiles drawn at once ${drawn}, longest task ${Math.max(0, ...longs)} ms, blocked ${blocked} ms, long tasks ${longs.join('+') || 'none'}`)
+  const steps = batches.slice(1).map((drawn, i) => drawn.count - (batches[i]?.count ?? 0))
+  console.log(`PAUSE over ${SEEDED + 1} cards: batches ${batches.length}, first after Stop ${batches[1]?.count ?? 'none'} tiles, largest step ${Math.max(0, ...steps)}, longest task ${Math.max(0, ...longs)} ms, blocked ${blocked} ms, long tasks ${longs.join('+') || 'none'}`)
+  expect(batches[0]?.count, 'while dealing the rail draws the newest tiles only').toBe(DEALING_RAIL_TILES)
+  expect(batches.length, 'the rail changed after Stop').toBeGreaterThan(1)
+  expect(batches.at(-1)?.count, 'the batch log reached the whole sitting').toBe(SEEDED + 1)
+  expect(batches[1]?.count ?? 0, 'the first batch after Stop adds at most one backfill step to the newest tiles').toBeLessThanOrEqual(DEALING_RAIL_TILES + BACKFILL_STEP)
+  expect(Math.max(0, ...steps), 'no backfill step adds more than one step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
+  expect(prefixFault(batches, SEEDED), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
   expect(Math.max(0, ...longs), 'no one task stalls the page after Stop').toBeLessThan(150)
-  expect(drawn, 'Stop draws a few rows, not the sitting; the older tiles backfill after').toBeLessThanOrEqual(DEALING_RAIL_TILES + 75)
-  await expect(tiles(page)).toHaveCount(SEEDED + 1, { timeout: 60_000 })
 })
 
 /** The rail's shape: tile count, distinct tile rows, and the list's height. */
