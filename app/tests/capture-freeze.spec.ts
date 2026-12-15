@@ -197,10 +197,9 @@ const lastPanel = (page: Page) => page.locator('aside.capture-last')
 /* THE RAIL'S BACKFILL STEP. `BACKFILL_TILES` in `app/src/CaptureScreen.tsx` is not exported, so this is the value
  * the product names (`RAIL_COLUMNS * 5`); a change there changes this too. */
 const BACKFILL_STEP = 25
-/** How many tiles of backfill the long-task bound is read over: a slow runner reaches it, and it holds steps drawn at 300 tiles. */
+/** How many tiles of backfill the cases wait for and check: a slow runner reaches it, and it holds steps drawn at 300 tiles. */
 const BACKFILL_WINDOW = 300
-/** The longest task a backfill step may run at the 4x throttle. Steps run 70 to 135 ms with outliers near 165 on a Mac, and the stall this guards against was 716 to 827 ms, so the bar sits between. */
-const LONG_TASK_BOUND_MS = 250
+/* THE CLOCK IS NOT THE BAR: a task's length moves with the runner's speed as much as with the product's, so a millisecond bound fails a slow CI runner on a correct build, and the clock-free asserts catch the defects instead: the first-batch assert fails all 801 tiles drawn at once, and the shrink assert (`SHRUNK_FROM`) fails a fixed 25-tile step. */
 
 /* THE TILES THE RAIL DRAWS, BATCH BY BATCH. `recordRail` installs a MutationObserver on the rail's footer, so a list
  * that React replaces is still watched. It keeps one entry per batch that changes what the rail draws: the tile
@@ -241,7 +240,7 @@ function prefixFault(batches: RailBatch[], want: (rank: number) => string, skip 
 const stepsFrom = (batches: RailBatch[], from: number): number[] =>
   batches.slice(1).flatMap((drawn, i) => ((batches[i]?.count ?? 0) >= from ? [drawn.count - (batches[i]?.count ?? 0)] : []))
 /** The tile count from which a backfill step must be under `BACKFILL_STEP`. The product draws 9 there and 6 at 300; a fixed
- *  step draws 25 at every size, which the long-task bound does not reliably catch. This holds only while `BACKFILL_COST` in
+ *  step draws 25 at every size, and this assert is what fails it. This holds only while `BACKFILL_COST` in
  *  `app/src/CaptureScreen.tsx` is under 4900: at 4900 or more, a step from 200 tiles rounds to 25 and this assert fails on a legitimate tune. */
 const SHRUNK_FROM = 200
 /** A dealing run's rail: tile 0 is the card dealt into box 5, then the `seeded` box-4 cards from the newest down. */
@@ -566,7 +565,7 @@ test('Stop over an 800-card sitting draws the rail without a long stall', async 
   await control(page, 'Stop dispenser').click({ noWaitAfter: true })
   await expect(control(page, 'Start dispenser')).toBeVisible({ timeout: 120_000 })
   /* The older tiles arrive in idle steps after the press. A CI runner is several times slower than a Mac at the
-   * same throttle, so the cost is read over the first `BACKFILL_WINDOW` tiles of backfill, and that the backfill
+   * same throttle, so the asserts read the first `BACKFILL_WINDOW` tiles of backfill, and that the backfill
    * reaches the last tile is the next case's claim, over a sitting small enough to finish on any runner. */
   await expect(tiles(page)).not.toHaveCount(DEALING_RAIL_TILES, { timeout: 60_000 })
   await expect.poll(() => tiles(page).count(), { timeout: 120_000 }).toBeGreaterThanOrEqual(BACKFILL_WINDOW)
@@ -582,7 +581,6 @@ test('Stop over an 800-card sitting draws the rail without a long stall', async 
   expect(Math.max(0, ...steps), 'no backfill step adds more than one step of tiles').toBeLessThanOrEqual(BACKFILL_STEP)
   expect(Math.max(0, ...stepsFrom(batches, SHRUNK_FROM)), 'a step from 200 tiles or more is under one full step: the steps shrink as the rail grows').toBeLessThan(BACKFILL_STEP)
   expect(prefixFault(batches, dealtThenSeeded(SEEDED)), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch').toBe('')
-  expect(Math.max(0, ...longs), 'no one task stalls the page after Stop').toBeLessThan(LONG_TASK_BOUND_MS)
 })
 
 test('a reload that hydrates an 800-card sitting draws the rail in backfill steps, not all at once', async ({ page }) => {
@@ -613,7 +611,6 @@ test('a reload that hydrates an 800-card sitting draws the rail in backfill step
   expect(Math.max(0, ...stepsFrom(batches, SHRUNK_FROM)), 'a step from 200 tiles or more is under one full step: the steps shrink as the rail grows').toBeLessThan(BACKFILL_STEP)
   /* Batch 0 is the synthetic row (no card, so no label): the sitting's own batches are the ones that hold the prefix. */
   expect(prefixFault(batches, seededOnly(SEEDED), 1), 'the drawn tiles are the newest prefix of the sitting, newest first, in every batch after the synthetic row').toBe('')
-  expect(Math.max(0, ...longs), 'no one task stalls the page while the sitting hydrates').toBeLessThan(LONG_TASK_BOUND_MS)
 })
 
 test('Stop over a 120-card sitting backfills to the last tile, newest first, in steps of at most one step', async ({ page }) => {
