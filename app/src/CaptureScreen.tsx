@@ -4363,9 +4363,14 @@ export function CaptureScreen() {
    * counts from the OLD end, so a capture or an undo at the newest end moves no hidden count. A ref written in
    * render, like `railCache`: the same value every render of one state, and a dropped ref restarts at 15 drawn. */
   const hiddenOldRef = useRef<number | null>(null)
+  const stackLenRef = useRef(0)
   const [backfillTick, setBackfillTick] = useState(0)
   const olderThanNewest = Math.max(0, undoStack.length - DEALING_RAIL_TILES)
-  if (dealing || (hiddenOldRef.current === null && undoStack.length > 0)) hiddenOldRef.current = olderThanNewest
+  /* A BULK ARRIVAL IS UNDRAWN, NOT ONE CAPTURE: a reload's hydrated sitting replaces a one-entry stack with
+   * hundreds, so a jump of more than one is hidden like a stop's older tiles, and the ref cannot stay at the 0
+   * the one-entry stack gave it. A single capture or an undo moves the stack by one and keeps the old edge. */
+  if (dealing || hiddenOldRef.current === null || undoStack.length - stackLenRef.current > 1) hiddenOldRef.current = olderThanNewest
+  stackLenRef.current = undoStack.length
   const hiddenOld = Math.min(hiddenOldRef.current ?? 0, olderThanNewest)
   useEffect(() => {
     if (dealing || hiddenOld === 0) return
