@@ -13,7 +13,9 @@ from being committed — which is exactly what happened once.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import tempfile
 from pathlib import Path
 
 ENV_FILE = Path(__file__).resolve().parent / ".env"
@@ -61,14 +63,24 @@ def _parse(path: Path) -> dict:
     except OSError:
         return out
     for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, _, value = line.partition("=")
-        name = name.strip()
-        if name:
-            out[name] = value.strip().strip('"').strip("'")
+        pair = _parse_line(line)
+        if pair is not None:
+            out[pair[0]] = pair[1]
     return out
+
+
+def _parse_line(line: str):
+    """`(name, value)` for one `.env` line, or None for a blank line, a comment or a line with
+    no usable name. The one answer to "what does this line mean": `_parse` reads every line
+    through it, and `set_value` finds and checks its line through it."""
+    line = line.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        return None
+    name, _, value = line.partition("=")
+    name = name.strip()
+    if not name:
+        return None
+    return name, value.strip().strip('"').strip("'")
 
 
 def _inherited() -> set:
@@ -174,3 +186,95 @@ def get_live(name: str) -> str:
     if fresh is not None:
         return fresh
     return os.environ.get(name, "").strip()
+
+
+class WriteRefused(Exception):
+    """`set_value` would not write. The message names the problem and never carries the value."""
+
+
+def is_shadowed(name: str) -> bool:
+    """True when a real environment variable owns `name`, so a value in `.env` is never read
+    (`get_live`'s precedence). Names only: it returns no value."""
+    load()
+    return name in os.environ and name not in _from_file
+
+
+def holders(name: str, path: Path | None = None) -> int:
+    """How many lines of `.env` define `name`. More than one is a stray: `_parse` keeps the
+    last, and `set_value` replaces that one."""
+    try:
+        text = (path or ENV_FILE).read_text("utf-8")
+    except OSError:
+        return 0
+    return sum(1 for line in text.splitlines() if (_parse_line(line) or ("",))[0] == name)
+
+
+def set_value(name: str, value: str, path: Path | None = None) -> str:
+    """Put `name=value` in `.env`: replace the line that holds `name`, or append one. Returns
+    "replaced" or "added". The inverse of `_parse`, through `_parse_line`.
+
+    EVERY OTHER LINE KEEPS ITS BYTES. The file is split on `splitlines(keepends=True)`, the cut
+    `_parse` uses, so a CRLF file, a comment, a blank line and a stray line all come back as
+    they were, and only the one line changes. The line that wins is the last one holding the
+    name, which is the one `_parse` returns. An earlier line for the same name is not touched
+    (`holders` counts them); this never adds a second.
+
+    THE WRITE IS ATOMIC: a temporary file in the same folder, flushed to disk, given the old
+    file's mode (`0600` for a new file), then renamed over it. A reader sees the old file or
+    the new one, never half of one. A symlinked `.env` is written through, not replaced.
+
+    A VALUE THAT `_parse` COULD NOT READ BACK IS REFUSED BEFORE ANYTHING IS WRITTEN: a line
+    break of any kind, a quote at either end (`_parse` strips it), or an empty name. The
+    refusal names the problem, never the value.
+    """
+    if path is None:
+        path = ENV_FILE
+    name = str(name)
+    value = str(value)
+    if not name or "=" in name or name != name.strip() or len(name.splitlines()) != 1 or name.startswith("#"):
+        raise WriteRefused("the setting name is not a name `.env` can hold")
+    if len(value.splitlines()) > 1 or value != value.strip() or "\x00" in value or value.endswith(("\n", "\r")):
+        raise WriteRefused("the value holds a line break or a leading or trailing space")
+    new_line = f"{name}={value}"
+    if _parse_line(new_line) != (name, value):
+        raise WriteRefused("the value would not read back the same (a quote at either end is stripped)")
+
+    target = Path(os.path.realpath(path))
+    try:
+        raw = target.read_bytes()
+        mode = target.stat().st_mode & 0o7777
+    except FileNotFoundError:
+        raw, mode = b"", 0o600
+    # `surrogateescape` carries any byte that is not UTF-8 through unchanged.
+    lines = raw.decode("utf-8", "surrogateescape").splitlines(keepends=True)
+
+    winner = None
+    for index, line in enumerate(lines):
+        pair = _parse_line(line)
+        if pair is not None and pair[0] == name:
+            winner = index
+    if winner is not None:
+        ending = lines[winner][len(lines[winner].splitlines()[0]):]
+        lines[winner] = new_line + ending
+        outcome = "replaced"
+    else:
+        newline = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += newline
+        lines.append(new_line + newline)
+        outcome = "added"
+
+    data = "".join(lines).encode("utf-8", "surrogateescape")
+    handle, temp_name = tempfile.mkstemp(prefix=".env-", dir=str(target.parent))
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temp_name, mode)
+        os.replace(temp_name, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp_name)
+        raise
+    return outcome

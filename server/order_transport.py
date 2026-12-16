@@ -803,14 +803,19 @@ def search(
     range_: str = DEFAULT_RANGE,
     page_size: int = DEFAULT_PAGE_SIZE,
     frm: int = 0,
+    *,
+    cookie: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """One page of orders as `{orderNumber, orderDate, status, buyer}`. NO SKUs — see `detail`.
 
     Public because a caller may legitimately want the numbers without paying for a detail
     request each. Projected, so everything but the display name stays out — see
     `project_summary`.
+
+    `cookie` CHECKS A SESSION BEFORE IT IS SAVED (`banchi session`): the header it is given is
+    sent instead of the saved one. A page of one order is this host's cheapest authenticated read.
     """
-    return _search_page(range_, page_size, frm, _session())[1]
+    return _search_page(range_, page_size, frm, _session() if cookie is None else cookie)[1]
 
 
 def _detail(

@@ -524,7 +524,7 @@ def _check_body(body: bytes, headers: dict) -> bytes:
     return body
 
 
-def filters(category_id: int) -> Dict[str, Any]:
+def filters(category_id: int, *, cookie: Optional[str] = None) -> Dict[str, Any]:
     """One category's filter vocabulary: `Sets`, `Rarities`, `Conditions`, `Printings`.
 
     Each entry is `{Text, Value, Selected, ...}` and `Value` is the id the export scopes on.
@@ -533,9 +533,12 @@ def filters(category_id: int) -> Dict[str, Any]:
     lists from whichever category is picked. Passing `categoryId=89` returns Riftbound's 13
     sets, 8 rarities and 3 printings. That is why this takes the argument rather than being a
     constant read once.
+
+    `cookie` CHECKS A SESSION BEFORE IT IS SAVED (`banchi session`): the header it is given is
+    sent instead of the saved one. This is the one cheap authenticated read on this host.
     """
     url = f"{_filters_endpoint()}?categoryId={int(category_id)}"
-    status, headers, body = _open(url, cookie=_session())
+    status, headers, body = _open(url, cookie=_session() if cookie is None else cookie)
     if _check_response(status, headers, url) is not None:
         raise FetchRefusal(
             "tcg_unexpected_response",

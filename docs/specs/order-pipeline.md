@@ -279,6 +279,41 @@ refusal message and log line. It has named failure codes. It has a control that 
 presses. The order host's cookie session is the admin portal's and does not transfer, so what
 carries over is the shape and not the auth.
 
+### Refreshing the session
+
+`./banchi session` (`cli/cmd_session.py`) puts the TCGplayer cookie header in `.env`, so nobody
+copies it by hand. Sign in to TCGplayer in Chrome, then run it. It writes `TCGPLAYER_STORE_COOKIE`
+by default and has no preview step. `--dry-run` writes nothing. The app rereads `.env` through
+`envfile.get_live`, so nothing restarts. **It has no screen control** (DEBT-session-no-screen-control).
+
+- **The source is Chrome.** `server/tcg_session.py` reads every unexpired cookie on
+  `tcgplayer.com` or a subdomain from the profile that holds `TCGAuthTicket_Production`. Chrome
+  locks its cookie file, so the file is copied to a private folder, read there and removed.
+  Two profiles that both hold a ticket stop the command, which lists their names and asks for
+  `--profile NAME`. It never picks one.
+- **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
+  key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003
+  rounds, 16 bytes. A newer Chrome puts SHA-256 of the cookie's host in front of the text, and
+  both shapes decrypt. macOS asks the owner to allow the Keychain read. The cipher is the
+  `cryptography` package, the one dependency added for this (`requirements.txt`).
+- **The clipboard is the fallback.** When Chrome holds no sign-in or its cookies do not decrypt,
+  `pbpaste` is read, and the output says which source was used and why the first failed.
+  `--clipboard` goes there directly. A pasted value is accepted only if it parses as a Cookie
+  header (a leading `Cookie:`, one pair of quotes and line breaks are tolerated) and holds
+  `TCGAuthTicket_Production`.
+- **Nothing prints a value.** The output is each cookie's name and the length of its value. A
+  failure prints a fixed sentence or an exception's class name, and every printed line passes a
+  filter that replaces any cookie value.
+- **The session is checked before it is saved.** The new header is sent to the export host
+  (`server/tcg_export.py` `filters`) and the order host (`server/order_transport.py` `search`, a
+  page of one). A host that refuses the session stops the write. A host that cannot be reached
+  or answers something that is neither yes nor no is reported as "not verified live", and the
+  write goes ahead. The first live run against both hosts is the owner's to make.
+- **The write is `envfile.set_value`.** It replaces the line `_parse` would read for the name, or
+  appends one, and every other line keeps its bytes. It writes a temporary file, gives it the old
+  mode, and renames it over `.env`. A value `.env` could not read back is refused. A real
+  environment variable of the same name beats `.env`; the command says so when it is set.
+
 ### The TCGTracking pipe (D326)
 
 D326 (the server calls TCGTracking) holds the owner's rulings. This section is the build.
