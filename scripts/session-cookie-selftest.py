@@ -16,7 +16,7 @@ WHAT THIS PROVES, one case per id. `python3 scripts/session-cookie-selftest.py <
   b4  a second run changes no byte
   b5  a missing key is appended on its own line after a file with no final newline
   c1  a successful run and a dry run print no cookie value and no full header
-  c2  a wrong Keychain key with a bad clipboard prints no cookie value and no full header
+  c2  a wrong Keychain key with a bad clipboard prints no cookie value; with --profile it exits 2 and never reads the clipboard, without it it exits 1 after reading it
   c3  a bad pasted header prints no cookie value and no full header
   c4  a host check that raises is reported by its class name, never its text
   d1  a v10 value without the host-hash prefix decrypts
@@ -31,8 +31,8 @@ WHAT THIS PROVES, one case per id. `python3 scripts/session-cookie-selftest.py <
   g2  an unreachable host and an inconclusive host are each printed as "not verified live"
   g3  when both hosts are unreachable or inconclusive, the write goes ahead
   g4  the new header is sent to the export host and to the order host before it is saved
-  F1  a 200 HTML login page from the export host is a dead session, and .env is unchanged
-  F2  --profile NAME with no sign-in exits 2, names the profile, never falls back to the clipboard
+  F1  a 200 HTML login page from the export host is unclear, not dead: the cookie is written and the line says not verified live
+  F2  --profile NAME with any Chrome failure (no profile, no sign-in, Keychain refused, cookie not decrypted) exits 2, names the profile, never reads the clipboard
   F3  --dry-run leaves the bytes of .env identical
   F4  an order-host refusal blocks the write while the export host accepts the session
   F5  with two cookie lines, the last one is the one written, and the parser returns its value
@@ -46,6 +46,10 @@ WHAT THIS PROVES, one case per id. `python3 scripts/session-cookie-selftest.py <
   F9  a Latin-1 byte in .env does not stop the write, holders or is_shadowed
   F12 two profiles with one display name refuse with exit 2 and list both
   F14 Ctrl-C during session prints "interrupted." and no batch-ids line
+  H1  a 200 HTML page from the order host is unclear: the cookie is written and the line says not verified live
+  H2  a logon redirect (302) or a 401 from either host is a dead session: exit 1, .env unchanged
+  H3  a 403 from either host is unclear: the cookie is written and the line says not verified live
+  R1  the app's own refusal codes for a 200 HTML page: filters gives tcg_filters_unreadable, search gives order_session_expired
 
 EVERY FIXTURE IS SYNTHETIC: a Chrome cookie file built here, a Keychain password made up for the
 run, and a clock fixed at NOW. Both hosts are replaced with fakes, and the clipboard and the
@@ -197,6 +201,7 @@ class Ctx:
         self.env = run / ".env"
         self.password = PASSWORD
         self.clipboard = ""
+        self.clipboard_reads = 0
         self.export: Callable[[Optional[str]], None] = lambda cookie: None
         self.search: Callable[[Optional[str]], None] = lambda cookie: None
         self.seen: List[Tuple[str, Optional[str]]] = []
@@ -225,6 +230,7 @@ def fixture(env: Optional[bytes] = ENV_LINES, profiles: tuple = PROFILES):
         ctx.cookie_name = portal_http.COOKIE_ENV
         assert ctx.cookie_name == COOKIE, "the product names the cookie differently"
         ctx.real_filters = tcg_export.filters  # the product's own, for a case that runs it
+        ctx.real_search = order_transport.search  # the same, for the order host
 
         def filters(category_id, *, cookie=None):
             ctx.seen.append(("export", cookie))
@@ -244,7 +250,11 @@ def fixture(env: Optional[bytes] = ENV_LINES, profiles: tuple = PROFILES):
         saved_chrome_dir = tcg_session.CHROME_DIR
         tcg_session.CHROME_DIR = ctx.chrome  # a run without --chrome-dir must not reach the owner's Chrome
         tcg_session.keychain_password = lambda: ctx.password
-        tcg_session.clipboard_text = lambda: ctx.clipboard
+        def clipboard() -> str:
+            ctx.clipboard_reads += 1
+            return ctx.clipboard
+
+        tcg_session.clipboard_text = clipboard
         tcg_session.time = types.SimpleNamespace(time=lambda: float(NOW))
         tcg_export.filters = filters
         order_transport.search = search
@@ -315,6 +325,39 @@ def decrypt(ctx: Ctx, blob: bytes, host: str, key: bytes = KEY) -> Tuple[bool, s
 def bad_clipboard() -> str:
     """A pasted header with a real-looking ticket and one part that is not a cookie."""
     return f"{TICKET}={TICKET_VALUE}; junk-without-equals"
+
+
+EXPORT_OK = (200, {"Content-Type": "application/json"}, b'{"Sets": [], "Rarities": [], "Conditions": [], "Printings": []}')
+ORDER_OK = (200, {"Content-Type": "application/json"}, b'{"orders": [], "totalOrders": 0}')
+
+
+@contextlib.contextmanager
+def real_hosts(ctx: Ctx, export_reply: tuple, order_reply: tuple):
+    """The product's own host checks, each of its one request answered by a fixed reply
+    (status, headers, body). `_open` in tcg_export and `_call` in order_transport are the only
+    senders in those modules, so nothing reaches a network. Yields each (host, cookie) sent."""
+    sent: List[Tuple[str, Optional[str]]] = []
+
+    def answer(host: str, reply: tuple):
+        def send(url, **kwargs):
+            sent.append((host, kwargs.get("cookie")))
+            return reply
+
+        return send
+
+    saved_open, saved_call = ctx.tcg_export._open, ctx.order_transport._call
+    saved_seller, saved_export, saved_search = ctx.order_transport._seller_key, ctx.export, ctx.search
+    ctx.tcg_export._open = answer("export", export_reply)
+    ctx.order_transport._call = answer("order", order_reply)
+    ctx.order_transport._seller_key = lambda: "synthetic-seller-0003"  # the fixture .env holds no seller key
+    ctx.export = lambda cookie: ctx.real_filters(89, cookie=cookie)
+    ctx.search = lambda cookie: ctx.real_search(page_size=1, cookie=cookie)
+    try:
+        yield sent
+    finally:
+        ctx.tcg_export._open, ctx.order_transport._call = saved_open, saved_call
+        ctx.order_transport._seller_key = saved_seller
+        ctx.export, ctx.search = saved_export, saved_search
 
 
 CASES: List[Tuple[str, Callable[[], None]]] = []
@@ -441,8 +484,16 @@ def wrong_key_and_bad_clipboard_print_no_value() -> None:
         ctx.password = WRONG_PASSWORD
         ctx.clipboard = bad_clipboard()
         code, text = from_chrome(ctx, "--profile", "person 1")
-        ok(code == 1, "a wrong key with a bad clipboard fails with exit 1", f"exit {code}")
-        ok(not leaks(text), "the wrong-key and bad-clipboard failure prints no cookie value", f"{len(leaks(text))} leaked")
+        ok(code == 2, "--profile with a wrong key and a bad clipboard exits 2", f"exit {code}")
+        ok(ctx.clipboard_reads == 0, "--profile never reads the clipboard", f"read {ctx.clipboard_reads} time(s)")
+        ok(not leaks(text), "the --profile failure prints no cookie value", f"{len(leaks(text))} leaked")
+    with fixture(profiles=(PERSON_1,)) as ctx:  # one signed-in profile, so no --profile is needed to choose it
+        ctx.password = WRONG_PASSWORD
+        ctx.clipboard = bad_clipboard()
+        code, text = from_chrome(ctx)
+        ok(code == 1, "without --profile, a wrong key and a bad clipboard still fall back and exit 1", f"exit {code}")
+        ok(ctx.clipboard_reads == 1, "without --profile, the clipboard is read once", f"read {ctx.clipboard_reads} time(s)")
+        ok(not leaks(text), "the fallback failure prints no cookie value", f"{len(leaks(text))} leaked")
 
 
 @case("c3")
@@ -630,35 +681,52 @@ def new_header_sent_to_both_hosts() -> None:
 
 
 @case("F1")
-def login_page_served_as_a_200_is_a_dead_session() -> None:
+def login_page_served_as_a_200_is_unclear_and_written() -> None:
     with fixture() as ctx:
-        before = ctx.env.read_bytes()
         page = (200, {"Content-Type": "text/html; charset=utf-8"}, b"<!DOCTYPE html><title>Sign in</title>")
-        real_open = ctx.tcg_export._open
-        ctx.tcg_export._open = lambda *args, **kwargs: page
-        ctx.export = lambda cookie: ctx.real_filters(89, cookie=cookie)
-        try:
+        with real_hosts(ctx, page, ORDER_OK) as sent:
             code, text = from_chrome(ctx, "--profile", "person 1")
-        finally:
-            ctx.tcg_export._open = real_open
+        header = written_header(ctx)
+        ok(code == 0, "a 200 login page from the export host does not stop the write", f"exit {code}")
         ok(
-            code == 1 and "REFUSED (tcg_session_expired)" in text,
-            "a 200 login page from the export host exits 1 as a dead session",
-            f"exit {code}",
+            "not verified live: export host sent a web page" in text,
+            "the line says the export host sent a web page and the session is not verified live",
+            "",
         )
-        ok(ctx.env.read_bytes() == before, "the dead session leaves .env unchanged", "")
+        ok(("export", header) in sent, "the written header is the one the export host was sent", "")
+        ok(header.startswith(f"{TICKET}={TICKET_VALUE}"), "the cookie is written", "")
+        ok(not leaks(text, header), "that line prints no cookie value", f"{len(leaks(text, header))} leaked")
 
 
 @case("F2")
-def named_profile_without_sign_in_never_falls_back() -> None:
-    with fixture() as ctx:
-        before = ctx.env.read_bytes()
-        ctx.clipboard = f"{TICKET}={TICKET_VALUE}; SessB={SESS_B}"
-        code, text = from_chrome(ctx, "--profile", "NoLogin")
-        ok(code == 2, "--profile NoLogin with no sign-in exits 2", f"exit {code}")
-        ok("NoLogin" in text, "the refusal names the profile", "")
-        ok(not ctx.seen, "the clipboard header is never sent to a host", f"{len(ctx.seen)} host calls")
-        ok(ctx.env.read_bytes() == before, "the refused run writes nothing", "")
+def named_profile_chrome_failure_never_falls_back() -> None:
+    def keychain_refused(ctx: Ctx) -> None:
+        def refuse() -> bytes:
+            raise ctx.tcg_session.SessionProblem("keychain_refused", "synthetic: the Keychain refused")
+
+        ctx.tcg_session.keychain_password = refuse
+
+    def wrong_key(ctx: Ctx) -> None:
+        ctx.password = WRONG_PASSWORD
+
+    scenarios = (
+        ("no Chrome profile", {"profiles": ()}, "person 1", None),
+        ("no sign-in in the named profile", {}, "NoLogin", None),
+        ("a Keychain refusal", {}, "person 1", keychain_refused),
+        ("a cookie that does not decrypt", {}, "person 1", wrong_key),
+    )
+    for label, options, profile, setup in scenarios:
+        with fixture(**options) as ctx:
+            before = ctx.env.read_bytes()
+            ctx.clipboard = f"{TICKET}={TICKET_VALUE}; SessB={SESS_B}"
+            if setup:
+                setup(ctx)
+            code, text = from_chrome(ctx, "--profile", profile)
+            ok(code == 2, f"{label}: --profile exits 2", f"exit {code}")
+            ok(profile in text, f"{label}: the refusal names the profile", "")
+            ok(ctx.clipboard_reads == 0, f"{label}: the clipboard is never read", f"read {ctx.clipboard_reads} time(s)")
+            ok(not ctx.seen, f"{label}: no clipboard header is sent to a host", f"{len(ctx.seen)} host calls")
+            ok(ctx.env.read_bytes() == before, f"{label}: the refused run writes nothing", "")
 
 
 @case("F3")
@@ -834,6 +902,92 @@ def ctrl_c_during_session_says_interrupted() -> None:
         ok("interrupted." in text, "Ctrl-C prints interrupted.", "")
         ok("Batch ids" not in text, "the batch-ids line is not printed for session", "")
         ok(ctx.env.read_bytes() == before, "an interrupted run writes nothing", "")
+
+
+# ------------------------------------------------------------------------------ H: what each host answers
+
+LOGON = {"Location": "https://www.tcgplayer.com/account/logon?returnUrl=%2f"}
+
+
+@case("H1")
+def order_page_served_as_a_200_is_unclear_and_written() -> None:
+    with fixture() as ctx:
+        page = (200, {"Content-Type": "text/html"}, b"<html><title>Sign in</title></html>")
+        with real_hosts(ctx, EXPORT_OK, page) as sent:
+            code, text = from_chrome(ctx, "--profile", "person 1")
+        header = written_header(ctx)
+        ok(code == 0, "a 200 HTML page from the order host does not stop the write", f"exit {code}")
+        ok(
+            "not verified live: order host sent a web page" in text,
+            "the line says the order host sent a web page and the session is not verified live",
+            "",
+        )
+        ok(("order", header) in sent, "the written header is the one the order host was sent", "")
+        ok(header.startswith(f"{TICKET}={TICKET_VALUE}"), "the cookie is written", "")
+        ok(not leaks(text, header), "that line prints no cookie value", f"{len(leaks(text, header))} leaked")
+
+
+@case("H2")
+def logon_redirect_and_401_on_either_host_stop_the_write() -> None:
+    answers = (
+        ("the export host's logon redirect", (302, LOGON, b""), ORDER_OK, "tcg_session_expired"),
+        ("the export host's 401", (401, {}, b""), ORDER_OK, "tcg_session_expired"),
+        ("the order host's logon redirect", EXPORT_OK, (302, LOGON, b""), "order_session_expired"),
+        ("the order host's 401", EXPORT_OK, (401, {}, b""), "order_session_expired"),
+    )
+    for label, export_reply, order_reply, named in answers:
+        with fixture() as ctx:
+            before = ctx.env.read_bytes()
+            with real_hosts(ctx, export_reply, order_reply):
+                exit_code, text = from_chrome(ctx, "--profile", "person 1")
+            ok(
+                exit_code == 1 and f"REFUSED ({named})" in text,
+                f"{label} exits 1 and says REFUSED ({named})",
+                f"exit {exit_code}",
+            )
+            ok(ctx.env.read_bytes() == before, f"{label} leaves .env unchanged", "")
+
+
+@case("H3")
+def forbidden_on_either_host_is_unclear_and_written() -> None:
+    answers = (
+        ("the export host's 403", (403, {}, b""), ORDER_OK, "tcg_blocked"),
+        ("the order host's 403", EXPORT_OK, (403, {}, b""), "order_seller_key_rejected"),
+    )
+    for label, export_reply, order_reply, named in answers:
+        with fixture() as ctx:
+            with real_hosts(ctx, export_reply, order_reply):
+                exit_code, text = from_chrome(ctx, "--profile", "person 1")
+            ok(exit_code == 0, f"{label} does not stop the write", f"exit {exit_code}")
+            ok(f"not verified live ({named})" in text, f"{label} is printed as not verified live ({named})", "")
+            ok(written_header(ctx).startswith(f"{TICKET}={TICKET_VALUE}"), f"{label} lets the cookie be written", "")
+
+
+@case("R1")
+def app_refusal_codes_for_a_200_web_page() -> None:
+    def code_of(call: Callable[[], object]) -> str:
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):  # the order host prints a line to stderr
+                call()
+        except Exception as caught:
+            return str(getattr(caught, "code", type(caught).__name__))
+        return "no refusal"
+
+    cookie = f"{TICKET}={TICKET_VALUE}"
+    page = (200, {"Content-Type": "text/html; charset=utf-8"}, b"<!DOCTYPE html><title>Sign in</title>")
+    with fixture() as ctx, real_hosts(ctx, page, page):
+        filters_code = code_of(lambda: ctx.real_filters(89, cookie=cookie))
+        search_code = code_of(lambda: ctx.real_search(page_size=1, cookie=cookie))
+    ok(
+        filters_code == "tcg_filters_unreadable",
+        "filters on a 200 HTML page refuses with tcg_filters_unreadable",
+        f"gave {filters_code}",
+    )
+    ok(
+        search_code == "order_session_expired",
+        "search on a 200 HTML page refuses with order_session_expired",
+        f"gave {search_code}",
+    )
 
 
 def main(argv: List[str]) -> int:
