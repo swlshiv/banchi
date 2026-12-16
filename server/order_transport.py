@@ -593,12 +593,12 @@ def _session() -> str:
     if problem == "missing":
         raise FetchRefusal(
             "order_cookie_missing",
-            "TCGplayer is not signed in on this Mac. Sign in at tcgplayer.com in your browser, open the Orders page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again.",
+            "TCGplayer is not signed in on this Mac. Sign in at tcgplayer.com in your browser, open the Orders page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again." + portal_http.SESSION_HINT,
         )
     if problem == "malformed":
         raise FetchRefusal(
             "order_cookie_malformed",
-            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it.",
+            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it." + portal_http.SESSION_HINT,
         )
     return value
 
@@ -668,7 +668,7 @@ def _check_status(status: int, headers: dict, body: bytes) -> None:
             raise FetchRefusal(
                 "order_session_expired",
                 "TCGplayer sent the request to its sign-in page, so the saved session has expired. Sign in again, "
-                "copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was read.",
+                "copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was read." + portal_http.SESSION_HINT,
             )
         raise FetchRefusal(
             "order_unexpected_response",
@@ -679,7 +679,7 @@ def _check_status(status: int, headers: dict, body: bytes) -> None:
         raise FetchRefusal(
             "order_session_expired",
             "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in "
-            "the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read." + note,
+            "the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read." + portal_http.SESSION_HINT + note,
         )
     if kind == "forbidden":
         print(f"orders: check {SELLER_KEY_ENV} in the settings file", file=sys.stderr, flush=True)

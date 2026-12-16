@@ -372,12 +372,12 @@ def _session() -> str:
     if problem == "missing":
         raise FetchRefusal(
             "tcg_cookie_missing",
-            "TCGplayer is not signed in on this Mac. Sign in at store.tcgplayer.com in your browser, open the pricing page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again.",
+            "TCGplayer is not signed in on this Mac. Sign in at store.tcgplayer.com in your browser, open the pricing page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again." + portal_http.SESSION_HINT,
         )
     if problem == "malformed":
         raise FetchRefusal(
             "tcg_cookie_malformed",
-            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it.",
+            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it." + portal_http.SESSION_HINT,
         )
     return value
 
@@ -437,7 +437,7 @@ def _check_response(status: int, headers: dict, url: str) -> Optional[str]:
             print(f"export: {COOKIE_ENV} has expired", file=sys.stderr, flush=True)
             raise FetchRefusal(
                 "tcg_session_expired",
-                "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again, copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was written.",
+                "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again, copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was written." + portal_http.SESSION_HINT,
             )
         if not location:
             raise FetchRefusal(
@@ -449,7 +449,7 @@ def _check_response(status: int, headers: dict, url: str) -> Optional[str]:
         print(f"export: {COOKIE_ENV} was refused", file=sys.stderr, flush=True)
         raise FetchRefusal(
             "tcg_session_expired",
-            "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). Nothing was written.",
+            "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). Nothing was written." + portal_http.SESSION_HINT,
         )
     if kind == "forbidden":
         print(f"export: HTTP 403; set {AGENT_ENV} in the settings file", file=sys.stderr, flush=True)

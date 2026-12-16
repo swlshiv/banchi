@@ -1,8 +1,10 @@
-"""Read `KEY=value` from the gitignored `.env`. Shared by everything that needs a secret.
+"""Read `KEY=value` from the gitignored `.env`, and replace one value in it. Shared by everything
+that needs a secret.
 
-Deliberately not a dotenv dependency: this reads a handful of `KEY=value` lines and
-nothing else — no interpolation, no `export` syntax, no shell-out. A real environment
-variable always wins, so CI can set one without editing a file.
+Deliberately not a dotenv dependency: it reads a handful of `KEY=value` lines and writes one
+(`set_value`, which `banchi session` uses) — no interpolation, no `export` syntax, no shell-out.
+`_parse_line` is the one answer to what a line means, for the readers and the writer alike. A
+real environment variable always wins, so CI can set one without editing a file.
 
 `.env` is the repo's secret location by existing convention: `.gitignore` excludes it,
 and `.claude/settings.json` denies reading it, which keeps keys out of an agent's context
