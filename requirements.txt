@@ -56,6 +56,13 @@ onnxruntime==1.30.0
 #        refusal there and nothing else.
 pypdf==6.21.4
 
+# cryptography  `banchi session` (`server/tcg_session.py`): AES-128-CBC to decrypt the TCGplayer cookies
+#               Chrome stores. No other package here does AES and the standard library has none.
+#               Imported inside `decrypt_value` only, so a run without it answers a named refusal
+#               and nothing else needs it. PBKDF2 is `hashlib`'s. 51.0.1 is the newest release
+#               that installed and decrypted a synthetic Chrome value on the Python 3.12 venv.
+cryptography==51.0.1
+
 # Deliberately absent:
 #   requests   stdlib urllib covers both fetches this repo makes — pokemontcg.io, and
 #              D65's TCGplayer Filtered Export in server/tcg_export.py; one fewer

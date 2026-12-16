@@ -270,10 +270,14 @@ class FetchRefusal(Exception):
     `problem_note`, which reads one field out of it and drops the rest.
     """
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, *, web_page: bool = False):
         super().__init__(message)
         self.code = code
         self.message = message
+        # True when the host answered 200 with a web page instead of data. A login page and a
+        # maintenance page look alike, so only `banchi session` reads this, to say "unclear"; the
+        # code and the message are the same either way.
+        self.web_page = web_page
 
 
 # ------------------------------------------------------------------- pure, socket-free bits
@@ -593,12 +597,12 @@ def _session() -> str:
     if problem == "missing":
         raise FetchRefusal(
             "order_cookie_missing",
-            "TCGplayer is not signed in on this Mac. Sign in at tcgplayer.com in your browser, open the Orders page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again.",
+            "TCGplayer is not signed in on this Mac. Sign in at tcgplayer.com in your browser, open the Orders page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again." + portal_http.SESSION_HINT,
         )
     if problem == "malformed":
         raise FetchRefusal(
             "order_cookie_malformed",
-            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it.",
+            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it." + portal_http.SESSION_HINT,
         )
     return value
 
@@ -668,7 +672,7 @@ def _check_status(status: int, headers: dict, body: bytes) -> None:
             raise FetchRefusal(
                 "order_session_expired",
                 "TCGplayer sent the request to its sign-in page, so the saved session has expired. Sign in again, "
-                "copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was read.",
+                "copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was read." + portal_http.SESSION_HINT,
             )
         raise FetchRefusal(
             "order_unexpected_response",
@@ -679,7 +683,7 @@ def _check_status(status: int, headers: dict, body: bytes) -> None:
         raise FetchRefusal(
             "order_session_expired",
             "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in "
-            "the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read." + note,
+            "the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read." + portal_http.SESSION_HINT + note,
         )
     if kind == "forbidden":
         print(f"orders: check {SELLER_KEY_ENV} in the settings file", file=sys.stderr, flush=True)
@@ -744,6 +748,7 @@ def _parse(body: bytes, headers: dict) -> Any:
         raise FetchRefusal(
             "order_session_expired",
             "The order service sent a web page instead of orders, which usually means the saved session has expired. Sign in again and replace it in the Mac's settings file (the .env file in the app's folder). Nothing was read.",
+            web_page=True,
         )
     try:
         return json.loads(body.decode("utf-8", "replace"))
@@ -803,14 +808,19 @@ def search(
     range_: str = DEFAULT_RANGE,
     page_size: int = DEFAULT_PAGE_SIZE,
     frm: int = 0,
+    *,
+    cookie: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """One page of orders as `{orderNumber, orderDate, status, buyer}`. NO SKUs — see `detail`.
 
     Public because a caller may legitimately want the numbers without paying for a detail
     request each. Projected, so everything but the display name stays out — see
     `project_summary`.
+
+    `cookie` CHECKS A SESSION BEFORE IT IS SAVED (`banchi session`): the header it is given is
+    sent instead of the saved one. A page of one order is this host's cheapest authenticated read.
     """
-    return _search_page(range_, page_size, frm, _session())[1]
+    return _search_page(range_, page_size, frm, _session() if cookie is None else cookie)[1]
 
 
 def _detail(

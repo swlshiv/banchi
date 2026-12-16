@@ -325,10 +325,16 @@ class FetchRefusal(Exception):
     from a response body, which is where a portal would echo one back.
     """
 
-    def __init__(self, code: str, message: str, status: Optional[int] = None):
+    def __init__(
+        self, code: str, message: str, status: Optional[int] = None, *, web_page: bool = False
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
+        # True when the host answered 200 with a web page where data belonged. A login page and a
+        # maintenance page look alike, so only `banchi session` reads this, to say "unclear"; the
+        # code and the message are the same either way.
+        self.web_page = web_page
         # The HTTP status the portal answered, when it answered one. A write's caller reads it
         # to tell a request TCGplayer turned away (4xx) from one it may have done (5xx).
         self.status = status
@@ -372,12 +378,12 @@ def _session() -> str:
     if problem == "missing":
         raise FetchRefusal(
             "tcg_cookie_missing",
-            "TCGplayer is not signed in on this Mac. Sign in at store.tcgplayer.com in your browser, open the pricing page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again.",
+            "TCGplayer is not signed in on this Mac. Sign in at store.tcgplayer.com in your browser, open the pricing page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again." + portal_http.SESSION_HINT,
         )
     if problem == "malformed":
         raise FetchRefusal(
             "tcg_cookie_malformed",
-            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it.",
+            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it." + portal_http.SESSION_HINT,
         )
     return value
 
@@ -437,7 +443,7 @@ def _check_response(status: int, headers: dict, url: str) -> Optional[str]:
             print(f"export: {COOKIE_ENV} has expired", file=sys.stderr, flush=True)
             raise FetchRefusal(
                 "tcg_session_expired",
-                "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again, copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was written.",
+                "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again, copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was written." + portal_http.SESSION_HINT,
             )
         if not location:
             raise FetchRefusal(
@@ -449,7 +455,7 @@ def _check_response(status: int, headers: dict, url: str) -> Optional[str]:
         print(f"export: {COOKIE_ENV} was refused", file=sys.stderr, flush=True)
         raise FetchRefusal(
             "tcg_session_expired",
-            "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). Nothing was written.",
+            "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). Nothing was written." + portal_http.SESSION_HINT,
         )
     if kind == "forbidden":
         print(f"export: HTTP 403; set {AGENT_ENV} in the settings file", file=sys.stderr, flush=True)
@@ -471,6 +477,13 @@ def _check_response(status: int, headers: dict, url: str) -> Optional[str]:
     return None
 
 
+def _is_html(body: bytes, headers: dict) -> bool:
+    """A web page where a file or JSON was expected: the header says HTML, or the body opens with `<`.
+    `_check_body` and `filters` share this one test."""
+    kind = str(headers.get("Content-Type") or "").lower()
+    return "html" in kind or body.lstrip()[:400].lower().startswith(b"<")
+
+
 def _check_body(body: bytes, headers: dict) -> bytes:
     """The body is a CSV, or it is a refusal that says which kind of not-a-CSV it is."""
     if len(body) > MAX_BYTES:
@@ -485,8 +498,6 @@ def _check_body(body: bytes, headers: dict) -> bytes:
             "TCGplayer sent an empty file. That is what the Pricing tab returns when its "
             "filter matches nothing — check the filter in the portal. Nothing was written.",
         )
-    kind = str(headers.get("Content-Type") or "").lower()
-    head = body.lstrip()[:400].lower()
     if b"system error" in body[:4000].lower() or b"<title>system error" in body[:4000].lower():
         # NOT AN EXPIRED SESSION, AND SAYING SO WAS A REAL DEFECT. The portal answers a
         # malformed request with HTTP 200 carrying an HTML page titled `System Error`, and the
@@ -500,7 +511,7 @@ def _check_body(body: bytes, headers: dict) -> bytes:
             "is fine — this is the export request itself being malformed, which is a defect "
             "here rather than anything to fix in the portal. Nothing was written.",
         )
-    if "html" in kind or head.startswith(b"<"):
+    if _is_html(body, headers):
         # A LOGIN PAGE SERVED AS A 200 IS THE THIRD WAY A SESSION FAILS, and it is the one
         # that would otherwise be parsed as a CSV. The header is checked as well as the body
         # because either alone is defeatable: a portal can send HTML as octet-stream, and a
@@ -524,7 +535,7 @@ def _check_body(body: bytes, headers: dict) -> bytes:
     return body
 
 
-def filters(category_id: int) -> Dict[str, Any]:
+def filters(category_id: int, *, cookie: Optional[str] = None) -> Dict[str, Any]:
     """One category's filter vocabulary: `Sets`, `Rarities`, `Conditions`, `Printings`.
 
     Each entry is `{Text, Value, Selected, ...}` and `Value` is the id the export scopes on.
@@ -533,9 +544,12 @@ def filters(category_id: int) -> Dict[str, Any]:
     lists from whichever category is picked. Passing `categoryId=89` returns Riftbound's 13
     sets, 8 rarities and 3 printings. That is why this takes the argument rather than being a
     constant read once.
+
+    `cookie` CHECKS A SESSION BEFORE IT IS SAVED (`banchi session`): the header it is given is
+    sent instead of the saved one. This is the one cheap authenticated read on this host.
     """
     url = f"{_filters_endpoint()}?categoryId={int(category_id)}"
-    status, headers, body = _open(url, cookie=_session())
+    status, headers, body = _open(url, cookie=_session() if cookie is None else cookie)
     if _check_response(status, headers, url) is not None:
         raise FetchRefusal(
             "tcg_unexpected_response",
@@ -547,6 +561,7 @@ def filters(category_id: int) -> Dict[str, Any]:
         raise FetchRefusal(
             "tcg_filters_unreadable",
             "TCGplayer's filter list could not be read. It may have changed. Nothing was fetched.",
+            web_page=_is_html(body, headers),
         ) from None
     if not isinstance(parsed, dict) or "Sets" not in parsed:
         raise FetchRefusal(

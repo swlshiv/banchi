@@ -38,6 +38,7 @@ from cli import (  # noqa: E402
     cmd_reprice,
     cmd_rescue,
     cmd_scan,
+    cmd_session,
     cmd_skus,
     runs,
 )
@@ -306,6 +307,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
     boxes_names.add_argument(
         "--write", action="store_true", help="actually write; previews without it"
+    )
+
+    # --------------------------------------------------------------------------- session
+    # THE TCGPLAYER COOKIE, REFRESHED FROM CHROME (`docs/specs/order-pipeline.md`). One command
+    # after signing in; it writes `.env` by default.
+    session = sub.add_parser(
+        "session",
+        help="refresh TCGPLAYER_STORE_COOKIE in .env from the Chrome you signed in to TCGplayer with. Writes by default.",
+    )
+    session.add_argument(
+        "--profile",
+        default="",
+        help="the Chrome profile to read, by folder or display name. Needed only when two profiles are signed in.",
+    )
+    session.add_argument(
+        "--clipboard",
+        action="store_true",
+        help="read a copied Cookie header from the clipboard instead of Chrome.",
+    )
+    session.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print each cookie's name and value length, check the session, and write nothing.",
+    )
+    session.add_argument(
+        "--chrome-dir",
+        default="",
+        help="Chrome's user-data folder. Default: ~/Library/Application Support/Google/Chrome.",
     )
 
     # ---------------------------------------------------------------------------- match
@@ -854,6 +883,7 @@ COMMANDS = {
     "rescue": cmd_rescue.run,
     "cards": cmd_cards.run,
     "boxes": cmd_boxes.run,
+    "session": cmd_session.run,
     "match": cmd_match.run,
 }
 
@@ -870,7 +900,10 @@ def main(argv=None) -> int:
         return 1
     except KeyboardInterrupt:  # pragma: no cover
         _say("")
-        _say("interrupted. Batch ids are in the manifest — re-run to reattach and collect.")
+        if args.command == "identify":
+            _say("interrupted. Batch ids are in the manifest — re-run to reattach and collect.")
+        else:
+            _say("interrupted.")
         return 130
 
 
