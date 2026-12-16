@@ -1204,6 +1204,7 @@ cardladder-selftest:
 
 # `banchi session` and `envfile.set_value`, proved against a synthetic Chrome cookie database: both v10 shapes, two profiles, an in-place write and no cookie value in any output.
 session-cookie-selftest:
+	$(VENV_GUARD)
 	$(PYTHON) scripts/session-cookie-selftest.py
 
 # the My Slabs tables and their writes (store/slabs.py), proved against a throwaway store.

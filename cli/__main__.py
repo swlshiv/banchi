@@ -900,7 +900,10 @@ def main(argv=None) -> int:
         return 1
     except KeyboardInterrupt:  # pragma: no cover
         _say("")
-        _say("interrupted. Batch ids are in the manifest — re-run to reattach and collect.")
+        if args.command == "identify":
+            _say("interrupted. Batch ids are in the manifest — re-run to reattach and collect.")
+        else:
+            _say("interrupted.")
         return 130
 
 

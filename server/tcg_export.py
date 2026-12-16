@@ -471,6 +471,13 @@ def _check_response(status: int, headers: dict, url: str) -> Optional[str]:
     return None
 
 
+def _is_html(body: bytes, headers: dict) -> bool:
+    """A web page where a file or JSON was expected: the header says HTML, or the body opens with `<`.
+    `_check_body` and `filters` share this one test."""
+    kind = str(headers.get("Content-Type") or "").lower()
+    return "html" in kind or body.lstrip()[:400].lower().startswith(b"<")
+
+
 def _check_body(body: bytes, headers: dict) -> bytes:
     """The body is a CSV, or it is a refusal that says which kind of not-a-CSV it is."""
     if len(body) > MAX_BYTES:
@@ -485,8 +492,6 @@ def _check_body(body: bytes, headers: dict) -> bytes:
             "TCGplayer sent an empty file. That is what the Pricing tab returns when its "
             "filter matches nothing — check the filter in the portal. Nothing was written.",
         )
-    kind = str(headers.get("Content-Type") or "").lower()
-    head = body.lstrip()[:400].lower()
     if b"system error" in body[:4000].lower() or b"<title>system error" in body[:4000].lower():
         # NOT AN EXPIRED SESSION, AND SAYING SO WAS A REAL DEFECT. The portal answers a
         # malformed request with HTTP 200 carrying an HTML page titled `System Error`, and the
@@ -500,7 +505,7 @@ def _check_body(body: bytes, headers: dict) -> bytes:
             "is fine — this is the export request itself being malformed, which is a defect "
             "here rather than anything to fix in the portal. Nothing was written.",
         )
-    if "html" in kind or head.startswith(b"<"):
+    if _is_html(body, headers):
         # A LOGIN PAGE SERVED AS A 200 IS THE THIRD WAY A SESSION FAILS, and it is the one
         # that would otherwise be parsed as a CSV. The header is checked as well as the body
         # because either alone is defeatable: a portal can send HTML as octet-stream, and a
@@ -543,6 +548,17 @@ def filters(category_id: int, *, cookie: Optional[str] = None) -> Dict[str, Any]
         raise FetchRefusal(
             "tcg_unexpected_response",
             "TCGplayer redirected the filter list. Nothing was read.",
+        )
+    if _is_html(body, headers) and b"system error" not in body[:4000].lower():
+        # THE LOGIN PAGE SERVED AS A 200, as `_check_body` reads it. Without this the filter
+        # list answered `tcg_filters_unreadable`, which `banchi session` could not tell from a
+        # changed page, and a dead session looked unverified.
+        raise FetchRefusal(
+            "tcg_session_expired",
+            f"TCGplayer sent a web page rather than the filter list, which is what the login page "
+            f"looks like when it is served without a redirect. The session in {COOKIE_ENV} "
+            f"has most likely expired. Nothing was read."
+            + portal_http.SESSION_HINT,
         )
     try:
         parsed = json.loads(body.decode("utf-8", "replace"))

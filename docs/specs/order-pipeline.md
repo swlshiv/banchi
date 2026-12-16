@@ -296,9 +296,13 @@ by default and has no preview step. `--dry-run` writes nothing. The app rereads 
   rounds, 16 bytes. A newer Chrome puts SHA-256 of the cookie's host in front of the text, and
   both shapes decrypt. macOS asks the owner to allow the Keychain read. The cipher is the
   `cryptography` package, the one dependency added for this (`requirements.txt`).
-- **The clipboard is the fallback.** When Chrome holds no sign-in or its cookies do not decrypt,
-  `pbpaste` is read, and the output says which source was used and why the first failed.
-  `--clipboard` goes there directly. A pasted value is accepted only if it parses as a Cookie
+- **The clipboard is the fallback, but never for a named profile.** Without `--profile`, when
+  Chrome holds no sign-in or its cookies do not decrypt, `pbpaste` is read, and the output says
+  which source was used and why the first failed. With `--profile NAME`, a profile that holds no
+  sign-in stops the command with exit 2 and a message naming the profile: the clipboard could hold
+  another account's session. A Keychain refusal or a failed decrypt still falls back. Two profiles
+  with the same name also stop it with exit 2, listing both folders. `--clipboard` goes to the
+  clipboard directly. A pasted value is accepted only if it parses as a Cookie
   header (a leading `Cookie:`, one pair of quotes and line breaks are tolerated) and holds
   `TCGAuthTicket_Production`.
 - **Nothing prints a value.** The output is each cookie's name and the length of its value. A
@@ -312,7 +316,10 @@ by default and has no preview step. `--dry-run` writes nothing. The app rereads 
 - **The write is `envfile.set_value`.** It replaces the line `_parse` would read for the name, or
   appends one, and every other line keeps its bytes. It writes a temporary file, gives it the old
   mode, and renames it over `.env`. A value `.env` could not read back is refused. A real
-  environment variable of the same name beats `.env`; the command says so when it is set.
+  environment variable of the same name beats `.env`; the command says so when it is set. A
+  `set_value` that is killed between its temporary file and the rename leaves a `.env-*` copy
+  of the file in the app's folder, which `.gitignore` excludes (`.env*`); delete it by hand. A
+  failed removal of the private copy of Chrome's cookie file prints a warning.
 
 ### The TCGTracking pipe (D326)
 

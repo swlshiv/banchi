@@ -30,10 +30,10 @@ from typing import Callable, List, Sequence, Tuple
 import envfile
 from server import portal_http, tcg_session
 
-# `search`'s and `filters`'s refusal codes that mean the session itself is dead.
+# `search`'s and `filters`'s refusal codes that mean the session itself is dead. Any other code
+# (a 403 that is usually the seller key, an unreachable host) proves nothing either way and
+# reports as "not verified live".
 _DEAD = ("order_session_expired", "tcg_session_expired")
-# 403 on the order host is usually the seller key, not the session: it proves nothing either way.
-_INCONCLUSIVE = ("order_seller_key_rejected", "order_seller_key_missing", "tcg_blocked")
 
 
 class _Quiet:
@@ -93,6 +93,16 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str]:
         except tcg_session.SessionProblem as problem:
             if problem.exit_code == 2:
                 raise
+            if args.profile and problem.code == "no_chrome_login":
+                # FAIL CLOSED. The owner named this profile, so a sign-in found somewhere else is
+                # not what they asked for, and the clipboard may hold another account's session.
+                raise tcg_session.SessionProblem(
+                    "no_chrome_login",
+                    f"Chrome profile {args.profile!r} holds no TCGplayer sign-in, so nothing was read, "
+                    "and the clipboard was not tried. Sign in with that profile, or run again with "
+                    "--clipboard, or without --profile.",
+                    exit_code=2,
+                ) from None
             why = str(problem)
             say(f"  Chrome did not give a session: {why}")
             say("  Trying the clipboard instead.")

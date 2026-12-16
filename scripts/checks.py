@@ -45,7 +45,7 @@ WIDTH = 78
 # this dict is a reader for itself as well as the renderer's legend.
 NEEDS = {
     "python3": "a bare system python3. No venv, no packages.",
-    "venv": "`make venv` — the harness needs the anthropic SDK, Pillow and numpy.",
+    "venv": "`make venv` — the harness needs the anthropic SDK, Pillow and numpy, and `banchi session` needs cryptography.",
     "node": "node on PATH.",
     "app deps": "`npm --prefix app install` — gitignored, so it does not travel to a worktree.",
     "git": "git, and a repository.",
@@ -1684,10 +1684,10 @@ CHECKS = (
         "shard": "guards-2",
         "runs": "$(PYTHON) scripts/session-cookie-selftest.py",
         "asserts": 'The session command puts the TCGplayer cookie in .env from a signed-in Chrome profile or the clipboard, asks for --profile when two profiles are signed in, decrypts both shapes of a v10 value, replaces the one line in place and keeps every other byte, never writes the key twice, refuses a pasted header with no TCGAuthTicket_Production, writes nothing when a host refuses the session, and prints no cookie value or full header, against a synthetic Chrome cookie database and a throwaway settings file.',
-        "needs": ("python3",),
+        "needs": ("venv",),
         "writes": 'a synthetic Chrome folder and a settings file under a temporary directory it creates and removes.',
         "commit_path": False,
-        "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It writes a temp directory.",
+        "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It writes a temp directory, and it needs the venv for `cryptography`.",
         "gates": True,
         "governed_by": ("D069", "D138"),
     },

@@ -197,15 +197,17 @@ class WriteRefused(Exception):
 def is_shadowed(name: str) -> bool:
     """True when a real environment variable owns `name`, so a value in `.env` is never read
     (`get_live`'s precedence). Names only: it returns no value."""
-    load()
-    return name in os.environ and name not in _from_file
+    # NO `.env` READ HERE. `_from_file` and the inherited marker already say which names came from
+    # the file, so a name outside both is a real variable, and a file that holds a byte `_parse`
+    # cannot decode cannot stop this answer.
+    return name in os.environ and name not in _from_file and name not in _inherited()
 
 
 def holders(name: str, path: Path | None = None) -> int:
     """How many lines of `.env` define `name`. More than one is a stray: `_parse` keeps the
     last, and `set_value` replaces that one."""
     try:
-        text = (path or ENV_FILE).read_text("utf-8")
+        text = (path or ENV_FILE).read_bytes().decode("utf-8", "surrogateescape")
     except OSError:
         return 0
     return sum(1 for line in text.splitlines() if (_parse_line(line) or ("",))[0] == name)

@@ -87,6 +87,12 @@ def _host_ok(host_key: str) -> bool:
     return host == HOST or host.endswith("." + HOST)
 
 
+def _label(profile: Profile) -> str:
+    """A profile as the owner can name it: the display name, and the folder when that differs."""
+    names = profile.names()
+    return names[-1] if len(names) == 1 else f"{names[-1]} ({names[0]})"
+
+
 def profiles(chrome_dir: Path) -> List[Profile]:
     """Every profile folder under `chrome_dir` that holds a cookie database, sorted by folder."""
     display = {}
@@ -136,7 +142,11 @@ def _rows(database: Path):
             ) from None
         return [row for row in found if _host_ok(str(row[0]))]
     finally:
+        # A COPY OF THE COOKIE DATABASE (encrypted values) IS LEFT BEHIND ONLY IF THIS FAILS, and a
+        # failure is said, by name and never by path or content.
         shutil.rmtree(scratch, ignore_errors=True)
+        if scratch.exists():
+            print("session: could not remove the temporary copy of Chrome's cookie file", file=sys.stderr, flush=True)
 
 
 def _live(row, now_us: int) -> bool:
@@ -161,10 +171,18 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
     if wanted:
         folded = wanted.casefold()
         picked = [p for p in everything if folded in (n.casefold() for n in p.names())]
+        if len(picked) > 1:
+            label = ", ".join(_label(p) for p in picked)
+            raise SessionProblem(
+                "ambiguous_profile",
+                f"More than one Chrome profile has that name: {label}. Run again with --profile and a folder name.",
+                exit_code=2,
+                names=[p.folder for p in picked],
+            )
         if not picked:
             raise SessionProblem(
                 "unknown_profile",
-                "No Chrome profile has that name. Profiles: " + ", ".join(p.names()[-1] for p in everything) + ".",
+                "No Chrome profile has that name. Profiles: " + ", ".join(_label(p) for p in everything) + ".",
                 exit_code=2,
                 names=[p.names()[-1] for p in everything],
             )
@@ -176,7 +194,7 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
     if not signed_in:
         raise SessionProblem("no_chrome_login", "No Chrome profile holds a TCGplayer sign-in.")
     if len(signed_in) > 1:
-        label = ", ".join(p.names()[-1] for p in signed_in)
+        label = ", ".join(_label(p) for p in signed_in)
         raise SessionProblem(
             "needs_profile",
             f"More than one Chrome profile holds a TCGplayer sign-in: {label}. Run again with --profile NAME.",
