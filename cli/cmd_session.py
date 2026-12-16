@@ -17,9 +17,11 @@ value that reaches it, and no exception text is printed: a failure prints a sent
 
 THE SESSION IS CHECKED BEFORE IT IS SAVED, by the two modules that own those hosts
 (`server/tcg_export.py` `filters`, `server/order_transport.py` `search`), each given the new
-header. A host that says the session is dead stops the write: replacing a cookie with a dead one
-helps nobody. A host that cannot be reached, or that answers something this command cannot read as
-yes or no, is reported as "not verified live" and the write goes ahead.
+header. A host that DEFINITELY says the session is dead (a redirect to the logon page, or a 401)
+stops the write: replacing a cookie with a dead one helps nobody. Any other answer is reported as
+"not verified live" and the write goes ahead: an unreachable host, a 403 (on the order host that
+is usually the seller key), and a 200 web page, which a login page and a maintenance page both
+look like.
 """
 
 from __future__ import annotations
@@ -54,7 +56,8 @@ class _Quiet:
 
 
 def _verify(header: str) -> List[Tuple[str, str, str]]:
-    """`(host, verdict, code)` for each host: verdict is `ok`, `rejected` or `unknown`."""
+    """`(host, verdict, code)` for each host: verdict is `ok`, `rejected` (definitely dead), `page`
+    (a 200 web page: unclear) or `unknown`."""
     from pipeline import games
     from server import order_transport, tcg_export
 
@@ -70,8 +73,10 @@ def _verify(header: str) -> List[Tuple[str, str, str]]:
             results.append((label, "ok", ""))
         except refusal as caught:
             code = str(getattr(caught, "code", "refused"))
-            if code in _DEAD:
+            if code in _DEAD and not getattr(caught, "web_page", False):
                 results.append((label, "rejected", code))
+            elif getattr(caught, "web_page", False):
+                results.append((label, "page", code))
             else:
                 results.append((label, "unknown", code))
         except Exception as caught:  # a verdict is never worth a traceback that may carry a value
@@ -93,14 +98,14 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str]:
         except tcg_session.SessionProblem as problem:
             if problem.exit_code == 2:
                 raise
-            if args.profile and problem.code == "no_chrome_login":
-                # FAIL CLOSED. The owner named this profile, so a sign-in found somewhere else is
-                # not what they asked for, and the clipboard may hold another account's session.
+            if args.profile:
+                # FAIL CLOSED, FOR EVERY CHROME FAILURE. The owner named this profile, so a sign-in
+                # found elsewhere is not what they asked for, and the clipboard may hold another
+                # account's session. `--clipboard` is the explicit way to read it.
                 raise tcg_session.SessionProblem(
-                    "no_chrome_login",
-                    f"Chrome profile {args.profile!r} holds no TCGplayer sign-in, so nothing was read, "
-                    "and the clipboard was not tried. Sign in with that profile, or run again with "
-                    "--clipboard, or without --profile.",
+                    problem.code,
+                    f"Chrome profile {args.profile!r}: {problem} Nothing was written, and the clipboard "
+                    "was not tried. Fix that, or run again with --clipboard, or without --profile.",
                     exit_code=2,
                 ) from None
             why = str(problem)
@@ -131,9 +136,11 @@ def _run(args, say: _Quiet) -> int:
 
     verdicts = _verify(header)
     for host, verdict, code in verdicts:
-        detail = {"ok": "the session was accepted", "rejected": f"the session was REFUSED ({code})"}.get(
-            verdict, f"not verified live ({code})"
-        )
+        detail = {
+            "ok": "the session was accepted",
+            "rejected": f"the session was REFUSED ({code})",
+            "page": f"not verified live: {host} sent a web page, not data; if the next fetch is refused the session is dead",
+        }.get(verdict, f"not verified live ({code})")
         say(f"  {host}: {detail}")
     if any(verdict == "rejected" for _host, verdict, _code in verdicts):
         say("  Nothing was written: that session is already dead. Sign in again in the browser and run this again.")

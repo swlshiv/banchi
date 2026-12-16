@@ -325,10 +325,16 @@ class FetchRefusal(Exception):
     from a response body, which is where a portal would echo one back.
     """
 
-    def __init__(self, code: str, message: str, status: Optional[int] = None):
+    def __init__(
+        self, code: str, message: str, status: Optional[int] = None, *, web_page: bool = False
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
+        # True when the host answered 200 with a web page where data belonged. A login page and a
+        # maintenance page look alike, so only `banchi session` reads this, to say "unclear"; the
+        # code and the message are the same either way.
+        self.web_page = web_page
         # The HTTP status the portal answered, when it answered one. A write's caller reads it
         # to tell a request TCGplayer turned away (4xx) from one it may have done (5xx).
         self.status = status
@@ -549,23 +555,13 @@ def filters(category_id: int, *, cookie: Optional[str] = None) -> Dict[str, Any]
             "tcg_unexpected_response",
             "TCGplayer redirected the filter list. Nothing was read.",
         )
-    if _is_html(body, headers) and b"system error" not in body[:4000].lower():
-        # THE LOGIN PAGE SERVED AS A 200, as `_check_body` reads it. Without this the filter
-        # list answered `tcg_filters_unreadable`, which `banchi session` could not tell from a
-        # changed page, and a dead session looked unverified.
-        raise FetchRefusal(
-            "tcg_session_expired",
-            f"TCGplayer sent a web page rather than the filter list, which is what the login page "
-            f"looks like when it is served without a redirect. The session in {COOKIE_ENV} "
-            f"has most likely expired. Nothing was read."
-            + portal_http.SESSION_HINT,
-        )
     try:
         parsed = json.loads(body.decode("utf-8", "replace"))
     except ValueError:
         raise FetchRefusal(
             "tcg_filters_unreadable",
             "TCGplayer's filter list could not be read. It may have changed. Nothing was fetched.",
+            web_page=_is_html(body, headers),
         ) from None
     if not isinstance(parsed, dict) or "Sets" not in parsed:
         raise FetchRefusal(

@@ -270,10 +270,14 @@ class FetchRefusal(Exception):
     `problem_note`, which reads one field out of it and drops the rest.
     """
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, *, web_page: bool = False):
         super().__init__(message)
         self.code = code
         self.message = message
+        # True when the host answered 200 with a web page instead of data. A login page and a
+        # maintenance page look alike, so only `banchi session` reads this, to say "unclear"; the
+        # code and the message are the same either way.
+        self.web_page = web_page
 
 
 # ------------------------------------------------------------------- pure, socket-free bits
@@ -744,6 +748,7 @@ def _parse(body: bytes, headers: dict) -> Any:
         raise FetchRefusal(
             "order_session_expired",
             "The order service sent a web page instead of orders, which usually means the saved session has expired. Sign in again and replace it in the Mac's settings file (the .env file in the app's folder). Nothing was read.",
+            web_page=True,
         )
     try:
         return json.loads(body.decode("utf-8", "replace"))

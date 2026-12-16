@@ -298,11 +298,12 @@ by default and has no preview step. `--dry-run` writes nothing. The app rereads 
   `cryptography` package, the one dependency added for this (`requirements.txt`).
 - **The clipboard is the fallback, but never for a named profile.** Without `--profile`, when
   Chrome holds no sign-in or its cookies do not decrypt, `pbpaste` is read, and the output says
-  which source was used and why the first failed. With `--profile NAME`, a profile that holds no
-  sign-in stops the command with exit 2 and a message naming the profile: the clipboard could hold
-  another account's session. A Keychain refusal or a failed decrypt still falls back. Two profiles
-  with the same name also stop it with exit 2, listing both folders. `--clipboard` goes to the
-  clipboard directly. A pasted value is accepted only if it parses as a Cookie
+  which source was used and why the first failed. With `--profile NAME`, every Chrome failure (no
+  profile of that name, no sign-in in it, a Keychain refusal, a failed decrypt) stops the command
+  with exit 2, names the profile and the reason, and does not read the clipboard: it could hold
+  another account's session. Two profiles with the same name also stop it with exit 2, listing
+  both folders. `--clipboard` is the explicit way to read the clipboard. A pasted value is
+  accepted only if it parses as a Cookie
   header (a leading `Cookie:`, one pair of quotes and line breaks are tolerated) and holds
   `TCGAuthTicket_Production`.
 - **Nothing prints a value.** The output is each cookie's name and the length of its value. A
@@ -310,9 +311,13 @@ by default and has no preview step. `--dry-run` writes nothing. The app rereads 
   filter that replaces any cookie value.
 - **The session is checked before it is saved.** The new header is sent to the export host
   (`server/tcg_export.py` `filters`) and the order host (`server/order_transport.py` `search`, a
-  page of one). A host that refuses the session stops the write. A host that cannot be reached
-  or answers something that is neither yes nor no is reported as "not verified live", and the
-  write goes ahead. The first live run against both hosts is the owner's to make.
+  page of one). Only a definite dead answer stops the write: a redirect to the logon page, or a
+  401. Everything else is reported as "not verified live" and the write goes ahead: a host that
+  cannot be reached, a 403 (on the order host that is usually the seller key, not the session),
+  and a 200 web page. A login page and a maintenance page both look like that last one, and no
+  login-page sample is on record to tell them apart (DEBT-login-page-sample), so the output says
+  the host sent a web page, not data, and that the session is dead if the next fetch is refused.
+  The first live run against both hosts is the owner's to make.
 - **The write is `envfile.set_value`.** It replaces the line `_parse` would read for the name, or
   appends one, and every other line keeps its bytes. It writes a temporary file, gives it the old
   mode, and renames it over `.env`. A value `.env` could not read back is refused. A real
