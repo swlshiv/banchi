@@ -1680,6 +1680,18 @@ CHECKS = (
         "governed_by": ("D320",),
     },
     {
+        "target": "session-cookie-selftest",
+        "shard": "guards-2",
+        "runs": "$(PYTHON) scripts/session-cookie-selftest.py",
+        "asserts": 'The session command puts the TCGplayer cookie in .env from a signed-in Chrome profile or the clipboard, asks for --profile when two profiles are signed in, decrypts both shapes of a v10 value, replaces the one line in place and keeps every other byte, never writes the key twice, refuses a pasted header with no TCGAuthTicket_Production, writes nothing when a host refuses the session, and prints no cookie value or full header, against a synthetic Chrome cookie database and a throwaway settings file.',
+        "needs": ("python3",),
+        "writes": 'a synthetic Chrome folder and a settings file under a temporary directory it creates and removes.',
+        "commit_path": False,
+        "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It writes a temp directory.",
+        "gates": True,
+        "governed_by": ("D069", "D138"),
+    },
+    {
         "target": "slabs-store-selftest",
         "shard": "guards-2",
         "runs": "$(PYTHON) scripts/slabs-store-selftest.py",
