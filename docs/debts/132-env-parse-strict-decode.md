@@ -1,8 +1,8 @@
 ---
-id:
+id: DEBT132
 title: One byte that is not UTF-8 in .env stops every read of the file
 ---
-## DEBT-env-parse-strict-decode — One byte that is not UTF-8 in .env stops every read of the file
+## DEBT132 — One byte that is not UTF-8 in .env stops every read of the file
 
 **What.** `envfile.py` `_parse` reads `.env` with a strict UTF-8 decode and catches only `OSError`, so a byte that is not UTF-8 (a Latin-1 character in a comment, for example) makes `get`, `get_live` and `load` raise `UnicodeDecodeError`.
 

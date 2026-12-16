@@ -284,7 +284,7 @@ carries over is the shape and not the auth.
 `./banchi session` (`cli/cmd_session.py`) puts the TCGplayer cookie header in `.env`, so nobody
 copies it by hand. Sign in to TCGplayer in Chrome, then run it. It writes `TCGPLAYER_STORE_COOKIE`
 by default and has no preview step. `--dry-run` writes nothing. The app rereads `.env` through
-`envfile.get_live`, so nothing restarts. **It has no screen control** (DEBT-session-no-screen-control).
+`envfile.get_live`, so nothing restarts. **It has no screen control** (DEBT135).
 
 - **The source is Chrome.** `server/tcg_session.py` reads every unexpired cookie on
   `tcgplayer.com` or a subdomain from the profile that holds `TCGAuthTicket_Production`. Chrome
@@ -315,7 +315,7 @@ by default and has no preview step. `--dry-run` writes nothing. The app rereads 
   401. Everything else is reported as "not verified live" and the write goes ahead: a host that
   cannot be reached, a 403 (on the order host that is usually the seller key, not the session),
   and a 200 web page. A login page and a maintenance page both look like that last one, and no
-  login-page sample is on record to tell them apart (DEBT-login-page-sample), so the output says
+  login-page sample is on record to tell them apart (DEBT134), so the output says
   the host sent a web page, not data, and that the session is dead if the next fetch is refused.
   The first live run against both hosts is the owner's to make.
 - **The write is `envfile.set_value`.** It replaces the line `_parse` would read for the name, or

@@ -1,8 +1,8 @@
 ---
-id:
+id: DEBT134
 title: No TCGplayer login-page sample tells a login page from a maintenance page
 ---
-## DEBT-login-page-sample — No TCGplayer login-page sample tells a login page from a maintenance page
+## DEBT134 — No TCGplayer login-page sample tells a login page from a maintenance page
 
 **What.** Neither TCGplayer host's 200 web page can be told apart as a login page or a maintenance page, because the repo holds no real login-page sample.
 

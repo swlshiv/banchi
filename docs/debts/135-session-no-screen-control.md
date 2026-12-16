@@ -1,8 +1,8 @@
 ---
-id:
+id: DEBT135
 title: No screen control reaches the session refresh
 ---
-## DEBT-session-no-screen-control — No screen control reaches the session refresh
+## DEBT135 — No screen control reaches the session refresh
 
 **What.** `./banchi session` refreshes the TCGplayer session cookie in `.env`, and no screen has a control that runs it.
 

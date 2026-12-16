@@ -1,8 +1,8 @@
 ---
-id:
+id: DEBT133
 title: The live export follows a same-host redirect to plain http with the cookie
 ---
-## DEBT-export-redirect-plain-http — The live export follows a same-host redirect to plain http with the cookie
+## DEBT133 — The live export follows a same-host redirect to plain http with the cookie
 
 **What.** `server/tcg_export.py` `fetch_live` follows one redirect and compares only the host (`netloc`) of the new URL with the old one, so a redirect from https to `http://` on the same host is followed and sends the session cookie in plain text.
 
