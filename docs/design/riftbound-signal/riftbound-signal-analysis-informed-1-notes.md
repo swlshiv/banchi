@@ -33,7 +33,8 @@ Focus ids for the waiting page: `play-totals`, `play-bar`, `play-changes`, `play
 Each item: what it is, gain, loss, pick. The cull key is in brackets.
 
 1. **What the owner sees first: money by play group.** One sentence leads: "$147.21 held at
-   market. $29.53 of it has no current play read." Under it, a money bar [`bar`] (segment width is
+   market. $24.07 of it has no current play read." That figure counts Old read and No read only: an
+   Unknown card has a current read, "too few decks to call". Under it, a money bar [`bar`] (segment width is
    dollars at market) and a group table: cards, copies, dollars at market, share of dollars, and the
    count rising and falling. Gain: answers "where is my money, by play" in one look, and missing
    money is never folded into a known group. Loss: in the sample one falling staple (Astral Heron,

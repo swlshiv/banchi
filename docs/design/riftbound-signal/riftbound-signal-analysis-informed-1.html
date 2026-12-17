@@ -478,7 +478,8 @@
       return { k, n, says, cs, held: sum(cs, (c) => c.held), copies: sum(cs, (c) => c.qty),
         rise: cs.filter((c) => c.dir === 'rise' && !failed()).length, fall: cs.filter((c) => c.dir === 'fall' && !failed()).length }
     })
-    const missHeld = sum(rows.filter((r) => MISSING.includes(r.k)), (r) => r.held)
+    /* An unknown card has a current read ("too few decks to call"); only old and absent reads count here. */
+    const missHeld = sum(rows.filter((r) => r.k === 'old' || r.k === 'none'), (r) => r.held)
     const lead = failed()
       ? `${$(total)} held at market. <span class="quiet">None of it has a current play read.</span>`
       : `${$(total)} held at market. <span class="quiet">${$(missHeld)} of it has no current play read.</span>`
@@ -581,7 +582,7 @@
     const picked = [...ui.picks].map((p) => GNAME[p] || CHANGES.find(([k]) => k === p)[2]).join(', ')
     if (!s.length) {
       return `<div class="selbar mark" id="play-select">${NOTES ? '<span class="today new">New: selection bar</span>' : ''}
-        <p class="sel-says">Select cards to open them in Pricing: press a group, a change, or a card’s box.<span class="why">Pricing then shows those cards only. Nothing here changes a price.</span></p>
+        <p class="sel-says">Select cards to open them in Pricing: press a group or a change, or tick a card.<span class="why">Pricing then shows those cards only. Nothing here changes a price.</span></p>
         <button class="bn-btn bn-btn-primary" type="button" disabled title="Select one or more cards first">${svg('tag')}Open in Pricing</button>
       </div>`
     }
