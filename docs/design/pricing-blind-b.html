@@ -12,7 +12,7 @@
 :root{
   color-scheme:light;
   --bg:#E6EAE7; --surface:#FAFBFA; --surface-2:#F0F3F1; --sunk:#DCE1DE;
-  --ink:#131A17; --ink-2:#47534E; --ink-3:#66726D; --line:#C6CEC9; --line-2:#DAE0DC;
+  --ink:#131A17; --ink-2:#47534E; --ink-3:#5A6661; --line:#C6CEC9; --line-2:#DAE0DC;
   --accent:#2343C2; --accent-ink:#FFFFFF; --accent-soft:#E1E7FB;
   --needs:#B3410D; --needs-soft:#FBE6DA;
   --sugg:#0A6F64; --sugg-soft:#D9F0EC;
@@ -299,7 +299,9 @@ kbd{font:600 12px/1"Schibsted Grotesk",system-ui;border:1px solid var(--line);bo
 .figs .use{margin-top:2px;font-size:12px;border:0;background:none;padding:0;color:var(--accent);font-weight:600}
 .figs .use kbd{margin-left:4px}
 .pricebox{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
-.cmp{font-size:13px;color:var(--ink-2);flex-basis:100%}
+.cmp{font-size:13px;color:var(--ink-2);flex-basis:100%;line-height:19px}
+/* Two lines are kept for the compare sentence from the start, so a longer one (a far-price warning) never pushes the rows below. */
+.pricebox .cmp{min-height:38px}
 .cmp.err{color:var(--err);font-weight:500}
 .qty{display:inline-flex;align-items:center;gap:6px;font-size:14px}
 .qty button{width:28px;height:28px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-s);font-weight:700}
@@ -1771,6 +1773,10 @@ function selfTest(){
   document.querySelector(`[data-row="${id8}"] .detail [data-act="hold"]`).click(); const t0=document.querySelector(`[data-row="${id8}"]`).getBoundingClientRect().top;
   document.querySelector(`[data-row="${id8}"] [data-act="hold-save"]`).click(); const t1=document.querySelector(`[data-row="${id8}"]`).getBoundingClientRect().top;
   ok("Keep off keeps the row still ("+Math.round(t1-t0)+"px)", Math.abs(t1-t0)<=1); ui.undo[0]&&undo();
+  // A far-price warning in an opened row fits the reserved line: the detail keeps its height.
+  { const lid = ids.find(x=>{const y=S.byId.get(x); return y.kind==="live" && !y.held && y.typed==null}); ui.openId=lid; drawRows(true); const dh0=document.querySelector(`[data-row="${lid}"] .detail`).offsetHeight;
+    const ly=S.byId.get(lid); ly.typed=Math.round(ly.asking*1.92); drawRows(true); const dh1=document.querySelector(`[data-row="${lid}"] .detail`).offsetHeight; ly.typed=null; ui.openId=null; drawRows(true);
+    ok("Far warning keeps the detail height ("+(dh1-dh0)+"px)", dh1===dh0) }
   // A search with no match keeps the page height.
   ui.openId=null; drawRows(true); const h0=document.documentElement.scrollHeight; ui.f.q="zzzz"; takeSnapshot(); renderStop(); const h1=document.documentElement.scrollHeight; ui.f.q=""; takeSnapshot(); renderStop();
   ok("No match keeps the page height ("+(h1-h0)+"px)", Math.abs(h1-h0)<=40);
