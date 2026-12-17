@@ -1,0 +1,10 @@
+{
+  "title": "Three pricing gaps found by the Riftbound pricing lane have no tracked home",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "The Riftbound pricing lane's brief said commit nothing, so its three gaps sit only in its handoff: 195 held Riftbound cards with no SKU, Switcheroo at 14 copies live against 2 held, and the tree guard's _sanctioned_outside missing two folders.",
+  "note": "Waiting page item 278 asks the owner whether the lane may commit one note file of the gaps to the notes folder in a pull request. The gap figures are the lane's report, not read here.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-17T13:54:12-06:00"
+}
