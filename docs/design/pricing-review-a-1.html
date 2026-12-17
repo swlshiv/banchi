@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pricing, each row shows its change</title>
+<script>
+  /* Hash keys, joined by &:
+       s=rest | live | all | small | long | falls | kept | failed | refused | sent
+       w=1440 | w=820                one frame, edge to edge (default: both, stacked)
+       t=dark | t=light              theme (default: prefers-color-scheme)
+       hide=edge,strike,livechip     options the owner culled (see the Options strip)
+       notes=off                     hides the dashed "Today:" and "New:" tags
+       y=N                           scrolls the page N pixels on load */
+  window.HASH = new Map(location.hash.slice(1).split('&').filter(Boolean).map((p) => {
+    const [k, v] = p.split('='); return v === undefined ? [k, ''] : [k, decodeURIComponent(v)]
+  }))
+  const dark = HASH.has('t') ? HASH.get('t') !== 'light' : matchMedia('(prefers-color-scheme: dark)').matches
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+</script>
+<style>
+  /* The product's own faces, read from this checkout. */
+  @font-face { font-family: 'Inter'; font-weight: 400 700; font-display: swap; src: url('../../app/src/fonts/inter-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'Manrope'; font-weight: 500 800; font-display: swap; src: url('../../app/src/fonts/manrope-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-weight: 400 600; font-display: swap; src: url('../../app/src/fonts/jetbrains-mono-latin.woff2') format('woff2'); }
+
+  /* The repo's tokens, copied from app/src/tokens.css by way of docs/design/pricing.html (light, then dark). Every colour below is one of these. */
+  :root {
+    color-scheme: light;
+    --bn-bg: #f4f5f8; --bn-surface: #ffffff; --bn-surface-2: #eceef2; --bn-surface-3: #f7f8fa;
+    --bn-hover: rgba(15, 18, 23, 0.03);
+    --bn-ink: #0f1217; --bn-ink-2: #3b414b; --bn-ink-3: #666c76; --bn-ink-4: #7f8791;
+    --bn-line: rgba(15, 18, 23, 0.08); --bn-line-strong: rgba(15, 18, 23, 0.16); --bn-line-focus: rgba(61, 90, 241, 0.55);
+    --bn-field-edge: var(--bn-ink-4);
+    --bn-accent: #3d5af1; --bn-accent-hover: #2f4bd9; --bn-accent-press: #2540c2;
+    --bn-accent-tint: rgba(61, 90, 241, 0.10); --bn-accent-tint-2: rgba(61, 90, 241, 0.18); --bn-on-accent: #ffffff;
+    --bn-ok: #15803d; --bn-ok-tint: rgba(22, 163, 74, 0.12);
+    --bn-warn: #b45309; --bn-warn-tint: rgba(217, 119, 6, 0.13);
+    --bn-danger: #b91c1c; --bn-danger-tint: rgba(220, 38, 38, 0.10);
+    --bn-money: #0f1217;
+    --bn-pill-ink-ok: #11733a; --bn-pill-ink-warn: #a14b09; --bn-pill-ink-accent: var(--bn-accent-hover);
+    --bn-shadow-1: 0 1px 2px rgba(15, 18, 23, 0.05), 0 0 0 1px rgba(15, 18, 23, 0.05);
+    --bn-btn-bg: var(--bn-surface); --bn-btn-bg-hover: var(--bn-surface-3); --bn-btn-shadow: var(--bn-shadow-1);
+    --bn-font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+    --bn-font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --bn-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --bn-fs-2xs: 10px; --bn-fs-xs: 11px; --bn-fs-sm: 12px; --bn-fs-md: 13px; --bn-fs-base: 14px;
+    --bn-fs-lg: 16px; --bn-fs-xl: 18px; --bn-fs-3xl: 28px;
+    --bn-fs-h1: var(--bn-fs-3xl); --bn-fs-h3: var(--bn-fs-lg);
+    --bn-tracking-tight: -0.02em; --bn-lh-tight: 1.1; --bn-lh-snug: 1.25; --bn-lh-base: 1.4;
+    --bn-1: 4px; --bn-2: 8px; --bn-3: 12px; --bn-4: 16px; --bn-5: 20px; --bn-6: 24px; --bn-7: 32px; --bn-8: 40px; --bn-10: 64px;
+    --bn-0-5: 2px; --bn-1-5: 6px;
+    --bn-r-xs: 4px; --bn-r-sm: 6px; --bn-r: 8px; --bn-r-lg: 12px; --bn-r-full: 999px;
+    --bn-t-fast: 120ms; --bn-t: 200ms; --bn-ease: cubic-bezier(0.2, 0, 0, 1);
+    --bn-disabled: 0.45;
+    --bn-control-h: 34px; --bn-control-h-lg: 40px; --bn-control-h-sm: 28px;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
+    --bn-hover: rgba(255, 255, 255, 0.04);
+    --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
+    --bn-line: rgba(255, 255, 255, 0.08); --bn-line-strong: rgba(255, 255, 255, 0.16); --bn-line-focus: rgba(129, 146, 255, 0.6);
+    --bn-accent: #7f90ff; --bn-accent-hover: #93a2ff; --bn-accent-press: #6b7dfa;
+    --bn-accent-tint: rgba(127, 144, 255, 0.14); --bn-accent-tint-2: rgba(127, 144, 255, 0.24); --bn-on-accent: #0c0e12;
+    --bn-ok: #3ddc84; --bn-ok-tint: rgba(61, 220, 132, 0.14);
+    --bn-warn: #f5a524; --bn-warn-tint: rgba(245, 165, 36, 0.14);
+    --bn-danger: #ff5c5c; --bn-danger-tint: rgba(255, 92, 92, 0.14);
+    --bn-money: #eef0f4;
+    --bn-pill-ink-ok: var(--bn-ok); --bn-pill-ink-warn: var(--bn-warn);
+    --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --bn-btn-bg: var(--bn-surface-3); --bn-btn-bg-hover: #262b34; --bn-btn-shadow: 0 0 0 1px var(--bn-line-strong), 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+  /* Without the script, the system theme still applies. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
+    --bn-hover: rgba(255, 255, 255, 0.04);
+    --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
+    --bn-line: rgba(255, 255, 255, 0.08); --bn-line-strong: rgba(255, 255, 255, 0.16); --bn-line-focus: rgba(129, 146, 255, 0.6);
+    --bn-accent: #7f90ff; --bn-accent-hover: #93a2ff; --bn-accent-press: #6b7dfa;
+    --bn-accent-tint: rgba(127, 144, 255, 0.14); --bn-accent-tint-2: rgba(127, 144, 255, 0.24); --bn-on-accent: #0c0e12;
+    --bn-ok: #3ddc84; --bn-ok-tint: rgba(61, 220, 132, 0.14);
+    --bn-warn: #f5a524; --bn-warn-tint: rgba(245, 165, 36, 0.14);
+    --bn-danger: #ff5c5c; --bn-danger-tint: rgba(255, 92, 92, 0.14);
+    --bn-money: #eef0f4;
+    --bn-pill-ink-ok: var(--bn-ok); --bn-pill-ink-warn: var(--bn-warn);
+    --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --bn-btn-bg: var(--bn-surface-3); --bn-btn-bg-hover: #262b34; --bn-btn-shadow: 0 0 0 1px var(--bn-line-strong), 0 1px 2px rgba(0, 0, 0, 0.4);
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui); font-size: var(--bn-fs-base);
+         line-height: var(--bn-lh-base); -webkit-font-smoothing: antialiased; }
+  button, input { font: inherit; color: inherit; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .money { font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-money); }
+  :focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+
+  /* ================= mockup-only layer: banner, state links, cull strip, tags, the 900px mark ================= */
+  .meta { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-4) var(--bn-6); border-bottom: 1px dashed var(--bn-line-strong); }
+  .sample { display: flex; align-items: center; gap: var(--bn-3); min-height: 32px; padding: 0 var(--bn-4);
+            background: var(--bn-warn-tint); color: var(--bn-ink); border-radius: var(--bn-r); font-size: var(--bn-fs-sm); font-weight: 600; }
+  .sample b { color: var(--bn-pill-ink-warn); }
+  .kind { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); max-width: 110ch; }
+  .kind b { color: var(--bn-ink); }
+  .links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .links a { color: var(--bn-accent); text-decoration: none; padding: var(--bn-0-5) var(--bn-1-5); border-radius: var(--bn-r-xs); }
+  .links a[aria-current='true'] { background: var(--bn-accent-tint); font-weight: 600; }
+  .links .lbl { min-width: 64px; }
+  .cull button { height: 28px; padding: 0 var(--bn-2); border-radius: var(--bn-r-sm); border: 1px solid var(--bn-line-strong); background: var(--bn-surface); cursor: pointer; font-size: var(--bn-fs-sm); }
+  .cull button[aria-pressed='true'] { text-decoration: line-through; color: var(--bn-ink-3); }
+  body.one .meta { padding: 0; border: 0; }
+  body.one .meta > :not(.sample) { display: none; }
+  body.one .sample { border-radius: 0; }
+  .frames { display: flex; flex-direction: column; gap: var(--bn-10); padding: var(--bn-6); align-items: flex-start; }
+  body.one .frames { padding: 0; gap: 0; }
+  .frame-cap { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); margin-bottom: var(--bn-2); }
+  body.one .frame-cap { display: none; }
+  .frame { position: relative; flex: none; background: var(--bn-bg); box-shadow: 0 0 0 1px var(--bn-line); }
+  .frame[data-w='1440'] { width: 1440px; }
+  .frame[data-w='820'] { width: 820px; }
+  body.one .frame { box-shadow: none; }
+  .foldmark { position: absolute; left: 0; right: 0; top: 900px; z-index: 7; border-top: 2px dashed var(--bn-accent); pointer-events: none; }
+  .foldmark span { position: absolute; right: var(--bn-2); top: 2px; font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs);
+                   color: var(--bn-accent); background: var(--bn-bg); padding: 0 var(--bn-1); }
+  .tagged { position: relative; }
+  .tag { position: absolute; z-index: 6; bottom: calc(100% + 1px); right: 0; padding: 0 var(--bn-1-5);
+         font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); line-height: 14px; color: var(--bn-accent);
+         background: var(--bn-bg); border: 1px dashed var(--bn-accent); border-radius: var(--bn-r-xs); white-space: nowrap; pointer-events: none; }
+  .tag.new { color: var(--bn-pill-ink-warn); border-color: var(--bn-warn); }
+  .tag.left { right: auto; left: 0; }
+  .tag.below { bottom: auto; top: calc(100% + 6px); }
+  body.nonotes .tag { display: none; }
+
+  /* ================= the shell: sidebar at 1440, rail at 820 ================= */
+  .app { display: flex; align-items: stretch; min-height: 1000px; }
+  .side { flex: none; width: 236px; background: var(--bn-surface); border-right: 1px solid var(--bn-line);
+          padding: var(--bn-4) var(--bn-3); display: flex; flex-direction: column; gap: var(--bn-1); }
+  .frame[data-w='820'] .side { width: 64px; align-items: center; padding: var(--bn-4) var(--bn-2); }
+  .brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-xl); padding: 0 var(--bn-2) var(--bn-4); }
+  .nav { height: 40px; display: flex; align-items: center; gap: var(--bn-3); padding: 0 var(--bn-3); border-radius: var(--bn-r);
+         color: var(--bn-ink-2); font-weight: 500; }
+  .nav svg.i { width: 18px; height: 18px; }
+  .nav[aria-current='page'] { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; }
+  .frame[data-w='820'] .nav { width: 44px; justify-content: center; padding: 0; }
+  .frame[data-w='820'] .nav span, .frame[data-w='820'] .brand span { display: none; }
+  .navsep { height: 1px; background: var(--bn-line); margin: var(--bn-2) 0; align-self: stretch; }
+  .main { flex: 1; min-width: 0; }
+
+  /* ================= buttons, after the kit ================= */
+  .btn { --h: var(--bn-control-h); height: var(--h); display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-2);
+         padding: 0 var(--bn-3); border: 0; border-radius: var(--bn-r); background: var(--bn-btn-bg); box-shadow: var(--bn-btn-shadow);
+         font-weight: 600; font-size: var(--bn-fs-md); white-space: nowrap; cursor: pointer;
+         transition: background-color var(--bn-t-fast) var(--bn-ease), color var(--bn-t-fast) var(--bn-ease); }
+  .btn:hover { background: var(--bn-btn-bg-hover); }
+  .btn.primary { background: var(--bn-accent); color: var(--bn-on-accent); box-shadow: none; }
+  .btn.primary:hover { background: var(--bn-accent-hover); }
+  .btn.quiet { background: var(--bn-surface-2); box-shadow: none; }
+  .btn.ghost { background: transparent; box-shadow: none; color: var(--bn-ink-2); }
+  .btn.ghost:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
+  .btn.sm { --h: var(--bn-control-h-sm); padding: 0 var(--bn-2); font-size: var(--bn-fs-sm); border-radius: var(--bn-r-sm); }
+  .btn.icon { width: var(--h); padding: 0; }
+  .btn:disabled { opacity: var(--bn-disabled); cursor: default; }
+  .btn .chev { transition: transform var(--bn-t) var(--bn-ease); }
+  .btn[aria-expanded='true'] .chev { transform: rotate(180deg); }
+  /* 820 is an iPad in portrait: every press a thumb meets is 40px (docs/DESIGN.md, --bn-control-h under a coarse pointer). */
+  .frame[data-w='820'] .btn, .frame[data-w='820'] .btn.sm { --h: 40px; }
+
+  /* ================= the page ================= */
+  .pg { padding: var(--bn-6) var(--bn-7) var(--bn-10); display: flex; flex-direction: column; gap: var(--bn-4); }
+  .head { display: flex; align-items: center; gap: var(--bn-2); min-height: 42px; }
+  .title { display: flex; align-items: center; gap: var(--bn-2); font-family: var(--bn-font-display); font-size: var(--bn-fs-h1);
+           font-weight: 800; letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); margin-right: var(--bn-2); }
+  .title svg.i { width: 22px; height: 22px; color: var(--bn-ink-3); }
+  .asof { color: var(--bn-ink-2); font-weight: 500; }
+  .asof b { font-weight: 600; color: var(--bn-ink); }
+  .head .grow { flex: 1; }
+  .head .sep { width: 1px; height: 24px; background: var(--bn-line-strong); }
+  .frame[data-w='820'] .head .word { display: none; }
+  .frame[data-w='820'] .head .door { width: 40px; padding: 0; }
+  .frame[data-w='820'] .asof .pre { display: none; }
+
+  /* THE SEND BAR: the one Send press and the counts. Nothing in it opens; each count is a filter on the list under it.
+     It wraps to a second line when its box is too narrow for one, so the same bar serves 1440 and 820. */
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1) var(--bn-2); padding: var(--bn-1);
+         background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); }
+  .bar .btn { --h: 40px; }
+  .send { min-width: 0; padding: 0 var(--bn-4); font-size: var(--bn-fs-base); }
+  .send span { overflow: hidden; text-overflow: ellipsis; }
+  .frame[data-w='820'] .send { flex: 1 1 100%; }
+  /* The slot after the press holds the counts, or, after a press, the press's answer. It keeps one height in every state. */
+  .slot { flex: 1 1 0; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: var(--bn-1); }
+  .frame[data-w='820'] .slot { flex-basis: 100%; }
+  .counts { display: flex; align-items: center; gap: var(--bn-1); min-width: 0; flex: 1; }
+  .count { height: 36px; display: inline-flex; align-items: center; gap: var(--bn-1); padding: 0 var(--bn-2-5, 10px); border: 0; border-radius: var(--bn-r);
+           background: transparent; color: var(--bn-ink-2); font-size: var(--bn-fs-md); white-space: nowrap; cursor: pointer;
+           transition: background-color var(--bn-t-fast) var(--bn-ease), color var(--bn-t-fast) var(--bn-ease); }
+  .frame[data-w='820'] .count { height: 40px; padding: 0 var(--bn-2); }
+  .count b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .count:hover { background: var(--bn-hover); color: var(--bn-ink); }
+  .count[aria-pressed='true'] { background: var(--bn-accent-tint-2); color: var(--bn-ink); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+  .count[aria-pressed='true'] b { color: var(--bn-accent); }
+  .count svg.i { width: 14px; height: 14px; color: var(--bn-ink-3); }
+  .counts .div { width: 1px; height: 20px; background: var(--bn-line-strong); flex: none; }
+  .counts .gap { flex: 1; }
+  .frame[data-w='820'] .count .long { display: none; }
+  .frame[data-w='1440'] .count .short { display: none; }
+  body.hide-livechip .count[data-k='live'] { display: none; }
+  /* A press's answer, in the slot: a receipt, a refusal. Same height as the counts it stands for. */
+  .answer { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: var(--bn-2); padding: 0 var(--bn-1) 0 var(--bn-3);
+            border-radius: var(--bn-r); font-size: var(--bn-fs-md); color: var(--bn-ink); }
+  .answer .say { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .answer.ok { background: var(--bn-ok-tint); }
+  .answer.ok > svg.i { color: var(--bn-pill-ink-ok); }
+  .answer.bad { background: var(--bn-danger-tint); }
+  .answer.bad > svg.i { color: var(--bn-danger); }
+  .answer.warn { background: var(--bn-warn-tint); }
+  .answer.warn > svg.i { color: var(--bn-pill-ink-warn); }
+  .answer .btn { --h: 32px; }
+  .frame[data-w='820'] .answer .btn { --h: 36px; }
+  .answer .count { height: 32px; }
+  .frame[data-w='820'] .answer .count { height: 36px; }
+  .info { position: relative; }
+  .info .tip { display: none; }
+  .info:hover .tip, .info:focus-visible .tip { display: block; }
+
+  /* ================= the list ================= */
+  .group { display: flex; flex-direction: column; }
+  .ghead { display: flex; align-items: baseline; gap: var(--bn-2); height: 28px; min-width: 0; }
+  .gtitle { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; white-space: nowrap; }
+  .group[data-g='needs'] .gtitle { color: var(--bn-pill-ink-warn); }
+  .gcount { font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .glede { font-size: var(--bn-fs-md); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .rows { display: flex; flex-direction: column; border-top: 1px solid var(--bn-line-strong); }
+
+  /* ONE ROW, ONE LINE, 44px: tick, name, THE ROW'S OWN CHANGE, the price field, the short reason, the press for the rest. */
+  .row { display: grid; align-items: center; column-gap: var(--bn-2); height: 44px; border-bottom: 1px solid var(--bn-line);
+         grid-template-columns: 40px minmax(0, 1fr) 11rem 8.5rem minmax(0, 19rem) 40px; }
+  .frame[data-w='820'] .row { grid-template-columns: 40px minmax(0, 1fr) 7.5rem 7rem minmax(0, 8rem) 40px; }
+  .row:hover { background: var(--bn-hover); }
+  /* Option "edge": a row this send carries has a 2px accent edge on its left. */
+  body:not(.hide-edge) .row[data-go='true'] { box-shadow: inset 2px 0 0 var(--bn-accent); }
+  .tick { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+  .tick input { width: 18px; height: 18px; accent-color: var(--bn-accent); cursor: pointer; }
+  .id { display: flex; align-items: baseline; gap: var(--bn-2); min-width: 0; }
+  .name { font-weight: 600; color: var(--bn-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; text-decoration: none; }
+  .cond { flex: none; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .frame[data-w='820'] .cond .long, .frame[data-w='1440'] .cond .short { display: none; }
+
+  /* THE CHANGE: what TCGplayer shows now, struck when this send moves it, and an arrow into the field. Right-aligned, so every arrow meets its field. */
+  .chg { display: flex; align-items: center; justify-content: flex-end; gap: var(--bn-1-5); min-width: 0; white-space: nowrap;
+         font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
+  .chg .was { font-family: var(--bn-font-mono); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+  .chg svg.i { width: 14px; height: 14px; color: var(--bn-ink-3); }
+  .chg[data-go='true'] .was { color: var(--bn-ink-3); }
+  body:not(.hide-strike) .chg[data-go='true'] .was { text-decoration: line-through; text-decoration-color: var(--bn-ink-3); text-decoration-thickness: 1px; }
+  .chg[data-go='true'] svg.i { color: var(--bn-accent); }
+  .chg .lw { color: var(--bn-ink-3); }
+  .frame[data-w='820'] .chg .lw-long { display: none; }
+  .frame[data-w='1440'] .chg .lw-short { display: none; }
+  .chg[data-k='new'] { color: var(--bn-ink-4); }
+  .chg[data-tone='warn'], .chg[data-tone='warn'] .was, .chg[data-tone='warn'] .lw { color: var(--bn-pill-ink-warn); }
+  .chg[data-k='kept'] svg.i { color: var(--bn-ink-3); }
+
+  .field { display: flex; align-items: center; gap: var(--bn-1); height: 34px; padding: 0 var(--bn-2); border-radius: var(--bn-r-sm);
+           background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-field-edge); }
+  .frame[data-w='820'] .field { height: 40px; }
+  .field:focus-within { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+  .field .cur { color: var(--bn-ink-3); font-size: var(--bn-fs-md); }
+  .field input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; outline: none; text-align: right;
+                 font-family: var(--bn-font-mono); font-weight: 600; font-size: var(--bn-fs-base); font-variant-numeric: tabular-nums; }
+  .field input::placeholder { color: var(--bn-ink-3); font-weight: 400; }
+  .field .mark { width: 14px; display: flex; color: var(--bn-ok); }
+  .field .mark svg.i { width: 14px; height: 14px; }
+  .field[data-from='typed'] { box-shadow: inset 0 0 0 1px var(--bn-ok); }
+  .field[data-from='none'] { box-shadow: inset 0 0 0 1px var(--bn-warn); }
+  .field[data-from='idle'] { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
+  .field[data-from='idle'] input { color: var(--bn-ink-3); font-weight: 500; }
+  .field[data-from='kept'] { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-line); }
+  .field[data-from='kept'] input { color: var(--bn-ink-4); }
+  .why { font-size: var(--bn-fs-md); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; min-width: 0; padding-left: var(--bn-2); }
+  .why::first-letter { text-transform: uppercase; }
+  .frame[data-w='820'] .why .l, .frame[data-w='1440'] .why .s { display: none; }
+  .why[data-tone='warn'] { color: var(--bn-pill-ink-warn); }
+  .more { width: 40px; height: 40px; }
+
+  .fold { justify-content: flex-start; width: 100%; height: 40px; border-radius: 0; color: var(--bn-accent); font-weight: 600; }
+  .fold:hover { background: var(--bn-accent-tint); }
+
+  /* THE SUMMARY LINE (kept from docs/design/pricing.html): the rest of the list, closed, in one line. */
+  .summary { display: flex; align-items: center; gap: var(--bn-2); min-height: 48px; padding: var(--bn-1) var(--bn-1) var(--bn-1) var(--bn-4);
+             background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); font-size: var(--bn-fs-md); color: var(--bn-ink-2); min-width: 0; }
+  .summary .lead { font-weight: 600; color: var(--bn-ink); white-space: nowrap; }
+  .summary .chips { display: flex; gap: var(--bn-1); flex: 1; min-width: 0; }
+  .chip { height: 32px; padding: 0 var(--bn-2); border-radius: var(--bn-r-sm); border: 0; background: var(--bn-surface-2); font-size: var(--bn-fs-sm);
+          color: var(--bn-ink-2); white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: var(--bn-1); }
+  .frame[data-w='820'] .chip { height: 40px; }
+  .chip b { color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+  .summary .btn { --h: 40px; }
+
+  /* THE FILTER'S HEAD LINE: the count's own sentence, with its money, over the rows it names. */
+  .fhead { display: flex; align-items: center; gap: var(--bn-3); min-height: 40px; font-size: var(--bn-fs-base); color: var(--bn-ink-2); }
+  .fhead .say { flex: 1; min-width: 0; }
+  .fhead .say b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .groups { display: flex; flex-direction: column; gap: var(--bn-6); }
+  .none { font-size: var(--bn-fs-md); color: var(--bn-ink-2); padding: var(--bn-3) 0; display: flex; align-items: center; gap: var(--bn-2); }
+
+  @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }
+  @media (forced-colors: active) {
+    .field, .bar, .summary, .count { border: 1px solid CanvasText; }
+    .count[aria-pressed='true'] { outline: 2px solid Highlight; }
+    .row[data-go='true'] { border-left: 2px solid Highlight; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7l2-3h4l2 3"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h12l2-8H6"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></symbol>
+  <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M15 4l5 5-10 10H6l-3-3zM9 21h12M9 10l5 5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+</svg>
+
+<div class="meta">
+  <p class="sample" id="sample"><b>Sample.</b> Every name, count and price on this page is made up. No figure here is real.</p>
+  <p class="kind"><b>pricing-review-a-1. Designer kind: directed.</b> Direction: no separate list at all. Each row in the table shows its own change
+    (TCGplayer's price now, struck, then the new price in the row's field). The send bar shows only the one Send press and counts. Each count is a filter
+    on the list under the bar, not a popup: press it to see the rows that count is made of, in every group, folded or not.</p>
+  <div class="links" id="statelinks"></div>
+  <div class="links" id="framelinks"></div>
+  <div class="links cull" id="cull"></div>
+</div>
+<div class="frames" id="frames"></div>
+
+<script>
+const S = (id, cls = 'i') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`
+const fmt = (v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const money = (v) => `<span class="money">$${fmt(v)}</span>`
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
+/* ---------- state ---------- */
+const STATES = [
+  ['rest', 'At rest'], ['live', '554 live moves pressed'], ['all', '1,089 copies pressed (500+ rows)'], ['small', 'A small send (12 rows)'],
+  ['long', 'Long name'], ['falls', '65 falls pressed'], ['kept', '38 kept off pressed'],
+  ['failed', 'Failed send'], ['refused', 'Prices moved'], ['sent', 'Sent receipt'],
+]
+const OPTIONS = [['edge', 'Accent edge on rows this send carries'], ['strike', 'Strike through the old price'], ['livechip', 'A count for the live copies that move']]
+const st = HASH.get('s') || 'rest'
+const hidden = new Set((HASH.get('hide') || '').split(',').filter(Boolean))
+if (HASH.get('notes') === 'off') document.body.classList.add('nonotes')
+for (const h of hidden) document.body.classList.add('hide-' + h)
+const one = HASH.get('w')
+if (one) document.body.classList.add('one')
+
+const link = (patch) => {
+  const m = new Map(HASH); for (const [k, v] of Object.entries(patch)) { if (v === null) m.delete(k); else m.set(k, v) }
+  return '#' + [...m].map(([k, v]) => (v === '' ? k : `${k}=${v}`)).join('&')
+}
+document.getElementById('statelinks').innerHTML = '<span class="lbl">State</span>' + STATES.map(([k, l]) => `<a href="${link({ s: k })}" aria-current="${k === st}">${l}</a>`).join('')
+document.getElementById('framelinks').innerHTML = '<span class="lbl">Frame</span>' +
+  [['Both widths', null], ['1440', '1440'], ['820', '820']].map(([l, v]) => `<a href="${link({ w: v })}" aria-current="${(one || null) === v}">${l}</a>`).join('') +
+  '<span class="lbl" style="margin-left:16px">Theme</span>' + [['dark', 'Dark'], ['light', 'Light']].map(([t, l]) => `<a href="${link({ t })}" aria-current="${document.documentElement.dataset.theme === t}">${l}</a>`).join('') +
+  `<a href="${link({ notes: HASH.get('notes') === 'off' ? null : 'off' })}">${HASH.get('notes') === 'off' ? 'Show tags' : 'Hide tags'}</a>`
+document.getElementById('cull').innerHTML = '<span class="lbl">Options</span>' + OPTIONS.map(([k, l]) => {
+  const off = hidden.has(k); const next = new Set(hidden); off ? next.delete(k) : next.add(k)
+  return `<button type="button" id="opt-${k}" aria-pressed="${off}" onclick="location.hash='${link({ hide: [...next].join(',') || null })}'">${off ? 'Show' : 'Hide'}: ${l}</button>`
+}).join('')
+
+/* ---------- sample data: invented names and prices, in the worklist's own shapes ---------- */
+let seed = 7
+const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646 }
+const A = ['Vel', 'Kor', 'Ash', 'Thes', 'Bri', 'Gal', 'Mor', 'Quen', 'Sil', 'Tor', 'Ery', 'Dra', 'Fen', 'Hal', 'Iso', 'Jor', 'Lum', 'Nyx', 'Oro', 'Pel', 'Rhu', 'Sab', 'Ulm', 'Wen']
+const B = ['wyn', 'dar', 'mire', 'ith', 'oth', 'ael', 'ric', 'sa', 'vane', 'lore', 'ken', 'ova']
+const C = ['Scout', 'Warden', 'Lurker', 'Adept', 'Herald', 'Shard', 'Tender', 'Imp', 'Drake', 'Oracle', 'Sentry', 'Vow', 'Lantern', 'Rite', 'Glider', 'Toad', 'Recruit', 'Captain']
+const pick = (a) => a[Math.floor(rnd() * a.length)]
+const name = () => (rnd() < 0.55 ? `${pick(A)}${pick(B)}, ${pick(C)}` : rnd() < 0.5 ? `${pick(C)} of ${pick(A)}${pick(B)}` : `${pick(A)}${pick(B)} ${pick(C)}`)
+const cond = () => (rnd() < 0.35 ? 'Near Mint Foil' : 'Near Mint')
+
+/* Row shape: n name, c condition, live (live copies at TCGplayer), was (their price now), price (the new price), fresh (new copies),
+   from (suggested | typed | rule | none | kept), go (this send carries the row), why (the server's reason, or the client's copy sentence). */
+function make(kind, grp) {
+  const big = grp === 'needs'
+  const base = big ? 25 + rnd() * 140 : 0.14 + rnd() * 4
+  const r = { n: name(), c: cond(), grp, live: 0, was: null, price: base.toFixed(2), fresh: 0, from: grp === 'rule' ? 'rule' : 'suggested', go: true, why: '' }
+  if (kind === 'move') {
+    r.live = 1 + Math.floor(rnd() * 6); r.fresh = 1 + Math.floor(rnd() * 2)
+    if (big) { r.was = (base * 1.08).toFixed(2) } else { r.was = ['0.15', '0.15', '0.16', '0.20', '0.15'][Math.floor(rnd() * 5)]; r.price = '0.14' }
+    r.why = big ? `${plural(r.fresh, 'new copy', 'new copies')}, worth $25.00 or more` : plural(r.fresh, 'new copy', 'new copies')
+  } else if (kind === 'new') {
+    r.fresh = 1 + Math.floor(rnd() * 4)
+    r.why = big ? `${plural(r.fresh, 'new copy', 'new copies')}, worth $25.00 or more` : plural(r.fresh, 'new copy', 'new copies')
+  } else if (kind === 'fall') {
+    r.live = 1; r.was = (base * (1.2 + rnd() * 0.6)).toFixed(2)
+    r.why = pick(['unsold 81 days, priced 31% over market', 'market down 26% since listed', 'unsold 95 days, priced 24% over market'])
+  } else if (kind === 'rise') {
+    r.live = 1; r.was = (base * 0.8).toFixed(2)
+    r.why = pick(['market up 22% since listed', 'market up 18% since listed'])
+  } else if (kind === 'typed') {
+    r.from = 'typed'; r.live = rnd() < 0.5 ? 1 : 0; r.was = r.live ? (base * 1.15).toFixed(2) : null; r.fresh = r.live ? 0 : 1
+    r.why = 'your price'
+  } else if (kind === 'kept') {
+    r.from = 'kept'; r.go = false; r.live = 1 + Math.floor(rnd() * 3); r.was = (base * 1.1).toFixed(2); r.why = pick(['kept off: bullish', 'kept off: a later batch', 'kept off'])
+  }
+  return r
+}
+
+/* At rest: Needs You, the first 12 of 29. Each row shows its own change. */
+const NEEDS = [
+  { n: 'Vessa, Tidebound Oracle', c: 'Near Mint Foil', live: 1, was: '84.95', price: '82.86', from: 'suggested', go: true, tick: true, why: 'unsold 95 days, priced 18% over market; others list at $72.00 with shipping' },
+  { n: 'Korrath the Unbroken', c: 'Near Mint', live: 2, was: '55.20', price: '52.60', fresh: 3, from: 'rule', go: false, tick: false, why: '3 new copies, worth $25.00 or more' },
+  { n: 'Archmagister Quellyn of the Ninth Ember Courts, Alternate Art Showcase', c: 'Near Mint Foil', live: 1, was: '389.00', price: '311.20', from: 'suggested', go: true, tick: true, why: 'market down 41% since listed; unsold 81 days, priced 64% over market', id: 'row-long' },
+  { n: 'Sable Mire Lurker', c: 'Near Mint', live: 0, was: null, price: '', fresh: 2, from: 'none', go: false, tick: null, why: 'no market price yet', tone: 'warn' },
+  { n: 'Ilyra, Starwake Duelist', c: 'Near Mint Foil', live: 1, was: '164.99', price: '97.40', from: 'typed', go: true, tick: null, why: 'market down 39% since listed; unsold 81 days' },
+  { n: 'Hollow Crown Sentinel', c: 'Near Mint', live: 0, was: null, price: '64.00', fresh: 1, from: 'typed', go: true, tick: null, why: 'typed 40% over market' },
+  { n: 'Garrow, Pridestalker', c: 'Near Mint Foil', live: 1, was: '1195.99', price: '722.61', from: 'suggested', go: false, tick: false, why: 'unsold 81 days, priced 90% over market; others list at $384.96 with shipping' },
+  { n: 'Ember-Wreathed Phoenix', c: 'Near Mint', live: 0, was: null, price: '31.20', fresh: 1, from: 'rule', go: true, tick: true, why: '1 new copy, worth $25.00 or more' },
+  { n: 'Thessaly Mistweaver', c: 'Near Mint', live: 2, was: '47.50', price: '58.10', from: 'suggested', go: false, tick: false, why: 'market up 22% since listed' },
+  { n: 'Rook of the Gilded Spire', c: 'Near Mint Foil', live: 1, was: '164.99', price: '157.93', from: 'suggested', go: false, tick: false, why: 'unsold 95 days, priced 20% over market' },
+  { n: 'Wren, Ashfall Scout', c: 'Near Mint', live: 3, was: '29.99', price: '27.40', fresh: 2, from: 'rule', go: true, tick: true, why: '2 new copies, worth $25.00 or more' },
+  { n: 'Dusk Harrier', c: 'Near Mint Foil', live: 1, was: '41.00', price: '36.10', from: 'suggested', go: false, tick: false, why: 'unsold 81 days, priced 31% over market' },
+]
+NEEDS.forEach((r) => { r.grp = 'needs' })
+/* The long-name state: the 70-character name against the widest change a row can show (a four-figure price, struck, with its arrow). */
+if (st === 'long') Object.assign(NEEDS[2], { live: 2, was: '1199.99', price: '1049.00', fresh: 1, why: '1 new copy, worth $25.00 or more; market down 12% since listed' })
+
+/* ---------- the day's figures: the send bar's counts, each with its own sentence and the rows it is made of ---------- */
+const BIG = {
+  label: 'Send All 282 SKUs, 554 Live Copies Move to New Prices',
+  counts: [
+    { k: 'all', n: 1089, long: 'copies', short: 'copies', head: (c) => `<b>1,089</b> copies ready to send, in ${c} cards.`, groups: [['needs', 9, 'mix'], ['sug', 84, 'mix'], ['rule', 519, 'mix']] },
+    { k: 'new', n: 878, long: 'new', short: 'new', head: () => `<b>878</b> new, listing for ${money('35.42')}.`, groups: [['needs', 6, 'new'], ['rule', 402, 'new']] },
+    { k: 'live', n: 554, long: 'live moves', short: 'live', head: (c) => `<b>554</b> live copies move to new prices, in ${c} cards.`, groups: [['needs', 3, 'move'], ['rule', 208, 'move']] },
+    { k: 'rises', n: 19, long: 'rises', short: 'rises', head: () => `<b>19</b> rises, up ${money('0.32')} in all.`, groups: [['sug', 19, 'rise']] },
+    { k: 'falls', n: 65, long: 'falls', short: 'falls', head: () => `<b>65</b> falls, down ${money('0.98')} in all.`, groups: [['needs', 2, 'fall'], ['sug', 63, 'fall']] },
+    { k: 'typed', n: 127, long: 'typed', short: 'typed', head: () => `<b>127</b> typed by you, listing for ${money('929.34')}.`, groups: [['needs', 4, 'typed'], ['rule', 71, 'typed']] },
+    { k: 'kept', n: 38, long: 'kept off', short: 'kept off', off: true, head: () => `<b>38</b> kept off TCGplayer, not in this send.`, groups: [['needs', 3, 'kept'], ['sug', 7, 'kept'], ['rule', 21, 'kept']] },
+  ],
+}
+const SMALL = {
+  label: 'Send All 9 SKUs, 6 Live Copies Move to New Prices',
+  counts: [
+    { k: 'all', n: 14, long: 'copies', short: 'copies', head: (c) => `<b>14</b> copies ready to send, in ${c} cards.`, groups: [['needs', 2, 'mix'], ['sug', 4, 'mix'], ['rule', 6, 'mix']] },
+    { k: 'new', n: 7, long: 'new', short: 'new', groups: [] },
+    { k: 'live', n: 6, long: 'live moves', short: 'live', groups: [] },
+    { k: 'rises', n: 1, long: 'rise', short: 'rise', groups: [] },
+    { k: 'falls', n: 4, long: 'falls', short: 'falls', groups: [] },
+    { k: 'typed', n: 2, long: 'typed', short: 'typed', groups: [] },
+    { k: 'kept', n: 3, long: 'kept off', short: 'kept off', off: true, groups: [] },
+  ],
+}
+const GROUP = { needs: ['Needs You', 'Nothing here goes until you tick it or type a price.'], sug: ['Suggested Changes', 'Ticked rows go with the next send.'], rule: ['Going at the Rule', 'These go at your rule, at the floor, or at a price you typed.'] }
+const PAGE = 50
+
+const pressed = { live: 'live', all: 'all', small: 'all', falls: 'falls', kept: 'kept' }[st] || null
+const day = st === 'small' ? SMALL : BIG
+
+/* ---------- pieces ---------- */
+function shell(body) {
+  const nav = [['home', 'Home'], ['camera', 'Capture'], ['inbox', 'Review'], ['tag', 'Pricing', true], ['cart', 'Orders'], ['truck', 'Shipping'], ['dollar', 'Sales'], ['box', 'Inventory'], ['grid', 'Codes'], ['layers', 'Slabs']]
+  return `<div class="app"><nav class="side" aria-label="Screens"><div class="brand">番<span>地 Banchi</span></div>
+    ${nav.map(([i, l, cur], k) => (k === 4 || k === 7 ? '<div class="navsep"></div>' : '') + `<div class="nav" ${cur ? 'aria-current="page"' : ''}>${S(i)}<span>${l}</span></div>`).join('')}
+    <div class="navsep"></div><div class="nav">${S('moon')}<span>Theme</span></div></nav>
+    <main class="main">${body}</main></div>`
+}
+
+function head() {
+  return `<div class="head">
+    <h1 class="title">${S('tag')}Pricing</h1>
+    <button class="btn ghost asof" aria-expanded="false"><span class="pre">Prices as of&nbsp;</span><b>5:15 AM</b>${S('chev', 'i chev')}</button>
+    <span class="grow"></span>
+    <button class="btn ghost" aria-label="Which runs to price">${S('layers')}All${S('chev', 'i chev')}</button>
+    <button class="btn ghost icon" aria-label="Search this list (/)" title="Search this list (/)">${S('search')}</button>
+    <button class="btn ghost icon" aria-label="Clear typed prices" title="Clear typed prices">${S('eraser')}</button>
+    <button class="btn ghost icon" aria-label="Undo (U)" title="Undo (U)">${S('undo')}</button>
+    <button class="btn ghost icon" aria-label="Read the list again" title="Read the list again">${S('reload')}</button>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="tagged" style="display:flex;gap:8px"><span class="tag new">New: Download and Refresh leave the bar</span>
+    <button class="btn quiet door" aria-label="Download the file" title="Download the file">${S('download')}<span class="word">Download</span></button>
+    <button class="btn quiet door" aria-label="Refresh what is live" title="Refresh what is live">${S('refresh')}<span class="word">Refresh</span></button></span>
+  </div>`
+}
+
+function counts() {
+  const chips = day.counts.map((c) => {
+    const on = pressed === c.k
+    const full = c.k === 'live' ? `${c.n.toLocaleString('en-US')} live copies move to new prices` : `${c.n.toLocaleString('en-US')} ${c.long}`
+    const icon = c.off ? S('lock') : ''
+    return (c.off ? '<span class="gap"></span><span class="div" aria-hidden="true"></span>' : '') +
+      `<button class="count" id="count-${c.k}" data-k="${c.k}" aria-pressed="${on}" title="${on ? 'Show Needs You again' : 'Show only these rows'}: ${full}">${icon}<b>${c.n.toLocaleString('en-US')}</b><span class="long">${c.long}</span><span class="short">${c.short}</span></button>`
+  }).join('')
+  return `<div class="counts tagged" id="counts" role="group" aria-label="Show the rows this send carries"><span class="tag new below">New: counts only. Each one filters the list under the bar</span>${chips}</div>`
+}
+
+function slot() {
+  if (st === 'failed') {
+    return `<div class="answer bad" id="refusal" role="alert">${S('alert')}<span class="say">Banchi could not read what is live at TCGplayer, so nothing was sent.</span>
+      <button class="btn ghost icon info" aria-label="What the server said" title="What the server said: live_check_failed, the TCGplayer session answered 401.">${S('info')}</button>
+      <button class="btn sm">${S('refresh')}Try again</button></div>`
+  }
+  if (st === 'refused') {
+    return `<div class="answer warn" id="refusal" role="alert">${S('alert')}<span class="say">TCGplayer's price is not the one this list showed.</span>
+      <button class="count" aria-pressed="true" id="count-moved" title="Show Needs You again: 3 cards"><b>3</b>cards</button>
+      <button class="btn sm">Send These Prices</button></div>`
+  }
+  if (st === 'sent') {
+    return `<div class="answer ok" id="receipt" role="status">${S('check')}<span class="say">1,089 copies went live at 6:02 PM. Banchi checks TCGplayer again after 6:32 PM.</span></div>
+      <button class="count" data-k="kept" aria-pressed="false" title="Show only these rows: 38 kept off">${S('lock')}<b>38</b><span>kept off</span></button>`
+  }
+  return counts()
+}
+
+function bar() {
+  const nothing = st === 'sent'
+  const label = nothing ? 'Send' : day.label
+  return `<div class="bar tagged" id="sendbar" role="region" aria-label="Send to TCGplayer"><span class="tag left">Today: the Send press and its words</span>
+    <button class="btn primary send" ${nothing ? 'disabled title="Nothing is ready to send. Tick a row or type a price."' : ''}>${S('send')}<span>${label}</span></button>
+    <div class="slot">${slot()}</div>
+  </div>`
+}
+
+function nameCell(r) {
+  const short = r.c && r.c.includes('Foil') ? 'Foil' : ''
+  const c = r.c ? `<span class="cond"><span class="long">${r.c}</span><span class="short">${short}</span></span>` : ''
+  return `<span class="id"><a class="name" href="#" title="${esc(r.n)}">${esc(r.n)}</a>${c}</span>`
+}
+
+/* THE ROW'S OWN CHANGE. A row this send moves: "2 live at $0.15", struck, and an arrow to the field. A row that waits: TCGplayer's price, plain.
+   A new copy with nothing live: "new". A kept-off row: the lock and TCGplayer's price. */
+function change(r, tagIt) {
+  const tag = tagIt ? '<span class="tag new">New: the row\'s own change</span>' : ''
+  if (r.refusedLive) {
+    return `<span class="chg tagged" data-go="true" data-tone="warn" title="TCGplayer shows $${fmt(r.refusedLive)} now">${tag}<span class="lw"><span class="lw-long">${r.live} live now&nbsp;</span><span class="lw-short">now</span></span><span class="was">$${fmt(r.refusedLive)}</span>${S('arrow')}</span>`
+  }
+  if (r.from === 'kept') {
+    return `<span class="chg" data-k="kept">${S('lock')}<span class="lw"><span class="lw-long">${r.live} live at&nbsp;</span><span class="lw-short">${r.live} at</span></span><span class="was">$${fmt(r.was)}</span></span>`
+  }
+  if (!r.live) return `<span class="chg tagged" data-k="new">${tag}new</span>`
+  const go = !!r.go
+  const words = go ? `${plural(r.live, 'live copy', 'live copies')} move from $${fmt(r.was)} to $${fmt(r.price)}` : `${plural(r.live, 'live copy', 'live copies')} stay at $${fmt(r.was)} until this row is ticked`
+  return `<span class="chg tagged" data-go="${go}" title="${words}" aria-label="${words}">${tag}<span class="lw"><span class="lw-long">${r.live} live at&nbsp;</span><span class="lw-short">${r.live} at</span></span><span class="was">$${fmt(r.was)}</span>${go ? S('arrow') : `<span style="width:14px"></span>`}</span>`
+}
+
+function field(r) {
+  const val = r.price === '' ? '' : fmt(r.price).replace(/,/g, '')
+  const from = r.from === 'kept' ? 'kept' : r.from === 'none' ? 'none' : r.from === 'typed' ? 'typed' : r.go ? 'set' : 'idle'
+  return `<label class="field" data-from="${from}"><span class="cur" aria-hidden="true">$</span><input value="${val}" placeholder="Price" aria-label="Price for ${esc(r.n)}" inputmode="decimal" ${r.from === 'kept' ? 'disabled' : ''} /><span class="mark">${r.from === 'typed' ? S('check') : ''}</span></label>`
+}
+
+function row(r, tagIt) {
+  const tick = r.tick === null || r.tick === undefined || r.grp === 'rule' || r.from === 'kept' ? '<span class="tick"></span>'
+    : `<label class="tick"><input type="checkbox" ${r.tick ? 'checked' : ''} aria-label="Send the new price for ${esc(r.n)}" /></label>`
+  const short = (r.why || '').split(/[;,]/)[0], long = (r.why || '').split(';')[0]
+  const tone = r.tone || (r.refusedLive ? 'warn' : '')
+  return `<div class="row" ${r.id ? `id="${r.id}"` : ''} data-go="${!!r.go}">${tick}${nameCell(r)}${change(r, tagIt)}${field(r)}<span class="why" data-tone="${tone}" title="${esc(r.why || '')}"><span class="s">${esc(short)}</span><span class="l">${esc(long)}</span></span>
+    <button class="btn ghost icon more" aria-expanded="false" aria-label="Details for ${esc(r.n)}">${S('chev', 'i chev')}</button></div>`
+}
+
+function needs(list, total, tagFirst) {
+  const shown = list.slice(0, 12)
+  const left = total - shown.length
+  return `<section class="group" data-g="needs" id="needs" aria-label="Needs you">
+    <div class="ghead"><h2 class="gtitle">Needs You</h2><span class="gcount">${total}</span><span class="glede">Nothing here goes until you tick it or type a price.</span></div>
+    <div class="rows">${shown.map((r, i) => row(r, tagFirst && i === 0)).join('')}
+      ${left > 0 ? `<button class="btn ghost fold" aria-expanded="false">${S('chev')}Show ${left} more that need you</button>` : ''}</div></section>`
+}
+
+function summary() {
+  return `<div class="summary" id="summary"><span class="lead">1,244 more</span>
+    <span class="chips"><button class="chip"><b>402</b> suggested</button><button class="chip"><b>842</b> at your rule</button><button class="chip"><b>221</b> left out</button></span>
+    <button class="btn quiet" aria-expanded="false">Show the Rest${S('chev', 'i chev')}</button></div>`
+}
+
+/* THE FILTERED LIST: the count's sentence, then every row it is made of, in its own group, folded or not. Same rows, same columns as at rest. */
+function filtered(key) {
+  const c = day.counts.find((x) => x.k === key)
+  const cards = c.groups.reduce((t, g) => t + g[1], 0)
+  const groups = c.groups.map(([g, n, kind], gi) => {
+    /* A mixed filter draws each group's own kinds: suggested changes are live price changes; the rule and Needs You carry new copies. */
+    const kinds = kind !== 'mix' ? [kind] : g === 'sug' ? ['fall', 'fall', 'rise', 'fall'] : ['move', 'new', 'move', 'typed', 'new', 'move']
+    const rows = []
+    for (let i = 0; i < Math.min(n, PAGE); i++) {
+      const r = g === 'needs' && kind === 'move' && i === 0 ? Object.assign({}, NEEDS[10]) : make(kinds[i % kinds.length], g)
+      if (g === 'needs' && r.from !== 'kept') r.tick = r.from === 'typed' ? null : true
+      rows.push(row(r, gi === 0 && i === 0 && key !== 'kept'))
+    }
+    const left = n - Math.min(n, PAGE)
+    return `<section class="group" data-g="${g}" aria-label="${GROUP[g][0]}"><div class="ghead"><h2 class="gtitle">${GROUP[g][0]}</h2><span class="gcount">${n}</span><span class="glede">${GROUP[g][1]}</span></div>
+      <div class="rows">${rows.join('')}${left > 0 ? `<button class="btn ghost fold">${S('chev')}${left > PAGE ? `Show ${PAGE} more, ${left} left` : `Show ${left} more`}</button>` : ''}</div></section>`
+  }).join('')
+  return `<div class="fhead tagged" id="filterhead" aria-live="polite"><span class="tag new">New: the count's own sentence, over the rows it is made of</span>
+      <span class="say">${c.head(cards)}</span>
+      <button class="btn ghost" id="show-needs">${S('x')}Show Needs You</button></div>
+    <div class="groups">${groups}</div>`
+}
+
+function refusedRows() {
+  const rows = [
+    { n: 'Brinecut Leviathan', c: 'Near Mint Foil', grp: 'sug', live: 1, was: '24.99', refusedLive: '22.03', price: '30.00', from: 'suggested', go: true, why: 'list showed $24.99' },
+    { n: 'Ondrel, Saltworn Captain', c: 'Near Mint', grp: 'sug', live: 2, was: '3.10', refusedLive: '2.85', price: '2.60', from: 'suggested', go: true, why: 'list showed $3.10' },
+    { n: 'Glasswing Matriarch', c: 'Near Mint', grp: 'rule', live: 4, was: '0.15', refusedLive: '0.18', price: '0.14', from: 'rule', go: true, why: 'list showed $0.15' },
+  ]
+  return `<div class="fhead" id="filterhead" aria-live="polite"><span class="say"><b>3</b> cards whose price at TCGplayer moved since this list was read. Each row shows TCGplayer's price now.</span>
+      <button class="btn ghost" id="show-needs">${S('x')}Show Needs You</button></div>
+    <div class="groups"><section class="group" data-g="sug"><div class="ghead"><h2 class="gtitle">Suggested Changes</h2><span class="gcount">2</span></div><div class="rows">${row(rows[0], true)}${row(rows[1])}</div></section>
+    <section class="group" data-g="rule"><div class="ghead"><h2 class="gtitle">Going at the Rule</h2><span class="gcount">1</span></div><div class="rows">${row(rows[2])}</div></section></div>`
+}
+
+function page() {
+  let body
+  if (st === 'refused') body = refusedRows()
+  else if (pressed) body = filtered(pressed)
+  else if (st === 'sent') {
+    const left = NEEDS.filter((r) => !r.go).map((r) => Object.assign({}, r))
+    body = needs(left, 17, false) + summary()
+  } else body = needs(NEEDS, 29, true) + summary()
+  return `<div class="pg">${head()}${bar()}${body}</div>`
+}
+
+const widths = one ? [one] : ['1440', '820']
+document.getElementById('frames').innerHTML = widths.map((w) => `<div><p class="frame-cap">${w} wide, ${document.documentElement.dataset.theme}, state ${st}</p>
+  <div class="frame" data-w="${w}">${shell(page())}<div class="foldmark"><span>900px: the bottom of a ${w} x 900 window</span></div></div></div>`).join('')
+/* The long-name state scrolls its row into view. y=N scrolls the page on load, so a shot can check what stays pinned. */
+if (HASH.has('y')) addEventListener('load', () => scrollTo(0, Number(HASH.get('y')) || 0))
+if (st === 'long') document.querySelectorAll('#row-long').forEach((el) => { el.style.background = 'var(--bn-accent-tint)' })
+/* In the mockup, a count press follows its own deep link. */
+document.querySelectorAll('.count[data-k]').forEach((b) => b.addEventListener('click', () => {
+  const k = b.dataset.k, map = { live: 'live', all: 'all', falls: 'falls', kept: 'kept' }
+  location.hash = link({ s: b.getAttribute('aria-pressed') === 'true' ? 'rest' : (map[k] || st) })
+}))
+document.querySelectorAll('#show-needs').forEach((b) => b.addEventListener('click', () => { location.hash = link({ s: 'rest' }) }))
+addEventListener('hashchange', () => location.reload())
+</script>
+</body>
+</html>
