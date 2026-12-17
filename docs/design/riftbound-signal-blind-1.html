@@ -260,10 +260,6 @@ button, input, select { font: inherit; color: inherit; }
       <span class="opt" data-opt="verdict"><button data-words="verdict">Verdict words</button><button class="hide" data-hide-words="verdict" aria-label="Hide the verdict words option">×</button></span>
       <span class="opt" data-opt="group"><button data-words="group">Group words</button><button class="hide" data-hide-words="group" aria-label="Hide the group words option">×</button></span>
     </div>
-    <div class="seg" id="stalemode"><span>Stale read</span>
-      <span class="opt" data-opt="move"><button data-stale="move">Moves to can't call</button><button class="hide" data-hide-stale="move" aria-label="Hide the moves option">×</button></span>
-      <span class="opt" data-opt="keep"><button data-stale="keep">Stays, hatched</button><button class="hide" data-hide-stale="keep" aria-label="Hide the stays option">×</button></span>
-    </div>
     <div class="seg"><span>Marks</span><button id="marksBtn">Today and New</button></div>
   </div>
 </div>
@@ -305,10 +301,12 @@ const WORDS = {
   verdict: { hold: "Worth holding", watch: "Look closer", go: "Let go", cant: "Can't call", hs: "Hold", ws: "Look", gs: "Let go", cs: "Can't" },
   group: { hold: "Staple", watch: "Meta-dependent", go: "Outclassed or banned", cant: "Unknown or stale", hs: "Staple", ws: "Meta", gs: "Out", cs: "Unknown" },
 };
+function counts() { return S.s === "stale" ? { hold: 0, watch: 0, go: 0, cant: 1062 } : COUNTS; }
+function subs() { return S.s === "stale" ? { hold: "", watch: "", go: "", cant: "Every card, until the next weekly read" } : SUBS; }
 const SUBS = { hold: "Staple, read fresh, medium or high confidence", watch: "Value follows which champion wins", go: "110 outclassed, 12 banned", cant: "500 unknown, 8 stale or low confidence" };
 const STATES = { loaded: "Loaded", loading: "Loading", failed: "Read failed", stale: "Stale read", empty: "Empty list", filtered: "Filter emptied" };
 
-let S = { c: "ledger", s: "loaded", t: null, w: "1440", words: "verdict", stale: "move", marks: "1", hide: "", lv: "", lf: "", open: null };
+let S = { c: "ledger", s: "loaded", t: null, w: "1440", words: "verdict", marks: "1", hide: "", lv: "", lf: "", open: null };
 
 function readHash() {
   const h = new URLSearchParams(location.hash.slice(1));
@@ -331,7 +329,7 @@ function isStale(c) { return S.s === "stale" || c.age > STALE_DAYS; }
 // Precedence: failed read, stale, unknown, low confidence, then the group.
 function verdict(c) {
   if (S.s === "failed") return "none";
-  if (isStale(c) && S.stale === "move") return "cant";
+  if (isStale(c)) return "cant";
   if (c.g === "unknown" || c.c === 1) return "cant";
   if (c.g === "staple") return "hold";
   if (c.g === "meta") return "watch";
@@ -376,7 +374,7 @@ function evidence(c) {
   else if (c.g === "unknown") say = `Not enough deck data to call ${c.n}. Treat it as unread, not as safe to hold.`;
   else if (c.g === "meta") say = c.champ ? `${c.n} follows one champion. Its value moves with that champion's event wins.` : `${c.n} is played in a few strong decks. Its value follows which champion wins.`;
   else say = d && !d.up ? `${c.n} is in many decks, but its share is falling: ${pct(d.s3)} of decks over 3 months, ${pct(d.s7)} in the last 7 days.` : `${c.n} is in many decks, and its share holds or rises.`;
-  if (isStale(c)) say = `The last read of ${c.n} is ${S.s === "stale" ? "25 days" : "5 weeks"} old. It was a staple then. Until a new read, it is not called.`;
+  if (isStale(c)) say = `The last read of ${c.n} is ${S.s === "stale" ? "25 days" : "5 weeks"} old. It was ${{ staple: "a staple", meta: "meta-dependent", outclassed: "outclassed", banned: "banned", unknown: "unknown" }[c.g]} then. Until a new read, it is not called.`;
   const bars = c.d3 != null ? bar("3 months", c.d3, TOTAL_3M, c.d3 / TOTAL_3M) + (c.d7 != null ? bar("Last 7 days", c.d7, TOTAL_7D, c.d7 / TOTAL_7D) : "") : `<p class="muted">No deck count in this read.</p>`;
   return `<div class="stack"><p>${say}</p><p class="muted" style="font-size:var(--text-s)">${["", "Low", "Medium", "High"][c.c]} confidence. Read ${isStale(c) ? (S.s === "stale" ? "25 days" : "5 weeks") : c.age + " days"} ago.</p></div><div class="stack">${bars}</div>`;
 }
@@ -393,7 +391,7 @@ function visibleCards(filter) {
 }
 function banner() {
   if (S.s === "failed") return `<div class="banner fail" role="alert"><span>The weekly play read did not load, so no card has a signal now. Prices are current.</span><button class="btn">Read again</button></div>`;
-  if (S.s === "stale") return `<div class="banner note" role="status"><span>The last play read is 25 days old. Every signal is stale until the next weekly read, so no card shows as worth holding. A dashed outline marks where a card sat at that read.</span></div>`;
+  if (S.s === "stale") return `<div class="banner note" role="status"><span>The last play read is 25 days old. Every signal is stale until the next weekly read, so no card shows as worth holding.${S.c === "drift" ? " A dashed outline marks where a card sat at that read." : ""}</span></div>`;
   return "";
 }
 function head(extraRight) {
@@ -414,7 +412,7 @@ function ledger() {
   const view = (k, label, n, sub, always) => `<button aria-current="${filter === k}" data-lv="${k}">${k === "all" ? '<span></span>' : glyph(k)}<span>${label}</span><span class="n">${showCounts || always ? n : "?"}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</button>`;
   const side = S.s === "empty" ? "" : `<aside class="ledger-side" data-mark="New: views by play signal">
     <p class="side-h">Views</p>
-    <nav class="views" aria-label="Views">${view("all", "All cards", "1,062", null, true)}${["hold", "watch", "go", "cant"].map(k => view(k, W[k], COUNTS[k].toLocaleString(), SUBS[k])).join("")}</nav>
+    <nav class="views" aria-label="Views">${view("all", "All cards", "1,062", null, true)}${["hold", "watch", "go", "cant"].map(k => view(k, W[k], counts()[k].toLocaleString(), subs()[k])).join("")}</nav>
     <p class="disclaim side-extra">The play signal is your read of tournament decks. It is not investment advice, and it is never a price.</p>
   </aside>`;
   const tools = `<div class="cluster"><input class="search" aria-label="Search cards" placeholder="Search name or set number" value="${S.s === "filtered" ? "Vault Dragon" : ""}"><select class="select" aria-label="Sort"><option>Sort: play signal</option><option>Sort: market price</option><option>Sort: decks, last 7 days</option><option>Sort: name</option></select></div>`;
@@ -425,9 +423,8 @@ function ledger() {
     const rows = S.s === "loading" ? Array.from({ length: 12 }, () => `<div class="lrow"><span class="thumb" style="background:var(--surface-sunk);border:0"></span><span class="skel" style="width:60%"></span><span class="skel"></span><span class="skel" style="width:70%"></span><span class="skel"></span><span class="skel"></span><span class="skel" style="width:80%"></span><span></span></div>`).join("")
       : visibleCards(filter).map(c => {
         const v = verdict(c), open = S.open === c.n;
-        const hatchKeep = isStale(c) && S.stale === "keep";
         const sig = v === "none" ? `<div class="sig none c-sig">${glyph("none")}<span class="txt" aria-label="No signal"></span></div>`
-          : `<div class="sig c-sig">${hatchKeep ? glyph("cant") : glyph(v, c.g)}<span class="txt">${d0(c)}${sigText(c)}</span>${confMeter(c.c)}</div>`;
+          : `<div class="sig c-sig">${glyph(v, c.g)}<span class="txt">${d0(c)}${sigText(c)}</span>${confMeter(c.c)}</div>`;
         return `<div class="lrow" role="row" tabindex="0" aria-expanded="${open}" data-open="${c.n}" data-v="${v}">
           <span class="c-thumb">${thumb(c)}</span>
           <span class="cardname c-name"><b data-qty="×${c.q}">${c.n}</b><span>${c.set} ${c.r}</span></span>
@@ -453,7 +450,7 @@ function drift() {
   const W = WORDS[S.words];
   const filter = S.lf || "all";
   const showCounts = !(S.s === "loading" || S.s === "failed");
-  const lanebtn = k => `<div class="lanehead"><button class="lanebtn" aria-pressed="${filter === k}" data-lf="${k}">${""}<span class="lt">${glyph(k)}<span class="lname">${W[k]}</span><span class="lshort">${W[k[0] + "s"] || ""}</span></span><span class="lc muted">${showCounts ? COUNTS[k].toLocaleString() : "?"}</span></button></div>`;
+  const lanebtn = k => `<div class="lanehead"><button class="lanebtn" aria-pressed="${filter === k}" data-lf="${k}">${""}<span class="lt">${glyph(k)}<span class="lname">${W[k]}</span><span class="lshort">${W[k[0] + "s"] || ""}</span></span><span class="lc muted">${showCounts ? counts()[k].toLocaleString() : "?"}</span></button></div>`;
   const tools = `<div class="cluster"><input class="search" aria-label="Search cards" placeholder="Search name or set number" value="${S.s === "filtered" ? "Vault Dragon" : ""}">${filter !== "all" ? `<button class="btn" data-lf="all">Show all lanes</button>` : ""}</div>`;
   let body;
   if (S.s === "empty" || S.s === "filtered") body = emptyBlock();
@@ -463,19 +460,18 @@ function drift() {
     const rows = S.s === "loading" ? Array.from({ length: 12 }, () => `<div class="drow"><span class="cell"><span class="thumb" style="background:var(--surface-sunk);border:0"></span></span><span class="cell"><span class="skel" style="width:60%"></span></span><span class="cell c-qty"></span>${LANES.map(l => `<span class="cell lane" data-l="${l}"></span>`).join("")}<span class="cell"><span class="skel" style="width:100%"></span></span><span class="cell c-ask"></span><span class="cell c-note"><span class="skel" style="width:80%"></span></span><span class="cell"></span></div>`).join("")
       : visibleCards(filter).map(c => {
         const v = verdict(c), d = direction(c), open = S.open === c.n;
-        const keepHatch = isStale(c) && S.stale === "keep";
         const lean = d && v !== "go" && !isStale(c) ? (d.up ? "lean-up" : "lean-down") : "";
         const chipTxt = `${d0(c)}<span class="ctext">${sigText(c)}</span>`;
         const lanes = LANES.map(l => {
           let inner = "";
           if (v === "none") inner = "";
-          else if (l === v) inner = `<span class="chip">${keepHatch ? glyph("cant") : glyph(v, c.g)}${chipTxt}</span>`;
-          else if (isStale(c) && S.stale === "move" && l === groupLane(c)) inner = `<span class="chip ghost" title="Where it sat at the last read" aria-label="Where it sat at the last read">&#8203;</span>`;
+          else if (l === v) inner = `<span class="chip">${glyph(v, c.g)}${chipTxt}</span>`;
+          else if (isStale(c) && l === groupLane(c)) inner = `<span class="chip ghost" title="Where it sat at the last read" aria-label="Where it sat at the last read">&#8203;</span>`;
           return `<span class="cell lane ${l === v ? lean : ""}" data-l="${l}">${inner}</span>`;
         }).join("");
         return `<div class="drow" role="row" tabindex="0" aria-expanded="${open}" data-open="${c.n}">
           <span class="cell">${thumb(c)}</span>
-          <span class="cell c-name"><span class="cardname"><b data-qty="×${c.q}">${c.n}</b><span>${c.set} ${c.r}</span><span class="note-in">${c.why}</span></span></span>
+          <span class="cell c-name"><span class="cardname"><b data-qty="×${c.q}">${c.n}</b><span>${c.set} ${c.r}</span><span class="note-in">${c.g === "outclassed" || c.g === "banned" ? sigText(c) + ". " : ""}${c.why}</span></span></span>
           <span class="cell num c-qty" style="justify-content:flex-end">${c.q}</span>
           ${lanes}
           <span class="cell num c-mkt" style="justify-content:flex-end"><span class="both" style="display:flex;flex-direction:column;align-items:flex-end">${money(c.m)}<span class="ask-in">ask ${money(c.a)}</span></span></span>
@@ -496,7 +492,6 @@ function render() {
   if (hidden.includes(S.c)) S.c = ["ledger", "drift"].find(c => !hidden.includes(c)) || S.c;
   document.querySelectorAll("#concepts .opt").forEach(o => o.hidden = hidden.includes(o.dataset.opt));
   document.querySelectorAll("#words .opt").forEach(o => o.hidden = hidden.includes("w-" + o.dataset.opt));
-  document.querySelectorAll("#stalemode .opt").forEach(o => o.hidden = hidden.includes("s-" + o.dataset.opt));
   if (S.t) document.documentElement.dataset.theme = S.t; else delete document.documentElement.dataset.theme;
   const frame = document.getElementById("frame");
   frame.style.width = S.w + "px";
@@ -509,7 +504,6 @@ function render() {
   press("#themes [data-t]", "t", theme);
   press("#widths [data-w]", "w", S.w);
   press("#words [data-words]", "words", S.words);
-  press("#stalemode [data-stale]", "stale", S.stale);
   document.getElementById("marksBtn").setAttribute("aria-pressed", String(S.marks === "1"));
   writeHash();
 }
@@ -522,13 +516,11 @@ document.addEventListener("click", e => {
   const hide = k => { const h = S.hide ? S.hide.split(",") : []; h.push(k); S.hide = h.join(","); };
   if (ds.hide) hide(ds.hide);
   else if (ds.hideWords) { hide("w-" + ds.hideWords); S.words = ds.hideWords === "verdict" ? "group" : "verdict"; }
-  else if (ds.hideStale) { hide("s-" + ds.hideStale); S.stale = ds.hideStale === "move" ? "keep" : "move"; }
   else if (ds.c) S.c = ds.c;
   else if (ds.s) S.s = ds.s;
   else if (ds.t) S.t = ds.t;
   else if (ds.w) S.w = ds.w;
   else if (ds.words) S.words = ds.words;
-  else if (ds.stale) S.stale = ds.stale;
   else if (ds.lv) S.lv = ds.lv;
   else if (ds.lf) S.lf = ds.lf;
   else if (b.id === "marksBtn") S.marks = S.marks === "1" ? "0" : "1";

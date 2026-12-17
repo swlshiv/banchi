@@ -8,7 +8,7 @@ Mockup: `docs/design/riftbound-signal-blind-1.html`. It opens from disk with no 
 
 Deep links (hash keys): `c` concept (`ledger`, `drift`), `s` state (`loaded`, `loading`,
 `failed`, `stale`, `empty`, `filtered`), `t` theme (`light`, `dark`), `w` width (`1440`, `820`),
-`words` (`verdict`, `group`), `stale` (`move`, `keep`), `marks` (`1`, `0`). Example:
+`words` (`verdict`, `group`), `marks` (`1`, `0`). Example:
 `#c=drift&s=stale&t=dark&w=820`.
 
 Sizes: 1440 and 820, light and dark, as the brief gives them. `layout.py devices` printed
@@ -49,13 +49,14 @@ Sizes: 1440 and 820, light and dark, as the brief gives them. `layout.py devices
   with one late read drops out of the hold list until the next read.
 - Pick: this order. **Owner grant: yes.** It sets a rule that the signal spec must hold.
 
-## 4. Stale read: moves, or stays hatched
+## 4. A stale read moves the card to Can't call
 
-- Moves to can't call (pick): the card leaves its lane. A dashed outline marks where it sat at the
-  last read.
-- Stays, hatched: the card keeps its lane with a dashed glyph. Loss: a stale staple still sits in
-  the hold lane, against the hard limit. I show it only so the owner can see it and cull it.
-- One press on × hides an option.
+- The card leaves its lane. A dashed outline marks where it sat at the last read.
+- When the whole read is stale, every count moves too: Worth holding, Look closer and Let go
+  show 0, and Can't call shows 1,062.
+- Gain: a stale staple never sits in the hold lane or the hold count. Loss: a stale read hides
+  what the last read said, apart from the dashed outline and the evidence.
+- No option: a card that keeps its lane would break the brief's hard limit.
 
 ## 5. Lane words: verdict words or group words
 
@@ -119,16 +120,18 @@ Sizes: 1440 and 820, light and dark, as the brief gives them. `layout.py devices
 
 ## Critique (impeccable critique, single context)
 
-DEGRADED: single-context (no sub-agent tool exposed to a designer). Assessment A ran first, then
-Assessment B. The detector ran on the file. The browser overlay did not run: a `file:` page in the
-built-in browser is refused, and the review starts no server.
+DEGRADED: single-context (no sub-agent tool exposed to a designer). The detector (Assessment B)
+ran before I wrote Assessment A, so A may be anchored by it. The browser overlay did not run: a
+`file:` page in the built-in browser is refused, and the review starts no server.
 
 - A: Drift lanes is specific to the job. Ledger is a familiar table that any list app could use.
 - A: the Ledger verdict was a 14 px glyph only. Fixed: each row now has a coloured edge in the
   glyph's style (solid, double, dashed).
 - A: the confidence meter was too thin to read. Fixed: the bars are wider.
 - A: the evidence text was faint. Fixed: I removed the fade.
-- A, open: at 820 a Drift chip loses its figures. The row's evidence holds them.
+- A: at 820 a Drift chip loses its figures, and the better card's name with them. Fixed in part:
+  the name line now says "by <better card>". The deck shares stay in the row's evidence.
+- A: in a stale read, the hold count still said 52. Fixed: the counts follow the state.
 - B: one advisory finding, repeating-gradient stripes in the Can't call lane. Fixed: the lane is
   plain, and its chips have a dashed edge. A rerun finds nothing.
 
