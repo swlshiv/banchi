@@ -89,10 +89,9 @@ def check_undo(checks: Checks) -> None:
     box by the time anybody notices.
 
     The rules are D10's and they are asserted as rules, not as one happy path: what it
-    deletes, that it deletes only the newest, that it stops at `captured` — ruling 2 of
-    2026-08-23 reversed the old undo-at-`identified` allowance, and the case that asserted
-    the allowance now asserts the refusal AND exercises the three remedies it names — and
-    that it stops once `emit` has written the card's row into an import file.
+    deletes, that it deletes only the newest, that it reaches `captured` and `identified`
+    (D10 ruling 2: a rig mistake must undo in one walk, even once the matcher has answered
+    the back half), and that it stops once the card's SKU has a listing hold.
     """
     checks.note("")
     checks.note("UNDO — DELETE /inventory/<box>/<index>")
@@ -207,39 +206,28 @@ def check_undo(checks: Checks) -> None:
             "and the card it refused is still there: a refusal deletes nothing",
         )
 
-        # REFUSED at `identified`, since the owner's ruling of 2026-08-23 (D10, ruling 2).
-        # This case asserted the opposite for as long as the route existed — "the model has
-        # answered, money is already spent, and nothing outside this Mac knows the card" —
-        # and the ruling reverses it: once identified, a card has made it into inventory
-        # proper, and the capture screen's rapid-fire undo may not reach it. The refusal
-        # must name the three remedies built for an identified card, and each is then
-        # exercised here on this very card, so "the message points somewhere real" is a
-        # fact this file has checked rather than prose.
+        # UNDO REACHES `identified` (D10 ruling 2). The matcher answers within seconds, so
+        # a rig mistake found twenty cards later has an identified back half. With no
+        # listing hold, undo deletes the identified card exactly as it deletes a captured
+        # one: the record, the photo, and the index goes back to the allocator.
         with Store().write() as snapshot:
             snapshot.inventory.set_state("3/3", master.IDENTIFIED)
-        caught = checks.raises(
-            capture_server.BadRequest,
-            lambda: capture_server.do_delete_card(3, 3),
-            "undo at `identified` REFUSES — D10 ruling 2 reversed the old allowance",
-        )
-        if caught is not None:
-            checks.equal(
-                getattr(caught, "code", None),
-                "undo_too_late",
-                "in the same code the terminal states get — one code, remedy named per state",
-            )
-            checks.ok(
-                all(word in str(caught) for word in ("re-shoot", "retire", "delete")),
-                "and the refusal names all three remedies: re-shoot, retire, and the "
-                "mid-box remove — which one is right depends on what is wrong with the "
-                "card, and only the operator knows that",
-                f"message was: {caught}",
-            )
+        identified_photo = photo_of(3, 3)
+        undone = capture_server.do_delete_card(3, 3)
         checks.ok(
-            Store().read().inventory.get("3/3") is not None
-            and photo_of(3, 3).is_file(),
-            "and the refusal reached neither the record nor the photo",
+            undone["deleted"] == "3/3"
+            and Store().read().inventory.get("3/3") is None
+            and not identified_photo.exists()
+            and Store().read().inventory.next_index(3) == 3,
+            "undo at `identified` with no listing hold DELETES the card, its photo, and "
+            "releases the index (D10 ruling 2)",
+            f"response was: {undone!r}",
         )
+
+        # The identified card's other remedies still reach it. A fresh 3/3, identified.
+        capture_server.do_capture(capture_payload(3))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("3/3", master.IDENTIFIED)
 
         # Remedy one, re-shoot: reaches an identified card, replaces the photo in place.
         reshot = capture_server.do_reshoot(
@@ -256,8 +244,8 @@ def check_undo(checks: Checks) -> None:
             master.IDENTIFIED,
             "remedy 2, retire: an identified card retires, and the reversal restores its own state",
         )
-        # Remedy three, the mid-box remove: deletes the identified card undo may not touch.
-        # 3/3 is the top of its box, so the shift is empty — the remove route's floor case.
+        # Remedy three, the mid-box remove. 3/3 is the top of its box, so the shift is
+        # empty — the remove route's floor case.
         gone = capture_server.do_remove_card(3, 3, {"capture_id": "undo-remedy-reshoot"})
         checks.equal(
             gone["on_hand"],
@@ -272,13 +260,10 @@ def check_undo(checks: Checks) -> None:
             "of the box, and the index is released exactly as undo releases one",
         )
 
-        # An emitted card refuses on TWO grounds now, and this block asserts both. `pushed`
-        # is a count on the SKU's `Listing` and no longer a state a card wears (D7 amended),
-        # and under D10 ruling 2 the card's `identified` state alone already stops the undo
-        # — so `_listing_hold` is the guard BEHIND the state check there, nearly
-        # unreachable, and the place where the hold does its visible work is the REMOVE
-        # route, which identified cards CAN reach. The SKU-naming refusal is asserted
-        # there, where the operator will actually read it.
+        # An emitted card is where undo stops (D10 ruling 2). `pushed` is a count on the
+        # SKU's `Listing`, not a state a card wears (D7 amended), so the card still reads
+        # `identified`, which undo may reach. `_listing_hold` is the guard that refuses it,
+        # on the undo route and on the remove route alike.
         checks.raises(
             master.UnknownState,
             lambda: Store().read().inventory.set_state("3/2", master.PUSHED),
@@ -292,18 +277,21 @@ def check_undo(checks: Checks) -> None:
                 master.PUSHED, 1
             )
         checks.ok(
-            Store().read().inventory.get("3/2").state
-            not in capture_server.UNDOABLE_STATES,
-            "a pushed copy reads `identified`, which ruling 2 took OFF the undo allowlist — "
-            "the state check now stops it one guard earlier than the listing hold",
+            Store().read().inventory.get("3/2").state in capture_server.UNDOABLE_STATES,
+            "a pushed copy reads `identified`, which undo may reach — so the listing hold, "
+            "not the state, is what must stop it (D10 ruling 2)",
         )
-        refusal(
-            checks,
+        caught = checks.raises(
+            capture_server.BadRequest,
             lambda: capture_server.do_delete_card(3, 2),
-            "undo_too_late",
-            "and undo refuses it: identified, and its SKU's row is in an import file — "
-            "either fact alone is enough (D10 ruling 2; D7 amended)",
+            "and undo refuses it: its SKU's row is in an import file (D10 ruling 2; D7 amended)",
         )
+        if caught is not None:
+            checks.ok(
+                getattr(caught, "code", None) == "undo_too_late" and "8608859" in str(caught),
+                "in `undo_too_late`, from the listing hold: the message names the SKU",
+                f"code {getattr(caught, 'code', None)}, message: {caught}",
+            )
         checks.ok(
             Store().read().inventory.get("3/2") is not None
             and photo_of(3, 2).is_file(),
@@ -327,7 +315,7 @@ def check_undo(checks: Checks) -> None:
 
         # The other two stages hold just as hard: `pushed` is where D10 draws the line,
         # and everything past it is further out of reach, not less. Asserted on both
-        # doors: the undo refuses (state, since ruling 2), and the remove names the stage.
+        # doors: the undo refuses (the listing hold), and the remove names the stage.
         for stage in (master.STAGED, master.LIVE):
             with Store().write() as snapshot:
                 entry = snapshot.inventory.listing("8608859")
@@ -371,9 +359,9 @@ def check_undo(checks: Checks) -> None:
 
         checks.equal(
             capture_server.UNDOABLE_STATES,
-            (master.CAPTURED,),
-            "undo is allowed at exactly `captured` (D10 ruling 2, 2026-08-23), named as an "
-            "allowlist so a new state is refused by default",
+            (master.CAPTURED, master.IDENTIFIED),
+            "undo is allowed at exactly `captured` and `identified` (D10 ruling 2), named as "
+            "an allowlist so a new state is refused by default",
         )
 
         # EVERYTHING KEYED BY THE POSITION GOES, not the card record alone. The snapshot

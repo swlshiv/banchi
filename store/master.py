@@ -3102,7 +3102,7 @@ class Inventory:
         let a future `next_index(box A)` recompute downward if this card held the box's
         current high mark, and the next capture into A would silently reuse an index that
         used to belong to a different physical card — worse than the one case D10 already
-        restricts index reuse to (an undo of the newest, still-`captured` record).
+        restricts index reuse to (an undo of the newest record, `captured` or `identified`).
 
         THE TOMBSTONE CLEARS `sku`, `condition`, `capture_id` AND `photo` — the sharpest
         correctness requirement here, not decoration. `copies_not_sold` (D59's per-SKU shelf

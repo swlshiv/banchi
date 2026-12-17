@@ -74,7 +74,8 @@ is required, and `facingMode` is never used.
 `docs/DESIGN.md` refuses a confirm on a reversible action. Undo deletes the record, the
 sidecar and the photo (D10, inventory model). Even so, it takes one tap and no dialog. The
 deleted photo is of a card still in the operator's hand, so the remedy for a wrong undo is to
-photograph the card again. That loss is bounded in a way a wrong pull or sale is not.
+photograph the card again. An identified card also loses its paid answer (D10 ruling 2), so
+the next run pays to identify it again. That loss is bounded in a way a wrong pull or sale is not.
 
 Rejected: a confirm only on a second consecutive undo. If a held key ever walks backwards
 through good cards, try that first.
@@ -89,9 +90,9 @@ depends on these rules:
 - It removes only the newest card in the box. `next_index` is a high-water mark, so a mid-box
   delete would leave a gap that reads like a sale's permanent gap. The refusal names the
   position that is undoable.
-- It removes only a `captured` card (`UNDOABLE_STATES`), and only inside the open sitting.
-  An older card refuses `capture_built_on`. An identified card has entered inventory. Its remedies are re-shoot, retire and the mid-box remove. `undo_too_late` names
-  all three.
+- It removes a `captured` or `identified` card (`UNDOABLE_STATES`), and only inside the open sitting.
+  An older card refuses `capture_built_on`. A card whose SKU has a listing hold refuses `undo_too_late`,
+  which names the SKU (D10 ruling 2).
 - It runs in one `Store.write()`. It removes the record, the queue entries and the paid answer.
   It then removes the photo before the sidecar. A stranded sidecar costs nothing. A stranded
   photo is a paid Batch request for a card that no longer exists.

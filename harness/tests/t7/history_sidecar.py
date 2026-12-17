@@ -278,9 +278,8 @@ def check_history(checks: Checks) -> None:
             "that slot now",
         )
 
-        # Through the REMOVE route, because ruling 2 (2026-08-23) took `identified` off
-        # the undo allowlist — the mid-box remove is the door that still deletes one, and
-        # it appends the same `removed` line for the same reason. 4/2 is the top of its
+        # Through the REMOVE route, the mid-box door that also deletes an identified card.
+        # It appends the same `removed` line as undo, for the same reason. 4/2 is the top of its
         # box, so this is the empty-shift case and no `renumbered` line accompanies it.
         with Store().write() as snapshot:
             snapshot.inventory.set_state("4/2", master.IDENTIFIED)
