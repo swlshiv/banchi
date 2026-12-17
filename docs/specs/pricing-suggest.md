@@ -338,3 +338,8 @@ press only after his yes on that card and price. It never presses alone.
 
 Branch `worktree-elegant-noether-50270d` holds the server flag, receipt fields, `repriceCard` client call and
 `harness/tests/t7/reprice_one.py`. No screen is built. The checks have not run: the load brake held them.
+
+The designer's mockup (16 states at 1440 and 820, light and dark) is commit 15246ea2d on branch
+`worktree-agent-a32c7a2e087be4e7e`, folder `docs/design/reprice-one-card/`. It puts the Reprice button in the
+"On Your Shelf" head of `PriceFactsBlock` in `app/src/PriceFacts.tsx`, which both the product page and the sheet draw.
+Open there: the sending state has no Stop button, since a send stopped partway leaves TCGplayer unknown.
