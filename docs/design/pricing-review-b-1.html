@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pricing, review before send</title>
+<script>
+  /* Hash keys, joined by &:
+       s=rest | review | few | moves | search | nomatch | long | sending | failed | refused | sent
+       w=1440 | w=820                one frame, edge to edge (default: both, stacked)
+       t=light | t=dark              theme (default: prefers-color-scheme)
+       y=N                           scroll the page N pixels on load (one frame only)
+       hide=column,change,moves      options the owner culled (see the cull strip)
+       notes=off                     hides the dashed "Today:" and "New:" tags */
+  window.HASH = new Map(location.hash.slice(1).split('&').filter(Boolean).map((p) => {
+    const [k, v] = p.split('='); return [k, v === undefined ? '' : decodeURIComponent(v)]
+  }))
+  const dark = HASH.has('t') ? HASH.get('t') === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+</script>
+<style>
+  /* The product's own faces, read from this checkout. */
+  @font-face { font-family: 'Inter'; font-weight: 400 700; font-display: swap; src: url('../../app/src/fonts/inter-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'Manrope'; font-weight: 500 800; font-display: swap; src: url('../../app/src/fonts/manrope-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-weight: 400 600; font-display: swap; src: url('../../app/src/fonts/jetbrains-mono-latin.woff2') format('woff2'); }
+
+  /* The repo's tokens, as docs/design/pricing.html copies them from app/src/tokens.css, plus --bn-surface-glass. */
+  :root {
+    color-scheme: light;
+    --bn-bg: #f4f5f8; --bn-surface: #ffffff; --bn-surface-2: #eceef2; --bn-surface-3: #f7f8fa;
+    --bn-surface-glass: rgba(255, 255, 255, 0.72);
+    --bn-hover: rgba(15, 18, 23, 0.03);
+    --bn-ink: #0f1217; --bn-ink-2: #3b414b; --bn-ink-3: #666c76; --bn-ink-4: #7f8791;
+    --bn-line: rgba(15, 18, 23, 0.08); --bn-line-strong: rgba(15, 18, 23, 0.16); --bn-line-focus: rgba(61, 90, 241, 0.55);
+    --bn-field-edge: var(--bn-ink-4);
+    --bn-accent: #3d5af1; --bn-accent-hover: #2f4bd9; --bn-accent-press: #2540c2;
+    --bn-accent-tint: rgba(61, 90, 241, 0.10); --bn-accent-tint-2: rgba(61, 90, 241, 0.18); --bn-on-accent: #ffffff;
+    --bn-ok: #15803d; --bn-ok-tint: rgba(22, 163, 74, 0.12);
+    --bn-warn: #b45309; --bn-warn-tint: rgba(217, 119, 6, 0.13);
+    --bn-danger: #b91c1c; --bn-danger-tint: rgba(220, 38, 38, 0.10);
+    --bn-money: #0f1217;
+    --bn-pill-ink-ok: #11733a; --bn-pill-ink-warn: #a14b09; --bn-pill-ink-accent: var(--bn-accent-hover);
+    --bn-shadow-1: 0 1px 2px rgba(15, 18, 23, 0.05), 0 0 0 1px rgba(15, 18, 23, 0.05);
+    --bn-btn-bg: var(--bn-surface); --bn-btn-bg-hover: var(--bn-surface-3); --bn-btn-shadow: var(--bn-shadow-1);
+    --bn-font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+    --bn-font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --bn-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --bn-fs-2xs: 10px; --bn-fs-xs: 11px; --bn-fs-sm: 12px; --bn-fs-md: 13px; --bn-fs-base: 14px;
+    --bn-fs-lg: 16px; --bn-fs-xl: 18px; --bn-fs-3xl: 28px;
+    --bn-fs-h1: var(--bn-fs-3xl); --bn-fs-h3: var(--bn-fs-lg);
+    --bn-tracking-tight: -0.02em; --bn-lh-tight: 1.1; --bn-lh-snug: 1.25; --bn-lh-base: 1.4;
+    --bn-1: 4px; --bn-2: 8px; --bn-3: 12px; --bn-4: 16px; --bn-5: 20px; --bn-6: 24px; --bn-7: 32px; --bn-8: 40px; --bn-10: 64px;
+    --bn-0-5: 2px; --bn-1-5: 6px;
+    --bn-r-xs: 4px; --bn-r-sm: 6px; --bn-r: 8px; --bn-r-lg: 12px; --bn-r-full: 999px;
+    --bn-t-fast: 120ms; --bn-t: 200ms; --bn-ease: cubic-bezier(0.2, 0, 0, 1);
+    --bn-disabled: 0.45;
+    --bn-control-h: 34px; --bn-control-h-lg: 40px; --bn-control-h-sm: 28px;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
+    --bn-surface-glass: rgba(20, 23, 28, 0.72);
+    --bn-hover: rgba(255, 255, 255, 0.04);
+    --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
+    --bn-line: rgba(255, 255, 255, 0.08); --bn-line-strong: rgba(255, 255, 255, 0.16); --bn-line-focus: rgba(129, 146, 255, 0.6);
+    --bn-accent: #7f90ff; --bn-accent-hover: #93a2ff; --bn-accent-press: #6b7dfa;
+    --bn-accent-tint: rgba(127, 144, 255, 0.14); --bn-accent-tint-2: rgba(127, 144, 255, 0.24); --bn-on-accent: #0c0e12;
+    --bn-ok: #3ddc84; --bn-ok-tint: rgba(61, 220, 132, 0.14);
+    --bn-warn: #f5a524; --bn-warn-tint: rgba(245, 165, 36, 0.14);
+    --bn-danger: #ff5c5c; --bn-danger-tint: rgba(255, 92, 92, 0.14);
+    --bn-money: #eef0f4;
+    --bn-pill-ink-ok: var(--bn-ok); --bn-pill-ink-warn: var(--bn-warn);
+    --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --bn-btn-bg: var(--bn-surface-3); --bn-btn-bg-hover: #262b34; --bn-btn-shadow: 0 0 0 1px var(--bn-line-strong), 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+  /* Without the script, the system theme still applies. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+      color-scheme: dark;
+      --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
+      --bn-surface-glass: rgba(20, 23, 28, 0.72);
+      --bn-hover: rgba(255, 255, 255, 0.04);
+      --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
+      --bn-line: rgba(255, 255, 255, 0.08); --bn-line-strong: rgba(255, 255, 255, 0.16); --bn-line-focus: rgba(129, 146, 255, 0.6);
+      --bn-accent: #7f90ff; --bn-accent-hover: #93a2ff; --bn-accent-press: #6b7dfa;
+      --bn-accent-tint: rgba(127, 144, 255, 0.14); --bn-accent-tint-2: rgba(127, 144, 255, 0.24); --bn-on-accent: #0c0e12;
+      --bn-ok: #3ddc84; --bn-ok-tint: rgba(61, 220, 132, 0.14);
+      --bn-warn: #f5a524; --bn-warn-tint: rgba(245, 165, 36, 0.14);
+      --bn-danger: #ff5c5c; --bn-danger-tint: rgba(255, 92, 92, 0.14);
+      --bn-money: #eef0f4;
+      --bn-pill-ink-ok: var(--bn-ok); --bn-pill-ink-warn: var(--bn-warn);
+      --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+      --bn-btn-bg: var(--bn-surface-3); --bn-btn-bg-hover: #262b34; --bn-btn-shadow: 0 0 0 1px var(--bn-line-strong), 0 1px 2px rgba(0, 0, 0, 0.4);
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui); font-size: var(--bn-fs-base);
+         line-height: var(--bn-lh-base); -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .money { font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-money); }
+  :focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /* ================= mockup-only layer: banner, state links, cull strip, tags ================= */
+  .meta { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-4) var(--bn-6); border-bottom: 1px dashed var(--bn-line-strong); }
+  .sample { display: flex; align-items: center; gap: var(--bn-3); min-height: 32px; padding: 0 var(--bn-4);
+            background: var(--bn-warn-tint); color: var(--bn-ink); border-radius: var(--bn-r); font-size: var(--bn-fs-sm); font-weight: 600; }
+  .sample b { color: var(--bn-pill-ink-warn); }
+  .kind { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); max-width: 120ch; }
+  .kind b { color: var(--bn-ink); }
+  .links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .links a { color: var(--bn-accent); text-decoration: none; padding: var(--bn-0-5) var(--bn-1-5); border-radius: var(--bn-r-xs); }
+  .links a[aria-current='true'] { background: var(--bn-accent-tint); font-weight: 600; }
+  .links .lbl { min-width: 64px; }
+  .cull button { height: 28px; padding: 0 var(--bn-2); border-radius: var(--bn-r-sm); border: 1px solid var(--bn-line-strong); background: var(--bn-surface); cursor: pointer; font-size: var(--bn-fs-sm); }
+  .cull button[aria-pressed='true'] { text-decoration: line-through; color: var(--bn-ink-3); }
+  body.one .meta { padding: 0; border: 0; }
+  body.one .meta > :not(.sample) { display: none; }
+  body.one .sample { border-radius: 0; }
+  .frames { display: flex; flex-direction: column; gap: var(--bn-10); padding: var(--bn-6); align-items: flex-start; }
+  body.one .frames { padding: 0; gap: 0; }
+  .frame-cap { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); margin-bottom: var(--bn-2); }
+  body.one .frame-cap { display: none; }
+  .frame { position: relative; flex: none; background: var(--bn-bg); box-shadow: 0 0 0 1px var(--bn-line); }
+  .frame[data-w='1440'] { width: 1440px; }
+  .frame[data-w='820'] { width: 820px; }
+  body.one .frame { box-shadow: none; }
+  .tagged { position: relative; }
+  .tag { position: absolute; z-index: 6; bottom: calc(100% + 2px); right: 0; padding: 0 var(--bn-1-5);
+         font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); line-height: 14px; color: var(--bn-accent);
+         background: var(--bn-bg); border: 1px dashed var(--bn-accent); border-radius: var(--bn-r-xs); white-space: nowrap; pointer-events: none; }
+  .tag.new { color: var(--bn-pill-ink-warn); border-color: var(--bn-warn); }
+  .tag.left { right: auto; left: 0; }
+  body.nonotes .tag { display: none; }
+
+  /* ================= the shell: sidebar at 1440, rail at 820 ================= */
+  .app { display: flex; align-items: stretch; min-height: 900px; }
+  .side { flex: none; width: 236px; background: var(--bn-surface); border-right: 1px solid var(--bn-line);
+          padding: var(--bn-4) var(--bn-3); display: flex; flex-direction: column; gap: var(--bn-1); }
+  .side-in { position: sticky; top: var(--bn-4); display: flex; flex-direction: column; gap: var(--bn-1); }
+  .frame[data-w='820'] .side { width: 64px; align-items: center; padding: var(--bn-4) var(--bn-2); }
+  .brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-xl); padding: 0 var(--bn-2) var(--bn-4); }
+  .nav { height: 40px; display: flex; align-items: center; gap: var(--bn-3); padding: 0 var(--bn-3); border-radius: var(--bn-r);
+         color: var(--bn-ink-2); font-weight: 500; }
+  .nav svg.i { width: 18px; height: 18px; }
+  .nav[aria-current='page'] { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; }
+  .frame[data-w='820'] .nav { width: 44px; justify-content: center; padding: 0; }
+  .frame[data-w='820'] .nav span, .frame[data-w='820'] .brand span { display: none; }
+  .navsep { height: 1px; background: var(--bn-line); margin: var(--bn-2) 0; align-self: stretch; }
+  .main { flex: 1; min-width: 0; }
+
+  /* ================= buttons and fields, after the kit ================= */
+  .btn { --h: var(--bn-control-h); height: var(--h); display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-2);
+         padding: 0 var(--bn-3); border: 0; border-radius: var(--bn-r); background: var(--bn-btn-bg); box-shadow: var(--bn-btn-shadow);
+         font-weight: 600; font-size: var(--bn-fs-md); white-space: nowrap; cursor: pointer; text-decoration: none; color: inherit;
+         transition: background-color var(--bn-t-fast) var(--bn-ease), color var(--bn-t-fast) var(--bn-ease); }
+  .btn:hover { background: var(--bn-btn-bg-hover); }
+  .btn.primary, a.btn.primary { background: var(--bn-accent); color: var(--bn-on-accent); box-shadow: none; }
+  .btn.primary:hover { background: var(--bn-accent-hover); }
+  .btn.quiet { background: var(--bn-surface-2); box-shadow: none; }
+  .btn.ghost { background: transparent; box-shadow: none; color: var(--bn-ink-2); }
+  .btn.ghost:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
+  .btn.icon { width: var(--h); padding: 0; }
+  .btn:disabled { opacity: var(--bn-disabled); cursor: default; }
+  .btn[aria-busy='true'] { cursor: progress; }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.9s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* 820 is an iPad in portrait: every press a thumb meets is 40px (docs/DESIGN.md, --bn-control-h under a coarse pointer). */
+  .frame[data-w='820'] .btn { --h: 40px; }
+  .field { display: flex; align-items: center; gap: var(--bn-2); height: 36px; padding: 0 var(--bn-3); border-radius: var(--bn-r);
+           background: var(--bn-surface-2); box-shadow: inset 0 0 0 1px var(--bn-line-strong); color: var(--bn-ink-3); min-width: 0; }
+  .field:focus-within { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+  .field input { border: 0; background: transparent; outline: 0; color: var(--bn-ink); width: 100%; min-width: 0; font-size: var(--bn-fs-base); }
+  .field input::placeholder { color: var(--bn-ink-4); }
+  .frame[data-w='820'] .field { height: 40px; }
+  .pick { display: inline-flex; align-items: center; gap: var(--bn-2); font-size: var(--bn-fs-md); color: var(--bn-ink-3); white-space: nowrap; }
+  .pick select { height: 36px; padding: 0 var(--bn-6) 0 var(--bn-3); border-radius: var(--bn-r); border: 0; cursor: pointer;
+                 background: var(--bn-btn-bg); box-shadow: var(--bn-btn-shadow); color: var(--bn-ink); font-weight: 600; font-size: var(--bn-fs-md); }
+  .frame[data-w='820'] .pick select { height: 40px; }
+
+  /* ================= the page ================= */
+  .pg { padding: var(--bn-6) var(--bn-7) var(--bn-10); display: flex; flex-direction: column; gap: var(--bn-5); }
+  .frame[data-w='820'] .pg { padding: var(--bn-5) var(--bn-6) 0; }
+  .head { display: flex; align-items: center; gap: var(--bn-2); min-height: 42px; }
+  .title { display: flex; align-items: center; gap: var(--bn-2); font-family: var(--bn-font-display); font-size: var(--bn-fs-h1);
+           font-weight: 800; letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); margin-right: var(--bn-2); }
+  .title svg.i { width: 22px; height: 22px; color: var(--bn-ink-3); }
+  .asof { color: var(--bn-ink-2); font-weight: 500; }
+  .grow { flex: 1; }
+  .frame[data-w='820'] .door span { display: none; }
+  .frame[data-w='820'] .door { width: 40px; padding: 0; }
+
+  /* ================= the worklist's send bar: one line of counts and one press ================= */
+  .bar { position: sticky; top: 0; z-index: 5; height: 48px; display: flex; align-items: center; gap: var(--bn-4); padding: var(--bn-1) var(--bn-1) var(--bn-1) var(--bn-4);
+         background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); }
+  .counts { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--bn-4); white-space: nowrap; overflow: hidden; font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
+  .counts .lead { color: var(--bn-ink); font-size: var(--bn-fs-base); font-weight: 600; }
+  .counts b { color: var(--bn-ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .frame[data-w='820'] .counts .wide { display: none; }
+  .bar .btn { --h: 40px; padding: 0 var(--bn-4); font-size: var(--bn-fs-base); }
+
+  /* The worklist under the bar, as the kept mockup draws it: only the bar is new here. */
+  .ghead { display: flex; align-items: baseline; gap: var(--bn-2); height: 28px; }
+  .gtitle { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; white-space: nowrap; }
+  .gtitle.warn { color: var(--bn-pill-ink-warn); }
+  .gcount { font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .glede { font-size: var(--bn-fs-md); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .wl { display: flex; flex-direction: column; border-top: 1px solid var(--bn-line-strong); }
+  .wrow { display: grid; align-items: center; column-gap: var(--bn-2); height: 44px; border-bottom: 1px solid var(--bn-line);
+          grid-template-columns: 40px minmax(0, 26rem) 8.5rem minmax(0, 1fr); }
+  .frame[data-w='820'] .wrow { grid-template-columns: 40px minmax(0, 1fr) 7rem minmax(0, 12rem); }
+  .tick { display: flex; justify-content: center; }
+  .tick input { width: 18px; height: 18px; accent-color: var(--bn-accent); }
+  .wname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pf { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 var(--bn-2); border-radius: var(--bn-r-sm);
+        box-shadow: inset 0 0 0 1px var(--bn-field-edge); color: var(--bn-ink-3); }
+  .pf.typed { box-shadow: inset 0 0 0 1px var(--bn-ok); }
+  .pf.need { box-shadow: inset 0 0 0 1px var(--bn-warn); }
+  .wwhy { font-size: var(--bn-fs-md); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: var(--bn-2); }
+  .wwhy.warn { color: var(--bn-pill-ink-warn); }
+
+  /* ================= the review page ================= */
+  .rv-head { display: flex; flex-direction: column; gap: var(--bn-2); max-width: 72ch; }
+  .rv-say { font-size: var(--bn-fs-xl); line-height: var(--bn-lh-snug); color: var(--bn-ink-2); text-wrap: pretty; }
+  .rv-say b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .rv-say .calm { display: block; margin-top: var(--bn-1); font-size: var(--bn-fs-base); color: var(--bn-ink-3); }
+
+  /* At 1440: the list on the left, the totals and the two presses in a column that stays in view.
+     At 820, or with the column culled: one column, the totals on top, the presses in a bar at the foot. */
+  .rv { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--bn-7); align-items: start; }
+  .rv-side { position: sticky; top: var(--bn-6); display: flex; flex-direction: column; gap: var(--bn-4); }
+  .rv-list { grid-column: 1; grid-row: 1; min-width: 0; }
+  .frame[data-w='820'] .rv, body.hide-column .rv { display: flex; flex-direction: column; align-items: stretch; gap: var(--bn-5); }
+  .frame[data-w='820'] .rv-side, body.hide-column .rv-side { display: contents; }
+  .frame[data-w='820'] .figs, body.hide-column .figs { order: 0; }
+  .frame[data-w='820'] .rv-list, body.hide-column .rv-list { order: 1; }
+  .frame[data-w='820'] .acts, body.hide-column .acts { order: 2; position: sticky; bottom: 0; z-index: 4; margin: 0 calc(-1 * var(--bn-6));
+      padding: var(--bn-3) var(--bn-6); background: var(--bn-surface-glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--bn-line-strong); border-radius: 0; box-shadow: none; }
+  body.hide-column .frame[data-w='1440'] .acts { margin: 0 calc(-1 * var(--bn-7)); padding: var(--bn-3) var(--bn-7); }
+
+  /* The totals: today's figures line, word for word, one figure a line. */
+  .figs { background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); padding: var(--bn-2) var(--bn-4); }
+  .figs ul { list-style: none; display: flex; flex-direction: column; }
+  .figs li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: baseline; column-gap: var(--bn-2); padding: var(--bn-2) 0;
+             font-size: var(--bn-fs-md); color: var(--bn-ink-2); border-bottom: 1px solid var(--bn-line); }
+  .figs li:last-child { border-bottom: 0; }
+  .figs li b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .figs li.off { color: var(--bn-ink-3); }
+  .figs li.off b { color: var(--bn-ink-2); }
+  .figs li.moves { color: var(--bn-ink); }
+  .mk { width: 10px; height: 10px; border-radius: 3px; align-self: center; background: var(--bn-line-strong); }
+  .mk.new { background: var(--bn-accent); }
+  .mk.up { background: var(--bn-ok); }
+  .mk.down { background: var(--bn-warn); }
+  .mk.typed { background: transparent; box-shadow: inset 0 0 0 2px var(--bn-ok); }
+  .mk.mv { background: transparent; box-shadow: inset 0 0 0 2px var(--bn-accent); }
+  .mk.off { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-ink-4); }
+  .frame[data-w='820'] .figs ul, body.hide-column .figs ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--bn-6); }
+  .frame[data-w='820'] .figs li:nth-last-child(2), body.hide-column .figs li:nth-last-child(2) { border-bottom: 0; }
+  body.hide-column .frame[data-w='1440'] .figs ul { grid-template-columns: repeat(3, 1fr); }
+  body.hide-column .frame[data-w='1440'] .figs li { border-bottom: 0; }
+
+  /* Send and Back, and the answer to Send under them. Nothing above the presses changes, so they never move. */
+  .acts { display: flex; flex-direction: column; gap: var(--bn-3); background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); padding: var(--bn-4); }
+  .presses { display: flex; flex-direction: column; gap: var(--bn-2); }
+  .presses .btn { width: 100%; }
+  .send { --h: auto !important; min-height: 48px; padding: var(--bn-2) var(--bn-4); white-space: normal; text-align: left; font-size: var(--bn-fs-base); line-height: var(--bn-lh-snug); justify-content: flex-start; }
+  .send svg.i { width: 18px; height: 18px; }
+  .back { justify-content: center; }
+  .fine { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .frame[data-w='820'] .presses, body.hide-column .presses { flex-direction: row-reverse; align-items: stretch; }
+  .frame[data-w='820'] .presses .btn, body.hide-column .presses .btn { width: auto; }
+  .frame[data-w='820'] .send, body.hide-column .send { flex: 1; min-height: 44px; }
+  .frame[data-w='820'] .back, body.hide-column .back { flex: none; min-width: 112px; }
+  .frame[data-w='820'] .fine, body.hide-column .fine { display: none; }
+  .frame[data-w='820'] .answer, body.hide-column .answer { order: -1; }
+
+  .answer:empty { display: none; }
+  /* In the foot bar the answer is one line: the sentence, then its press. */
+  .frame[data-w='820'] .note, body.hide-column .note { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--bn-3); row-gap: var(--bn-1); padding: var(--bn-2) var(--bn-3); }
+  .frame[data-w='820'] .note > :not(.nt):not(.row-acts), body.hide-column .note > :not(.nt):not(.row-acts) { grid-column: 1 / -1; }
+  .note { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-3); border-radius: var(--bn-r); font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+  .note .nt { display: flex; gap: var(--bn-2); align-items: flex-start; color: var(--bn-ink); font-weight: 600; font-size: var(--bn-fs-base); line-height: var(--bn-lh-snug); }
+  .note .nt svg.i { margin-top: 2px; }
+  .note.bad { background: var(--bn-danger-tint); }
+  .note.bad .nt svg.i { color: var(--bn-danger); }
+  .note.ok { background: var(--bn-ok-tint); }
+  .note.ok .nt svg.i { color: var(--bn-pill-ink-ok); }
+  .note.info { background: var(--bn-accent-tint); }
+  .note .row-acts { display: flex; gap: var(--bn-2); align-items: center; flex-wrap: wrap; }
+  .note details { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .note summary { cursor: pointer; min-height: 28px; display: flex; align-items: center; }
+  .note code { display: block; font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); background: var(--bn-surface-2); padding: var(--bn-2); border-radius: var(--bn-r-sm); white-space: pre-wrap; }
+
+  /* The list: a toolbar and column heads that stay at the top, then one line per change. */
+  .tools { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-3) 0 0;
+           background: var(--bn-bg); }
+  .tools-row { display: flex; align-items: center; gap: var(--bn-3); }
+  .tools-row .field { flex: 1 1 14rem; }
+  .cols, .ch { display: grid; align-items: center; column-gap: var(--bn-3);
+               grid-template-columns: minmax(0, 1fr) 7.5rem 5.25rem 5.25rem 5rem; }
+  body.hide-change .cols, body.hide-change .ch { grid-template-columns: minmax(0, 1fr) 7.5rem 5.25rem 5.25rem; }
+  body.hide-change .c-chg { display: none; }
+  .frame[data-w='820'] .cols, .frame[data-w='820'] .ch { grid-template-columns: minmax(0, 1fr) 6.5rem 4.75rem 4.75rem 4.5rem; }
+  body.hide-change .frame[data-w='820'] .cols, body.hide-change .frame[data-w='820'] .ch { grid-template-columns: minmax(0, 1fr) 6.5rem 4.75rem 4.75rem; }
+  .cols { height: 28px; padding: 0 var(--bn-2); font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-3); border-bottom: 1px solid var(--bn-line-strong); }
+  .cols .r, .ch .r { text-align: right; justify-self: end; }
+  .sect { display: flex; flex-direction: column; }
+  .sect + .sect { margin-top: var(--bn-5); }
+  .shead { position: sticky; top: 84px; z-index: 2; display: flex; align-items: center; gap: var(--bn-2); height: 40px; padding: 0 var(--bn-2);
+           background: var(--bn-bg); border-bottom: 1px solid var(--bn-line); }
+  .frame[data-w='820'] .shead { top: 92px; }
+  .shead h2 { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; letter-spacing: var(--bn-tracking-tight); }
+  .shead .n { font-size: var(--bn-fs-md); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .shead .cap { font-size: var(--bn-fs-md); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .ch { height: 36px; padding: 0 var(--bn-2); border-bottom: 1px solid var(--bn-line); font-size: var(--bn-fs-md); }
+  .ch:hover { background: var(--bn-hover); }
+  .ch .nm { display: flex; align-items: baseline; gap: var(--bn-2); min-width: 0; }
+  .ch .nm b { font-weight: 600; font-size: var(--bn-fs-base); color: var(--bn-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .ch .cond { flex: none; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .frame[data-w='820'] .ch .cond .long { display: none; }
+  .frame[data-w='1440'] .ch .cond .short { display: none; }
+  .ch .cp { color: var(--bn-ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ch .cp .lv { color: var(--bn-accent); font-weight: 600; }
+  .ch .was { color: var(--bn-ink-3); font-weight: 500; }
+  .ch .none { color: var(--bn-ink-4); font-family: var(--bn-font-ui); font-weight: 500; }
+  .ch .chg { color: var(--bn-ink-3); font-weight: 500; }
+  .ch.off .nm b, .ch.off .cp { color: var(--bn-ink-3); }
+  .ch[data-focus='true'] { background: var(--bn-accent-tint); }
+  .empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-3); padding: var(--bn-7) var(--bn-2); color: var(--bn-ink-2); }
+  .more { padding: var(--bn-3) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4-4 11-11 7 7-8 8z"/><path d="M22 21H7"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M2 3h3l3 12h11l2-8H6"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2 6h12v10H2z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></symbol>
+</svg>
+
+<div class="meta">
+  <p class="sample" id="sample"><b>Sample.</b> No figure, name or price on this page is real. Every row is made up from a fixed seed.</p>
+  <p class="kind"><b>Designer kind: directed</b> (pricing-review-b-1). Direction: a review step, like a checkout page. The worklist's send bar is one line of counts and one press. That press opens a full page that lists every change the send makes, with grouped totals, search and sort, and two presses: Send and Back. No overlay, sheet, drawer or popout.</p>
+  <p class="links" id="statelinks"><span class="lbl">State</span></p>
+  <p class="links" id="sizelinks"><span class="lbl">Frame</span></p>
+  <p class="links cull" id="cull"><span class="lbl">Options</span>
+    <button type="button" id="opt-column" data-opt="column" aria-pressed="false">Hide option "column": totals and presses in a side column at 1440</button>
+    <button type="button" id="opt-change" data-opt="change" aria-pressed="false">Hide option "change": the Change column</button>
+    <button type="button" id="opt-moves" data-opt="moves" aria-pressed="false">Hide option "moves": the Live Copies That Move view</button>
+    <button type="button" id="opt-notes" aria-pressed="false">Hide the Today and New tags</button>
+  </p>
+</div>
+<div class="frames" id="frames"></div>
+
+<script>
+/* ======================= sample data, from a fixed seed ======================= */
+function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+const R = rng(20261216)
+const pick = (a) => a[Math.floor(R() * a.length)]
+const A = ['Ember', 'Gilded', 'Hollow', 'Ashen', 'Verdant', 'Moonlit', 'Iron', 'Silent', 'Crimson', 'Frost', 'Storm', 'Thorn', 'Gloam', 'Sunken', 'Bright', 'Riven', 'Pale', 'Brass', 'Quill', 'Saltwind']
+const N = ['Warden', 'Lantern', 'Drake', 'Sentinel', 'Oracle', 'Herald', 'Wisp', 'Colossus', 'Tinker', 'Ranger', 'Siren', 'Golem', 'Seer', 'Hound', 'Archer', 'Spire', 'Relic', 'Totem', 'Beacon', 'Kestrel']
+const P = ['Deepwater', 'the Vale', 'Dawnreach', 'the Mire', 'Coral Reef', 'High Peaks', 'the Hearth', 'Ninefold Wastes']
+const T = ['Tess', 'Orrin', 'Maela', 'Bram', 'Ysolde', 'Corvin', 'Nyx', 'Hadrel', 'Vessa', 'Pell']
+const used = new Set()
+function cardName() {
+  for (;;) {
+    const r = R(); let n
+    if (r < 0.45) n = `${pick(A)} ${pick(N)}`
+    else if (r < 0.75) n = `${pick(N)} of ${pick(P)}`
+    else n = `${pick(T)}, ${pick(A)} ${pick(N)}`
+    if (!used.has(n)) { used.add(n); return n }
+  }
+}
+const COND = [['Near Mint', ''], ['Near Mint Foil', 'Foil'], ['Near Mint', ''], ['Lightly Played', 'Lightly Played'], ['Near Mint Foil', 'Foil']]
+const LONG = 'Vessa, Keeper of the Ninefold Lantern (Alternate Art Showcase Edition)'
+/* n positive whole numbers that add up to total, a few large and most small. */
+function spread(n, total) { const a = Array(n).fill(1); let left = total - n; while (left > 0) { const i = R() < 0.3 ? Math.floor(R() * Math.min(n, 12)) : Math.floor(R() * n); a[i]++; left-- } return a }
+const cents = (lo, hi) => Math.round((lo + (hi - lo) * Math.pow(R(), 3)) * 100)
+function price() { return R() < 0.75 ? cents(0.14, 1.5) : cents(1.5, 64) }
+
+function build(spec) {
+  const rows = []
+  /* New copies; a share of the cards are already live, and their live copies move to the new price (`Pricing.tsx` `liveMoves`). */
+  const add = (kind, n, copies, movers, live) => {
+    const cs = spread(n, copies); const lv = spread(movers, live)
+    for (let i = 0; i < n; i++) {
+      const c = pick(COND); const p = price()
+      const row = { kind, name: cardName(), cond: c[0], short: c[1], add: cs[i], live: 0, now: null, price: p }
+      if (i < movers) { row.live = lv[i]; row.now = Math.max(14, p + (R() < 0.7 ? 1 : -1) * Math.max(1, Math.round(p * (0.03 + R() * 0.2)))); if (row.now === p) row.now = p + 1 }
+      rows.push(row)
+    }
+  }
+  add('new', spec.newCards, spec.newCopies, spec.newMovers, spec.newLive)
+  add('typed', spec.typedCards, spec.typedCopies, spec.typedMovers, spec.typedLive)
+  rows.filter((r) => r.kind === 'typed').forEach((r) => { r.price = cents(4, 90); if (r.live > 0) r.now = r.price + (R() < 0.5 ? 1 : -1) * Math.max(1, Math.round(r.price * 0.1)) })
+  for (let i = 0; i < spec.typedChanges; i++) { const c = pick(COND); const now = cents(2, 80); rows.push({ kind: 'typed', name: cardName(), cond: c[0], short: c[1], add: 0, live: 1 + Math.floor(R() * 3), now, price: now + (R() < 0.5 ? 1 : -1) * cents(0.5, 6) }) }
+  for (let i = 0; i < spec.rises; i++) { const c = pick(COND); const now = cents(0.14, 3); rows.push({ kind: 'up', name: cardName(), cond: c[0], short: c[1], add: 0, live: 1 + Math.floor(R() * 4), now, price: now + Math.max(1, Math.round(now * 0.08)) }) }
+  for (let i = 0; i < spec.falls; i++) { const c = pick(COND); const now = cents(0.16, 3); rows.push({ kind: 'down', name: cardName(), cond: c[0], short: c[1], add: 0, live: 1 + Math.floor(R() * 4), now, price: Math.max(14, now - Math.max(1, Math.round(now * 0.06))) }) }
+  for (let i = 0; i < spec.kept; i++) { const c = pick(COND); rows.push({ kind: 'off', name: cardName(), cond: c[0], short: c[1], add: 1 + Math.floor(R() * 3), live: 0, now: null, price: cents(25, 180) }) }
+  /* The one 70-character name, on a card whose live copies move. */
+  const long = rows.find((r) => r.kind === 'new' && r.live > 0)
+  long.name = LONG; long.cond = 'Near Mint Foil'; long.short = 'Foil'; long.id = 'row-long'
+  return rows
+}
+const BIG = build({ newCards: 362, newCopies: 878, newMovers: 188, newLive: 510, typedCards: 26, typedCopies: 110, typedMovers: 8, typedLive: 44, typedChanges: 17, rises: 19, falls: 65, kept: 38 })
+const FEW = build({ newCards: 7, newCopies: 16, newMovers: 3, newLive: 9, typedCards: 1, typedCopies: 2, typedMovers: 0, typedLive: 0, typedChanges: 0, rises: 1, falls: 2, kept: 1 })
+
+/* Today's figures (`Pricing.tsx` `figures`), from the rows. */
+function tally(rows) {
+  const t = { fresh: 0, freshC: 0, up: 0, upC: 0, down: 0, downC: 0, typed: 0, typedC: 0, held: 0, moves: 0, movesCards: 0, skus: 0, copies: 0, prices: 0, movePrices: new Set() }
+  for (const r of rows) {
+    if (r.kind === 'off') { t.held++; continue }
+    t.skus++
+    if (r.add > 0 && r.live > 0) { t.moves += r.live; t.movesCards++; t.movePrices.add(r.price) }
+    if (r.kind === 'new') { t.fresh += r.add; t.freshC += r.add * r.price; t.copies += r.add }
+    else if (r.kind === 'typed' && r.add > 0) { t.typed += r.add; t.typedC += r.add * r.price; t.copies += r.add }
+    else if (r.kind === 'typed') { t.typed++; t.typedC += r.price; t.prices++ }
+    else if (r.kind === 'up') { t.up++; t.upC += r.price - r.now; t.prices++ }
+    else if (r.kind === 'down') { t.down++; t.downC += r.now - r.price; t.prices++ }
+  }
+  t.units = t.fresh + t.up + t.down + t.typed
+  return t
+}
+
+/* ======================= words ======================= */
+const n0 = (n) => n.toLocaleString('en-US')
+const usd = (c) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const m = (c, cls = '') => `<span class="money ${cls}">${usd(c)}</span>`
+const count = (n, one, many) => `${n0(n)} ${n === 1 ? one : many}`
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+const icon = (id) => `<svg class="i"><use href="#i-${id}"/></svg>`
+/* The Send press keeps the round-7 words (`SendCard.tsx` `pressCarries` and `MovesPhrase`). */
+function sendWords(t) {
+  const head = t.skus === 1 ? '1 SKU' : `All ${n0(t.skus)} SKUs`
+  if (t.moves === 0) return `Send ${head}`
+  const tail = t.movePrices.size === 1 ? usd([...t.movePrices][0]) : 'New Prices'
+  return `Send ${head}, ${count(t.moves, 'Live Copy Moves', 'Live Copies Move')} to ${tail}`
+}
+/* `SendCard.tsx` `carried`. */
+const carried = (t) => [t.copies > 0 || t.prices === 0 ? count(t.copies, 'copy', 'copies') : null, t.prices > 0 ? count(t.prices, 'price change', 'price changes') : null].filter(Boolean).join(' and ')
+
+/* A link to another state keeps the frame, theme and culls. */
+function link(s) { const h = new Map(HASH); h.set('s', s); h.delete('y'); return '#' + [...h].map(([k, v]) => v === '' ? k : `${k}=${v}`).join('&') }
+
+/* ======================= the shell ======================= */
+function shell(w, body) {
+  const nav = [['home', 'Home'], ['camera', 'Capture'], ['inbox', 'Review'], ['tag', 'Pricing', true], ['sep'], ['cart', 'Orders'], ['truck', 'Shipping'], ['dollar', 'Sales'], ['sep'], ['box', 'Inventory']]
+  return `<div class="app"><nav class="side" aria-label="Banchi"><div class="side-in"><div class="brand">B<span>anchi</span></div>${nav.map(([i, l, on]) => i === 'sep' ? '<div class="navsep"></div>' : `<a class="nav" ${on ? 'aria-current="page"' : ''} title="${l}">${icon(i)}<span>${l}</span></a>`).join('')}</div></nav><main class="main">${body}</main></div>`
+}
+
+/* ======================= the worklist at rest ======================= */
+function worklist(w, t) {
+  const rows = [['Gilded Herald', 'Near Mint Foil', '52.99', 'typed', 'Your price'], ['Oracle of Deepwater', 'Near Mint Foil', '42.00', 'typed', 'Your price'], ['Tess, Ashen Kestrel', 'Near Mint', '25.00', 'need', 'Worth $25.00 or more'], ['Frost Sentinel', 'Near Mint Foil', '24.49', 'typed', 'Your price'], ['Spire of the Mire', 'Lightly Played', '82.86', 'need', 'Unsold 95 days, priced 18% over market'], ['Brass Colossus', 'Near Mint', '157.93', 'need', 'Worth $25 or more, your call']]
+  return `<div class="pg">
+    <div class="head"><h1 class="title">${icon('tag')}Pricing</h1><span class="asof">Prices as of 5:15 AM</span><span class="grow"></span>
+      <button class="btn ghost icon" aria-label="Clear Typed Prices" title="Clear Typed Prices">${icon('eraser')}</button>
+      <button class="btn ghost icon" aria-label="Undo" title="Undo">${icon('undo')}</button>
+      <span class="tagged"><span class="tag new">New: Download and Refresh leave the bar</span><button class="btn quiet door" aria-label="Download" title="Download">${icon('download')}<span>Download</span></button></span>
+      <button class="btn quiet door" aria-label="Refresh" title="Refresh">${icon('refresh')}<span>Refresh</span></button>
+    </div>
+    <div class="bar tagged" id="sendbar" role="region" aria-label="Send to TCGplayer">
+      <span class="tag new">New: one line of counts and one press</span>
+      <p class="counts"><span class="lead">${n0(t.units)} copies ready to send</span>
+        <span><b>${n0(t.moves)}</b> live copies move</span>
+        <span class="wide"><b>${n0(t.fresh)}</b> new</span>
+        <span class="wide"><b>${n0(t.up + t.down)}</b> price changes</span>
+        <span class="wide"><b>${n0(t.typed)}</b> typed by you</span>
+        <span><b>${n0(t.held)}</b> kept off</span></p>
+      <a class="btn primary" id="to-review" href="${link('review')}">Review the Send${icon('right')}</a>
+    </div>
+    <div class="tagged"><span class="tag left">Today: Needs You, as the kept mockup draws it</span>
+      <div class="ghead"><span class="gtitle warn">Needs You</span><span class="gcount">29</span><span class="glede">Nothing here goes until you tick it or type a price.</span></div>
+    </div>
+    <div class="wl">${rows.map(([n, c, p, k, why]) => `<div class="wrow"><span class="tick">${k === 'need' ? '<input type="checkbox" aria-label="Send at this price">' : ''}</span><span class="wname">${n} <span style="font-weight:400;color:var(--bn-ink-3);font-size:var(--bn-fs-sm)">${c}</span></span><span class="pf ${k}">$<span class="money">${p}</span></span><span class="wwhy ${k === 'need' ? 'warn' : ''}">${why}</span></div>`).join('')}</div>
+  </div>`
+}
+
+/* ======================= the review ======================= */
+const KINDS = [
+  ['new', 'New', 'mk new'], ['up', 'Rises', 'mk up'], ['down', 'Falls', 'mk down'], ['typed', 'Typed by You', 'mk typed'], ['off', 'Kept Off TCGplayer', 'mk off'],
+]
+const SHOW = [['all', 'All Changes'], ['moves', 'Live Copies That Move'], ...KINDS.map(([k, l]) => [k, l])]
+const money = (r) => r.kind === 'up' || r.kind === 'down' || (r.add === 0) ? Math.abs(r.price - r.now) * r.live : r.add * r.price + (r.live > 0 ? Math.abs(r.price - r.now) * r.live : 0)
+
+function line(r) {
+  const cp = r.kind === 'off' ? count(r.add, 'copy', 'copies') : r.add > 0 ? `${r.add} new${r.live > 0 ? `, <span class="lv">${r.live} live</span>` : ''}` : `${r.live} live`
+  /* No price live, or none going: a dash, not a status word on every line (ux-label-once). The header says what the dash means. */
+  const now = r.now === null ? '<span class="none" title="Not listed now">&ndash;</span>' : m(r.now, 'was')
+  const nw = r.kind === 'off' ? '<span class="none" title="Stays off TCGplayer">&ndash;</span>' : m(r.price)
+  const d = r.now === null || r.kind === 'off' ? '' : `${r.price > r.now ? '+' : '&minus;'}${usd(Math.abs(r.price - r.now))}`
+  return `<div class="ch ${r.kind === 'off' ? 'off' : ''}" ${r.id ? `id="${r.id}"` : ''} ${r.id && STATE === 'long' ? 'data-focus="true"' : ''}>
+    <span class="nm"><b title="${esc(r.name)}">${esc(r.name)}</b><span class="cond"><span class="long">${r.cond}</span><span class="short">${r.short}</span></span></span>
+    <span class="cp r">${cp}</span><span class="r">${now}</span><span class="r">${nw}</span><span class="r c-chg">${d ? `<span class="money chg">${d}</span>` : ''}</span></div>`
+}
+
+function listBody(rows, show, q, sort) {
+  let rs = rows.filter((r) => (show === 'all' || (show === 'moves' ? r.add > 0 && r.live > 0 : r.kind === show)) && (!q || r.name.toLowerCase().includes(q.toLowerCase())))
+  rs = [...rs].sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => money(b) - money(a))
+  if (rs.length === 0) return `<div class="empty" id="nomatch"><p>No change in this send matches “${esc(q)}”.</p><button class="btn" data-clear>Clear Search</button></div>`
+  const groups = show === 'moves' ? [['moves', 'Live Copies That Move', 'mk mv']] : KINDS.filter(([k]) => show === 'all' || k === show)
+  return groups.map(([k, label, mk]) => {
+    const g = k === 'moves' ? rs : rs.filter((r) => r.kind === k)
+    if (g.length === 0) return ''
+    const cap = k === 'off' ? 'Not in this send.' : k === 'moves' ? 'Their new copies carry a new price, and the live ones move to it.' : k === 'new' ? 'A dash under Now: nothing of the card is live yet.' : ''
+    return `<section class="sect" aria-label="${label}"><div class="shead"><i class="${mk}"></i><h2>${label}</h2><span class="n">${count(g.length, 'card', 'cards')}</span>${cap ? `<span class="cap">${cap}</span>` : ''}</div>${g.map(line).join('')}</section>`
+  }).join('')
+}
+
+function review(w, t, rows) {
+  const done = STATE === 'sent'
+  const head = done
+    ? `<h1 class="title">Sent to TCGplayer</h1><p class="rv-say">Below is every change this send carried.</p>`
+    : `<h1 class="title">Review the Send</h1><p class="rv-say"><b>${n0(t.units)} copies</b> ready to send, and <b>${n0(t.moves)} live copies</b> move to new prices with them.<span class="calm">Nothing changes at TCGplayer until you press Send.</span></p>`
+  const figs = `<section class="figs tagged" id="summary" aria-label="What this send carries"><span class="tag new">New: today's figures line, one figure a line</span><ul>
+      ${HIDE.has('moves') ? '' : `<li class="moves"><i class="mk mv"></i><span><b>${n0(t.moves)}</b> live copies move, on ${n0(t.movesCards)} cards</span></li>`}
+      <li><i class="mk new"></i><span><b>${n0(t.fresh)}</b> new, listing for ${m(t.freshC)}</span></li>
+      <li><i class="mk up"></i><span><b>${n0(t.up)}</b> ${t.up === 1 ? 'rise' : 'rises'}, up ${m(t.upC)} in all</span></li>
+      <li><i class="mk down"></i><span><b>${n0(t.down)}</b> ${t.down === 1 ? 'fall' : 'falls'}, down ${m(t.downC)} in all</span></li>
+      <li><i class="mk typed"></i><span><b>${n0(t.typed)}</b> typed by you, listing for ${m(t.typedC)}</span></li>
+      <li class="off"><i class="mk off"></i><span><b>${n0(t.held)}</b> kept off TCGplayer, not in this send</span></li></ul></section>`
+  const busy = STATE === 'sending'
+  const presses = done
+    ? `<a class="btn primary back" href="${link('rest')}" id="back">${icon('left')}Back to Pricing</a>`
+    : `<button class="btn primary send" id="send-press" ${busy ? 'aria-busy="true" disabled' : ''}>${busy ? '<span class="spin"></span>' : icon('send')}<span>${sendWords(t)}</span></button>
+       <a class="btn back" id="back" href="${link('rest')}" aria-keyshortcuts="Escape">${icon('left')}Back</a>`
+  let answer = ''
+  if (STATE === 'failed') answer = `<div class="note bad" id="refusal" role="alert"><p class="nt">${icon('alert')}Banchi could not read what is live at TCGplayer, so nothing was sent.</p>
+      <div class="row-acts"><button class="btn">${icon('refresh')}Try Again</button></div>
+      <details><summary>What the server said</summary><code>live_check_failed: the live read timed out after 30 s</code></details></div>`
+  if (STATE === 'refused') answer = `<div class="note bad" id="refusal" role="alert"><p class="nt">${icon('alert')}Some of these cards wait on a send TCGplayer has not confirmed, so nothing was sent.</p>
+      <div class="row-acts"><a class="btn" href="${link('rest')}">See Your Last Send</a></div>
+      <details><summary>What the server said</summary><code>send_held: 3 SKUs wait on send 2026-12-16T21:02</code></details></div>`
+  if (busy) answer = `<div class="note info" role="status"><p class="nt">Sending ${carried(t)} to TCGplayer.</p><p>Started at 9:41 PM. The result shows here when TCGplayer answers.</p></div>`
+  if (done) answer = `<div class="note ok" id="receipt" role="status"><p class="nt">${icon('check')}${carried(t)} went live at 9:41 PM.</p><p>Banchi checks TCGplayer again after 9:56 PM.</p></div>`
+  const acts = `<section class="acts tagged" aria-label="${done ? 'Sent' : 'Send or go back'}"><span class="tag new">New: Send and Back, always in view</span>
+      <div class="presses">${presses}</div>
+      ${done ? '' : '<p class="fine">Banchi reads what is live at TCGplayer before it writes.</p>'}
+      <div class="answer" aria-live="polite">${answer}</div></section>`
+  const q = STATE === 'search' || STATE === 'nomatch' ? (STATE === 'search' ? 'drake' : 'zephyr') : ''
+  const show = STATE === 'moves' ? 'moves' : 'all'
+  const list = `<section class="rv-list" id="changes" aria-label="Every change">
+      <div class="tools tagged"><span class="tag new">New: search, show and sort over every change</span><div class="tools-row">
+        <label class="field">${icon('search')}<input type="search" placeholder="Search ${count(rows.length, 'change', 'changes')}" value="${q}" data-q aria-keyshortcuts="/"><span class="sr">Search</span></label>
+        <label class="pick"><span>Show</span><select data-show>${SHOW.filter(([k]) => !(k === 'moves' && HIDE.has('moves'))).map(([k, l]) => `<option value="${k}" ${k === show ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="pick"><span>Sort</span><select data-sort><option value="money">Most Money First</option><option value="name">Name, A to Z</option></select></label></div>
+        <div class="cols" aria-hidden="true"><span>Card</span><span class="r">Copies</span><span class="r">Now</span><span class="r">New Price</span><span class="r c-chg">Change</span></div></div>
+      <div data-body>${listBody(rows, show, q, 'money')}</div></section>`
+  return `<div class="pg"><header class="rv-head tagged" id="review-head"><span class="tag new left">New: its own page, not a layer over Pricing</span>${head}</header>
+    <div class="rv">${list}<aside class="rv-side">${figs}${acts}</aside></div></div>`
+}
+
+/* ======================= states ======================= */
+const STATES = ['rest', 'review', 'few', 'moves', 'search', 'nomatch', 'long', 'sending', 'failed', 'refused', 'sent']
+const STATE = STATES.includes(HASH.get('s')) ? HASH.get('s') : 'review'
+const HIDE = new Set((HASH.get('hide') || '').split(',').filter(Boolean))
+const W = HASH.get('w')
+HIDE.forEach((h) => document.body.classList.add('hide-' + h))
+if (HASH.get('notes') === 'off') document.body.classList.add('nonotes')
+if (W) document.body.classList.add('one')
+
+function render() {
+  const rows = STATE === 'few' ? FEW : BIG
+  const t = tally(rows)
+  const widths = W ? [W] : ['1440', '820']
+  document.getElementById('frames').innerHTML = widths.map((w) => `<div><p class="frame-cap">${w} wide, ${document.documentElement.dataset.theme}, #s=${STATE}</p>
+    <div class="frame" data-w="${w}">${shell(w, STATE === 'rest' ? worklist(W, t) : review(W, t, rows))}</div></div>`).join('')
+  document.querySelectorAll('.frame').forEach((f) => {
+    const body = f.querySelector('[data-body]'); if (!body) return
+    const q = f.querySelector('[data-q]'), show = f.querySelector('[data-show]'), sort = f.querySelector('[data-sort]')
+    const redo = () => { body.innerHTML = listBody(rows, show.value, q.value.trim(), sort.value) }
+    q.addEventListener('input', redo); show.addEventListener('change', redo); sort.addEventListener('change', redo)
+    body.addEventListener('click', (e) => { if (e.target.closest('[data-clear]')) { q.value = ''; redo(); q.focus() } })
+  })
+}
+render()
+
+/* Keys: / goes to search; Escape clears a search, else goes Back. No key sends. */
+document.addEventListener('keydown', (e) => {
+  const q = document.querySelector('[data-q]')
+  if (e.key === '/' && document.activeElement !== q && q) { e.preventDefault(); q.focus() }
+  else if (e.key === 'Escape') { if (document.activeElement === q && q.value) { q.value = ''; q.dispatchEvent(new Event('input')) } else { const b = document.getElementById('back'); if (b) location.hash = b.getAttribute('href').slice(1) } }
+})
+
+/* ======================= the mockup's own links ======================= */
+const keep = (over) => { const h = new Map(HASH); Object.entries(over).forEach(([k, v]) => v === null ? h.delete(k) : h.set(k, v)); return '#' + [...h].map(([k, v]) => v === '' ? k : `${k}=${v}`).join('&') }
+document.getElementById('statelinks').insertAdjacentHTML('beforeend', STATES.map((s) => `<a href="${keep({ s })}" ${s === STATE ? 'aria-current="true"' : ''}>${s}</a>`).join(''))
+document.getElementById('sizelinks').insertAdjacentHTML('beforeend', [['both', null], ['1440', '1440'], ['820', '820']].map(([l, v]) => `<a href="${keep({ w: v })}" ${(W || null) === v ? 'aria-current="true"' : ''}>${l}</a>`).join('') + ' <span class="lbl">Theme</span>' + ['dark', 'light'].map((v) => `<a href="${keep({ t: v })}" ${document.documentElement.dataset.theme === v ? 'aria-current="true"' : ''}>${v}</a>`).join(''))
+document.querySelectorAll('[data-opt]').forEach((b) => { b.setAttribute('aria-pressed', HIDE.has(b.dataset.opt)); b.onclick = () => { HIDE.has(b.dataset.opt) ? HIDE.delete(b.dataset.opt) : HIDE.add(b.dataset.opt); location.hash = keep({ hide: [...HIDE].join(',') || null }); location.reload() } })
+const notesBtn = document.getElementById('opt-notes'); notesBtn.setAttribute('aria-pressed', HASH.get('notes') === 'off'); notesBtn.onclick = () => { location.hash = keep({ notes: HASH.get('notes') === 'off' ? null : 'off' }); location.reload() }
+window.addEventListener('hashchange', () => location.reload())
+if (STATE === 'long') requestAnimationFrame(() => { const r = document.getElementById('row-long'); if (r) window.scrollTo(0, r.getBoundingClientRect().top + scrollY - 300) })
+if (HASH.has('y')) requestAnimationFrame(() => window.scrollTo(0, Number(HASH.get('y'))))
+</script>
+</body>
+</html>
