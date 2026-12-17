@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pricing, blind concepts</title>
+<style>
+/* Tokens. House step is 4px, radius 8px, colour by role. Values are this designer's own. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --radius: 8px; --radius-s: 4px;
+  --text-xs: 0.75rem; --text-s: 0.8125rem; --text-m: 0.875rem; --text-l: 1rem;
+  --text-xl: 1.25rem; --text-2xl: 1.75rem;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --bg: #EEF0F3;
+  --surface: #FFFFFF;
+  --surface-sunk: #F5F6F8;
+  --text: #1A1F2B;
+  --text-muted: #556073;
+  --line: #D5DAE1;
+  --line-strong: #A9B1BD;
+  --accent: #0F7D55;
+  --accent-ink: #FFFFFF;
+  --accent-tint: #E3F2EB;
+  --attention: #8A4F05;
+  --attention-tint: #FBF0DF;
+  --danger: #B3261E;
+  --danger-tint: #FBE6E4;
+  --focus: #2B5CC4;
+  --series-market: #3F6FB5;
+  --series-mine: #0F7D55;
+  --sample: #5B3FA0;
+  --sample-tint: #EEE9F8;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101216; --surface: #191C22; --surface-sunk: #14161B; --text: #E7EAF0;
+    --text-muted: #9AA3B3; --line: #2D323B; --line-strong: #4A515E;
+    --accent: #3FAA80; --accent-ink: #0B1611; --accent-tint: #15291F;
+    --attention: #E3A857; --attention-tint: #2A2116; --danger: #F07A72; --danger-tint: #2E1716;
+    --focus: #7FA6F5; --series-market: #6A93E6; --series-mine: #3FAA80;
+    --sample: #B9A2F0; --sample-tint: #231D33; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101216; --surface: #191C22; --surface-sunk: #14161B; --text: #E7EAF0;
+  --text-muted: #9AA3B3; --line: #2D323B; --line-strong: #4A515E;
+  --accent: #3FAA80; --accent-ink: #0B1611; --accent-tint: #15291F;
+  --attention: #E3A857; --attention-tint: #2A2116; --danger: #F07A72; --danger-tint: #2E1716;
+  --focus: #7FA6F5; --series-market: #6A93E6; --series-mine: #3FAA80;
+  --sample: #B9A2F0; --sample-tint: #231D33; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font);
+  font-size: var(--text-m); line-height: 1.45; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.num, .price, input.price-in { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Layout primitives */
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.stack-tight { display: flex; flex-direction: column; gap: var(--space-1); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px;
+  padding: 0 var(--space-3); border-radius: var(--radius); border: 1px solid var(--line-strong);
+  background: var(--surface); cursor: pointer; font-size: var(--text-m); white-space: nowrap; }
+.btn:hover { background: var(--surface-sunk); }
+.btn-quiet { border-color: transparent; background: transparent; color: var(--text-muted); }
+.btn-quiet:hover { color: var(--text); background: var(--surface-sunk); }
+.btn-main { background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+  font-weight: 600; min-height: 40px; padding: 0 var(--space-4); }
+.btn-main:hover { background: var(--accent); filter: brightness(1.06); }
+.btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.icon-btn { width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: var(--radius);
+  border: 1px solid transparent; background: transparent; color: var(--text-muted); cursor: pointer; padding: 0; }
+.icon-btn:hover { background: var(--surface-sunk); color: var(--text); }
+.icon-btn[aria-pressed="true"] { background: var(--surface-sunk); color: var(--text); border-color: var(--line); }
+.icon-btn svg { width: 18px; height: 18px; }
+.link { background: none; border: 0; padding: 0; color: var(--focus); cursor: pointer; text-decoration: underline;
+  text-underline-offset: 2px; font-size: inherit; }
+
+/* Mockup frame (not product) */
+.mock { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4);
+  background: var(--sample-tint); border-bottom: 1px solid var(--line); }
+.mock-banner { font-weight: 600; color: var(--sample); }
+.mock-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: var(--text-s); }
+.mock-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.mock-group > span { color: var(--text-muted); }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
+.seg button { border: 0; background: var(--surface); padding: var(--space-1) var(--space-3); cursor: pointer; font-size: var(--text-s); }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+.mock select { font: inherit; font-size: var(--text-s); padding: var(--space-1) var(--space-2); border-radius: var(--radius);
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); }
+.newtag { display: inline-flex; align-self: flex-start; font-size: var(--text-xs); color: var(--sample);
+  border: 1px dashed var(--sample); border-radius: var(--radius-s); padding: 0 var(--space-2); white-space: nowrap; }
+body.tags-off .newtag { display: none; }
+
+.stage { padding: var(--space-6) var(--space-6) var(--space-12); }
+.stage.w820 { max-inline-size: 820px; margin-inline: auto; outline: 1px dashed var(--line-strong); padding-inline: var(--space-4); }
+@media (max-width: 900px) { .stage { padding-inline: var(--space-4); } }
+.concept { container-type: inline-size; container-name: app; }
+.concept[hidden] { display: none; }
+.all-hidden { padding: var(--space-8); text-align: center; }
+
+/* Shared atoms */
+.thumb { width: 28px; height: 39px; border-radius: var(--radius-s); flex: none;
+  background: linear-gradient(160deg, hsl(var(--h) 42% 62%), hsl(var(--h) 38% 34%));
+  box-shadow: inset 0 0 0 3px hsl(var(--h) 30% 85% / .55); }
+.thumb.none { background: var(--surface-sunk); box-shadow: none; border: 1px dashed var(--line-strong);
+  display: grid; place-items: center; color: var(--text-muted); }
+.thumb.none svg { width: 16px; height: 16px; }
+.thumb.s { width: 24px; height: 33px; }
+.absent { color: var(--text-muted); }
+.price-field { display: inline-flex; align-items: center; gap: var(--space-1); border: 1px solid var(--line-strong);
+  border-radius: var(--radius); background: var(--surface); padding: 0 var(--space-2); height: 32px; inline-size: 100%; }
+.price-field:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.price-field span { color: var(--text-muted); }
+.price-field input { border: 0; background: transparent; inline-size: 100%; min-inline-size: 0; padding: 0; outline: none; text-align: right; }
+.price-field input::placeholder { color: var(--text-muted); }
+.tick { inline-size: 20px; block-size: 20px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+.notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius); font-size: var(--text-s); }
+.notice.warn { background: var(--attention-tint); color: var(--text); }
+.notice.fail { background: var(--danger-tint); color: var(--text); }
+.notice strong { font-weight: 600; }
+details.raw summary { cursor: pointer; color: var(--text-muted); font-size: var(--text-s); }
+details.raw pre { margin: 0; padding: var(--space-2); background: var(--surface-sunk); border-radius: var(--radius-s);
+  font-size: var(--text-xs); white-space: pre-wrap; }
+.progress { block-size: 6px; border-radius: 3px; background: var(--line); overflow: hidden; inline-size: 100%; }
+.progress > i { display: block; block-size: 100%; background: var(--accent); }
+.skel { block-size: 12px; border-radius: 3px; background: var(--line); }
+.mark-up::before { content: "\25B2\00A0"; font-size: .7em; }
+.mark-down::before { content: "\25BC\00A0"; font-size: .7em; }
+
+/* History (inline, pushes rows down, never floats) */
+.hist { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: var(--space-4);
+  padding: var(--space-3); background: var(--surface-sunk); border-radius: var(--radius); }
+.hist svg { inline-size: 100%; block-size: auto; display: block; }
+.hist .axis { fill: var(--text-muted); font-size: 10px; }
+.hist .grid { stroke: var(--line); stroke-width: 1; }
+.hist .l-market { stroke: var(--series-market); stroke-width: 2; fill: none; stroke-dasharray: 5 3; }
+.hist .l-mine { stroke: var(--series-mine); stroke-width: 2; fill: none; }
+.hist .lab { font-size: 10px; fill: var(--text); }
+.hist table { border-collapse: collapse; font-size: var(--text-xs); }
+.hist td, .hist th { padding: 2px var(--space-2); text-align: right; }
+.hist th { color: var(--text-muted); font-weight: 500; }
+.hist-facts { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-s); }
+@container app (max-width: 40rem) { .hist { grid-template-columns: 1fr; } }
+
+/* ---------- Concept: Short list ---------- */
+.sl { display: flex; flex-direction: column; gap: var(--space-4); }
+.sl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+.sl-head h1 { font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.01em; }
+.sl-fresh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-s); }
+.sl-fresh .moved { color: var(--attention); font-weight: 600; }
+.sl-find { margin-inline-start: auto; flex: 0 1 22rem; }
+.search { display: flex; align-items: center; gap: var(--space-2); block-size: 36px; padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.search:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.search svg { inline-size: 16px; block-size: 16px; color: var(--text-muted); flex: none; }
+.search input { border: 0; outline: none; background: transparent; inline-size: 100%; min-inline-size: 0; }
+
+.sl-body { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: var(--space-6); align-items: start; }
+.sl-main { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; container-type: inline-size; container-name: list; }
+.sl-viewhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+.sl-viewhead h2 { font-size: var(--text-l); font-weight: 650; }
+.sl-viewhead p { color: var(--text-muted); font-size: var(--text-s); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chip { display: inline-flex; align-items: center; gap: var(--space-1); block-size: 28px; padding: 0 var(--space-3);
+  border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; font-size: var(--text-s); }
+.chip[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
+
+.table { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.trow { display: grid; align-items: center; gap: var(--space-3);
+  grid-template-columns: 28px minmax(14rem, 1fr) minmax(9rem, 15rem) 4.5rem 4.5rem 5rem 6.5rem 28px 72px;
+  grid-template-areas: "th card why live mkt riv mine tick acts";
+  padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); }
+.trow.head { border-top: 0; padding-block: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; }
+.trow.head .why { color: var(--text-muted); }
+.trow.head .live, .trow.head .mkt, .trow.head .riv, .trow.head .mine { text-align: right; }
+.trow > .th { grid-area: th; } .trow > .card { grid-area: card; min-inline-size: 0; }
+.trow > .why { grid-area: why; } .trow > .live { grid-area: live; text-align: right; }
+.trow > .mkt { grid-area: mkt; text-align: right; } .trow > .riv { grid-area: riv; text-align: right; }
+.trow > .mine { grid-area: mine; } .trow > .tk { grid-area: tick; display: grid; place-items: center; }
+.trow > .acts { grid-area: acts; display: flex; gap: var(--space-1); justify-content: flex-end; }
+.trow > .hist { grid-column: 1 / -1; }
+.trow.has-hist { grid-template-areas: "th card why live mkt riv mine tick acts" "hist hist hist hist hist hist hist hist hist"; }
+.trow.has-hist > .hist { grid-area: hist; }
+.nm { font-weight: 600; overflow-wrap: anywhere; }
+.nm.noname { font-weight: 500; font-style: italic; }
+.meta { color: var(--text-muted); font-size: var(--text-s); overflow-wrap: anywhere; }
+.why { font-size: var(--text-s); color: var(--attention); }
+.trow.done { background: var(--accent-tint); }
+.trow.done .why { color: var(--text-muted); }
+.trow.off .nm, .trow.off .meta { text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.trow.off { background: var(--surface-sunk); }
+.trow:focus-visible { outline-offset: -2px; }
+.grp { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-2); border-top: 1px solid var(--line); background: var(--surface-sunk); }
+.grp:first-of-type { border-top: 0; }
+.grp h3 { font-size: var(--text-m); font-weight: 650; }
+.grp .n { color: var(--text-muted); font-size: var(--text-s); }
+.grp .btn { margin-inline-start: auto; min-height: 28px; font-size: var(--text-s); }
+.more-row { padding: var(--space-3); border-top: 1px solid var(--line); display: flex; justify-content: center; }
+.empty { padding: var(--space-8) var(--space-4); display: flex; flex-direction: column; align-items: center; gap: var(--space-3); text-align: center; }
+.empty p { font-size: var(--text-l); }
+.keys { color: var(--text-muted); font-size: var(--text-xs); }
+.keys kbd { font: inherit; border: 1px solid var(--line-strong); border-radius: var(--radius-s); padding: 0 var(--space-1); }
+.found-where { font-size: var(--text-xs); color: var(--text-muted); }
+
+/* Narrow list: two lines per row; the reason moves under the name. */
+@container list (max-width: 56rem) {
+  .trow { grid-template-columns: 28px minmax(0, 1fr) 4.5rem 4.5rem 4.5rem 6rem 28px 72px;
+    grid-template-areas: "th card live mkt riv mine tick acts" "th why live mkt riv mine tick acts"; row-gap: 0; align-items: start; }
+  .trow.has-hist { grid-template-areas: "th card live mkt riv mine tick acts" "th why live mkt riv mine tick acts" "hist hist hist hist hist hist hist hist"; }
+  .trow > .live, .trow > .mkt, .trow > .riv, .trow > .mine, .trow > .tk, .trow > .acts { align-self: center; }
+  .trow > .th { align-self: start; }
+  .trow.head .why { display: none; }
+  .trow.head { grid-template-areas: "th card live mkt riv mine tick acts"; }
+}
+
+/* Ledger: the send column. On a narrow window it turns into a band above the list. */
+.ledger { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); position: sticky; top: var(--space-4); }
+.ledger h2 { font-size: var(--text-l); font-weight: 650; }
+.ledger-lines { display: flex; flex-direction: column; gap: var(--space-1); }
+.lline { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--space-3); align-items: baseline; text-align: left;
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius); border: 1px solid transparent; background: transparent; cursor: pointer; }
+.lline:hover { background: var(--surface-sunk); }
+.lline[aria-current="true"] { background: var(--surface-sunk); border-color: var(--line-strong); }
+.lline .k { font-weight: 600; }
+.lline .v { font-variant-numeric: tabular-nums; text-align: right; }
+.lline .sub { grid-column: 1 / -1; color: var(--text-muted); font-size: var(--text-s); }
+.lline.attn .v { color: var(--attention); font-weight: 650; }
+.lline.attn.clear .v { color: var(--accent); }
+.rule-box { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius); background: var(--surface-sunk); font-size: var(--text-s); }
+p.rule-box { display: block; }
+.rule-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.rule-form .price-field { inline-size: 6rem; }
+.send-box { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.send-box .btn-main { justify-content: center; }
+.send-box .hold { color: var(--text-muted); font-size: var(--text-s); }
+.send-box .result { font-size: var(--text-s); }
+.left-out { font-size: var(--text-s); color: var(--text-muted); }
+
+@container app (max-width: 64rem) {
+  .sl-body { grid-template-columns: minmax(0, 1fr); }
+  .ledger { position: static; order: -1; display: grid; grid-template-columns: minmax(0, 1fr) 16rem; gap: var(--space-3) var(--space-4); }
+  .ledger > h2 { display: none; }
+  .ledger-lines { flex-direction: row; flex-wrap: wrap; grid-column: 1; }
+  .lline { grid-template-columns: auto auto; padding: var(--space-1) var(--space-3); }
+  .lline .sub { display: none; }
+  .send-box { grid-column: 2; grid-row: 1 / span 3; border-top: 0; padding-top: 0; }
+  .rule-box, .left-out { grid-column: 1; }
+  .sl-find { flex-basis: 100%; margin-inline-start: 0; }
+}
+
+/* ---------- Concept: Receipt (bold) ---------- */
+.rc { display: grid; grid-template-columns: 14rem minmax(0, 60rem); gap: var(--space-8); justify-content: center; align-items: start; }
+.rc-index { position: sticky; top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); font-size: var(--text-s); }
+.rc-index nav ol { display: flex; flex-direction: column; gap: var(--space-1); }
+.rc-index a { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-s); color: var(--text); text-decoration: none; }
+.rc-index a:hover { background: var(--surface); }
+.rc-index a .v { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.rc-index a.attn .v { color: var(--attention); font-weight: 650; }
+.sheet { --zz: 8px; background: var(--surface); padding: var(--space-8) var(--space-8) var(--space-10);
+  display: flex; flex-direction: column; gap: var(--space-6);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--zz) * 2) 51% repeat-x,
+                conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--zz) * 2) 51% repeat-x;
+          mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--zz) * 2) 51% repeat-x,
+                conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--zz) * 2) 51% repeat-x; }
+.sheet-head { display: flex; flex-direction: column; gap: var(--space-2); }
+.sheet-head h1 { font-size: var(--text-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.sheet-head .date { color: var(--text-muted); }
+.perf { border: 0; border-top: 2px dashed var(--line-strong); margin: 0; }
+.dbl { border: 0; border-top: 3px double var(--text); margin: 0; }
+.rsec { display: flex; flex-direction: column; gap: var(--space-3); scroll-margin-top: var(--space-4); }
+.rsec-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+.rsec-head h2 { font-size: var(--text-l); font-weight: 700; }
+.rsec-head .left { margin-inline-start: auto; font-variant-numeric: tabular-nums; color: var(--attention); font-weight: 650; }
+.rsec-head .left.clear { color: var(--accent); }
+.rcols, .rl { display: grid; gap: var(--space-3); align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) 4.5rem 4.5rem 4.5rem 6.5rem 24px 68px; }
+.rcols { font-size: var(--text-xs); color: var(--text-muted); padding-bottom: var(--space-1); border-bottom: 1px solid var(--line); }
+.rcols span:not(:first-child) { text-align: right; }
+.rgs { display: flex; flex-direction: column; }
+.rg { border-top: 1px solid var(--line); }
+.rg:first-child { border-top: 0; }
+.rg-line { display: grid; grid-template-columns: minmax(0, 1fr) auto 7rem; gap: var(--space-3); align-items: baseline; inline-size: 100%;
+  padding: var(--space-3) 0; background: none; border: 0; cursor: pointer; text-align: left; font-size: var(--text-l); }
+.rg-line:hover .rg-k > :not(.chev) { text-decoration: underline; }
+.rg-k { display: flex; align-items: baseline; gap: var(--space-2); font-weight: 600; }
+.rg-k > span { overflow-wrap: anywhere; }
+.rg-k::after { content: ""; flex: 1 1 var(--space-6); align-self: flex-end; margin-bottom: 0.4em; border-bottom: 2px dotted var(--line-strong); }
+.rg-k .chev { inline-size: 12px; block-size: 12px; flex: none; transition: transform .15s; align-self: center; }
+.rg.open .chev { transform: rotate(90deg); }
+.rg-v { color: var(--attention); font-weight: 650; font-variant-numeric: tabular-nums; }
+.rg-v.clear { color: var(--accent); }
+.rg-sum { text-align: right; font-weight: 600; }
+.rg-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); margin-bottom: var(--space-3);
+  background: var(--surface-sunk); border-radius: var(--radius); }
+.rgroup { font-size: var(--text-s); font-weight: 650; color: var(--text-muted); padding-top: var(--space-2); }
+.rlines { display: flex; flex-direction: column; gap: var(--space-1); }
+.rl { padding-block: var(--space-1); align-items: start; }
+.rl-name { min-block-size: 32px; align-items: center; }
+.rl .n { line-height: 32px; }
+.rl .tk, .rl .acts { min-block-size: 32px; display: flex; align-items: center; gap: var(--space-1); }
+.rl .tk { justify-content: center; }
+.rl-main { display: flex; flex-direction: column; gap: 0; min-inline-size: 0; }
+.rl-name { display: flex; align-items: baseline; gap: var(--space-2); font-weight: 600; }
+.rl-name > span:first-child { overflow-wrap: anywhere; }
+.rl-name::after { content: ""; flex: 1 1 var(--space-6); align-self: flex-end; margin-bottom: 0.7em; border-bottom: 2px dotted var(--line-strong); min-inline-size: var(--space-6); }
+.rl-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); font-size: var(--text-s); color: var(--text-muted); }
+.rl-sub .why { color: var(--attention); }
+.rl .n { text-align: right; }
+.rl.done .rl-sub .why { color: var(--text-muted); }
+.rl.done .price-field { border-color: var(--accent); }
+.rl.off .rl-name > span:first-child { text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.rl .hist { grid-column: 1 / -1; }
+.rl-acts { display: inline-flex; gap: var(--space-2); }
+.rl-acts .link { color: var(--text-muted); font-size: var(--text-s); }
+.sum { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); align-items: baseline; }
+.sum-k { display: flex; align-items: baseline; gap: var(--space-2); }
+.sum-k::after { content: ""; flex: 1 1 var(--space-6); border-bottom: 2px dotted var(--line-strong); transform: translateY(-0.25em); }
+.sum-v { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+.sum-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--text-muted); font-size: var(--text-s); }
+.sum-list { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); background: var(--surface-sunk); border-radius: var(--radius); font-size: var(--text-s); }
+.sum-list .it { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: var(--space-3); align-items: center; }
+.total { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: baseline; font-size: var(--text-xl); font-weight: 700; }
+.total .v { font-variant-numeric: tabular-nums; }
+.foot { display: flex; flex-direction: column; gap: var(--space-3); }
+.foot .btn-main { min-height: 48px; font-size: var(--text-l); justify-content: center; }
+.foot .hold { color: var(--text-muted); font-size: var(--text-s); }
+.foot .result { font-size: var(--text-s); }
+@container app (max-width: 64rem) {
+  .rc { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .rc-index { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .rc-index nav ol { flex-direction: row; flex-wrap: wrap; }
+  .rc-index .search { inline-size: 100%; }
+  .rc-index > .rc-fresh { display: none; }
+  .sheet { padding-inline: var(--space-5); }
+}
+.live-inline { display: none; }
+@container app (max-width: 56rem) {
+  .live-inline { display: inline; }
+  .rcols, .rl { grid-template-columns: minmax(0, 1fr) 4rem 4rem 6rem 24px 68px; }
+  .rcols .c-live, .rl .c-live { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="mock" id="mock">
+  <p class="mock-banner" id="sample-banner">Sample. Every name, price and count on this page is invented. Blind designer, pricing-blind-1.</p>
+  <div class="mock-row">
+    <div class="mock-group" id="concept-switch"></div>
+    <div class="mock-group"><span>State</span><select id="state-pick" aria-label="State"></select></div>
+    <div class="mock-group"><span>Theme</span><div class="seg" id="theme-pick"></div></div>
+    <div class="mock-group"><span>Width</span><div class="seg" id="width-pick"></div></div>
+    <div class="mock-group"><label class="cluster"><input type="checkbox" id="tags-pick"> Show "New" labels</label></div>
+  </div>
+</div>
+<main class="stage" id="stage">
+  <section class="concept" id="concept-shortlist" aria-label="Short list concept"></section>
+  <section class="concept" id="concept-receipt" aria-label="Receipt concept"></section>
+  <div class="all-hidden" id="all-hidden" hidden><p>Both concepts are hidden.</p><button class="btn" id="unhide">Show both again</button></div>
+</main>
+
+<script>
+(() => {
+"use strict";
+/* ---------- Sample data (invented) ---------- */
+let seed = 11;
+const rnd = () => (seed = (seed * 16807) % 2147483647, (seed - 1) / 2147483646);
+const pick = a => a[Math.floor(rnd() * a.length)];
+const SETS = ["Shattered Tides", "Ember Crown", "Hollow Grove", "Static Storm", "Paper Moons", "Iron Orchard", "Glass Meadow"];
+const CONDS = ["Near Mint", "Near Mint", "Near Mint", "Lightly Played", "Moderately Played", "Heavily Played"];
+const RAR = ["Common", "Uncommon", "Rare", "Holo Rare", "Ultra Rare", "Secret Rare"];
+const BEASTS = ["Ember Wyrm", "Tidecaller Nymph", "Gravel Golem", "Moss Lantern", "Static Ferret", "Cinder Fox", "Frost Heron",
+  "Bramble Ram", "Volt Beetle", "Dusk Owlet", "Quartz Tortoise", "Mire Toad", "Lumen Moth", "Ash Jackal", "Coral Seraph",
+  "Thistle Imp", "Gale Kestrel", "Slate Bison", "Ripple Otter", "Hollow Stag"];
+const VARS = ["", "", " Holo", " Reverse Holo", " ex", " Full Art", " V"];
+const money = n => n == null ? "" : "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const round = n => Math.max(0.14, Math.round(n * 100) / 100);
+
+const GROUPS = [
+  { key: "nomkt", title: "No market price", count: 9 },
+  { key: "unsold", title: "Unsold a long time", count: 14 },
+  { key: "jump", title: "Market moved fast", count: 8 },
+  { key: "high", title: "Over $100", count: 6 },
+  { key: "rivals", title: "Rivals far below", count: 6 },
+];
+let nid = 4100;
+const usedNames = new Set();
+function uniqueName() { for (let i = 0; i < 40; i++) { const n = pick(BEASTS) + pick(VARS); if (!usedNames.has(n)) { usedNames.add(n); return n; } } return pick(BEASTS) + " Promo"; }
+function mk(group, o = {}) {
+  const set = pick(SETS), total = 150 + Math.floor(rnd() * 80);
+  const it = {
+    id: "C-" + (nid++), group, name: uniqueName(), set,
+    num: (1 + Math.floor(rnd() * total)) + "/" + total, cond: pick(CONDS), rarity: pick(RAR),
+    photo: rnd() > 0.35, h: Math.floor(rnd() * 360), copies: rnd() > 0.75 ? 2 + Math.floor(rnd() * 3) : 1,
+    live: null, market: null, rivals: null, proposed: null, why: "", done: null, mine: null,
+  };
+  const m = round(0.2 + Math.pow(rnd(), 3) * 40);
+  if (group === "nomkt") {
+    it.rivals = rnd() > 0.3 ? round(m * 0.9) : null; it.proposed = it.rivals;
+    it.why = pick(["no sale in 60 days", "new print, no sales yet", "only 2 rival listings", "no sale since summer"]);
+    if (!it.rivals) it.why = "no rivals either";
+  } else if (group === "unsold") {
+    it.market = m; const over = 12 + Math.floor(rnd() * 30); it.live = round(m * (1 + over / 100));
+    it.rivals = round(m * 0.97); it.proposed = round(m * 1.04);
+    it.why = `unsold ${60 + Math.floor(rnd() * 120)} days, ${over}% over market`;
+  } else if (group === "jump") {
+    const up = rnd() > 0.4, p = 30 + Math.floor(rnd() * 90); it.market = m;
+    it.live = rnd() > 0.5 ? round(up ? m / (1 + p / 100) * 1.15 : m / (1 - Math.min(p, 70) / 100) * 1.15) : null;
+    it.rivals = round(m * 0.98); it.proposed = round(m * 1.15);
+    it.why = up ? `market up ${p}% in ${2 + Math.floor(rnd() * 5)} days` : `market down ${Math.min(p, 70)}% in ${2 + Math.floor(rnd() * 5)} days`;
+  } else if (group === "high") {
+    it.market = round(100 + rnd() * 500); it.rivals = round(it.market * 0.96); it.proposed = round(it.market * 1.15);
+    it.live = rnd() > 0.5 ? round(it.market * 1.1) : null; it.why = "your call above $100"; it.rarity = "Secret Rare";
+  } else {
+    it.market = m; const p = 35 + Math.floor(rnd() * 25); it.rivals = round(m * (1 - p / 100)); it.proposed = round(m * 1.15);
+    it.why = `lowest rival ${p}% under ours`;
+  }
+  return Object.assign(it, o);
+}
+function buildNeeds() {
+  seed = 11; nid = 4100; usedNames.clear();
+  const out = [];
+  for (const g of GROUPS) for (let i = 0; i < g.count; i++) out.push(mk(g.key));
+  // Edge cases the brief names: no name, no photo, 70-character name, $0.14 and $1,400.
+  Object.assign(out[1], { name: null, num: "114/198", set: "Paper Moons", photo: false, why: "no sale in 60 days" });
+  Object.assign(out[4], { name: "Tidecaller Nymph & Gravel Golem Tag Team GX (Alternate Full Art, Promo)", photo: true });
+  Object.assign(out[9], { market: 0.12, live: 0.22, rivals: 0.12, proposed: 0.14, why: "unsold 140 days, 83% over market", cond: "Near Mint", rarity: "Common", name: "Mire Toad" });
+  Object.assign(out[31], { market: 1400.00, rivals: 1349.99, proposed: 1610.00, live: null, name: "Coral Seraph Gold Star", photo: false, why: "your call above $100" });
+  // Six already settled this morning: five priced, one kept off.
+  [0, 10, 11, 23, 24].forEach(i => { out[i].done = "price"; out[i].mine = out[i].proposed ?? 1.00; });
+  out[12].done = "off";
+  return out;
+}
+function buildAuto(kind, n, seedv) {
+  seed = seedv; const out = [];
+  for (let i = 0; i < n; i++) {
+    const it = mk("auto"); const m = round(0.14 + Math.pow(rnd(), 4) * 20); it.market = m; it.rivals = round(m * (0.94 + rnd() * 0.1));
+    if (kind === "rule") { it.proposed = round(Math.max(0.14, m * 1.15)); it.basis = "rule"; }
+    if (kind === "up") { it.live = round(m * 0.92); it.proposed = round(m * 1.06); }
+    if (kind === "down") { it.live = round(m * 1.3); it.proposed = round(m * 1.08); }
+    if (kind === "typed") { it.mine = round(m * (0.9 + rnd() * 0.5)); it.proposed = it.mine; }
+    if (kind === "off") { it.live = rnd() > 0.5 ? round(m * 1.1) : null; }
+    out.push(it);
+  }
+  return out;
+}
+
+/* ---------- Hash state ---------- */
+const STATES = [
+  ["loaded", "Loaded (6 of 43 settled)"], ["loading", "Reading prices"], ["allwell", "Nothing needs him"],
+  ["failed", "Price read failed"], ["moved", "Many prices moved"], ["history", "Price history open"],
+  ["rule", "Changing the rule"], ["moves", "Live copies the send moves"], ["keptoff", "Kept-off list"],
+  ["find", "Find with hits"], ["nofind", "Find emptied by filters"], ["sending", "Sending"], ["sent", "Sent"],
+];
+const CONCEPTS = [["shortlist", "Short list"], ["receipt", "Receipt"]];
+function readHash() {
+  const o = { c: "shortlist", s: "loaded", t: "", w: "", hide: "", tags: "on" };
+  location.hash.replace(/^#/, "").split("&").forEach(kv => { const [k, v] = kv.split("="); if (k && k in o) o[k] = decodeURIComponent(v || ""); });
+  if (!STATES.some(s => s[0] === o.s)) o.s = "loaded";
+  return o;
+}
+let H = readHash();
+function go(p) {
+  const o = Object.assign({}, H, p);
+  const parts = ["c=" + o.c, "s=" + o.s];
+  if (o.t) parts.push("t=" + o.t); if (o.w) parts.push("w=" + o.w);
+  if (o.hide) parts.push("hide=" + o.hide); if (o.tags === "off") parts.push("tags=off");
+  location.hash = parts.join("&");
+}
+
+/* ---------- Model per state ---------- */
+let M;
+function model() {
+  const needs = buildNeeds();
+  if (H.s === "allwell") needs.forEach(n => { n.done = n.done || "price"; n.mine = n.mine ?? n.proposed ?? 1; });
+  M = {
+    needs,
+    rule: buildAuto("rule", 14, 501), up: buildAuto("up", 8, 601), down: buildAuto("down", 10, 701),
+    typed: buildAuto("typed", 10, 801), off: buildAuto("off", 12, 901),
+    pct: 15, floor: 0.14, view: "needs", q: "", filters: [], histId: null,
+    open: new Set(H.s === "allwell" ? [] : ["nomkt"]),
+  };
+  if (H.s === "history") { M.histId = needs[14].id; M.open = new Set(["unsold"]); }
+  if (H.s === "moves") M.view = "moves";
+  if (H.s === "keptoff") M.view = "off";
+  if (H.s === "find") { M.view = "find"; M.q = "114"; M.rule[3].num = "114/180"; M.off[5].num = "114/203"; }
+  if (H.s === "nofind") { M.view = "find"; M.q = "lumen"; M.filters = ["Near Mint", "Over $100"]; }
+}
+const openCount = () => M.needs.filter(n => !n.done).length;
+const typedToday = () => M.needs.filter(n => n.done === "price").reduce((a, n) => a + n.copies, 0);
+const offToday = () => M.needs.filter(n => n.done === "off").length;
+const figures = () => {
+  const typed = 131 + typedToday(), off = 37 + offToday();
+  return { newCopies: 861, newValue: 1284.30, up: 23, down: 71, typed, off, ready: 861 + 23 + 71 + typed };
+};
+
+/* ---------- Pieces ---------- */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ICON = {
+  search: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  nophoto: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2 14 14 3" stroke="currentColor" stroke-width="1.3"/></svg>',
+  off: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 13.5l9-9" stroke="currentColor" stroke-width="1.6"/></svg>',
+  back: '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 4 3 8l4 4M3.5 8H11a4 4 0 0 1 0 8H8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  hist: '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 14.5 7 9l3 3 5.5-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const tag = t => `<span class="newtag">New: ${esc(t)}</span>`;
+const thumb = (it, small) => it.photo
+  ? `<span class="thumb${small ? " s" : ""}" style="--h:${it.h}" role="img" aria-label="Photo"></span>`
+  : `<span class="thumb none${small ? " s" : ""}" role="img" aria-label="No photo">${ICON.nophoto}</span>`;
+const nameHTML = it => it.name ? esc(it.name) : `No name yet, card ${esc(it.num)}`;
+const COND_SHORT = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP" };
+const metaText = it => [it.set + (it.name ? " " + it.num : ""), COND_SHORT[it.cond] || it.cond, it.copies > 1 ? it.copies + " copies" : null].filter(Boolean).join(", ");
+const cell = (v, failed) => failed ? `<span class="absent" aria-label="Unread">?</span>` : v == null ? `<span class="absent" aria-label="None">&ndash;</span>` : money(v);
+const priceField = (it, label) => {
+  const v = it.done === "price" ? it.mine : (it.mine ?? it.proposed);
+  return `<label class="price-field"><span>$</span><input class="price-in" inputmode="decimal" data-id="${it.id}" value="${v == null ? "" : v.toFixed(2)}" placeholder="${v == null ? "type" : ""}" aria-label="${esc(label)}" ${it.done === "off" ? "disabled" : ""}></label>`;
+};
+
+function histHTML(it) {
+  const days = 90, pts = [], mine = [];
+  let v = (it.market ?? it.rivals ?? 5) * 0.8; seed = 3000 + it.h;
+  for (let i = 0; i <= days; i += 3) { v = Math.max(0.1, v * (0.97 + rnd() * 0.07)); pts.push([i, v]); }
+  const lp = it.live ?? it.proposed ?? v; for (let i = 0; i <= days; i += 3) mine.push([i, i < 30 ? lp * 1.08 : lp]);
+  const all = pts.concat(mine).map(p => p[1]), lo = Math.min(...all) * 0.95, hi = Math.max(...all) * 1.05;
+  const W = 340, Hh = 120, L = 40, R = 64, T = 10, B = 20;
+  const x = d => L + (d / days) * (W - L - R), y = p => T + (1 - (p - lo) / (hi - lo)) * (Hh - T - B);
+  const path = a => a.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join(" ");
+  const lastM = pts[pts.length - 1][1], lastMine = mine[mine.length - 1][1];
+  let ly1 = y(lastM), ly2 = y(lastMine); if (Math.abs(ly1 - ly2) < 12) { if (ly1 < ly2) ly2 = ly1 + 12; else ly1 = ly2 + 12; }
+  const rows = [0, 30, 60, 90].map(d => { const a = pts.find(p => p[0] >= d) || pts[pts.length - 1], b = mine.find(p => p[0] >= d) || mine[mine.length - 1];
+    return `<tr><th scope="row">${d === 90 ? "Today" : (90 - d) + " days ago"}</th><td>${money(round(a[1]))}</td><td>${money(round(b[1]))}</td></tr>`; }).join("");
+  return `<div class="hist" id="history-${it.id}">
+    <figure><svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Price over 90 days for ${esc(it.name || it.num)}: market and the price he listed at">
+      <line class="grid" x1="${L}" x2="${W - R}" y1="${y(hi / 1.05)}" y2="${y(hi / 1.05)}"/><line class="grid" x1="${L}" x2="${W - R}" y1="${y(lo / 0.95)}" y2="${y(lo / 0.95)}"/>
+      <text class="axis" x="${L - 4}" y="${y(hi / 1.05) + 3}" text-anchor="end">${money(round(hi / 1.05))}</text>
+      <text class="axis" x="${L - 4}" y="${y(lo / 0.95) + 3}" text-anchor="end">${money(round(lo / 0.95))}</text>
+      <text class="axis" x="${L}" y="${Hh - 4}">90 days ago</text><text class="axis" x="${W - R}" y="${Hh - 4}" text-anchor="end">Today</text>
+      <path class="l-market" d="${path(pts)}"/><path class="l-mine" d="${path(mine)}"/>
+      <text class="lab" x="${W - R + 6}" y="${ly1 + 3}">Market</text><text class="lab" x="${W - R + 6}" y="${ly2 + 3}">Listed</text>
+    </svg></figure>
+    <div class="hist-facts">
+      <p>${esc(it.rarity)}, ${esc(it.cond)}. ${it.copies > 1 ? it.copies + " copies" : "1 copy"} on hand.</p><p>Sold 0 in 90 days.</p>
+      <details class="raw"><summary>Show as a table</summary><table><thead><tr><th></th><th>Market</th><th>Listed</th></tr></thead><tbody>${rows}</tbody></table></details>
+      <details class="raw"><summary>Item id</summary><pre>${esc(it.id)}</pre></details>
+    </div></div>`;
+}
+
+/* ---------- Concept: Short list ---------- */
+function slRow(it, opt = {}) {
+  const failed = H.s === "failed", loading = H.s === "loading";
+  const cls = ["trow", it.done === "price" ? "done" : "", it.done === "off" || opt.off ? "off" : "", M.histId === it.id ? "has-hist" : ""].join(" ");
+  if (loading) return `<div class="trow"><span class="thumb none"></span><div class="card stack-tight"><div class="skel" style="inline-size:70%"></div><div class="skel" style="inline-size:45%"></div></div><div class="why"><div class="skel" style="inline-size:80%"></div></div><div class="live"><div class="skel"></div></div><div class="mkt"><div class="skel"></div></div><div class="riv"><div class="skel"></div></div><div class="mine"><div class="skel" style="block-size:32px"></div></div><div class="tk"></div><div class="acts"></div></div>`;
+  const label = (it.name || "card " + it.num);
+  const checked = it.done === "price" || opt.ready;
+  return `<div class="${cls}" tabindex="0" data-id="${it.id}">
+    ${thumb(it)}
+    <div class="card"><div class="nm${it.name ? "" : " noname"}">${nameHTML(it)}</div><div class="meta">${esc(metaText(it))}</div>${opt.where ? `<div class="found-where">${opt.where}</div>` : ""}</div>
+    <div class="why">${opt.whyHTML ?? esc(opt.why ?? it.why)}</div>
+    <div class="live num">${cell(it.live)}</div>
+    <div class="mkt num">${cell(it.market, failed)}</div>
+    <div class="riv num">${cell(it.rivals, failed)}</div>
+    <div class="mine">${priceField(it, "Your price for " + label)}</div>
+    <div class="tk"><input type="checkbox" class="tick" data-id="${it.id}" ${checked ? "checked" : ""} ${opt.off || it.done === "off" ? "disabled" : ""} aria-label="Send ${esc(label)}"></div>
+    <div class="acts">
+      ${opt.off || it.done === "off"
+        ? `<button class="icon-btn" data-act="putback" data-id="${it.id}" title="Put back on the marketplace" aria-label="Put back ${esc(label)}">${ICON.back}</button>`
+        : `<button class="icon-btn" data-act="off" data-id="${it.id}" title="Keep off the marketplace" aria-label="Keep ${esc(label)} off the marketplace">${ICON.off}</button>`}
+      <button class="icon-btn" data-act="hist" data-id="${it.id}" aria-pressed="${M.histId === it.id}" title="Price history" aria-label="Price history for ${esc(label)}">${ICON.hist}</button>
+    </div>
+    ${M.histId === it.id ? histHTML(it) : ""}
+  </div>`;
+}
+const slHead = (why) => `<div class="trow head" aria-hidden="true"><span></span><span class="card">Card</span><span class="why">${why}</span><span class="live">Live now</span><span class="mkt">Market</span><span class="riv">Rivals from</span><span class="mine">Your price</span><span class="tk">Send</span><span></span></div>`;
+
+function slMain() {
+  const f = figures();
+  if (M.view === "needs") {
+    if (H.s === "allwell") return `<div class="sl-viewhead"><h2>Needs you</h2></div>
+      <div class="table"><div class="empty" id="all-well"><p>All is well. Nothing needs your word today.</p><button class="btn btn-main" data-act="focus-send">Go to Send</button></div></div>`;
+    let body = "";
+    if (H.s === "loading") body = M.needs.slice(0, 8).map(it => slRow(it)).join("");
+    else for (const g of GROUPS) {
+      const items = M.needs.filter(n => n.group === g.key);
+      const open = items.filter(n => !n.done).length;
+      body += `<div class="grp"><h3>${esc(g.title)}</h3><span class="n">${open} open of ${items.length}</span>${g.key !== "nomkt" && H.s !== "loading" && open ? `<button class="btn" data-act="tickgroup" data-g="${g.key}">Tick the ${open} at the proposal</button>` : ""}</div>`;
+      body += items.map(it => slRow(it)).join("");
+    }
+    return `<div class="sl-viewhead"><h2>Needs you</h2><p>Each one waits for your price or your tick. The reason is in orange.</p>${tag("grouped by reason")}</div>
+      <div class="table" id="needs-list">${slHead("Why it needs you")}${body}</div>
+      <p class="keys">Keys: <kbd>&uarr;</kbd> <kbd>&darr;</kbd> move between rows, <kbd>Enter</kbd> ticks, <kbd>X</kbd> keeps off, <kbd>H</kbd> opens history.</p>`;
+  }
+  if (M.view === "rule") return `<div class="sl-viewhead"><h2>New listings at the rule</h2><p>806 items, 861 copies. Each goes at its rule price unless you type one.</p></div>
+      <div class="table">${slHead("Rule price from")}${M.rule.map(it => slRow(it, { ready: true, why: "market " + money(it.market) })).join("")}<div class="more-row"><button class="btn">Show 792 more</button></div></div>`;
+  if (M.view === "moves") return `<div class="sl-viewhead"><h2>Live copies the send moves</h2><p>94 copies already on the marketplace change price.</p>${tag("list of moves")}</div>
+      <div class="chips" role="group" aria-label="Direction"><button class="chip" aria-pressed="true">Up 23</button><button class="chip" aria-pressed="true">Down 71</button></div>
+      <div class="table" id="moves-list">${slHead("Change")}${M.up.slice(0, 4).map(it => slRow(it, { ready: true, whyHTML: `<span class="mark-up">${Math.round((it.proposed / it.live - 1) * 100)}%</span>` })).join("")}${M.down.slice(0, 8).map(it => slRow(it, { ready: true, whyHTML: `<span class="mark-down">${Math.round((1 - it.proposed / it.live) * 100)}%</span>` })).join("")}<div class="more-row"><button class="btn">Show 82 more</button></div></div>`;
+  if (M.view === "typed") return `<div class="sl-viewhead"><h2>Your typed prices</h2><p>${f.typed} copies go at the price you typed, today or before.</p></div>
+      <div class="table">${slHead("Typed")}${M.typed.map(it => slRow(it, { ready: true, why: "typed earlier" })).join("")}<div class="more-row"><button class="btn">Show 121 more</button></div></div>`;
+  if (M.view === "off") return `<div class="sl-viewhead"><h2>Kept off</h2><p>${f.off} items stay off the marketplace until you put them back.</p>${tag("put back from the list")}</div>
+      <div class="table" id="kept-off-list">${slHead("Kept off since")}${M.off.map((it, i) => slRow(it, { off: true, why: ["Nov 2", "Nov 19", "Dec 1", "Dec 9"][i % 4] })).join("")}<div class="more-row"><button class="btn">Show ${f.off - 12} more</button></div></div>`;
+  if (M.view === "find") {
+    const chips = ["Near Mint", "Has a photo", "Over $100", "Unsold 90+ days"].map(c => `<button class="chip" aria-pressed="${M.filters.includes(c)}">${c}</button>`).join("");
+    if (H.s === "nofind") return `<div class="sl-viewhead"><h2>Find</h2></div><div class="chips" role="group" aria-label="Filters">${chips}</div>
+      <div class="table"><div class="empty" id="find-empty"><p>No card matches &ldquo;${esc(M.q)}&rdquo; with these filters.</p><button class="btn" data-act="clearfilters">Clear filters</button></div></div>`;
+    const hits = [[M.needs[1], "In Needs you"], [M.rule[3], "In New listings"], [M.off[5], "In Kept off"]];
+    return `<div class="sl-viewhead"><h2>Find</h2><p>3 cards match &ldquo;${esc(M.q)}&rdquo;.</p><button class="link" data-act="clearfind">Clear</button></div><div class="chips" role="group" aria-label="Filters">${chips}</div>
+      <div class="table">${slHead("Why")}${hits.map(([it, w], i) => slRow(it, { where: w, ready: i === 1, off: i === 2, why: i === 0 ? it.why : i === 1 ? "rule price" : "kept off Dec 9" })).join("")}</div>`;
+  }
+  return "";
+}
+
+function slLedger() {
+  const f = figures(), open = openCount(), v = M.view;
+  const sending = H.s === "sending", sent = H.s === "sent", failed = H.s === "failed", loading = H.s === "loading";
+  const unk = loading;
+  const line = (view, k, val, sub, extra = "") => `<button class="lline ${extra}" data-view="${view}" aria-current="${v === view}"><span class="k">${k}</span><span class="v">${val}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</button>`;
+  let send;
+  if (failed) send = `<button class="btn btn-main" aria-disabled="true" aria-describedby="send-why" id="send">Send ${f.ready.toLocaleString()} copies</button><p class="hold" id="send-why">Send waits for today's prices. Refresh at the top.</p>`;
+  else if (loading) send = `<button class="btn btn-main" aria-disabled="true" aria-describedby="send-why" id="send">Send</button><p class="hold" id="send-why">Send waits until the prices are read.</p>`;
+  else if (sending) send = `<div class="cluster" id="send"><div class="progress" role="progressbar" aria-valuenow="412" aria-valuemin="0" aria-valuemax="${f.ready}" aria-label="Sending"><i style="inline-size:38%"></i></div></div><div class="cluster"><span class="result">Sending 412 of ${f.ready.toLocaleString()} copies.</span><button class="btn" style="margin-inline-start:auto">Stop</button></div>`;
+  else if (sent) send = `<button class="btn btn-main" aria-disabled="true" aria-describedby="send-why" id="send">Sent</button><p class="result" id="send-why">${(f.ready - 3).toLocaleString()} copies went at 6:02 PM. The marketplace refused 3. <button class="link">See the 3</button></p>`;
+  else send = `<button class="btn btn-main" id="send">Send ${f.ready.toLocaleString()} copies</button>${open ? `<p class="hold">The ${open} open items stay back until you settle them.</p>` : ""}`;
+  const ruleSub = H.s === "rule" ? "" : `at ${M.pct}% over market, never under ${money(M.floor)}. <button class="link" data-act="rule" style="color:inherit">Change</button>`;
+  return `<h2>Send today</h2>${tag("send column is also the map")}
+    <div class="ledger-lines" role="group" aria-label="What the send holds">
+      ${line("needs", "Needs you", unk ? "&hellip;" : open ? `${open} of 43` : "0", unk ? "Not known until the read ends" : open ? "Settle these first" : "All is well.", "attn" + (open ? "" : " clear"))}
+      ${line("rule", "New listings", unk ? "&hellip;" : `${f.newCopies} copies`, unk ? "" : `${money(f.newValue)} in all`)}
+      ${line("moves", "Live prices move", unk ? "&hellip;" : `<span class="mark-up">${f.up}</span> <span class="mark-down">${f.down}</span>`, "")}
+      ${line("typed", "Your typed prices", `${f.typed} copies`, "")}
+      ${line("off", "Kept off", `${f.off}`, "")}
+    </div>
+    ${H.s === "rule" ? `<div class="rule-box" id="rule-edit">${tag("rule edit in place")}<p>New listings go at</p>
+      <div class="rule-form"><label class="price-field" style="inline-size:5rem"><input value="12" aria-label="Percent over market"><span>%</span></label><span>over market, never under</span><label class="price-field"><span>$</span><input value="0.14" aria-label="Floor price"></label></div>
+      <p>With 12% over market, the 861 new copies list for $1,250.80 in all, not $1,284.30.</p>
+      <div class="cluster"><button class="btn">Save rule</button><button class="btn btn-quiet" data-act="rulecancel">Cancel</button></div></div>`
+      : `<p class="rule-box">New listings go ${ruleSub}</p>`}
+    <div class="send-box" id="send-box">${send}</div>
+    <p class="left-out">210 cards were never identified, so the send leaves them out. <button class="link">Identify them</button></p>`;
+}
+
+function renderShortlist(el) {
+  const fresh = H.s === "failed"
+    ? `<span>Today's prices did not load.</span><button class="btn" data-act="refresh">Refresh</button><details class="raw"><summary>What the server said</summary><pre>price feed: 503 at 05:15:02, retried 3 times</pre></details>`
+    : H.s === "loading" ? `<span>Reading today's prices, 4,812 of 12,400.</span><button class="btn">Stop</button>`
+    : `<span>Prices as of 5:15 AM.</span>${H.s === "moved" ? `<span class="moved" id="moved-note">212 moved more than 10% since then.</span>` : ""}<button class="btn" data-act="refresh">Refresh</button>`;
+  el.innerHTML = `<div class="sl">
+    <header class="sl-head">
+      <h1>Pricing</h1>
+      <div class="sl-fresh" id="sl-fresh">${fresh}</div>
+      <form class="sl-find" role="search" onsubmit="return false"><label class="search">${ICON.search}<span class="vh">Find</span><input type="search" id="sl-q" placeholder="Find by name, set, number or id" value="${esc(M.view === "find" ? M.q : "")}"></label></form>
+    </header>
+    ${H.s === "failed" ? `<p class="notice fail">Market and rival prices show <strong>?</strong> until a read works. Your typed prices are safe.</p>` : ""}
+    <div class="sl-body">
+      <div class="sl-main" id="sl-main">${slMain()}</div>
+      <aside class="ledger" id="sl-ledger" aria-label="Send today">${slLedger()}</aside>
+    </div></div>`;
+}
+
+/* ---------- Concept: Receipt ---------- */
+function rcLine(it) {
+  const failed = H.s === "failed", label = it.name || "card " + it.num;
+  const cls = ["rl", it.done === "price" ? "done" : "", it.done === "off" ? "off" : ""].join(" ");
+  return `<li class="${cls}" data-id="${it.id}">
+    <div class="rl-main"><div class="rl-name"><span>${nameHTML(it)}</span></div>
+      <div class="rl-sub"><span>${esc(metaText(it))}</span><span class="why">${esc(it.why)}</span>${it.live != null ? `<span class="live-inline">live at ${money(it.live)}</span>` : ""}</div></div>
+    <span class="n num">${cell(it.market, failed)}</span><span class="n num">${cell(it.rivals, failed)}</span><span class="n num c-live">${cell(it.live)}</span>
+    <span>${it.done === "off" ? `<span class="absent">kept off</span>` : priceField(it, "Your price for " + label)}</span>
+    <span class="tk"><input type="checkbox" class="tick" data-id="${it.id}" ${it.done === "price" ? "checked" : ""} ${it.done === "off" ? "disabled" : ""} aria-label="Send ${esc(label)}"></span>
+    <span class="acts">${it.done === "off"
+        ? `<button class="icon-btn" data-act="putback" data-id="${it.id}" title="Put back on the marketplace" aria-label="Put back ${esc(label)}">${ICON.back}</button>`
+        : `<button class="icon-btn" data-act="off" data-id="${it.id}" title="Keep off the marketplace" aria-label="Keep ${esc(label)} off the marketplace">${ICON.off}</button>`}<button class="icon-btn" data-act="hist" data-id="${it.id}" aria-pressed="${M.histId === it.id}" title="Price history" aria-label="Price history for ${esc(label)}">${ICON.hist}</button></span>
+    ${M.histId === it.id ? histHTML(it) : ""}
+  </li>`;
+}
+function renderReceipt(el) {
+  const f = figures(), open = openCount(), failed = H.s === "failed", loading = H.s === "loading";
+  const fresh = failed
+    ? `<div class="notice fail" id="rc-fresh"><span>Today's prices did not load. Market and rival prices show <strong>?</strong>.</span><button class="btn" data-act="refresh">Refresh</button><details class="raw"><summary>What the server said</summary><pre>price feed: 503 at 05:15:02, retried 3 times</pre></details></div>`
+    : loading ? `<div class="notice warn" id="rc-fresh"><span>Reading today's prices, 4,812 of 12,400.</span><button class="btn">Stop</button></div>`
+    : H.s === "moved" ? `<div class="notice warn" id="moved-note"><span>Prices as of 5:15 AM. <strong>212 moved more than 10% since then.</strong></span><button class="btn" data-act="refresh">Refresh</button></div>`
+    : `<div class="cluster rc-freshline" id="rc-fresh"><span class="date">Prices as of 5:15 AM.</span><button class="btn btn-quiet" data-act="refresh">Refresh</button></div>`;
+
+  let needs;
+  if (H.s === "allwell") needs = `<p id="all-well">All is well. Every line is filled.</p>`;
+  else if (loading) needs = `<ol class="rlines">${Array.from({ length: 6 }, () => `<li class="rl"><div class="rl-main"><div class="skel" style="inline-size:60%"></div><div class="skel" style="inline-size:40%"></div></div><span class="skel"></span><span class="skel"></span><span class="skel c-live"></span><span class="skel" style="block-size:32px"></span><span></span><span></span></li>`).join("")}</ol>`;
+  else needs = `<ul class="rgs">` + GROUPS.map(g => {
+    const items = M.needs.filter(n => n.group === g.key), left = items.filter(n => !n.done).length, isOpen = M.open.has(g.key);
+    const filled = items.filter(n => n.done === "price").reduce((a, n) => a + n.mine * n.copies, 0);
+    return `<li class="rg${isOpen ? " open" : ""}" id="rg-${g.key}">
+      <button class="rg-line" data-act="grp" data-g="${g.key}" aria-expanded="${isOpen}">
+        <span class="rg-k"><svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>${esc(g.title)}</span>
+        <span class="rg-v${left ? "" : " clear"}">${left ? `${left} blank of ${items.length}` : `${items.length} filled`}</span>
+        <span class="rg-sum num">${filled ? money(filled) : ""}</span>
+      </button>
+      ${isOpen ? `<div class="rg-body"><div class="rcols" aria-hidden="true"><span>Card and why it needs you</span><span>Market</span><span>Rivals from</span><span class="c-live">Live now</span><span>Your price</span><span>Send</span><span></span></div><ol class="rlines">${items.map(rcLine).join("")}</ol></div>` : ""}
+    </li>`; }).join("") + `</ul>`;
+
+  const showFind = H.s === "find" || H.s === "nofind";
+  const findBlock = !showFind ? "" : H.s === "nofind"
+    ? `<section class="rsec" id="rc-find"><div class="rsec-head"><h2>Find</h2></div><div class="chips">${["Near Mint", "Has a photo", "Over $100", "Unsold 90+ days"].map(c => `<button class="chip" aria-pressed="${M.filters.includes(c)}">${c}</button>`).join("")}</div>
+       <div class="empty" id="find-empty"><p>No card matches &ldquo;${esc(M.q)}&rdquo; with these filters.</p><button class="btn" data-act="clearfilters">Clear filters</button></div></section><hr class="perf">`
+    : `<section class="rsec" id="rc-find"><div class="rsec-head"><h2>Find</h2><span>3 cards match &ldquo;${esc(M.q)}&rdquo;.</span><button class="link" data-act="clearfind">Back to the receipt</button></div>
+       <div class="sum-list">${[[M.needs[1], "a blank line below"], [M.rule[3], "goes at the rule, " + money(M.rule[3].proposed)], [M.off[5], "kept off since Dec 9"]].map(([it, w]) =>
+         `<div class="it">${thumb(it, true)}<span><strong>${nameHTML(it)}</strong><br><span class="absent">${esc(metaText(it))}</span></span><span class="absent">${esc(w)}</span><button class="icon-btn" data-act="hist" data-id="${it.id}" title="Price history" aria-label="Price history for ${esc(it.name || it.num)}">${ICON.hist}</button></div>`).join("")}</div></section><hr class="perf">`;
+
+  const list = (rows, fmt) => `<div class="sum-list">${rows.map(it => `<div class="it">${thumb(it, true)}<span>${nameHTML(it)}<br><span class="absent">${esc(metaText(it))}</span></span>${fmt(it)}</div>`).join("")}<button class="link" style="align-self:flex-start">Show the rest</button></div>`;
+  const movesOpen = H.s === "moves", offOpen = H.s === "keptoff";
+
+  let foot;
+  if (failed) foot = `<button class="btn btn-main" aria-disabled="true" aria-describedby="send-why" id="send">Send to the marketplace</button><p class="hold" id="send-why">Send waits for today's prices. Refresh at the top of the receipt.</p>`;
+  else if (loading) foot = `<button class="btn btn-main" aria-disabled="true" aria-describedby="send-why" id="send">Send</button><p class="hold" id="send-why">Send waits until the prices are read.</p>`;
+  else if (H.s === "sending") foot = `<div class="progress" id="send" role="progressbar" aria-valuenow="412" aria-valuemin="0" aria-valuemax="${f.ready}" aria-label="Sending"><i style="inline-size:38%"></i></div><div class="cluster"><span class="result">Sending 412 of ${f.ready.toLocaleString()} copies.</span><button class="btn" style="margin-inline-start:auto">Stop</button></div>`;
+  else if (H.s === "sent") foot = `<button class="btn btn-main" aria-disabled="true" id="send">Sent at 6:02 PM</button><p class="result">${(f.ready - 3).toLocaleString()} copies went. The marketplace refused 3. <button class="link">See the 3</button></p>`;
+  else foot = `<button class="btn btn-main" id="send">Send to the marketplace</button>${open ? `<p class="hold">Blank lines stay back. You can send now and fill them tomorrow.</p>` : ""}`;
+
+  el.innerHTML = `<div class="rc">
+    <aside class="rc-index" aria-label="On this receipt">
+      <label class="search">${ICON.search}<span class="vh">Find</span><input type="search" placeholder="Name, set, number or id" value="${esc(showFind ? M.q : "")}"></label>
+      <nav><ol>
+        <li><a class="${open && !loading ? "attn" : ""}" href="#rc-needs" data-jump="rc-needs"><span>Blank lines</span><span class="v">${loading ? "&hellip;" : open}</span></a></li>
+        <li><a href="#rc-auto" data-jump="rc-auto"><span>Goes on its own</span><span class="v"></span></a></li>
+        <li><a href="#rc-back" data-jump="rc-back"><span>Stays back</span><span class="v">${(f.off + 210).toLocaleString()}</span></a></li>
+        <li><a href="#rc-foot" data-jump="rc-foot"><span>Total and send</span><span class="v"></span></a></li>
+      </ol></nav>
+      ${tag("index beside the receipt")}
+    </aside>
+    <article class="sheet" id="receipt">
+      <header class="sheet-head">${tag("the day as one receipt")}<h1>Today's send</h1><p class="date">Wednesday, December 16</p>${fresh}</header>
+      <hr class="perf">
+      ${findBlock}
+      <section class="rsec" id="rc-needs">
+        <div class="rsec-head"><h2>Your word</h2><span class="left${open ? "" : " clear"}">${loading ? "Not known until the read ends" : open ? `${open} blank of 43` : "0 blank"}</span>${tag("blanks to fill")}</div>
+        ${needs}
+      </section>
+      <hr class="perf">
+      <section class="rsec" id="rc-auto">
+        <div class="rsec-head"><h2>Goes on its own</h2></div>
+        <div class="sum">
+          <span class="sum-k">New listings${loading ? "" : ", " + f.newCopies + " copies"}</span><span class="sum-v">${loading ? "&hellip;" : money(f.newValue)}</span>
+          ${H.s === "rule"
+            ? `<div class="rule-box" id="rule-edit" style="grid-column:1/-1">${tag("rule edit in place")}<div class="rule-form"><span>At</span><label class="price-field" style="inline-size:5rem"><input value="12" aria-label="Percent over market"><span>%</span></label><span>over market, never under</span><label class="price-field"><span>$</span><input value="0.14" aria-label="Floor price"></label></div><p>At 12%, this line reads $1,250.80, not $1,284.30.</p><div class="cluster"><button class="btn">Save rule</button><button class="btn btn-quiet" data-act="rulecancel">Cancel</button></div></div>`
+            : `<span class="sum-sub">At ${M.pct}% over market, never under ${money(M.floor)}. <button class="link" data-act="rule">Change the rule</button></span>`}
+          <span class="sum-k">Live copies that move</span><span class="sum-v">${loading ? "&hellip;" : `<span class="mark-up">${f.up}</span>&ensp;<span class="mark-down">${f.down}</span>`}</span>
+          <span class="sum-sub"><button class="link" data-act="toggle" data-s="moves" aria-expanded="${movesOpen}">${movesOpen ? "Hide them" : loading ? "List them" : "List the 94"}</button></span>
+          ${movesOpen ? `<div id="moves-list" style="grid-column:1/-1">${list(M.up.slice(0, 3).concat(M.down.slice(0, 5)), it => `<span class="num absent">${money(it.live)}</span><span class="num ${it.proposed > it.live ? "mark-up" : "mark-down"}">${money(it.proposed)}</span>`)}</div>` : ""}
+          <span class="sum-k">Your typed prices</span><span class="sum-v">${f.typed} copies</span>
+        </div>
+      </section>
+      <hr class="perf">
+      <section class="rsec" id="rc-back">
+        <div class="rsec-head"><h2>Stays back</h2></div>
+        <div class="sum">
+          <span class="sum-k">Kept off by you</span><span class="sum-v">${f.off}</span>
+          <span class="sum-sub"><button class="link" data-act="toggle" data-s="keptoff" aria-expanded="${offOpen}">${offOpen ? "Hide them" : "List them"}</button></span>
+          ${offOpen ? `<div id="kept-off-list" style="grid-column:1/-1">${list(M.off.slice(0, 8), it => `<span class="absent">since Dec ${1 + (it.h % 15)}</span><button class="link" data-act="putback" data-id="${it.id}">Put back</button>`)}</div>` : ""}
+          <span class="sum-k">Never identified</span><span class="sum-v">210</span>
+          <span class="sum-sub">A card with no identity has no price. <button class="link">Identify them</button></span>
+        </div>
+      </section>
+      <hr class="dbl">
+      <section class="rsec foot" id="rc-foot">
+        <div class="total"><span>Ready to send</span><span class="v">${loading ? "&hellip;" : f.ready.toLocaleString() + " copies"}</span></div>
+        ${foot}
+      </section>
+    </article></div>`;
+}
+
+/* ---------- Wire-up ---------- */
+const stage = document.getElementById("stage");
+function render() {
+  H = readHash();
+  const theme = H.t === "dark" || H.t === "light" ? H.t : "";
+  if (theme) document.documentElement.setAttribute("data-theme", theme); else document.documentElement.removeAttribute("data-theme");
+  stage.classList.toggle("w820", H.w === "820");
+  document.body.classList.toggle("tags-off", H.tags === "off");
+  const hidden = H.hide ? H.hide.split(",") : [];
+  const visible = CONCEPTS.filter(c => !hidden.includes(c[0]));
+  if (visible.length && !visible.some(c => c[0] === H.c)) H.c = visible[0][0];
+  model();
+  for (const [k] of CONCEPTS) document.getElementById("concept-" + k).hidden = k !== H.c || hidden.includes(k);
+  document.getElementById("all-hidden").hidden = visible.length > 0;
+  if (H.c === "shortlist") renderShortlist(document.getElementById("concept-shortlist"));
+  else renderReceipt(document.getElementById("concept-receipt"));
+  // Mock controls
+  document.getElementById("concept-switch").innerHTML = `<span>Concept</span>` + visible.map(([k, n]) =>
+    `<span class="seg"><button aria-pressed="${H.c === k}" data-c="${k}">${n}</button><button data-hide="${k}" title="Hide this concept" aria-label="Hide ${n}">Hide</button></span>`).join("") +
+    (hidden.length ? `<button class="btn btn-quiet" data-unhide>Show hidden</button>` : "");
+  const sp = document.getElementById("state-pick");
+  sp.innerHTML = STATES.map(([k, n]) => `<option value="${k}" ${H.s === k ? "selected" : ""}>${n}</option>`).join("");
+  document.getElementById("theme-pick").innerHTML = [["", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, n]) => `<button data-t="${k}" aria-pressed="${H.t === k}">${n}</button>`).join("");
+  document.getElementById("width-pick").innerHTML = [["", "Window"], ["820", "820"]].map(([k, n]) => `<button data-w="${k}" aria-pressed="${H.w === k}">${n}</button>`).join("");
+  document.getElementById("tags-pick").checked = H.tags !== "off";
+  const target = { history: "history-" + (M.histId || ""), moves: "moves-list", keptoff: "kept-off-list", rule: "rule-edit", sent: "send", sending: "send", nofind: "find-empty", find: H.c === "receipt" ? "rc-find" : "sl-main" }[H.s];
+  if (target) { const t = document.getElementById(target); if (t) t.scrollIntoView({ block: "center" }); }
+}
+window.addEventListener("hashchange", render);
+document.getElementById("mock").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.c) go({ c: b.dataset.c });
+  else if (b.dataset.hide) { const h = (H.hide ? H.hide.split(",") : []).concat(b.dataset.hide); go({ hide: h.join(",") }); }
+  else if ("unhide" in b.dataset) go({ hide: "" });
+  else if ("t" in b.dataset) go({ t: b.dataset.t });
+  else if ("w" in b.dataset) go({ w: b.dataset.w });
+});
+document.getElementById("unhide").addEventListener("click", () => go({ hide: "" }));
+document.getElementById("state-pick").addEventListener("change", e => go({ s: e.target.value }));
+document.getElementById("tags-pick").addEventListener("change", e => go({ tags: e.target.checked ? "on" : "off" }));
+
+const find = id => M.needs.find(n => n.id === id);
+function rerender() { const y = window.scrollY; if (H.c === "shortlist") renderShortlist(document.getElementById("concept-shortlist")); else renderReceipt(document.getElementById("concept-receipt")); window.scrollTo(0, y); }
+stage.addEventListener("click", e => {
+  const b = e.target.closest("button, a[data-jump]"); if (!b) return;
+  const a = b.dataset.act, it = b.dataset.id && find(b.dataset.id);
+  if (b.dataset.jump) { e.preventDefault(); document.getElementById(b.dataset.jump).scrollIntoView({ block: "start" }); return; }
+  if (b.dataset.view) { M.view = b.dataset.view; M.histId = null; rerender(); return; }
+  if (a === "grp") { const g = b.dataset.g; M.open.has(g) ? M.open.delete(g) : M.open.add(g); rerender(); return; }
+  if (a === "hist") { M.histId = M.histId === b.dataset.id ? null : b.dataset.id; rerender(); }
+  else if (a === "off" && it) { it.done = "off"; rerender(); }
+  else if (a === "putback" && it) { it.done = null; rerender(); }
+  else if (a === "tickgroup") { M.needs.filter(n => n.group === b.dataset.g && !n.done && n.proposed != null).forEach(n => { n.done = "price"; n.mine = n.proposed; }); rerender(); }
+  else if (a === "rule") go({ s: "rule" });
+  else if (a === "rulecancel" || a === "clearfind" || a === "clearfilters" || a === "refresh") go({ s: "loaded" });
+  else if (a === "toggle") go({ s: H.s === b.dataset.s ? "loaded" : b.dataset.s });
+  else if (a === "focus-send") document.getElementById("send").focus();
+});
+stage.addEventListener("change", e => {
+  const t = e.target, it = t.dataset.id && find(t.dataset.id); if (!it) return;
+  if (t.classList.contains("tick")) { it.done = t.checked ? "price" : null; if (t.checked && it.mine == null) it.mine = it.proposed; rerender(); }
+  if (t.classList.contains("price-in")) { const v = parseFloat(t.value); if (v > 0) { it.mine = round(v); it.done = "price"; } rerender(); }
+});
+stage.addEventListener("keydown", e => {
+  const row = e.target.closest(".trow[data-id]"); if (!row || e.target !== row) return;
+  const it = find(row.dataset.id);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const rows = [...stage.querySelectorAll(".trow[data-id]")]; const i = rows.indexOf(row);
+    const n = rows[i + (e.key === "ArrowDown" ? 1 : -1)]; if (n) { n.focus(); e.preventDefault(); }
+  } else if (it && e.key === "Enter") { it.done = it.done ? null : "price"; it.mine = it.mine ?? it.proposed; const id = it.id; rerender(); stage.querySelector(`.trow[data-id="${id}"]`)?.focus(); }
+  else if (it && (e.key === "x" || e.key === "X")) { it.done = "off"; const id = it.id; rerender(); stage.querySelector(`.trow[data-id="${id}"]`)?.focus(); }
+  else if (it && (e.key === "h" || e.key === "H")) { M.histId = M.histId === it.id ? null : it.id; const id = it.id; rerender(); stage.querySelector(`.trow[data-id="${id}"]`)?.focus(); }
+});
+render();
+})();
+</script>
+</body>
+</html>
