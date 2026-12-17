@@ -311,9 +311,10 @@ The file carries no sentence.
   existing reason slot (`listed.reason`, `fresh.reason`). A card with no price reason gets the line alone.
 - **Shape, not colour, carries the group**: filled disc staple, half disc meta-dependent, ring with bar
   outclassed, ring with slash banned, ring with question mark unknown, dashed ring old or none.
-- **A filter by play group** with counts, and **a sort "by play"** inside the current sort. Neither is the
-  default. The filter is a facet in the existing FilterBar (D311, filters are one kit control), not a
-  second filter row.
+- **A filter by play group** with counts, in the existing FilterBar as a facet (D311, filters are one kit
+  control), not a second filter row. Not the default. A sort "by play" waits for a later build: the sort
+  control holds one key (`app/src/kit/data.tsx` `SortValue`), and "inside the current sort" needs a second
+  level. Filter to Outclassed, then sort by price, gives the same view.
 - **A bulk hint, not a bulk act.** Selecting the Outclassed filter shows the count and the dollars held at
   market ("112 cards, $X at market"). Nothing lowers a price.
 - Opening a row shows the full read: decks in 3 months and 7 days, share, the better card, the legend tie,
@@ -383,8 +384,10 @@ away from the row where the price is set.
 
 ### Owner decisions (question form for the report)
 
-Which option (A to E); the stale age (21 days); whether the sort "by play" ships with the first build; and
-whether rarity wording ("moves price" against "moves speed") ships in the first build.
+Which option (A to E). Two small picks are taken, reversible, and checked by a refuter: no sort "by play" in
+the first build; a card's read is old after 21 days. The refuter notes that a card read can lag a fresh file
+only if the research session skips cards, so the 21 days matters only then; the file is late after 10 days
+whatever a card says. Rarity wording ("moves price" against "moves speed") ships in the first build.
 
 ## 9b. AI-assisted candidates
 
