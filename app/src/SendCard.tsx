@@ -1260,6 +1260,11 @@ export function SendCard({
   useEffect(() => {
     if (failure !== null) setDownloadOpen(false)
   }, [failure])
+  /* A WRITE THAT WENT THROUGH CLOSES THE SHEET TOO, so the card's files and its took-off line show and no scrim stands over them. In the page's flow the panel stays open. */
+  const wroteDownload = sent !== null && sent.kind === 'download'
+  useEffect(() => {
+    if (wroteDownload && disclosure === 'sheet') setDownloadOpen(false)
+  }, [wroteDownload, sent, disclosure])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -1545,20 +1550,21 @@ export function SendCard({
                 spinner, and the status line above says what it is doing. */}
             {split ? 'Write the two files' : 'Write the file'}
           </Button>
-          {sent === null || sent.kind !== 'download' ? null : (
-            <span className="send-files">
-              {sent.files.map((file) => (
-                <a key={file} className="bn-btn bn-btn-ghost" href={sendFileUrl(sent.stamp, file)} download={file}>
-                  <Icon name="download" size={16} />
-                  {file}
-                </a>
-              ))}
-            </span>
-          )}
-          {/* WHAT A DOWNLOAD TOOK OFF TCGPLAYER IS SAID INSIDE THE SHEET, beside the files: outside it, the scrim would hide it. */}
-          {sent !== null && sent.kind === 'download' ? <TookOff taken={sent.taken_off} download /> : null}
         </div>
       </Disclosed>
+
+      {/* THE FILES A DOWNLOAD WROTE, AND WHAT IT TOOK OFF TCGPLAYER, ARE SAID IN THE CARD, never inside the sheet: a sheet that closes (a refusal, or a write that went through) must not hide them. */}
+      {sent === null || sent.kind !== 'download' ? null : (
+        <span className="send-files">
+          {sent.files.map((file) => (
+            <a key={file} className="bn-btn bn-btn-ghost" href={sendFileUrl(sent.stamp, file)} download={file}>
+              <Icon name="download" size={16} />
+              {file}
+            </a>
+          ))}
+        </span>
+      )}
+      {sent !== null && sent.kind === 'download' ? <TookOff taken={sent.taken_off} download /> : null}
 
       {offered.length > 0 ? (
         <ResendPrices rows={offered} busy={busy} onSend={() => resend(offered)} />
