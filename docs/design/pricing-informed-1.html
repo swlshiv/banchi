@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pricing, needs you first</title>
+<script>
+  /* Hash keys, joined by &:
+       s=open | detail | rest | moves | moves-filter | sent | calm   the state (default: open)
+       t=light | t=dark                theme (default: prefers-color-scheme)
+       w=1440 | w=820                  one frame, edge to edge (default: both, stacked)
+       reason=short | reason=verbatim  how the row says why it waits (default: short)
+       hide=short,verbatim,panel,filter options the owner culled
+       tags=off                        hides the dashed Today: and New: tags */
+  const HASH = new Map(location.hash.slice(1).split('&').filter(Boolean).map((p) => {
+    const [k, v] = p.split('='); return [k, v ?? '']
+  }))
+  const dark = HASH.has('t') ? HASH.get('t') === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+</script>
+<style>
+  /* The repo's own faces, from this checkout. No network. */
+  @font-face { font-family: 'Inter'; font-weight: 400 700; font-display: swap; src: url('../../app/src/fonts/inter-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'Manrope'; font-weight: 500 800; font-display: swap; src: url('../../app/src/fonts/manrope-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-weight: 400 600; font-display: swap; src: url('../../app/src/fonts/jetbrains-mono-latin.woff2') format('woff2'); }
+
+  /* ---------- the repo's --bn-* tokens, copied from app/src/tokens.css (light, then dark) ---------- */
+  :root {
+    --bn-bg: #f4f5f8; --bn-surface: #ffffff; --bn-surface-2: #eceef2; --bn-surface-3: #f7f8fa;
+    --bn-surface-glass: rgba(255, 255, 255, 0.72); --bn-hover: rgba(15, 18, 23, 0.03);
+    --bn-ink: #0f1217; --bn-ink-2: #3b414b; --bn-ink-3: #666c76; --bn-ink-4: #7f8791;
+    --bn-line: rgba(15, 18, 23, 0.08); --bn-line-strong: rgba(15, 18, 23, 0.16); --bn-line-focus: rgba(61, 90, 241, 0.55);
+    --bn-field-edge: var(--bn-ink-4);
+    --bn-accent: #3d5af1; --bn-accent-hover: #2f4bd9; --bn-accent-press: #2540c2;
+    --bn-accent-tint: rgba(61, 90, 241, 0.10); --bn-accent-tint-2: rgba(61, 90, 241, 0.18); --bn-on-accent: #ffffff;
+    --bn-ok: #15803d; --bn-ok-tint: rgba(22, 163, 74, 0.12);
+    --bn-warn: #b45309; --bn-warn-tint: rgba(217, 119, 6, 0.13);
+    --bn-danger: #b91c1c; --bn-danger-tint: rgba(220, 38, 38, 0.10);
+    --bn-money: #0f1217;
+    --bn-pill-ink-accent: var(--bn-accent-hover); --bn-pill-ink-ok: #11733a; --bn-pill-ink-warn: #a14b09;
+    --bn-shadow-1: 0 1px 2px rgba(15, 18, 23, 0.05), 0 0 0 1px rgba(15, 18, 23, 0.05);
+    --bn-shadow-2: 0 1px 2px rgba(15, 18, 23, 0.06), 0 6px 20px -8px rgba(15, 18, 23, 0.18), 0 0 0 1px rgba(15, 18, 23, 0.05);
+    --bn-shadow-accent: 0 8px 24px -8px rgba(61, 90, 241, 0.55);
+    --bn-btn-bg: var(--bn-surface); --bn-btn-bg-hover: var(--bn-surface-3); --bn-btn-shadow: var(--bn-shadow-1);
+    --bn-font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+    --bn-font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --bn-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --bn-fs-2xs: 10px; --bn-fs-xs: 11px; --bn-fs-sm: 12px; --bn-fs-md: 13px; --bn-fs-base: 14px;
+    --bn-fs-lg: 16px; --bn-fs-xl: 18px; --bn-fs-2xl: 22px; --bn-fs-3xl: 28px;
+    --bn-fs-h1: var(--bn-fs-3xl); --bn-fs-h2: var(--bn-fs-xl); --bn-fs-h3: var(--bn-fs-lg);
+    --bn-tracking-caps: 0.06em; --bn-tracking-tight: -0.02em;
+    --bn-lh-tight: 1.1; --bn-lh-snug: 1.25; --bn-lh-base: 1.4;
+    --bn-0-5: 2px; --bn-1: 4px; --bn-1-5: 6px; --bn-2: 8px; --bn-3: 12px; --bn-4: 16px; --bn-5: 20px;
+    --bn-6: 24px; --bn-7: 32px; --bn-8: 40px; --bn-9: 48px; --bn-10: 64px;
+    --bn-r-xs: 4px; --bn-r-sm: 6px; --bn-r: 8px; --bn-r-lg: 12px; --bn-r-xl: 16px; --bn-r-full: 999px;
+    --bn-t-fast: 120ms; --bn-t: 200ms; --bn-ease: cubic-bezier(0.2, 0, 0, 1);
+    --bn-disabled: 0.45;
+    --bn-control-h: 34px; --bn-control-h-lg: 40px; --bn-control-h-sm: 28px; --bn-pill-h-sm: 18px;
+  }
+  :root[data-theme='dark'] {
+    --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
+    --bn-surface-glass: rgba(20, 23, 28, 0.72); --bn-hover: rgba(255, 255, 255, 0.04);
+    --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
+    --bn-line: rgba(255, 255, 255, 0.08); --bn-line-strong: rgba(255, 255, 255, 0.16); --bn-line-focus: rgba(129, 146, 255, 0.6);
+    --bn-accent: #7f90ff; --bn-accent-hover: #93a2ff; --bn-accent-press: #6b7dfa;
+    --bn-accent-tint: rgba(127, 144, 255, 0.14); --bn-accent-tint-2: rgba(127, 144, 255, 0.24); --bn-on-accent: #0c0e12;
+    --bn-ok: #3ddc84; --bn-ok-tint: rgba(61, 220, 132, 0.14);
+    --bn-warn: #f5a524; --bn-warn-tint: rgba(245, 165, 36, 0.14);
+    --bn-danger: #ff5c5c; --bn-danger-tint: rgba(255, 92, 92, 0.14);
+    --bn-money: #eef0f4;
+    --bn-pill-ink-ok: var(--bn-ok); --bn-pill-ink-warn: var(--bn-warn);
+    --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --bn-shadow-accent: 0 8px 28px -8px rgba(127, 144, 255, 0.55);
+    --bn-btn-bg: var(--bn-surface-3); --bn-btn-bg-hover: #262b34;
+    --bn-btn-shadow: 0 0 0 1px var(--bn-line-strong), 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+
+  /* ---------- mockup frame ---------- */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bn-bg); }
+  body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui); font-size: var(--bn-fs-base);
+         line-height: var(--bn-lh-base); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  a { color: inherit; }
+  svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  :focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+
+  .frames { display: flex; flex-direction: column; gap: var(--bn-10); padding: var(--bn-6) var(--bn-6) var(--bn-10); align-items: flex-start; }
+  body.one .frames { padding: 0; align-items: stretch; }
+  body.one .frames > div { width: 100%; }
+  .frame-cap { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); padding-bottom: var(--bn-2); }
+  body.one .frame-cap { display: none; }
+  .frame { background: var(--bn-bg); box-shadow: 0 0 0 1px var(--bn-line); }
+  .frame[data-w='1440'] { width: 1440px; }
+  .frame[data-w='820'] { width: 820px; }
+  body.one .frame { width: 100%; box-shadow: none; }
+
+  /* ---------- mockup-only layer: the sample ribbon, cull strip, Today:/New: tags, measures ---------- */
+  .ribbon { position: sticky; top: 0; z-index: 30; min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-4);
+            padding: var(--bn-1-5) var(--bn-6); background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-bg);
+            box-shadow: 0 1px 0 var(--bn-line-strong); font-size: var(--bn-fs-sm); }
+  .ribbon b { font-weight: 700; }
+  .ribbon .sample { font-weight: 800; color: var(--bn-pill-ink-warn); font-family: var(--bn-font-display); font-size: var(--bn-fs-base); }
+  .ribbon nav { display: flex; flex-wrap: wrap; gap: var(--bn-1); }
+  .ribbon nav a { padding: 2px var(--bn-2); border-radius: var(--bn-r-sm); text-decoration: none; color: var(--bn-ink-2); box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
+  .ribbon nav a[aria-current='true'] { background: var(--bn-ink); color: var(--bn-bg); box-shadow: none; }
+  .cull { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); padding: var(--bn-2) var(--bn-6);
+          border-bottom: 1px dashed var(--bn-line-strong); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .cull a { padding: 2px var(--bn-2); border-radius: var(--bn-r-sm); color: var(--bn-ink-2); text-decoration: none; box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
+  .cull a[data-off='true'] { text-decoration: line-through; color: var(--bn-ink-3); }
+  .tagged { position: relative; }
+  .tag { position: absolute; z-index: 4; top: -9px; right: 8px; padding: 0 var(--bn-1-5); font-family: var(--bn-font-mono);
+         font-size: var(--bn-fs-2xs); line-height: 16px; white-space: nowrap; pointer-events: none; border-radius: var(--bn-r-xs);
+         background: var(--bn-bg); border: 1px dashed var(--bn-accent); color: var(--bn-accent); }
+  .tag.new { border-color: var(--bn-warn); color: var(--bn-warn); }
+  body.notags .tag { display: none; }
+  .measure { margin: var(--bn-4) var(--bn-6) 0; padding: var(--bn-2) var(--bn-3); border: 1px dashed var(--bn-line-strong); border-radius: var(--bn-r);
+             font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+  .culled { margin: var(--bn-6); padding: var(--bn-6); border: 1px dashed var(--bn-line-strong); border-radius: var(--bn-r-lg); color: var(--bn-ink-3); }
+
+  /* ---------- the shell: sidebar at 1440, rail at 820 ---------- */
+  .app { display: flex; align-items: stretch; min-height: 900px; }
+  .side { position: sticky; top: 40px; height: calc(100vh - 40px); max-height: 860px; align-self: flex-start; flex: none; width: 236px;
+          background: var(--bn-surface); border-right: 1px solid var(--bn-line); padding: var(--bn-4) var(--bn-3);
+          display: flex; flex-direction: column; gap: var(--bn-1); }
+  .brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-xl); padding: 0 var(--bn-2) var(--bn-4); letter-spacing: var(--bn-tracking-tight); }
+  .navh { font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; padding: var(--bn-3) var(--bn-2) var(--bn-1); }
+  .nav { height: 36px; display: flex; align-items: center; gap: var(--bn-3); padding: 0 var(--bn-2); border-radius: var(--bn-r);
+         color: var(--bn-ink-2); font-weight: 500; text-decoration: none; }
+  .nav[aria-current='page'] { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; }
+  .frame[data-w='820'] .side { width: 64px; align-items: center; padding: var(--bn-4) var(--bn-2); }
+  .frame[data-w='820'] .brand { font-size: var(--bn-fs-lg); padding: 0 0 var(--bn-4); }
+  .frame[data-w='820'] .brand span, .frame[data-w='820'] .nav span, .frame[data-w='820'] .navh { display: none; }
+  .frame[data-w='820'] .nav { width: 44px; height: 44px; justify-content: center; padding: 0; }
+
+  /* The page is a query container: its tiers follow its column, as Pricing's own sheet does. */
+  .main { flex: 1; min-width: 0; container-type: inline-size; container-name: pg; }
+  .pg { padding: var(--bn-6) var(--bn-7) var(--bn-10); display: flex; flex-direction: column; gap: var(--bn-4); }
+  @container pg (max-width: 899px) { .pg { padding: var(--bn-6) var(--bn-6) var(--bn-10); } }
+
+  /* ---------- kit look-alikes (kit.css's Button, IconButton, Pill, Notice, field) ---------- */
+  .btn { --h: var(--bn-control-h); height: var(--h); display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-1-5);
+         padding: 0 var(--bn-3); border-radius: var(--bn-r); background: var(--bn-btn-bg); box-shadow: var(--bn-btn-shadow);
+         font-weight: 600; font-size: var(--bn-fs-md); white-space: nowrap; color: var(--bn-ink); }
+  .btn:hover { background: var(--bn-btn-bg-hover); }
+  .btn.sm { --h: var(--bn-control-h-sm); padding: 0 var(--bn-2); font-size: var(--bn-fs-sm); }
+  .btn.quiet { background: transparent; box-shadow: none; color: var(--bn-ink-2); }
+  .btn.quiet:hover { background: var(--bn-hover); color: var(--bn-ink); }
+  .btn.ghost { background: transparent; box-shadow: none; color: var(--bn-accent); }
+  .btn.ghost:hover { background: var(--bn-accent-tint); }
+  .btn.primary { background: var(--bn-accent); color: var(--bn-on-accent); box-shadow: none; }
+  .btn.primary:hover { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
+  .btn.primary[disabled] { opacity: var(--bn-disabled); cursor: not-allowed; box-shadow: none; }
+  .btn.lg { --h: var(--bn-control-h-lg); padding: 0 var(--bn-4); font-size: var(--bn-fs-base); }
+  .ib { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--bn-r); color: var(--bn-ink-3); }
+  .ib:hover { background: var(--bn-hover); color: var(--bn-ink); }
+  .ib[disabled] { opacity: var(--bn-disabled); cursor: not-allowed; }
+  .ib[aria-expanded='true'] { color: var(--bn-accent); background: var(--bn-accent-tint); }
+  .ib[aria-expanded='true'] svg { transform: rotate(180deg); }
+  .ib svg { transition: transform var(--bn-t) var(--bn-ease); }
+  .kbd { font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); font-weight: 600; padding: 0 4px; line-height: 16px; border-radius: var(--bn-r-xs);
+         box-shadow: inset 0 0 0 1px var(--bn-line-strong); color: var(--bn-ink-3); }
+  .money { font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-money); white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; height: var(--bn-pill-h-sm); padding: 0 var(--bn-1-5); border-radius: var(--bn-r-full);
+          font-size: var(--bn-fs-xs); font-weight: 600; box-shadow: inset 0 0 0 1px var(--bn-line-strong); color: var(--bn-ink-3); white-space: nowrap; }
+  .pill[data-src='Suggested'] { color: var(--bn-pill-ink-accent); background: var(--bn-accent-tint); box-shadow: none; }
+  .pill[data-src='You'] { color: var(--bn-pill-ink-ok); background: var(--bn-ok-tint); box-shadow: none; }
+  .notice { display: flex; align-items: center; gap: var(--bn-3); min-height: 48px; padding: var(--bn-1-5) var(--bn-1-5) var(--bn-1-5) var(--bn-4);
+            border-radius: var(--bn-r-lg); background: var(--bn-accent-tint); font-size: var(--bn-fs-md); font-weight: 600; }
+  .notice > svg { color: var(--bn-accent); }
+  .notice[data-tone='ok'] { background: var(--bn-ok-tint); } .notice[data-tone='ok'] > svg { color: var(--bn-ok); }
+  .notice[data-tone='warn'] { background: var(--bn-warn-tint); } .notice[data-tone='warn'] > svg { color: var(--bn-warn); }
+  .notice .say { flex: 1; min-width: 0; }
+  .notice .say small { display: block; font-weight: 400; color: var(--bn-ink-2); font-size: var(--bn-fs-sm); }
+  .check { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .check input { appearance: none; width: 18px; height: 18px; border-radius: var(--bn-r-xs); box-shadow: inset 0 0 0 1.5px var(--bn-field-edge);
+                 background: var(--bn-surface); display: grid; place-content: center; cursor: pointer; }
+  .check input:checked { background: var(--bn-accent); box-shadow: none; }
+  .check input:checked::after { content: ''; width: 9px; height: 5px; border-left: 2px solid var(--bn-on-accent); border-bottom: 2px solid var(--bn-on-accent);
+                                transform: rotate(-45deg) translate(1px, -1px); }
+
+  /* ---------- the page head ---------- */
+  .head { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-4); }
+  .title { display: flex; align-items: center; gap: var(--bn-2); font-family: var(--bn-font-display); font-size: var(--bn-fs-h1);
+           font-weight: 800; letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); }
+  .title svg { width: 22px; height: 22px; color: var(--bn-ink-3); }
+  .acts { display: flex; gap: var(--bn-1); }
+
+  /* The facts line: four standing facts, each with its own press, where five blocks stood. */
+  .facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1) var(--bn-6); font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
+  .fact { display: inline-flex; align-items: center; gap: var(--bn-1-5); min-height: 32px; }
+  .fact .money { color: var(--bn-ink); }
+  .fact a { color: var(--bn-accent); text-decoration: none; }
+  .fact a:hover { text-decoration: underline; }
+
+  /* ---------- the send bar: one line, sticky under the ribbon ---------- */
+  .bar { position: sticky; top: 48px; z-index: 10; display: flex; align-items: center; gap: var(--bn-3); min-height: 60px;
+         padding: var(--bn-2) var(--bn-2) var(--bn-2) var(--bn-4); border-radius: var(--bn-r-xl);
+         background: var(--bn-surface-glass); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4);
+         box-shadow: var(--bn-shadow-2); }
+  .bar .verdict { display: flex; align-items: center; gap: var(--bn-2); font-family: var(--bn-font-display); font-size: var(--bn-fs-lg);
+                  font-weight: 800; white-space: nowrap; }
+  .bar .verdict svg { color: var(--bn-accent); }
+  .bar .grow { flex: 1; }
+  .bar .doors { display: flex; gap: var(--bn-1); }
+  .bar .more { display: none; }
+  .press { min-width: 0; }
+  .press .lbl { overflow: hidden; text-overflow: ellipsis; }
+
+  /* Under the bar, in the page's flow: the figures the press carries, and the live copies it moves. */
+  .carries { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1) var(--bn-4); font-size: var(--bn-fs-md); color: var(--bn-ink-2);
+             padding: 0 var(--bn-4); }
+  .carries .parts { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); flex: 1; min-width: 0; }
+  .carries .parts > span { white-space: nowrap; }
+  .carries b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .carries > .tag { top: -15px; }
+  .carries .moves-toggle { display: inline-flex; align-items: center; gap: var(--bn-2); white-space: nowrap; }
+
+  /* The live-copies list, in the page's flow: it pushes the list down and covers nothing. */
+  .moves { border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); overflow: hidden; }
+  .moves-head { display: flex; align-items: center; gap: var(--bn-3); padding: var(--bn-2) var(--bn-2) var(--bn-2) var(--bn-4);
+                border-bottom: 1px solid var(--bn-line); font-weight: 600; font-size: var(--bn-fs-md); }
+  .moves-head .say { flex: 1; }
+  .moves ul { list-style: none; max-height: 312px; overflow: auto; overscroll-behavior: contain; padding: var(--bn-1) 0; }
+  .moves li { display: flex; align-items: center; gap: var(--bn-4); min-height: 36px; padding: 0 var(--bn-4); font-size: var(--bn-fs-md); }
+  .moves li:nth-child(even) { background: var(--bn-hover); }
+  .moves .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .moves .fig { color: var(--bn-ink-2); white-space: nowrap; }
+  .moves .fig .money { color: var(--bn-ink); }
+
+  /* ---------- the filter line, above every group, since it searches all of them ---------- */
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
+  .search { display: inline-flex; align-items: center; gap: var(--bn-2); height: 40px; width: 300px; padding: 0 var(--bn-3);
+            border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-field-edge); color: var(--bn-ink-3); font-size: var(--bn-fs-md); }
+  .search .ph { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .filters .count { margin-left: auto; font-size: var(--bn-fs-md); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .chip { display: inline-flex; align-items: center; gap: var(--bn-1-5); height: 40px; padding: 0 var(--bn-2) 0 var(--bn-3); border-radius: var(--bn-r-full);
+          background: var(--bn-accent-tint); color: var(--bn-pill-ink-accent); font-weight: 600; font-size: var(--bn-fs-md); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+
+  /* ---------- groups and rows ---------- */
+  .group { display: flex; flex-direction: column; }
+  .grp-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); padding: var(--bn-2) 0; border-bottom: 1px solid var(--bn-line); }
+  .grp-h h2 { font-family: var(--bn-font-display); font-size: var(--bn-fs-h2); font-weight: 800; letter-spacing: var(--bn-tracking-tight); }
+  .grp-h .n { font-family: var(--bn-font-display); font-size: var(--bn-fs-h2); font-weight: 800; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .group[data-g='needs']:not([data-none]) .grp-h h2, .group[data-g='needs']:not([data-none]) .grp-h .n { color: var(--bn-warn); }
+  .grp-h p { font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
+  .group[data-g='rest'] .grp-h h2 { font-size: var(--bn-fs-h3); }
+  .group[data-g='rest'] .grp-h .n { font-size: var(--bn-fs-h3); }
+
+  /* One row, one line: tick, photo, name with set and number, why, move, price, from, details, keep off. */
+  .row { --why-w: 196px; display: grid; align-items: center; column-gap: var(--bn-3); min-height: 52px; padding: var(--bn-1) 0;
+         grid-template-columns: 40px 28px minmax(0, 1fr) var(--why-w) 52px 112px 84px 40px 40px; border-bottom: 1px solid var(--bn-line); }
+  body.verbatim .row { --why-w: 340px; }
+  .row:hover { background: var(--bn-hover); }
+  .row[data-open='true'] { background: var(--bn-surface); border-bottom-color: transparent; }
+  .thumb { width: 28px; height: 39px; border-radius: var(--bn-r-xs); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line);
+           display: grid; place-items: center; color: var(--bn-ink-4); }
+  .thumb svg { width: 14px; height: 14px; }
+  .id { min-width: 0; display: flex; align-items: baseline; gap: var(--bn-2); }
+  .nm { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-decoration: none; color: var(--bn-ink); line-height: 40px; }
+  .nm:hover { text-decoration: underline; }
+  .nm[data-unnamed='true'] { font-weight: 500; color: var(--bn-ink-2); font-style: italic; }
+  .meta { min-width: 0; flex: 0 9999 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .meta .num, .meta .code { font-family: var(--bn-font-mono); }
+  .meta > span + span::before { content: ''; display: inline-block; width: 3px; height: 3px; border-radius: var(--bn-r-full); background: var(--bn-ink-4);
+                                margin: 0 var(--bn-1-5); vertical-align: middle; }
+  .why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-pill-ink-warn); }
+  .why[data-tone='quiet'] { color: var(--bn-ink-3); font-weight: 500; }
+  .why .full { display: none; font-weight: 500; }
+  body.verbatim .why .short { display: none; }
+  body.verbatim .why .full { display: inline; }
+  .why .keys { display: none; color: var(--bn-ink-2); font-weight: 500; }
+  .row[data-focus='true'] .why .short, .row[data-focus='true'] .why .full { display: none; }
+  .row[data-focus='true'] .why .keys { display: inline-flex; align-items: center; gap: var(--bn-1-5); }
+  .row[data-focus='true'] .why { grid-column: 4 / 6; }
+  .row[data-focus='true'] .move { display: none; }
+  .why .keys .gap { width: var(--bn-2); }
+  .why .keys .money { color: var(--bn-ink); }
+  .move { text-align: right; font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .move[data-dir='down'] { color: var(--bn-ink-2); }
+  .move[data-dir='up'] { color: var(--bn-ok); }
+  .price { justify-self: end; }
+  .field { display: inline-flex; align-items: center; gap: 2px; height: 40px; width: 112px; padding: 0 var(--bn-2);
+           border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-field-edge);
+           font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .field > span { color: var(--bn-ink-3); }
+  .field input { all: unset; width: 100%; min-width: 0; text-align: right; color: var(--bn-money); font: inherit; }
+  .field input::placeholder { color: var(--bn-ink-3); font-family: var(--bn-font-ui); font-weight: 500; font-size: var(--bn-fs-sm); }
+  .field svg { width: 13px; height: 13px; color: var(--bn-ok); display: none; }
+  .field[data-src='Suggested'] { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+  /* A suggestion in Needs You is filled only once it is ticked, so the fill means: this goes. */
+  .group[data-g='needs'] .row:not(:has(.check input:checked)) .field[data-src='Suggested'] { background: var(--bn-surface); box-shadow: none; outline: 1.5px dashed var(--bn-accent); outline-offset: -1.5px; }
+  .field[data-src='You'] { background: var(--bn-ok-tint); box-shadow: inset 0 0 0 1px var(--bn-ok); }
+  .field[data-src='You'] svg { display: block; }
+  .row[data-focus='true'] .field { box-shadow: inset 0 0 0 2px var(--bn-accent), 0 0 0 3px var(--bn-accent-tint-2) !important; }
+  .held { font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-3); white-space: nowrap; }
+  .nowto { display: inline-flex; align-items: center; gap: var(--bn-1); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .nowto .money { color: var(--bn-ink-3); font-weight: 500; }
+  .from { justify-self: start; }
+  .group[data-moves] .row { grid-template-columns: 40px 28px minmax(0, 1fr) var(--why-w) 112px 112px 84px 40px 40px; }
+  .nowto svg { width: 14px; height: 14px; color: var(--bn-ink-4); }
+  .move .nowto { justify-content: flex-end; width: 100%; }
+
+  /* A row's details open under it, in the flow, on the row's own press. */
+  .detail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bn-3) var(--bn-6); padding: var(--bn-1) var(--bn-2) var(--bn-4) 80px;
+            background: var(--bn-surface); border-bottom: 1px solid var(--bn-line); }
+  .detail .reason { grid-column: 1 / -1; font-size: var(--bn-fs-md); color: var(--bn-ink-2); max-width: 88ch; }
+  .detail .reason b { color: var(--bn-ink); font-weight: 600; }
+  .detail dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--bn-3) var(--bn-4); }
+  .detail dt { font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); }
+  .detail dd { font-size: var(--bn-fs-md); color: var(--bn-ink); display: flex; align-items: center; gap: var(--bn-1-5); min-height: 22px; }
+  .detail dd .kbd { margin-left: var(--bn-1); }
+  .detail dd svg.spark { width: 72px; height: 22px; stroke-width: 1.5; }
+  .detail .dacts { display: flex; flex-direction: column; align-items: stretch; gap: var(--bn-2); }
+  .detail .qty { width: 64px; height: 34px; border-radius: var(--bn-r); box-shadow: inset 0 0 0 1px var(--bn-field-edge); background: var(--bn-surface);
+                 font-family: var(--bn-font-mono); font-size: var(--bn-fs-md); padding: 0 var(--bn-2); display: inline-flex; align-items: center; color: var(--bn-ink-3); }
+
+  /* The rest, behind one line. */
+  .rest-line { display: flex; align-items: center; gap: var(--bn-3); width: 100%; min-height: 56px; padding: var(--bn-2) var(--bn-2) var(--bn-2) var(--bn-2);
+               border-radius: var(--bn-r-lg); background: var(--bn-surface-2); text-align: left; }
+  .rest-line:hover { background: var(--bn-hover); box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
+  .rest-line .chev { width: 40px; height: 40px; display: grid; place-items: center; color: var(--bn-ink-3); }
+  .rest-line[aria-expanded='true'] .chev svg { transform: rotate(90deg); }
+  .rest-line .chev svg { transition: transform var(--bn-t) var(--bn-ease); }
+  .rest-line .what { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--bn-1) var(--bn-3); }
+  .rest-line .what b { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; }
+  .rest-line .what span { font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+  .rest-line .what span em { font-style: normal; font-weight: 700; color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+  .rest-line .go { flex: none; }
+  .rest { display: flex; flex-direction: column; gap: var(--bn-6); padding-top: var(--bn-2); }
+  .morerows { align-self: flex-start; margin-top: var(--bn-2); }
+
+  /* The calm state: nothing needs the owner. */
+  .calm { display: flex; align-items: center; gap: var(--bn-4); padding: var(--bn-6) var(--bn-4); border-bottom: 1px solid var(--bn-line); }
+  .calm .mk { width: 40px; height: 40px; border-radius: var(--bn-r-full); background: var(--bn-ok-tint); color: var(--bn-ok); display: grid; place-items: center; }
+  .calm .mk svg { width: 20px; height: 20px; }
+  .calm p { font-size: var(--bn-fs-base); color: var(--bn-ink-2); }
+  .calm p b { display: block; font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; color: var(--bn-ink); }
+
+  /* ---------- below 900 of column (the 820 iPad, the 720 half window): same line, fewer cells ---------- */
+  @container pg (max-width: 899px) {
+    .facts { font-size: var(--bn-fs-sm); }
+    .bar .doors { display: none; }
+    .bar .more { display: inline-flex; }
+    .carries { padding: 0 var(--bn-2); font-size: var(--bn-fs-sm); }
+    .row { --why-w: 150px; grid-template-columns: 40px minmax(0, 1fr) var(--why-w) 104px 44px 44px; min-height: 56px; }
+    body.verbatim .row { --why-w: 160px; }
+    .row .thumb, .row .move, .row .from { display: none; }
+    .row[data-focus='true'] .why { grid-column: 3; }
+    .group[data-moves] .row { grid-template-columns: 40px minmax(0, 1fr) 104px 104px 44px 44px; }
+    .group[data-moves] .row .why { display: none; }
+    .group[data-moves] .row .move { display: block; }
+    .why .keys .w { display: none; }
+    .why .keys { font-size: var(--bn-fs-sm); gap: var(--bn-1); }
+    .why .keys .gap { width: var(--bn-1); }
+    .field { width: 104px; height: 44px; }
+    .id { flex-direction: column; gap: 0; align-items: stretch; }
+    .id .nm { line-height: 22px; }
+    .id .meta { display: block; line-height: 18px; }
+    .ib { width: 44px; height: 44px; }
+    .check { width: 44px; height: 44px; }
+    .search { flex: 1; width: auto; height: 46px; }
+    .filters .count:not([data-filtering]) { display: none; }
+    .filters .btn, .chip { --h: 46px; height: 46px; }
+    .btn { --h: 42px; }
+    .btn.lg { --h: 46px; }
+    .btn.sm { --h: 40px; }
+    .detail { padding-left: var(--bn-2); grid-template-columns: 1fr; }
+    .detail .dacts { flex-direction: row; flex-wrap: wrap; }
+  }
+
+  /* ---------- reduced motion ---------- */
+  @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }
+</style>
+</head>
+<body>
+<div class="ribbon" role="banner">
+  <span class="sample">Sample</span>
+  <span>No name, price or count on this page is real.</span>
+  <span><b>Designer kind: informed</b></span>
+  <nav aria-label="State" id="states"></nav>
+  <nav aria-label="Theme and width" id="views"></nav>
+</div>
+<div class="cull" id="cull"></div>
+<div class="frames" id="frames"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13l3-8h10l3 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/></symbol>
+    <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h3l2 11h11l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></symbol>
+    <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 3v18M16 7.5c0-1.9-1.8-3-4-3s-4 1.1-4 3 1.8 2.6 4 3 4 1.2 4 3.3-1.8 3.2-4 3.2-4-1.2-4-3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M15 4l5 5-9 9H6l-3-3z"/><path d="M9 10l5 5M11 20h9"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.5"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="M20 15l-5-5-9 9"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19h16M6 15l4-5 3 3 5-6"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V6a1.5 1.5 0 0 1 3 0v5M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7s-5-2-6.5-4.5L3 12.5a1.5 1.5 0 0 1 2.5-1.5L8 14"/></symbol>
+  </defs>
+</svg>
+
+<script>
+/* ============================== sample data: invented names and prices in the store's ranges ============================== */
+const icon = (n, cls = 'i') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`
+const money = (v) => `<span class="money">$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>`
+const pct = (a, b) => Math.round(((b - a) / a) * 100)
+
+/* why: the short words for the clause that put the row here. reason: the server's sentence, verbatim. */
+const NEEDS = [
+  { name: 'Ornen, Forge Below', set: 'Emberfall', num: '041/219', live: 2, now: 95.99, price: 80.98, src: 'Suggested', market: 70.42, low: 71.00, ship: 72.75,
+    why: 'Worth $25 or more', reason: 'market down 26% since listed; unsold 81 days, priced 36% over market; others list at $72.75 with shipping, 24% under yours; at or above $25.00' },
+  { name: 'Sevra, Battle Mistress', set: 'Emberfall', num: '102/219', live: 1, now: 60.00, price: 33.93, src: 'Suggested', market: 29.50, low: 30.72, ship: 30.72,
+    why: 'Falls past your 25%', reason: 'market down 49% since listed; unsold 81 days, priced 103% over market; others list at $30.72 with shipping, 49% under yours; capped at your 25%' },
+  { name: 'Harvest Moon Collector Tin Premium Edition [Ashen Warden Alt Art Promo]', set: 'Miscellaneous Cards and Products', num: '', live: 1, now: 84.95, price: 82.86, src: 'Suggested', market: 72.05, low: 60.00, ship: 72.00,
+    why: 'Worth $25 or more', reason: 'unsold 95 days, priced 18% over market; others list at $72.00 with shipping, 15% under yours; at or above $25.00' },
+  { name: null, sku: '4402913', set: '', num: '', live: 1, now: 14.50, price: 11.20, src: 'Suggested', market: 9.75, low: 9.10, ship: 10.40,
+    why: 'Falls past your 25%', reason: 'market down 31% since listed; unsold 64 days, priced 49% over market; capped at your 25%' },
+  { name: 'Tidewrought Sleeves, 60 Count', set: 'Tidewrought Accessories', num: '', live: 3, now: 12.99, price: null, src: null, market: null, low: null, ship: null,
+    why: 'No market price', reason: 'no market price' },
+  { name: 'Kaelith, Star Forger', set: 'Starforged', num: '147/219', cond: 'Near Mint Foil', fresh: true, onhand: 4, cango: 4, price: 52.60, src: 'Rule', market: 52.60, low: 42.00, ship: 43.30,
+    why: 'Worth $25 or more', reason: 'Worth $25.00 or more. Check the price before it goes.' },
+  { name: 'Bardic Wanderer, Mercurial', set: 'Emberfall', num: '188/219', live: 1, now: 1400.00, price: 558.35, src: 'Suggested', market: 485.52, low: 444.00, ship: 445.49,
+    why: 'Falls past your 25%', reason: 'unsold 95 days, priced 188% over market; others list at $445.49 with shipping, 68% under yours; capped at your 25%' },
+  { name: 'Iona, Tide Caller', set: 'Tidewrought', num: '066/219', live: 2, now: 8.80, price: 11.00, src: 'Suggested', market: 12.41, low: 11.25, ship: 12.10,
+    why: 'Rise held at your 25%', reason: 'market up 41% since listed; capped at your 25%' },
+  { name: 'Varok, Iron Tide', set: 'Tidewrought', num: '019/219', live: 1, now: 44.50, price: 31.20, src: 'Suggested', ticked: true, market: 29.80, low: 30.10, ship: 31.40,
+    why: 'Falls past your 25%', reason: 'market down 33% since listed; unsold 70 days, priced 49% over market; capped at your 25%' },
+  { name: 'Moonlit Archive Booster Display', set: 'Moonlit Archive', num: '', cond: 'Sealed', fresh: true, onhand: 2, cango: 2, price: 162.10, src: 'Rule', market: 162.10, low: 158.00, ship: 166.00,
+    why: 'Worth $25 or more', reason: 'Worth $25.00 or more. Check the price before it goes.' },
+  { name: 'Jhanra, Virtuoso', set: 'Unbroken', num: '201/219', live: 1, now: 1195.99, price: 722.61, src: 'Suggested', market: 628.36, low: 384.96, ship: 384.96,
+    why: 'Falls past your 25%', reason: 'unsold 81 days, priced 90% over market; others list at $384.96 with shipping, 68% under yours; capped at your 25%' },
+  { name: 'Seraphine Lumen', set: 'Starforged', num: '174/219', cond: 'Near Mint', fresh: true, onhand: 1, cango: 1, price: 30.00, src: 'You', market: 41.20, low: 36.00, ship: 38.50,
+    why: '27% under market', reason: 'Your price is 27% under market.' },
+  { name: 'Rengal, Trophy Hunter', set: 'Unbroken', num: '120/219', live: 1, now: 103.00, price: 83.44, src: 'Suggested', market: 79.10, low: 77.25, ship: 78.95,
+    why: 'Worth $25 or more', reason: 'market down 17% since listed; unsold 73 days, priced 30% over market; at or above $25.00' },
+  { name: 'Glimmer Pup', set: 'Moonlit Archive', num: '012/198', live: 4, now: 0.89, price: 0.52, src: 'Suggested', market: 0.48, low: 0.40, ship: 1.39,
+    why: 'Falls past your 25%', reason: 'market down 46% since listed; unsold 88 days, priced 85% over market; capped at your 25%' },
+]
+const SUGGESTED = [
+  ['Ashfall Sentinel', 'Emberfall', '077/219', 4.25, 3.80, 'market down 11% since listed; unsold 41 days, priced 14% over market'],
+  ['Coral Warden', 'Tidewrought', '090/219', 2.10, 1.86, 'unsold 52 days, priced 13% over market'],
+  ['Hollow Lantern', 'Moonlit Archive', '144/198', 6.40, 7.35, 'market up 18% since listed'],
+  ['Brine Tusker', 'Tidewrought', '031/219', 0.75, 0.61, 'market down 19% since listed; unsold 60 days, priced 22% over market'],
+  ['Quill of Embers', 'Emberfall', '160/219', 11.99, 10.42, 'unsold 47 days, priced 15% over market'],
+  ['Starward Pilgrim', 'Starforged', '058/219', 3.30, 2.79, 'market down 15% since listed'],
+]
+const AT_RULE = [
+  ['Pebble Sprite', 'Starforged', '005/219', 0.14, 'Floor'],
+  ['Rune of Tides', 'Tidewrought', '210/219', 1.22, 'Rule'],
+  ['Night Heron', 'Moonlit Archive', '099/198', 2.64, 'Rule'],
+  ['Cinder Cub', 'Emberfall', '014/219', 0.18, 'Rule'],
+  ['Gate of Hollows', 'Unbroken', '133/219', 5.75, 'You'],
+  ['Saltglass Shard', 'Tidewrought', '049/219', 0.31, 'Live'],
+]
+const KEPT = [
+  ['Ember Throne Playmat', 'Emberfall Accessories', '', 'Kept for the shop shelf.'],
+  ['Lumen, Dawn Herald', 'Starforged', '001/219', 'Kept for the master set.'],
+  ['Unbroken Starter Deck', 'Unbroken', '', ''],
+]
+
+/* ============================== drawing ============================== */
+const state = HASH.get('s') || 'open'
+const MOVES_MODE = state === 'moves-filter'
+const nowCell = (now) => `<span class="nowto">${money(now)}${icon('arrow')}</span>`
+const hidden = new Set((HASH.get('hide') || '').split(',').filter(Boolean))
+let reasonMode = HASH.get('reason') === 'verbatim' ? 'verbatim' : 'short'
+if (hidden.has(reasonMode)) reasonMode = reasonMode === 'short' ? 'verbatim' : 'short'
+if (reasonMode === 'verbatim') document.body.classList.add('verbatim')
+if (HASH.get('tags') === 'off') document.body.classList.add('notags')
+const tag = (text, isNew) => `<span class="tag${isNew ? ' new' : ''}">${text}</span>`
+
+function needsRow(r, i, opts = {}) {
+  const unnamed = r.name === null
+  const nm = unnamed ? 'Unnamed listing' : r.name
+  const meta = [
+    r.cond ? `<span>${r.cond}</span>` : '',
+    r.set ? `<span>${r.set}</span>` : '',
+    r.num ? `<span class="num">${r.num}</span>` : '',
+    unnamed ? `<span>TCGplayer sent no name for item <span class="code">${r.sku}</span></span>` : '',
+    r.fresh ? `<span>${r.onhand} on hand</span>` : `<span>${r.live} live</span>`,
+  ].join('')
+  const dir = r.now && r.price ? (r.price < r.now ? 'down' : 'up') : null
+  const move = r.now && r.price ? `${dir === 'down' ? '&minus;' : '+'}${Math.abs(pct(r.now, r.price))}%` : ''
+  const focus = opts.focus ? ' data-focus="true"' : ''
+  const open = opts.open ? ' data-open="true"' : ''
+  const keys = `<span class="keys"><span class="kbd">m</span><span class="w">Market</span> ${r.market === null ? '&mdash;' : money(r.market)}<span class="gap"></span><span class="kbd">l</span><span class="w">Lowest</span> ${r.low === null ? '&mdash;' : money(r.low)}</span>`
+  const field = `<label class="field" data-src="${r.src ?? 'none'}"><span>$</span><input value="${r.price === null ? '' : r.price.toFixed(2)}" placeholder="${r.price === null ? 'Type a price' : ''}" aria-label="Price for ${nm}">${icon('check')}</label>`
+  const row = `
+  <div class="row" data-i="${i}"${focus}${open} ${opts.id ? `id="${opts.id}"` : ''}>
+    <label class="check"><input type="checkbox" ${r.ticked ? 'checked' : ''} aria-label="Send the new price for ${nm}"></label>
+    <span class="thumb">${icon('image')}</span>
+    <span class="id"><a class="nm" href="#" title="${nm}"${unnamed ? ' data-unnamed="true"' : ''}>${nm}</a><span class="meta${unnamed ? ' keep' : ''}">${meta}</span></span>
+    <span class="why" title="${r.reason}"><span class="short">${r.why}</span><span class="full">${r.reason}</span>${keys}</span>
+    <span class="move" data-dir="${dir ?? ''}">${MOVES_MODE && r.now ? nowCell(r.now) : move}</span>
+    <span class="price">${field}</span>
+    <span class="from">${r.src === 'Suggested' ? '' : r.src ? `<span class="pill" data-src="${r.src}">${r.src}</span>` : '<span class="pill">No Price Yet</span>'}</span>
+    <button class="ib" aria-expanded="${opts.open ? 'true' : 'false'}" aria-label="Details for ${nm}" title="Details">${icon('chev-down')}</button>
+    <button class="ib" aria-label="Keep ${nm} off TCGplayer" title="Keep Off TCGplayer">${icon('lock')}</button>
+  </div>`
+  return opts.open ? row + detail(r) : row
+}
+
+function spark(dir) {
+  const d = dir === 'down' ? 'M2 6 L14 8 L26 7 L38 12 L50 11 L62 16 L70 17' : 'M2 16 L14 15 L26 12 L38 13 L50 8 L62 7 L70 4'
+  return `<svg class="spark" viewBox="0 0 72 22" aria-hidden="true" fill="none" stroke="currentColor"><path d="${d}"/></svg>`
+}
+function detail(r) {
+  return `
+  <div class="detail tagged" id="row-detail">${tag('New: the row’s details, under it', true)}
+    <p class="reason"><b>Why it waits.</b> ${r.reason}</p>
+    <dl>
+      <div><dt>Live Price Now</dt><dd>${money(r.now ?? 0)}</dd></div>
+      <div><dt>Market</dt><dd>${r.market === null ? '&mdash;' : money(r.market)} <span class="kbd">m</span></dd></div>
+      <div><dt>Lowest</dt><dd>${r.low === null ? '&mdash;' : money(r.low)} <span class="kbd">l</span></dd></div>
+      <div><dt>Lowest With Shipping</dt><dd>${r.ship === null ? '&mdash;' : money(r.ship)}</dd></div>
+      <div><dt>Range 7d</dt><dd>${money(68.40)} to ${money(74.10)}</dd></div>
+      <div><dt>Trend, 30 Days</dt><dd style="color:var(--bn-ink-3)">${spark('down')} &minus;18%</dd></div>
+      <div><dt>At TCGplayer</dt><dd>${r.live ?? 0} live, 1 sold here</dd></div>
+      <div><dt>Removed by You</dt><dd>1 <button class="btn sm quiet">Unhold</button></dd></div>
+    </dl>
+    <div class="dacts">
+      <button class="btn sm">${icon('chart')}Prices and Sales <span class="kbd">T</span></button>
+      <button class="btn sm">${icon('image')}Photos</button>
+    </div>
+  </div>`
+}
+function restRow(cols, kind) {
+  if (kind === 'suggested') {
+    const [name, set, num, now, price, reason] = cols
+    const dir = price < now ? 'down' : 'up'
+    return `<div class="row"><label class="check"><input type="checkbox" checked aria-label="Send the new price for ${name}"></label><span class="thumb">${icon('image')}</span>
+      <span class="id"><a class="nm" href="#">${name}</a><span class="meta"><span>${set}</span><span class="num">${num}</span></span></span>
+      <span class="why" data-tone="quiet" title="${reason}"><span class="short">${reason.split(';')[0].replace(/^./, (c) => c.toUpperCase())}</span><span class="full">${reason}</span></span>
+      <span class="move" data-dir="${dir}">${MOVES_MODE ? nowCell(now) : `${dir === 'down' ? '&minus;' : '+'}${Math.abs(pct(now, price))}%`}</span>
+      <span class="price"><label class="field" data-src="Suggested"><span>$</span><input value="${price.toFixed(2)}" aria-label="Price for ${name}">${icon('check')}</label></span>
+      <span class="from"></span>
+      <button class="ib" aria-expanded="false" aria-label="Details for ${name}">${icon('chev-down')}</button><button class="ib" aria-label="Keep ${name} off TCGplayer">${icon('lock')}</button></div>`
+  }
+  if (kind === 'rule') {
+    const [name, set, num, price, src] = cols
+    return `<div class="row"><span></span><span class="thumb">${icon('image')}</span>
+      <span class="id"><a class="nm" href="#">${name}</a><span class="meta"><span>Near Mint</span><span>${set}</span><span class="num">${num}</span></span></span>
+      <span class="why" data-tone="quiet"></span><span class="move"></span>
+      <span class="price"><label class="field" data-src="${src}"><span>$</span><input value="${price.toFixed(2)}" aria-label="Price for ${name}">${icon('check')}</label></span>
+      <span class="from"><span class="pill" data-src="${src}">${src}</span></span>
+      <button class="ib" aria-expanded="false" aria-label="Details for ${name}">${icon('chev-down')}</button><button class="ib" aria-label="Keep ${name} off TCGplayer">${icon('lock')}</button></div>`
+  }
+  const [name, set, num, note] = cols
+  return `<div class="row"><span></span><span class="thumb">${icon('image')}</span>
+    <span class="id"><a class="nm" href="#">${name}</a><span class="meta"><span>${set}</span>${num ? `<span class="num">${num}</span>` : ''}${note ? `<span>&ldquo;${note}&rdquo;</span>` : ''}</span></span>
+    <span class="why" data-tone="quiet"></span><span class="move"></span>
+    <span class="price"><span class="held">Kept off TCGplayer</span></span><span class="from"></span>
+    <button class="ib" aria-expanded="false" aria-label="Details for ${name}">${icon('chev-down')}</button><button class="ib" aria-label="Put ${name} back on the list" title="Release" style="color:var(--bn-accent)">${icon('lock')}</button></div>`
+}
+
+const MOVES = (() => {
+  const base = [...NEEDS.filter((r) => r.now && r.price), ...SUGGESTED.map(([name, , , now, price]) => ({ name, now, price, live: 1 + (name.length % 3) }))]
+  const out = []
+  for (let k = 0; out.length < 40; k++) { const r = base[k % base.length]; out.push({ name: r.name ?? 'Unnamed listing', now: r.now, price: r.price, live: r.live ?? 1 }) }
+  return out
+})()
+
+function page(w) {
+  const narrow = w === 820
+  const needs = state === 'calm' ? [] : state === 'sent' ? NEEDS.filter((r) => !r.ticked) : NEEDS
+  const sent = state === 'sent'
+  const restOpen = state === 'rest'
+  const filterMode = state === 'moves-filter'
+  const panelMode = state === 'moves'
+
+  const head = `
+  <div class="head">
+    <h1 class="title">${icon('tag')}Pricing</h1>
+    <div class="acts">
+      <button class="ib" aria-label="Clear Typed Prices" title="Clear Typed Prices">${icon('eraser')}</button>
+      <button class="ib" aria-label="Undo" title="Undo (U)">${icon('undo')}</button>
+      <button class="ib" aria-label="Reload" title="Reload (R)">${icon('refresh')}</button>
+    </div>
+  </div>
+  <div class="facts tagged" id="facts">${tag('New: one line of facts, was five blocks', true)}
+    <span class="fact">Prices as of 5:15 AM <button class="btn sm quiet">${icon('refresh')}Refresh Now</button></span>
+    <span class="fact"><span>New cards list 15% over market, ${money(0.14)} floor. Value line ${money(25)}.</span><button class="btn sm quiet">Change</button></span>
+    <span class="fact">670 moved over 10% <button class="btn sm quiet">Show Them</button></span>
+    <span class="fact"><span>Not on this list: <a href="#">210 never identified</a>, <a href="#">208 not matched</a></span></span>
+  </div>`
+
+  const pressLabel = sent ? 'Send to TCGplayer' : (narrow ? 'Send 282 SKUs, 554 Live Copies Move' : 'Send All 282 SKUs, 554 Live Copies Move to New Prices')
+  const bar = `
+  <div class="bar tagged" id="send-bar" role="region" aria-label="Send to TCGplayer">${tag('Today: aside.pricing-bar, now one line, 60px')}
+    <span class="verdict">${icon('send')}${sent ? 'Nothing ready to send' : '1,089 copies ready'}</span>
+    <span class="grow"></span>
+    <span class="doors">
+      <button class="btn quiet">${icon('download')}Download</button>
+      <button class="btn quiet">${icon('refresh')}Check What Is Live</button>
+    </span>
+    <button class="btn primary lg press" ${sent ? 'disabled title="Nothing is ticked, typed or ready. Tick a row or type a price."' : ''}>${icon('send')}<span class="lbl">${pressLabel}</span></button>
+    <button class="ib more" aria-label="More Send Options" title="Download, Check What Is Live">${icon('more')}</button>
+  </div>`
+
+  const carries = sent ? '' : `
+  <div class="carries tagged">${tag('Today: the bar’s figures, now in the flow under it')}
+    <span class="parts">
+      <span><b>878</b> new, listing for ${money(35.42)}</span>
+      <span><b>19</b> rises, up ${money(0.32)} in all</span>
+      <span><b>65</b> falls, down ${money(0.98)} in all</span>
+      <span><b>127</b> typed by you, listing for ${money(929.34)}</span>
+    </span>
+    ${hidden.has('panel') && hidden.has('filter') ? '' : `<span class="moves-toggle" id="moves-toggle"><b>554</b> live copies move
+      <button class="btn sm ${panelMode || filterMode ? '' : 'ghost'}" aria-expanded="${panelMode || filterMode}">${icon(panelMode || filterMode ? 'x' : 'chev-down')}${panelMode || filterMode ? 'Hide Them' : 'Show Them'}</button></span>`}
+  </div>`
+
+  const movesPanel = !panelMode ? '' : hidden.has('panel') ? `<p class="culled">The in-page list option is culled (hide=panel).</p>` : `
+  <section class="moves tagged" id="moves-panel" aria-label="Live copies this press moves">${tag('Today: ul.send-names, now in the flow, covers nothing')}
+    <div class="moves-head"><span class="say">554 live copies move to their new price</span><span style="font-size:var(--bn-fs-xs);color:var(--bn-ink-3);font-weight:500">Sample: 40 of 554 drawn</span></div>
+    <ul>${MOVES.map((m) => `<li><span class="nm">${m.name}</span><span class="fig">${m.live} live ${m.live === 1 ? 'copy' : 'copies'}, ${money(m.now)} to ${money(m.price)}</span></li>`).join('')}</ul>
+  </section>`
+
+  const notices = !sent ? '' : `
+  <div class="tagged" style="display:flex;flex-direction:column;gap:var(--bn-2)" id="send-notices">${tag('Today: the send card’s notices, now under the bar')}
+    <div class="notice" data-tone="ok" role="status">${icon('check')}<span class="say">282 SKUs went live at 2:14 PM.</span></div>
+    <div class="notice" data-tone="warn">${icon('alert')}<span class="say">TCGplayer has not confirmed 12 copies.<small>Banchi checks again at 2:44 PM. Take them back after that if they still do not show.</small></span><button class="btn sm">${icon('refresh')}Check What Is Live</button></div>
+    <div class="notice">${icon('info')}<span class="say">1 copy pulled for your master set is still on TCGplayer.</span><button class="btn sm">Take It Off TCGplayer</button></div>
+  </div>`
+
+  const filters = `
+  <div class="filters">
+    <button class="btn" aria-haspopup="dialog">${icon('layers')}All${icon('chev-down')}</button>
+    <span class="search">${icon('search')}<span class="ph">Name, set, number or SKU&hellip;</span><span class="kbd">/</span></span>
+    ${filterMode && !hidden.has('filter') ? `<span class="chip" id="moves-filter">Moves in This Send <b>554</b><button class="ib" style="width:32px;height:32px" aria-label="Clear this filter">${icon('x')}</button></span>` : ''}
+    <button class="btn">${icon('filter')}Filter</button>
+    <button class="btn">${icon('sort')}Sort</button>
+    <span class="count"${filterMode ? ' data-filtering' : ''}>${filterMode ? '554 of 1,273 items' : '1,273 items'}</span>
+  </div>`
+
+  let needsBlock
+  if (filterMode) {
+    needsBlock = hidden.has('filter') ? `<p class="culled">The list-filter option is culled (hide=filter).</p>` : `
+    <section class="group tagged" data-g="rest" data-moves id="moves-filter-list">${tag('New: the list, filtered to the moves', true)}
+      <div class="grp-h"><h2>Live Copies This Send Moves</h2><span class="n">554</span><p>Each row shows its live price, then the price this send gives it.</p></div>
+      ${NEEDS.filter((r) => r.now && r.price).slice(0, 8).map((r, i) => needsRow(r, i)).join('')}
+      ${SUGGESTED.map((c) => restRow(c, 'suggested')).join('')}
+      <button class="btn morerows">Show 540 More</button>
+    </section>`
+  } else if (needs.length === 0) {
+    needsBlock = `
+    <section class="group tagged" data-g="needs" data-none id="needs-list">${tag('New: the calm state', true)}
+      <div class="grp-h"><h2>Needs You</h2><span class="n">0</span></div>
+      <div class="calm"><span class="mk">${icon('check')}</span><p><b>Nothing needs you.</b>Every other price goes at your rule or as a ticked suggestion.</p></div>
+    </section>`
+  } else {
+    needsBlock = `
+    <section class="group tagged" data-g="needs" id="needs-list">${tag('Today: the Needs You group, now the whole first screen')}
+      <div class="grp-h"><h2>Needs You</h2><span class="n">${needs.length}</span><p>Nothing here goes until you tick it or type a price.</p></div>
+      ${needs.map((r, i) => needsRow(r, i, { open: state === 'detail' && i === 0, focus: state === 'detail' && i === 1 })).join('')}
+    </section>`
+  }
+
+  const restLine = filterMode ? '' : `
+  <button class="rest-line tagged" id="rest-line" aria-expanded="${restOpen}" aria-controls="rest-${w}">${tag('New: everything else, behind one line', true)}
+    <span class="chev">${icon('chev-right')}</span>
+    <span class="what"><b>Everything Else</b>${sent ? '' : '<span><em>402</em> suggested changes, ticked to go</span><span><em>513</em> go at your rule</span>'}<span><em>38</em> kept off TCGplayer</span></span>
+    <span class="btn go">${restOpen ? 'Hide' : sent ? 'Show 38' : 'Show 953'}</span>
+  </button>`
+
+  const rest = !restOpen ? '' : `
+  <div class="rest" id="rest-${w}">
+    <section class="group" data-g="rest">
+      <div class="grp-h"><h2>Suggested Changes</h2><span class="n">402</span><p>Ticked rows go with the next send. Untick one to keep its live price.</p></div>
+      ${SUGGESTED.map((c) => restRow(c, 'suggested')).join('')}
+      <button class="btn morerows">Show 396 More</button>
+    </section>
+    <section class="group" data-g="rest">
+      <div class="grp-h"><h2>Going at the Rule</h2><span class="n">513</span><p>These go at your rule, at the floor, or at a price you typed.</p></div>
+      ${AT_RULE.map((c) => restRow(c, 'rule')).join('')}
+      <button class="btn morerows">Show 507 More</button>
+    </section>
+    <section class="group" data-g="rest">
+      <div class="grp-h"><h2>Kept Off</h2><span class="n">38</span><p>Not in this send. Release one to put it back.</p></div>
+      ${KEPT.map((c) => restRow(c, 'kept')).join('')}
+      <button class="btn morerows">Show 35 More</button>
+    </section>
+  </div>`
+
+  return `<div class="pg">${head}${bar}${carries}${movesPanel}${notices}${filters}${needsBlock}${restLine}${rest}</div>`
+}
+
+function shell(w) {
+  const items = [['home', 'Home'], ['camera', 'Capture'], ['inbox', 'Review'], ['tag', 'Pricing', true], ['cart', 'Orders'], ['truck', 'Shipping'], ['dollar', 'Sales'],
+    ['box', 'Inventory'], ['grid', 'Codes'], ['layers', 'Slabs'], ['hand', 'Pull'], ['search', 'Go To'], ['moon', 'Theme']]
+  const heads = { 1: 'Workflow', 4: 'Sell', 7: 'Library' }
+  const nav = items.map(([ic, label, cur], k) => `${heads[k] ? `<span class="navh">${heads[k]}</span>` : ''}<a class="nav" href="#"${cur ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('')
+  return `<div class="app"><aside class="side"><div class="brand">番<span>地</span></div>${nav}</aside><main class="main">${page(w)}<div class="measure" data-measure></div></main></div>`
+}
+
+/* ============================== ribbon, cull strip, frames ============================== */
+const STATES = [['open', 'Open: Needs You only'], ['detail', 'A row opened, a price focused'], ['rest', 'Everything else open'],
+  ['moves', 'Live copies, in-page list'], ['moves-filter', 'Live copies, as a filter'], ['sent', 'After a send'], ['calm', 'Nothing needs you']]
+const link = (changes) => { const m = new Map(HASH); for (const [k, v] of Object.entries(changes)) v === null ? m.delete(k) : m.set(k, v); return '#' + [...m].map(([k, v]) => v === '' ? k : `${k}=${v}`).join('&') }
+document.getElementById('states').innerHTML = STATES.map(([k, label]) => `<a href="${link({ s: k })}" aria-current="${state === k}">${label}</a>`).join('')
+const w = HASH.get('w')
+document.getElementById('views').innerHTML = [
+  `<a href="${link({ t: 'light' })}" aria-current="${!dark}">Light</a>`, `<a href="${link({ t: 'dark' })}" aria-current="${dark}">Dark</a>`,
+  `<a href="${link({ w: null })}" aria-current="${!w}">Both</a>`, `<a href="${link({ w: '1440' })}" aria-current="${w === '1440'}">1440</a>`, `<a href="${link({ w: '820' })}" aria-current="${w === '820'}">820</a>`,
+].join('')
+const toggleHide = (key) => { const h = new Set(hidden); h.has(key) ? h.delete(key) : h.add(key); return link({ hide: h.size ? [...h].join(',') : null }) }
+document.getElementById('cull').innerHTML = `<span>Options, one press hides one:</span>
+  <a href="${toggleHide('short')}" data-off="${hidden.has('short')}">Why as short words</a>
+  <a href="${toggleHide('verbatim')}" data-off="${hidden.has('verbatim')}">Why as the server's sentence</a>
+  <a href="${toggleHide('panel')}" data-off="${hidden.has('panel')}">Live copies as an in-page list</a>
+  <a href="${toggleHide('filter')}" data-off="${hidden.has('filter')}">Live copies as a list filter</a>
+  <span>Showing why as: <a href="${link({ reason: reasonMode === 'short' ? 'verbatim' : 'short' })}">${reasonMode === 'short' ? 'short words' : "the server's sentence"} (switch)</a></span>
+  <a href="${link({ tags: HASH.get('tags') === 'off' ? null : 'off' })}">${HASH.get('tags') === 'off' ? 'Show' : 'Hide'} Today/New tags</a>`
+
+const widths = w ? [Number(w)] : [1440, 820]
+if (w) document.body.classList.add('one')
+document.getElementById('frames').innerHTML = widths.map((fw) =>
+  `<div><div class="frame-cap">${fw} wide, ${dark ? 'dark' : 'light'}, ${STATES.find(([k]) => k === state)?.[1] ?? state}</div><div class="frame" data-w="${fw}">${shell(fw)}</div></div>`).join('')
+
+/* The measures the brief set against today: first row's distance from the page top, the bar's height, a row's height. */
+requestAnimationFrame(() => {
+  for (const frame of document.querySelectorAll('.frame')) {
+    const pg = frame.querySelector('.pg'), bar = frame.querySelector('.bar'), row = frame.querySelector('.group .row')
+    const top = pg.getBoundingClientRect().top
+    const parts = [`bar ${Math.round(bar.getBoundingClientRect().height)}px (today 214)`]
+    if (row) parts.push(`first row at ${Math.round(row.getBoundingClientRect().top - top)}px from the page top (today 792)`, `row ${Math.round(row.getBoundingClientRect().height)}px (today about 160)`)
+    parts.push(`page ${Math.round(pg.getBoundingClientRect().height)}px`)
+    frame.querySelector('[data-measure]').textContent = 'Measured in this frame: ' + parts.join(', ') + '.'
+  }
+})
+</script>
+</body>
+</html>
