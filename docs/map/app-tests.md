@@ -98,10 +98,14 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/layoutShift.ts` — The one reader of the browser's `layout-shift` entries: `watchShifts` (an init script), `readShifts`, `sumOf`, `describeShifts` and `markNow`.
   - Decisions: `D313`
 - `app/tests/layout-allow.json` — The shrinking pending list `layout-checks.spec.ts` reads, route to check to finding to lane. `#/pricing` is never listed.
-- `app/tests/layout-checks.spec.ts` — One sweep over every screen at 1440 and 820 that opens each disclosure and fails when a floating layer covers visible text, and fails on text wider than its box with no ellipsis.
+- `app/tests/layout-checks.spec.ts` — One sweep over every screen at a wide and a narrow window that opens each disclosure and fails when a floating layer covers visible text, and fails on text wider than its box with no ellipsis.
+  - Decisions: `D284`, `D313`
 - `app/tests/layoutClip.ts` — The one measurement for text cut by a clipping box with no ellipsis, self-contained so it runs in the page.
+  - Decisions: `D284`, `D313`
 - `app/tests/layoutFixtures.ts` — The invented Pricing rows and live listings (long names, an unnamed row) that make `#/pricing` draw the defects the layout checks guard.
+  - Decisions: `D284`, `D313`
 - `app/tests/layoutOverlap.ts` — The one measurement for a floating layer that opening a disclosure draws over text outside it.
+  - Decisions: `D284`, `D313`
 - `app/tests/leaveJudge.ts` — How the leave rule in `request-budget.spec.ts` names a read (method, path, query names) and which reads it charges to the screen that was left.
 - `app/tests/live-reconcile.spec.ts` — The store-wide reconcile in a browser (D87): that it is reachable from #/runs at all, that the preview asks for no write, and that the settle control does not EXIST until the preview has answered — absent rather than disabled, D33's shape applied to the press that settles the ledger.
   - Decisions: `D33`, `D87`, `D118`, `D174`, `D218`, `D7`
