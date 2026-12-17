@@ -199,9 +199,10 @@ svg.plot { inline-size: 100%; block-size: auto; display: block; user-select: non
 svg.plot text { fill: var(--text-2); font-size: 11px; font-family: var(--font); }
 svg.plot .axis { stroke: var(--line-strong); }
 svg.plot .gridl { stroke: var(--line); }
-svg.plot .zone { fill: color-mix(in srgb, var(--sig-played) 7%, transparent); }
-svg.plot .zone2 { fill: color-mix(in srgb, var(--sig-out) 6%, transparent); }
-svg.plot .ztxt { fill: var(--text); font-size: 12px; font-weight: 600; }
+/* Zones state a fact in a neutral tint, so a hatched mark inside one is never vouched for. */
+svg.plot .zone { fill: color-mix(in srgb, var(--text) 5%, transparent); }
+svg.plot .zone2 { fill: color-mix(in srgb, var(--text) 5%, transparent); }
+svg.plot .ztxt { fill: var(--text); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
 svg.plot .strip { fill: var(--surface-2); }
 svg.plot .dot { cursor: pointer; }
 svg.plot .dot:focus { outline: none; }
@@ -564,8 +565,8 @@ function plotSvg(all, inView) {
   let g = `<svg class="plot" viewBox="0 0 ${PW} ${PH}" role="group" aria-label="Cards by market price and share of decks. The list beside it holds the same cards as text.">
   <defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--surface)"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--sig-cant)" stroke-width="2"/></pattern></defs>`;
   if (st8 === "loaded") {
-    g += `<rect class="zone" x="${X0}" y="${Y0}" width="${X1 - X0}" height="${ly(0.1) - Y0}"/><text class="ztxt" x="${X0 + 10}" y="${Y0 + 18}">In many decks</text>`;
-    g += `<rect class="zone2" x="${lx(5)}" y="${ly(0.02)}" width="${X1 - lx(5)}" height="${Y1 - ly(0.02)}"/><text class="ztxt" x="${X1 - 10}" y="${Y1 - 10}" text-anchor="end">Priced high, rarely played</text>`;
+    g += `<rect class="zone" x="${X0}" y="${Y0}" width="${X1 - X0}" height="${ly(0.1) - Y0}"/>`;
+    g += `<rect class="zone2" x="${lx(5)}" y="${ly(0.02)}" width="${X1 - lx(5)}" height="${Y1 - ly(0.02)}"/>`;
   }
   yt.forEach(v => { g += `<line class="gridl" x1="${X0}" x2="${X1}" y1="${ly(v)}" y2="${ly(v)}"/><text x="${X0 - 8}" y="${ly(v) + 4}" text-anchor="end">${pct(v)}</text>`; });
   g += `<line class="axis" x1="${X0}" x2="${X0}" y1="${Y0}" y2="${Y1}"/><line class="axis" x1="${X0}" x2="${X1}" y1="${Y1}" y2="${Y1}"/>`;
@@ -600,6 +601,8 @@ function plotSvg(all, inView) {
     const tail = st8 === "loaded" && p.y3 != null && c.s7 != null ? `<line class="tail" x1="${p.x}" y1="${p.y3}" x2="${p.x}" y2="${p.y}" stroke="${col}"/>` : "";
     g += `${tail}<g class="dot${c.id === st.sel ? " sel" : ""}${dim}" data-dot="${c.id}" tabindex="${c.id === st.sel ? 0 : -1}" role="button" aria-label="${esc(c.name)}, ${money(c.mkt)}, ${esc(st8 === "loaded" ? whatText(c) : "no reading")}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})">${shape}<circle class="ring" r="${r + 4}"/></g>`;
   });
+  /* Zone labels draw last, so no mark covers them. */
+  if (st8 === "loaded") g += `<text class="ztxt" x="${X1 - 10}" y="${ly(0.1) - 8}" text-anchor="end">Above 10% of decks, last 7 days</text><text class="ztxt" x="${X1 - 10}" y="${Y1 - 10}" text-anchor="end">Above $5, under 2% of decks</text>`;
   if (st.brush) g += `<rect class="brush" x="${st.brush.x}" y="${st.brush.y}" width="${st.brush.w}" height="${st.brush.h}"/>`;
   return g + `</svg>`;
 }

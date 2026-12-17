@@ -100,10 +100,30 @@ Focus ids for the waiting page: `concept-ledger`, `concept-field`.
     totals 60, 380, 110, 12 and 500 are from the brief, which sums them to 1,062.
     Pick: sample only.
 
+13. **Field zones state facts, in a neutral tint.** The two named areas read "Above 10% of decks, last
+    7 days" and "Above $5, under 2% of decks", in a grey tint. They carry no group colour.
+    Gain: a hatched mark that sits in the upper zone (Hunker Down, Warden's Oath) is not vouched for.
+    Loss: the zones say less than a verdict would.
+    Pick: yes. Alternative: move every "can't call" card to its own strip under the plot.
+
 ## Critique (impeccable, run inline)
 
-DEGRADED: single-context (no agent tool for a designer). The detector ran. The browser overlay was
-skipped, because a `file:` open in the built-in browser is refused.
+DEGRADED: single-context (no agent tool for a designer). Assessment A ran first, then the detector.
+The browser overlay was skipped, because a `file:` open in the built-in browser is refused.
+
+Assessment A. Specificity: grounded. The bands follow the person's own three answers, and the Field
+plots his money against play, which only this job needs. Heuristics, 0 to 4: status 3, real world 3,
+control 3, consistency 3, error prevention 3, recognition 3, efficiency 2 (no keyboard shortcut for
+a filter), minimal design 3, error recovery 3, help 2 (the legends are short). Total 28 of 40.
+Priority issues:
+
+- P1, fixed: the green "In many decks" zone held hatched can't-call marks (item 13).
+- P2, fixed: the direction arrows and share bars were too small to read.
+- P2, open: at 820, the Field plot scales its axis text to about 8 px.
+- P2, open: in Field, marks overlap in the strips at the price where most cards sit.
+- P3, open: 40 disabled Reprice buttons add noise (item 8).
+
+Assessment B, the detector and `label_once`:
 
 - Fixed: the mockup bar's dropdown options had 1.2:1 contrast in dark mode (10 detector hits).
 - Fixed: the row direction words and "No change suggested" showed up to 40 times (`ux-label-once`).
@@ -111,8 +131,8 @@ skipped, because a `file:` open in the built-in browser is refused.
 - Fixed: the filters by reading showed in the failed and loading states, where they change nothing.
 - Fixed: the direction arrows and share bars were too small to read. They are now larger.
 - Kept: the hatched stripe that the detector flagged. It marks "can't call", so it carries meaning.
-- Open: in Field, marks overlap in the strips at the price where most cards sit.
-- Open: 40 disabled Reprice buttons (item 8).
+- Passes: `label_once` still names a card name twice in Field (the picked card in the panel and in
+  the list). That is data, not a label.
 
 ## Input needed
 
