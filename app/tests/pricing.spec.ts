@@ -3468,7 +3468,7 @@ test('a held row is the same height as a priced one, and nothing overlaps', asyn
   /* THE THIRD ROW IS NOT COMPARED, AND THAT IS A DEFECT REPORTED RATHER THAN ACCOMMODATED.
      The operator's note is appended to the row's meta line now instead of occupying the
      reserved second grid row it used to have, so a LONG note wraps that line and the row grows
-     — measured at +7px at 1440 and +20px at 1280 against its neighbours. Asserting equality
+     — measured at +7px at 1440 and +20px at 1280 against its neighbors. Asserting equality
      here would fail on a real fault, and inventing a tolerance for it would be writing the
      fault into the spec, so what is asserted instead is the harm the case was written for and
      which still holds: nothing overlaps, and the note stays inside its own row. */
@@ -6678,7 +6678,7 @@ test('7b-20: a second failure shows a sentence, never an empty strip with no wor
   await expect(page.locator(VIEW)).toContainText(/(could not|couldn.t|cannot|can.t) read[^.]*(strip|trend)/i, { timeout: 20_000 })
 })
 
-/* THE SORT MENU (the owner's request, same lane). The filter bar's Sort menu orders the list: Suggested, Market price, Lowest
+/* THE SORT MENU. The filter bar's Sort menu orders the list: Suggested, Market price, Lowest
  * price, Range 7d, Asking price and Name, and its reverse button turns the order over. A figure is not drawn on a row (the row's
  * details hold it), so each case reads the NAMES the list draws and checks them against the figures the fixture holds. */
 const sortRows = () => [
@@ -6689,7 +6689,7 @@ const sortRows = () => [
   sku({ sku: '905', name: 'Echo', snap: { market: '40.00', direct_low: null, low: null, low_with_shipping: null, now: null } }),
   sku({ sku: '906', name: 'Foxtrot', snap: { market: '25.00', direct_low: null, low: '15.00', low_with_shipping: null, now: null } }),
 ]
-/* Range highs differ per card; Delta and Echo's neighbour Foxtrot carry no saved history at all. */
+/* Range highs differ per card; Delta and Echo's neighbor Foxtrot carry no saved history at all. */
 const sortSaved = (at: number) => ({
   skus: Object.fromEntries(
     (['901', '902', '903', '905'] as const).map((id, at_) => [
@@ -6801,10 +6801,10 @@ test('7b-27: below the width that hides Range 7d, no Range sort is offered and a
   expect(await drawnNames(page)).toEqual(start)
 })
 
-/* THE OWNER'S RULING, LEFT-BOX ROWS SIT LOWER: in the default order a row whose copies have ALL left the box sorts below every
+/* LEFT-BOX ROWS SIT LOWER: in the default order a row whose copies have ALL left the box sorts below every
  * row that still has a copy in a box. Inside each half the old order holds (market high to low, ties by name), and the groups that
- * put rows needing the owner on top (D277) keep their place. A sort picked from the Sort menu is the owner's explicit order and
- * ignores the rule. The expected order is DERIVED from the fixture below, never typed. */
+ * put rows on top that need a decision (the Needs You group, D277) keep their place. A sort picked from the Sort menu is an
+ * explicit order and ignores the rule. The expected order is DERIVED from the fixture below, never typed. */
 const LEFT_BOX_ROWS = [
   { sku: '951', name: 'Zeta', market: '50.00', low: '1.00', on_hand: 0 },
   { sku: '952', name: 'Yankee', market: '40.00', low: '2.00', on_hand: 2 },
