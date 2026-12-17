@@ -190,6 +190,7 @@ kbd{font:600 12px/1"Schibsted Grotesk",system-ui;border:1px solid var(--line);bo
 .runbad{margin:0 0 10px;padding:8px 12px;border-radius:var(--r-s);background:var(--err-soft);font-size:14px}
 .slip.tool .shelf{border-radius:var(--r-m);margin:0}
 .slip.tool .shelf-grid{grid-template-columns:minmax(0,1fr);gap:18px}
+.slip.tool .shelf-grid>.field{grid-column:auto !important}
 .slip{position:sticky;top:64px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);padding:16px 18px;margin-top:-1px}
 .slip h3{font-size:16px;font-weight:700;margin-bottom:10px}
 .ledger{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;font-size:14px;margin:0}
@@ -343,6 +344,7 @@ kbd{font:600 12px/1"Schibsted Grotesk",system-ui;border:1px solid var(--line);bo
 .why{margin-top:10px;padding:8px 12px;border-left:4px solid var(--needs);background:var(--needs-soft);font-size:15px;line-height:21px;border-radius:0 var(--r-s) var(--r-s) 0;height:58px;box-sizing:border-box;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .b-cmp{font-size:14px;line-height:20px;height:40px;margin-top:6px;color:var(--ink-2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .b-cmp.err{color:var(--err);font-weight:500}
+.b-cmp.far{color:var(--needs);font-weight:600}
 .b-nav{display:inline-flex;gap:14px;flex:none}
 .b-nav .link{font-size:13px}
 .b-nav .link:disabled{color:var(--ink-3);text-decoration:none;cursor:default}
@@ -623,9 +625,10 @@ const Server = (()=>{
     return far ? "Down "+far.slice(5)+" from the live price of "+m(it.asking)+". Check for a slipped digit." : "Down from "+m(it.asking)+".";
   }
   /* A typed price 25% or more from live gets a cue, so a slipped digit shows at once. */
-  function farMove(it){
-    if (it.typed==null || !it.asking || it.kind!=="live") return "";
-    const pc = Math.round((it.typed/it.asking-1)*100);
+  function farMove(it, cents){
+    const c = cents===undefined ? it.typed : cents;
+    if (c==null || !it.asking || it.kind!=="live") return "";
+    const pc = Math.round((c/it.asking-1)*100);
     if (Math.abs(pc)<25) return "";
     return (pc>0?"up ":"down ")+Math.abs(pc)+"%";
   }
@@ -873,7 +876,7 @@ function renderShelf(){
     const ages=[[0,"Any age"],[1,"1+ days"],[3,"3+ days"],[7,"7+ days"],[14,"14+ days"]];
     el.innerHTML = `<section class="shelf" aria-label="Typed prices"><div class="shelf-head"><div><h2>Clear typed prices</h2><p class="muted">You typed ${fmtN(r.all)} prices in all. ${tp.scope==="list"?"This list holds "+fmtN(r.inScope)+" of them.":""} Cleared prices go back to the rule. Undo restores them.</p></div>${close}</div>
       <div class="shelf-grid">
-        <div class="field"><span class="lab">Where</span><div class="seg"><button data-act="tp-scope" data-v="list" aria-pressed="${tp.scope==="list"}">This list</button><button data-act="tp-scope" data-v="all" aria-pressed="${tp.scope==="all"}">Everywhere</button></div><span class="help">${tp.scope==="list"?"Only the "+stopName(ui.stop).toLowerCase()+" list.":"Every list on this page."}</span></div>
+        <div class="field"><span class="lab">Where</span><div class="seg"><button data-act="tp-scope" data-v="list" aria-pressed="${tp.scope==="list"}">This list</button><button data-act="tp-scope" data-v="all" aria-pressed="${tp.scope==="all"}">Everywhere</button></div><span class="help">${tp.scope==="list"?"Only the "+stopName(ui.stop)+" list.":"Every list on this page."}</span></div>
         <div class="field"><span class="lab">Typed how long ago</span><div class="chips">${ages.map(([v,l])=>`<button class="chip" data-act="tp-age" data-v="${v}" aria-pressed="${tp.age===v}">${l}</button>`).join("")}</div></div>
         <div class="field" style="grid-column:span 2"><span class="lab">Clears ${fmtN(r.clear.length)} typed price${r.clear.length===1?"":"s"}</span><span class="help">Left alone and counted: ${r.held} on hold, ${r.nomarket} with no market price, ${r.nodate} with no date.</span>
           <button class="btn primary" data-act="tp-clear" ${r.clear.length?"":"disabled"}>Clear ${fmtN(r.clear.length)} typed prices</button></div>
@@ -923,7 +926,7 @@ function renderBand(flash){
   else if (ui.send.state==="sending"){dot="busy";txt=`Sending ${fmtN(ui.send.n)} of ${fmtN(ui.send.total)} prices. Rows stay where they are.`}
   else if (d==="demo"){cls="warn";dot="warn";txt="Demo mode. Every control answers, but writes are refused: nothing is saved or sent."}
   else if (ui.send.state==="unfinished"){cls="err";dot="err";txt=`An earlier send stopped at ${fmtN(ui.send.n)} of ${fmtN(ui.send.total)} prices. Choose what happens to the rest${ui.stop==="send"?" below.":`. <button class="link" data-act="to-send">Open the send</button>`}`}
-  else if (ui.send.state==="failed"){cls="err";dot="err";txt=`The marketplace could not be reached at 22:06. Nothing was sent, and your prices are kept. <button class="link" data-act="retry-send">Try the send again</button>`}
+  else if (ui.send.state==="failed"){cls="err";dot="err";txt=`${ui.send.why?"The marketplace rejected the send: "+esc(ui.send.why):"The marketplace could not be reached at 22:06."} Nothing was sent, and your prices are kept. <button class="link" data-act="retry-send">Try the send again</button>`}
   else if (ui.send.state==="held"){cls="warn";dot="warn";txt=`Your send of ${fmtN(ui.send.total)} prices is held behind another send from this store. Nothing in it has gone yet.`}
   else if (ui.send.state==="refused"){ const rr=refusedRows(), left=rr.filter(r=>!r.done).length; cls=left?"warn":""; dot=left?"warn":""; txt=`Sent ${fmtN(ui.send.total-rr.length+rr.filter(r=>r.done).length)} prices. ${left?left+" refused by the marketplace; each says why on the Send stop.":"The refused lines are sorted."}`}
   else if (ui.send.state==="done"){ const s=S.summary(pool()); txt=`Sent ${fmtN(ui.send.total)} prices at 22:10. ${fmtN(s.kept)} kept off did not go${s.waiting?", and "+fmtN(s.waiting)+" still wait for you":""}.`}
@@ -952,7 +955,7 @@ function renderNav(){
   const tk = inStop("sugg").filter(i=>i.ticked).length;
   const s = S.summary(pool());
   const tab = (k,n,sub,meter) => `<button class="tab" role="tab" data-stop="${k}" aria-selected="${ui.stop===k}"><span class="tl ell">${stopName(k)}</span><span class="tn">${loading?"&ndash;":n}</span><span class="ts ell">${loading?"Reading":sub}</span>${meter!=null?`<span class="meter" aria-hidden="true"><i style="width:${meter}%"></i></span>`:""}</button>`;
-  const sendSub = ui.dev==="stale" ? "Refresh first" : ui.send.state==="done"?"Sent today": ui.send.state==="refused"?"6 refused": ui.send.state==="unfinished"?"Stopped part way": ui.send.state==="failed"?"Not sent": ui.send.state==="held"?"Held": s.blocked ? s.blocked+" have no price" : s.lines?"prices ready":"Nothing ready";
+  const sendSub = ui.dev==="stale" ? "Refresh first" : ui.send.state==="done"?"Sent today": ui.send.state==="refused"?"6 refused": ui.send.state==="unfinished"?"Stopped part way": ui.send.state==="failed"?(ui.send.why?"Rejected":"Not sent"): ui.send.state==="held"?"Held": s.blocked ? s.blocked+" have no price" : s.lines?"prices ready":"Nothing ready";
   $("#dividers").innerHTML =
     tab("needs", fmtN(c.needs), needs.length? ans+" of "+needs.length+" answered":"Nothing today", needs.length?ans/needs.length*100:null) +
     tab("sugg", fmtN(c.sugg), tk+" ticked to go", null) +
@@ -1088,7 +1091,7 @@ function rowHTML(it){
 
 /* ---------- opened item ---------- */
 function chartSVG(it, big){
-  const h = S.history(it), W=360, Hh = big?150:128, padL=44, padB=18, padT=8;
+  const h = S.history(it), W=360, Hh = big?156:136, padL=58, padB=22, padT=10;
   const vals = [...h.our, ...h.low, ...h.dir.filter(Boolean)];
   const lo = Math.min(...vals)*0.95, hi = Math.max(...vals)*1.05;
   const x = d => padL + d/89*(W-padL-8), y = v => padT + (1-(v-lo)/(hi-lo))*(Hh-padT-padB);
@@ -1096,9 +1099,9 @@ function chartSVG(it, big){
   const L = ui.legend, top=hi/1.05, bot=lo/0.95;
   return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Price history for the last 90 days">
     <line x1="${padL}" x2="${W-8}" y1="${y(top)}" y2="${y(top)}" stroke="var(--line-2)"/><line x1="${padL}" x2="${W-8}" y1="${y(bot)}" y2="${y(bot)}" stroke="var(--line-2)"/>
-    <text x="${padL-6}" y="${y(top)+4}" text-anchor="end" font-size="11" fill="var(--ink-2)">${M(Math.round(top))}</text>
-    <text x="${padL-6}" y="${y(bot)+4}" text-anchor="end" font-size="11" fill="var(--ink-2)">${M(Math.round(bot))}</text>
-    <text x="${padL}" y="${Hh-4}" font-size="11" fill="var(--ink-2)">90 days ago</text><text x="${W-8}" y="${Hh-4}" font-size="11" text-anchor="end" fill="var(--ink-2)">Today</text>
+    <text x="${padL-6}" y="${y(top)+4}" text-anchor="end" font-size="14" fill="var(--ink-2)">${M(Math.round(top))}</text>
+    <text x="${padL-6}" y="${y(bot)+4}" text-anchor="end" font-size="14" fill="var(--ink-2)">${M(Math.round(bot))}</text>
+    <text x="${padL}" y="${Hh-4}" font-size="14" fill="var(--ink-2)">90 days ago</text><text x="${W-8}" y="${Hh-4}" font-size="14" text-anchor="end" fill="var(--ink-2)">Today</text>
     ${L.low?line(h.low,"var(--sugg)",true):""}${L.dir&&it.direct?line(h.dir,"var(--floor)",true):""}${L.our?line(h.our,"var(--accent)"):""}
     ${L.sales?h.sales.map(([d,v])=>`<circle cx="${x(d)}" cy="${y(v)}" r="3" fill="var(--ink)"/>`).join(""):""}
     ${L.sug?h.sug.map(([d,v])=>`<rect x="${x(d)-3}" y="${y(v)-3}" width="6" height="6" fill="var(--sugg)" transform="rotate(45 ${x(d)} ${y(v)})"/>`).join(""):""}
@@ -1159,6 +1162,13 @@ function detailHTML(it){
       ${it.whyNone?`<p class="kv">Nothing added: <b>${esc(it.whyNone)}</b></p>`:""}
       <p class="kv">In <b>${esc(runs)}</b>.</p></div>
   </div>`;
+}
+/* While typing on the bench, the compare line warns at once when the typed price is 25% or more from live. */
+function paintCue(it, el, str){
+  const c = S.parse(str||""), far = c==null ? "" : S.farMove(it, c);
+  el.classList.toggle("far", !!far);
+  if (far){ const up = far.startsWith("up"); el.textContent = (up?"Up ":"Down ")+far.replace(/^(up|down) /,"")+(up?" on":" from")+" the live price of "+M(it.asking)+". Check for a slipped digit. Save asks once more." }
+  else el.textContent = S.cmpText(it);
 }
 /* repaint one item wherever it shows, without re-sorting anything */
 function paintItem(){
@@ -1235,7 +1245,7 @@ function benchHTML(mode){
       <p class="b-meta" title="${esc(meta)}">${esc(meta)}</p></div>
       <p class="why ${mode==="spot"?"spot":""}" title="${esc(why)}">${esc(why)}</p>
       <div class="b-price" id="bench-price">${priceField(it,true)}${srcTag(it)}${qtyHTML(it)}</div>
-      <p class="b-cmp ${err?"err":""}" ${err?'role="alert"':""} title="${esc(cmp)}">${esc(cmp)}</p>
+      <p class="b-cmp ${err?"err":S.farMove(it)?"far":""}" ${err?'role="alert"':""} title="${esc(cmp)}">${esc(cmp)}</p>
       <div class="b-acts">
         ${mode==="spot"?`<button class="btn primary" data-act="spot-ok" data-id="${it.id}">Looks right, next</button>`:`<button class="btn primary" data-act="bench-save" data-id="${it.id}">Save and next</button>`}
         ${takeSugg?`<button class="btn" data-act="take-sugg" data-id="${it.id}" aria-pressed="${it.ticked}">${it.ticked?"Suggestion ticked":"Use suggested "+M(it.sugg)}</button>`:""}
@@ -1364,8 +1374,8 @@ function renderSend(el){
     return;
   }
   if (sd.state==="failed"){
-    el.innerHTML = `<div class="result err"><h3>The send did not reach the marketplace</h3><p>The marketplace could not be reached at 22:06. Nothing was sent. Every price in this list is kept, so the send can go again as it is. If the marketplace rejects the file instead, its reason shows here.</p></div>
-      <p style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="retry-send">Try the send again</button><button class="btn" data-act="download">Download the file instead</button></p>`;
+    el.innerHTML = sd.why ? `<div class="result err"><h3>The marketplace rejected the send</h3><p>It refused the whole file at 22:06 and gave this reason: <b>${esc(sd.why)}</b> Nothing was sent. Every price in this list is kept.</p></div>` : `<div class="result err"><h3>The send did not reach the marketplace</h3><p>The marketplace could not be reached at 22:06. Nothing was sent. Every price in this list is kept, so the send can go again as it is.</p></div>`;
+    el.innerHTML += `<p style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="retry-send">Try the send again</button><button class="btn" data-act="download">Download the file instead</button></p>`;
     return;
   }
   if (sd.state==="held"){
@@ -1440,7 +1450,7 @@ function renderFoot(){
 }
 
 /* ---------- dev strip ---------- */
-const DEV = [["default","Today"],["loading","Loading"],["empty","Empty"],["allsent","All sent"],["nomatch","No match"],["err-save","Error: not saved"],["err-signin","Error: not signed in"],["err-refresh","Error: refresh failed"],["sending","Sending"],["senddone","Send done"],["refused","Send refused"],["unfinished","Send unfinished"],["unreachable","Send unreachable"],["held","Send held"],["stale","Stale prices"],["demo","Demo mode"]];
+const DEV = [["default","Today"],["loading","Loading"],["empty","Empty"],["allsent","All sent"],["nomatch","No match"],["err-save","Error: not saved"],["err-signin","Error: not signed in"],["err-refresh","Error: refresh failed"],["sending","Sending"],["senddone","Send done"],["refused","Send refused"],["unfinished","Send unfinished"],["unreachable","Send unreachable"],["rejected","Send rejected"],["held","Send held"],["stale","Stale prices"],["demo","Demo mode"]];
 function renderDev(){
   const th = document.documentElement.dataset.theme||"auto";
   $("#dev").innerHTML = `<b>Dev strip, not part of the design.</b> State:` + DEV.map(([k,l])=>`<button data-dev="${k}" aria-pressed="${ui.dev===k}">${l}</button>`).join("") +
@@ -1472,7 +1482,7 @@ function applyDev(k, fromHash){
   ui.liveStale = (k==="stale");
   // The send states start from a list whose decisions are all answered.
   (ui.autoAnswered||[]).forEach(x=>x.confirmed=false); ui.autoAnswered=[];
-  if (["sending","senddone","refused","unfinished","unreachable","held"].includes(k)) S.items.forEach(x=>{ if (S.group(x)==="needs" && !S.answered(x)){ x.confirmed=true; ui.autoAnswered.push(x) } });
+  if (["sending","senddone","refused","unfinished","unreachable","rejected","held"].includes(k)) S.items.forEach(x=>{ if (S.group(x)==="needs" && !S.answered(x)){ x.confirmed=true; ui.autoAnswered.push(x) } });
   if (k==="nomatch"){ ui.stop="rule"; ui.browse=true; ui.f.q="Quasar"; ui.f.kind="sealed" }
   else if (!fromHash){ ui.f.q=""; ui.f.kind="all" }
   if (k==="err-save"){ ui.stop="needs"; ui.bench.ids=benchQueue(); ui.bench.i=0; const it=S.byId.get(ui.bench.ids[0]); ui.errItem=it.id; ui.saveErr[it.id]="The store could not confirm this price. The price field shows what you typed. Change it to try the save again."; ui.pendingText[it.id]="41.50" }
@@ -1484,6 +1494,7 @@ function applyDev(k, fromHash){
   ui.unf=null;
   if (k==="unfinished"){ ui.stop="send"; ui.send={state:"unfinished",n:Math.round(L*.54),total:L}; ui.unf={never:false} }
   if (k==="unreachable"){ ui.stop="send"; ui.send={state:"failed",n:0,total:L} }
+  if (k==="rejected"){ ui.stop="send"; ui.send={state:"failed",n:0,total:L,why:"The file has a column the marketplace does not take: Photo URL."} }
   if (k==="held"){ ui.stop="send"; ui.send={state:"held",n:0,total:L} }
   if (["empty","allsent","loading"].includes(k) && !fromHash) ui.stop="needs";
   if (ui.stop==="needs") ui.bench.ids=benchQueue();
@@ -1547,6 +1558,9 @@ document.addEventListener("click", e=>{
     case "release": { const h=it.held; it.held=null; pushUndo("Released "+it.name+", back at "+M(S.priceOf(it).c), ()=>{it.held=h}); paintItem(it); renderNav(); renderSlip(); break }
     case "bench-go": benchGo(+t.dataset.v, true); break;
     case "bench-save": { const inp=$(`#stop [data-price="${it.id}"]`); const v=inp?inp.value.trim():"";
+      const vc=S.parse(v), far = v && v!==inp.dataset.was && vc!=null ? S.farMove(it,vc) : "";
+      if (far && ui.farOk!==it.id+":"+v){ ui.farOk=it.id+":"+v; const cmp=$("#bench-card .b-cmp"); if (cmp){ paintCue(it,cmp,v); cmp.textContent=cmp.textContent.replace("Save asks once more.","Press Save again to keep it.") } inp.focus(); break }
+      ui.farOk=null;
       if (v && v!==inp.dataset.was) savePrice(it,v);
       else if (v && S.priceOf(it).c!=null && !S.answered(it)){ const c=S.priceOf(it).c; it.typed=c; it.typedDay=S.TODAY; pushUndo("Kept "+M(c)+" on "+it.name, ()=>{it.typed=null; it.typedDay=null}) }
       setTimeout(()=>{ renderNav(); renderSlip(); if (!ui.saveErr[it.id]) benchGo(ui.bench.i+1,true) }, 300); break }
@@ -1607,7 +1621,8 @@ document.addEventListener("input", e=>{
   const t=e.target;
   if (t.id==="q"){ ui.f.q=t.value; clearTimeout(window._qd); window._qd=setTimeout(()=>{ ui.openId=null; takeSnapshot(); const pos=t.selectionStart; renderStop(); const q=$("#q"); if (q){ q.focus(); q.setSelectionRange(pos,pos) } },200); return }
   if (["md-days","md-pct","md-most"].includes(t.id)){ ui.md[t.id.slice(3)]=t.value; clearTimeout(window._md); const id=t.id; window._md=setTimeout(()=>{ renderShelf(); const n=$("#"+id); if (n){ n.focus(); n.setSelectionRange(n.value.length,n.value.length) } },300); return }
-  if (t.dataset.price){ const clean = t.value.replace(/[^\d.]/g,"").replace(/(\..*)\./g,"$1").replace(/(\.\d{2}).+/,"$1"); if (clean!==t.value) t.value=clean }
+  if (t.dataset.price){ const clean = t.value.replace(/[^\d.]/g,"").replace(/(\..*)\./g,"$1").replace(/(\.\d{2}).+/,"$1"); if (clean!==t.value) t.value=clean;
+    const cmp = t.closest(".bench") && $("#bench-card .b-cmp"); if (cmp && !ui.saveErr[t.dataset.price]) paintCue(S.byId.get(t.dataset.price), cmp, t.value) }
 });
 document.addEventListener("keydown", e=>{
   const t=e.target; if (!t.dataset || !t.dataset.price) return;
@@ -1671,6 +1686,9 @@ function boot(){
   if (p.get("bench")) ui.bench.i = +p.get("bench");
   if (p.get("panel")) ui.panel = p.get("panel");
   if (p.get("q")){ ui.f.q = p.get("q") }
+  /* far=1 seeds one typed price 92% over live on the first suggestion and on the first live Needs-you item, to show the cue. */
+  if (p.get("far")==="1"){ const sg=inStop("sugg").filter(x=>S.moveOf(x)>0).sort((a,b)=>Math.abs(S.moveOf(b))-Math.abs(S.moveOf(a)))[0], nd=ui.bench.ids.map(id=>S.byId.get(id)).find(x=>x.kind==="live"&&x.market!=null);
+    [sg,nd].forEach(x=>{ if (x){ x.typed=Math.round(x.asking*1.92); x.typedDay=S.TODAY } }); if (nd && !p.get("bench")) ui.bench.i=ui.bench.ids.indexOf(nd.id) }
   const op = p.get("open");
   if (op && op!=="first") ui.openId = op;
   applyDev(p.get("s")||"default", true);
@@ -1679,6 +1697,7 @@ function boot(){
   if (ui.openId || ui.holdFor){ renderStop() }
   if (ui.openId && vl.el){ const i=snap.indexOf(ui.openId); if (i>=0){ vl.el.scrollTop=Math.max(0,rowTop(i)-8); drawRows(true) } }
   if (p.get("measure")==="1") measureBench();
+  if (p.get("selftest")==="1") selfTest();
 }
 /* Dev check: step through every Needs-you item and report where the price field and the card's foot land. */
 function measureBench(){
@@ -1688,8 +1707,28 @@ function measureBench(){
     tops.add(Math.round(f.getBoundingClientRect().top-card.getBoundingClientRect().top)); heights.push(Math.round(card.getBoundingClientRect().height));
     for (const c of ["b-ph","b-mid","b-hist"]){ const h=Math.round(card.querySelector("."+c).getBoundingClientRect().height); (cols[c]=cols[c]||new Set()).add(h) } });
   ui.bench.i=start; renderBenchOnly();
-  const out = `Measured ${ui.bench.ids.length} items. Price field top: ${[...tops].join(", ")} px from the card top. Card height: ${Math.min(...heights)} to ${Math.max(...heights)} px.` + (" "+Object.entries(cols).map(([k,v])=>k+": "+[...v].sort().join("/")).join("; "));
+  const tx = document.querySelector("#bench-card .chart text"), txh = tx ? tx.getBoundingClientRect().height.toFixed(1) : "none";
+  const out = `Chart label height ${txh} px. Measured ${ui.bench.ids.length} items. Price field top: ${[...tops].join(", ")} px from the card top. Card height: ${Math.min(...heights)} to ${Math.max(...heights)} px.` + (" "+Object.entries(cols).map(([k,v])=>k+": "+[...v].sort().join("/")).join("; "));
   const m=document.createElement("p"); m.id="measure"; m.className="measure"; m.textContent=out; $("#dev").appendChild(m); document.title=out;
+}
+/* Dev check: drive undo, a demo refusal and the unknown-copies button, and print each verdict. */
+function selfTest(){
+  const res=[], ok=(n,c)=>res.push(n+" "+(c?"PASS":"FAIL"));
+  const it = S.items.find(x=>x.kind==="live" && x.market!=null && !x.held && x.typed==null);
+  const before = S.priceOf(it).c;
+  it.typed = before+100; it.typedDay=S.TODAY; pushUndo("Typed on "+it.name, ()=>{ it.typed=null; it.typedDay=null });
+  document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"z",ctrlKey:true,bubbles:true}));
+  ok("Ctrl+Z undo", it.typed==null && S.priceOf(it).c===before);
+  applyDev("demo"); const b=ui.bench.ids[0], bi=S.byId.get(b), was=bi.typed; savePrice(bi,"12.34");
+  ok("Demo refuses a typed price", bi.typed===was && !!ui.saveErr[b]);
+  const n0=ui.undo.length; document.body.insertAdjacentHTML("beforeend",'<button id="st-x" data-act="take-sugg" data-id="'+b+'"></button>'); $("#st-x").click(); $("#st-x").remove();
+  ok("Demo refuses a tick", ui.undo.length===n0);
+  applyDev("unfinished"); const nb=$('[data-act="unf-never"]'); nb && nb.click();
+  ok("Do not send again sets the note", !!(ui.unf&&ui.unf.never) && /will not be sent again/.test($("#stop").textContent));
+  const far = S.items.find(x=>x.kind==="live" && x.asking>200 && !x.held);
+  ok("Far cue", /up 92%/.test(S.farMove(far, Math.round(far.asking*1.92))));
+  applyDev("default");
+  const m=document.createElement("p"); m.id="selftest"; m.textContent="Self-test: "+res.join("; ")+"."; $("#dev").appendChild(m); document.title=m.textContent;
 }
 boot();
 </script>
