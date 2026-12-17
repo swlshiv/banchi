@@ -189,6 +189,9 @@ details.raw pre { margin: 0; padding: var(--space-2); background: var(--surface-
   padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); }
 .trow.head { border-top: 0; padding-block: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; }
 .trow.head .why { color: var(--text-muted); }
+.act-heads { display: flex; gap: var(--space-1); justify-content: flex-end; }
+.act-heads > span { inline-size: 32px; text-align: center; line-height: 1.1; font-size: 0.6875rem; }
+.rcols .act-heads > span { text-align: center; }
 .trow.head .live, .trow.head .mkt, .trow.head .riv, .trow.head .mine { text-align: right; }
 .trow > .th { grid-area: th; } .trow > .card { grid-area: card; min-inline-size: 0; }
 .trow > .why { grid-area: why; } .trow > .live { grid-area: live; text-align: right; }
@@ -202,6 +205,8 @@ details.raw pre { margin: 0; padding: var(--space-2); background: var(--surface-
 .nm.noname { font-weight: 500; font-style: italic; }
 .meta { color: var(--text-muted); font-size: var(--text-s); overflow-wrap: anywhere; }
 .why { font-size: var(--text-s); color: var(--attention); }
+.why.slip, .rl-sub .why.slip { color: var(--danger); }
+.slip-field .price-field, .trow:has(.why.slip) .price-field, .rl:has(.why.slip) .price-field { border-color: var(--danger); border-width: 2px; }
 .trow.done { background: var(--accent-tint); }
 .trow.done .why { color: var(--text-muted); }
 .trow.off .nm, .trow.off .meta { text-decoration: line-through; text-decoration-color: var(--line-strong); }
@@ -402,7 +407,8 @@ const GROUPS = [
   { key: "high", title: "Over $100", count: 6 },
   { key: "rivals", title: "Rivals far below", count: 6 },
 ];
-let nid = 4100;
+let nid = 4100, noriv = 0;
+const NORIV = ["no rivals either", "nobody else lists it", "no rival listings yet"];
 const usedNames = new Set();
 function uniqueName() { for (let i = 0; i < 40; i++) { const n = pick(BEASTS) + pick(VARS); if (!usedNames.has(n)) { usedNames.add(n); return n; } } return pick(BEASTS) + " Promo"; }
 function mk(group, o = {}) {
@@ -417,7 +423,7 @@ function mk(group, o = {}) {
   if (group === "nomkt") {
     it.rivals = rnd() > 0.3 ? round(m * 0.9) : null; it.proposed = it.rivals;
     it.why = pick(["no sale in 60 days", "new print, no sales yet", "only 2 rival listings", "no sale since summer"]);
-    if (!it.rivals) it.why = "no rivals either";
+    if (!it.rivals) it.why = NORIV[(noriv++) % NORIV.length];
   } else if (group === "unsold") {
     it.market = m; const over = 12 + Math.floor(rnd() * 30); it.live = round(m * (1 + over / 100));
     it.rivals = round(m * 0.97); it.proposed = round(m * 1.04);
@@ -437,15 +443,16 @@ function mk(group, o = {}) {
   return Object.assign(it, o);
 }
 function buildNeeds() {
-  seed = 11; nid = 4100; usedNames.clear();
+  seed = 11; nid = 4100; noriv = 0; usedNames.clear();
   const out = [];
   for (const g of GROUPS) for (let i = 0; i < g.count; i++) out.push(mk(g.key));
   // Edge cases the brief names: no name, no photo, 70-character name, $0.14 and $1,400.
   Object.assign(out[1], { name: null, num: "114/198", set: "Paper Moons", photo: false, why: "no sale in 60 days" });
   Object.assign(out[4], { name: "Tidecaller Nymph & Gravel Golem Tag Team GX (Alternate Full Art, Promo)", photo: true });
-  Object.assign(out[9], { market: 0.12, live: 0.22, rivals: 0.12, proposed: 0.14, why: "unsold 140 days, 83% over market", cond: "Near Mint", rarity: "Common", name: "Mire Toad" });
+  Object.assign(out[9], { market: 0.12, live: 0.22, rivals: 0.12, proposed: 0.14, why: "unsold 140 days, 83% over market", cond: "Near Mint", rarity: "Common", name: "Pebble Wren" });
   Object.assign(out[31], { market: 1400.00, rivals: 1349.99, proposed: 1610.00, live: null, name: "Coral Seraph Gold Star", photo: false, why: "your call above $100" });
   // Six already settled this morning: five priced, one kept off.
+  out[31].mine = 16.10;
   [0, 10, 11, 23, 24].forEach(i => { out[i].done = "price"; out[i].mine = out[i].proposed ?? 1.00; });
   out[12].done = "off";
   return out;
@@ -505,6 +512,8 @@ function model() {
   if (H.s === "find") { M.view = "find"; M.q = "114"; M.rule[3].num = "114/180"; M.off[5].num = "114/203"; }
   if (H.s === "nofind") { M.view = "find"; M.q = "lumen"; M.filters = ["Near Mint", "Over $100"]; }
 }
+const farOff = it => it.mine != null && it.done !== "price" && it.done !== "off" && it.market && (it.mine / it.market < 0.5 || it.mine / it.market > 3);
+const farText = it => { const r = it.mine / it.market; return r < 1 ? `typed ${Math.round((1 - r) * 100)}% under market; tick to keep it` : `typed ${r.toFixed(1)} times market; tick to keep it`; };
 const openCount = () => M.needs.filter(n => !n.done).length;
 const typedToday = () => M.needs.filter(n => n.done === "price").reduce((a, n) => a + n.copies, 0);
 const offToday = () => M.needs.filter(n => n.done === "off").length;
@@ -574,7 +583,7 @@ function slRow(it, opt = {}) {
   return `<div class="${cls}" tabindex="0" data-id="${it.id}">
     ${thumb(it)}
     <div class="card"><div class="nm${it.name ? "" : " noname"}">${nameHTML(it)}</div><div class="meta">${esc(metaText(it))}</div>${opt.where ? `<div class="found-where">${opt.where}</div>` : ""}</div>
-    <div class="why">${opt.whyHTML ?? esc(opt.why ?? it.why)}</div>
+    <div class="why${farOff(it) ? " slip" : ""}">${farOff(it) ? `<strong>Check:</strong> ${esc(farText(it))}` : opt.whyHTML ?? esc(opt.why ?? it.why)}</div>
     <div class="live num">${cell(it.live)}</div>
     <div class="mkt num">${cell(it.market, failed)}</div>
     <div class="riv num">${cell(it.rivals, failed)}</div>
@@ -589,7 +598,7 @@ function slRow(it, opt = {}) {
     ${M.histId === it.id ? histHTML(it) : ""}
   </div>`;
 }
-const slHead = (why) => `<div class="trow head" aria-hidden="true"><span></span><span class="card">Card</span><span class="why">${why}</span><span class="live">Live now</span><span class="mkt">Market</span><span class="riv">Rivals from</span><span class="mine">Your price</span><span class="tk">Send</span><span></span></div>`;
+const slHead = (why) => `<div class="trow head" aria-hidden="true"><span></span><span class="card">Card</span><span class="why">${why}</span><span class="live">Live now</span><span class="mkt">Market</span><span class="riv">Rivals from</span><span class="mine">Your price</span><span class="tk">Send</span><span class="acts act-heads"><span>Keep off</span><span>History</span></span></div>`;
 
 function slMain() {
   const f = figures();
@@ -681,7 +690,7 @@ function rcLine(it) {
   const cls = ["rl", it.done === "price" ? "done" : "", it.done === "off" ? "off" : ""].join(" ");
   return `<li class="${cls}" data-id="${it.id}">
     <div class="rl-main"><div class="rl-name"><span>${nameHTML(it)}</span></div>
-      <div class="rl-sub"><span>${esc(metaText(it))}</span><span class="why">${esc(it.why)}</span>${it.live != null ? `<span class="live-inline">live at ${money(it.live)}</span>` : ""}</div></div>
+      <div class="rl-sub"><span>${esc(metaText(it))}</span><span class="why${farOff(it) ? " slip" : ""}">${farOff(it) ? `<strong>Check:</strong> ${esc(farText(it))}` : esc(it.why)}</span>${it.live != null ? `<span class="live-inline">live at ${money(it.live)}</span>` : ""}</div></div>
     <span class="n num">${cell(it.market, failed)}</span><span class="n num">${cell(it.rivals, failed)}</span><span class="n num c-live">${cell(it.live)}</span>
     <span>${it.done === "off" ? `<span class="absent">kept off</span>` : priceField(it, "Your price for " + label)}</span>
     <span class="tk"><input type="checkbox" class="tick" data-id="${it.id}" ${it.done === "price" ? "checked" : ""} ${it.done === "off" ? "disabled" : ""} aria-label="Send ${esc(label)}"></span>
@@ -711,7 +720,7 @@ function renderReceipt(el) {
         <span class="rg-v${left ? "" : " clear"}">${left ? `${left} blank of ${items.length}` : `${items.length} filled`}</span>
         <span class="rg-sum num">${filled ? money(filled) : ""}</span>
       </button>
-      ${isOpen ? `<div class="rg-body"><div class="rcols" aria-hidden="true"><span>Card and why it needs you</span><span>Market</span><span>Rivals from</span><span class="c-live">Live now</span><span>Your price</span><span>Send</span><span></span></div><ol class="rlines">${items.map(rcLine).join("")}</ol></div>` : ""}
+      ${isOpen ? `<div class="rg-body"><div class="rcols" aria-hidden="true"><span>Card and why it needs you</span><span>Market</span><span>Rivals from</span><span class="c-live">Live now</span><span>Your price</span><span>Send</span><span class="act-heads"><span>Keep off</span><span>History</span></span></div><ol class="rlines">${items.map(rcLine).join("")}</ol></div>` : ""}
     </li>`; }).join("") + `</ul>`;
 
   const showFind = H.s === "find" || H.s === "nofind";
@@ -844,8 +853,8 @@ stage.addEventListener("click", e => {
 });
 stage.addEventListener("change", e => {
   const t = e.target, it = t.dataset.id && find(t.dataset.id); if (!it) return;
-  if (t.classList.contains("tick")) { it.done = t.checked ? "price" : null; if (t.checked && it.mine == null) it.mine = it.proposed; rerender(); }
-  if (t.classList.contains("price-in")) { const v = parseFloat(t.value); if (v > 0) { it.mine = round(v); it.done = "price"; } rerender(); }
+  if (t.classList.contains("tick")) { const field = stage.querySelector(`.price-in[data-id="${it.id}"]`); const v = field ? parseFloat(field.value) : NaN; if (t.checked && v > 0) it.mine = round(v); it.done = t.checked ? "price" : null; if (t.checked && it.mine == null) it.mine = it.proposed; rerender(); }
+  if (t.classList.contains("price-in")) { const v = parseFloat(t.value); if (v > 0) { it.mine = round(v); it.done = null; if (!farOff(it)) it.done = "price"; } rerender(); }
 });
 stage.addEventListener("keydown", e => {
   const row = e.target.closest(".trow[data-id]"); if (!row || e.target !== row) return;
