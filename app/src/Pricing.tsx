@@ -1,14 +1,12 @@
 import {
   useCallback,
   useEffect,
-  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
-  type Ref,
   type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
@@ -19,7 +17,6 @@ import {
   fetchLiveExport,
   getMarkdownTable,
   getMarkdowns,
-  getOrders,
   getPriceHistory,
   getPriceTrends,
   getSavedTrends,
@@ -58,7 +55,6 @@ import type {
   DecisionsDocument,
   CorpusAnswer,
   MergedSku,
-  OrderRow,
   RosterRun,
   PricingCorpus,
   PricingClearable,
@@ -128,7 +124,6 @@ import {
   SettingsGroup,
   SettingsOp,
   Sheet,
-  SortHeader,
   Tile,
   countFacets,
   filterRows,
@@ -143,8 +138,8 @@ import {
 import type { FilterFacet, SortOption, SortValue } from './kit'
 import { dismissToast, toast } from './kit/toast'
 import { PriceMovers } from './PriceMovers'
-import { HistoryFloat } from './HistoryFloat'
-import { fillsFor } from './ProductHistory'
+import { PricingRowChart } from './PricingRowChart'
+import { shortReason } from './pricingReason'
 import './Pricing.css'
 import { SendCard, useOwedTakeOffs } from './SendCard'
 import { useLeaveWarning } from './useLeaveWarning'
@@ -152,14 +147,26 @@ import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase
 
 /* #/pricing — THE HAND-PRICING WORKLIST (D86), REBUILT TO THE OWNER'S RE-INTERVIEW (D277).
  *
- * Every row, the rows that need the owner on top, then the rest by value (Q1, Q2). One slim bar
- * holds Send, sticky at the top on a desk and pinned above the tab bar on a phone (Q4). The rule
+ * The screen opens on the rows that need the owner, one line each; the rest of the list is one summary line until a press opens
+ * it (`docs/design/pricing.html`). One slim bar holds Send, one line, sticky at the top (Q4). The rule
  * and the floor are one line with "Change" (Q5). New copies and live listings are rows of one list under three groups, sent in one
  * press (Q6, Q7; the pricing-suggest spec, section 2). The value list is an Inventory sort now (Q8). Every product name opens the one
  * product view (D278), which is where the old drawer went.
  *
  * The client performs no arithmetic on money beyond the comparisons that pick a flag: every
  * figure it can put in a field came pre-rounded out of the join. */
+
+/** HOW A DISCLOSURE OPENS, IN ONE PLACE: a row's details and the send bar's drawers (the live copies and the download option).
+ *  'sheet' opens them in a side sheet, so nothing on the page moves and no page text is covered (D118, D313). 'in-place' opens
+ *  them in the page's flow, under the row or the bar, and pushes what is below down (the mockup `docs/design/pricing.html`). The owner
+ *  has not ruled on in-place, so the default keeps D118 and D313. The send bar gets the same value as `SendCard`'s `disclosure`. */
+const DISCLOSURE: 'sheet' | 'in-place' = 'sheet'
+
+/** Needs You shows this many rows, then a press for the rest of them. */
+const NEEDS_FOLD = 12
+
+/** A group in the rest of the list draws this many rows, then "Show 50 more". */
+const PAGE = 50
 
 /** How deep the undo stack goes. */
 const UNDO_DEPTH = 10
@@ -2039,12 +2046,29 @@ export function Pricing() {
     return groups
   }, [arrival, rows, facetShape, facetPicks, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad])
 
-  const order = useMemo(() => drawn.flatMap((group) => group.rows.map((row) => row.sku)), [drawn])
-
-  /* THE HISTORY CARD (spec 9c): a price field taking focus opens it on that row, and it stays open while focus
-     is anywhere in `.pricing-list`. Its state lives in `PricingFloat`, so moving it re-renders the card alone. */
-  const floatOpener = useRef<FloatOpener>(null)
-  const setFloat = useCallback((open: FloatOpen | null) => floatOpener.current?.(open), [])
+  /* THE SCREEN OPENS ON NEEDS YOU ALONE. The rest of the list is one summary line until a press opens it, and a group of
+     the rest draws 50 rows at a time. Needs You folds after `NEEDS_FOLD` rows. A filter, a search or the kept-off lens
+     opens the rest, since the owner asked for rows that may sit in it. WHAT IS DRAWN NEVER DECIDES WHAT IS SENT: the send is
+     built from `rows` (`quantitiesAsked`, `figures`, `priceChanges`), so a fold, a page or a closed group changes no payload. */
+  const [restOpen, setRestOpen] = useState(false)
+  /** The row whose details are open. One at a time. */
+  const [detailFor, setDetailFor] = useState<string | null>(null)
+  const [needsAll, setNeedsAll] = useState(false)
+  const [pages, setPages] = useState<Readonly<Record<string, number>>>({})
+  /** The group the owner pressed on the summary line, scrolled to once it is drawn. */
+  const [restAt, setRestAt] = useState<string | null>(null)
+  const restShown = restOpen || filtering
+  const visible = useMemo(
+    () =>
+      drawn.map((group, at) => {
+        const needs = !filterHeld && at === 0
+        const room = needs ? (needsAll ? group.rows.length : NEEDS_FOLD) : restShown ? PAGE * (1 + (pages[group.head] ?? 0)) : 0
+        return { ...group, needs, rows: group.rows.slice(0, room), total: group.rows.length }
+      }),
+    [drawn, filterHeld, needsAll, restShown, pages],
+  )
+  /* THE KEYBOARD'S ORDER IS THE ROWS ACTUALLY DRAWN: an arrow never aims at a row that is folded away. */
+  const order = useMemo(() => visible.flatMap((group) => group.rows.map((row) => row.sku)), [visible])
 
   const move = useCallback(
     (sku: string, by: number) => {
@@ -2694,8 +2718,6 @@ export function Pricing() {
         const standing = answerFor(sku)
         event.currentTarget.value = typeof standing === 'string' ? standing : source.proposes ? suggestionFor(sku) : ''
         touched.current.delete(sku.sku)
-        // Esc closes the card and focus stays in the field (spec 9c).
-        setFloat(null)
         return
       }
       if (key === 'ArrowDown' || key === 'ArrowUp') {
@@ -2738,7 +2760,7 @@ export function Pricing() {
         snap(sku, 'now')
       }
     },
-    [answerFor, commit, move, snap, suggestionFor, toggleHold, undoLast, openPhoto, openProduct, source, setFloat],
+    [answerFor, commit, move, snap, suggestionFor, toggleHold, undoLast, openPhoto, openProduct, source],
   )
 
   const photoSku = useMemo(() => (photoFor === null ? null : rows.find((row) => row.sku === photoFor.sku) ?? null), [photoFor, rows])
@@ -3238,66 +3260,69 @@ export function Pricing() {
   const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0))
   const bar =
     !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || owedTakeOffs.owed.length > 0) ? (
-      <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send to TCGplayer" aria-busy={barLoading ? 'true' : undefined}>
-        {figures === null ? tally : null}
-        {barLoading || figures === null ? null : (
-          /* THE FIGURES THE PRESS WILL CARRY, in the mockup's words: copies in all, then each kind with its total. */
-          <div className="pricing-figures" role="complementary" aria-label="Send to TCGplayer">
-            <p className="pricing-figures-head">{figures.units === 1 ? '1 copy' : `${figures.units} copies`} ready to send.</p>
-            <p className="pricing-figures-parts">
-              <span>
-                <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
-              </span>
-              <span>
-                <b>{figures.up}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
-              </span>
-              <span>
-                <b>{figures.down}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
-              </span>
-              <span>
-                <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
-              </span>
-              <span>
-                <b>{progress.held}</b> kept off TCGplayer, not in this send
-              </span>
-            </p>
-          </div>
-        )}
-        {barLoading ? (
-          /* THE PENDING BAR DRAWS THE CARD'S OWN CLASSES AND NOTHING ELSE: the same press and doors, off, so the bar is the
-             height it will be, and no read starts for a card that has no worklist yet (the mount stays inside its budget). */
-          <div className="send-card">
-            <div className="send-act">
-              <Button variant="primary" size="lg" icon="send" className="pricing-emit send-press" disabled>
-                Send to TCGplayer
-              </Button>
-              <IconButton icon="more" label="More Send Options" className="send-more-press" disabled />
-              <Button variant="quiet" icon="download" className="send-door" words="word-only-control" disabled>
-                Download
-              </Button>
-              <Button variant="quiet" icon="refresh" className="send-door" disabled>
-                Refresh
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <SendCard
-            runs={loaded}
-            copies={progress.outCopies}
-            skus={progress.outRows}
-            priceChanges={priceChanges}
-            units={figures?.units}
-            listed={listedChanges}
-            liveMoves={liveMoves}
-            settled={!dirty && !saving && ticksPending === 0}
-            saveFailed={saveFailed}
-            saveUnconfirmed={saveUnconfirmed}
-            quantities={quantitiesAsked}
-            owed={owedTakeOffs}
-            onSent={afterSend}
-          />
-        )}
-      </aside>
+      barLoading ? (
+        /* THE PENDING BAR DRAWS THE CARD'S OWN CLASSES AND NOTHING ELSE: the same press and doors, off, so the bar is the
+           height it will be, and no read starts for a card that has no worklist yet (the mount stays inside its budget). */
+        <div className="send-act" ref={measureBar} role="region" aria-label="Send to TCGplayer" aria-busy="true">
+          <Button variant="primary" size="lg" icon="send" className="pricing-emit send-press" disabled>
+            <span className="send-label">Send to TCGplayer</span>
+          </Button>
+          <Button variant="quiet" className="send-door send-copies" disabled>
+            0 copies
+          </Button>
+          <Button variant="quiet" icon="download" className="send-door" aria-label="Download" disabled>
+            <span className="send-door-name">Download</span>
+          </Button>
+          <Button variant="quiet" icon="refresh" className="send-door" aria-label="Refresh" disabled>
+            <span className="send-door-name">Refresh</span>
+          </Button>
+        </div>
+      ) : (
+        <SendCard
+          runs={loaded}
+          copies={progress.outCopies}
+          skus={progress.outRows}
+          priceChanges={priceChanges}
+          units={figures?.units}
+          listed={listedChanges}
+          liveMoves={liveMoves}
+          settled={!dirty && !saving && ticksPending === 0}
+          saveFailed={saveFailed}
+          saveUnconfirmed={saveUnconfirmed}
+          quantities={quantitiesAsked}
+          owed={owedTakeOffs}
+          onSent={afterSend}
+          disclosure={DISCLOSURE}
+          barRef={measureBar}
+          details={
+            figures === null ? (
+              tally
+            ) : (
+              /* THE FIGURES THE PRESS WILL CARRY, in the mockup's words: copies in all, then each kind with its total. */
+              <div className="pricing-figures">
+                <p className="pricing-figures-head">{figures.units === 1 ? '1 copy' : `${figures.units} copies`} ready to send.</p>
+                <p className="pricing-figures-parts">
+                  <span>
+                    <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
+                  </span>
+                  <span>
+                    <b>{figures.up}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
+                  </span>
+                  <span>
+                    <b>{figures.down}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
+                  </span>
+                  <span>
+                    <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
+                  </span>
+                  <span>
+                    <b>{progress.held}</b> kept off TCGplayer, not in this send
+                  </span>
+                </p>
+              </div>
+            )
+          }
+        />
+      )
     ) : staleRead ? (
       <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send these prices">
         <p className="pricing-bar-says">
@@ -3461,6 +3486,114 @@ export function Pricing() {
 
   const showList = table !== null
 
+  /* THE SUMMARY LINE'S FIGURES, from the groups the server and the filter made (never from what is drawn). */
+  const needsGroup = filterHeld ? null : (visible[0] ?? null)
+  const restCount = filterHeld ? 0 : drawn.slice(1).reduce((sum, group) => sum + group.rows.length, 0)
+  const closedCount = drawn.slice(3).reduce((sum, group) => sum + group.rows.length, 0)
+
+  /* A PRESS ON THE SUMMARY LINE OPENS THE REST AT ITS GROUP: the page scrolls to it once it is drawn, which is the owner's own press. */
+  useEffect(() => {
+    if (restAt === null || !restShown) return
+    const target = Array.from(document.querySelectorAll<HTMLElement>('.pricing-rest [data-group]')).find((node) => node.dataset['group'] === restAt)
+    target?.scrollIntoView({ block: 'start' })
+    setRestAt(null)
+  }, [restAt, restShown, visible])
+
+  /** EVERYTHING ONE ROW NEEDS, for its line and for its details, the same for both. */
+  const rowProps = (sku: MergedSku, index: number): RowProps => {
+    const standing = answerFor(sku)
+    const one = listed.get(sku.sku)
+    return {
+      sku,
+      index,
+      source,
+      standing,
+      flag: liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut), readView || oneList),
+      suggestion: suggestionFor(sku),
+      from: fromWord(sku),
+      was: !oneList
+        ? undefined
+        : (() => {
+            if (one === undefined) return null
+            const shown = typeof standing === 'string' && standing.trim() !== '' ? (moneyField(standing) ?? standing.trim()) : moneyField(one.price)
+            return shown !== null && centsOf(shown) !== centsOf(one.asking) ? moneyField(one.asking) : null
+          })(),
+      fresh:
+        readView || one !== undefined
+          ? undefined
+          : {
+              reason:
+                valueLine !== null && tickableFresh(sku)
+                  ? {
+                      short: (
+                        <>
+                          Worth <Money value={Number(valueLine)} /> or more
+                        </>
+                      ),
+                      full: (
+                        <>
+                          Worth <Money value={Number(valueLine)} /> or more. Check the price before it goes.
+                        </>
+                      ),
+                      text: `Worth $${valueLine} or more. Check the price before it goes.`,
+                    }
+                  : null,
+              tick: tickableFresh(sku) ? { on: ticks[sku.sku] === true, onChange: (on: boolean) => setTicks((held) => ({ ...held, [sku.sku]: on })) } : null,
+            },
+      listed:
+        one === undefined
+          ? undefined
+          : {
+              reason: one.reason,
+              group: one.group,
+              tick:
+                one.source === 'Suggested' && source.locked(sku.sku) === null && !isWithheld(standing)
+                  ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) }
+                  : null,
+            },
+      asking: readView ? (askingOf.get(sku.sku) ?? null) : one === undefined ? undefined : (one.asking ?? null),
+      note: note !== null && note.sku === sku.sku ? note.text : null,
+      readAge: (() => {
+        const at = source.readAtOf(sku)
+        return typeof at === 'number' && Number.isFinite(at) && at > 0 ? relativeDate(at * 1000) : null
+      })(),
+      trend: savedRead(saved, sku.sku),
+      kept: keptStrip(saved, sku.sku),
+      age: ageOf(sku.snap_at, asOf),
+      range: rangeOf(saved, sku.sku, asOf),
+      asked: sendQty[sku.sku] ?? '',
+      onAsked: (text) => setAsked(sku.sku, text),
+      holding: holdFor === sku.sku,
+      open: detailFor === sku.sku,
+      onToggleDetails: () => setDetailFor((was) => (was === sku.sku ? null : sku.sku)),
+      registerInput: (node) => {
+        if (node) inputs.current.set(sku.sku, node)
+        else inputs.current.delete(sku.sku)
+      },
+      registerHold: (node) => {
+        if (node) holdButtons.current.set(sku.sku, node)
+        else holdButtons.current.delete(sku.sku)
+      },
+      onHover: (on) => {
+        if (on) hovered.current = sku.sku
+        else if (hovered.current === sku.sku) hovered.current = null
+      },
+      onPhoto: listed.has(sku.sku) ? null : () => openPhoto(sku),
+      onHold: () => toggleHold(sku),
+      onUnhold: () => void unhold(sku),
+      unholding: unholding === sku.sku,
+      onKey: (event) => onKey(event, sku),
+      onCommit: (value) => commit(sku, value),
+      onFirstKey: () => {
+        const firstKey = !touched.current.has(sku.sku)
+        touched.current.add(sku.sku)
+        return firstKey && typeof answerFor(sku) !== 'string'
+      },
+    }
+  }
+  /** The row whose details the side sheet holds, under the default `DISCLOSURE`. */
+  const detailSku = detailFor === null ? null : (rows.find((row) => row.sku === detailFor) ?? null)
+
   /* THE OVERLAYS SIT BESIDE THE PAGE, NOT IN IT: `Page` draws `empty` in place of its children,
      and the empty states have presses that open these sheets. */
   return (
@@ -3529,8 +3662,6 @@ export function Pricing() {
             ) : null}
           </Notice>
         )}
-        {readView ? null : <UnreachableLine at={work?.unreachable ?? null} />}
-
         {table !== null && table.length === 0 ? (
           readView ? (
             <EmptyState icon="tag" title="Nothing live in that read" body="Every row TCGplayer returned was sold out." />
@@ -3539,151 +3670,124 @@ export function Pricing() {
           )
         ) : (
           <>
-          {rows.length === 0 ? null : (
-            <FilterBar<PricingSortKey>
-              className="pricing-filterbar"
-              facets={facets}
-              value={facetPicks}
-              onChange={setFacetPicks}
-              count={{ shown: drawn.reduce((sum, group) => sum + group.rows.length, 0), total: rows.length, noun: { one: 'item', many: 'items' } }}
-              search={{ query, onChange: setQuery, placeholder: 'Name, set, number or SKU…', label: 'Search This List' }}
-              action={keptPress}
-              sort={{ options: sortOptions, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
-            />
-          )}
-          {filtering && order.length === 0 ? (
-            <EmptyState icon="search" title="Nothing matches" body="Loosen a filter." didYouMean={{ name: nearName, onPick: setQuery }} />
-          ) : null}
-          <div className="pricing-list" ref={measureList} data-copies={source.copies ? 'some' : 'none'} data-range={rangeOn ? 'some' : undefined} data-now={oneList ? 'some' : undefined} data-send={sendOn ? 'some' : undefined}
-            // Focus leaving the list closes the card. The card takes no focus in this mode, so the list is all there is to stay in.
-            onBlur={(event) => {
-              const to = event.relatedTarget as Element | null
-              // The card a door opens takes focus; that is still the list's card.
-              if (!event.currentTarget.contains(to) && to?.closest('[data-history-float]') == null) setFloat(null)
-            }}
-          >
-            <div className="pricing-caption" role="row">
-              {sendOn ? <span className="pricing-send" role="columnheader">Send</span> : null}
-              {source.copies ? <span /> : null}
-              {/* "ITEM", NOT "CARD" (the owner's add-on, 2026-09-26): the rows include sealed
-                  product too, which is not a card. */}
-              <span role="columnheader">Item</span>
-              <SortHeader grid className="pricing-col-market" sortKey="price" value={sort} onChange={setSort} rest={SORT_AT_REST}>Market</SortHeader>
-              <SortHeader grid className="pricing-col-low" sortKey="low" value={sort} onChange={setSort} rest={SORT_AT_REST}>Lowest</SortHeader>
-              {rangeOn ? (
-                <SortHeader grid className="pricing-col-range" sortKey="range" value={sort} onChange={setSort} rest={SORT_AT_REST}>Range 7d</SortHeader>
-              ) : null}
-              <span className="pricing-col-trend" role="columnheader">Trend</span>
-              {source.copies ? <span className="pricing-col-qty" role="columnheader">Qty</span> : null}
-              {oneList ? <span className="pricing-now-ghost" aria-hidden="true" /> : null}
-              <SortHeader grid className="pricing-col-price" sortKey="asking" value={sort} onChange={setSort} rest={SORT_AT_REST}>{readView ? 'New price' : 'Price'}</SortHeader>
-              {source.copies ? <span className="pricing-col-src" role="columnheader">From</span> : null}
-              <span />
-            </div>
-            {drawn.map((group) => (
-              <section className="pricing-group" key={group.head} aria-label={group.head}>
-                {group.head === '' ? null : (
-                  <h2 className="pricing-group-head" data-empty={group.rows.length === 0 ? 'true' : undefined}>
-                    <span className="pricing-group-why">{group.head}</span>
-                    <span className="pricing-group-count">{group.rows.length}</span>
-                    {group.lede === undefined ? null : <span className="pricing-group-lede">{group.lede}</span>}
-                  </h2>
-                )}
-                {group.rows.map((sku, index) => (
-                  <PricingRow
-                    key={sku.sku}
-                    sku={sku}
-                    index={index}
-                    source={source}
-                    send={sendOn}
-                    standing={answerFor(sku)}
-                    flag={liveFlag(flagOf(sku, answerFor(sku), source.locked(sku.sku) !== null, cut), readView || oneList)}
-                    suggestion={suggestionFor(sku)}
-                    from={fromWord(sku)}
-                    was={!oneList ? undefined : (() => {
-                      const one = listed.get(sku.sku)
-                      if (one === undefined) return null
-                      const standing = answerFor(sku)
-                      const shown = typeof standing === 'string' && standing.trim() !== '' ? (moneyField(standing) ?? standing.trim()) : moneyField(one.price)
-                      return shown !== null && centsOf(shown) !== centsOf(one.asking) ? moneyField(one.asking) : null
-                    })()}
-                    fresh={
-                      readView || listed.has(sku.sku)
-                        ? undefined
-                        : {
-                            reason:
-                              valueLine !== null && tickableFresh(sku) ? (
-                                <>
-                                  Worth <Money value={Number(valueLine)} /> or more. Check the price before it goes.
-                                </>
-                              ) : null,
-                            tick: tickableFresh(sku) ? { on: ticks[sku.sku] === true, onChange: (on: boolean) => setTicks((held) => ({ ...held, [sku.sku]: on })) } : null,
-                          }
-                    }
-                    listed={(() => {
-                      const one = listed.get(sku.sku)
-                      if (one === undefined) return undefined
-                      const ticking = one.source === 'Suggested' && source.locked(sku.sku) === null && !isWithheld(answerFor(sku))
-                      return {
-                        reason: one.reason,
-                        tone: one.group === 'needs_you' ? ('warn' as const) : ('quiet' as const),
-                        tick: ticking ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) } : null,
-                      }
-                    })()}
-                    asking={readView ? (askingOf.get(sku.sku) ?? null) : listed.get(sku.sku) === undefined ? undefined : (listed.get(sku.sku)?.asking ?? null)}
-                    note={note !== null && note.sku === sku.sku ? note.text : null}
-                    readAge={(() => { const at = source.readAtOf(sku); return typeof at === 'number' && Number.isFinite(at) && at > 0 ? relativeDate(at * 1000) : null })()}
-                    trend={savedRead(saved, sku.sku)}
-                    kept={keptStrip(saved, sku.sku)}
-                    age={ageOf(sku.snap_at, asOf)}
-                    range={rangeOn ? rangeOf(saved, sku.sku, asOf) : false}
-                    asked={sendQty[sku.sku] ?? ''}
-                    onAsked={(text) => setAsked(sku.sku, text)}
-                    holding={holdFor === sku.sku}
-                    onPriceFocus={(rowEl) => setFloat({ sku: sku.sku, anchor: rowEl })}
-                    onDoor={(rowEl, door) => setFloat({ sku: sku.sku, anchor: rowEl, door })}
-                    registerInput={(node) => {
-                      if (node) inputs.current.set(sku.sku, node)
-                      else inputs.current.delete(sku.sku)
-                    }}
-                    registerHold={(node) => {
-                      if (node) holdButtons.current.set(sku.sku, node)
-                      else holdButtons.current.delete(sku.sku)
-                    }}
-                    onHover={(on) => {
-                      if (on) hovered.current = sku.sku
-                      else if (hovered.current === sku.sku) hovered.current = null
-                    }}
-                    onPhoto={listed.has(sku.sku) ? null : () => openPhoto(sku)}
-                    onHold={() => toggleHold(sku)}
-                    onUnhold={() => void unhold(sku)}
-                    unholding={unholding === sku.sku}
-                    onKey={(event) => onKey(event, sku)}
-                    onCommit={(value) => commit(sku, value)}
-                    onFirstKey={() => {
-                      const firstKey = !touched.current.has(sku.sku)
-                      touched.current.add(sku.sku)
-                      return firstKey && typeof answerFor(sku) !== 'string'
-                    }}
-                  />
+          {/* NEEDS YOU FIRST, ALONE: the rows that wait on the owner, one line each. The rest is one summary line below it. */}
+          {needsGroup === null ? null : (
+            <section className="pricing-group pricing-needs" aria-label={needsGroup.head} data-group={needsGroup.head}>
+              <h2 className="pricing-group-head">
+                <span className="pricing-group-why">{needsGroup.head}</span>
+                <span className="pricing-group-count">{needsGroup.total}</span>
+                {needsGroup.lede === undefined ? null : <span className="pricing-group-lede">{needsGroup.lede}</span>}
+              </h2>
+              <div className="pricing-list" ref={measureList}>
+                {needsGroup.total === 0 ? (
+                  <p className="pricing-none">
+                    <Icon name="check" size={16} />
+                    Nothing needs you.
+                  </p>
+                ) : null}
+                {needsGroup.rows.map((sku, index) => (
+                  <PricingRow key={sku.sku} {...rowProps(sku, index)} />
                 ))}
-              </section>
-            ))}
-          </div>
+              </div>
+              {needsGroup.total <= needsGroup.rows.length ? null : (
+                <Button className="pricing-fold" variant="ghost" icon="chevronDown" onClick={() => setNeedsAll(true)}>
+                  {`Show ${needsGroup.total - needsGroup.rows.length} more that need you`}
+                </Button>
+              )}
+            </section>
+          )}
+          {filterHeld || rows.length === 0 || restCount + heldUnderChips.length === 0 ? null : (
+            <div className="pricing-summary" role="group" aria-label="The rest of the list">
+              <span className="pricing-summary-lead">{`${(restCount + heldUnderChips.length).toLocaleString('en-US')} more`}</span>
+              <span className="pricing-summary-chips">
+                {[
+                  { key: 'suggested', n: drawn[1]?.rows.length ?? 0, label: 'suggested', at: drawn[1]?.head },
+                  { key: 'rule', n: drawn[2]?.rows.length ?? 0, label: 'at your rule', at: drawn[2]?.head },
+                  { key: 'closed', n: closedCount, label: 'left out', at: drawn[3]?.head },
+                ].map((chip) =>
+                  chip.n === 0 || chip.at === undefined ? null : (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      className="pricing-chip"
+                      onClick={() => {
+                        setRestOpen(true)
+                        setRestAt(chip.at ?? null)
+                      }}
+                    >
+                      <b>{chip.n.toLocaleString('en-US')}</b> {chip.label}
+                    </button>
+                  ),
+                )}
+                {heldUnderChips.length === 0 ? null : (
+                  <button type="button" className="pricing-chip" onClick={() => showRows({}, true)}>
+                    <Icon name="lock" size={14} />
+                    <b>{heldUnderChips.length.toLocaleString('en-US')}</b> kept off
+                  </button>
+                )}
+              </span>
+              {filtering ? null : (
+                <Button
+                  className="pricing-summary-press"
+                  icon={restOpen ? 'chevronUp' : 'chevronDown'}
+                  aria-expanded={restOpen}
+                  onClick={() => setRestOpen((open) => !open)}
+                >
+                  {restOpen ? 'Hide the Rest' : 'Show the Rest'}
+                </Button>
+              )}
+            </div>
+          )}
+          {!restShown || rows.length === 0 ? null : (
+            <div className="pricing-rest">
+              <FilterBar<PricingSortKey>
+                className="pricing-filterbar"
+                facets={facets}
+                value={facetPicks}
+                onChange={setFacetPicks}
+                count={{ shown: drawn.reduce((sum, group) => sum + group.rows.length, 0), total: rows.length, noun: { one: 'item', many: 'items' } }}
+                search={{ query, onChange: setQuery, placeholder: 'Name, set, number or SKU…', label: 'Search This List' }}
+                action={keptPress}
+                sort={{ options: sortOptions, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
+              />
+              {readView ? null : <UnreachableLine at={work?.unreachable ?? null} />}
+              {filtering && drawn.every((group) => group.rows.length === 0) ? (
+                <EmptyState icon="search" title="Nothing matches" body="Loosen a filter." didYouMean={{ name: nearName, onPick: setQuery }} />
+              ) : null}
+              {visible.map((group) =>
+                group.needs || group.total === 0 ? null : (
+                  <section className="pricing-group" key={group.head} aria-label={group.head} data-group={group.head}>
+                    <h2 className="pricing-group-head">
+                      <span className="pricing-group-why">{group.head}</span>
+                      <span className="pricing-group-count">{group.total}</span>
+                      {group.lede === undefined ? null : <span className="pricing-group-lede">{group.lede}</span>}
+                    </h2>
+                    <div className="pricing-list">
+                      {group.rows.map((sku, index) => (
+                        <PricingRow key={sku.sku} {...rowProps(sku, index)} />
+                      ))}
+                    </div>
+                    {group.total <= group.rows.length ? null : (
+                      <Button
+                        className="pricing-fold"
+                        variant="ghost"
+                        icon="chevronDown"
+                        onClick={() => setPages((held) => ({ ...held, [group.head]: (held[group.head] ?? 0) + 1 }))}
+                      >
+                        {`Show ${Math.min(PAGE, group.total - group.rows.length)} more`}
+                      </Button>
+                    )}
+                  </section>
+                ),
+              )}
+            </div>
+          )}
           </>
         )}
         </>
         )}
       </div>
       </Page>
-
-      <PricingFloat
-        opener={floatOpener}
-        suggestionOf={(sku) => {
-          const row = rows.find((one) => one.sku === sku)
-          return row === undefined ? '' : suggestionFor(row)
-        }}
-      />
 
       <Popover open={runsOpen} onClose={() => setRunsOpen(false)} anchor={runsAnchor} label="Which cards to price" className="pricing-runs-pop">
         <PickRuns runs={roster} picked={picked} onToggle={toggleRun} onClear={clearPicked} />
@@ -3754,6 +3858,17 @@ export function Pricing() {
         onClose={() => setPhotoFor(null)}
       />
 
+      {DISCLOSURE !== 'sheet' ? null : (
+        <Sheet
+          open={detailSku !== null}
+          onClose={() => setDetailFor(null)}
+          title={detailSku === null ? 'Details' : displayName(detailSku.name, detailSku.row['Number'] ?? '')}
+          icon="tag"
+        >
+          {detailSku === null ? null : <RowDetails {...rowProps(detailSku, 0)} />}
+        </Sheet>
+      )}
+
       <ClearPrices
         open={clearOpen}
         onClose={() => setClearOpen(false)}
@@ -3808,94 +3923,24 @@ function fieldState(
   }
   return null
 }
-
-/** `door` is the history door that opened the card: the card takes focus and gives it back to the door. */
-type FloatOpen = { readonly sku: string; readonly anchor: HTMLElement; readonly door?: HTMLElement }
-type FloatOpener = (open: FloatOpen | null) => void
-
-/** The history card's host (spec 9c). `opener` moves or closes it. The owner's sales for its chart come from the
- *  orders, read on the first open. */
-function PricingFloat({ opener, suggestionOf }: { readonly opener: Ref<FloatOpener>; readonly suggestionOf: (sku: string) => string }) {
-  const [float, setFloat] = useState<FloatOpen | null>(null)
-  useImperativeHandle(opener, () => (open) => setFloat((was) => (was?.sku === open?.sku && was?.anchor === open?.anchor && was?.door === open?.door ? was : open)), [])
-  const [orders, setOrders] = useState<readonly OrderRow[]>([])
-  const ordersAsked = useRef(false)
-  useEffect(() => {
-    if (float === null || ordersAsked.current) return
-    ordersAsked.current = true
-    // A failed read leaves the chart without sale marks; the card draws the rest.
-    // It also clears the ask, so the next open tries again.
-    getOrders().then((payload) => setOrders(payload.orders)).catch(() => { ordersAsked.current = false })
-  }, [float])
-  const floatSku = float?.sku
-  const fills = useMemo(() => (floatSku === undefined ? [] : fillsFor(floatSku, orders)), [floatSku, orders])
-  if (float === null || !float.anchor.isConnected) return null
-  const suggestion = suggestionOf(float.sku)
-  return (
-    <HistoryFloat
-      sku={float.sku}
-      anchor={float.anchor}
-      mode={float.door === undefined ? 'focus' : 'door'}
-      restoreFocus={float.door}
-      fills={fills}
-      suggestion={suggestion === '' ? undefined : suggestion}
-      onClose={() => setFloat(null)}
-    />
-  )
-}
-
-function PricingRow({
-  sku,
-  index,
-  source,
-  send,
-  standing,
-  flag,
-  suggestion,
-  listed,
-  fresh,
-  from,
-  was,
-  asking,
-  note,
-  readAge,
-  trend,
-  kept,
-  age,
-  range,
-  asked,
-  onAsked,
-  holding,
-  onPriceFocus,
-  onDoor,
-  registerInput,
-  registerHold,
-  onHover,
-  onPhoto,
-  onHold,
-  onUnhold,
-  unholding,
-  onKey,
-  onCommit,
-  onFirstKey,
-}: {
+/** Everything one row needs to draw its line and its details. The row and its details take the same props, so the one
+ *  disclosure switch (`DISCLOSURE`) can put the details under the row or in a side sheet without changing what they hold. */
+type RowProps = {
   sku: MergedSku
   index: number
   source: PricingSource
-  /** The list draws a Send column: every row draws its cell, with the tick in it or empty. */
-  send: boolean
   standing: unknown
   flag: Flag | null
   suggestion: string
-  /** Set on a live listing of the one list: the server's reason for its price, and the tick that keeps
+  /** Set on a live listing of the one list: the server's reason for its price and its group, and the tick that keeps
    *  a suggestion in the next send (`null` where there is no suggestion to keep). */
-  listed?: { reason: string; tone: 'warn' | 'quiet'; tick: { on: boolean; onChange: (on: boolean) => void } | null }
-  /** Set on a new copy of the one list: the reason it waits for the owner, if it has one, and the tick that lets it go. */
-  fresh?: { reason: ReactNode; tick: { on: boolean; onChange: (on: boolean) => void } | null }
+  listed?: { reason: string; group: 'needs_you' | 'suggested' | 'at_rule'; tick: { on: boolean; onChange: (on: boolean) => void } | null }
+  /** Set on a new copy of the one list: the reason it waits for the owner, if it has one, and the tick that lets it go.
+   *  `short` is the line the row draws, `full` the sentence in its details, `text` the same sentence for a title. */
+  fresh?: { reason: { short: ReactNode; full: ReactNode; text: string } | null; tick: { on: boolean; onChange: (on: boolean) => void } | null }
   /** Where the price in the field comes from (Rule, Floor, You, Suggested, Live, or No price yet), or null. */
   from: string | null
-  /** The price TCGplayer holds now, drawn before the arrow when the field holds a different one. Undefined
-   *  where the list has no live listing, and so no track for it. */
+  /** The price TCGplayer holds now, when the field holds a different one. Undefined where the list has no live listing. */
   was: string | null | undefined
   asking: string | null | undefined
   note: string | null
@@ -3904,15 +3949,13 @@ function PricingRow({
   kept?: KeptTrend
   /** When this row's figures were read, as a date, only when older than the page's time by an hour. */
   age: string | null
-  /** The Range 7d cell: `false` where the column is not drawn. */
+  /** The 7-day sold range, or `false` where the list does not draw it. */
   range: RangeRead | null | undefined | false
   asked: string
   onAsked: (text: string) => void
   holding: boolean
-  /** The price field took focus: the row it sits in, which the history card floats above. */
-  onPriceFocus: (row: HTMLElement) => void
-  /** The history door was pressed: the row it sits in and the door itself, which gets focus back. */
-  onDoor: (row: HTMLElement, door: HTMLElement) => void
+  open: boolean
+  onToggleDetails: () => void
   registerInput: (node: HTMLInputElement | null) => void
   registerHold: (node: HTMLButtonElement | null) => void
   onHover: (on: boolean) => void
@@ -3924,44 +3967,50 @@ function PricingRow({
   onKey: (event: ReactKeyboardEvent<HTMLInputElement>) => void
   onCommit: (value: string) => void
   onFirstKey: () => boolean
-}) {
+}
+
+/** The one line a row says about itself, and the whole sentence behind it. A live row's reason is the server's, cut by
+ *  `shortReason`; a new copy's is the client's own sentence. */
+function rowReason(
+  props: Pick<RowProps, 'listed' | 'fresh' | 'flag' | 'from' | 'standing' | 'sku' | 'asking'>,
+): { short: ReactNode; full: ReactNode; text: string; tone: 'warn' | 'quiet' } | null {
+  const { listed, fresh, flag, from, standing, sku, asking } = props
+  if (listed !== undefined && listed.reason !== '') {
+    return { short: shortReason(listed.reason, listed.group), full: listed.reason, text: listed.reason, tone: listed.group === 'needs_you' ? 'warn' : 'quiet' }
+  }
+  if (fresh !== undefined && fresh.reason !== null) return { ...fresh.reason, tone: 'warn' }
+  if (flag !== null && flag.kind === 'drift') return { short: flag.text, full: flag.text, text: '', tone: 'warn' }
+  if (from === 'No price yet') return { short: 'No price yet', full: 'No price yet', text: 'No price yet', tone: 'warn' }
+  const state = fieldState(sku, standing, asking)
+  if (state !== null) return { short: state.text, full: state.text, text: state.title ?? '', tone: state.tone === 'warn' ? 'warn' : 'quiet' }
+  return null
+}
+
+function PricingRow(props: RowProps) {
+  const { sku, index, source, standing, flag, listed, fresh, note, holding, open, onToggleDetails, registerInput, registerHold, onHover, onHold, onKey, onCommit, onFirstKey, suggestion } = props
   const withheld = isWithheld(standing)
   const lockedWhy = source.locked(sku.sku)
-  const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
-  const first = sku.positions[0] ?? null
-  const state = fieldState(sku, standing, asking)
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
   const tick = listed?.tick ?? fresh?.tick ?? null
-  /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
-     figure already typed. A single copy goes, or is held; there is no quantity to choose. */
-  const showQty = source.copies && !sku.at_cap && (sku.copies > 1 || asked !== '')
-  /* ONE SENTENCE FOR "HOW MANY", NEVER TWO NUMBERS THAT DISAGREE (the owner's review,
-     2026-09-26): the runs' own claim (`claimed_add`) never appears beside the copy count —
-     it rode only the title, below — because "11 copies" next to "1 of 13 can go" read as a
-     contradiction when the two are really different questions (what is on hand, and what a
-     cap still lets go out). */
-  const copiesLine =
-    listed !== undefined
-      ? null
-      : sku.on_hand === undefined
-      ? [sku.copies > 1 ? `${sku.copies} copies` : null, sku.over_cap ? `${sku.add_to_quantity} can be sent` : null]
-          .filter((part): part is string => part !== null)
-          .join(', ') || null
-      : sku.on_hand > 0
-        ? `${sku.on_hand} on hand, ${sku.add_to_quantity} can be sent`
-        : null
+  const reason = rowReason(props)
+  const name = displayName(sku.name, sku.row['Number'] ?? '')
+  /* A ROW WITH NO NAME SAYS SO IN PLAIN WORDS: its price field carries the live price as its grey placeholder. */
+  const nameless = sku.name === `Listing ${sku.sku}`
+  const answer = lockedWhy !== null ? 'locked' : withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'
+  const needsPrice = props.from === 'No price yet'
   return (
-    <div
-      className="pricing-row bn-stagger-item"
-      style={{ '--i': index } as CSSProperties}
-      onPointerEnter={() => onHover(true)}
-      onPointerLeave={() => onHover(false)}
-      data-answer={withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'}
-      data-cap={sku.at_cap ? 'full' : 'room'}
-      data-flag={flag?.kind}
-      data-hold={holding ? 'open' : undefined}
-    >
-      {send ? (
+    <div className="pricing-item" data-open={open ? 'true' : undefined}>
+      <div
+        className="pricing-row bn-stagger-item"
+        style={{ '--i': Math.min(index, 12) } as CSSProperties}
+        onPointerEnter={() => onHover(true)}
+        onPointerLeave={() => onHover(false)}
+        data-answer={withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'}
+        data-cap={sku.at_cap ? 'full' : 'room'}
+        data-flag={flag?.kind}
+        data-hold={holding ? 'open' : undefined}
+        data-open={open ? 'true' : undefined}
+      >
         <span className="pricing-send">
           {tick === null ? null : (
             <label className="bn-check pricing-tick">
@@ -3974,287 +4023,272 @@ function PricingRow({
             </label>
           )}
         </span>
-      ) : null}
-      {/* A LIVE LISTING HAS NO PHOTOGRAPH OF OURS: its thumbnail is the stock photo alone, with no press. */}
-      {!source.copies ? null : <PricingThumb at={first} name={sku.name} onOpen={onPhoto} imageUrl={sku.image_url ?? null} />}
 
-      <div className="pricing-id">
-        {/* THE WHOLE NAME, for the column that cuts it with an ellipsis. */}
-        <span className="pricing-name-line" title={displayName(sku.name, sku.row['Number'] ?? '')}>
-          <ProductLink sku={sku.sku} name={sku.name} className="pricing-name">
-            {displayName(sku.name, sku.row['Number'] ?? '')}
-          </ProductLink>
-        </span>
-        {/* A REASON ONLY WHERE IT TELLS THE OWNER SOMETHING THE ROW DOES NOT ALREADY SHOW (the
-            owner's review, 2026-09-26, and the add-on that followed it). "Worth $5 or more"
-            repeats the Market figure two columns over. "No market price" repeats the Market
-            column's own "—". Neither draws here — the row's place in "Needs you" already says
-            it matters, and the empty Market cell already says why. A typed price adrift from
-            market is the one real comparison nothing else on the row states, so it is the one
-            case left, in plain words and never a coloured pill: colour marks a problem, never
-            "this is worth money" or "this has no listing".
-            ITS OWN LINE, NEVER INLINE AFTER THE NAME (the owner's review, 2026-09-26: "i
-            dislike not having uniform centering" — inline after a name of variable length put
-            the chip at a different x on every row). Every row's flag, when it has one, starts
-            at the same x: the id column's own left edge. */}
-        {flag === null || flag.kind !== 'drift' ? null : (
-          <span className="pricing-flag" data-tone={flag.tone}>
-            {flag.text}
+        {/* ONE LINE, CUT WITH AN ELLIPSIS, NEVER MID-LETTER: the whole name is the title. The condition stays after it. */}
+        <div className="pricing-id">
+          <span className="pricing-name-line" title={nameless ? undefined : name}>
+            {nameless ? (
+              <span className="pricing-name pricing-name-none">No name from TCGplayer</span>
+            ) : (
+              <ProductLink sku={sku.sku} name={sku.name} className="pricing-name">
+                {name}
+              </ProductLink>
+            )}
           </span>
-        )}
-        <span className="pricing-meta">
-          {/* "NEAR MINT" STAYS ON EVERY ROW (the owner's ruling, D137). */}
           {sku.condition === '' ? null : <span className="pricing-cond">{sku.condition}</span>}
-          <span className="pricing-set" title={sku.set_name}>{sku.set_name}</span>
-          {/* THE NUMBER ALWAYS DRAWS HERE, NEVER IN THE NAME (the owner's review, 2026-09-26:
-              "Garganacl - 084/132" carried its number in the name while every other row carried
-              it here — one fact, stated in two different places depending on the name). The
-              name strips its own trailing copy of the number instead (`displayName`), so this
-              is the one place the number reads, on every row alike. */}
-          {sku.row['Number'] ? <span className="pricing-number">{sku.row['Number']}</span> : null}
-          {sku.row['Rarity'] ? <span className="pricing-rarity">{sku.row['Rarity']}</span> : null}
-        </span>
-        {/* HOW MANY, IN ONE FACT (the owner's review, 2026-09-26): the single BOX/SECTION/CARD
-            location is gone from this row — pricing is over every copy at once, and the one
-            location for one copy answered a question nobody here is asking. The photograph's own
-            sheet (PhotoSheet) still opens onto every copy's place, one at a time, for whoever
-            wants it. "N copies" and "M can go" are stated once each, never against a third,
-            unshown "claimed" figure that made an 11-copy row read "1 of 13 can go". */}
-        <span className="pricing-meta pricing-where">
-          {!source.copies || copiesLine === null ? null : (
-            <span
-              className="pricing-copies"
-              /* F5 verbiage cut (row 97): the visible span below already says "sendable" —
-                 this tooltip said "can go" for the same fact and would read as a second word
-                 for one idea. */
-              title={sku.over_cap ? `The runs claim ${sku.claimed_add}. ${sku.add_to_quantity} can be sent.` : undefined}
-            >
-              {copiesLine}
-            </span>
-          )}
-          {sku.listing === null || (sku.listing.live ?? 0) === 0 ? null : (
-            <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
-          )}
-          {(sku.listing?.held_copies ?? 0) <= 0 ? null : (
-            /* D273 R-S4: the copies the owner took down by hand are held, never missing. The caption is
-               prose; the control beside it is the way back (Unhold), with its own Undo. */
-            <span className="pricing-removed">
-              {sku.listing?.held_copies} removed by you
-              <Button size="sm" variant="quiet" busy={unholding} disabled={unholding} onClick={onUnhold}>
-                Unhold
-              </Button>
-            </span>
-          )}
-          {why === null ? null : <span className="pricing-why">“{why}”</span>}
-        </span>
-      </div>
+        </div>
 
-      {/* WHY THE SERVER SUGGESTS THIS PRICE, in its own words (D59): the row's second line, under the name
-          and the figures, so it reads on one line. A row has a live listing's reason or a new copy's, never both. */}
-      {listed === undefined || listed.reason === '' ? null : (
-        <span className="pricing-reason" data-tone={listed.tone}>
-          {listed.reason}
-        </span>
-      )}
-      {fresh === undefined || fresh.reason === null ? null : (
-        <span className="pricing-reason" data-tone="warn">
-          {fresh.reason}
-        </span>
-      )}
-
-      {/* MARKET AND LOWEST ARE TWO COLUMNS ON A DESK AND ONE LABELLED LINE UNDER THE FACTS ON A NARROW ONE (list notes item 16): `display: contents` on a desk, a grid item of their own below it. */}
-      <span className="pricing-refs">
-        <span className="pricing-ref pricing-col-market" data-empty={sku.snap.market === null ? 'true' : undefined}>
-          <span className="pricing-ref-label">Market </span>
-          {/* The exact string `m` writes into the field; `Money` draws it to the same two places. */}
-          {sku.snap.market === null ? '—' : <Money value={Number(sku.snap.market)} />}
-          {/* THE AGE HAS ITS LINE ON EVERY ROW, drawn or not, so a refresh moves no row (D313). */}
-          <span className="pricing-ref-age">{age}</span>
-        </span>
-        <span className="pricing-ref pricing-col-low" data-empty={sku.snap.low === null ? 'true' : undefined}>
-          <span className="pricing-ref-label">Lowest </span>
-          {sku.snap.low === null ? '—' : <Money value={Number(sku.snap.low)} />}
-        </span>
-      </span>
-      {range === false ? null : (
-        <span className="pricing-ref pricing-col-range" data-empty={typeof range === 'object' && range !== null ? undefined : 'true'}>
-          {range === undefined ? (
-            <span title="No sales history is saved for this card yet.">—</span>
-          ) : range === null ? (
-            <span title="Nothing sold in the last 7 days.">—</span>
+        <div className="pricing-price pricing-col-price" data-answer={answer} data-need={needsPrice ? 'true' : undefined}>
+          {lockedWhy !== null ? (
+            <span className="pricing-locked" title={lockedWhy}>
+              {lockedWhy}
+            </span>
+          ) : withheld ? (
+            <span className="pricing-held" title={`withheld: ${heldReason(standing)}`}>
+              Kept off TCGplayer
+            </span>
           ) : (
-            <span className="pricing-range-line">
-              <Money value={range.low} /> to <Money value={range.high} />
-            </span>
-          )}
-          <span className="pricing-ref-age" data-stale={typeof range === 'object' && range !== null && range.stale ? 'true' : undefined}>
-            {typeof range === 'object' && range !== null && range.stale && range.through !== null ? absoluteDate(`${range.through}T12:00:00`) : null}
-          </span>
-        </span>
-      )}
-      <span className="pricing-col-trend">
-        <TrendCell read={trend} kept={kept} />
-      </span>
-
-      {!source.copies ? null : (
-        <span className="pricing-qty pricing-col-qty" data-asked={asked === '' ? undefined : 'true'}>
-          {!showQty ? null : (
-            <input name="bn-input"
-              className="bn-input pricing-qty-input"
-              type="text"
-              inputMode="numeric"
-              placeholder={String(sku.add_to_quantity)}
-              aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
-              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It clears once the file is written.`}
-              value={asked}
-              onChange={(event) => {
-                const text = event.currentTarget.value
-                if (/^\d{0,3}$/.test(text)) onAsked(text)
-              }}
-              onBlur={(event) => {
-                const value = Number.parseInt(event.currentTarget.value, 10)
-                if (!Number.isFinite(value)) return
-                const kept = Math.min(value, sku.add_to_quantity)
-                if (String(kept) !== event.currentTarget.value) onAsked(String(kept))
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur()
-                if (event.key === 'Escape') {
-                  onAsked('')
-                  event.currentTarget.blur()
-                }
-              }}
-            />
-          )}
-        </span>
-      )}
-
-      {/* WHAT TCGPLAYER HOLDS NOW, before the field, where the field holds a different price. Its own
-          track, so the field keeps its place in the price cell. */}
-      {was === undefined ? null : (
-        <span className="pricing-now">
-          <span className="pricing-now-ghost" aria-hidden="true" />
-          {was === null || lockedWhy !== null || withheld ? null : (
-            <span className="pricing-now-line">
-              <span className="pricing-was">
-                Now <Money value={Number(was)} />
+            <label className="pricing-field">
+              <span className="pricing-currency" aria-hidden="true">
+                $
               </span>
-              <Icon name="arrowRight" size={14} className="pricing-to" />
-            </span>
+              <input name="pricing-input"
+                className="pricing-input"
+                type="text"
+                inputMode="decimal"
+                /* THE GHOST IS WHAT YOU ARE ASKING NOW, on the Live tab: a placeholder, so the first
+                   digit replaces it and nothing is written by looking at it. A run opens FILLED with
+                   the rule's answer, which is a value (D109). */
+                placeholder={
+                  sku.bucket === 'no_market_data'
+                    ? nameless
+                      ? (moneyField(sku.snap.now) ?? undefined)
+                      : 'Price'
+                    : source.proposes
+                      ? undefined
+                      : (moneyField(sku.snap.now) ?? moneyField(suggestion) ?? undefined)
+                }
+                aria-label={`Price for ${sku.name}`}
+                defaultValue={
+                  typeof standing === 'string'
+                    ? source.kind === 'markdown'
+                      ? (moneyField(standing) ?? standing)
+                      : standing
+                    : source.proposes
+                      ? suggestion
+                      : ''
+                }
+                ref={registerInput}
+                onFocus={(event) => event.currentTarget.select()}
+                onBeforeInput={(event) => {
+                  const native = event.nativeEvent as InputEvent
+                  const insert = native.data ?? ''
+                  if (insert === '') return
+                  const field = event.currentTarget
+                  // THE PREFILL CLEARS ON THE FIRST CHARACTER, one shot per field.
+                  if (onFirstKey()) field.value = ''
+                  const next = field.value.slice(0, field.selectionStart ?? 0) + insert + field.value.slice(field.selectionEnd ?? 0)
+                  if (!PRICE.test(next)) event.preventDefault()
+                }}
+                onKeyDown={onKey}
+                onBlur={(event) => onCommit(event.currentTarget.value)}
+              />
+              <Icon name="check" size={13} className="pricing-price-check" aria-label="Your price" />
+            </label>
           )}
-        </span>
-      )}
+        </div>
 
-      <div
-        className="pricing-price pricing-col-price"
-        data-float-price=""
-        data-answer={lockedWhy !== null ? 'locked' : withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'}
-      >
-        {lockedWhy !== null ? (
-          <span className="pricing-locked" title={lockedWhy}>
-            {lockedWhy}
-          </span>
-        ) : withheld ? (
-          <span className="pricing-held" title={`withheld: ${heldReason(standing)}`}>
-            Kept off TCGplayer
-          </span>
-        ) : (
-          <label className="pricing-field">
-            <span className="pricing-currency" aria-hidden="true">
-              $
-            </span>
-            <input name="pricing-input"
-              className="pricing-input"
-              type="text"
-              inputMode="decimal"
-              /* THE GHOST IS WHAT YOU ARE ASKING NOW, on the Live tab: a placeholder, so the first
-                 digit replaces it and nothing is written by looking at it. A run opens FILLED with
-                 the rule's answer, which is a value (D109). */
-              placeholder={
-                sku.bucket === 'no_market_data'
-                  ? ''
-                  : source.proposes
-                    ? undefined
-                    : (moneyField(sku.snap.now) ?? moneyField(suggestion) ?? undefined)
-              }
-              aria-label={`Price for ${sku.name}`}
-              defaultValue={
-                typeof standing === 'string'
-                  ? source.kind === 'markdown'
-                    ? (moneyField(standing) ?? standing)
-                    : standing
-                  : source.proposes
-                    ? suggestion
-                    : ''
-              }
-              ref={registerInput}
-              onFocus={(event) => {
-                event.currentTarget.select()
-                const rowEl = event.currentTarget.closest<HTMLElement>('.pricing-row')
-                if (rowEl !== null) onPriceFocus(rowEl)
-              }}
-              onBeforeInput={(event) => {
-                const native = event.nativeEvent as InputEvent
-                const insert = native.data ?? ''
-                if (insert === '') return
-                const field = event.currentTarget
-                // THE PREFILL CLEARS ON THE FIRST CHARACTER, one shot per field.
-                if (onFirstKey()) field.value = ''
-                const next = field.value.slice(0, field.selectionStart ?? 0) + insert + field.value.slice(field.selectionEnd ?? 0)
-                if (!PRICE.test(next)) event.preventDefault()
-              }}
-              onKeyDown={onKey}
-              onBlur={(event) => onCommit(event.currentTarget.value)}
-            />
-            <Icon name="check" size={13} className="pricing-price-check" aria-label="Your price" />
-          </label>
-        )}
-        {note !== null ? (
-          <span className="pricing-state pricing-state-warn pricing-refusal">{note}</span>
-        ) : state === null ? null : (
-          <span className={`pricing-state pricing-state-${state.tone}`} title={state.title}>
-            {state.text}
-          </span>
-        )}
+        {/* THE SHORT REASON: the whole sentence is the title and opens with the row. */}
+        <span className="pricing-reason" data-tone={reason?.tone} title={reason?.text === '' ? undefined : reason?.text}>
+          {reason?.short ?? null}
+        </span>
+
+        <span className="pricing-acts">
+          <IconButton
+            ref={registerHold}
+            icon={withheld ? 'unlock' : 'lock'}
+            label={withheld ? 'Release' : 'Keep off TCGplayer'}
+            name={withheld ? `Release ${sku.name}` : `Keep ${sku.name} off TCGplayer`}
+            kbd="H"
+            pressed={withheld}
+            className="pricing-hold"
+            onClick={onHold}
+          />
+          <IconButton
+            icon={open && DISCLOSURE === 'in-place' ? 'chevronUp' : 'chevronDown'}
+            label={open ? 'Hide Details' : 'Show Details'}
+            name={`${open ? 'Hide' : 'Show'} details of ${sku.name}`}
+            className="pricing-more"
+            aria-expanded={open}
+            onClick={onToggleDetails}
+          />
+        </span>
       </div>
+      {/* A REFUSAL NOTE STANDS UNDER ITS ROW, IN THE FLOW: the row keeps its one line. */}
+      {note === null ? null : <p className="pricing-refusal pricing-state pricing-state-warn">{note}</p>}
+      {open && DISCLOSURE === 'in-place' ? <RowDetails {...props} /> : null}
+    </div>
+  )
+}
 
-      {/* WHERE THE PRICE COMES FROM, in its own column (under the price on a narrow desk). */}
-      {!source.copies ? null : (
-        <span className="pricing-src pricing-col-src">
-          {from === null || lockedWhy !== null || withheld ? null : (
-            <Pill outline size="sm" className="pricing-from">
-              {from}
-            </Pill>
+/** THE REST OF A ROW (the mockup's `#s=row`): the whole reason, what is live now, Market and Lowest with the keys that fill
+ *  the field, the 7-day sold range, the trend in words, where the price comes from, the card, its copies, the photograph, the
+ *  price history with the owner's sales, and the press to the product view. */
+function RowDetails(props: RowProps) {
+  const { sku, source, standing, suggestion, listed, from, was, range, trend, kept, age, readAge, asked, onAsked, onPhoto, onUnhold, unholding } = props
+  const withheld = isWithheld(standing)
+  const lockedWhy = source.locked(sku.sku)
+  const reason = rowReason(props)
+  const first = sku.positions[0] ?? null
+  /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
+     figure already typed. A single copy goes, or is held; there is no quantity to choose. */
+  const showQty = source.copies && !sku.at_cap && (sku.copies > 1 || asked !== '')
+  /* ONE SENTENCE FOR "HOW MANY", NEVER TWO NUMBERS THAT DISAGREE: the runs' own
+     claim (`claimed_add`) never appears beside the copy count, because "11 copies" next to "1 of 13 can go" read as a
+     contradiction when the two are really different questions (what is on hand, and what a cap still lets go out). */
+  const copiesLine =
+    listed !== undefined
+      ? null
+      : sku.on_hand === undefined
+        ? [sku.copies > 1 ? `${sku.copies} copies` : null, sku.over_cap ? `${sku.add_to_quantity} can be sent` : null]
+            .filter((part): part is string => part !== null)
+            .join(', ') || null
+        : sku.on_hand > 0
+          ? `${sku.on_hand} on hand, ${sku.add_to_quantity} can be sent`
+          : null
+  const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
+  const shownNow = was === undefined || was === null || lockedWhy !== null || withheld ? null : was
+  const typedRange = typeof range === 'object' && range !== null ? range : null
+  const set = [sku.set_name, sku.row['Number'], sku.row['Rarity']].filter((part): part is string => typeof part === 'string' && part !== '')
+  return (
+    <div className="pricing-details" data-details="">
+      {reason === null ? null : <p className="pricing-details-reason">{reason.full}</p>}
+      <div className="pricing-details-body">
+        <div className="pricing-details-top">
+        {!source.copies ? null : (
+          <div className="pricing-details-photo">
+            <PricingThumb at={first} name={sku.name} onOpen={onPhoto} imageUrl={sku.image_url ?? null} />
+            {onPhoto === null ? null : (
+              <Button size="sm" variant="quiet" icon="image" onClick={onPhoto}>
+                Next Copy’s Photo
+              </Button>
+            )}
+          </div>
+        )}
+        <dl className="pricing-facts">
+          {shownNow === null ? null : (
+            <>
+              <dt>Listed now</dt>
+              <dd>
+                <Money value={Number(shownNow)} />
+                {sku.listing === null || (sku.listing.live ?? 0) === 0 ? null : (
+                  <>
+                    , <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
+                  </>
+                )}
+              </dd>
+            </>
           )}
-        </span>
-      )}
-
-      {/* THE HISTORY DOOR (list.html item 17, spec 9c), BESIDE THE LOCK: the only way to a card that draws no price field. A row with a
-          field is reached from the field, so its door keeps out of the tab order. */}
-      <span className="pricing-acts">
-        <IconButton
-          icon="history"
-          label={titleCase('Price history', true)}
-          name={`${titleCase('Price history', true)} for ${sku.name}`}
-          className="pricing-door"
-          tabIndex={withheld || lockedWhy !== null ? undefined : -1}
-          onClick={(event) => {
-            const rowEl = event.currentTarget.closest<HTMLElement>('.pricing-row')
-            if (rowEl !== null) onDoor(rowEl, event.currentTarget)
-          }}
-          {...{ 'data-float-door': '' }}
-        />
-        <IconButton
-          ref={registerHold}
-          icon={withheld ? 'unlock' : 'lock'}
-          label={withheld ? 'Release' : 'Keep off TCGplayer'}
-          name={withheld ? `Release ${sku.name}` : `Keep ${sku.name} off TCGplayer`}
-          kbd="H"
-          pressed={withheld}
-          className="pricing-hold"
-          onClick={onHold}
-        />
-      </span>
+          <dt>
+            Market <Kbd>M</Kbd>
+          </dt>
+          <dd>
+            {sku.snap.market === null ? '—' : <Money value={Number(sku.snap.market)} />}
+            {age === null ? null : <span className="pricing-ref-age"> {age}</span>}
+          </dd>
+          <dt>
+            Lowest <Kbd>L</Kbd>
+          </dt>
+          <dd>{sku.snap.low === null ? '—' : <Money value={Number(sku.snap.low)} />}</dd>
+          {range === false ? null : (
+            <>
+              <dt>Sold, 7 days</dt>
+              <dd>
+                {typedRange === null ? (
+                  <span title={range === undefined ? 'No sales history is saved for this card yet.' : 'Nothing sold in the last 7 days.'}>—</span>
+                ) : (
+                  <>
+                    <Money value={typedRange.low} /> to <Money value={typedRange.high} />
+                    {typedRange.stale && typedRange.through !== null ? <span className="pricing-ref-age"> {absoluteDate(`${typedRange.through}T12:00:00`)}</span> : null}
+                  </>
+                )}
+              </dd>
+            </>
+          )}
+          <dt>Trend</dt>
+          <dd>
+            <TrendCell read={trend} kept={kept} />
+          </dd>
+          {from === null || lockedWhy !== null || withheld ? null : (
+            <>
+              <dt>Price from</dt>
+              <dd>{from}</dd>
+            </>
+          )}
+          {set.length === 0 ? null : (
+            <>
+              <dt>Card</dt>
+              <dd>{set.join(', ')}</dd>
+            </>
+          )}
+          {copiesLine === null && (sku.listing?.held_copies ?? 0) <= 0 && why === null ? null : (
+            <>
+              <dt>Copies</dt>
+              <dd className="pricing-details-copies">
+                {copiesLine === null ? null : (
+                  <span title={sku.over_cap ? `The runs claim ${sku.claimed_add}. ${sku.add_to_quantity} can be sent.` : undefined}>{copiesLine}</span>
+                )}
+                {(sku.listing?.held_copies ?? 0) <= 0 ? null : (
+                  /* D273 R-S4: the copies the owner took down by hand are held, never missing. The caption is
+                     prose; the control beside it is the way back (Unhold), with its own Undo. */
+                  <span className="pricing-removed">
+                    {sku.listing?.held_copies} removed by you
+                    <Button size="sm" variant="quiet" busy={unholding} disabled={unholding} onClick={onUnhold}>
+                      Unhold
+                    </Button>
+                  </span>
+                )}
+                {why === null ? null : <span className="pricing-why">“{why}”</span>}
+                {!showQty ? null : (
+                  <input name="bn-input"
+                    className="bn-input pricing-qty-input"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder={String(sku.add_to_quantity)}
+                    aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
+                    title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It clears once the file is written.`}
+                    value={asked}
+                    onChange={(event) => {
+                      const text = event.currentTarget.value
+                      if (/^\d{0,3}$/.test(text)) onAsked(text)
+                    }}
+                    onBlur={(event) => {
+                      const value = Number.parseInt(event.currentTarget.value, 10)
+                      if (!Number.isFinite(value)) return
+                      const kept = Math.min(value, sku.add_to_quantity)
+                      if (String(kept) !== event.currentTarget.value) onAsked(String(kept))
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') event.currentTarget.blur()
+                      if (event.key === 'Escape') {
+                        onAsked('')
+                        event.currentTarget.blur()
+                      }
+                    }}
+                  />
+                )}
+              </dd>
+            </>
+          )}
+        </dl>
+        </div>
+        <PricingRowChart sku={sku.sku} suggestion={suggestion} />
+      </div>
+      <div className="pricing-details-acts">
+        <Button icon="external" onClick={() => { window.location.hash = `#/product?sku=${encodeURIComponent(sku.sku)}` }}>
+          Open Product
+        </Button>
+      </div>
     </div>
   )
 }

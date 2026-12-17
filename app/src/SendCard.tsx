@@ -1,6 +1,6 @@
 /* THE SEND CARD: ONE PRESS FROM PRICED TO LIVE (`D273`).
  *
- * Drawn inside Pricing's send bar. Everything the owner reads between "these are priced" and
+ * Drawn as Pricing's send bar: one sticky line, then what the card says under it. Everything the owner reads between "these are priced" and
  * "these are live" is here, in owner words:
  *
  *  - the press, "Send 17 copies to TCGplayer". The server reads what is live first, writes the
@@ -27,9 +27,9 @@
  * NO PIPELINE WORD REACHES THE SCREEN (D196): not emit, not staged, not reconcile. */
 
 import { count } from './kit/dataRules'
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry } from './kit'
+import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry, Sheet } from './kit'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { UNCONFIRMED_SAVE_CODE, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
@@ -40,6 +40,24 @@ import { emptySendTitle } from './standing'
 import { current as liveState, refresh as refreshLive, useLiveCheck } from './liveCheck'
 import './SendCard.css'
 
+
+/** HOW THE CARD'S DISCLOSURES OPEN (`Pricing.tsx` `DISCLOSURE` is the one switch; the screen passes it down). 'sheet': in a side sheet, so
+ *  nothing on the page moves and no list floats over a row. 'in-place': under the bar, in the page's flow. */
+export type SendDisclosure = 'sheet' | 'in-place'
+const DisclosureContext = createContext<SendDisclosure>('sheet')
+
+/** What a disclosure of this card shows when it is open, drawn where `DISCLOSURE` says. */
+function Disclosed({ open, onClose, title, children }: { readonly open: boolean; readonly onClose: () => void; readonly title: string; readonly children: ReactNode }) {
+  const mode = useContext(DisclosureContext)
+  if (mode === 'sheet') {
+    return (
+      <Sheet open={open} onClose={onClose} title={title} icon="send">
+        {children}
+      </Sheet>
+    )
+  }
+  return open ? <div className="send-disclosed">{children}</div> : null
+}
 
 /** What a press carries, in owner words: "3 copies", "2 price changes", or both joined. A price
  *  change is a card already live whose typed price moves; it adds no copy. */
@@ -423,7 +441,8 @@ function OwedTakeOffsLine({
         </>
       }
     >
-      <ul className="send-names" hidden={!open}>
+      <Disclosed open={open} onClose={() => setOpen(false)} title="Take-offs still owed">
+      <ul className="send-names">
         {shown.map((entry) => {
           const view = viewOfEntry(entry)
           const answer = answers[entryKey(entry)]
@@ -443,6 +462,7 @@ function OwedTakeOffsLine({
           )
         })}
       </ul>
+      </Disclosed>
     </Notice>
   )
 }
@@ -521,7 +541,8 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
         </Button>
       }
     >
-      <ul className="send-names" id={listId} hidden={!open}>
+      <Disclosed open={open} onClose={() => setOpen(false)} title="Cards this press changed">
+      <ul className="send-names" id={listId}>
         {left.length === 0 ? null : (
           <li className="send-more">
             Left out, check them in your list <Count value={left.length} />
@@ -559,6 +580,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
           </li>
         ))}
       </ul>
+      </Disclosed>
     </Notice>
   )
 }
@@ -726,20 +748,11 @@ function ResendPrices({
  *  own words; more than one is listed here, card by card, the way the guard's trims are listed
  *  after a press. */
 function MovesList({ moves }: { readonly moves: readonly LiveMove[] }) {
-  const [open, setOpen] = useState(false)
   if (new Set(moves.map((move) => Number(move.price))).size < 2) return null
-  const total = count(moves.reduce((sum, move) => sum + move.copies, 0), 'Live Copy', 'Live Copies')
+  /* IT DRAWS INSIDE THE "N COPIES" DISCLOSURE OF THE BAR, open and flat: the bar's own press opens it, so the list has no fold of its own. */
   return (
     <Notice tone="info" compact className="send-moves" title="Live copies this press moves to their new price.">
-      <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
-        {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES: "Show" and "Hide" differ in width, so a panel title beside it could wrap
-            in one state and not the other, and the bar would change height as the list opened. The other state is a hidden span. */}
-        <span className="send-toggle">
-          <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${total}`}</span>
-          <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${total}`}</span>
-        </span>
-      </Button>
-      <ul className="send-names" hidden={!open}>
+      <ul className="send-names">
         {moves.map((move) => (
           <li key={move.sku}>
             <span className="send-name">{move.name || move.sku}</span>
@@ -1075,6 +1088,9 @@ export function SendCard({
   quantities,
   owed,
   onSent,
+  disclosure = 'sheet',
+  details,
+  barRef,
 }: {
   /** The runs whose copies this send carries: the worklist's own list. */
   readonly runs: readonly string[]
@@ -1108,6 +1124,12 @@ export function SendCard({
   readonly owed: OwedTakeOffs
   /** A send or a download landed: the worklist should read again. */
   readonly onSent: () => void
+  /** Where the bar's disclosures open: a side sheet or the page's flow (`Pricing.tsx` `DISCLOSURE`). */
+  readonly disclosure?: SendDisclosure
+  /** What the "N copies" disclosure opens with, above the live copies list: the send's figures. */
+  readonly details?: ReactNode
+  /** The one-line bar, for the screen to measure. */
+  readonly barRef?: (node: HTMLElement | null) => void
 }) {
   const live = useLiveCheck()
   const reloadOwed = owed.reload
@@ -1126,9 +1148,8 @@ export function SendCard({
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)
   const [downloadOpen, setDownloadOpen] = useState(false)
-  /* ON A PHONE THE BAR IS ONE LINE (D277, Q4): the press, and a More press that opens the two
-     quiet doors beneath it. Above a phone the doors are always drawn and More is not. */
-  const [moreOpen, setMoreOpen] = useState(false)
+  /* THE BAR IS ONE LINE AT EVERY WIDTH: the press, the "N copies" disclosure, Download and Refresh. What each opens is drawn by `Disclosed`. */
+  const [copiesOpen, setCopiesOpen] = useState(false)
   const [split, setSplit] = useState(false)
   const [takingBack, setTakingBack] = useState(false)
   const [dismissing, setDismissing] = useState(false)
@@ -1411,9 +1432,10 @@ export function SendCard({
     }
   }
 
+  const inCopies = units ?? copies ?? 0
   return (
-    <div className="send-card">
-      <div className="send-act" data-more={moreOpen ? 'open' : undefined}>
+    <DisclosureContext.Provider value={disclosure}>
+      <div className="send-act" ref={barRef} role="region" aria-label="Send to TCGplayer" data-float-ceiling="">
         <Button
           variant="primary"
           size="lg"
@@ -1424,7 +1446,7 @@ export function SendCard({
           aria-describedby={incomplete ? whyId : undefined}
           onClick={() => press('send')}
         >
-          {label}
+          <span className="send-label">{label}</span>
         </Button>
         {incomplete ? (
           <span id={whyId} className="send-why">
@@ -1434,31 +1456,38 @@ export function SendCard({
         <span className="bn-sr" role="status">
           {doing}
         </span>
-        <IconButton
-          icon="more"
-          label="More Send Options"
-          className="send-more-press"
-          aria-expanded={moreOpen}
-          onClick={() => setMoreOpen((open) => !open)}
-        />
+        <Button
+          variant="quiet"
+          iconRight={copiesOpen ? 'chevronUp' : 'chevronDown'}
+          className="send-door send-copies"
+          aria-expanded={copiesOpen}
+          onClick={() => setCopiesOpen((open) => !open)}
+        >
+          {count(inCopies, 'copy', 'copies')}
+        </Button>
         <Button
           variant="quiet"
           icon="download"
           className="send-door"
+          aria-label="Download"
           aria-expanded={downloadOpen}
           disabled={busy}
           onClick={() => setDownloadOpen((open) => !open)}
         >
-          {/* F5 verbiage cut: one word fits both the phone and the desk, so the
-              UX-007 long/short split (once "Download the file instead" / "Download file")
-              is gone with it. */}
-          Download
+          {/* F5 verbiage cut: one word fits both the phone and the desk. A narrow bar keeps the icon alone. */}
+          <span className="send-door-name">Download</span>
         </Button>
-        <Button variant="quiet" icon="refresh" className="send-door" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
-          Refresh
+        <Button variant="quiet" icon="refresh" className="send-door" aria-label="Refresh" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
+          <span className="send-door-name">Refresh</span>
         </Button>
       </div>
 
+      <Disclosed open={copiesOpen} onClose={() => setCopiesOpen(false)} title="What this send carries">
+        {details}
+        <MovesList moves={liveMoves} />
+      </Disclosed>
+
+      <div className="send-card">
       {/* FIRST OF THE CARD'S NOTICES, so a receipt or a refusal that comes and goes draws under it and the line never moves. */}
       <OwedTakeOffsLine owed={owed.owed} lastRead={owed.lastRead} markPressRead={owed.markPressRead} taking={taking} locked={phase !== 'idle' || running} setTaking={setTaking} />
       {owed.failure === null ? null : (
@@ -1473,7 +1502,7 @@ export function SendCard({
         />
       )}
 
-      {!downloadOpen ? null : (
+      <Disclosed open={downloadOpen} onClose={() => setDownloadOpen(false)} title="Download the file">
         <div className="send-download">
           <label className="bn-check">
             <input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} />
@@ -1495,11 +1524,9 @@ export function SendCard({
             </span>
           )}
         </div>
-      )}
+      </Disclosed>
 
       {sent !== null && sent.kind === 'download' ? <TookOff taken={sent.taken_off} download /> : null}
-
-      <MovesList moves={liveMoves} />
 
       {offered.length > 0 ? (
         <ResendPrices rows={offered} busy={busy} onSend={() => resend(offered)} />
@@ -1605,6 +1632,7 @@ export function SendCard({
           onRetry={() => void live.checkNow()}
         />
       )}
-    </div>
+      </div>
+    </DisclosureContext.Provider>
   )
 }

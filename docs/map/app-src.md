@@ -114,10 +114,12 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D313`
 - `app/src/PricesAsOf.tsx` — The header line above #/pricing's list: "Prices as of" the catalog step's finish, and the one press, Refresh now, with its running, done and failed states.
   - Decisions: `D313`, `D104`, `D189`, `D278`, `D73`
-- `app/src/Pricing.css` — The one list, the slim bar and the rule line, `--bn-*` only.
-  - Decisions: `D277`, `D123`, `D313`, `D28`, `D118`, `D50`, `D273`, `D221`, `D117`, `D5`, `D9`, `D38`, `D41`, `D54`, `D56`, `D86`, `D103`, `D105`, `D125`, `D197`, `D218`, `D278`
-- `app/src/Pricing.tsx` — The Pricing screen: every unsent copy with its price, its holds and its readiness.
+- `app/src/Pricing.css` — Needs You as one-line rows, the summary line for the rest, a row's details, the rule line, `--bn-*` only.
+  - Decisions: `D277`, `D123`, `D313`, `D28`, `D118`, `D50`, `D273`, `D221`, `D117`, `D5`, `D9`, `D38`, `D41`, `D54`, `D56`, `D86`, `D103`, `D105`, `D125`, `D197`, `D218`, `D278`, `D137`
+- `app/src/Pricing.tsx` — The Pricing screen: Needs You first, one line a row, the rest of the unsent copies behind one summary line, each with its price, its holds and its readiness.
   - Decisions: `D86`, `D277`, `D278`, `D103`, `D99`, `D118`, `D181`, `D56`, `D156`, `D115`, `D125`, `D301`, `D172`, `D7`, `D285`, `D313`, `D273`, `D271`, `D54`, `D59`, `D221`, `D9`, `D168`, `D137`, `D109`, `D36`, `D145`, `D4`, `D5`, `D22`, `D26`, `D28`, `D33`, `D35`, `D37`, `D38`, `D39`, `D41`, `D51`, `D58`, `D89`, `D100`, `D101`, `D105`, `D107`, `D117`, `D180`, `D196`, `D210`, `D218`, `D269`, `D73`
+- `app/src/PricingRowChart.tsx` — The price history inside a Pricing row's details: the product page's chart with the owner's sales and the suggestion, read when the details open.
+  - Decisions: `D313`
 - `app/src/ProductHistory.css` — The chart at `--bn-*` tokens only.
   - Decisions: `D227`, `D278`, `D212`, `D41`, `D218`, `D94`
 - `app/src/ProductHistory.tsx` — `#/product`: one product's market history, with the owner's own sales marked on it.
@@ -172,7 +174,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D118`, `D5`, `D13`
 - `app/src/SectionTitle.tsx` — ONE SECTION TITLE FOR EVERY BOX-WALK LIST: `#/inventory`'s shelf and `#/orders`' walk both draw it.
   - Decisions: `D218`, `D58`, `D132`
-- `app/src/SendCard.css` — The send card's own rows: the press and its two quiet doors on one line that wraps as a unit, the download door, and the card lists under a notice.
+- `app/src/SendCard.css` — The send bar as one sticky line, the lists under a notice, and what the bar's disclosures open in the page's flow.
   - Decisions: `D277`, `D313`, `D117`, `D118`, `D273`
 - `app/src/SendCard.tsx` — THE SEND CARD on Pricing's send bar: one press from priced to live (D273).
   - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D118`, `D86`, `D99`, `D105`, `D73`
@@ -312,6 +314,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D296`, `D103`, `D91`, `D181`, `D118`, `D193`, `D221`, `D24`, `D220`, `D218`
 - `app/src/position.ts` — The position ARITHMETIC with no component in it — `spansOf`, `sentenceOf`, `sectionDepthOf`, their types and the shared `clamp`.
   - Decisions: `D58`, `D118`, `D181`, `D218`, `D41`, `D259`, `D260`, `D68`, `D132`, `D310`, `D299`, `D24`, `D092`, `D284`, `D5`, `D10`, `D20`, `D155`
+- `app/src/pricingReason.ts` — The short reason a Pricing row draws: the clause of the server's sentence that put a live row where it is, with the two known last clauses in plain words.
 - `app/src/pricingSource.ts` — WHERE `#/pricing`'s ROWS CAME FROM, AND WHAT MAY BE ASKED ABOUT THEM (D103).
   - Decisions: `D103`, `D99`, `D101`, `D115`, `D59`, `D87`, `D100`, `D28`, `D278`, `D86`, `D277`
 - `app/src/readiness.ts` — What `emit` would refuse this run for, on this side of the wire — a second implementation of pipeline/decisions.py:blocking, chosen so the pricing screen's readiness line settles on the keystroke that answers it rather than a round trip later.

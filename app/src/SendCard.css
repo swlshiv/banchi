@@ -1,25 +1,69 @@
-/* The send card (`SendCard.tsx`): one press from priced to live. It sits inside Pricing's send
-   bar, which owns the stickiness and the page edge; this sheet owns only the card's own rows. */
+/* The send card (`SendCard.tsx`): one press from priced to live. `.send-act` is the send bar: ONE LINE, 48px, the only sticky part
+   of Pricing. Everything else the card says (receipts, refusals, the owed take-offs) is `.send-card`, under the bar in the page's
+   flow, so it never grows what sticks. What a disclosure of the bar opens is drawn by `SendCard.tsx` `Disclosed`: in a side
+   sheet, or under the bar (`.send-disclosed`), by the one switch `Pricing.tsx` `DISCLOSURE`. */
 
 .send-card {
   display: grid;
   gap: var(--bn-2);
   min-width: 0;
 }
+.send-card:empty { display: none; }
 
-/* The press and its two quiet doors on one line where they fit, wrapping as a unit. The primary
-   press comes first so a phone's first line is always the send. */
 .send-act {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--bn-2);
+  min-width: 0;
+  height: 48px;
+  padding: var(--bn-1);
+  border-radius: var(--bn-r-lg);
+  background: var(--bn-surface);
+  box-shadow: var(--bn-shadow-1);
+}
+/* The read view's own bar holds the card inside its own sticky box. */
+.pricing-bar .send-act {
+  position: static;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  flex-wrap: wrap;
 }
 
-.send-why { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.send-why { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); white-space: nowrap; }
 
+/* THE PRESS KEEPS ITS WORDS ("Send All 282 SKUs, 554 Live Copies Move to New Prices") and is cut with an ellipsis where the bar is too
+   narrow for them. Its full words are one press away in the "N copies" disclosure. */
 .send-press {
   flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.send-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.send-copies { flex: none; margin-right: auto; }
+.send-act .send-door { flex: none; }
+/* A NARROW COLUMN KEEPS THE ICONS ALONE: Download and Refresh keep their names as labels. */
+@container bn-page (max-width: 899px) {
+  .send-act .send-door:not(.send-copies) { width: var(--bn-control-h-lg); padding: 0; }
+  .send-door-name { display: none; }
+}
+
+/* What a disclosure of the bar opens, when it opens in the page's flow. */
+.send-disclosed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bn-2);
+  min-width: 0;
+  padding: var(--bn-3) var(--bn-4);
+  border-radius: var(--bn-r-lg);
+  background: var(--bn-surface);
+  box-shadow: var(--bn-shadow-1);
 }
 
 /* The download door, opened: the split option and the write press, then the files it wrote. */
@@ -78,29 +122,6 @@
   color: var(--bn-ink-3);
 }
 
-/* ON A PHONE ONLY THE PRESS STAYS ON THE FIRST LINE (UX-007). The two quiet doors take the
-   whole width beneath it, so the send is never pushed off the line by its siblings. */
-.send-more-press {
-  display: none;
-}
-/* ONE LINE ON A PHONE (D277, Q4): the press and More, pinned above the tab bar. The quiet doors
-   open beneath it on More. SendCard's own narrow breakpoint, where the doors used to wrap. */
-@media (max-width: 767px) {
-  .send-act .send-press {
-    flex: 1 1 auto;
-  }
-  .send-more-press {
-    display: inline-flex;
-    flex: none;
-  }
-  .send-act:not([data-more='open']) .send-door {
-    display: none;
-  }
-  .send-act[data-more='open'] .send-door {
-    flex: 1 1 auto;
-  }
-}
-
 /* THE TAKEN-BACK WARNING'S FOLD (round 5). Above a phone it is not drawn: the sentence and its
    warning both show, as they always did. */
 .send-fold {
@@ -108,10 +129,6 @@
 }
 
 @media (max-width: 767px) {
-  .send-press {
-    flex: 1 1 100%;
-  }
-
   /* ON A PHONE A TAKEN-BACK WARNING IS ONE LINE: its own imperative, a press that opens the rest,
      and Dismiss on the same row. Two of them no longer stand half the screen high in the sticky
      bar. Opened, the warning's full sentence shows under the line. */
@@ -183,41 +200,17 @@
   text-align: end;
 }
 
-/* THE PRESS NAMES THE LIVE COPIES IT MOVES (round 7), and on a phone that sentence is wider
-   than the screen. It wraps inside the press rather than running past the card's edge. */
-@media (max-width: 767px) {
-  .send-press {
-    height: auto;
-    min-height: var(--btn-h);
-    padding-block: var(--bn-2);
-    white-space: normal;
-    line-height: var(--bn-lh-snug);
-    text-align: center;
-  }
-}
+/* A MOVE READS AS TWO LINES, the card then its figures, so every entry has the same shape in a narrow sheet. */
+.send-moves:not(.send-owed) .send-names li { flex-direction: column; gap: 0; }
+.send-moves:not(.send-owed) .send-figure { flex: none; text-align: start; }
 
-/* THE MOVES LIST FOLDS AWAY (D313): closed it is one button and the panel holds that size. Open,
-   the list floats over the worklist in its own scroll box under half a viewport, so nothing
-   below it moves. */
-.send-moves {
-  position: relative;
-}
+/* THE MOVES LIST, THE OWED TAKE-OFFS AND THE CHANGED CARDS draw in the page's flow or in a side sheet, never as a layer over the list.
+   Their scroll box keeps a long list to under half a viewport. */
 .send-moves .send-names {
-  position: absolute;
-  inset: 100% 0 auto 0;
-  z-index: 5;
   margin: var(--bn-1) 0 0;
-  padding: var(--bn-2) var(--bn-3);
   max-height: min(40vh, 360px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--bn-surface);
-  border: 1px solid var(--bn-line);
-  border-radius: var(--bn-r-lg);
-  box-shadow: var(--bn-shadow-2);
-}
-.send-moves .send-names[hidden] {
-  display: none;
 }
 
 /* The toggle's two labels share one box, so the wider sets the width in both states. */
@@ -241,11 +234,8 @@
 .send-owed .bn-notice-title { display: block; margin-right: 0; }
 .send-owed .send-figure { text-align: end; }
 .send-owed .send-names .bn-btn { flex: none; }
-/* The open list floats over the worklist (`.send-moves`), so the bar keeps its height. */
-.send-owed.send-moves .send-names { left: auto; width: min(36rem, 100%); }
 
-/* ONE LINE FOR EVERY KEPT SUGGESTION THE PRESS CHANGED (`SuggestionNotes`). With a fold it is `.send-moves`, so the open
-   list floats over the worklist and the bar keeps its height (D313). The groups are rows of that one list: a heading row
+/* ONE LINE FOR EVERY KEPT SUGGESTION THE PRESS CHANGED (`SuggestionNotes`). With a fold it is `.send-moves`. The groups are rows of that one list: a heading row
    draws like `.send-more` and carries the kit's Count. */
 .send-suggestions .send-names .send-more { display: flex; align-items: center; gap: var(--bn-2); padding-top: var(--bn-2); font-weight: 600; }
 .send-suggestions .send-names .send-more:first-child { padding-top: 0; }
@@ -253,7 +243,6 @@
    stands as high as the receipt above it. */
 .send-suggestions .bn-notice-action .bn-btn { --btn-h: max(40px, var(--bn-control-h)); }
 .send-suggestions.bn-notice-compact:has(.bn-notice-action) { padding-block: var(--bn-1-5); }
-.send-suggestions.send-moves .send-names { left: auto; width: min(32rem, 100%); }
 /* The price reads in its own right-hand column, so thirty rows scan down one edge. */
 .send-suggestions .send-figure { text-align: end; }
 /* Where the kit moves a compact notice's press to a second row (narrow or coarse), this line keeps it beside the sentence: a

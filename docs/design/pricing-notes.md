@@ -57,7 +57,7 @@ Focus ids for the waiting page: `#sendbar`, `#needs`, `#row-long`, `#row-nameles
 5. **The short reason is the server's first clause, word for word.** At 820 the row cuts the
    server's reason at its first comma or semicolon ("Unsold 95 days"). At 1440 it cuts at the first
    semicolon ("Unsold 95 days, priced 18% over market"). The whole sentence opens with the row and
-   is the title on hover. The first letter is capitalised by CSS. New copies keep their client
+   is the title on hover. The first letter is capitalized by CSS. New copies keep their client
    sentence, with the copy count first ("3 new copies, worth $25.00 or more"), as
    `Pricing.tsx` `fresh.reason` does today. Gain: no three-line reason; no client-made words
    for a live row (D59). Loss: the cut can drop the clause that matters most. A short reason from
@@ -84,7 +84,7 @@ Focus ids for the waiting page: `#sendbar`, `#needs`, `#row-long`, `#row-nameles
    D118 and D313 as written ("a press never moves other content"). Owner grant: yes.
 
 9. **A row with no name says so, in plain words (`#row-nameless`).** The row reads "No name
-   from TCGplayer", in italics, with its live price as the field's grey placeholder. Its details
+   from TCGplayer", in italics, with its live price as the field's gray placeholder. Its details
    offer "Look It Up at TCGplayer" and the hold reasons. The listing number shows only inside
    "What TCGplayer sent". Gain: today's "Listing 8016667" row has no action. Pick: yes.
 
@@ -123,7 +123,7 @@ Focus ids for the waiting page: `#sendbar`, `#needs`, `#row-long`, `#row-nameles
     Departs from: the `PricingRow` comment that keeps "Near Mint" on every row (cited to D137).
     Owner grant: yes.
 
-15. **Colour marks a row that cannot go.** A row with no price has an amber field edge and an amber
+15. **Color marks a row that cannot go.** A row with no price has an amber field edge and an amber
     reason. A typed price has a green edge and a check. Everything else is plain. Pick: yes.
 
 16. **Search moves to the title row's search press and `/`.** The press opens the rest and puts

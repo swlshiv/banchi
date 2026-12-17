@@ -18,7 +18,9 @@
   min-width: 0;
 }
 
-/* ---- the slim bar (Q4): sticky at the top of the column on a desk and at 720 ---------------- */
+/* ---- the send bar ---------------------------------------------------------------------------------
+   ONE LINE, 48px, THE ONLY STICKY PART (`SendCard.tsx` draws `.send-act`; `SendCard.css` styles it). The wrapper below is
+   the read view's own bar, which keeps its shape. */
 .pricing-bar {
   position: sticky;
   top: 0;
@@ -41,23 +43,13 @@
   font-weight: 600;
   color: var(--bn-ink);
 }
-/* TWO ROWS (the owner's ruling): the three tiles take the first row whole, the press and its two doors the second.
-   The tiles wrap only where the column is too narrow for three side by side. */
+/* THE SEND'S THREE TILES, inside the bar's "N copies" disclosure. They wrap only where the column is too narrow for three side by side. */
 .pricing-tally {
-  flex: 1 1 100%;
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
   gap: var(--bn-2);
 }
-.pricing-bar:has(.pricing-tally) .send-card { flex: 1 1 100%; }
-/* THE DOORS ARE DRAWN ABOVE A PHONE (Q4): the row under the tiles has the room, so More is for the phone alone. */
-.pricing-bar:has(.pricing-tally) .send-more-press { display: none; }
-.pricing-bar:has(.pricing-tally) .send-act:not([data-more='open']) .send-door { display: inline-flex; }
-/* THE CARD TAKES WHAT THE SAYS LINE LEAVES (basis 0), so a notice under the press never decides whether
-   the line wraps above it: the press holds its place whatever the status says (D313). Its floor is
-   its own press (min-content), so a long says line wraps the card under it instead of squeezing
-   the press past the bar's edge. */
 .pricing-bar .send-card { flex: 1 1 0; min-width: min-content; }
 
 /* ---- the rule line (Q5) -------------------------------------------------------------------- */
@@ -81,257 +73,161 @@
   color: var(--bn-ink-3);
 }
 
-/* ---- the list ------------------------------------------------------------------------------ */
-.pricing-list {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--bn-line);
-  border-radius: var(--bn-r-lg);
-  background: var(--bn-surface);
-  overflow: hidden;
-}
-
-/* ONE TEMPLATE FOR THE CAPTION AND EVERY ROW, so the two cannot drift. The trend column is
-   always reserved, so loading trends lays nothing out again (UX-070). QTY, PRICE (OR HELD)
-   AND THE LOCK ARE EACH THEIR OWN FIXED-WIDTH TRACK (the owner's review, 2026-09-26: "the row
-   controls misalign") — CSS Grid reserves a track's width whether or not a row has anything to
-   put in it, so a row with no qty box still keeps the qty column's place rather than the price
-   column sliding over to fill it, and `align-items: center` below centers every track to the
-   row's own height independently, whatever that row's other columns run to. */
-/* THE THUMBNAIL IS A BUTTON, SO ON A THUMB IT IS 40px WIDE (F8: it drew 36). One variable feeds the
-   caption, the row and the photo button, so the columns can never disagree with the control. */
-.pricing-caption,
-.pricing-row { --pricing-thumb-w: 36px; --pricing-price-w: 112px; --pricing-to-w: calc(14px + var(--bn-2)); }
-@media (hover: none) and (pointer: coarse) {
-  .pricing-caption,
-  .pricing-row { --pricing-thumb-w: 40px; }
-}
-.pricing-caption,
-.pricing-row {
-  display: grid;
-  /* THE TREND COLUMN IS 128px, NOT 64 (the coordinator's add-on, 2026-09-26: "Lowest and Trend
-     touch"). Its content is two 56px minis plus their own gap (`PriceTrend.css`'s
-     `.pricetrend-mini`, `.pricetrend { gap: var(--bn-2) }`) — 120px, not 64 — so the column was
-     narrower than what it draws, and `overflow: hidden` cropped it flush against Lowest's own
-     right edge with none of the caption's gap visible past it.
-     THE PRICE COLUMN IS 112px (list.html draws the field 104px): the width the narrow desk already gives it.
-     THE NOW TRACK IS `auto`: it takes the width of the longest "Now $x" a row can draw (`.pricing-now-ghost`), so the item column keeps the rest. */
-  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 72px 72px 128px [reason-end] 60px var(--pricing-price-w) 84px 80px;
-  align-items: center;
-  column-gap: var(--bn-2);
-  padding: 0 var(--bn-3);
-}
-.pricing-list[data-copies='none'] .pricing-caption,
-.pricing-list[data-copies='none'] .pricing-row {
-  grid-template-columns: var(--pricing-send,) [item] minmax(0, 1fr) 72px 72px 128px var(--pricing-price-w) 80px;
-}
-/* THE RANGE 7D COLUMN IS DRAWN ONLY WHERE THE LIST HAS ROOM FOR IT (`RANGE_ROOM_PX` in Pricing.tsx), so
-   its template is its own and the narrow rules below never meet it. */
-.pricing-list[data-range='some'] .pricing-caption,
-.pricing-list[data-range='some'] .pricing-row {
-  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 72px 72px 116px 128px [reason-end] 60px var(--pricing-price-w) 84px 80px;
-}
-/* A LIST WITH LIVE LISTINGS has a track for what TCGplayer holds now, before the price. The narrow desk
-   has its own below; a phone column has none. */
-.pricing-list[data-now='some'] .pricing-caption,
-.pricing-list[data-now='some'] .pricing-row {
-  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 72px 72px 128px [reason-end] 60px auto var(--pricing-price-w) 84px 80px;
-}
-.pricing-list[data-range='some'][data-now='some'] .pricing-caption,
-.pricing-list[data-range='some'][data-now='some'] .pricing-row {
-  grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 72px 72px 116px 128px [reason-end] 60px auto var(--pricing-price-w) 84px 80px;
-}
-.pricing-list[data-range='some'][data-copies='none'] .pricing-caption,
-.pricing-list[data-range='some'][data-copies='none'] .pricing-row {
-  grid-template-columns: var(--pricing-send,) [item] minmax(0, 1fr) 72px 72px 116px 128px var(--pricing-price-w) 80px;
-}
-.pricing-caption {
-  min-height: var(--bn-8);
-  font-size: var(--bn-fs-xs);
-  font-weight: 600;
-  letter-spacing: var(--bn-tracking-caps);
-  text-transform: uppercase;
-  color: var(--bn-ink-3);
-  border-bottom: 1px solid var(--bn-line);
-  background: var(--bn-surface-2);
-}
-.pricing-caption .pricing-col-trend,
-.pricing-caption .pricing-col-qty { text-align: center; }
-
-.pricing-group { display: flex; flex-direction: column; }
+/* ---- Needs You, and the rest behind one summary line -------------------------------------------
+   One line per row. The group is not a card of its own: its rows sit on the page's surface under a head. */
+.pricing-group { display: flex; flex-direction: column; min-width: 0; }
 .pricing-group-head {
   display: flex;
   align-items: baseline;
   gap: var(--bn-2);
   margin: 0;
-  padding: var(--bn-3) var(--bn-3) var(--bn-1);
-  font-size: var(--bn-fs-sm);
-  font-weight: 700;
-  color: var(--bn-ink-2);
-}
-.pricing-group-count { font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
-/* THE GROUP'S ONE SENTENCE, after its count: what the owner does with the rows below. */
-.pricing-group-lede { font-weight: 400; color: var(--bn-ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* AN EMPTY GROUP STILL DRAWS, ON ONE QUIET LINE: it takes no more of the column than its words need, so the first row stays in view. */
-.pricing-group-head[data-empty='true'] { padding-block: 0; line-height: var(--bn-lh-tight); font-weight: 600; color: var(--bn-ink-3); }
-
-.pricing-row {
-  position: relative;
-  min-height: var(--bn-10);
-  padding-block: var(--bn-2);
-  border-bottom: 1px solid var(--bn-line);
-  transition: background-color var(--bn-t-fast) var(--bn-ease);
-}
-.pricing-group:last-child .pricing-row:last-child { border-bottom: 0; }
-.pricing-row:nth-child(even) { background-color: var(--bn-row-stripe); }
-.pricing-row:hover { background: var(--bn-hover); }
-.pricing-row[data-cap='full'] .pricing-id,
-.pricing-row[data-cap='full'] .pricing-ref { opacity: 0.72; }
-.pricing-row input,
-.pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
-
-.pricing-thumb {
-  position: relative;
-  width: var(--pricing-thumb-w);
-  height: 48px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--bn-r-sm);
-  overflow: hidden;
-  background: var(--bn-surface-2);
-  box-shadow: inset 0 0 0 1px var(--bn-line);
-  display: grid;
-  place-items: center;
-  color: var(--bn-ink-4);
-  cursor: pointer;
-  transition: box-shadow var(--bn-t) var(--bn-ease);
-}
-.pricing-thumb img { object-position: 50% 40%; }
-button.pricing-thumb:hover { box-shadow: var(--bn-shadow-2); }
-span.pricing-thumb { cursor: default; }
-
-.pricing-id { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
-.pricing-name-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-0-5) var(--bn-2); min-width: 0; min-height: var(--bn-6); }
-.pricing-name {
+  padding: 0 0 var(--bn-1);
   min-width: 0;
-  font-size: var(--bn-fs-base);
-  font-weight: 600;
+  font-family: var(--bn-font-display);
+  font-size: var(--bn-fs-h3);
+  font-weight: 800;
+  color: var(--bn-ink);
+}
+.pricing-needs .pricing-group-why { color: var(--bn-pill-ink-warn); }
+.pricing-group-why { flex: none; white-space: nowrap; }
+.pricing-group-count { flex: none; font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+/* THE GROUP'S ONE SENTENCE, after its count: what the owner does with the rows below. */
+.pricing-group-lede {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* A PLAIN REASON, NEVER A PILL (the owner's review and add-on, 2026-09-26): colour marks a real
-   problem only. A row worth pricing, or one with no market price at all, carries none here —
-   the Market column already says both — so `data-tone` only ever reaches `warn` (a typed price
-   adrift). See `flagOf` in Pricing.tsx.
-   ITS OWN LINE, AT THE SAME X ON EVERY ROW (the owner's review, 2026-09-26: "i dislike not
-   having uniform centering" — inline after the name, its x moved with the name's own length).
-   `display: block` puts it under the name rather than beside it, so it always starts at the
-   id column's left edge, whatever the row above it says. */
-.pricing-flag { display: block; font-size: var(--bn-fs-sm); font-weight: 600; }
-.pricing-flag[data-tone='warn'] { color: var(--bn-warn); }
-/* EVERY FACT THAT CHANGES A PRICE DECISION READS AT 4.5:1 OR BETTER (UX-026): the meta line is
-   `--bn-ink-3`, never the non-text `--bn-ink-4`. */
-.pricing-meta {
-  display: flex;
-  /* WRAPS RATHER THAN CLIPS: a long set or rarity ("Secret Rare") once ran past the column and was cut. A "·" drawn
-     after an item would be stranded at a line end when the next item wraps, so the facts are separated by the gap alone. */
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--bn-0-5) var(--bn-3);
-  min-width: 0;
-  font-size: var(--bn-fs-sm);
+  font-family: var(--bn-font-ui);
+  font-size: var(--bn-fs-md);
+  font-weight: 400;
   color: var(--bn-ink-3);
 }
-.pricing-meta > * { flex: none; white-space: nowrap; }
-/* THE SET GIVES WAY FIRST: a set name wider than the column ends in an ellipsis at the column's edge, never under the Market figure. */
-.pricing-meta > .pricing-set { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.pricing-number { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); }
-/* THE SINGLE BOX/SECTION/CARD LOCATION IS GONE FROM THIS LINE (the owner's review, 2026-09-26:
-   "why would I need to see one location for only one copy of a card when I'm handling pricing
-   for all copies"). What is left — the copy count, the live count, the held note — still wraps
-   rather than clips, so the rules below keep their reasons. */
-.pricing-where { flex-wrap: wrap; overflow: visible; column-gap: var(--bn-3); }
-/* THE LIVE COUNT WRAPS INSIDE THE COLUMN (R8-3): it once ran past the phone's card column. */
-.pricing-where > .pricing-live { white-space: normal; max-width: 100%; }
-/* NO GLYPH ON A LINE THAT WRAPS (R7 F3). A "·" drawn after an item stays at the line end when
-   the next item wraps, so the line is separated by its gap alone. */
-.pricing-meta.pricing-where > *::after { content: none; }
-/* THE OPERATOR'S NOTE IS THE ONE PART THAT GIVES WAY (D28): it starts from no width and takes
-   what the line has left, up to its own cap, so a note never adds a line where the facts fit. */
-.pricing-where > .pricing-why { flex: 1 1 0; min-width: 6ch; }
-.pricing-copies { font-weight: 600; color: var(--bn-ink-2); }
-.pricing-removed { display: inline-flex; align-items: center; gap: var(--bn-2); color: var(--bn-ink-2); }
-.pricing-live { color: var(--bn-ink-2); }
-.pricing-live[data-none='true'] { color: var(--bn-ink-3); }
-.pricing-why { font-style: italic; color: var(--bn-ink-2); max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
-
-/* THE TICK IS IN A COLUMN OF ITS OWN, headed Send, before the photograph (list.html). The track is a variable so every template above takes it
-   or leaves it; the label is the target (40px) and the box inside it stays the kit's. A row with no tick still draws the cell, so the tracks never shift. */
-.pricing-list[data-send='some'] { --pricing-send: 40px; }
-.pricing-send { display: flex; justify-content: center; }
-.pricing-caption .pricing-send { text-align: center; }
-.pricing-tick { justify-content: center; min-width: var(--bn-8); min-height: var(--bn-8); cursor: pointer; flex: none; }
-/* WHY THE PRICE IS SUGGESTED, one line under the facts. A move that needs the owner reads in the warn tone. */
-.pricing-reason { font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); min-width: 0; }
-/* A ROW IS TWO LINES on a desk: the name line with its figures, then the reason across the columns up to
-   Trend. A phone column places its cells by area instead. */
-@container bn-page (min-width: 560px) {
-  .pricing-list[data-copies='some'] .pricing-row { grid-template-rows: auto auto; }
-  .pricing-list[data-copies='some'] .pricing-row > * { grid-row: 1 / 3; }
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-id,
-  .pricing-list[data-copies='some'] .pricing-refs > .pricing-ref,
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-col-trend { grid-row: 1; }
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-reason { grid-row: 2; grid-column: item / reason-end; }
-  /* A row with no reason gives its second line to the name and figures, so the price source under the
-     price on a narrow desk adds no height. */
-  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-trend),
-  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) .pricing-refs > .pricing-ref { grid-row: 1 / 3; }
+.pricing-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 1px solid var(--bn-line-strong);
 }
-.pricing-reason[data-tone='warn'] { color: var(--bn-warn); }
+.pricing-none { display: flex; align-items: center; gap: var(--bn-2); margin: 0; padding: var(--bn-3) 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+.pricing-none .bn-icon { color: var(--bn-ok); }
+.pricing-fold { align-self: stretch; justify-content: flex-start; min-height: var(--bn-control-h-lg); border-radius: 0; color: var(--bn-accent); font-weight: 600; }
+.pricing-rest { display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; }
+.pricing-rest .pricing-filterbar { margin-bottom: 0; }
 
-/* MARKET AND LOWEST ARE COLUMNS ON A DESK: the wrapper draws no box, so its two cells are the row's own. A narrow desk gives it a line under the facts (below). */
-.pricing-refs { display: contents; }
-.pricing-ref { position: relative; text-align: center; font-size: var(--bn-fs-md); color: var(--bn-ink); white-space: nowrap; }
-.pricing-ref[data-empty='true'] { color: var(--bn-ink-3); }
-.pricing-ref-label { display: none; }
-/* THE AGE OF A FIGURE, UNDER IT, IN THE WARN TONE. Its line is always there, drawn or not (D313). */
-.pricing-ref-age { position: absolute; inset-inline: 0; top: 100%; white-space: nowrap; font-size: var(--bn-fs-xs); line-height: var(--bn-lh-snug); color: var(--bn-warn); }
-/* THE RANGE'S TWO FIGURES, one over the other: the lowest sale, then the highest. */
-.pricing-row .pricing-col-range { font-size: var(--bn-fs-sm); line-height: var(--bn-lh-snug); }
-.pricing-range-line { display: block; white-space: nowrap; }
-.pricing-col-trend { min-width: 0; overflow: hidden; }
-
-.pricing-qty { display: flex; justify-content: flex-end; }
-.pricing-qty .pricing-qty-input {
-  width: 56px;
-  min-height: var(--bn-control-h-sm);
+/* THE SUMMARY LINE: the rest of the list, closed, in one line. */
+.pricing-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--bn-2);
+  flex-wrap: wrap;
+  min-height: var(--bn-control-h-lg);
+  min-width: 0;
+  padding: var(--bn-1) var(--bn-1) var(--bn-1) var(--bn-4);
+  border-radius: var(--bn-r-lg);
+  background: var(--bn-surface);
+  box-shadow: var(--bn-shadow-1);
+  font-size: var(--bn-fs-md);
+  color: var(--bn-ink-2);
+}
+.pricing-summary-lead { flex: none; font-weight: 600; color: var(--bn-ink); white-space: nowrap; }
+.pricing-summary-chips { display: flex; flex: 1 1 0; flex-wrap: wrap; gap: var(--bn-1); min-width: 0; }
+.pricing-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--bn-1);
+  min-height: var(--bn-control-h-lg);
   padding: 0 var(--bn-2);
-  text-align: right;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  border: 0;
+  border-radius: var(--bn-r-sm);
+  background: var(--bn-surface-2);
+  font-size: var(--bn-fs-sm);
+  color: var(--bn-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--bn-t-fast) var(--bn-ease);
 }
-.pricing-qty .pricing-qty-input::placeholder { color: var(--bn-ink-2); opacity: 1; }
-.pricing-qty[data-asked='true'] .pricing-qty-input { border-color: var(--bn-accent); color: var(--bn-accent); }
+.pricing-chip:hover { background: var(--bn-line-strong); }
+.pricing-chip b { color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+.pricing-summary-press { flex: none; }
 
-/* ---- the price field: 40px tall, sized for "$999.99" (UX-002), money in the mono face ------- */
-.pricing-price { display: flex; flex-direction: column; align-items: stretch; gap: var(--bn-0-5); min-width: 0; }
-/* ONE HEIGHT FOR THE PRICE CELL IN EVERY STATE (D118): a held row, a typed one and one carrying
-   a note stand exactly as tall, so no state moves the rows under it. */
-.pricing-list .pricing-price { height: calc(var(--bn-8) + var(--bn-4)); justify-content: flex-start; }
+/* ---- one row: the tick, the name, the one price, the short reason, the presses -------------------
+   ONE LINE, 44px. Every cell that holds words is `min-width: 0` and ends in an ellipsis, so a long name or reason is cut, never
+   wrapped and never run into its neighbour. */
+.pricing-item { display: flex; flex-direction: column; min-width: 0; border-bottom: 1px solid var(--bn-line); }
+.pricing-item[data-open='true'] { background: var(--bn-accent-tint); }
+.pricing-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--bn-8) minmax(0, 26rem) 8.5rem minmax(0, 1fr) calc(2 * var(--bn-8) + var(--bn-1));
+  align-items: center;
+  column-gap: var(--bn-2);
+  height: 44px;
+  transition: background-color var(--bn-t-fast) var(--bn-ease);
+}
+.pricing-row:hover { background: var(--bn-hover); }
+.pricing-row[data-cap='full'] .pricing-id { opacity: 0.72; }
+.pricing-row input,
+.pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
+/* A NARROW COLUMN: the name and the reason share what the price leaves, the name taking the larger part. */
+@container bn-page (max-width: 899px) {
+  .pricing-row { grid-template-columns: var(--bn-8) minmax(0, 1fr) 7rem minmax(6rem, 0.6fr) calc(2 * var(--bn-8) + var(--bn-1)); }
+}
+
+.pricing-send { display: flex; justify-content: center; }
+.pricing-tick { justify-content: center; min-width: var(--bn-8); min-height: var(--bn-8); cursor: pointer; flex: none; }
+
+.pricing-id { display: flex; align-items: baseline; gap: var(--bn-2); min-width: 0; }
+.pricing-name-line { display: flex; min-width: 0; }
+.pricing-name {
+  display: block;
+  min-width: 0;
+  font-size: var(--bn-fs-base);
+  font-weight: 600;
+  color: var(--bn-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* ONE LINE CENTRED IN THE ROW, at every pointer: a coarse pointer gives a link a 40px press height. */
+  line-height: var(--bn-control-h-lg);
+  height: var(--bn-control-h-lg);
+}
+.pricing-name-none { font-weight: 500; font-style: italic; color: var(--bn-ink-2); padding-right: var(--bn-0-5); }
+/* "NEAR MINT" STAYS ON EVERY ROW (the owner's ruling, D137), after the name, never cut with it. */
+.pricing-cond { flex: none; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+
+.pricing-reason {
+  display: block;
+  min-width: 0;
+  padding-left: var(--bn-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--bn-fs-md);
+  color: var(--bn-ink-3);
+}
+.pricing-reason::first-letter { text-transform: uppercase; }
+.pricing-reason[data-tone='warn'] { color: var(--bn-pill-ink-warn); }
+
+/* ---- the price field: sized for "$999.99" (UX-002), money in the mono face -------------------------- */
+.pricing-price { display: flex; align-items: center; min-width: 0; }
 .pricing-field {
   position: relative;
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: var(--bn-1);
-  height: var(--bn-8);
+  min-width: 0;
+  height: var(--bn-control-h);
   padding: 0 var(--bn-2) 0 var(--bn-3);
-  border-radius: var(--bn-r);
+  border-radius: var(--bn-r-sm);
   border: 1.5px solid var(--bn-line-strong);
   background: var(--bn-surface);
   cursor: text;
   transition: border-color var(--bn-t-fast) var(--bn-ease), box-shadow var(--bn-t-fast) var(--bn-ease), background-color var(--bn-t-fast) var(--bn-ease);
+}
+@media (hover: none) and (pointer: coarse) {
+  .pricing-field { height: var(--bn-control-h-lg); }
 }
 .pricing-currency { font-family: var(--bn-font-mono); font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink-3); }
 .pricing-input {
@@ -359,13 +255,16 @@ span.pricing-thumb { cursor: default; }
 }
 .pricing-price[data-answer='suggested'] .pricing-field { border-style: dashed; background: var(--bn-surface-2); }
 .pricing-price[data-answer='suggested'] .pricing-input { color: var(--bn-ink-2); font-weight: 500; }
-.pricing-price[data-answer='typed'] .pricing-field { border-color: var(--bn-ink-4); }
+.pricing-price[data-answer='typed'] .pricing-field { border-color: var(--bn-ok); }
 .pricing-price[data-answer='typed'] .pricing-price-check { opacity: 1; }
+/* COLOUR MARKS A ROW THAT CANNOT GO: no price yet. */
+.pricing-price[data-need='true'] .pricing-field { border-color: var(--bn-warn); }
 .pricing-field:hover { border-color: var(--bn-ink-4); }
-/* THE FOCUS RING (D50, UX-073): both answer states are named so focus always wins. */
+/* THE FOCUS RING (D50, UX-073): every answer state is named so focus always wins. */
 .pricing-field:focus-within,
 .pricing-price[data-answer='suggested'] .pricing-field:focus-within,
-.pricing-price[data-answer='typed'] .pricing-field:focus-within {
+.pricing-price[data-answer='typed'] .pricing-field:focus-within,
+.pricing-price[data-need='true'] .pricing-field:focus-within {
   border-style: solid;
   border-color: var(--bn-accent);
   background: var(--bn-surface);
@@ -377,50 +276,82 @@ span.pricing-thumb { cursor: default; }
   0% { background-color: var(--bn-accent-tint-2); border-color: var(--bn-accent); }
   100% { background-color: var(--bn-surface-2); }
 }
-/* THE LOCKED PILL AND THE HELD PILL ARE ONE SHAPE, and only their tint differs: no icon, `--bn-2` side padding,
-   words that may wrap to a second line inside the 128px column so a wider font never clips them. Two lines of
-   --bn-fs-sm at --bn-lh-snug fit the pill's fixed height, so the row stays still. `flex: none` keeps the pill
-   from growing or shrinking inside its column. */
+/* THE LOCKED PILL AND THE HELD PILL ARE ONE SHAPE, and only their tint differs: one line, cut with an ellipsis. */
 .pricing-locked,
 .pricing-held {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  height: var(--bn-8);
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--bn-control-h);
   padding: 0 var(--bn-2);
-  border-radius: var(--bn-r);
+  border-radius: var(--bn-r-sm);
   font-size: var(--bn-fs-sm);
-  white-space: normal;
+  line-height: var(--bn-control-h);
+  white-space: nowrap;
   text-align: center;
-  line-height: var(--bn-lh-snug);
   overflow: hidden;
-  max-width: 100%;
+  text-overflow: ellipsis;
 }
 .pricing-locked { background: var(--bn-surface-2); color: var(--bn-ink-3); }
-.pricing-held {
-  background: var(--bn-warn-tint);
-  color: var(--bn-ink-2);
-  font-weight: 600;
-}
-/* THE NOTE NEVER MOVES THE PILL (D118, and the owner's review, 2026-09-26): `.pricing-price`
-   reserves ONE FIXED HEIGHT for every answer state — locked, held, typed, suggested — so the
-   pill (or the field) always starts at the same top edge whether or not a note draws under
-   it. See `.pricing-list .pricing-price` above: `justify-content: flex-start` inside that
-   fixed box, never `center`, is what keeps a state with no note from sitting any lower than
-   one that has one. */
-.pricing-state { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pricing-held { background: var(--bn-warn-tint); color: var(--bn-ink-2); font-weight: 600; }
+/* A REFUSAL NOTE STANDS UNDER ITS ROW, in the flow, and wraps rather than clips: it is the one thing the owner must read. */
+.pricing-state { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
 .pricing-state-ok { color: var(--bn-ok); }
 .pricing-state-warn { color: var(--bn-warn); }
-/* ONE LOCK TREATMENT IN EITHER STATE (the owner's review, 2026-09-26: "the lock is a tinted
-   square in one state and bare in the other"). `IconButton`'s shared `aria-pressed` style
-   (kit.css) tints a toggle's pressed state everywhere else in the app, and that reads fine on
-   its own — but here it sits right beside a Held pill that ALREADY carries the tint, so the
-   held row draws two matching tinted chips in a row and the ready row draws none, and the
-   control itself looks like a different shape depending on the card. Bare in both states; the
-   icon alone (lock vs unlock) already says which one this is. */
+.pricing-refusal { margin: 0; padding: 0 var(--bn-3) var(--bn-2) calc(var(--bn-8) + var(--bn-2)); font-size: var(--bn-fs-sm); }
+
+/* ONE LOCK TREATMENT IN EITHER STATE: bare in both; the icon alone says which one this is. */
 .pricing-acts { display: flex; align-items: center; justify-content: flex-end; }
 .pricing-row .pricing-hold[aria-pressed='true'] { background: transparent; color: var(--bn-ink-2); }
+.pricing-more[aria-expanded='true'] { background: var(--bn-accent-tint); color: var(--bn-accent); }
+
+/* ---- a row's details: under the row (`DISCLOSURE` 'in-place') or in a side sheet ('sheet') ---------- */
+.pricing-details { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; padding: var(--bn-2) var(--bn-3) var(--bn-4) calc(var(--bn-8) + var(--bn-2)); }
+.pricing-item .pricing-details { border-top: 1px solid var(--bn-line); }
+.pricing-details-reason { margin: 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+.pricing-details-reason::first-letter { text-transform: uppercase; }
+.pricing-details-body { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; }
+.pricing-details-top { display: flex; gap: var(--bn-4); align-items: flex-start; min-width: 0; }
+.pricing-details-photo { display: flex; flex-direction: column; gap: var(--bn-1); align-items: flex-start; }
+.pricing-details-photo .pricing-thumb { height: calc(var(--pricing-thumb-w) * 7 / 5); }
+.pricing-facts { flex: 1 1 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--bn-1) var(--bn-3); margin: 0; font-size: var(--bn-fs-md); align-content: start; min-width: 0; }
+.pricing-facts dt { color: var(--bn-ink-3); white-space: nowrap; }
+.pricing-facts dd { margin: 0; min-width: 0; color: var(--bn-ink); }
+.pricing-details-copies { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1) var(--bn-3); }
+.pricing-ref-age { font-size: var(--bn-fs-xs); color: var(--bn-warn); }
+.pricing-qty-input { width: 64px; min-height: var(--bn-control-h-sm); padding: 0 var(--bn-2); text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pricing-qty-input::placeholder { color: var(--bn-ink-2); opacity: 1; }
+.pricing-removed { display: inline-flex; align-items: center; gap: var(--bn-2); color: var(--bn-ink-2); }
+.pricing-live { color: var(--bn-ink-2); }
+.pricing-live[data-none='true'] { color: var(--bn-ink-3); }
+.pricing-why { font-style: italic; color: var(--bn-ink-2); }
+.pricing-details-acts { display: flex; flex-wrap: wrap; gap: var(--bn-2); }
+/* THE CHART HOLDS ITS BOX FROM THE FIRST PAINT (D313): the history loads into it without moving the details. */
+.pricing-chart { min-height: 140px; min-width: 0; }
+.pricing-chart > svg { display: block; width: 100%; height: auto; }
+.pricing-chart-none { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.pricing-thumb {
+  position: relative;
+  width: var(--pricing-thumb-w, 64px);
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--bn-r-sm);
+  overflow: hidden;
+  background: var(--bn-surface-2);
+  box-shadow: inset 0 0 0 1px var(--bn-line);
+  display: grid;
+  place-items: center;
+  color: var(--bn-ink-4);
+  cursor: pointer;
+  transition: box-shadow var(--bn-t) var(--bn-ease);
+}
+.pricing-details .pricing-thumb { --pricing-thumb-w: 64px; }
+.pricing-thumb img { object-position: 50% 40%; }
+button.pricing-thumb:hover { box-shadow: var(--bn-shadow-2); }
+span.pricing-thumb { cursor: default; }
+/* In a side sheet the details have the sheet's own padding. */
+.bn-overlay .pricing-details { padding: 0; }
 
 /* ---- the popovers and sheets ----------------------------------------------------------------- */
 .pricing-runs { display: flex; flex-direction: column; gap: var(--bn-2); min-width: 18rem; padding: var(--bn-2); }
@@ -509,92 +440,8 @@ span.pricing-thumb { cursor: default; }
 .pricing-photo-frame img { display: block; width: 100%; height: auto; aspect-ratio: auto 9 / 16; }
 .pricing-photo-caption { display: flex; justify-content: space-between; gap: var(--bn-2); margin: 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
 
-/* ---- 899 and narrower: the trend leaves the row (the product view has it), and Market and Lowest stop being columns --
-   The history door takes 40px beside the lock, so the price column gives 16px back and the gap 4px: the name keeps the width its meta line needs. */
-@container bn-page (max-width: 899px) {
-  .pricing-caption,
-  .pricing-row { grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 60px [reason-end] 112px 80px; column-gap: var(--bn-2); }
-  .pricing-caption,
-  .pricing-row { --pricing-to-w: 0px; }
-  .pricing-to,
-  .pricing-caption .pricing-col-src { display: none; }
-  .pricing-list[data-copies='none'] .pricing-caption,
-  .pricing-list[data-copies='none'] .pricing-row { grid-template-columns: var(--pricing-send,) [item] minmax(0, 1fr) 112px 80px; }
-  .pricing-col-low,
-  .pricing-col-trend,
-  .pricing-caption .pricing-col-market { display: none; }
-}
-
-/* ---- a narrow desk: the price source sits under the price, as its own grid line ----------
-   Market and Lowest are one labelled line under the facts, from the item's left edge (list notes item 16), and the reason is the line under them.
-   Their sort is reached through the sort menu, since their headers went with their columns. */
-@container bn-page (min-width: 560px) and (max-width: 899px) {
-  .pricing-list .pricing-row > .pricing-refs { display: flex; flex-wrap: wrap; column-gap: var(--bn-3); grid-row: 2; grid-column: item / reason-end; min-width: 0; align-self: start; font-size: var(--bn-fs-sm); }
-  .pricing-list[data-copies='none'] .pricing-row > .pricing-refs { grid-column: item / -1; }
-  .pricing-refs .pricing-ref { display: block; text-align: left; font-size: var(--bn-fs-sm); }
-  .pricing-refs .pricing-col-low { display: block; }
-  .pricing-refs .pricing-ref-label { display: inline; color: var(--bn-ink-3); }
-  .pricing-refs .pricing-ref-age { position: static; display: inline; margin-left: var(--bn-1); }
-  .pricing-list[data-now='some'] .pricing-caption,
-  .pricing-list[data-now='some'] .pricing-row { grid-template-columns: var(--pricing-send,) var(--pricing-thumb-w) [item] minmax(0, 1fr) 60px auto [reason-end] 112px 80px; }
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-col-price,
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-now { grid-row: 1; align-self: end; }
-  /* The reason runs under Qty and Now too, so they keep to the name line. */
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-col-qty { grid-row: 1; align-self: end; height: calc(var(--bn-8) + var(--bn-4)); padding-bottom: var(--bn-4); align-items: center; }
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-col-src { grid-row: 2; grid-column: -3 / -2; justify-self: end; align-self: start; }
-  /* THREE LINES A ROW: the item, the references, the reason. The tick and the photograph span them; the id and the buttons keep the first. */
-  .pricing-list[data-copies='some'] .pricing-row > :is(.pricing-send, .pricing-thumb) { grid-row: 1 / 4; }
-  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-trend) { grid-row: 1; }
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-reason { grid-row: 3; }
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-acts { grid-row: 1; align-self: end; height: calc(var(--bn-8) + var(--bn-4)); padding-bottom: var(--bn-4); }
-}
-
-/* ---- a phone column: two lines a row, the field on the right with Market under it ---------- */
-@container bn-page (max-width: 559px) {
-  .pricing-caption { display: none; }
-  .pricing-row,
-  .pricing-list[data-copies='none'] .pricing-row,
-  .pricing-list[data-now='some'] .pricing-row {
-    grid-template-columns: var(--pricing-thumb-w) minmax(0, 1fr) 112px 80px;
-    grid-template-areas:
-      'thumb id price hold'
-      'thumb id market qty'
-      'thumb id src src'
-      'thumb reason reason reason';
-    row-gap: var(--bn-0-5);
-    column-gap: var(--bn-2);
-    padding-inline: var(--bn-2);
-  }
-  .pricing-list[data-send='some'] .pricing-row {
-    grid-template-areas:
-      'tick id price hold'
-      'thumb id market qty'
-      'thumb id src src'
-      'thumb reason reason reason';
-  }
-  .pricing-list[data-copies='none'] .pricing-row {
-    grid-template-columns: minmax(0, 1fr) 112px 80px;
-    grid-template-areas:
-      'id price hold'
-      'id market market';
-  }
-  .pricing-thumb { grid-area: thumb; }
-  .pricing-send { grid-area: tick; }
-  .pricing-id { grid-area: id; }
-  .pricing-col-price { grid-area: price; }
-  .pricing-row .pricing-acts { grid-area: hold; }
-  .pricing-col-market { grid-area: market; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
-  .pricing-col-qty { grid-area: qty; }
-  .pricing-col-src { grid-area: src; }
-  .pricing-row > .pricing-reason { grid-area: reason; }
-  .pricing-now { display: none; }
-  .pricing-ref-label { display: inline; }
-  .pricing-ref-age { position: static; min-height: 1.25em; }
-  .pricing-qty .pricing-qty-input { width: 40px; padding: 0 var(--bn-1); }
-  .pricing-rarity { display: none; }
-}
-
-/* ---- a phone: the bar is one line pinned above the tab bar (Q4) ---------------------------- */
+/* ---- a phone: the read view's bar is one line pinned above the tab bar (Q4) ------------------------
+   The send bar of the one list is `.send-act`, sticky at the top at every width. */
 @media (max-width: 639px) {
   .pricing-bar {
     position: fixed;
@@ -609,18 +456,10 @@ span.pricing-thumb { cursor: default; }
     border-bottom: 0;
     box-shadow: var(--bn-shadow-2);
   }
-  .pricing-bar-says, .pricing-tally { display: none; }
-  .pricing-bar:has(.pricing-tally) .send-more-press { display: inline-flex; }
-  .pricing-bar:has(.pricing-tally) .send-act:not([data-more='open']) .send-door { display: none; }
-  .pricing-bar .send-card, .pricing-bar:has(.pricing-tally) .send-card { flex: 1 1 auto; }
-  .pricing-body { padding-bottom: calc(var(--pricing-bar-h, 0px) + var(--bn-4)); }
-  /* FINDING #9 (the Opus review round, re-fixed in the delta review): at 390 the fixed
-     `.pricing-bar` sits above the phone tab bar, and a toast's own default `bottom` put its
-     Undo UNDER that bar — a fade-out tap aimed at Undo landed on Send instead. Cleared by the
-     bar's own measured height (`--pricing-bar-h`, set in Pricing.tsx) plus a floor's worth of
-     breathing room, so the toast always clears whatever the bar is showing (Send N copies,
-     or the collapsed one-line phone shape). Re-keyed off `.pricing-bar` — pr3's own rename of
-     `.pricing-ship`, which is why this rule went missing the first time. */
+  .pricing-bar-says { display: none; }
+  .pricing-bar .send-card { flex: 1 1 auto; }
+  .pricing-body:has(> .pricing-bar) { padding-bottom: calc(var(--pricing-bar-h, 0px) + var(--bn-4)); }
+  /* A toast clears the pinned bar, by its own measured height (`--pricing-bar-h`, set in Pricing.tsx), so its Undo is never under Send. */
   body:has(.pricing-bar) .bn-toasts {
     bottom: calc(64px + env(safe-area-inset-bottom) + var(--bn-2) + var(--pricing-bar-h, 0px) + var(--bn-4));
   }
@@ -638,13 +477,6 @@ span.pricing-thumb { cursor: default; }
 .pricing-rule-says { margin: 0; min-height: calc(3 * var(--bn-lh-base) * 1em); line-height: var(--bn-lh-base); padding: 0 var(--bn-3) 0 calc(var(--bn-3) + 28px + var(--bn-3)); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .pricing-rule-row > .pricing-custom { padding: var(--bn-2) var(--bn-3) 0 calc(var(--bn-3) + 28px + var(--bn-3)); }
 
-/* A NARROW DESK COLUMN KEEPS THE BAR ONE LINE TOO (Q4): below the 899px tier the two quiet
-   doors sit behind More, as they do on a phone. */
-@container bn-page (max-width: 899px) {
-  .pricing-bar .send-more-press { display: inline-flex; flex: none; }
-  .pricing-bar .send-act:not([data-more='open']) .send-door { display: none; }
-}
-
 /* ONE LINE PER KEPT CLEAR (the owner's standing undo ruling, "Anytime, from a history"). */
 .pricing-restore-clear-row {
   display: block;
@@ -660,31 +492,3 @@ span.pricing-thumb { cursor: default; }
 .pricing-figures-parts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 .pricing-figures-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .pricing-value-line { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
-/* WHAT TCGPLAYER HOLDS NOW and an arrow, up to the field, on the field's line. The track is `auto`, and every row draws the same
-   hidden ghost of the widest price a row shows ("$9,999.99", mono as `.bn-money`), plus the arrow where it is drawn, so the track is
-   as wide as the text needs and one width down the list: no column moves, and nothing is cut. The caption's cell draws the ghost alone. */
-.pricing-now {
-  display: grid;
-  grid-template-columns: max-content;
-  justify-content: end;
-  align-items: center;
-  /* The price cell's own height, with the field's line on top, so "Now" sits level with the field. */
-  height: calc(var(--bn-8) + var(--bn-4));
-  padding-bottom: var(--bn-4);
-}
-.pricing-now > * { grid-area: 1 / 1; }
-.pricing-now-line { display: flex; align-items: center; justify-content: flex-end; gap: var(--bn-2); }
-.pricing-now-ghost {
-  visibility: hidden;
-  white-space: pre;
-  padding-inline-end: var(--pricing-to-w);
-  font: 400 var(--bn-fs-sm) / 1 var(--bn-font-ui);
-  letter-spacing: normal;
-  text-transform: none;
-  font-variant-numeric: tabular-nums;
-}
-.pricing-now-ghost::before { content: 'Now '; }
-.pricing-now-ghost::after { content: '$9,999.99'; font-family: var(--bn-font-mono); font-weight: 600; }
-.pricing-was { flex: none; white-space: nowrap; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
-.pricing-to { flex: none; color: var(--bn-ink-4); }
-.pricing-src { display: flex; justify-self: start; min-width: 0; }
