@@ -1,0 +1,3 @@
+#!/bin/sh
+# Red-run helper, never committed: starts the copy's own Vite when red-run copies node_modules without its .bin links.
+exec node "$(dirname "$0")/../../node_modules/vite/bin/vite.js" "$@"
