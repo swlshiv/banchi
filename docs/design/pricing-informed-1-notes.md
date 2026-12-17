@@ -57,7 +57,7 @@ Needs You in `s=open`.
    the trend, the live count, "Removed by You" with Unhold, "Prices and Sales" (`T`) and Photos.
    Gain: no layer over the list. Loss: focus no longer opens the history card. Departs from:
    `docs/specs/stale-listings.md` section 7b "The row as it opens" (Market, Lowest, Range 7d on
-   the row) and the floating history card (spec section 9c, `PricingFloat` with `app/src/HistoryFloat.tsx`), which opens on price focus. Owner grant:
+   the row) and the floating history card (`docs/specs/pricing-suggest.md` section 9c, `PricingFloat` with `app/src/HistoryFloat.tsx`), which opens on price focus. Owner grant:
    yes. Pick: as drawn.
 5. **The short reason (option `short`).** Each Needs You row says why it waits in three words or
    so: "Worth $25 or more", "Falls past your 25%", "Rise held at your 25%", "No market price",
@@ -77,8 +77,8 @@ Needs You in `s=open`.
    Options, as today. The figures (new, rises, falls, typed) move to one line under the bar, in
    the flow, so they scroll away. The kept-off count leaves the figures, because the Everything
    Else line carries it. Gain: 60px sticky, not 214px. Loss: the figures are not in view while
-   the owner scrolls. Departs from: `docs/design/pricing-suggest/list-notes.md` item 13 (the
-   figures in the sticky bar). Owner grant: yes. Pick: as drawn.
+   the owner scrolls. Departs from: `docs/design/pricing-suggest/list-notes.md` items 13 (the
+   figures in the sticky bar) and 12 (the kept-off count as the bar's last figure). Owner grant: yes. Pick: as drawn.
 8. **The press label at 820.** "Send 282 SKUs, 554 Live Copies Move". Today's full label, "Send
    All 282 SKUs, 554 Live Copies Move to New Prices", does not fit one line beside the verdict.
    The label still names the live copies it moves. Departs from: `SendCard.tsx` `SendCard`, the
@@ -110,8 +110,8 @@ Needs You in `s=open`.
     rows in every group, and opens Everything Else while it holds a query. Run picker ("All"),
     search, Filter and Sort keep their kit controls (`FilterBar`). The lens and kind segments
     (`Pricing.tsx`, the `toolbar`) move into Filter as facets. Today's "Show Kept Off (38)" press
-    becomes the Kept Off group under Everything Else. Departs from: `docs/design/pricing-suggest/list-notes.md`
-    item 12 (the kept-off rows draw only behind their own press). Pick: as drawn.
+    becomes the Kept Off group under Everything Else. Departs from: `Pricing.tsx` `keptPress`
+    (the kept-off rows draw only behind their own press). Pick: as drawn.
 14. **A suggestion's field says whether it goes.** In Needs You a suggested price that is not
     ticked has a dashed accent edge. Ticked, it takes the accent fill, so the fill means "this
     goes". The From pill no longer says "Suggested" on every row; Rule, Floor, You, Live and No
