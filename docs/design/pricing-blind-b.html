@@ -1,0 +1,1561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pricing sorting bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ---------- tokens ---------- */
+:root{
+  color-scheme:light;
+  --bg:#E6EAE7; --surface:#FAFBFA; --surface-2:#F0F3F1; --sunk:#DCE1DE;
+  --ink:#131A17; --ink-2:#47534E; --ink-3:#66726D; --line:#C6CEC9; --line-2:#DAE0DC;
+  --accent:#2343C2; --accent-ink:#FFFFFF; --accent-soft:#E1E7FB;
+  --needs:#B3410D; --needs-soft:#FBE6DA;
+  --sugg:#0A6F64; --sugg-soft:#D9F0EC;
+  --rule:#2343C2; --rule-soft:#E1E7FB;
+  --you:#7F23A5; --you-soft:#F1E1F7;
+  --floor:#855C00; --floor-soft:#F5EACD;
+  --live:#47534E; --live-soft:#E3E8E5;
+  --kept:#584F6E; --kept-soft:#E8E5EF;
+  --ok:#1B743B; --ok-soft:#DDF1E3; --err:#B02318; --err-soft:#FBE2DE;
+  --dev-bg:#2A2F2D; --dev-ink:#E9EDEB;
+  --r-s:4px; --r-m:8px;
+  --row:58px;
+  --gut:24px;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0E1311; --surface:#161C1A; --surface-2:#1C2421; --sunk:#111715;
+    --ink:#E3E9E6; --ink-2:#A6B2AD; --ink-3:#86928D; --line:#2E3834; --line-2:#242D2A;
+    --accent:#90A7FF; --accent-ink:#0E1311; --accent-soft:#1D2648;
+    --needs:#FF9C68; --needs-soft:#3A2116;
+    --sugg:#5ED2C1; --sugg-soft:#12302B;
+    --rule:#90A7FF; --rule-soft:#1D2648;
+    --you:#D69DF2; --you-soft:#2E1C3A;
+    --floor:#E8C160; --floor-soft:#33290F;
+    --live:#A6B2AD; --live-soft:#222B28;
+    --kept:#BCB2D8; --kept-soft:#26223A;
+    --ok:#6CD18E; --ok-soft:#14301E; --err:#FF8D82; --err-soft:#3B1A17;
+    --dev-bg:#000000; --dev-ink:#D7DEDA;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0E1311; --surface:#161C1A; --surface-2:#1C2421; --sunk:#111715;
+  --ink:#E3E9E6; --ink-2:#A6B2AD; --ink-3:#86928D; --line:#2E3834; --line-2:#242D2A;
+  --accent:#90A7FF; --accent-ink:#0E1311; --accent-soft:#1D2648;
+  --needs:#FF9C68; --needs-soft:#3A2116;
+  --sugg:#5ED2C1; --sugg-soft:#12302B;
+  --rule:#90A7FF; --rule-soft:#1D2648;
+  --you:#D69DF2; --you-soft:#2E1C3A;
+  --floor:#E8C160; --floor-soft:#33290F;
+  --live:#A6B2AD; --live-soft:#222B28;
+  --kept:#BCB2D8; --kept-soft:#26223A;
+  --ok:#6CD18E; --ok-soft:#14301E; --err:#FF8D82; --err-soft:#3B1A17;
+  --dev-bg:#000000; --dev-ink:#D7DEDA;
+}
+
+/* ---------- base ---------- */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;overflow-x:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3,h4,p{margin:0}
+a{color:var(--accent)}
+.wrap{max-width:1440px;margin:0 auto;padding:0 var(--gut)}
+@media (max-width:900px){:root{--gut:16px;--row:64px}}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.muted{color:var(--ink-2)}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-s);padding:6px 11px;font-weight:500;font-size:14px;line-height:1.2;white-space:nowrap;text-decoration:none;color:var(--ink)}
+.btn:hover{border-color:var(--ink-3)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.big{padding:11px 18px;font-size:16px}
+.btn.quiet{border-color:transparent;background:transparent;padding:6px 8px}
+.btn.quiet:hover{background:var(--surface-2)}
+.btn[aria-expanded="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:2px;font-weight:500}
+kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:2px 4px;color:var(--ink-2);background:var(--surface)}
+
+/* source tags: where each price came from */
+.src{display:inline-block;font-size:12px;font-weight:600;padding:1px 6px;border-radius:3px;line-height:1.5;white-space:nowrap}
+.src-Rule{color:var(--rule);background:var(--rule-soft)}
+.src-You{color:var(--you);background:var(--you-soft)}
+.src-Floor{color:var(--floor);background:var(--floor-soft)}
+.src-Suggested{color:var(--sugg);background:var(--sugg-soft)}
+.src-Live{color:var(--live);background:var(--live-soft)}
+.src-Kept{color:var(--kept);background:var(--kept-soft)}
+.src-None{color:var(--needs);background:var(--needs-soft)}
+.flag{display:inline-block;font-size:12px;font-weight:500;color:var(--needs);border:1px solid currentColor;border-radius:3px;padding:0 5px;line-height:1.5;white-space:nowrap;margin:0 0 4px 4px}
+
+/* ---------- dev strip + sample ---------- */
+.dev{background:var(--dev-bg);color:var(--dev-ink);font-size:12px}
+.dev .wrap{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding-top:6px;padding-bottom:6px}
+.dev button{background:transparent;border:1px solid #5b6662;color:inherit;border-radius:3px;padding:2px 7px;font-size:12px}
+.dev button[aria-pressed="true"]{background:var(--dev-ink);color:var(--dev-bg)}
+.sample{border:1px dashed var(--ink-3);border-radius:var(--r-s);padding:6px 12px;margin:10px 0 0;font-size:13px;color:var(--ink-2)}
+
+/* ---------- top bar ---------- */
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:18px 0 14px;flex-wrap:wrap}
+.top h1{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1}
+.top .ctx{font-size:14px;color:var(--ink-2);margin-top:6px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fresh{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink-2);min-width:0}
+.fresh .stamp{white-space:nowrap}
+.fresh .bar{width:90px;height:4px;background:var(--line-2);border-radius:2px;overflow:hidden}
+.fresh .bar i{display:block;height:100%;background:var(--accent);width:0}
+
+/* tool shelf: an opened tool sits in the page flow, under the bar */
+.shelf{background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--ink);border-radius:0 0 var(--r-m) var(--r-m);padding:18px 20px 20px;margin-bottom:12px}
+.shelf-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.shelf-head h2{font-size:19px;font-weight:700}
+.shelf-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+@media (max-width:900px){.shelf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0;align-items:flex-start}
+.field>label,.field>.lab{font-weight:600;font-size:14px}
+.field .help{font-size:13px;color:var(--ink-2)}
+.field .bad{font-size:13px;color:var(--err);font-weight:500}
+.opt{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.opt input{margin-top:3px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r-s);overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;background:var(--surface);padding:5px 10px;font-size:13px;font-weight:500;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.inp{border:1px solid var(--line);background:var(--surface);border-radius:var(--r-s);padding:6px 9px;min-width:0}
+.inp:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 2px var(--accent-soft)}
+.money-in{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface);padding-left:8px}
+.money-in span{color:var(--ink-3)}
+.money-in input{border:0;background:transparent;padding:6px 8px 6px 2px;width:80px;outline:none}
+.money-in:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.runs{width:100%;border-collapse:collapse;font-size:14px}
+.runs th{text-align:left;font-weight:600;color:var(--ink-2);font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
+.runs td{padding:7px 8px;border-bottom:1px solid var(--line-2);vertical-align:top}
+.runs td.st{color:var(--ink-2)}
+.runs tr.bad td.st{color:var(--err);font-weight:600}
+
+/* ---------- status band: reserved height, never grows ---------- */
+.band{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:center;height:52px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:14px}
+.band>div{min-width:0;display:flex;align-items:center;gap:10px}
+.band .sys{color:var(--ink-2)}
+.band .sys.err{color:var(--err)}
+.band .sys.warn{color:var(--floor)}
+.band .sys .txt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.band .chg{justify-content:flex-end}
+.band .chg .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ok)}
+.dot.err{background:var(--err)} .dot.warn{background:var(--floor)} .dot.busy{background:var(--accent);animation:pulse 1s infinite alternate}
+@keyframes pulse{to{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.dot.busy{animation:none}}
+@media (max-width:900px){.band{grid-template-columns:1fr;height:92px;gap:4px;align-content:center}.band .chg{justify-content:flex-start}}
+
+/* ---------- dividers: the five stops, drawn as box dividers ---------- */
+.dividers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:18px;align-items:end}
+.tab{position:relative;text-align:left;border:1px solid var(--line);border-bottom:0;background:var(--surface-2);border-radius:var(--r-m) var(--r-m) 0 0;padding:10px 14px 12px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tab::before{content:"";position:absolute;left:-1px;right:-1px;top:-1px;height:4px;border-radius:var(--r-m) var(--r-m) 0 0;background:var(--c)}
+.tab .tl{font-size:14px;font-weight:600;color:var(--ink-2)}
+.tab .tn{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.tab .ts{font-size:13px;color:var(--ink-2);min-height:19px}
+.tab .meter{height:4px;background:var(--line-2);border-radius:2px;overflow:hidden;margin-top:6px}
+.tab .meter i{display:block;height:100%;background:var(--c)}
+.tab[aria-selected="true"]{background:var(--surface);padding-bottom:18px;margin-bottom:-1px;z-index:1}
+.tab[aria-selected="true"] .tl{color:var(--ink)}
+.tab[data-stop="needs"]{--c:var(--needs)} .tab[data-stop="sugg"]{--c:var(--sugg)} .tab[data-stop="rule"]{--c:var(--rule)} .tab[data-stop="kept"]{--c:var(--kept)} .tab[data-stop="send"]{--c:var(--ink)}
+@media (max-width:900px){.tab{padding:8px 10px 10px}.tab .tn{font-size:24px}.tab .tl{font-size:13px}.tab .ts{font-size:12px}}
+
+/* ---------- body: stop + send slip ---------- */
+.body{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:20px;align-items:start}
+.stop{background:var(--surface);border:1px solid var(--line);border-radius:0 0 var(--r-m) var(--r-m);padding:22px 24px 26px;min-width:0}
+@media (max-width:900px){.body{grid-template-columns:minmax(0,1fr)}.stop{padding:18px 16px 20px}}
+.stop-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:16px}
+.stop-head h2{font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.25;max-width:48ch}
+.stop-head p{color:var(--ink-2);margin-top:4px;max-width:70ch}
+
+/* send slip: the ledger of what goes, beside the work on wide screens */
+.slip{position:sticky;top:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);padding:16px 18px;margin-top:-1px}
+.slip h3{font-size:16px;font-weight:700;margin-bottom:10px}
+.ledger{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;font-size:14px;margin:0}
+.ledger dt{color:var(--ink-2)}
+.ledger dd{margin:0;text-align:right;font-weight:600}
+.ledger .rule{grid-column:1/-1;border-top:1px dashed var(--line);margin:4px 0}
+.slip .block{margin-top:12px;padding:10px 12px;border-radius:var(--r-s);font-size:14px;background:var(--needs-soft);color:var(--ink)}
+.slip .block.err{background:var(--err-soft)}
+.slip .act{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.slip .act .btn{justify-content:center}
+@media (max-width:900px){
+  .slip{position:static;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;margin:0}
+  .slip h3{display:none}
+  .slip .ledger{grid-template-columns:repeat(2,auto minmax(0,1fr));gap:2px 8px;font-size:13px}
+  .slip .ledger dd{text-align:left}
+  .slip .ledger .rule{display:none}
+  .slip .act{margin:0}
+  .slip .block{grid-column:1/-1;margin:0}
+}
+
+/* ---------- filter bar ---------- */
+.filters{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 0 12px;border-top:1px solid var(--line-2)}
+.filters .search{flex:1 1 220px;min-width:160px}
+.filters .count{font-size:13px;color:var(--ink-2);margin-left:auto;white-space:nowrap}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);border-radius:999px;background:var(--surface);padding:3px 10px;font-size:13px}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+
+/* ---------- windowed list: fixed rows, one opened row ---------- */
+.vl{position:relative;height:560px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface);overscroll-behavior:contain}
+@media (max-width:900px){.vl{height:520px}}
+.vl-in{position:relative}
+.vrow{position:absolute;left:0;right:0}
+.row{height:var(--row);display:grid;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid var(--line-2);grid-template-columns:var(--cols)}
+.row:hover{background:var(--surface-2)}
+.vrow.open .row{background:var(--surface-2);border-bottom-color:transparent;box-shadow:inset 4px 0 0 var(--ink)}
+.row.head{background:var(--sunk);font-weight:700;font-size:14px;grid-template-columns:1fr auto;color:var(--ink)}
+.row.head .muted{font-weight:500}
+.row .who{min-width:0}
+.row .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .meta{font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .fig{font-size:14px;text-align:right;white-space:nowrap}
+.row .fig small{display:block;font-size:11px;color:var(--ink-3);line-height:1.1}
+.note{font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;display:block}
+.note.err{color:var(--err);font-weight:500}
+.note.ok{color:var(--ok);font-weight:500}
+.row.held .nm{color:var(--ink-2)}
+.cols-rule{--cols:30px minmax(0,1fr) 66px 66px 76px 150px minmax(0,170px) 62px}
+.cols-sugg{--cols:22px 30px minmax(0,1fr) 170px minmax(0,200px) 150px 62px}
+.cols-kept{--cols:30px minmax(0,1fr) 120px minmax(0,220px) 90px 62px}
+.cols-send{--cols:30px minmax(0,1fr) 150px 110px minmax(0,240px)}
+@media (max-width:900px){
+  .cols-rule{--cols:28px minmax(0,1fr) 140px 58px}
+  .cols-sugg{--cols:20px 28px minmax(0,1fr) 140px 58px}
+  .cols-kept{--cols:28px minmax(0,1fr) 110px 58px}
+  .cols-send{--cols:28px minmax(0,1fr) 150px}
+  .w{display:none !important}
+  .n{display:inline !important}
+}
+.n{display:none}
+.thumb{width:28px;height:39px;border-radius:3px;flex:none;position:relative;overflow:hidden;background:linear-gradient(150deg,hsl(var(--h) 45% 62%),hsl(calc(var(--h) + 40) 40% 38%));box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.thumb::after{content:"";position:absolute;inset:18% 12% 38%;background:rgba(255,255,255,.35);border-radius:2px}
+.thumb.none{background:none;box-shadow:none;border:1px dashed var(--ink-3)}
+.thumb.none::after{display:none}
+.thumb.sealed{border-radius:2px;height:28px}
+.pf{display:flex;align-items:center;gap:6px;min-width:0}
+.pin{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface);padding-left:7px;height:32px;flex:none}
+.pin span{color:var(--ink-3);font-size:14px}
+.pin input{width:62px;border:0;background:transparent;padding:0 6px 0 1px;font-weight:600;outline:none;height:100%}
+.pin:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.pin.err{border-color:var(--err);box-shadow:0 0 0 2px var(--err-soft)}
+.pin.saving{border-style:dashed}
+.openbtn{justify-self:end;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-s);padding:5px 8px;font-size:13px;font-weight:500}
+.openbtn[aria-expanded="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.tick{width:18px;height:18px;accent-color:var(--sugg);margin:0}
+.listempty{padding:40px 24px;text-align:center;color:var(--ink-2)}
+.listempty h3{color:var(--ink);font-size:18px;margin-bottom:6px}
+
+/* ---------- opened item: the sheet that grows out of its own row ---------- */
+.detail{background:var(--surface-2);border-bottom:2px solid var(--ink);box-shadow:inset 4px 0 0 var(--ink);padding:2px 18px 20px 54px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.2fr) minmax(0,.85fr);gap:24px}
+@media (max-width:900px){.detail{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:2px 14px 16px 16px;gap:16px}.detail .d-hist{grid-column:1/-1;order:3;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:4px 18px;align-items:start}.detail .d-hist>h4{grid-column:1/-1}.detail .d-hist .chart{grid-row:span 4}.detail .d-hist .facts{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:6px}}
+.d-title{grid-column:1/-1;display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-top:1px solid var(--line);padding-top:12px}
+.d-title h3{font-size:18px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.d-title .meta{font-size:13px;color:var(--ink-2);margin-top:2px}
+.d-title .flags{text-align:right;flex:none;max-width:45%}
+.d-sec{min-width:0}
+.d-sec h4{font-size:13px;font-weight:700;color:var(--ink-2);margin-bottom:8px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line-2);border:1px solid var(--line-2);border-radius:var(--r-s);overflow:hidden}
+.figs>div{background:var(--surface);padding:7px 9px;min-width:0}
+.figs .k{font-size:12px;color:var(--ink-2);line-height:1.3}
+.figs .v{font-size:16px;font-weight:700}
+.figs .use{margin-top:2px;font-size:12px;border:0;background:none;padding:0;color:var(--accent);font-weight:600}
+.figs .use kbd{margin-left:4px}
+.pricebox{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
+.cmp{font-size:13px;color:var(--ink-2);flex-basis:100%}
+.cmp.err{color:var(--err);font-weight:500}
+.qty{display:inline-flex;align-items:center;gap:6px;font-size:14px}
+.qty button{width:28px;height:28px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-s);font-weight:700}
+.qty b{min-width:22px;text-align:center}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px;font-size:13px}
+.facts div{min-width:0}
+.facts span{display:block;color:var(--ink-2);font-size:12px}
+.facts b{font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.legend button{font-size:12px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:2px 8px;display:inline-flex;align-items:center;gap:5px}
+.legend button[aria-pressed="false"]{opacity:.5;text-decoration:line-through}
+.legend i{width:10px;height:3px;border-radius:2px;display:inline-block}
+.chart{width:100%;height:auto;display:block;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-s)}
+.photo{display:flex;gap:12px;align-items:flex-start}
+.photo.col{flex-direction:column}
+.card-ph{width:92px;aspect-ratio:5/7;border-radius:6px;flex:none;position:relative;background:linear-gradient(155deg,hsl(var(--h) 50% 66%),hsl(calc(var(--h) + 50) 42% 34%));box-shadow:inset 0 0 0 4px rgba(255,255,255,.4)}
+.card-ph::after{content:"";position:absolute;inset:16% 10% 40%;background:rgba(255,255,255,.35);border-radius:3px}
+.card-ph.big{width:150px}
+.card-ph.none{background:var(--surface);border:1px dashed var(--ink-3);box-shadow:none;display:grid;place-items:center;font-size:12px;color:var(--ink-2);text-align:center;padding:6px}
+.card-ph.none::after{display:none}
+.where{font-size:14px;min-width:0}
+.where b{display:block;font-size:16px}
+.stepper{display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap}
+.kv{font-size:13px;color:var(--ink-2);margin-top:10px}
+.kv b{color:var(--ink);font-weight:600}
+.holdform{border:1px solid var(--kept);border-left-width:4px;border-radius:var(--r-s);padding:12px 14px;margin-top:12px;background:var(--surface);display:grid;gap:10px}
+.holdform .opts{display:flex;flex-wrap:wrap;gap:6px}
+.holdform .line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+
+/* ---------- bench: walk the decisions one at a time ---------- */
+.bench{display:grid;grid-template-columns:160px minmax(0,1fr) minmax(0,.95fr);gap:26px;align-items:start}
+@media (max-width:900px){.bench{grid-template-columns:110px minmax(0,1fr);gap:18px}.bench .b-hist{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:4px 18px;align-items:start}.bench .b-hist>h4{grid-column:1/-1}.bench .b-hist .chart{grid-row:span 4}.bench .card-ph.big{width:110px}.bench .stepper .btn{padding:5px 8px}.bench .b-hist .facts{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:6px}}
+.b-pos{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.b-pos p{max-width:60ch}
+.b-pos .prog{flex:0 1 320px;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-2)}
+.b-pos .prog .m{flex:1;height:6px;border-radius:3px;background:var(--line-2);overflow:hidden;min-width:80px}
+.b-pos .prog .m i{display:block;height:100%;background:var(--needs)}
+.b-name{font-size:26px;font-weight:800;letter-spacing:-.015em;line-height:1.15;overflow-wrap:anywhere;margin-top:2px}
+.b-meta{color:var(--ink-2);margin-top:4px;font-size:14px}
+.why{margin-top:14px;padding:10px 12px;border-left:4px solid var(--needs);background:var(--needs-soft);font-size:15px;border-radius:0 var(--r-s) var(--r-s) 0}
+.why.spot{border-left-color:var(--rule);background:var(--rule-soft)}
+.b-price{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.pin.lg{height:46px;padding-left:12px}
+.pin.lg span{font-size:20px}
+.pin.lg input{font-size:22px;width:110px}
+.b-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.b-keys{font-size:12px;color:var(--ink-3);margin-top:12px;line-height:1.9}
+.queue{margin-top:26px;border-top:1px solid var(--line);padding-top:14px}
+.queue-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.queue-head h3{font-size:16px}
+.qlist{position:relative;max-height:300px;overflow:auto;border:1px solid var(--line-2);border-radius:var(--r-s);overscroll-behavior:contain}
+.qrow{display:grid;grid-template-columns:16px minmax(0,1fr) minmax(0,200px) 150px;gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line-2);font-size:14px;width:100%;text-align:left;background:var(--surface);border-left:0;border-right:0;border-top:0}
+.qrow:hover{background:var(--surface-2)}
+.qrow[aria-current="true"]{background:var(--needs-soft);font-weight:600;box-shadow:inset 4px 0 0 var(--needs)}
+.queue.spot .qrow[aria-current="true"]{background:var(--rule-soft);box-shadow:inset 4px 0 0 var(--rule)}
+.qrow .st{width:12px;height:12px;border-radius:50%;border:2px solid var(--ink-3)}
+.qrow .st.done{background:var(--ok);border-color:var(--ok)}
+.qrow .st.held{background:var(--kept);border-color:var(--kept)}
+.qgroup{padding:6px 10px;font-size:13px;font-weight:700;background:var(--sunk);color:var(--ink-2)}
+@media (max-width:900px){.qrow{grid-template-columns:16px minmax(0,1fr) 140px}}
+
+/* ---------- the rule ledger ---------- */
+.bands{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+.bands th{text-align:right;font-size:13px;font-weight:600;color:var(--ink-2);padding:8px 10px;border-bottom:1px solid var(--line)}
+.bands th:first-child,.bands td:first-child{text-align:left}
+.bands td{text-align:right;padding:10px;border-bottom:1px solid var(--line-2)}
+.bands tr.pick td{background:var(--rule-soft)}
+.bands .bar{display:inline-block;height:8px;background:var(--rule);border-radius:2px;vertical-align:middle;margin-right:8px;opacity:.75}
+.bands .lk{background:none;border:0;padding:0;color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.bands tfoot td{font-weight:700;border-bottom:0}
+.trust{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;margin:22px 0 6px}
+@media (max-width:900px){.trust{grid-template-columns:minmax(0,1fr)}}
+.trust h3{font-size:16px;margin-bottom:8px}
+.top8{list-style:none;margin:0;padding:0;border:1px solid var(--line-2);border-radius:var(--r-s)}
+.top8 li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;padding:5px 6px 5px 10px;border-bottom:1px solid var(--line-2);font-size:14px;align-items:center}
+.top8 li:last-child{border-bottom:0}
+.checks{display:grid;gap:8px}
+.check{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line-2);border-radius:var(--r-s);padding:10px 12px;font-size:14px}
+.check b{display:block;font-size:15px}
+.spotwrap{margin-top:22px;padding-top:18px;border-top:2px solid var(--rule)}
+.browsehead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:24px;margin-bottom:4px;flex-wrap:wrap;padding-top:16px;border-top:1px solid var(--line)}
+.browsehead h3{font-size:17px}
+
+/* ---------- send review ---------- */
+.manifest{border:1px solid var(--line);border-radius:var(--r-s)}
+.mline{display:grid;grid-template-columns:minmax(0,1fr) 130px 170px 80px;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line-2);font-size:15px}
+.mline:last-child{border-bottom:0}
+.mline .k b{display:block}
+.mline .k span{font-size:13px;color:var(--ink-2)}
+.mline .v{text-align:right;font-weight:700}
+.mline.off{color:var(--ink-2)}
+.mline>span:last-child{justify-self:end}
+.mopen{background:var(--surface-2);border-bottom:1px solid var(--line-2);padding:4px 14px 12px;box-shadow:inset 4px 0 0 var(--ink)}
+.mopen .row{background:transparent}
+@media (max-width:900px){.mline{grid-template-columns:minmax(0,1fr) 110px 70px}}
+.sendbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:18px;padding:16px;border:2px solid var(--ink);border-radius:var(--r-m)}
+.sendbar p{max-width:60ch}
+.progress{height:10px;border-radius:5px;background:var(--line-2);overflow:hidden;margin:14px 0 8px}
+.progress i{display:block;height:100%;background:var(--accent);transition:width .3s linear}
+@media (prefers-reduced-motion:reduce){.progress i{transition:none}}
+.steps{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px;font-size:14px}
+.steps li{display:flex;gap:10px;align-items:center}
+.steps .s{width:14px;height:14px;border-radius:50%;border:2px solid var(--ink-3);flex:none}
+.steps .s.done{background:var(--ok);border-color:var(--ok)}
+.steps .s.now{border-color:var(--accent);background:var(--accent-soft)}
+.result{border-left:4px solid var(--ok);background:var(--ok-soft);padding:14px 16px;border-radius:0 var(--r-s) var(--r-s) 0}
+.result.err{border-left-color:var(--err);background:var(--err-soft)}
+.result h3{font-size:19px;margin-bottom:4px}
+.refused{width:100%;border-collapse:collapse;font-size:14px;margin-top:14px}
+.refused th{text-align:left;font-size:13px;color:var(--ink-2);font-weight:600;padding:8px;border-bottom:1px solid var(--line)}
+.refused td{padding:10px 8px;border-bottom:1px solid var(--line-2);vertical-align:top}
+.refused td.r{white-space:nowrap;text-align:right}
+
+/* ---------- whole-page states ---------- */
+.state{padding:48px 24px;text-align:center;max-width:620px;margin:0 auto}
+.state h2{font-size:24px;margin-bottom:8px}
+.state p{color:var(--ink-2)}
+.state .acts{display:flex;justify-content:center;gap:8px;margin-top:18px;flex-wrap:wrap}
+.skel{height:14px;border-radius:3px;background:var(--line-2);margin:10px 0}
+.foot{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;color:var(--ink-2);padding:22px 0 40px}
+.foot a{font-weight:500}
+</style>
+</head>
+<body>
+<div class="dev" role="region" aria-label="Mockup controls">
+  <div class="wrap" id="dev"></div>
+</div>
+<div class="wrap">
+  <p class="sample"><b>Sample.</b> Every name, price, count and time on this page is made up. Designer kind: blind.</p>
+  <header class="top" id="top"></header>
+  <div id="shelf"></div>
+  <div class="band" id="band" aria-live="polite"></div>
+  <nav class="dividers" id="dividers" role="tablist" aria-label="Pricing stops"></nav>
+  <div class="body">
+    <main class="stop" id="stop"></main>
+    <aside class="slip" id="slip" aria-label="What the send carries"></aside>
+  </div>
+  <footer class="foot" id="foot"></footer>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+   FAKE SERVER. Generates 1,273 items with a seeded generator and owns
+   all money. The screen never does money arithmetic: it shows the text
+   this module returns.
+   ===================================================================== */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const Server = (()=>{
+  const R = mulberry32(1273);
+  const pick = a => a[Math.floor(R()*a.length)];
+  const ri = (a,b) => a + Math.floor(R()*(b-a+1));
+  const GAMES = [["Starfall Legends",.72],["Wyrmcall",.18],["Spellbound Duel",.10]];
+  const SETS = {
+    "Starfall Legends":["Ashen Meridian","Tidebreak","Crown of Embers","Hollow Orchard","Neon Wilds","Glass Tempest","First Light","Old Harbor"],
+    "Wyrmcall":["Scaled Dawn","Ironroot","Skyfall Vault","Cinder Pact"],
+    "Spellbound Duel":["Arcane Tithe","Moonwell","Saltmarsh Rites","Gilded Hex"]};
+  const A = ["Ember","Tidal","Gale","Thorn","Volt","Frost","Umbra","Lumen","Cinder","Moss","Quill","Brine","Ash","Rook","Sable","Pyre","Glimmer","Hollow","Bramble","Nimbus","Marrow","Vesper"];
+  const B = ["wing","fang","drake","mite","paw","shell","horn","tail","moth","fox","owl","wyrm","sprite","golem","hound","crest","lark"];
+  const V = ["","","","",""," ex"," V"," (Full Art)"," (Reverse Holo)"," Holo"," (Promo)"];
+  const LONG = [" of the Hollow Crown (Alternate Art Secret Rare, Gold Border)"," and the Tidebreak Sentinels (Special Illustration Rare)"," Ascendant, Keeper of the Ninth Orchard Gate (Textured Full Art)"];
+  const SEALED = ["Booster Display (36 packs)","Collector Tin","Build and Battle Box","Three-pack Blister","Elite Trainer Kit"];
+  const CONDS = ["Near Mint","Near Mint","Near Mint","Lightly Played","Moderately Played"];
+  const BOXES = "ABCDEFGH".split("");
+  const TODAY = 349;
+  const game = () => {const r=R(); let s=0; for (const [g,w] of GAMES){s+=w; if(r<s) return g} return GAMES[0][0]};
+  function marketCents(band){
+    if (band==="u1") return ri(8,99);
+    if (band==="1-5") return ri(100,499);
+    if (band==="5-20") return ri(500,1999);
+    if (band==="20-25") return ri(2000,2499);
+    return ri(2500,24000);
+  }
+  function ruleBand(){const r=R(); return r<.55?"u1":r<.8?"1-5":r<.94?"5-20":"20-25"}
+  let seq=0;
+  const RUNS = [];
+  const RUN_ST = ["Never sent","Sent, 4 need a price","Needs a price","12 unsent","Never sent","Sent, 2 need a price","Needs a price","31 unsent","Never sent","Cannot be read","Needs a price","7 unsent"];
+  for (let i=0;i<42;i++){
+    const n = 131+i, work = i<12;
+    RUNS.push({id:"r"+n, name:"Run "+n, box:"Box "+BOXES[i%8]+(Math.floor(i/8)+1), status: work?RUN_ST[i]:(i%9===4?"Box deleted":"All sent"), work, bad: work && RUN_ST[i]==="Cannot be read"});
+  }
+  const workRuns = RUNS.filter(r=>r.work && !r.bad);
+  function mk(kind, opts){
+    const g = game(), sealed = R()<.05, set = pick(SETS[g]);
+    let name = sealed ? set+" "+pick(SEALED) : pick(A)+pick(B)+pick(V);
+    if (!sealed && R()<.035) name = pick(A)+pick(B)+pick(LONG);
+    const total = sealed?60:ri(150,260);
+    const it = {
+      id:"i"+(++seq), kind, name, game:g, set, sealed,
+      num: sealed?"Sealed":ri(1,total)+"/"+total,
+      cond: sealed?"Sealed":pick(CONDS),
+      sku: String(4000000+Math.floor(R()*5000000)),
+      hue: Math.floor(R()*360), photo: R()>.06,
+      market: opts.market===undefined?null:opts.market,
+      runs:[pick(workRuns).id], read: ri(1,9),
+      sold7:ri(0,6), sold30:0, lastSale:null,
+      typed:null, typedDay:null, ticked:false, held:null, md:false, qty:0, confirmed:false
+    };
+    if (R()<.2){ const r2=pick(workRuns).id; if (r2!==it.runs[0]) it.runs.push(r2) }
+    it.sold30 = it.sold7 + ri(0,14);
+    it.lastSale = it.sold7>0 ? "Dec "+ri(10,16) : (R()<.5?"Nov "+ri(2,28):"Never sold here");
+    const m = it.market ?? ri(300,4000);
+    it.low = Math.max(5, Math.round(m*(0.82+R()*.25)));
+    it.lowShip = it.low + (m<500?99:0);
+    it.direct = R()<.6 ? Math.round(m*(0.95+R()*.12)) : null;
+    const r1 = Math.round(m*(0.8+R()*.15)), r2 = Math.round(m*(1.0+R()*.2));
+    it.range7 = it.sold7? [r1,r2] : null;
+    it.daysUnsold = it.sold7? 0 : ri(8,120);
+    if (kind==="live"){
+      it.asking = Math.max(10, Math.round(m*(0.9+R()*.45)));
+      it.showsNow = it.asking;
+      it.liveNow = ri(1,4); it.owned = it.liveNow + ri(0,2); it.onHand = it.owned; it.pushed = it.liveNow; it.soldSince = ri(0,2); it.mayGo = 0;
+      it.passed = it.daysUnsold>30 && it.asking>it.lowShip;
+    } else {
+      it.asking = null; it.showsNow = null;
+      it.owned = ri(1,6);
+      const canGo = opts.canGo ?? false;
+      it.mayGo = canGo ? ri(1,Math.min(4,it.owned)) : 0;
+      it.liveNow = canGo ? 0 : ri(0,it.owned); it.pushed = it.owned - it.mayGo; it.soldSince = canGo?0:ri(0,2); it.onHand = it.owned - it.soldSince;
+      it.qty = it.mayGo;
+      if (!canGo) it.whyNone = pick(["All "+it.owned+" copies are already live.","Sold out since the run: "+Math.max(1,it.soldSince)+" sold.","Pushed in an earlier send. Nothing new to add.","The cap allows no more copies out."]);
+      it.passed = false;
+    }
+    it.sugg = null; it.reason = null;
+    return it;
+  }
+  function withSugg(it, move){
+    it.sugg = Math.max(5, Math.round(it.asking*(1+move)));
+    if (move<0){ it.daysUnsold = Math.max(it.daysUnsold, ri(30,90)); it.reason = "Unsold "+it.daysUnsold+" days, priced "+ri(12,40)+"% over market." }
+    else it.reason = "Sold "+(it.sold7||2)+" in 7 days, priced "+Math.round(move*100)+"% under the low.";
+    return it;
+  }
+  const items = [];
+  // Needs you, new: 2 with no market price, 3 at or above the value line
+  for (let i=0;i<2;i++) items.push(mk("new",{market:null,canGo:true}));
+  for (let i=0;i<3;i++) items.push(mk("new",{market:marketCents("hi"),canGo:true}));
+  // Needs you, live: 18 no market price, 30 past the suggestion limit, 24 at or above the value line
+  for (let i=0;i<18;i++) items.push(mk("live",{market:null}));
+  for (let i=0;i<30;i++){const it=mk("live",{market:marketCents(R()<.5?"1-5":"5-20")}); withSugg(it,(R()<.6?-1:1)*(0.27+R()*.3)); items.push(it)}
+  for (let i=0;i<24;i++) items.push(mk("live",{market:marketCents("hi")}));
+  // Suggested changes: 141 live inside the limit, ticked by default
+  for (let i=0;i<141;i++){const it=mk("live",{market:marketCents(ruleBand())}); withSugg(it,(i<58?1:-1)*(0.04+R()*.2)); it.ticked=true; items.push(it)}
+  // Going at the rule: 587 new (26 with copies that can go), 447 live
+  for (let i=0;i<587;i++) items.push(mk("new",{market:marketCents(ruleBand()),canGo: i%22===3}));
+  for (let i=0;i<447;i++) items.push(mk("live",{market:marketCents(ruleBand())}));
+  // Kept off: 21
+  const HOLD = ["Bullish","Keep off","A later batch"];
+  for (let i=0;i<21;i++){const it=mk(i<6?"new":"live",{market:marketCents(R()<.4?"5-20":"1-5"),canGo:i<6}); it.held={reason:pick(HOLD),alert:R()<.4?Math.round((it.market||500)*1.3):null,note:R()<.5?pick(["Waiting for the set rotation.","Grading candidate.","Pair with the binder lot.","Price spikes every spring."]):"",was:null}; items.push(it)}
+  // Typed prices, spread over the rule and suggestion pools
+  const pool = items.filter(it=>!it.held && it.market!=null && it.market<2500);
+  for (let i=0;i<200;i++){const it=pick(pool); if(it.typed!=null) continue; it.typed=Math.round(it.market*(0.85+R()*.3)); it.typedDay = R()<.06?null:TODAY-ri(0,24)}
+  for (const it of items) if (it.held) it.held.was = Math.round(it.market*.95);
+
+  const byId = new Map(items.map(it=>[it.id,it]));
+  const settings = {preset:"m5", dir:"under", pct:5, basis:"market", floor:15, floorScope:"store", runFloors:{}, value:2500, limit:25, twoFiles:false};
+
+  const m = c => c==null ? "None" : "$"+(c/100).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const parse = s => { s=String(s).trim(); if (!/^\d+(\.\d{0,2})?$|^\.\d{1,2}$/.test(s)) return null; const [a,b=""]=s.split("."); return (+(a||0))*100 + +(b.padEnd(2,"0")) };
+  const asInput = c => c==null ? "" : (c/100).toFixed(2);
+  function floorOf(it){ if (settings.floorScope==="run"){ const f = settings.runFloors[it.runs[0]]; if (f!=null) return f } return settings.floor }
+  function ruleCents(it){
+    if (it.market==null) return null;
+    let base = it.market, k = .95;
+    if (settings.preset==="match") k=1;
+    else if (settings.preset==="low1"){ base = it.low; k=.99 }
+    else if (settings.preset==="custom"){ base = settings.basis==="low"?it.low:it.market; k = settings.dir==="under" ? 1-settings.pct/100 : 1+settings.pct/100 }
+    return Math.round(base*k);
+  }
+  function rulePrice(it){ const r = ruleCents(it); if (r==null) return null; const f=floorOf(it); return r<f ? {c:f,src:"Floor"} : {c:r,src:"Rule"} }
+  function moveOf(it){ return it.sugg==null||!it.asking ? 0 : Math.round((it.sugg/it.asking-1)*100) }
+  function group(it){
+    if (it.held) return "kept";
+    if (it.market==null) return "needs";
+    if (it.market>=settings.value) return "needs";
+    if (it.kind==="live" && it.sugg!=null && Math.abs(moveOf(it))>settings.limit) return "needs";
+    if (it.kind==="live" && it.sugg!=null) return "sugg";
+    return "rule";
+  }
+  function needWhy(it){
+    if (it.market==null) return it.kind==="live" ? "No market price. It is live at "+m(it.asking)+". Type a price, keep the live one, or keep it off." : "No market price, so the rule cannot price it. Type a price, or keep it off.";
+    if (it.market>=settings.value) return "Worth "+m(settings.value)+" or more. Check the price before it goes.";
+    const mv = moveOf(it);
+    return "Suggested "+m(it.sugg)+", a "+Math.abs(mv)+"% "+(mv<0?"fall":"rise")+". That is past your "+settings.limit+"% limit, so it needs your tick.";
+  }
+  function answered(it){ return !!(it.held || it.typed!=null || it.ticked || it.confirmed) }
+  function priceOf(it){
+    const g = group(it);
+    if (it.held) return {c:it.held.was, src:"Kept"};
+    if (it.typed!=null) return {c:it.typed, src:"You"};
+    if (it.md){ const r=rulePrice(it); return r?{c:r.c,src:r.src}:{c:null,src:"None"} }
+    if (it.sugg!=null && (g==="sugg"||g==="needs") && it.market!=null) return it.ticked ? {c:it.sugg,src:"Suggested"} : {c:it.asking,src:"Live"};
+    if (it.market==null) return it.kind==="live" && it.confirmed ? {c:it.asking,src:"Live"} : {c:null,src:"None"};
+    const r = rulePrice(it); return {c:r.c, src:r.src};
+  }
+  function cmpText(it){
+    const p = priceOf(it);
+    if (it.held) return "Kept off: "+it.held.reason.toLowerCase()+(it.held.alert?". Alert when market is above "+m(it.held.alert):"")+".";
+    if (it.kind!=="live"){
+      if (it.mayGo===0) return it.whyNone;
+      if (p.c==null) return "No price yet. "+it.mayGo+" new cop"+(it.mayGo===1?"y":"ies")+" wait.";
+      return "New: "+it.qty+" of "+it.mayGo+" cop"+(it.mayGo===1?"y":"ies")+" at "+m(p.c)+".";
+    }
+    if (p.c==null) return "No price yet.";
+    if (p.c===it.asking) return "Unchanged from the live price.";
+    if (p.c>it.asking) return "Above the live price of "+m(it.asking)+".";
+    return "Down from "+m(it.asking)+".";
+  }
+  function flags(it){
+    const f=[]; const p=priceOf(it);
+    if (it.market==null) f.push("No market price");
+    else if (p.c!=null && p.c <= it.market*0.75) f.push("25% or more off market");
+    if (p.c!=null && p.c>=500) f.push("Worth $5 or more");
+    return f;
+  }
+  function band(it){ const c=it.market; if (c==null) return "none"; return c<100?"u1":c<500?"1-5":c<2000?"5-20":"20+" }
+  const BANDS = [["u1","Under $1"],["1-5","$1 to $5"],["5-20","$5 to $20"],["20+","$20 and up"]];
+  function history(it){
+    const r = mulberry32(parseInt(it.id.slice(1))*97);
+    const base = it.asking || it.market || 300;
+    const our=[], low=[], dir=[], sales=[], sug=[];
+    let p = base*(0.9+r()*.2), l = base*(0.85+r()*.1);
+    for (let d=0; d<90; d++){
+      p += (r()-.5)*base*.03; l += (r()-.5)*base*.035;
+      our.push(Math.max(5,p)); low.push(Math.max(5,l)); dir.push(it.direct? Math.max(5,l*1.04+(r()-.5)*base*.02):null);
+      if (r()<.06) sales.push([d, Math.max(5,p*(0.95+r()*.1))]);
+      if (it.sugg && d%21===20) sug.push([d, p*(1+(it.sugg/it.asking-1)*.7)]);
+    }
+    return {our,low,dir,sales,sug};
+  }
+  function copies(it){
+    const r = mulberry32(parseInt(it.id.slice(1))*31); const n = Math.max(1,Math.min(6,it.owned||1)); const out=[];
+    for (let i=0;i<n;i++) out.push({box:"Box "+BOXES[Math.floor(r()*8)]+(1+Math.floor(r()*4)), pos:"slot "+(1+Math.floor(r()*400)), photo: r()>.15 && it.photo, state: i<it.liveNow?"Live":i<it.liveNow+it.mayGo?"Can go":"On hand"});
+    return out;
+  }
+  function summary(list){
+    let copies=0,newC=0,newN=0,up=0,upN=0,dn=0,dnN=0,typed=0,kept=0,waiting=0,blocked=0,lines=0;
+    for (const it of list){
+      const g=group(it);
+      if (it.held){kept++; continue}
+      if (g==="needs" && !answered(it)){ waiting++; if (it.market==null) blocked++; continue }
+      const p=priceOf(it); if (p.c==null) continue;
+      if (it.kind==="new"){ if (it.qty>0){ copies+=it.qty; newC+=p.c*it.qty; newN++; lines++; if (it.typed!=null) typed++ } }
+      else if (p.c>it.asking){ up+=p.c-it.asking; upN++; lines++; if (it.typed!=null) typed++ }
+      else if (p.c<it.asking){ dn+=it.asking-p.c; dnN++; lines++; if (it.typed!=null) typed++ }
+    }
+    return {copies, newN, newText:m(newC), upN, upText:m(up), dnN, dnText:m(dn), typed, kept, waiting, blocked, lines};
+  }
+  function bandStats(list){
+    const out = BANDS.map(([k,l])=>({k,l,n:0,newc:0,moves:0,floor:0,under:0,listing:0}));
+    for (const it of list){ const b=out.find(x=>x.k===band(it)); if(!b) continue; b.n++; const p=priceOf(it), r=rulePrice(it);
+      if (it.kind==="new") b.newc+=it.qty; else if (p.c!==it.asking) b.moves++;
+      if (r && r.src==="Floor" && it.typed==null) b.floor++;
+      if (p.c!=null && p.c < it.low*0.9) b.under++;
+      if (p.c!=null) b.listing += it.kind==="new" ? p.c*it.qty : p.c*it.liveNow; }
+    const tot = {n:0,newc:0,moves:0,floor:0,under:0,listing:0};
+    for (const b of out){ for (const k in tot) tot[k]+=b[k]; b.listingText=m(b.listing) }
+    tot.listingText = m(tot.listing);
+    return {bands:out, tot};
+  }
+  function floorSplit(list){ let u=0,a=0; for (const it of list){ const r=ruleCents(it); if (r==null) continue; if (r<floorOf(it)) u++; else a++ } return {u,a} }
+  function ruleLabel(){
+    if (settings.preset==="match") return "Match market";
+    if (settings.preset==="m5") return "Market minus 5%";
+    if (settings.preset==="low1") return "Marketplace low minus 1%";
+    return (settings.basis==="low"?"Marketplace low":"Market")+(settings.dir==="under"?" minus ":" plus ")+settings.pct+"%";
+  }
+  function validateRule(dir,pct,basis){
+    if (!/^\d+$/.test(String(pct))) return "Type a whole percent, like 5.";
+    const p=+pct;
+    if (p===0 && basis==="market") return "Nothing off the basis price is Match market. Pick that instead.";
+    if (p===5 && dir==="under" && basis==="market") return "Five percent under market is a preset. Pick Market minus 5% instead.";
+    if (p===1 && dir==="under" && basis==="low") return "One percent under the marketplace low is a preset. Pick that instead.";
+    if (p>90) return "More than 90% is refused. Type 90 or less.";
+    return null;
+  }
+  function csv(list, part){
+    const rows=[["sku","name","set","condition","quantity","price","source"]];
+    for (const it of list){ if (it.held) continue; const p=priceOf(it); if (p.c==null) continue;
+      const under = p.c<=floorOf(it);
+      if (part==="under" && !under) continue; if (part==="above" && under) continue;
+      rows.push([it.sku,it.name,it.set,it.cond,it.kind==="new"?it.qty:it.liveNow,asInput(p.c),p.src]) }
+    return rows.map(r=>r.map(v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(",")).join("\n");
+  }
+  return {items, byId, settings, RUNS, m, parse, asInput, rulePrice, priceOf, group, needWhy, answered, cmpText, flags, band, BANDS, history, copies, summary, bandStats, floorSplit, ruleLabel, validateRule, moveOf, csv, TODAY};
+})();
+
+/* =====================================================================
+   SCREEN
+   ===================================================================== */
+const S = Server, M = S.m;
+const $ = (s,el=document)=>el.querySelector(s);
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtN = n => n.toLocaleString("en-US");
+
+const ui = {
+  dev:"default", stop:"needs", panel:null,
+  runsPick:null,
+  f:{q:"",kind:"all",live:"all",game:"all",set:"all",band:"all",sort:"market",flag:"all"},
+  browse:false, openId:null, legend:{our:true,low:true,dir:true,sales:true,sug:true}, photoIdx:{},
+  bench:{ids:[],i:0}, spot:null, holdFor:null,
+  undo:[], refresh:{state:"idle",step:0,n:0}, asOf:"21:40",
+  send:{state:"idle",n:0,total:0}, lineOpen:null, linePage:0,
+  saveErr:{}, saving:{}, pendingText:{}, typedPanel:{scope:"all",age:0}, md:{days:"7",under:true,pct:"10",most:""}, liveRead:"today 21:58", liveStale:false,
+  ruleDraft:null, ruleErr:null
+};
+
+/* ---------- pool and snapshots ---------- */
+function pool(){
+  if (["empty","allsent"].includes(ui.dev)) return [];
+  if (!ui.runsPick) return S.items;
+  return S.items.filter(it=>it.runs.some(r=>ui.runsPick.has(r)));
+}
+function inStop(stop){ return pool().filter(it=>S.group(it)===stop) }
+function counts(){ const c={needs:0,sugg:0,rule:0,kept:0}; for (const it of pool()) c[S.group(it)]++; return c }
+function matches(it){
+  const f = ui.f, q = f.q.trim().toLowerCase();
+  if (q && !(it.name.toLowerCase().includes(q) || it.set.toLowerCase().includes(q) || it.num.toLowerCase().includes(q) || it.sku.includes(q))) return false;
+  if (f.kind==="singles" && it.sealed) return false;
+  if (f.kind==="sealed" && !it.sealed) return false;
+  if (f.live==="notselling" && !(it.kind==="live" && it.daysUnsold>=30)) return false;
+  if (f.live==="passed" && !it.passed) return false;
+  if (f.game!=="all" && it.game!==f.game) return false;
+  if (f.set!=="all" && it.set!==f.set) return false;
+  if (f.band!=="all" && S.band(it)!==f.band) return false;
+  if (f.flag==="floor"){ const r=S.rulePrice(it); if (!r || r.src!=="Floor" || it.typed!=null) return false }
+  if (f.flag==="under"){ const p=S.priceOf(it); if (p.c==null || !(p.c<it.low*0.9)) return false }
+  if (f.flag==="cango" && !(it.kind==="new" && it.mayGo>0)) return false;
+  return true;
+}
+const SORTS = {
+  suggested:(a,b)=>Math.abs(S.moveOf(b))-Math.abs(S.moveOf(a)),
+  market:(a,b)=>(b.market??-1)-(a.market??-1),
+  lowest:(a,b)=>b.low-a.low,
+  range:(a,b)=>((b.range7?b.range7[1]-b.range7[0]:-1)-(a.range7?a.range7[1]-a.range7[0]:-1)),
+  asking:(a,b)=>(b.asking??-1)-(a.asking??-1),
+  name:(a,b)=>a.name.localeCompare(b.name)
+};
+/* A snapshot is taken only when the person changes stop, filter or sort.
+   Typing, ticking and holding re-draw rows in place and never re-sort. */
+let snap = [];
+function takeSnapshot(){
+  if (ui.stop==="sugg"){
+    const all = inStop("sugg").filter(matches).sort(SORTS[ui.f.sort]||SORTS.suggested);
+    const up = all.filter(it=>S.moveOf(it)>0), dn = all.filter(it=>S.moveOf(it)<=0);
+    snap = [];
+    if (up.length) snap.push("H:up:"+up.length, ...up.map(i=>i.id));
+    if (dn.length) snap.push("H:dn:"+dn.length, ...dn.map(i=>i.id));
+  } else if (ui.stop==="rule" || ui.stop==="kept"){
+    snap = inStop(ui.stop).filter(matches).sort(SORTS[ui.f.sort]||SORTS.market).map(i=>i.id);
+  } else snap = [];
+  vl.top = 0;
+}
+function benchQueue(){
+  const order = it => (it.kind==="new"?0:10) + (it.market==null?0:it.market>=S.settings.value?2:1);
+  return inStop("needs").sort((a,b)=>order(a)-order(b) || a.name.localeCompare(b.name)).map(i=>i.id);
+}
+
+/* ---------- undo, ten deep ---------- */
+function pushUndo(label, fn){ ui.undo.unshift({label,fn}); if (ui.undo.length>10) ui.undo.pop(); renderBand() }
+function undo(){ const u = ui.undo.shift(); if (!u) return; u.fn(); if (ui.stop==="needs") ui.bench.ids = ui.bench.ids.length?ui.bench.ids:benchQueue(); refreshAll(false); drawRows(true); renderBand("Undone: "+u.label) }
+
+/* ---------- saving a typed price (fake, with a forced failure) ---------- */
+function savePrice(it, str){
+  const c = S.parse(str);
+  const before = {typed:it.typed, day:it.typedDay};
+  if (str==="") return false;
+  if (c==null){ ui.saveErr[it.id]="Type digits and a point, like 4.20."; paintItem(it); return false }
+  if (c===S.priceOf(it).c && !ui.saveErr[it.id]) return true;
+  ui.saving[it.id]=true; delete ui.saveErr[it.id]; paintItem(it);
+  setTimeout(()=>{
+    delete ui.saving[it.id];
+    if (ui.dev==="err-save" && it.id===ui.errItem && str===ui.pendingText[it.id]){
+      ui.saveErr[it.id]="The store could not confirm this price. The price field shows what you typed. Change it to try the save again.";
+      paintItem(it); return;
+    }
+    delete ui.pendingText[it.id];
+    it.typed = c; it.typedDay = S.TODAY;
+    pushUndo("Typed "+M(c)+" on "+it.name, ()=>{ it.typed=before.typed; it.typedDay=before.day });
+    paintItem(it); renderNav(); renderSlip();
+  }, 260);
+  return true;
+}
+
+/* ---------- top bar ---------- */
+function renderTop(){
+  const runsTxt = ui.runsPick ? ui.runsPick.size+" of 11 runs" : "Everything unsent";
+  const rf = ui.refresh;
+  let fresh;
+  if (rf.state==="running"){
+    const steps=["listings","catalog prices","sales history "+rf.n+" of 412"];
+    fresh = `<span class="dot busy"></span><span class="ell">Refreshing ${steps[rf.step]}</span><span class="bar" aria-hidden="true"><i style="width:${Math.round((rf.step*137+rf.n/3)/(412)*100)}%"></i></span>`;
+  } else if (rf.state==="failed"){
+    fresh = `<span class="stamp" style="color:var(--err);font-weight:600">Refresh failed</span><button class="btn" data-act="refresh">Try again</button>`;
+  } else {
+    const stale = ui.dev==="stale";
+    fresh = `<span class="stamp" ${stale?'style="color:var(--floor);font-weight:600"':''}>${stale?"Prices as of Dec 13, 18:05":ui.dev==="empty"?"Prices have not been refreshed yet":"Prices as of today "+ui.asOf}</span><button class="btn" data-act="refresh">Refresh prices</button>`;
+  }
+  const typedN = pool().filter(i=>i.typed!=null && !i.held).length;
+  $("#top").innerHTML = `
+    <div><h1>Pricing</h1><p class="ctx">${ui.dev==="loading"?"Reading runs":esc(runsTxt)+", "+fmtN(pool().length)+" items"}. Rule: ${esc(S.ruleLabel())}, never under ${M(S.settings.floor)}.</p></div>
+    <div class="tools">
+      <button class="btn" data-panel="runs" aria-expanded="${ui.panel==="runs"}">Runs</button>
+      <button class="btn" data-panel="rule" aria-expanded="${ui.panel==="rule"}">Rule and floor</button>
+      <button class="btn" data-panel="typed" aria-expanded="${ui.panel==="typed"}">Typed prices (${typedN})</button>
+      <button class="btn" data-panel="md" aria-expanded="${ui.panel==="md"}">Slow listings</button>
+      <div class="fresh">${fresh}</div>
+    </div>`;
+}
+
+/* ---------- tool shelf: one opened tool at a time, in the page flow ---------- */
+function renderShelf(){
+  const el = $("#shelf");
+  if (!ui.panel){ el.innerHTML=""; return }
+  const close = `<button class="btn" data-panel="${ui.panel}">Done</button>`;
+  if (ui.panel==="runs"){
+    const work = S.RUNS.filter(r=>r.work), rest = S.RUNS.filter(r=>!r.work);
+    const row = r => `<tr class="${r.bad?"bad":""}"><td>${r.bad?"":`<input type="checkbox" data-run="${r.id}" ${(!ui.runsPick||ui.runsPick.has(r.id))?"checked":""} aria-label="Price ${r.name}">`}</td><td><b>${r.name}</b><div class="muted" style="font-size:13px">${r.box}</div></td><td class="st">${esc(r.status)}${r.bad?". Its file is gone, so its items are not in this list.":""}</td></tr>`;
+    el.innerHTML = `<section class="shelf" aria-label="Runs"><div class="shelf-head"><div><h2>Which runs to price</h2><p class="muted">12 runs have work. One cannot be read; it is named here, not dropped.</p></div><div class="tools"><button class="btn" data-act="runs-clear" ${ui.runsPick?"":"disabled"}>Back to everything unsent</button>${close}</div></div>
+      <div style="max-height:320px;overflow:auto;border:1px solid var(--line-2);border-radius:var(--r-s)"><table class="runs"><thead><tr><th style="width:36px"><span class="vh">Pick</span></th><th>Run</th><th>Status</th></tr></thead><tbody>${work.map(row).join("")}</tbody></table>
+      <details style="padding:8px 10px"><summary class="muted">30 runs with nothing to price</summary><table class="runs"><tbody>${rest.map(r=>`<tr><td style="width:36px"></td><td><b>${r.name}</b></td><td class="st">${r.status}</td></tr>`).join("")}</tbody></table></details></div></section>`;
+  }
+  if (ui.panel==="rule"){
+    const s=S.settings, d = ui.ruleDraft || {preset:s.preset,dir:s.dir,pct:String(s.pct),basis:s.basis};
+    const sp = S.floorSplit(pool());
+    const pre = [["match","Match market"],["m5","Market minus 5%"],["low1","Marketplace low minus 1%"],["custom","Custom"]];
+    el.innerHTML = `<section class="shelf" aria-label="Rule and floor"><div class="shelf-head"><div><h2>Rule and floor</h2><p class="muted">Each change re-prices the list at once. Undo puts it back.</p></div>${close}</div>
+    <div class="shelf-grid">
+      <div class="field"><span class="lab">Rule</span>
+        ${pre.map(([k,l])=>`<label class="opt"><input type="radio" name="preset" value="${k}" ${d.preset===k?"checked":""}> ${l}</label>`).join("")}
+        ${d.preset==="custom"?`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><select class="inp" id="r-dir" aria-label="Under or over"><option value="under" ${d.dir==="under"?"selected":""}>Under</option><option value="over" ${d.dir==="over"?"selected":""}>Over</option></select><input class="inp" id="r-pct" value="${esc(d.pct)}" inputmode="numeric" style="width:52px" aria-label="Percent">%<select class="inp" id="r-basis" aria-label="Basis"><option value="market" ${d.basis==="market"?"selected":""}>market</option><option value="low" ${d.basis==="low"?"selected":""}>marketplace low</option></select><button class="btn" data-act="rule-apply">Use this rule</button></div>`:""}
+        ${ui.ruleErr?`<p class="bad" role="alert">${esc(ui.ruleErr)}</p>`:""}
+      </div>
+      <div class="field"><span class="lab">Floor</span>
+        <div class="seg"><button data-act="floor-scope" data-v="store" aria-pressed="${s.floorScope==="store"}">Store-wide</button><button data-act="floor-scope" data-v="run" aria-pressed="${s.floorScope==="run"}">Per run</button></div>
+        ${s.floorScope==="store"?`<span class="money-in"><span>$</span><input id="f-floor" value="${S.asInput(s.floor)}" inputmode="decimal" aria-label="Floor"></span>`:
+        `<div style="display:grid;gap:4px;max-height:132px;overflow:auto;width:100%">${S.RUNS.filter(r=>r.work&&!r.bad).map(r=>`<label style="display:flex;justify-content:space-between;gap:6px;font-size:13px;align-items:center">${r.name}<span class="money-in"><span>$</span><input data-runfloor="${r.id}" value="${S.asInput(s.runFloors[r.id]??s.floor)}" style="width:56px" aria-label="Floor for ${r.name}"></span></label>`).join("")}</div>`}
+        <span class="help">${fmtN(sp.u)} under, ${fmtN(sp.a)} above.</span>
+        <label class="opt"><input type="checkbox" id="two" ${s.twoFiles?"checked":""}> Two files on download, split at the floor</label>
+      </div>
+      <div class="field"><label for="f-value">Value line</label><span class="money-in"><span>$</span><input id="f-value" value="${S.asInput(s.value)}" inputmode="decimal"></span><span class="help">A card at or above this waits for you.</span></div>
+      <div class="field"><label for="f-limit">Suggestion limit</label><span class="money-in"><input id="f-limit" value="${s.limit}" inputmode="numeric" style="width:52px"><span style="padding-right:8px">%</span></span><span class="help">How far a suggestion may move a live price either way. A bigger move needs your tick.</span></div>
+    </div></section>`;
+  }
+  if (ui.panel==="typed"){
+    const tp = ui.typedPanel, r = typedClearSet();
+    const ages=[[0,"Any age"],[1,"1+ days"],[3,"3+ days"],[7,"7+ days"],[14,"14+ days"]];
+    el.innerHTML = `<section class="shelf" aria-label="Typed prices"><div class="shelf-head"><div><h2>Clear typed prices</h2><p class="muted">Cleared prices go back to the rule. You can restore them.</p></div>${close}</div>
+      <div class="shelf-grid">
+        <div class="field"><span class="lab">Where</span><div class="seg"><button data-act="tp-scope" data-v="list" aria-pressed="${tp.scope==="list"}">This list</button><button data-act="tp-scope" data-v="all" aria-pressed="${tp.scope==="all"}">Everywhere</button></div><span class="help">${tp.scope==="list"?"Only the "+stopName(ui.stop).toLowerCase()+" list.":"Every list on this page."}</span></div>
+        <div class="field"><span class="lab">Typed how long ago</span><div class="chips">${ages.map(([v,l])=>`<button class="chip" data-act="tp-age" data-v="${v}" aria-pressed="${tp.age===v}">${l}</button>`).join("")}</div></div>
+        <div class="field" style="grid-column:span 2"><span class="lab">Clears ${fmtN(r.clear.length)} typed price${r.clear.length===1?"":"s"}</span><span class="help">Left alone and counted: ${r.held} on hold, ${r.nomarket} with no market price, ${r.nodate} with no date.</span>
+          <button class="btn primary" data-act="tp-clear" ${r.clear.length?"":"disabled"}>Clear ${fmtN(r.clear.length)} typed prices</button></div>
+      </div></section>`;
+  }
+  if (ui.panel==="md"){
+    const mdSet = markdownSet();
+    el.innerHTML = `<section class="shelf" aria-label="Slow listings"><div class="shelf-head"><div><h2>Mark down slow listings</h2><p class="muted">${ui.liveStale?`<span style="color:var(--floor);font-weight:600">This live read is from Dec 13.</span>`:`Live read: ${ui.liveRead}.`} <button class="link" data-act="read-live">Read again</button></p></div>${close}</div>
+      <div class="shelf-grid">
+        <div class="field"><label for="md-days">Not sold in</label><span class="money-in"><input id="md-days" value="${esc(ui.md.days)}" inputmode="numeric" style="width:50px"><span style="padding-right:8px">days</span></span></div>
+        <div class="field"><span class="lab">Price test</span><label class="opt"><input type="checkbox" id="md-under" ${ui.md.under?"checked":""}> Under or at your price, by at least</label><span class="money-in"><input id="md-pct" value="${esc(ui.md.pct)}" inputmode="numeric" style="width:50px" aria-label="Percent under"><span style="padding-right:8px">%</span></span></div>
+        <div class="field"><label for="md-most">Most off a card</label><span class="money-in"><span>$</span><input id="md-most" value="${esc(ui.md.most)}" placeholder="no cap" inputmode="decimal"></span></div>
+        <div class="field"><span class="lab">${fmtN(mdSet.length)} live listings match</span><span class="help">Mark down writes their rule prices. It edits live listings and deletes nothing. One undo.</span><button class="btn primary" data-act="md-go" ${mdSet.length&&!ui.liveStale?"":"disabled"}>Mark down ${fmtN(mdSet.length)}</button>${ui.liveStale?'<span class="help">Read again before you mark down.</span>':""}</div>
+      </div></section>`;
+  }
+}
+function typedClearSet(){
+  const tp=ui.typedPanel; const src = tp.scope==="list" ? (ui.stop==="needs"?inStop("needs"):snap.filter(x=>!x.startsWith("H:")).map(id=>S.byId.get(id))) : pool();
+  let held=0,nomarket=0,nodate=0; const clear=[];
+  for (const it of src){ if (it.held){ if (it.typed!=null) held++; continue } if (it.typed==null) continue;
+    if (it.market==null){nomarket++;continue} if (it.typedDay==null){nodate++;continue}
+    if (S.TODAY-it.typedDay < tp.age) continue; clear.push(it) }
+  return {clear,held,nomarket,nodate};
+}
+function markdownSet(){
+  const days=+ui.md.days||0, pct=+ui.md.pct||0, most=S.parse(ui.md.most||"");
+  return pool().filter(it=>{
+    if (it.kind!=="live" || it.held || it.md || it.market==null || it.typed!=null) return false;
+    if (it.daysUnsold < days) return false;
+    const r = S.rulePrice(it); if (!r || r.c>=it.asking) return false;
+    if (ui.md.under && (it.asking-r.c)/it.asking*100 < pct) return false;
+    if (most!=null && it.asking-r.c > most) return false;
+    return true;
+  });
+}
+
+/* ---------- status band: reserved height; system state left, last change right ---------- */
+function renderBand(flash){
+  let cls="", dot="", txt="";
+  const d = ui.dev;
+  if (d==="err-signin"){cls="err";dot="err";txt=`The marketplace is not signed in. These 184 live copies stay listed at their old prices. Sign in, then press Refresh prices.`}
+  else if (ui.refresh.state==="failed"){cls="err";dot="err";txt=`Refresh failed at sales history 88 of 412: the marketplace did not answer. Prices still show the 21:40 read. <button class="link" data-act="refresh">Try again</button>`}
+  else if (d==="stale"){cls="warn";dot="warn";txt=`These prices were read on Dec 13, before the last refresh. Sending is off until you refresh. <button class="link" data-act="refresh">Refresh prices</button>`}
+  else if (d==="err-save" && Object.keys(ui.saveErr).length){cls="err";dot="err";txt=`One price was not saved. It is marked where you typed it. Change it to save again.`}
+  else if (ui.refresh.state==="running"){dot="busy";txt="Refreshing prices. Keep working; rows stay where they are."}
+  else if (ui.send.state==="sending"){dot="busy";txt=`Sending ${fmtN(ui.send.n)} of ${fmtN(ui.send.total)} prices. Rows stay where they are.`}
+  else if (d==="loading"){dot="busy";txt="Reading 12 runs."}
+  else if (!pool().length){txt= d==="allsent"?"Everything is sent.":"Nothing waits for a price."}
+  else {
+    const c = counts(), s = S.summary(pool());
+    dot = s.blocked? "warn":"";
+    txt = s.waiting ? `${fmtN(c.needs)} items need you today, ${fmtN(s.waiting)} still open. The other ${fmtN(pool().length-c.needs)} are priced.` : `Every item has a price. ${fmtN(s.lines)} prices are ready to send.`;
+  }
+  const u = ui.undo[0];
+  const chg = flash ? esc(flash) : u ? esc(u.label) : "No changes yet";
+  $("#band").innerHTML = `<div class="sys ${cls}"><span class="dot ${dot}"></span><span class="txt">${txt}</span></div>
+    <div class="chg"><span class="txt muted" title="${chg}">${!flash&&u?"Last change: ":""}${chg}</span>${u?`<button class="btn" data-act="undo">Undo${ui.undo.length>1?` (${ui.undo.length-1} more)`:""}</button>`:""}</div>`;
+}
+
+/* ---------- dividers ---------- */
+function stopName(k){return {needs:"Needs you",sugg:"Suggested changes",rule:"Going at the rule",kept:"Kept off",send:"Send"}[k]}
+function renderNav(){
+  const loading = ui.dev==="loading";
+  const c = counts();
+  const needs = inStop("needs"), ans = needs.filter(S.answered).length;
+  const tk = inStop("sugg").filter(i=>i.ticked).length;
+  const s = S.summary(pool());
+  const tab = (k,n,sub,meter) => `<button class="tab" role="tab" data-stop="${k}" aria-selected="${ui.stop===k}"><span class="tl ell">${stopName(k)}</span><span class="tn">${loading?"&ndash;":n}</span><span class="ts ell">${loading?"Reading":sub}</span>${meter!=null?`<span class="meter" aria-hidden="true"><i style="width:${meter}%"></i></span>`:""}</button>`;
+  const sendSub = ui.dev==="stale" ? "Refresh first" : ui.send.state==="done"?"Sent today": ui.send.state==="refused"?"6 refused": s.blocked ? s.blocked+" have no price" : s.lines?"prices ready":"Nothing ready";
+  $("#dividers").innerHTML =
+    tab("needs", fmtN(c.needs), needs.length? ans+" of "+needs.length+" answered":"Nothing today", needs.length?ans/needs.length*100:null) +
+    tab("sugg", fmtN(c.sugg), tk+" ticked to go", null) +
+    tab("rule", fmtN(c.rule), S.ruleLabel(), null) +
+    tab("kept", fmtN(c.kept), "Not in the send", null) +
+    tab("send", ui.send.state==="done"?"Sent":s.lines?fmtN(s.lines):"&ndash;", sendSub, null);
+}
+
+/* ---------- send slip ---------- */
+function renderSlip(){
+  const el = $("#slip");
+  if (ui.dev==="loading"){ el.innerHTML=`<h3>What goes</h3><div class="skel"></div><div class="skel" style="width:70%"></div><div class="skel"></div>`; return }
+  if (!pool().length){ el.innerHTML=`<h3>What goes</h3><p class="muted" style="font-size:14px">Nothing to send.</p>`; return }
+  const s = S.summary(pool()), stale = ui.dev==="stale", signin = ui.dev==="err-signin";
+  el.innerHTML = `<h3>What goes</h3>
+    <dl class="ledger">
+      <dt>New copies</dt><dd>${fmtN(s.copies)}</dd>
+      <dt>New, listing for</dt><dd>${s.newText}</dd>
+      <dt>Rises (${fmtN(s.upN)})</dt><dd>up ${s.upText}</dd>
+      <dt>Falls (${fmtN(s.dnN)})</dt><dd>down ${s.dnText}</dd>
+      <div class="rule"></div>
+      <dt>Typed by you</dt><dd>${fmtN(s.typed)}</dd>
+      <dt>Kept off</dt><dd>${fmtN(s.kept)}</dd>
+      <dt>Waiting for you</dt><dd>${fmtN(s.waiting)}</dd>
+    </dl>
+    ${s.blocked? `<div class="block"><b>${s.blocked} items have no price.</b> They block the send. <button class="link" data-act="price-them">Price them</button></div>`:""}
+    ${stale? `<div class="block err">Prices are from Dec 13. Refresh before you send.</div>`:""}
+    ${signin? `<div class="block err">Sign in to the marketplace, then refresh.</div>`:""}
+    <div class="act">
+      ${ui.stop==="send"?"":`<button class="btn primary big" data-act="to-send" ${s.lines?"":"disabled"}>Review the send</button>`}
+      <button class="btn" data-act="download">Download the file instead</button>
+    </div>`;
+}
+
+/* ---------- windowed list ---------- */
+const vl = {top:0, openH:420, el:null, rowH:58, cls:""};
+function rowH(){ return parseInt(getComputedStyle(document.documentElement).getPropertyValue("--row"))||58 }
+function openIndex(){ return ui.openId ? snap.indexOf(ui.openId) : -1 }
+function rowTop(i){ const o=openIndex(); return i*vl.rowH + (o>=0 && i>o ? vl.openH : 0) }
+let lastRange="";
+function mountList(host, cls){
+  vl.rowH = rowH(); vl.cls = cls; vl.el = null; lastRange="";
+  if (!snap.length){
+    host.innerHTML = `<div class="vl" style="height:auto"><div class="listempty"><h3>Nothing matches</h3><p>No item in ${esc(stopName(ui.stop).toLowerCase())} fits ${esc(describeFilter())}.</p><p style="margin-top:12px"><button class="btn" data-act="clear-filters">Clear filters and search</button></p></div></div>`;
+    return;
+  }
+  host.innerHTML = `<div class="vl" tabindex="-1" aria-label="${esc(stopName(ui.stop))} list"><div class="vl-in"></div></div>`;
+  vl.el = $(".vl", host);
+  vl.el.addEventListener("scroll", ()=>{ vl.top = vl.el.scrollTop; drawRows() }, {passive:true});
+  drawRows(true); vl.el.scrollTop = vl.top;
+}
+function drawRows(force){
+  if (!vl.el || !vl.el.isConnected) return;
+  const o = openIndex(), H = vl.rowH;
+  // An opened row grows its window, so the whole detail is in view without a second scroll.
+  const want = o>=0 ? Math.min(snap.length*H + vl.openH, vl.openH + H*2 + 2)+"px" : "";
+  if (vl.el.style.height !== want && (o<0 || parseFloat(want) > (H>60?520:560))) vl.el.style.height = want;
+  else if (o>=0 && parseFloat(want) <= (H>60?520:560)) vl.el.style.height = "";
+  const view = vl.el.clientHeight || 560, st = vl.el.scrollTop;
+  const total = snap.length*H + (o>=0?vl.openH:0);
+  const inner = vl.el.firstElementChild; inner.style.height = total+"px";
+  const idxAt = y => { if (o<0 || y < (o+1)*H) return Math.floor(y/H); if (y < (o+1)*H+vl.openH) return o; return Math.floor((y-vl.openH)/H) };
+  const a = Math.max(0, idxAt(st)-6), b = Math.min(snap.length-1, idxAt(st+view)+6);
+  const key = a+":"+b+":"+o+":"+vl.openH;
+  if (!force && key===lastRange && inner.childElementCount) return;
+  lastRange = key;
+  const act = document.activeElement, focusId = act && act.dataset && act.dataset.price, selS = act&&act.selectionStart, selE=act&&act.selectionEnd;
+  let html="";
+  for (let i=a;i<=b;i++){
+    const id = snap[i];
+    if (id.startsWith("H:")){ const [,k,n]=id.split(":"); html += `<div class="vrow" style="top:${rowTop(i)}px"><div class="row head"><span>${k==="up"?"Rises":"Falls"} <span class="muted">${n} items</span></span><span><button class="btn quiet" data-act="tick-group" data-v="${k}" data-on="1">Tick all</button><button class="btn quiet" data-act="tick-group" data-v="${k}" data-on="0">Untick all</button></span></div></div>`; continue }
+    const it = S.byId.get(id), open = id===ui.openId;
+    html += `<div class="vrow ${open?"open":""}" style="top:${rowTop(i)}px" data-row="${id}">${rowHTML(it)}${open?detailHTML(it):""}</div>`;
+  }
+  inner.innerHTML = html;
+  if (o>=0){ const d = inner.querySelector(".vrow.open .detail"); if (d){ const h = d.offsetHeight; if (Math.abs(h-vl.openH)>1){ vl.openH=h; lastRange=""; drawRows(true); return } } }
+  if (focusId){ const inp = inner.querySelector(`[data-price="${focusId}"]`); if (inp){ inp.focus({preventScroll:true}); try{inp.setSelectionRange(selS,selE)}catch(e){} } }
+}
+function describeFilter(){
+  const f=ui.f, p=[];
+  if (f.q) p.push(`“${f.q}”`); if (f.kind!=="all") p.push(f.kind); if (f.live!=="all") p.push(f.live==="notselling"?"not selling":"passed over");
+  if (f.game!=="all") p.push(f.game); if (f.set!=="all") p.push(f.set); if (f.band!=="all") p.push((S.BANDS.find(b=>b[0]===f.band)||[,"no market price"])[1]);
+  if (f.flag==="floor") p.push("lifted to the floor"); if (f.flag==="under") p.push("10% or more under the low"); if (f.flag==="cango") p.push("can go now");
+  return p.length? p.join(", ") : "these filters";
+}
+function thumb(it){ return `<span class="thumb ${it.photo?"":"none"} ${it.sealed?"sealed":""}" style="--h:${it.hue}" ${it.photo?'aria-hidden="true"':'role="img" aria-label="No product photo"'}></span>` }
+function priceField(it, lg){
+  const p = S.priceOf(it), err = ui.saveErr[it.id], val = err && ui.pendingText[it.id] ? ui.pendingText[it.id] : S.asInput(p.c);
+  return `<span class="pin ${lg?"lg":""} ${err?"err":""} ${ui.saving[it.id]?"saving":""}"><span>$</span><input data-price="${it.id}" value="${val}" data-was="${S.asInput(p.c)}" inputmode="decimal" autocomplete="off" placeholder="${p.c==null?"Price":""}" aria-label="Price for ${esc(it.name)}" ${it.held?"disabled":""} ${err?'aria-invalid="true"':""}></span>`;
+}
+function srcLabel(src){ return src==="None"?"No price":src==="Kept"?"Kept off":src }
+function srcTag(it){ const p=S.priceOf(it); return `<span class="src src-${p.src}">${srcLabel(p.src)}</span>` }
+function noteFor(it){
+  if (ui.saving[it.id]) return `<span class="note">Saving</span>`;
+  if (ui.saveErr[it.id]) return `<span class="note err" title="${esc(ui.saveErr[it.id])}">Not saved. Change it to try again.</span>`;
+  const t = S.cmpText(it);
+  return `<span class="note" title="${esc(t)}">${esc(t)}</span>`;
+}
+function rowHTML(it){
+  const nameMeta = `<div class="who"><div class="nm" title="${esc(it.name)}">${esc(it.name)}</div><div class="meta" title="${esc(it.set+", "+it.num+", "+it.cond)}">${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}${it.game!=="Starfall Legends"?", "+esc(it.game):""}</div></div>`;
+  const open = `<button class="openbtn" data-act="open" data-id="${it.id}" aria-expanded="${ui.openId===it.id}">${ui.openId===it.id?"Close":"Open"}</button>`;
+  const fig = (k,v)=>`<span class="fig w"><small>${k}</small>${v}</span>`;
+  if (vl.cls==="cols-sugg"){
+    const mv=S.moveOf(it);
+    const nm2 = `<div class="who"><div class="nm" title="${esc(it.name)}">${esc(it.name)}</div><div class="meta"><span class="w">${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}</span><span class="n">Live ${M(it.asking)}, suggested ${M(it.sugg)} (${mv>0?"+":""}${mv}%)</span></div></div>`;
+    return `<div class="row cols-sugg ${it.held?"held":""}"><input type="checkbox" class="tick" data-tick="${it.id}" ${it.ticked?"checked":""} ${it.held?"disabled":""} aria-label="Send the suggestion for ${esc(it.name)}">${thumb(it)}${nm2}
+      <span class="fig w" style="text-align:left"><small>Live, then suggested</small>${M(it.asking)} to ${M(it.sugg)} <span class="muted">(${mv>0?"+":""}${mv}%)</span></span>
+      <span class="note w" title="${esc(it.reason)}">${esc(it.held?S.cmpText(it):it.reason)}</span>
+      <span class="pf">${priceField(it)}${srcTag(it)}</span>${open}</div>`;
+  }
+  if (vl.cls==="cols-kept"){
+    const p=S.priceOf(it);
+    return `<div class="row cols-kept">${thumb(it)}${nameMeta}<span class="pf">${it.held?`<span class="src src-Kept">${esc(it.held.reason)}</span>`:`<span class="src src-${p.src}">${srcLabel(p.src)} ${M(p.c)}</span>`}</span>
+      <span class="note w" title="${esc(it.held&&it.held.note||"")}">${it.held? esc((it.held.note||"No note.")+(it.held.alert?" Alert above "+M(it.held.alert)+".":"")+" Keeps "+M(it.held.was)+".") : "Released. Back in the send."}</span>
+      <span class="w">${it.held?`<button class="btn" data-act="release" data-id="${it.id}">Release</button>`:`<span class="note ok">Released</span>`}</span>${open}</div>`;
+  }
+  const third = it.kind==="live" ? fig("Live",M(it.asking)) : fig("Copies", it.mayGo? it.mayGo+" can go" : "0 to add");
+  return `<div class="row cols-rule ${it.held?"held":""}">${thumb(it)}${nameMeta}${fig("Market",M(it.market))}${fig("Lowest",M(it.low))}${third}
+    <span class="pf">${priceField(it)}${srcTag(it)}</span><span class="w" style="min-width:0">${noteFor(it)}</span>${open}</div>`;
+}
+
+/* ---------- opened item ---------- */
+function chartSVG(it, big){
+  const h = S.history(it), W=360, Hh = big?150:128, padL=44, padB=18, padT=8;
+  const vals = [...h.our, ...h.low, ...h.dir.filter(Boolean)];
+  const lo = Math.min(...vals)*0.95, hi = Math.max(...vals)*1.05;
+  const x = d => padL + d/89*(W-padL-8), y = v => padT + (1-(v-lo)/(hi-lo))*(Hh-padT-padB);
+  const line = (arr,col,dash) => `<path d="${arr.map((v,i)=>v==null?"":(i&&arr[i-1]!=null?"L":"M")+x(i).toFixed(1)+" "+y(v).toFixed(1)).join(" ")}" fill="none" stroke="${col}" stroke-width="${dash?1.5:2}" ${dash?'stroke-dasharray="4 3"':""}/>`;
+  const L = ui.legend, top=hi/1.05, bot=lo/0.95;
+  return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Price history for the last 90 days">
+    <line x1="${padL}" x2="${W-8}" y1="${y(top)}" y2="${y(top)}" stroke="var(--line-2)"/><line x1="${padL}" x2="${W-8}" y1="${y(bot)}" y2="${y(bot)}" stroke="var(--line-2)"/>
+    <text x="${padL-6}" y="${y(top)+4}" text-anchor="end" font-size="10" fill="var(--ink-2)">${M(Math.round(top))}</text>
+    <text x="${padL-6}" y="${y(bot)+4}" text-anchor="end" font-size="10" fill="var(--ink-2)">${M(Math.round(bot))}</text>
+    <text x="${padL}" y="${Hh-4}" font-size="10" fill="var(--ink-2)">90 days ago</text><text x="${W-8}" y="${Hh-4}" font-size="10" text-anchor="end" fill="var(--ink-2)">Today</text>
+    ${L.low?line(h.low,"var(--sugg)",true):""}${L.dir&&it.direct?line(h.dir,"var(--floor)",true):""}${L.our?line(h.our,"var(--accent)"):""}
+    ${L.sales?h.sales.map(([d,v])=>`<circle cx="${x(d)}" cy="${y(v)}" r="3" fill="var(--ink)"/>`).join(""):""}
+    ${L.sug?h.sug.map(([d,v])=>`<rect x="${x(d)-3}" y="${y(v)-3}" width="6" height="6" fill="var(--sugg)" transform="rotate(45 ${x(d)} ${y(v)})"/>`).join(""):""}
+  </svg>`;
+}
+function legendHTML(it){
+  const L=ui.legend, b=(k,l,c)=>`<button data-act="legend" data-v="${k}" aria-pressed="${L[k]}"><i style="background:${c}"></i>${l}</button>`;
+  return `<div class="legend">${b("our","Our price","var(--accent)")}${b("low","Lowest shipped","var(--sugg)")}${it.direct?b("dir","Direct low","var(--floor)"):""}${b("sales","Our sales","var(--ink)")}${it.sugg?b("sug","Suggestions","var(--sugg)"):""}</div>`;
+}
+function figsHTML(it){
+  const use = (key,c)=> c==null||it.held?"":`<button class="use" data-act="use" data-id="${it.id}" data-v="${c}">Use<kbd>${key}</kbd></button>`;
+  return `<div class="figs">
+    <div><div class="k">Market</div><div class="v">${M(it.market)}</div>${use("M",it.market)}</div>
+    <div><div class="k">Lowest</div><div class="v">${M(it.low)}</div>${use("L",it.low)}</div>
+    <div><div class="k">Our asking</div><div class="v">${it.kind==="new"?"Not live":M(it.asking)}</div>${use("N",it.asking)}</div>
+    <div><div class="k">Lowest shipped</div><div class="v">${M(it.lowShip)}</div></div>
+    <div><div class="k">Direct low</div><div class="v">${M(it.direct)}</div></div>
+    <div><div class="k" title="Price the marketplace shows now">Shows now</div><div class="v">${it.kind==="new"?"Not live":M(it.showsNow)}</div></div>
+  </div>`;
+}
+function photoHTML(it, big){
+  const cs = S.copies(it), i = Math.min(ui.photoIdx[it.id]||0, cs.length-1), c = cs[i];
+  return `<div class="photo ${big?"col":""}"><div class="card-ph ${big?"big":""} ${c.photo?"":"none"}" style="--h:${it.hue}" role="img" aria-label="${c.photo?"Photo of copy "+(i+1):"No photo of this copy"}">${c.photo?"":"No photo of this copy"}</div>
+    <div class="where"><b>${esc(c.box)}, ${esc(c.pos)}</b><span class="muted">Copy ${i+1} of ${cs.length}. ${esc(c.state)}.</span>
+    <div class="stepper"><button class="btn" data-act="photo" data-id="${it.id}" data-v="-1" ${i===0?"disabled":""} aria-label="Previous copy">Previous</button><button class="btn" data-act="photo" data-id="${it.id}" data-v="1" ${i>=cs.length-1?"disabled":""} aria-label="Next copy">Next</button></div></div></div>`;
+}
+function holdHTML(it){
+  if (ui.holdFor!==it.id) return "";
+  return `<div class="holdform" role="group" aria-label="Keep off"><b>Keep this item off the send</b>
+    <div class="opts">${["Bullish","Keep off","A later batch"].map((r,i)=>`<label class="chip"><input type="radio" name="hr-${it.id}" value="${r}" ${i===0?"checked":""}> ${r}</label>`).join("")}</div>
+    <div class="line"><label for="ha-${it.id}">Alert when market is above</label><span class="money-in"><span>$</span><input id="ha-${it.id}" placeholder="optional" inputmode="decimal"></span></div>
+    <div class="line" style="flex-wrap:nowrap"><label for="hn-${it.id}">Note</label><input class="inp" id="hn-${it.id}" style="flex:1" placeholder="optional"></div>
+    <div class="line"><button class="btn primary" data-act="hold-save" data-id="${it.id}">Keep off</button><button class="btn" data-act="hold-cancel">Cancel</button><span class="muted" style="font-size:13px">It keeps ${M(S.priceOf(it).c)} for when you release it.</span></div></div>`;
+}
+function qtyHTML(it){
+  if (it.kind!=="new" || !it.mayGo || it.held) return "";
+  return `<span class="qty">Send <button data-act="qty" data-id="${it.id}" data-v="-1" aria-label="Fewer copies">&minus;</button><b>${it.qty}</b><button data-act="qty" data-id="${it.id}" data-v="1" aria-label="More copies">+</button> of ${it.mayGo} that may go</span>`;
+}
+function detailHTML(it){
+  const f = S.flags(it), runs = it.runs.map(r=>S.RUNS.find(x=>x.id===r).name).join(" and ");
+  const err = ui.saveErr[it.id];
+  return `<div class="detail" data-detail="${it.id}">
+    <div class="d-title"><div><h3>${esc(it.name)}</h3><div class="meta">${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}, ${esc(it.game)}${it.sealed?", sealed":", single"}. SKU ${it.sku}. Figures read ${it.read} h ago.</div></div><div class="flags">${f.map(x=>`<span class="flag">${x}</span>`).join("")}</div></div>
+    <div class="d-sec"><h4>Figures and price</h4>${figsHTML(it)}
+      <div class="pricebox">${priceField(it,true)}${srcTag(it)}${qtyHTML(it)}
+        <span class="cmp ${err?"err":""}">${err?esc(err):esc(S.cmpText(it))}</span>
+        ${it.held?`<button class="btn" data-act="release" data-id="${it.id}">Release</button>`:ui.holdFor===it.id?"":`<button class="btn" data-act="hold" data-id="${it.id}">Keep off</button>`}
+        ${it.sugg!=null && !it.held?`<label class="opt"><input type="checkbox" class="tick" data-tick="${it.id}" ${it.ticked?"checked":""}> Send the suggestion, ${M(it.sugg)}</label>`:""}
+      </div>${holdHTML(it)}
+      ${it.reason?`<p class="kv">Why suggested: <b>${esc(it.reason)}</b></p>`:""}
+    </div>
+    <div class="d-sec d-hist"><h4>Last 90 days</h4>${chartSVG(it)}${legendHTML(it)}
+      <div class="facts"><div><span>Last sale here</span><b>${esc(it.lastSale)}</b></div><div><span>Sold, 7 days</span><b>${it.sold7}</b></div><div><span>Sold, 30 days</span><b>${it.sold30}</b></div><div><span>7-day range</span><b>${it.range7?M(it.range7[0])+" to "+M(it.range7[1]):"No sales"}</b></div></div>
+      <p class="kv"><a href="#" data-act="noop">Full product page</a></p></div>
+    <div class="d-sec"><h4>Copies and where they sit</h4>${photoHTML(it)}
+      <p class="kv">Owned <b>${it.owned}</b>, on hand <b>${it.onHand}</b>, live <b>${it.liveNow}</b>, pushed <b>${it.pushed}</b>, sold since <b>${it.soldSince}</b>, may go <b>${it.mayGo}</b>.</p>
+      ${it.whyNone?`<p class="kv">Nothing added: <b>${esc(it.whyNone)}</b></p>`:""}
+      <p class="kv">In <b>${esc(runs)}</b>.</p></div>
+  </div>`;
+}
+/* repaint one item wherever it shows, without re-sorting anything */
+function paintItem(){
+  if (ui.stop==="needs" || (ui.stop==="rule" && ui.spot && document.activeElement && document.activeElement.closest && document.activeElement.closest(".bench"))) renderBenchOnly();
+  if (ui.stop==="rule" && ui.spot) renderBenchOnly();
+  drawRows(true);
+}
+
+/* ---------- stops ---------- */
+function filterBar(stop){
+  const f = ui.f, sets = [...new Set(inStop(stop).map(i=>i.set))].sort(), games=[...new Set(S.items.map(i=>i.game))];
+  const sorts=[["suggested","Suggested move"],["market","Market"],["lowest","Lowest"],["range","7-day range"],["asking","Asking"],["name","Name"]];
+  return `<div class="filters" role="search">
+    <input class="inp search" id="q" value="${esc(f.q)}" placeholder="Search name, set, number or SKU" aria-label="Search">
+    <div class="seg" role="group" aria-label="Singles or sealed">${[["all","Both"],["singles","Singles"],["sealed","Sealed"]].map(([v,l])=>`<button data-f="kind" data-v="${v}" aria-pressed="${f.kind===v}">${l}</button>`).join("")}</div>
+    <div class="seg" role="group" aria-label="Live listings">${[["all","All live"],["notselling","Not selling"],["passed","Passed over"]].map(([v,l])=>`<button data-f="live" data-v="${v}" aria-pressed="${f.live===v}">${l}</button>`).join("")}</div>
+    <select class="inp" data-fs="game" aria-label="Game"><option value="all">All games</option>${games.map(g=>`<option ${f.game===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
+    <select class="inp" data-fs="set" aria-label="Set"><option value="all">All sets</option>${sets.map(g=>`<option ${f.set===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
+    <select class="inp" data-fs="band" aria-label="Market band"><option value="all">Any market</option><option value="none" ${f.band==="none"?"selected":""}>No market price</option>${S.BANDS.map(([k,l])=>`<option value="${k}" ${f.band===k?"selected":""}>${l}</option>`).join("")}</select>
+    <select class="inp" data-fs="sort" aria-label="Sort by">${sorts.map(([k,l])=>`<option value="${k}" ${f.sort===k?"selected":""}>Sort: ${l}</option>`).join("")}</select>
+    ${f.flag!=="all"?`<button class="chip" aria-pressed="true" data-act="flag-off">${esc(describeFlag(f.flag))}, remove</button>`:""}
+    <span class="count">${fmtN(snap.filter(x=>!x.startsWith("H:")).length)} shown</span>
+  </div>`;
+}
+function describeFlag(k){ return {floor:"Lifted to the floor",under:"10% or more under the low",cango:"Can go now"}[k]||k }
+
+function renderStop(){
+  const el = $("#stop");
+  el.setAttribute("aria-label", stopName(ui.stop));
+  const d = ui.dev;
+  if (d==="loading"){
+    el.innerHTML = `<div class="state"><h2>Reading runs</h2><p>7 of 12 runs read. Prices fill in as each run lands.</p><div class="progress" role="progressbar" aria-valuenow="58" aria-valuemin="0" aria-valuemax="100"><i style="width:58%"></i></div>${Array.from({length:6},(_,i)=>`<div class="skel" style="width:${90-i*8}%;margin-left:auto;margin-right:auto"></div>`).join("")}</div>`; return;
+  }
+  if (d==="empty"){
+    el.innerHTML = `<div class="state"><h2>Nothing to price yet</h2><p>No run has copies waiting for a price. Copies show here after a run is read and its cards are identified.</p><div class="acts"><a class="btn primary" href="#">Open Review</a><button class="btn" data-panel="runs">Pick other runs</button></div></div>`; return;
+  }
+  if (d==="allsent"){
+    el.innerHTML = `<div class="state"><h2>Everything is sent</h2><p>The last send went out today at 21:40: 1,118 prices and 61 new copies. Nothing new has come in since.</p><div class="acts"><button class="btn" data-act="download">Download that send's file</button><a class="btn" href="#">Products' full history</a></div></div>`; return;
+  }
+  if (ui.stop==="needs") return renderNeeds(el);
+  if (ui.stop==="sugg") return renderList(el,"sugg");
+  if (ui.stop==="rule") return renderRule(el);
+  if (ui.stop==="kept") return renderList(el,"kept");
+  if (ui.stop==="send") return renderSend(el);
+}
+
+function renderNeeds(el){
+  if (!ui.bench.ids.length){ el.innerHTML = `<div class="state"><h2>Nothing needs you today</h2><p>Every item has a market price, a move inside your limit and a value under ${M(S.settings.value)}.</p><div class="acts"><button class="btn primary" data-stop="sugg">Check the suggestions</button></div></div>`; return }
+  el.innerHTML = `<div id="bench"></div>`;
+  renderBenchOnly();
+}
+function benchHTML(mode){
+  const B = mode==="spot" ? ui.spot : ui.bench, ids = B.ids, i = Math.min(B.i, ids.length-1), it = S.byId.get(ids[i]);
+  const isDone = x => mode==="spot" ? (B.ok.has(x.id)||x.typed!=null||!!x.held) : S.answered(x);
+  const done = ids.filter(id=>isDone(S.byId.get(id))).length;
+  const head = `<div class="b-pos"><div><h2 style="font-size:22px">${mode==="spot"?"Spot check: 12 at random":"Needs you today"}</h2><p class="muted">${mode==="spot"?"Twelve items picked from the rule. Look at each one, then say it is right or change it.":"The rule will not price these for you. Answer each one. The order stays fixed while you work."}</p></div>
+    <div class="prog"><span>${done} of ${ids.length} answered</span><span class="m"><i style="width:${done/ids.length*100}%;${mode==="spot"?"background:var(--rule)":""}"></i></span></div></div>`;
+  if (mode==="needs" && B.finished && done===ids.length){
+    return head + `<div class="result"><h3>All ${ids.length} answered</h3><p>Nothing needs you now. Next, check the ${fmtN(counts().sugg)} suggested changes.</p><p style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-stop="sugg">Check the suggestions</button><button class="btn" data-act="bench-go" data-v="0">Look again from the top</button></p></div>` + queueHTML(mode);
+  }
+  const rp = S.rulePrice(it);
+  const why = mode==="spot" ? `Rule price ${M(rp&&rp.c)}, from ${S.ruleLabel().toLowerCase()}.${rp&&rp.src==="Floor"?" Lifted to the floor.":""}` : S.needWhy(it);
+  const err = ui.saveErr[it.id];
+  const takeSugg = mode==="needs" && it.sugg!=null && it.market!=null && !it.held;
+  return head + `<div class="bench">
+    <div>${photoHTML(it,true)}</div>
+    <div style="min-width:0">
+      <p class="muted" style="font-size:13px">Item ${i+1} of ${ids.length}, ${it.kind==="new"?"new copies":"live listing"}</p>
+      <h3 class="b-name">${esc(it.name)}</h3>
+      <p class="b-meta">${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}, ${esc(it.game)}. SKU ${it.sku}.</p>
+      <p class="why ${mode==="spot"?"spot":""}">${esc(why)}</p>
+      <div style="margin-top:14px">${figsHTML(it)}</div>
+      <div class="b-price">${priceField(it,true)}${srcTag(it)}${qtyHTML(it)}</div>
+      <p class="kv" ${err?'style="color:var(--err);font-weight:500" role="alert"':""}>${err?esc(err):esc(S.cmpText(it))}</p>
+      <div class="b-acts">
+        ${mode==="spot"?`<button class="btn primary" data-act="spot-ok" data-id="${it.id}">Looks right, next</button>`:`<button class="btn primary" data-act="bench-save" data-id="${it.id}">Save and next</button>`}
+        ${takeSugg?`<button class="btn" data-act="take-sugg" data-id="${it.id}" aria-pressed="${it.ticked}">${it.ticked?"Suggestion ticked":"Tick the suggestion, "+M(it.sugg)}</button>`:""}
+        ${it.kind==="live"&&it.market==null&&mode==="needs"&&!it.held?`<button class="btn" data-act="keep-live" data-id="${it.id}">${it.confirmed?"Live price kept":"Keep the live "+M(it.asking)}</button>`:""}
+        ${it.held?`<button class="btn" data-act="release" data-id="${it.id}">Release</button>`:ui.holdFor===it.id?"":`<button class="btn" data-act="hold" data-id="${it.id}">Keep off</button>`}
+        <button class="btn quiet" data-act="bench-go" data-v="${i-1}" ${i===0?"disabled":""}>Previous</button>
+        <button class="btn quiet" data-act="bench-go" data-v="${i+1}" ${i>=ids.length-1?"disabled":""}>Skip</button>
+      </div>
+      ${holdHTML(it)}
+      <p class="b-keys"><kbd>Enter</kbd> save and next. <kbd>Shift</kbd> <kbd>Enter</kbd> previous. <kbd>Esc</kbd> reset. <kbd>M</kbd> <kbd>L</kbd> <kbd>N</kbd> copy market, lowest or asking.</p>
+    </div>
+    <div class="b-hist" style="min-width:0"><h4 style="font-size:13px;color:var(--ink-2);margin-bottom:8px">Last 90 days</h4>${chartSVG(it,true)}${legendHTML(it)}
+      <div class="facts"><div><span>Last sale</span><b>${esc(it.lastSale)}</b></div><div><span>7 days</span><b>${it.sold7} sold</b></div><div><span>30 days</span><b>${it.sold30} sold</b></div><div><span>7-day range</span><b>${it.range7?M(it.range7[0])+" to "+M(it.range7[1]):"None"}</b></div></div>
+      ${it.reason?`<p class="kv">Why suggested: <b>${esc(it.reason)}</b></p>`:""}
+      <p class="kv">Owned <b>${it.owned}</b>, live <b>${it.liveNow}</b>, may go <b>${it.mayGo}</b>. <a href="#" data-act="noop">Full product page</a></p>
+    </div>
+  </div>` + queueHTML(mode);
+}
+function queueHTML(mode){
+  const B = mode==="spot" ? ui.spot : ui.bench;
+  let html="", last="";
+  B.ids.forEach((id,k)=>{
+    const it=S.byId.get(id);
+    const g = mode==="spot"?"": it.kind==="new"?"New copies": it.market==null?"Live, no market price": it.market>=S.settings.value?"Live, at or above the value line":"Live, past the suggestion limit";
+    if (g!==last && g){ html+=`<div class="qgroup">${g}</div>`; last=g }
+    const st = it.held?"held": (mode==="spot"? (B.ok.has(id)||it.typed!=null):S.answered(it)) ? "done":"";
+    const p = S.priceOf(it);
+    html += `<button class="qrow" data-act="bench-go" data-v="${k}" aria-current="${k===B.i}"><span class="st ${st}" aria-label="${st==="done"?"Answered":st==="held"?"Kept off":"Open"}"></span><span class="ell" title="${esc(it.name)}">${esc(it.name)}</span><span class="w ell muted">${esc(it.set)}</span><span style="text-align:right">${p.c==null?'<span class="src src-None">No price</span>':M(p.c)+` <span class="src src-${p.src}">${srcLabel(p.src)}</span>`}</span></button>`;
+  });
+  return `<div class="queue ${mode}"><div class="queue-head"><h3>${mode==="spot"?"The sample":"All "+B.ids.length+", in a fixed order"}</h3>${mode==="spot"?`<button class="btn" data-act="spot-end">End spot check</button>`:""}</div><div class="qlist" id="qlist">${html}</div></div>`;
+}
+function renderBenchOnly(){
+  const host = ui.stop==="needs" ? $("#bench") : $("#spot");
+  if (!host) return;
+  const mode = ui.stop==="needs"?"needs":"spot";
+  if (mode==="spot" && !ui.spot){ host.innerHTML=""; return }
+  if (mode==="needs" && !ui.bench.ids.length) return;
+  const q = $("#qlist"), qs = q ? q.scrollTop : null;
+  const act = document.activeElement, focusId = act&&act.dataset&&act.dataset.price;
+  host.innerHTML = mode==="spot" ? `<div class="spotwrap">${benchHTML(mode)}</div>` : benchHTML(mode);
+  const q2 = $("#qlist"); if (q2){ if (qs!=null) q2.scrollTop = qs; const cur = q2.querySelector('[aria-current="true"]'); if (cur && (cur.offsetTop < q2.scrollTop || cur.offsetTop > q2.scrollTop + q2.clientHeight - 40)) q2.scrollTop = cur.offsetTop - 80 }
+  if (focusId){ const inp = host.querySelector(`[data-price="${focusId}"]`); if (inp) inp.focus({preventScroll:true}) }
+}
+function benchGo(k, focus){
+  const B = ui.stop==="needs"?ui.bench:ui.spot; if (!B) return;
+  if (k>=B.ids.length){
+    if (ui.stop==="needs"){ const open = B.ids.findIndex(id=>!S.answered(S.byId.get(id))); if (open<0){ B.finished=true; k=B.ids.length-1 } else k=open }
+    else k=B.ids.length-1;
+  } else if (ui.stop==="needs") B.finished=false;
+  B.i = Math.max(0,k); ui.holdFor=null;
+  renderBenchOnly();
+  if (focus){ const inp = $(`#stop [data-price="${B.ids[B.i]}"]`); if (inp){ inp.focus({preventScroll:true}); inp.select() } }
+}
+
+function renderList(el, stop){
+  const c = inStop(stop);
+  const heads = {
+    sugg: `<div class="stop-head"><div><h2>${fmtN(c.length)} suggested changes to live prices</h2><p>Each one moves a live price by less than your ${S.settings.limit}% limit. Ticked ones go in the send, and your ticks are kept. Type a price to use your own instead.</p></div><div class="tools"><button class="btn" data-act="tick-all" data-on="1">Tick all</button><button class="btn" data-act="tick-all" data-on="0">Untick all</button></div></div>`,
+    kept: `<div class="stop-head"><div><h2>${c.length?fmtN(c.length)+" kept off on purpose":"Nothing is kept off"}</h2><p>${c.length?"None of these is in the send. Releasing one puts back the price it replaced.":"Use Keep off on any item to hold it back from a send."}</p></div></div>`
+  };
+  if (stop==="kept" && !c.length){ el.innerHTML = heads.kept; return }
+  el.innerHTML = heads[stop] + filterBar(stop) + `<div id="list"></div>`;
+  mountList($("#list"), stop==="sugg"?"cols-sugg":"cols-kept");
+}
+
+function renderRule(el){
+  const list = inStop("rule"), st = S.bandStats(list), sp = S.floorSplit(list);
+  const max = Math.max(1,...st.bands.map(b=>b.n));
+  const top8 = [...list].sort((a,b)=>(S.priceOf(b).c||0)-(S.priceOf(a).c||0)).slice(0,8);
+  el.innerHTML = `
+    <div class="stop-head"><div><h2>${fmtN(list.length)} items go at ${esc(S.ruleLabel().toLowerCase())}, never under ${M(S.settings.floor)}</h2><p>You do not need to read these one by one. Check the bands, the largest prices and a random sample. Open the full list when something looks off.</p></div><button class="btn" data-panel="rule">Change the rule</button></div>
+    <table class="bands"><thead><tr><th>Market band</th><th>Items</th><th class="w">New copies</th><th class="w">Live moves</th><th>Lifted to floor</th><th class="w">10%+ under the low</th><th>Listing total</th></tr></thead><tbody>
+      ${st.bands.map(b=>`<tr class="${ui.f.band===b.k&&ui.browse?"pick":""}"><td><button class="lk" data-act="band" data-v="${b.k}">${b.l}</button></td><td><span class="bar w" style="width:${Math.round(b.n/max*80)}px"></span>${fmtN(b.n)}</td><td class="w">${fmtN(b.newc)}</td><td class="w">${fmtN(b.moves)}</td><td>${b.floor?`<button class="lk" data-act="flag" data-v="floor" data-b="${b.k}">${fmtN(b.floor)}</button>`:"0"}</td><td class="w">${b.under?`<button class="lk" data-act="flag" data-v="under" data-b="${b.k}">${fmtN(b.under)}</button>`:"0"}</td><td>${b.listingText}</td></tr>`).join("")}
+    </tbody><tfoot><tr><td>All bands</td><td>${fmtN(st.tot.n)}</td><td class="w">${fmtN(st.tot.newc)}</td><td class="w">${fmtN(st.tot.moves)}</td><td>${fmtN(st.tot.floor)}</td><td class="w">${fmtN(st.tot.under)}</td><td>${st.tot.listingText}</td></tr></tfoot></table>
+    <p class="muted" style="font-size:13px;margin-top:6px">Floor ${M(S.settings.floor)}: ${fmtN(sp.u)} under, ${fmtN(sp.a)} above. Listing total counts every copy at its price.</p>
+    <div class="trust">
+      <div><h3>Largest prices in this group</h3><ol class="top8">${top8.map(it=>`<li><span class="ell" title="${esc(it.name)}">${esc(it.name)}</span><span style="white-space:nowrap">${M(S.priceOf(it).c)} ${srcTag(it)}</span><button class="btn quiet" data-act="reveal" data-id="${it.id}">Open</button></li>`).join("")}</ol></div>
+      <div><h3>Ways to check the rule</h3><div class="checks">
+        <div class="check"><span><b>Spot-check 12 at random</b><span class="muted">Walk through a sample, one at a time.</span></span><button class="btn primary" data-act="spot-start">${ui.spot?"New sample":"Start"}</button></div>
+        <div class="check"><span><b>${fmtN(st.tot.floor)} lifted to the floor</b><span class="muted">The rule wanted less than ${M(S.settings.floor)}.</span></span><button class="btn" data-act="flag" data-v="floor">Show</button></div>
+        <div class="check"><span><b>${fmtN(st.tot.under)} priced 10% or more under the low</b><span class="muted">Cheaper than anyone on the marketplace.</span></span><button class="btn" data-act="flag" data-v="under">Show</button></div>
+        <div class="check"><span><b>${fmtN(list.filter(i=>i.kind==="new"&&i.mayGo).length)} with new copies that can go now</b><span class="muted">The rest are already live or gone.</span></span><button class="btn" data-act="flag" data-v="cango">Show</button></div>
+      </div></div>
+    </div>
+    <div id="spot"></div>
+    <div class="browsehead"><h3>${ui.browse?"The full list":"The full list is one press away"}</h3>${ui.browse?`<button class="btn" data-act="browse" data-v="0">Close the list</button>`:`<button class="btn" data-act="browse" data-v="1">Show all ${fmtN(list.length)}</button>`}</div>
+    ${ui.browse? filterBar("rule")+`<div id="list"></div>`:""}`;
+  if (ui.spot) renderBenchOnly();
+  if (ui.browse) mountList($("#list"),"cols-rule");
+}
+
+function renderSend(el){
+  const s = S.summary(pool()), sd = ui.send, stale = ui.dev==="stale", signin = ui.dev==="err-signin";
+  if (sd.state==="sending"){
+    const pct = Math.round(sd.n/sd.total*100);
+    el.innerHTML = `<div class="stop-head"><div><h2>Sending ${fmtN(sd.total)} prices</h2><p>This can take a few minutes. The lists hold still while it runs, and you can keep reading them.</p></div></div>
+      <div class="progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+      <p class="muted">${fmtN(sd.n)} of ${fmtN(sd.total)} sent.</p>
+      <ol class="steps"><li><span class="s done"></span>Checked the prices against the marketplace</li><li><span class="s ${sd.n<sd.total?"now":"done"}"></span>Sending new copies and live moves</li><li><span class="s"></span>Reading back what the marketplace shows</li></ol>`;
+    return;
+  }
+  if (sd.state==="done"){
+    el.innerHTML = `<div class="result"><h3>Sent ${fmtN(sd.total)} prices</h3><p>${fmtN(s.copies)} new copies listed for ${s.newText}. ${fmtN(s.upN)} rises, up ${s.upText}. ${fmtN(s.dnN)} falls, down ${s.dnText}. The marketplace read them back.</p></div>
+      <h3 style="margin:20px 0 8px;font-size:16px">What moved and what did not go</h3>
+      <div class="manifest">
+        ${mline("up","Moved up","Live prices that rose",fmtN(s.upN),"up "+s.upText)}
+        ${mline("dn","Moved down","Live prices that fell",fmtN(s.dnN),"down "+s.dnText)}
+        ${mline("kept","Held","Kept off on purpose",fmtN(s.kept),"")}
+        ${mline("wait","Left out","Waiting for you in Needs you",fmtN(s.waiting),"")}
+      </div>
+      <p style="margin-top:16px"><button class="btn" data-act="download">Download what was sent</button></p>`;
+    return;
+  }
+  if (sd.state==="refused"){
+    const rows = refusedRows();
+    const resendable = rows.filter(r=>r.resend && !r.done).length;
+    el.innerHTML = `<div class="result err"><h3>${fmtN(sd.total-rows.length)} sent. ${rows.length} refused.</h3><p>The marketplace refused these lines. Each one says why. Three can go again at the price the marketplace shows now.</p></div>
+      <table class="refused"><thead><tr><th>Item</th><th>Why it was refused</th><th class="w" style="text-align:right">This list said</th><th></th></tr></thead><tbody>
+      ${rows.map((r,k)=>`<tr><td><b>${esc(r.it.name)}</b><div class="muted" style="font-size:13px">${esc(r.it.set)}, ${esc(r.it.cond)}</div></td><td>${esc(r.why)}</td><td class="w r">${M(r.ours)}</td><td class="r">${r.done?`<span class="note ok">Sent at ${M(r.live)}</span>`:r.resend?`<button class="btn" data-act="resend" data-v="${k}">Send ${M(r.live)}?</button>`:`<span class="muted" style="font-size:13px">No resend</span>`}</td></tr>`).join("")}
+      </tbody></table>
+      <p style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="resend-all" ${resendable?"":"disabled"}>Send ${resendable} at the live price</button><button class="btn" data-act="download">Download the refused lines</button></p>`;
+    return;
+  }
+  const blocked = s.blocked>0 || stale || signin;
+  el.innerHTML = `<div class="stop-head"><div><h2>Review the send</h2><p>One press sends every line below together. The send carries only what is named here.</p></div></div>
+    <div class="manifest">
+      ${mline("new","New copies",fmtN(s.newN)+" items",fmtN(s.copies)+" copies","listing for "+s.newText)}
+      ${mline("up","Rises","Live prices going up",fmtN(s.upN),"up "+s.upText)}
+      ${mline("dn","Falls","Live prices going down",fmtN(s.dnN),"down "+s.dnText)}
+      ${mline("you","Typed by you","Inside the lines above",fmtN(s.typed),"")}
+      ${mline("kept","Kept off","Not in this send",fmtN(s.kept),"")}
+      ${mline("wait","Waiting for you","Not in this send until answered",fmtN(s.waiting),"")}
+    </div>
+    <div class="sendbar"><p>${s.blocked?`<b>${s.blocked} items have no price.</b> Price them or keep them off first. <button class="link" data-act="price-them">Price them</button>`:stale?`<b>Prices are from Dec 13.</b> Refresh before you send. <button class="link" data-act="refresh">Refresh prices</button>`:signin?`<b>The marketplace is not signed in.</b> Sign in, then refresh.`:s.lines?`Sends ${fmtN(s.lines)} prices: ${fmtN(s.copies)} new copies, ${fmtN(s.upN)} rises and ${fmtN(s.dnN)} falls.`:"Nothing is ready to send."}</p>
+      <span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="download">Download instead</button><button class="btn primary big" data-act="send" ${blocked||!s.lines?"disabled":""}>Send ${fmtN(s.lines)} prices</button></span></div>`;
+}
+function mline(k,title,sub,count,money){
+  const open = ui.lineOpen===k;
+  return `<div class="mline ${count==="0"?"off":""}"><span class="k"><b>${title}</b><span>${sub}${money?`<span class="vh">, ${money}</span>`:""}</span></span><span class="v">${count}</span><span class="v w">${money}</span><span><button class="btn" data-act="line" data-v="${k}" aria-expanded="${open}">${open?"Hide":"Show"}</button></span></div>${open?`<div class="mopen">${lineRows(k)}</div>`:""}`;
+}
+function lineItems(k){
+  return pool().filter(it=>{
+    const g=S.group(it), p=S.priceOf(it), waiting = g==="needs" && !S.answered(it);
+    if (k==="kept") return !!it.held; if (k==="wait") return waiting && !it.held;
+    if (it.held || waiting || p.c==null) return false;
+    if (k==="new") return it.kind==="new" && it.qty>0;
+    if (k==="up") return it.kind==="live" && p.c>it.asking;
+    if (k==="dn") return it.kind==="live" && p.c<it.asking;
+    if (k==="you") return it.typed!=null && (it.kind==="new"?it.qty>0:p.c!==it.asking);
+    return false;
+  });
+}
+function lineRows(k){
+  const all = lineItems(k), per = 10, pages = Math.max(1,Math.ceil(all.length/per)), pg = Math.min(ui.linePage||0,pages-1), items = all.slice(pg*per, pg*per+per);
+  const r = it=>{const p=S.priceOf(it); return `<div class="row cols-send">${thumb(it)}<div class="who"><div class="nm" title="${esc(it.name)}">${esc(it.name)}</div><div class="meta">${esc(it.set)}, ${esc(it.cond)}</div></div><span class="fig">${M(p.c)} <span class="src src-${p.src}">${srcLabel(p.src)}</span></span><span class="fig w">${it.kind==="live"?"was "+M(it.asking):it.qty+" copies"}</span><span class="note w" title="${esc(S.cmpText(it))}">${esc(S.cmpText(it))}</span></div>`};
+  return items.map(r).join("") + `<div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;font-size:13px;gap:8px;flex-wrap:wrap" class="muted"><span>${all.length?`${pg*per+1} to ${Math.min(all.length,pg*per+per)} of ${fmtN(all.length)}`:"None"}</span><span style="display:flex;gap:6px"><button class="btn" data-act="lpage" data-v="-1" ${pg<=0?"disabled":""}>Previous</button><button class="btn" data-act="lpage" data-v="1" ${pg>=pages-1?"disabled":""}>Next</button></span></div>`;
+}
+let REFUSED=null;
+function refusedRows(){
+  if (REFUSED) return REFUSED;
+  const live = S.items.filter(i=>i.kind==="live" && !i.held && i.market!=null).slice(140,146);
+  live[0] = S.items.find(i=>i.kind==="live" && i.name.length>40 && !i.held) || live[0];
+  const why = [
+    it=>({why:`The marketplace price moved. It shows ${M(Math.round(it.asking*1.08))} now, not the ${M(it.asking)} this list showed.`,live:Math.round(it.asking*1.08),resend:true}),
+    it=>({why:"Live copies would move unnamed: 2 more copies are live under another listing.",live:it.asking,resend:true}),
+    it=>({why:"Count mismatch: the marketplace holds 3 copies; this list says 2.",live:it.asking,resend:true}),
+    it=>({why:`Under the floor: ${M(Math.max(1,S.settings.floor-2))} is below ${M(S.settings.floor)}.`,live:it.asking,resend:false,ours:Math.max(1,S.settings.floor-2)}),
+    it=>({why:"Not saved: the store did not confirm this price before the send.",live:it.asking,resend:false}),
+    it=>({why:"Not in this send: it was named after the review.",live:it.asking,resend:false})];
+  REFUSED = live.map((it,k)=>Object.assign({it,ours:S.priceOf(it).c||it.asking,done:false},why[k](it)));
+  return REFUSED;
+}
+
+function renderFoot(){
+  $("#foot").innerHTML = `<span>Elsewhere:</span><a href="#">14 items never identified</a><a href="#">9 waiting in Review</a><a href="#">6 readings not matched</a><a href="#">3 waiting on a re-link</a><a href="#">Products' full history</a>`;
+}
+
+/* ---------- dev strip ---------- */
+const DEV = [["default","Today"],["loading","Loading"],["empty","Empty"],["allsent","All sent"],["nomatch","No match"],["err-save","Error: not saved"],["err-signin","Error: not signed in"],["err-refresh","Error: refresh failed"],["sending","Sending"],["senddone","Send done"],["refused","Send refused"],["stale","Stale prices"]];
+function renderDev(){
+  const th = document.documentElement.dataset.theme||"auto";
+  $("#dev").innerHTML = `<b>Dev strip, not part of the design.</b> State:` + DEV.map(([k,l])=>`<button data-dev="${k}" aria-pressed="${ui.dev===k}">${l}</button>`).join("") +
+    `<span>Theme:</span><button data-theme-set="auto" aria-pressed="${th==="auto"}">Auto</button><button data-theme-set="light" aria-pressed="${th==="light"}">Light</button><button data-theme-set="dark" aria-pressed="${th==="dark"}">Dark</button>`;
+}
+
+/* ---------- render all ---------- */
+function refreshAll(resnap=true){
+  if (resnap) takeSnapshot();
+  renderDev(); renderTop(); renderShelf(); renderBand(); renderNav(); renderStop(); renderSlip(); renderFoot();
+}
+function setStop(k){
+  ui.stop=k; ui.openId=null; ui.holdFor=null; ui.lineOpen=null;
+  if (k==="sugg") ui.f.sort="suggested"; else if (ui.f.sort==="suggested") ui.f.sort="market";
+  if (k==="needs"){ ui.bench.ids = benchQueue(); ui.bench.i = Math.min(ui.bench.i, Math.max(0,ui.bench.ids.length-1)) }
+  refreshAll(); writeHash();
+}
+function writeHash(){
+  const p = new URLSearchParams(); if (ui.dev!=="default") p.set("s",ui.dev); const t=document.documentElement.dataset.theme; if (t) p.set("t",t);
+  if (ui.stop!=="needs") p.set("v",ui.stop); if (ui.browse && ui.stop==="rule") p.set("browse","1"); if (ui.openId) p.set("open",ui.openId);
+  history.replaceState(null,"","#"+p.toString());
+}
+
+/* ---------- dev states ---------- */
+let sendTimer=null, refreshTimer=null;
+function applyDev(k, fromHash){
+  ui.dev=k; clearInterval(sendTimer); clearInterval(refreshTimer);
+  ui.refresh={state:"idle",step:0,n:0}; ui.send={state:"idle",n:0,total:0}; ui.saveErr={}; ui.pendingText={}; REFUSED=null;
+  ui.liveStale = (k==="stale");
+  // The send states start from a list whose decisions are all answered.
+  (ui.autoAnswered||[]).forEach(x=>x.confirmed=false); ui.autoAnswered=[];
+  if (["sending","senddone","refused"].includes(k)) S.items.forEach(x=>{ if (S.group(x)==="needs" && !S.answered(x)){ x.confirmed=true; ui.autoAnswered.push(x) } });
+  if (k==="nomatch"){ ui.stop="rule"; ui.browse=true; ui.f.q="Quasar"; ui.f.kind="sealed" }
+  else if (!fromHash){ ui.f.q=""; ui.f.kind="all" }
+  if (k==="err-save"){ ui.stop="needs"; ui.bench.ids=benchQueue(); ui.bench.i=0; const it=S.byId.get(ui.bench.ids[0]); ui.errItem=it.id; ui.saveErr[it.id]="The store could not confirm this price. The price field shows what you typed. Change it to try the save again."; ui.pendingText[it.id]="41.50" }
+  if (k==="err-refresh") ui.refresh.state="failed";
+  if (k==="sending"){ ui.stop="send"; ui.send={state:"sending",n:420,total:1180}; startSendTimer() }
+  if (k==="senddone"){ ui.stop="send"; ui.send={state:"done",n:1180,total:1180} }
+  if (k==="refused"){ ui.stop="send"; ui.send={state:"refused",n:1180,total:1180} }
+  if (["empty","allsent","loading"].includes(k) && !fromHash) ui.stop="needs";
+  if (ui.stop==="needs") ui.bench.ids=benchQueue();
+  refreshAll(); writeHash();
+}
+function startSendTimer(){
+  clearInterval(sendTimer);
+  sendTimer = setInterval(()=>{ ui.send.n = Math.min(ui.send.total, ui.send.n + 23);
+    if (ui.stop==="send") renderStop(); renderBand();
+    if (ui.send.n>=ui.send.total){ clearInterval(sendTimer); if (ui.dev!=="sending"){ ui.send.state="done"; refreshAll(false); renderBand("Sent "+fmtN(ui.send.total)+" prices") } else { ui.send.n=0; startSendTimer() } } }, 160);
+}
+function startRefresh(){
+  const failing = ui.dev==="err-refresh";
+  if (["stale","err-signin"].includes(ui.dev)) ui.dev="default";
+  ui.refresh={state:"running",step:0,n:0}; renderDev(); renderTop(); renderBand();
+  clearInterval(refreshTimer);
+  refreshTimer = setInterval(()=>{
+    const r=ui.refresh;
+    if (r.step<2) r.step++; else r.n=Math.min(412,r.n+46);
+    if (failing && r.step===2 && r.n>=88){ clearInterval(refreshTimer); r.state="failed"; renderTop(); renderBand(); return }
+    if (r.n>=412){ clearInterval(refreshTimer); r.state="idle"; ui.asOf="22:31"; refreshAll(false); drawRows(true); renderBand("Prices refreshed at 22:31. Rows kept their places."); return }
+    renderTop(); renderBand();
+  }, 260);
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click", e=>{
+  const t = e.target.closest("button,a,input[type=checkbox],input[type=radio]");
+  if (!t) return;
+  if (t.matches("a[href='#']")) e.preventDefault();
+  if (t.dataset.dev){ applyDev(t.dataset.dev); return }
+  if (t.dataset.themeSet){ const v=t.dataset.themeSet; if (v==="auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme=v; renderDev(); writeHash(); return }
+  if (t.dataset.stop){ setStop(t.dataset.stop); const top=$("#dividers").getBoundingClientRect().top; if (top<0) window.scrollBy({top:top-8}); return }
+  if (t.dataset.panel){ ui.panel = ui.panel===t.dataset.panel?null:t.dataset.panel; ui.ruleErr=null; ui.ruleDraft=null; renderTop(); renderShelf(); if (ui.panel) $("#shelf").scrollIntoView({block:"nearest"}); return }
+  if (t.dataset.f){ ui.f[t.dataset.f]=t.dataset.v; ui.openId=null; takeSnapshot(); renderStop(); return }
+  if (t.dataset.tick){ const it=S.byId.get(t.dataset.tick), was=it.ticked; it.ticked=t.checked; pushUndo((t.checked?"Ticked ":"Unticked ")+it.name, ()=>{it.ticked=was}); paintItem(it); renderNav(); renderSlip(); return }
+  if (t.dataset.run){ const ids = S.RUNS.filter(r=>r.work&&!r.bad).map(r=>r.id); const cur = new Set(ui.runsPick||ids); t.checked?cur.add(t.dataset.run):cur.delete(t.dataset.run); ui.runsPick = cur.size===ids.length?null:cur; ui.bench.ids=benchQueue(); ui.bench.i=0; refreshAll(); return }
+  if (t.name==="preset"){ const v=t.value; if (v==="custom"){ ui.ruleDraft={preset:"custom",dir:S.settings.dir,pct:String(S.settings.pct),basis:S.settings.basis}; renderShelf(); return } setSetting("preset",v,"Rule set to "+({match:"match market",m5:"market minus 5%",low1:"marketplace low minus 1%"})[v]); return }
+  if (t.id==="two"){ S.settings.twoFiles=t.checked; return }
+  const a = t.dataset.act; if (!a) return;
+  const it = t.dataset.id ? S.byId.get(t.dataset.id) : null;
+  switch(a){
+    case "noop": break;
+    case "undo": undo(); break;
+    case "refresh": startRefresh(); break;
+    case "open": { const i=snap.indexOf(it.id); ui.openId = ui.openId===it.id?null:it.id; ui.holdFor=null; lastRange=""; drawRows(true); if (ui.openId && vl.el){ const top=rowTop(i); if (top < vl.el.scrollTop || top > vl.el.scrollTop+vl.el.clientHeight-120) vl.el.scrollTop = top-8 } writeHash(); break }
+    case "reveal": { ui.browse=true; ui.f={...ui.f,q:"",band:"all",flag:"all",kind:"all",live:"all",game:"all",set:"all",sort:"market"}; takeSnapshot(); ui.openId=it.id; renderStop(); const i=snap.indexOf(it.id); if (vl.el){ vl.el.scrollTop = Math.max(0,rowTop(i)-8); drawRows(true) } $("#list").scrollIntoView({block:"start"}); writeHash(); break }
+    case "use": { const host = t.closest(".detail,.bench"); const inp = host && host.querySelector(`[data-price="${it.id}"]`); if (inp){ inp.value=S.asInput(+t.dataset.v); savePrice(it, inp.value) } break }
+    case "qty": { const was=it.qty; it.qty=Math.max(0,Math.min(it.mayGo,it.qty+(+t.dataset.v))); if (it.qty!==was){ pushUndo("Sending "+it.qty+" of "+it.mayGo+" copies of "+it.name, ()=>{it.qty=was}); paintItem(it); renderSlip() } break }
+    case "hold": ui.holdFor=it.id; paintItem(it); setTimeout(()=>{const r=document.querySelector(`input[name="hr-${it.id}"]`); r&&r.focus({preventScroll:true})},0); break;
+    case "hold-cancel": ui.holdFor=null; paintItem(); break;
+    case "hold-save": {
+      const reason = (document.querySelector(`input[name="hr-${it.id}"]:checked`)||{}).value||"Keep off";
+      const alert = S.parse(($("#ha-"+it.id)||{}).value||""), note = ($("#hn-"+it.id)||{}).value||"";
+      it.held = {reason, alert, note, was:S.priceOf(it).c}; ui.holdFor=null;
+      pushUndo("Kept off "+it.name, ()=>{it.held=null});
+      paintItem(it); renderNav(); renderSlip(); break }
+    case "release": { const h=it.held; it.held=null; pushUndo("Released "+it.name+", back at "+M(S.priceOf(it).c), ()=>{it.held=h}); paintItem(it); renderNav(); renderSlip(); break }
+    case "bench-go": benchGo(+t.dataset.v, true); break;
+    case "bench-save": { const inp=$(`#stop [data-price="${it.id}"]`); const v=inp?inp.value.trim():"";
+      if (v && v!==inp.dataset.was) savePrice(it,v);
+      else if (v && S.priceOf(it).c!=null && !S.answered(it)){ const c=S.priceOf(it).c; it.typed=c; it.typedDay=S.TODAY; pushUndo("Kept "+M(c)+" on "+it.name, ()=>{it.typed=null; it.typedDay=null}) }
+      setTimeout(()=>{ renderNav(); renderSlip(); if (!ui.saveErr[it.id]) benchGo(ui.bench.i+1,true) }, 300); break }
+    case "take-sugg": { const was=it.ticked; it.ticked=!was; pushUndo((it.ticked?"Ticked ":"Unticked ")+"the suggestion on "+it.name, ()=>{it.ticked=was}); renderBenchOnly(); renderNav(); renderSlip(); break }
+    case "keep-live": { it.confirmed=true; pushUndo("Kept the live price on "+it.name, ()=>{it.confirmed=false}); renderNav(); renderSlip(); benchGo(ui.bench.i+1,true); break }
+    case "spot-start": { const ids = inStop("rule").map(i=>i.id); const r=mulberry32(Math.floor(performance.now())), pk=[]; while(pk.length<Math.min(12,ids.length)){ const id=ids[Math.floor(r()*ids.length)]; if(!pk.includes(id)) pk.push(id) } ui.spot={ids:pk,i:0,ok:new Set()}; renderBenchOnly(); $("#spot").scrollIntoView({block:"start"}); break }
+    case "spot-ok": { ui.spot.ok.add(it.id); const inp=$(`#stop [data-price="${it.id}"]`); if (inp && inp.value && inp.value!==inp.dataset.was) savePrice(it,inp.value); benchGo(ui.spot.i+1,true); break }
+    case "spot-end": ui.spot=null; renderBenchOnly(); break;
+    case "browse": ui.browse = t.dataset.v==="1"; ui.openId=null; if (!ui.browse){ ui.f.band="all"; ui.f.flag="all" } takeSnapshot(); renderStop(); writeHash(); if (ui.browse) $("#list").scrollIntoView({block:"start"}); break;
+    case "band": ui.browse=true; ui.f.band=t.dataset.v; ui.f.flag="all"; ui.openId=null; takeSnapshot(); renderStop(); $("#list").scrollIntoView({block:"start"}); break;
+    case "flag": ui.browse=true; ui.f.flag=t.dataset.v; ui.f.band=t.dataset.b||"all"; ui.openId=null; takeSnapshot(); renderStop(); $("#list").scrollIntoView({block:"start"}); break;
+    case "flag-off": ui.f.flag="all"; ui.openId=null; takeSnapshot(); renderStop(); break;
+    case "clear-filters": ui.f={...ui.f,q:"",kind:"all",live:"all",game:"all",set:"all",band:"all",flag:"all"}; if (ui.dev==="nomatch"){ ui.dev="default"; writeHash() } takeSnapshot(); renderDev(); renderStop(); break;
+    case "tick-group": case "tick-all": { const on=t.dataset.on==="1"; const ids = snap.filter(x=>!x.startsWith("H:")).map(id=>S.byId.get(id)).filter(x=>!x.held && (a==="tick-all" || (t.dataset.v==="up"?S.moveOf(x)>0:S.moveOf(x)<=0)));
+      const before = ids.map(x=>[x,x.ticked]); ids.forEach(x=>x.ticked=on); pushUndo((on?"Ticked ":"Unticked ")+ids.length+" suggestions", ()=>before.forEach(([x,v])=>x.ticked=v)); drawRows(true); renderNav(); renderSlip(); break }
+    case "legend": ui.legend[t.dataset.v]=!ui.legend[t.dataset.v]; if (t.closest(".bench")) renderBenchOnly(); else drawRows(true); break;
+    case "photo": ui.photoIdx[it.id]=(ui.photoIdx[it.id]||0)+(+t.dataset.v); if (t.closest(".bench")) renderBenchOnly(); else drawRows(true); break;
+    case "runs-clear": ui.runsPick=null; ui.bench.ids=benchQueue(); refreshAll(); break;
+    case "rule-apply": { const dir=$("#r-dir").value, pct=$("#r-pct").value.trim(), basis=$("#r-basis").value; const bad=S.validateRule(dir,pct,basis); ui.ruleDraft={preset:"custom",dir,pct,basis};
+      if (bad){ ui.ruleErr=bad; renderShelf(); return } ui.ruleErr=null; const was={...S.settings}; Object.assign(S.settings,{preset:"custom",dir,pct:+pct,basis}); ui.ruleDraft=null;
+      pushUndo("Rule set to "+S.ruleLabel().toLowerCase(), ()=>Object.assign(S.settings,was)); refreshAll(); break }
+    case "floor-scope": setSetting("floorScope",t.dataset.v,t.dataset.v==="run"?"Floor set per run":"Floor set store-wide"); break;
+    case "tp-scope": ui.typedPanel.scope=t.dataset.v; renderShelf(); break;
+    case "tp-age": ui.typedPanel.age=+t.dataset.v; renderShelf(); break;
+    case "tp-clear": { const set = typedClearSet().clear; const saved = set.map(x=>[x,x.typed,x.typedDay]); set.forEach(x=>{x.typed=null;x.typedDay=null});
+      pushUndo("Cleared "+set.length+" typed prices", ()=>{ let skip=0; saved.forEach(([x,v,d],k)=>{ if (x.typed!=null || k%61===5){skip++; return} x.typed=v; x.typedDay=d }); setTimeout(()=>renderBand("Restored "+(saved.length-skip)+" typed prices. "+skip+" skipped: answered since."),0) });
+      refreshAll(false); drawRows(true); break }
+    case "md-go": { const set=markdownSet(); set.forEach(x=>x.md=true); pushUndo("Marked down "+set.length+" slow listings to rule prices", ()=>set.forEach(x=>x.md=false)); refreshAll(false); drawRows(true); break }
+    case "read-live": ui.liveStale=false; ui.liveRead="today 22:34"; renderShelf(); renderBand("Read the live file at 22:34"); break;
+    case "price-them": { setStop("needs"); const k=ui.bench.ids.findIndex(id=>{const x=S.byId.get(id); return x.market==null && !S.answered(x)}); if (k>=0) benchGo(k,true); break }
+    case "to-send": setStop("send"); break;
+    case "line": ui.lineOpen = ui.lineOpen===t.dataset.v?null:t.dataset.v; ui.linePage=0; renderStop(); break;
+    case "lpage": ui.linePage=(ui.linePage||0)+(+t.dataset.v); renderStop(); break;
+    case "send": { const s=S.summary(pool()); ui.send={state:"sending",n:0,total:s.lines}; renderStop(); renderNav(); startSendTimer(); break }
+    case "resend": { const r=refusedRows()[+t.dataset.v]; r.done=true; renderStop(); renderBand("Sent "+r.it.name+" at "+M(r.live)); break }
+    case "resend-all": { let n=0; refusedRows().forEach(r=>{ if (r.resend && !r.done){ r.done=true; n++ } }); renderStop(); renderBand("Sent "+n+" refused prices at the live price"); break }
+    case "download": doDownload(); break;
+  }
+});
+function setSetting(k,v,label){ const was={...S.settings}; S.settings[k]=v; pushUndo(label, ()=>Object.assign(S.settings,was)); ui.bench.ids=benchQueue(); ui.bench.i=Math.min(ui.bench.i,Math.max(0,ui.bench.ids.length-1)); refreshAll() }
+document.addEventListener("change", e=>{
+  const t=e.target;
+  if (t.dataset.fs){ ui.f[t.dataset.fs]=t.value; ui.openId=null; takeSnapshot(); renderStop(); return }
+  const money = (id,key,label) => { if (t.id!==id) return false; const c=S.parse(t.value.trim()); if (c==null){ t.setCustomValidity("Type an amount like 0.25"); t.reportValidity(); return true } t.setCustomValidity(""); setSetting(key,c,label+" set to "+M(c)); return true };
+  if (money("f-floor","floor","Floor")) return;
+  if (money("f-value","value","Value line")) return;
+  if (t.id==="f-limit"){ const v=parseInt(t.value,10); if (!(v>0&&v<100)) return; setSetting("limit",v,"Suggestion limit set to "+v+"%"); return }
+  if (t.dataset.runfloor){ const c=S.parse(t.value.trim()); if (c==null) return; const was={...S.settings.runFloors}; S.settings.runFloors[t.dataset.runfloor]=c; pushUndo("Floor for "+t.dataset.runfloor.replace("r","Run ")+" set to "+M(c), ()=>{S.settings.runFloors=was}); refreshAll(); return }
+  if (t.id==="md-under"){ ui.md.under=t.checked; renderShelf() }
+});
+document.addEventListener("input", e=>{
+  const t=e.target;
+  if (t.id==="q"){ ui.f.q=t.value; clearTimeout(window._qd); window._qd=setTimeout(()=>{ ui.openId=null; takeSnapshot(); const pos=t.selectionStart; renderStop(); const q=$("#q"); if (q){ q.focus(); q.setSelectionRange(pos,pos) } },200); return }
+  if (["md-days","md-pct","md-most"].includes(t.id)){ ui.md[t.id.slice(3)]=t.value; clearTimeout(window._md); const id=t.id; window._md=setTimeout(()=>{ renderShelf(); const n=$("#"+id); if (n){ n.focus(); n.setSelectionRange(n.value.length,n.value.length) } },300); return }
+  if (t.dataset.price){ const clean = t.value.replace(/[^\d.]/g,"").replace(/(\..*)\./g,"$1").replace(/(\.\d{2}).+/,"$1"); if (clean!==t.value) t.value=clean }
+});
+document.addEventListener("keydown", e=>{
+  const t=e.target; if (!t.dataset || !t.dataset.price) return;
+  const it=S.byId.get(t.dataset.price);
+  const k=e.key.toLowerCase();
+  if (["m","l","n"].includes(k) && !e.metaKey && !e.ctrlKey && !e.altKey){ e.preventDefault(); const c = k==="m"?it.market:k==="l"?it.low:it.asking; if (c!=null){ t.value=S.asInput(c); savePrice(it,t.value) } return }
+  if (e.key==="Escape"){ t.value=t.dataset.was; delete ui.saveErr[it.id]; t.select(); return }
+  const inBench = !!t.closest(".bench");
+  if (e.key==="Enter"){
+    e.preventDefault();
+    if (inBench){
+      if (e.shiftKey){ if (t.value && t.value!==t.dataset.was) savePrice(it,t.value); benchGo((ui.stop==="needs"?ui.bench:ui.spot).i-1,true) }
+      else { const b = $(`#stop [data-act="${ui.stop==="needs"?"bench-save":"spot-ok"}"]`); if (b) b.click() }
+      return;
+    }
+    if (t.value && t.value!==t.dataset.was) savePrice(it,t.value);
+    moveFocus(it.id, e.shiftKey?-1:1); return;
+  }
+  if ((e.key==="ArrowDown"||e.key==="ArrowUp") && !inBench){ e.preventDefault(); if (t.value && t.value!==t.dataset.was) savePrice(it,t.value); moveFocus(it.id, e.key==="ArrowDown"?1:-1) }
+});
+document.addEventListener("focusout", e=>{
+  const t=e.target; if (!t.dataset || !t.dataset.price || !t.isConnected) return;
+  const it=S.byId.get(t.dataset.price); if (t.value && t.value!==t.dataset.was && !ui.saving[it.id] && t.value!==ui.pendingText[it.id]) savePrice(it,t.value);
+});
+function moveFocus(id, dir){
+  if (!vl.el) return;
+  let i = snap.indexOf(id) + dir;
+  while (i>=0 && i<snap.length && snap[i].startsWith("H:")) i+=dir;
+  if (i<0 || i>=snap.length) return;
+  const nid = snap[i], top = rowTop(i), H=vl.rowH;
+  if (top < vl.el.scrollTop) vl.el.scrollTop = top; else if (top+H > vl.el.scrollTop+vl.el.clientHeight) vl.el.scrollTop = top+H-vl.el.clientHeight;
+  drawRows(true);
+  const inp = vl.el.querySelector(`[data-price="${nid}"]`); if (inp){ inp.focus({preventScroll:true}); inp.select() }
+}
+function doDownload(){
+  const list = pool(), two = S.settings.twoFiles;
+  const files = two ? [["pricing-under-floor.csv",S.csv(list,"under")],["pricing-above-floor.csv",S.csv(list,"above")]] : [["pricing.csv",S.csv(list)]];
+  for (const [n,body] of files){ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([body],{type:"text/csv"})); a.download=n; document.body.appendChild(a); a.click(); a.remove() }
+  renderBand(two?"Downloaded two files, split at the floor. Nothing was published.":"Downloaded pricing.csv. Nothing was published.");
+}
+
+/* ---------- start from the URL hash: s=state, t=theme, v=stop, browse, open, spot, line, bench, hold, panel ---------- */
+function boot(){
+  const p = new URLSearchParams(location.hash.slice(1));
+  const t = p.get("t"); if (t==="dark"||t==="light") document.documentElement.dataset.theme=t;
+  ui.bench.ids = benchQueue();
+  const v = p.get("v"); if (v && ["needs","sugg","rule","kept","send"].includes(v)) ui.stop=v;
+  if (ui.stop==="sugg") ui.f.sort="suggested";
+  if (p.get("browse")==="1") ui.browse=true;
+  if (p.get("spot")==="1"){ const ids=inStop("rule").map(i=>i.id); ui.spot={ids:ids.filter((_,k)=>k%83===7).slice(0,12),i:+(p.get("si")||0),ok:new Set()} }
+  if (p.get("line")) ui.lineOpen = p.get("line");
+  if (p.get("bench")) ui.bench.i = +p.get("bench");
+  if (p.get("panel")) ui.panel = p.get("panel");
+  if (p.get("q")){ ui.f.q = p.get("q") }
+  const op = p.get("open");
+  if (op && op!=="first") ui.openId = op;
+  applyDev(p.get("s")||"default", true);
+  if (op==="first" || op==="long"){ const ids = snap.filter(x=>!x.startsWith("H:")); ui.openId = op==="long" ? (ids.find(id=>S.byId.get(id).name.length>40)||ids[0]) : ids[Math.min(2,ids.length-1)]; }
+  if (p.get("hold")) ui.holdFor = p.get("hold")==="1" ? (ui.openId || ui.bench.ids[ui.bench.i]) : p.get("hold");
+  if (ui.openId || ui.holdFor){ renderStop() }
+  if (ui.openId && vl.el){ const i=snap.indexOf(ui.openId); if (i>=0){ vl.el.scrollTop=Math.max(0,rowTop(i)-8); drawRows(true) } }
+}
+boot();
+</script>
+</body>
+</html>
