@@ -19,7 +19,6 @@ import type {
 import { setViewport } from './phoneSwitch'
 import { sendSummary, stubHistoryCard } from './routeFixtures'
 import { openDetails, openFilterSheet, pickFilter, reloadList, reverseSort, showRest } from './pricingScreen'
-import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 
 /* THE PRICING SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -4443,8 +4442,6 @@ test('a listing frozen before the counter existed draws the reading, not NaN', a
  * What a screen can get wrong here is sending a figure nobody typed, dropping one somebody did,
  * keying it by the wrong card, or letting it survive the press it was typed for. */
 
-const LEBLANC_QTY = 'How many of the 3 copies of LeBlanc, Everywhere At Once go in this file'
-const DUNSPARCE_QTY = 'How many of the 3 copies of Dunsparce go in this file'
 
 test('a blank Qty on every row sends no quantities key at all', async ({ page }) => {
   const wire = await open(page, { worklist: SPAN })
@@ -5679,47 +5676,6 @@ test('the kept-off press sits in the filter row beside the search box, not in th
  * ends where the eye sees it end: the end of its text, or the edge of whatever clips it, whichever is nearer. At 820 the references take their own line
  * (list-notes item 16), so only the name is held against the figure there, and 820 is otherwise as it is. */
 const LONG_ROW = sku({ sku: '4', name: 'Charizard ex Special Illustration Rare Prismatic Evolutions Pokemon Center Exclusive Elite Trainer Box', set_name: 'SV: Prismatic Evolutions Surging Sparks Paradox Rift Extended Edition' })
-async function itemAgainstMarket(page: Page, width: number): Promise<{ name: string; nameEnd: number; setEnd: number; marketStart: number; ellipsis: boolean; clipped: boolean }[]> {
-  return page.locator('.pricing-row').evaluateAll((rows, at) =>
-    rows.map((row) => {
-      const seenEnd = (el: Element): number => {
-        let end = Number.NEGATIVE_INFINITY
-        const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
-        for (let text = words.nextNode(); text !== null; text = words.nextNode()) {
-          if ((text.textContent ?? '').trim() === '') continue
-          const range = document.createRange()
-          range.selectNodeContents(text)
-          let right = range.getBoundingClientRect().right
-          for (let up = text.parentElement; up !== null && up !== row; up = up.parentElement) {
-            if (getComputedStyle(up).overflowX !== 'visible') right = Math.min(right, up.getBoundingClientRect().right)
-          }
-          end = Math.max(end, right)
-        }
-        return end
-      }
-      const name = row.querySelector('.pricing-name') as HTMLElement
-      const meta = row.querySelector('.pricing-meta') as HTMLElement
-      const market = row.querySelector('.pricing-col-market') as HTMLElement
-      const figure = market.querySelector('.bn-money') ?? market
-      const cs = getComputedStyle(name)
-      const whole = document.createRange()
-      whole.selectNodeContents(name)
-      /* AT 820 ONLY: a figure folded under the item (list-notes item 16) is not beside the name at all, so the name is held against the Price column, the
-         next thing to its right. At 1440, and at 820 while the figure is in a column right of the item, the name is held against the figure itself. */
-      const figureLeft = figure.getBoundingClientRect().left
-      const folded = at === 820 && figureLeft < (row.querySelector('.pricing-id') as HTMLElement).getBoundingClientRect().right - 0.5
-      return {
-        name: name.textContent ?? '',
-        nameEnd: seenEnd(name),
-        setEnd: seenEnd(meta),
-        marketStart: folded ? (row.querySelector('.pricing-col-price') as HTMLElement).getBoundingClientRect().left : figureLeft,
-        ellipsis: cs.textOverflow === 'ellipsis' || (cs as unknown as { webkitLineClamp?: string }).webkitLineClamp !== 'none',
-        clipped: whole.getBoundingClientRect().right > seenEnd(name) + 0.5,
-      }
-    }),
-    width,
-  )
-}
 /* THE HISTORY CARD OPENS ON A FOCUSED PRICE FIELD OR A DOOR PRESS, and on nothing else (spec 9c). Keeping a row off TCGplayer leaves focus on that row's Release
  * button, which is neither, so the card stays closed. */
 test('keeping a row off TCGplayer leaves its history card closed, with focus on the Release button', async ({ page }) => {
@@ -6871,7 +6827,8 @@ function leftBoxExpected(): [string, string[]][] {
     const rows = byMarket.filter((row) => leftBoxGroup(row) === which)
     return [...rows.filter((row) => row.on_hand > 0), ...rows.filter((row) => row.on_hand === 0)].map((row) => row.name)
   }
-  return [['Needs You', group('needs_you')], ['Going at the Rule', group('at_rule')]].filter(([, names]) => names.length > 0)
+  const groups: [string, string[]][] = [['Needs You', group('needs_you')], ['Going at the Rule', group('at_rule')]]
+  return groups.filter(([, names]) => names.length > 0)
 }
 async function openLeftBox(page: Page): Promise<void> {
   await setViewport(page, { width: 1440, height: 900 })
@@ -7126,7 +7083,6 @@ test('ux-wave1: the Send button does not move when the last-send warning arrives
  * The action is found by its words: "Price Them" on the priced tile. The held tile is a figure; the one
  * press that shows the kept-off rows is the filter bar's "Show Kept Off (N)" (`showKeptOff`). Counts are
  * read off each tile's own text. */
-const tile = (page: Page, which: 'priced' | 'held' | 'ready') => page.locator(`[data-tile="${which}"]`)
 const pricedRow = (n: number) => sku({ sku: String(200 + n), name: `Priced ${n}` })
 const unpricedRow = (n: number) =>
   sku({
@@ -9137,35 +9093,6 @@ for (const width of [1440, 820]) {
   })
 }
 
-/* AT 820 THE REFERENCES TAKE THEIR OWN LINE (list-notes item 16; list.html: `refs-inline` is grid row 2 under the item, from the item's left edge to the row's
- * end, and the reason is row 3 under it). Market and Lowest are one labelled line: they share a line, it starts under the item's left edge, it sits below the
- * facts line (condition, set, number), and the reason sits below it. They are not columns right of the item, and Lowest is no longer dropped. A label is found by
- * its text, drawn and not in the reason ("Market up 18% since listed." starts with the same word). */
-const refsAt820 = (page: Page) =>
-  page.locator('.pricing-row').evaluateAll((rows) =>
-    rows.map((row) => {
-      const labelRect = (word: RegExp) => {
-        const words = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
-        for (let text = words.nextNode(); text !== null; text = words.nextNode()) {
-          if (!word.test(text.textContent ?? '') || text.parentElement?.closest('.pricing-reason') != null) continue
-          const range = document.createRange()
-          range.selectNodeContents(text)
-          const box = range.getBoundingClientRect()
-          if (box.width > 0 && box.height > 0) return { left: box.left, top: box.top, bottom: box.bottom }
-        }
-        return null
-      }
-      const box = (selector: string) => row.querySelector(selector)?.getBoundingClientRect() ?? null
-      return {
-        name: row.querySelector('.pricing-name')?.textContent ?? '',
-        market: labelRect(/^\s*Market\b/),
-        low: labelRect(/^\s*Lowest\b/),
-        idLeft: box('.pricing-id')!.left,
-        factsBottom: box('.pricing-id .pricing-meta:not(.pricing-where)')!.bottom,
-        reasonTop: box('.pricing-reason')?.top ?? null,
-      }
-    }),
-  )
 /* ONE LIVE LISTING, for the item-column cases: a name, a set and the prices a row draws. */
 const tickRow = (n: number, name: string, over: Partial<LiveStub> = {}): LiveStub => ({
   sku: String(9100000 + n),
@@ -9239,7 +9166,8 @@ test('a row the owner typed in stays drawn when a re-read re-sorts it past the f
   const wire = await open(page, { skus: cards })
   const field = page.getByLabel('Price for Card 01', { exact: true })
   await field.fill('17.25')
-  cards[1] = { ...cards[1], snap: { ...cards[1].snap, market: '12.00' } }
+  const card = cards[1]!
+  cards[1] = { ...card, snap: { ...card.snap, market: '12.00' } } as PricingSku
   const reads: string[] = []
   page.on('request', (request) => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/pipeline/pricing') reads.push(request.url())
@@ -9282,7 +9210,7 @@ test('a folded screen sends the same prices as the fully open one, rows behind t
     ...Array.from({ length: 62 }, (_, at) => {
       const id = String(7410000 + at)
       const row = at === 3 || at === 60 ? priceRow(id, `Rest ${at}`, '9.99') : sku({ sku: id, name: `Rest ${at}` })
-      return { ...row, group: 'at_rule' }
+      return { ...row, group: 'at_rule' } as PricingSku
     }),
   ]
   const typeThree = async () => {
