@@ -3268,11 +3268,11 @@ test('the reason a row adds nothing is a heading, composed by the CLIENT, verbat
 
   /* ONE HEADING PER REASON, AND THE ROWS THEMSELVES SAY NOTHING. Two reasons here, so two
      headings — the three the join composes have three different remedies and are never merged
-     into one bucket of leftovers. */
+     into one bucket of leftovers. Needs You always draws, with its calm line while it is empty;
+     the Suggested and Going at the Rule groups hold no row here, so they are not drawn. */
   const heads = page.locator('.pricing-group-head')
-  /* THE ONE LIST ALWAYS DRAWS ITS THREE GROUPS, EMPTY OR NOT, and the server's sentences follow them. */
-  await expect(heads).toHaveCount(5)
-  await expect(heads.locator('.pricing-group-why')).toHaveText(['Needs You', 'Suggested Changes', 'Going at the Rule', pending, 'Nothing to add this run.'])
+  await expect(heads).toHaveCount(3)
+  await expect(heads.locator('.pricing-group-why')).toHaveText(['Needs You', pending, 'Nothing to add this run.'])
   await expect(page.locator('.pricing-row .pricing-why')).toHaveCount(0)
 
   /* THE FALSE SENTENCE BY NAME, so a client that starts composing again is caught even if it
@@ -3305,14 +3305,18 @@ test('a row that adds nothing sinks to the bottom of its section, under its head
         nothing_to_add: 'Every copy in this run is already listed or has left the box.',
       }),
       inGroup(sku({ sku: '8608659', name: 'Wattrel' }), 'needs_you'),
+      inGroup(sku({ sku: '8608959', name: 'Gardevoir' }), 'suggested'),
+      inGroup(sku({ sku: '8609059', name: 'Pecharunt' }), 'at_rule'),
     ],
   })
 
-  await expect(page.locator('.pricing-name')).toHaveText(['Articuno', 'Wattrel', 'Dunsparce'])
+  await expect(page.locator('.pricing-name')).toHaveText(['Articuno', 'Wattrel', 'Gardevoir', 'Pecharunt', 'Dunsparce'])
 
   /* THE HEADING IS OVER THE ROWS IT NAMES: the two rows the server puts under Needs you (stubbed
-     `group`), and the row that adds nothing falls under the server's own sentence, last, after the
-     other two groups, which are drawn empty. */
+     `group`), one row under each of the other two groups, and the row that adds nothing falls under
+     the server's own sentence, last, after every group above it. The wire lists it between the two
+     Needs you rows, so a screen that did not sink it would draw it second. Every group holds a row,
+     so every heading draws. */
   await expect(page.locator('.pricing-group-head .pricing-group-why')).toHaveText([
     'Needs You',
     'Suggested Changes',
@@ -3358,12 +3362,12 @@ test('a row that is both held and at the cap sinks to the deeper heading', async
     },
   })
 
+  /* Needs You holds Articuno; the held row that adds nothing is the only row under the deeper heading. */
   await expect(page.locator('.pricing-group-head .pricing-group-why')).toHaveText([
     'Needs You',
-    'Suggested Changes',
-    'Going at the Rule',
     'Every copy in this run is already listed or has left the box.',
   ])
+  await expect(page.locator('.pricing-group').last().locator('.pricing-name')).toHaveText(['Dunsparce'])
   await expect(page.locator('.pricing-row').nth(1).locator('.pricing-held')).toHaveAttribute(
     'title',
     'withheld: keeping',
@@ -5368,13 +5372,12 @@ test('the rows that need the owner come first, each with its reason, and the res
     },
   })
 
-  /* Q2's three reasons, and the order: no market price first, then by value. The card at the
-     cut-off is the floor at work, not a drift, so it is not flagged (the call in the decision
-     entry). */
-  await expect(page.locator('.pricing-group-head .pricing-group-why')).toHaveText(['Needs You', 'Suggested Changes', 'Going at the Rule'])
+  /* Q2's reasons, and the order: no market price first, then by value. Suggested Changes holds no
+     row here, so it is not drawn. The card at the cut-off is the floor at work, not a drift, so it
+     is not flagged (the call in the decision entry). */
+  await expect(page.locator('.pricing-group-head .pricing-group-why')).toHaveText(['Needs You', 'Going at the Rule'])
   await expect(page.locator('.pricing-group').nth(0).locator('.pricing-name')).toHaveText(['Unpriced', 'Dear', 'Drifted'])
-  await expect(page.locator('.pricing-group').nth(1).locator('.pricing-name')).toHaveText([])
-  await expect(page.locator('.pricing-group').nth(2).locator('.pricing-name')).toHaveText(['Ordinary', 'Cheap on the cut-off'])
+  await expect(page.locator('.pricing-group').nth(1).locator('.pricing-name')).toHaveText(['Ordinary', 'Cheap on the cut-off'])
   /* ONLY A DRIFTED PRICE STILL DRAWS A REASON (the owner's review and add-on, 2026-09-26): "No
      market price" repeats the Market column's own "—", and "Worth $5 or more" repeats the
      Market figure two columns over, so neither draws here. A row's place in "Needs you" is
@@ -5382,7 +5385,7 @@ test('the rows that need the owner come first, each with its reason, and the res
   const flags = page.locator('.pricing-group').nth(0).locator('.pricing-reason', { hasText: /% (over|under) market$/ })
   await expect(flags).toHaveCount(1)
   await expect(flags.nth(0)).toHaveText('100% over market')
-  await expect(page.locator('.pricing-group').nth(2).locator('.pricing-reason', { hasText: /% (over|under) market$/ })).toHaveCount(0)
+  await expect(page.locator('.pricing-group').nth(1).locator('.pricing-reason', { hasText: /% (over|under) market$/ })).toHaveCount(0)
   /* A NEW COPY UNDER NEEDS YOU WAITS FOR A TICK (pricing-suggest spec, section 1, "How far one
      suggestion may move": bigger moves need a tick; section 3 puts a card at the value line under
      Needs You), unless the owner typed its price (section 2: Send carries new copies, kept
@@ -5390,7 +5393,9 @@ test('the rows that need the owner come first, each with its reason, and the res
      and Drifted, whose price is typed. Dear is worth the value line and unticked, and Unpriced has
      no price, so neither goes. The bar and the press both say nine, which is what the file will carry. */
   await expect(page.getByRole('checkbox', { name: 'Send the new price for Dear', exact: true })).not.toBeChecked()
-  await expectFigures(page, '9 copies ready to send.')
+  /* NO LIVE LISTING, NO FIGURES BLOCK: the copies sheet draws the tally ("9 ready to go") and not the
+     figures head, so the count is read from the bar's copies door. */
+  await expect(page.locator('.send-copies')).toHaveText(/^9 copies$/)
   await expect(sendPress(page)).toHaveText(/^Send all 3 SKUs to TCGplayer$/i)
 })
 
@@ -5409,8 +5414,9 @@ test('a price typed far from market gives the row its flag, and the row does not
   /* THE CHIP APPEARS ON THE ROW; THE ORDER WAS TAKEN ON ARRIVAL (D118, D181). */
   await expect(page.locator('.pricing-row').nth(1).locator('.pricing-reason')).toHaveText('350% over market')
   await expect(page.locator('.pricing-name')).toHaveText(['First', 'Second'])
-  /* THE ORDER IS UNCHANGED AND THE ONE LIST STILL DRAWS ITS THREE GROUPS. */
-  await expect(page.locator('.pricing-group-head')).toHaveCount(3)
+  /* THE ORDER IS UNCHANGED. Needs You draws its calm line, the group that holds both rows is the one at
+     the rule, and Suggested Changes holds no row, so it is not drawn. */
+  await expect(page.locator('.pricing-group-head .pricing-group-why')).toHaveText(['Needs You', 'Going at the Rule'])
 })
 
 /* THE ROW'S HOLD BUTTON IS THE OWNER'S WORD: it says Keep off TCGplayer, never Hold Back, so it reads the same as the hold panel. */
@@ -6820,7 +6826,7 @@ const handOf = (name: string) => LEFT_BOX_ROWS.find((row) => row.name === name)!
  *  stands for the rows that need the owner, so the two halves the cases below read keep their rows. */
 const leftBoxGroup = (row: { market: string }): LiveListing['group'] => (Number(row.market) >= 5 ? 'needs_you' : 'at_rule')
 /** What the default order draws, from the fixture: market high to low, then left-box rows after the rest,
- *  inside each of the three groups (Suggested changes is drawn and empty). */
+ *  inside each group that holds a row (a group with no row is not drawn). */
 function leftBoxExpected(): [string, string[]][] {
   const byMarket = [...LEFT_BOX_ROWS].sort((a, b) => Number(b.market) - Number(a.market))
   const group = (which: LiveListing['group']) => {
@@ -7408,16 +7414,16 @@ test('one list: after a send lands the screen re-reads the worklist, and the sen
   await fieldHolding(listGroup(page, 'Going at the Rule'), '4.01')
 })
 
-/* AN EMPTY GROUP STILL DRAWS, as the mockup's own `paint` draws it: the title, a count of 0 and the group's
- * sentence, and no row. The mockup hides a group only for the compare group a press culls. */
-test('one list: with no live listing the three groups still draw, an empty one with a count of 0 and its sentence', async ({ page }) => {
+/* A GROUP WITH NO ROW IS NOT DRAWN. Needs You is the exception: its heading always draws, and while it is empty
+ * the calm line "Nothing needs you." sits under it. Suggested Changes and Going at the Rule draw only with a row. */
+test('one list: with no live listing, Needs You draws its calm line and a group with no row is not drawn', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { skus: [inGroup(sku(), 'at_rule')] })
   const heads = page.getByRole('heading', { name: /^(Needs You|Suggested Changes|Going at the Rule)\b/ })
-  await expect(heads).toHaveCount(3)
+  await expect(heads).toHaveCount(2)
   await expect(heads.nth(0)).toHaveText(/^Needs You\s*0\s*Nothing here goes until you tick it or type a price\.$/)
-  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows go with the next send\. Untick one to keep its live price\.$/)
-  await expect(heads.nth(2)).toHaveText(/^Going at the Rule\s*1\s*These go at your rule, at the floor, or at a price you typed\.$/)
+  await expect(page.locator('.pricing-none')).toHaveText('Nothing needs you.')
+  await expect(heads.nth(1)).toHaveText(/^Going at the Rule\s*1\s*These go at your rule, at the floor, or at a price you typed\.$/)
   /* "Needs You" is the one list's own first heading (Chicago Title Case), so only the tabbed screen's "Ready" can say the tabs are back; `heads` above is exactly three, so a second "Needs You" would fail there. */
   await expect(page.getByRole('heading', { name: /^Ready\b/ }), 'the tabbed screen heading is gone').toHaveCount(0)
 })
