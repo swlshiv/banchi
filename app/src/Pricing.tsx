@@ -139,7 +139,7 @@ import type { FilterFacet, SortOption, SortValue } from './kit'
 import { dismissToast, toast } from './kit/toast'
 import { PriceMovers } from './PriceMovers'
 import { PricingRowChart } from './PricingRowChart'
-import { shortReason } from './pricingReason'
+import { narrowReason, shortReason } from './pricingReason'
 import './Pricing.css'
 import { SendCard, useOwedTakeOffs } from './SendCard'
 import { useLeaveWarning } from './useLeaveWarning'
@@ -4014,10 +4014,11 @@ type RowProps = {
  *  `shortReason`; a new copy's is the client's own sentence. */
 function rowReason(
   props: Pick<RowProps, 'listed' | 'fresh' | 'flag' | 'from' | 'standing' | 'sku' | 'asking'>,
-): { short: ReactNode; full: ReactNode; text: string; tone: 'warn' | 'quiet' } | null {
+): { short: ReactNode; narrow?: string; full: ReactNode; text: string; tone: 'warn' | 'quiet' } | null {
   const { listed, fresh, flag, from, standing, sku, asking } = props
   if (listed !== undefined && listed.reason !== '') {
-    return { short: shortReason(listed.reason, listed.group), full: listed.reason, text: listed.reason, tone: listed.group === 'needs_you' ? 'warn' : 'quiet' }
+    const short = shortReason(listed.reason, listed.group)
+    return { short, narrow: narrowReason(short), full: listed.reason, text: listed.reason, tone: listed.group === 'needs_you' ? 'warn' : 'quiet' }
   }
   if (fresh !== undefined && fresh.reason !== null) return { ...fresh.reason, tone: 'warn' }
   if (flag !== null && flag.kind === 'drift') return { short: flag.text, full: flag.text, text: '', tone: 'warn' }
@@ -4025,7 +4026,7 @@ function rowReason(
   const state = fieldState(sku, standing, asking)
   if (state !== null) return { short: state.text, full: state.text, text: state.title ?? '', tone: state.tone === 'warn' ? 'warn' : 'quiet' }
   /* A PRICE THE OWNER TYPED, WITH NO OTHER REASON, SAYS SO: the row never leaves its reason blank. */
-  if (typeof standing === 'string' && !isWithheld(standing)) return { short: 'Your price', full: 'Your price', text: '', tone: 'quiet' }
+  if (typeof standing === 'string' && !isWithheld(standing)) return { short: 'Your price', full: null, text: '', tone: 'quiet' }
   return null
 }
 
@@ -4042,7 +4043,10 @@ function PricingRow(props: RowProps) {
   const answer = lockedWhy !== null ? 'locked' : withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'
   /* A ROW WITH NO PRICE: no price of ours, none typed, and no market to price from. Its field edge is amber. */
   const needsPrice =
-    lockedWhy === null && !withheld && (props.from === 'No price yet' || (sku.snap.market === null && typeof standing !== 'string'))
+    lockedWhy === null &&
+    !withheld &&
+    (props.from === 'No price yet' ||
+      (typeof standing !== 'string' && (sku.snap.market === null || (source.proposes && suggestion === ''))))
   return (
     <div className="pricing-item" data-open={open ? 'true' : undefined}>
       <div
@@ -4149,7 +4153,14 @@ function PricingRow(props: RowProps) {
 
         {/* THE SHORT REASON: the whole sentence is the title and opens with the row. */}
         <span className="pricing-reason" data-tone={reason?.tone} title={reason?.text === '' ? undefined : reason?.text}>
-          {reason?.short ?? null}
+          {reason?.narrow !== undefined && reason.narrow !== reason.short ? (
+            <>
+              <span className="pricing-reason-wide">{reason.short}</span>
+              <span className="pricing-reason-narrow">{reason.narrow}</span>
+            </>
+          ) : (
+            (reason?.short ?? null)
+          )}
         </span>
 
         <span className="pricing-acts">
@@ -4206,12 +4217,13 @@ function RowDetails(props: RowProps) {
           ? `${sku.on_hand} on hand, ${sku.add_to_quantity} can be sent`
           : null
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
-  const shownNow = was === undefined || was === null || lockedWhy !== null || withheld ? null : was
+  /* WHAT TCGPLAYER HOLDS NOW: the price the field differs from, else the asking price the row already carries. */
+  const shownNow = lockedWhy !== null || withheld ? null : (was ?? moneyField(props.asking) ?? null)
   const typedRange = typeof range === 'object' && range !== null ? range : null
   const set = [sku.set_name, sku.row['Number'], sku.row['Rarity']].filter((part): part is string => typeof part === 'string' && part !== '')
   return (
     <div className="pricing-details" data-details="">
-      {reason === null ? null : <p className="pricing-details-reason">{reason.full}</p>}
+      {reason === null || reason.full === null ? null : <p className="pricing-details-reason">{reason.full}</p>}
       <div className="pricing-details-body">
         <div className="pricing-details-top">
         {!source.copies ? null : (

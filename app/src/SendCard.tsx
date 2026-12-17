@@ -47,11 +47,23 @@ export type SendDisclosure = 'sheet' | 'in-place'
 const DisclosureContext = createContext<SendDisclosure>('sheet')
 
 /** What a disclosure of this card shows when it is open, drawn where `DISCLOSURE` says. */
-function Disclosed({ open, onClose, title, children }: { readonly open: boolean; readonly onClose: () => void; readonly title: string; readonly children: ReactNode }) {
+function Disclosed({
+  open,
+  onClose,
+  title,
+  icon = 'send',
+  children,
+}: {
+  readonly open: boolean
+  readonly onClose: () => void
+  readonly title: string
+  readonly icon?: 'send' | 'download'
+  readonly children: ReactNode
+}) {
   const mode = useContext(DisclosureContext)
   if (mode === 'sheet') {
     return (
-      <Sheet open={open} onClose={onClose} title={title} icon="send">
+      <Sheet open={open} onClose={onClose} title={title} icon={icon}>
         {children}
       </Sheet>
     )
@@ -751,7 +763,8 @@ function MovesList({ moves }: { readonly moves: readonly LiveMove[] }) {
   if (new Set(moves.map((move) => Number(move.price))).size < 2) return null
   /* IT DRAWS INSIDE THE "N COPIES" DISCLOSURE OF THE BAR, open and flat: the bar's own press opens it, so the list has no fold of its own. */
   return (
-    <Notice tone="info" compact className="send-moves" title="Live copies this press moves to their new price.">
+    <section className="send-moves send-moves-flat" aria-label="Live copies this press moves">
+      <h3 className="send-moves-head">Live copies this press moves to their new price.</h3>
       <ul className="send-names">
         {moves.map((move) => (
           <li key={move.sku}>
@@ -765,7 +778,7 @@ function MovesList({ moves }: { readonly moves: readonly LiveMove[] }) {
           </li>
         ))}
       </ul>
-    </Notice>
+    </section>
   )
 }
 
@@ -1502,7 +1515,7 @@ export function SendCard({
         />
       )}
 
-      <Disclosed open={downloadOpen} onClose={() => setDownloadOpen(false)} title="Download the file">
+      <Disclosed open={downloadOpen} onClose={() => setDownloadOpen(false)} title="Download the file" icon="download">
         <div className="send-download">
           <label className="bn-check">
             <input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} />

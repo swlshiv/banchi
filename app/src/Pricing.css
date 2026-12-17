@@ -173,7 +173,10 @@
 .pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
 /* A NARROW COLUMN: the name and the reason share what the price leaves, the name taking the larger part. */
 @container bn-page (max-width: 899px) {
-  .pricing-row { grid-template-columns: var(--bn-8) minmax(0, 1fr) 7rem minmax(6rem, 0.6fr) calc(2 * var(--bn-8) + var(--bn-1)); }
+  .pricing-row { grid-template-columns: var(--bn-8) minmax(0, 13rem) 7rem minmax(6rem, 1fr) calc(2 * var(--bn-8) + var(--bn-1)); }
+  /* THE REASON IS CUT AT ITS FIRST COMMA HERE, so its decisive words survive; the whole sentence stays in the title. */
+  .pricing-row .pricing-reason-wide { display: none; }
+  .pricing-row .pricing-reason-narrow { display: inline; }
 }
 
 .pricing-send { display: flex; justify-content: center; }
@@ -208,6 +211,7 @@
   font-size: var(--bn-fs-md);
   color: var(--bn-ink-3);
 }
+.pricing-reason-narrow { display: none; }
 .pricing-reason::first-letter { text-transform: uppercase; }
 .pricing-reason[data-tone='warn'] { color: var(--bn-pill-ink-warn); }
 
@@ -249,6 +253,7 @@
   padding: 0;
 }
 .pricing-input::placeholder { color: var(--bn-ink-3); font-weight: 500; }
+.pricing-price[data-need='true'] .pricing-input::placeholder { color: var(--bn-ink-2); opacity: 1; }
 .pricing-price-check {
   flex: none;
   color: var(--bn-ok);
