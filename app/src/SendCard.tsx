@@ -1457,7 +1457,7 @@ export function SendCard({
           {doing}
         </span>
         <Button
-          variant="quiet"
+          variant="ghost"
           iconRight={copiesOpen ? 'chevronUp' : 'chevronDown'}
           className="send-door send-copies"
           aria-expanded={copiesOpen}

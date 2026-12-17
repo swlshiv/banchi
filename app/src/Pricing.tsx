@@ -3267,7 +3267,7 @@ export function Pricing() {
           <Button variant="primary" size="lg" icon="send" className="pricing-emit send-press" disabled>
             <span className="send-label">Send to TCGplayer</span>
           </Button>
-          <Button variant="quiet" className="send-door send-copies" disabled>
+          <Button variant="ghost" className="send-door send-copies" disabled>
             0 copies
           </Button>
           <Button variant="quiet" icon="download" className="send-door" aria-label="Download" disabled>
@@ -3300,22 +3300,22 @@ export function Pricing() {
             ) : (
               /* THE FIGURES THE PRESS WILL CARRY, in the mockup's words: copies in all, then each kind with its total. */
               <div className="pricing-figures">
-                <p className="pricing-figures-head">{figures.units === 1 ? '1 copy' : `${figures.units} copies`} ready to send.</p>
+                <p className="pricing-figures-head">{figures.units === 1 ? '1 copy' : `${figures.units.toLocaleString('en-US')} copies`} ready to send.</p>
                 <p className="pricing-figures-parts">
                   <span>
-                    <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
+                    <b>{figures.fresh.toLocaleString('en-US')}</b> new, listing for <Money value={figures.freshCents / 100} />
                   </span>
                   <span>
-                    <b>{figures.up}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
+                    <b>{figures.up.toLocaleString('en-US')}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
                   </span>
                   <span>
-                    <b>{figures.down}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
+                    <b>{figures.down.toLocaleString('en-US')}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
                   </span>
                   <span>
-                    <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
+                    <b>{figures.typed.toLocaleString('en-US')}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
                   </span>
                   <span>
-                    <b>{progress.held}</b> kept off TCGplayer, not in this send
+                    <b>{progress.held.toLocaleString('en-US')}</b> kept off TCGplayer, not in this send
                   </span>
                 </p>
               </div>
@@ -3703,6 +3703,7 @@ export function Pricing() {
                 {[
                   { key: 'suggested', n: drawn[1]?.rows.length ?? 0, label: 'suggested', at: drawn[1]?.head },
                   { key: 'rule', n: drawn[2]?.rows.length ?? 0, label: 'at your rule', at: drawn[2]?.head },
+                  { key: 'kept', n: heldUnderChips.length, label: 'kept off', at: '' },
                   { key: 'closed', n: closedCount, label: 'left out', at: drawn[3]?.head },
                 ].map((chip) =>
                   chip.n === 0 || chip.at === undefined ? null : (
@@ -3711,19 +3712,15 @@ export function Pricing() {
                       type="button"
                       className="pricing-chip"
                       onClick={() => {
+                        if (chip.key === 'kept') return showRows({}, true)
                         setRestOpen(true)
                         setRestAt(chip.at ?? null)
                       }}
                     >
+                      {chip.key === 'kept' ? <Icon name="lock" size={14} /> : null}
                       <b>{chip.n.toLocaleString('en-US')}</b> {chip.label}
                     </button>
                   ),
-                )}
-                {heldUnderChips.length === 0 ? null : (
-                  <button type="button" className="pricing-chip" onClick={() => showRows({}, true)}>
-                    <Icon name="lock" size={14} />
-                    <b>{heldUnderChips.length.toLocaleString('en-US')}</b> kept off
-                  </button>
                 )}
               </span>
               {filtering ? null : (
@@ -3983,6 +3980,8 @@ function rowReason(
   if (from === 'No price yet') return { short: 'No price yet', full: 'No price yet', text: 'No price yet', tone: 'warn' }
   const state = fieldState(sku, standing, asking)
   if (state !== null) return { short: state.text, full: state.text, text: state.title ?? '', tone: state.tone === 'warn' ? 'warn' : 'quiet' }
+  /* A PRICE THE OWNER TYPED, WITH NO OTHER REASON, SAYS SO: the row never leaves its reason blank. */
+  if (typeof standing === 'string' && !isWithheld(standing)) return { short: 'Your price', full: 'Your price', text: '', tone: 'quiet' }
   return null
 }
 
@@ -3997,7 +3996,9 @@ function PricingRow(props: RowProps) {
   /* A ROW WITH NO NAME SAYS SO IN PLAIN WORDS: its price field carries the live price as its grey placeholder. */
   const nameless = sku.name === `Listing ${sku.sku}`
   const answer = lockedWhy !== null ? 'locked' : withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'
-  const needsPrice = props.from === 'No price yet'
+  /* A ROW WITH NO PRICE: no price of ours, none typed, and no market to price from. Its field edge is amber. */
+  const needsPrice =
+    lockedWhy === null && !withheld && (props.from === 'No price yet' || (sku.snap.market === null && typeof standing !== 'string'))
   return (
     <div className="pricing-item" data-open={open ? 'true' : undefined}>
       <div
@@ -4060,10 +4061,8 @@ function PricingRow(props: RowProps) {
                    digit replaces it and nothing is written by looking at it. A run opens FILLED with
                    the rule's answer, which is a value (D109). */
                 placeholder={
-                  sku.bucket === 'no_market_data'
-                    ? nameless
-                      ? (moneyField(sku.snap.now) ?? undefined)
-                      : 'Price'
+                  needsPrice || sku.bucket === 'no_market_data'
+                    ? (moneyField(sku.snap.now) ?? 'Price')
                     : source.proposes
                       ? undefined
                       : (moneyField(sku.snap.now) ?? moneyField(suggestion) ?? undefined)

@@ -46,7 +46,8 @@
   white-space: nowrap;
 }
 .send-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.send-copies { flex: none; margin-right: auto; }
+/* A PLAIN TEXT DISCLOSURE, not a filled press, so the send's words keep the room. */
+.send-act .send-copies { flex: none; margin-right: auto; padding-inline: var(--bn-2); }
 .send-act .send-door { flex: none; }
 /* A NARROW COLUMN KEEPS THE ICONS ALONE: Download and Refresh keep their names as labels. */
 @container bn-page (max-width: 899px) {
@@ -205,12 +206,9 @@
 .send-moves:not(.send-owed) .send-figure { flex: none; text-align: start; }
 
 /* THE MOVES LIST, THE OWED TAKE-OFFS AND THE CHANGED CARDS draw in the page's flow or in a side sheet, never as a layer over the list.
-   Their scroll box keeps a long list to under half a viewport. */
+   They take their full height: the sheet or the page scrolls, and the list never clips an entry inside a box of its own. */
 .send-moves .send-names {
   margin: var(--bn-1) 0 0;
-  max-height: min(40vh, 360px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 /* The toggle's two labels share one box, so the wider sets the width in both states. */

@@ -112,6 +112,8 @@
 .pricing-none .bn-icon { color: var(--bn-ok); }
 .pricing-fold { align-self: stretch; justify-content: flex-start; min-height: var(--bn-control-h-lg); border-radius: 0; color: var(--bn-accent); font-weight: 600; }
 .pricing-rest { display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; }
+/* A PRESS ON THE SUMMARY LINE SCROLLS TO ITS GROUP, which then stands under the sticky send bar, not behind it. */
+.pricing-rest .pricing-group { scroll-margin-top: calc(48px + var(--bn-4)); }
 .pricing-rest .pricing-filterbar { margin-bottom: 0; }
 
 /* THE SUMMARY LINE: the rest of the list, closed, in one line. */
@@ -258,7 +260,7 @@
 .pricing-price[data-answer='typed'] .pricing-field { border-color: var(--bn-ok); }
 .pricing-price[data-answer='typed'] .pricing-price-check { opacity: 1; }
 /* COLOUR MARKS A ROW THAT CANNOT GO: no price yet. */
-.pricing-price[data-need='true'] .pricing-field { border-color: var(--bn-warn); }
+.pricing-price[data-need='true'] .pricing-field { border-style: solid; border-color: var(--bn-warn); background: var(--bn-surface); }
 .pricing-field:hover { border-color: var(--bn-ink-4); }
 /* THE FOCUS RING (D50, UX-073): every answer state is named so focus always wins. */
 .pricing-field:focus-within,
