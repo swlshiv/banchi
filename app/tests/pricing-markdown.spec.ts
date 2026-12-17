@@ -1247,7 +1247,8 @@ function liveLeftBoxExpected(): [string, string[]][] {
     const rows = byMarket.filter((row) => (row.market === null) === needs)
     return [...rows.filter((row) => row.on_hand > 0), ...rows.filter((row) => row.on_hand === 0)].map((row) => row.name)
   }
-  return [['Needs You', group(true)], ['Suggested Changes', []], ['Going at the Rule', group(false)]]
+  /* Suggested Changes holds no row in this fixture, so it is not drawn. Needs You always draws. */
+  return [['Needs You', group(true)], ['Going at the Rule', group(false)]]
 }
 async function openLiveLeftBox(page: Page): Promise<void> {
   await setViewport(page, { width: 1440, height: 900 })
