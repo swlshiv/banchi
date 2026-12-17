@@ -3770,10 +3770,18 @@ export function Pricing() {
               )}
             </section>
           )}
-          {filterHeld || rows.length === 0 || restCount + keptApart === 0 ? null : (
+          {filterHeld || rows.length === 0 || (restCount + keptApart === 0 && needsPrice === 0) ? null : (
             <div className="pricing-summary" role="group" aria-label="The rest of the list">
-              <span className="pricing-summary-lead">{`${(restCount + keptApart).toLocaleString('en-US')} more`}</span>
+              {restCount + keptApart === 0 ? null : (
+                <span className="pricing-summary-lead">{`${(restCount + keptApart).toLocaleString('en-US')} more`}</span>
+              )}
               <span className="pricing-summary-chips">
+                {/* HOW MANY ROWS STAY BACK FOR WANT OF A PRICE, in one phrase; the press shows them (the band filter "No market price"). */}
+                {needsPrice === 0 ? null : (
+                  <button type="button" className="pricing-chip" data-tone="warn" onClick={() => showRows({ band: ['none'] }, false)}>
+                    <b>{needsPrice.toLocaleString('en-US')}</b> {needsPrice === 1 ? 'needs a price' : 'need a price'}
+                  </button>
+                )}
                 {[
                   { key: 'suggested', n: drawn[1]?.rows.length ?? 0, label: 'suggested', at: drawn[1]?.head },
                   { key: 'rule', n: drawn[2]?.rows.length ?? 0, label: 'at your rule', at: drawn[2]?.head },
@@ -4049,10 +4057,20 @@ function rowReason(
     return { short, narrow: narrowReason(short), full: listed.reason, text: listed.reason, tone: listed.group === 'needs_you' ? 'warn' : 'quiet' }
   }
   if (fresh !== undefined && fresh.reason !== null) return { ...fresh.reason, tone: 'warn' }
+  /* A ROW THE RUN'S CAP LEAVES NOTHING TO ADD FOR SAYS SO ON ITS LINE, in the server's own sentence (D156): it is never dropped without a word. */
+  if (sku.at_cap) {
+    const why = sku.nothing_to_add ?? 'Nothing to add this run.'
+    return { short: why, full: why, text: why, tone: 'quiet' }
+  }
   if (flag !== null && flag.kind === 'drift') return { short: flag.text, full: flag.text, text: '', tone: 'warn' }
   if (from === 'No price yet') return { short: 'No price yet', full: 'No price yet', text: 'No price yet', tone: 'warn' }
   const state = fieldState(sku, standing, asking)
   if (state !== null) return { short: state.text, full: state.text, text: state.title ?? '', tone: state.tone === 'warn' ? 'warn' : 'quiet' }
+  /* A CAP THAT SENDS FEWER COPIES THAN THE ROW HOLDS SAYS HOW MANY GO, from the counts the row already carries. */
+  if (sku.over_cap) {
+    const say = `${sku.add_to_quantity} of ${sku.copies} can be sent`
+    return { short: say, full: say, text: say, tone: 'quiet' }
+  }
   /* A PRICE THE OWNER TYPED, WITH NO OTHER REASON, SAYS SO: the row never leaves its reason blank. */
   if (typeof standing === 'string' && !isWithheld(standing)) return { short: 'Your price', full: null, text: '', tone: 'quiet' }
   return null
@@ -4247,6 +4265,8 @@ function RowDetails(props: RowProps) {
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
   /* WHAT TCGPLAYER HOLDS NOW: the price the field differs from, else the asking price the row already carries. */
   const shownNow = lockedWhy !== null || withheld ? null : (was ?? moneyField(props.asking) ?? null)
+  /* TCGPLAYER'S OWN COUNT of the live copies, for any row it holds some of (a new copy of a card already live too), never a copy count of ours. */
+  const liveHere = sku.listing !== null && (sku.listing.live ?? 0) > 0
   const typedRange = typeof range === 'object' && range !== null ? range : null
   const set = [sku.set_name, sku.row['Number'], sku.row['Rarity']].filter((part): part is string => typeof part === 'string' && part !== '')
   return (
@@ -4265,14 +4285,15 @@ function RowDetails(props: RowProps) {
           </div>
         )}
         <dl className="pricing-facts">
-          {shownNow === null ? null : (
+          {shownNow === null && !liveHere ? null : (
             <>
               <dt>Listed now</dt>
               <dd>
-                <Money value={Number(shownNow)} />
-                {sku.listing === null || (sku.listing.live ?? 0) === 0 ? null : (
+                {shownNow === null ? null : <Money value={Number(shownNow)} />}
+                {sku.listing === null || !liveHere ? null : (
                   <>
-                    , <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
+                    {shownNow === null ? null : ', '}
+                    <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
                   </>
                 )}
               </dd>

@@ -151,6 +151,7 @@
   cursor: pointer;
   transition: background-color var(--bn-t-fast) var(--bn-ease);
 }
+.pricing-chip[data-tone='warn'] { color: var(--bn-pill-ink-warn); }
 .pricing-chip:hover { background: var(--bn-line-strong); }
 .pricing-chip b { color: var(--bn-ink); font-variant-numeric: tabular-nums; }
 .pricing-summary-press { flex: none; }
@@ -285,21 +286,23 @@
   0% { background-color: var(--bn-accent-tint-2); border-color: var(--bn-accent); }
   100% { background-color: var(--bn-surface-2); }
 }
-/* THE LOCKED PILL AND THE HELD PILL ARE ONE SHAPE, and only their tint differs: one line, cut with an ellipsis. */
+/* THE LOCKED PILL AND THE HELD PILL ARE ONE SHAPE, and only their tint differs: the words wrap to a second line in the cell, never cut. */
 .pricing-locked,
 .pricing-held {
-  display: block;
-  flex: 1 1 auto;
-  min-width: 0;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
   height: var(--bn-control-h);
   padding: 0 var(--bn-2);
   border-radius: var(--bn-r-sm);
   font-size: var(--bn-fs-sm);
-  line-height: var(--bn-control-h);
-  white-space: nowrap;
+  line-height: var(--bn-lh-snug);
+  /* TWO LINES IN THE PRICE CELL, never one cut line: the pill is as wide as its words, up to the cell, and wraps inside it. */
+  white-space: normal;
   text-align: center;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .pricing-locked { background: var(--bn-surface-2); color: var(--bn-ink-3); }
 .pricing-held { background: var(--bn-warn-tint); color: var(--bn-ink-2); font-weight: 600; }

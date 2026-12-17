@@ -454,6 +454,8 @@ function OwedTakeOffsLine({
       }
     >
       <Disclosed open={open} onClose={() => setOpen(false)} title="Take-offs still owed">
+      {/* THE SHEET IS A PORTAL, so the list brings the class its rules read (`.send-owed .send-names ...`) with it. */}
+      <div className="send-owed">
       <ul className="send-names">
         {shown.map((entry) => {
           const view = viewOfEntry(entry)
@@ -474,6 +476,7 @@ function OwedTakeOffsLine({
           )
         })}
       </ul>
+      </div>
       </Disclosed>
     </Notice>
   )
@@ -554,6 +557,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
       }
     >
       <Disclosed open={open} onClose={() => setOpen(false)} title="Cards this press changed">
+      <div className="send-suggestions send-moves">
       <ul className="send-names" id={listId}>
         {left.length === 0 ? null : (
           <li className="send-more">
@@ -592,6 +596,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
           </li>
         ))}
       </ul>
+      </div>
       </Disclosed>
     </Notice>
   )
