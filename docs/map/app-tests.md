@@ -147,6 +147,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D16`
 - `app/tests/photo-cache.spec.ts` — Home, Review and Pricing draw every photograph by name and version (`D172`, `D26`): a by-card URL carries `?v=<capture_id>` because a re-shoot writes new bytes under the same name, and never a bare or slot URL.
   - Decisions: `D26`, `D172`
+- `app/tests/pricingScreen.ts` — The shared steps of the Pricing specs: open the rest, open a row's details, open the filter sheet, pick a filter, reverse the sort and reload the list.
 - `app/tests/pricing-markdown.spec.ts` — `#/pricing` AS A LENS OVER LIVE TCGPLAYER LISTINGS (D103), in its own file so that `tests/pricing.spec.ts` could stay UNEDITED through every commit of that work — which is the only thing that proves the second source cost the run path nothing.
   - Decisions: `D28`, `D278`, `D103`, `D107`, `D118`, `D218`, `D273`, `D277`, `D9`, `D99`, `D101`, `D221`, `D54`, `D197`, `D100`, `D73`
 - `app/tests/pricing.spec.ts` — The pricing screen, asserted where nothing else can see it.
@@ -218,6 +219,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D193`
 - `app/tests/unit/orders-ship-to-paste.unit.ts` — `orderPaste.ts` keeps a pasted order's `ship_to` name and drops anything but a string.
   - Decisions: `D193`, `D69`
+- `app/tests/unit/pricing-reason.unit.ts` — Unit cases for `pricingReason.ts`: the short reason of a Needs You row, a Suggested row, a missing reason and an unknown tail.
 - `app/tests/unit/pricing-send-refusals.unit.ts` — Every refusal the Send press raises before TCGplayer is asked has its own sentence in SendCard, so none falls to the line that blames TCGplayer.
   - Decisions: `D196`
 - `app/tests/unit/slab-graders.unit.ts` — The grader list the Slabs screen offers (`src/slabGraders.ts`) equals `store/slabs.py` `GRADERS`, in order, read by running Python.
