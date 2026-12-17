@@ -353,7 +353,7 @@
   const ONE = pick('f', ['1440', '820'], null)
   const OPTIONS = [
     ['dir', 'Rising or falling arrow'], ['words', 'Words beside the mark'], ['counts', 'Counts on the Play chip'],
-    ['hint', 'Money held, on a play filter'], ['float', 'Play block in the history card'], ['key', 'The G key'],
+    ['hint', 'Money held, on a play filter'], ['float', 'Play block in the history card'], ['key', 'The D key'],
     ['reprice', 'Reprice slot'],
   ]
   const OPTION_KEYS = OPTIONS.map(([k]) => k)
@@ -554,8 +554,8 @@
     const s = readOf(r.c)
     const quiet = ['unknown', 'old', 'none'].includes(s.g)
     const open = STATE === 'open' && r.n === OPEN_ID
-    return `<button class="play-b" type="button" tabindex="-1" ${quiet ? 'data-quiet' : ''} aria-expanded="${open}" id="${r.n === OPEN_ID ? 'play-under' : ''}"
-      title="${GROUPS[s.g][0]}. ${sentence(r.c, s)} Press G in the price field to open the full read.">${mark(r.c, s)}<span class="w" id="pw-${r.id}">${failed ? '' : words(r.c, s)}</span></button>`
+    return `<button class="play-b" type="button" tabindex="-1" ${quiet ? 'data-quiet' : ''} aria-expanded="${open}" ${r.n === OPEN_ID ? 'id="play-under"' : ''}
+      title="${GROUPS[s.g][0]}. ${sentence(r.c, s)} Press D in the price field to open the full read.">${mark(r.c, s)}<span class="w" id="pw-${r.id}">${failed ? '' : words(r.c, s)}</span></button>`
   }
 
   function sparkSvg(seed) {
@@ -599,7 +599,7 @@
         <small id="reprice-why">Not built yet. It will reprice this one card from the suggestion rule. The play read is shown beside it as evidence and is never an input.</small>
       </div>
       <div class="sp-foot"><span class="grow">Card play only. It never sets a price, and it is not advice.</span>
-        <span class="sp-key"><span class="bn-kbd">G</span> or <span class="bn-kbd">Esc</span> closes; focus stays in the price field.</span>
+        <span class="sp-key"><span class="bn-kbd">D</span> or <span class="bn-kbd">Esc</span> closes; focus stays in the price field.</span>
         <button class="bn-btn bn-btn-ghost" type="button">${svg('close', 16)}Close</button></div>
     </div>`
   }
@@ -659,7 +659,7 @@
       <div class="fl-play" ${hidden.has('float') ? 'hidden' : ''}>
         <span class="fl-play-head">${mark(c, s)}<span>${GROUPS[s.g][0]}</span></span>
         <p>${sentence(c, s)} ${rarityLine(c)}</p>
-        <span class="keyline"><span class="bn-kbd">G</span> opens the full read under the row.</span>
+        <span class="keyline"><span class="bn-kbd">D</span> opens the full read under the row.</span>
       </div>
     </div>`
   }

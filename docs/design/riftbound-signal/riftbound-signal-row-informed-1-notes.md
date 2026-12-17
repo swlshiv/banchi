@@ -34,8 +34,9 @@ into the page.
 Example: `riftbound-signal-row-informed-1.html#f=820&t=dark&s=float`.
 
 Focus ids for the waiting page: `play-under` (the opened row's play read), `play-open` (the opened read),
-`play-filter` (the Play chip), `play-float` (the history card), `reprice-slot`, `play-place-under` and
-`play-place-reason` (the placement switch).
+`play-filter` (the Play chip), `play-float` (the history card), `reprice-slot`. For the placement choice
+(item 2), focus `play-under` in `p=under` and in `p=reason`: it is the same row's play read, drawn in each
+place.
 
 ## Items
 
@@ -95,14 +96,15 @@ Each item: what it is, gain, loss, pick. The cull key is in brackets.
    Gain: two reasons, two places, neither cut by the other. Directed-2 put both on one line and cut the
    play words first. Pick: as drawn.
 
-10. **Keyboard: no new Tab stop. G opens the read** [`key`]. The play read is a button with
-    `tabindex="-1"`: a pointer opens it, Tab passes it. In a price field, G opens and closes the full read
+10. **Keyboard: no new Tab stop. D opens the read** [`key`]. The play read is a button with
+    `tabindex="-1"`: a pointer opens it, Tab passes it. In a price field, D ("decks") opens and closes the full read
     under the row; Esc closes it; focus stays in the field. The field's alphabet is already closed to
     digits and every letter is a command (`app/src/Pricing.tsx` `onKey`: m, l from `SNAPS`; h, u, p, t,
-    n); G is free. The field carries the play words as its accessible description, so a screen reader
+    n). D is used by no screen's key list (`app/src/App.tsx` key sheet); G is not free, because it opens
+    the Game field on Capture and answers a group on Review, and one key keeps one meaning. The field carries the play words as its accessible description, so a screen reader
     hears them on focus. ↑ and ↓ already move field to field (`onKey`), so the read under each field
     passes the eye as the owner walks the list.
-    Gain: Tab-to-Tab pricing keeps its pace. Loss: G is one more key to learn; it is taught by the title,
+    Gain: Tab-to-Tab pricing keeps its pace. Loss: D is one more key to learn; it is taught by the title,
     the history card and the opened read's foot. Owner grant: yes (a new field letter).
 
 11. **The peek is the floating history card** [`float`]. Spec 9c opens it on field focus; a play block
@@ -153,8 +155,8 @@ Each item: what it is, gain, loss, pick. The cull key is in brackets.
 - 820 light, `s=open`: pass, with item 1's loss (refs tail truncates; long outclassed words end in an
   ellipsis).
 - 820 dark, `s=open`: pass, same loss.
-- States also seen: `s=float` 1440 light and 820 dark, `s=filter` 1440 and 820 light, `s=failed` 1440
-  light and 820 dark, `p=reason` 1440 light.
+- States also seen, each a pass: `s=float` 1440 light and 820 dark, `s=filter` 1440 light, `s=failed`
+  1440 light and 820 dark, `p=reason` 1440 light (rule rows grow one line, as item 2 says).
 
 ## Critique (impeccable, run inline)
 
@@ -164,7 +166,7 @@ came from `shoot`. No snapshot was kept.
 
 Assessment A. Specificity: grounded; the placement serves this owner's Tab-to-Tab pricing and nothing
 else. Heuristics, 0 to 4: status 3, real world 3, control 3, consistency 3, error prevention 3,
-recognition 2 (seven shapes to learn), efficiency 3, minimal design 3, error recovery 3, help 2 (the G key
+recognition 2 (seven shapes to learn), efficiency 3, minimal design 3, error recovery 3, help 2 (the D key
 is taught only in titles, the card and the open read). Total 28 of 40.
 
 - P1, fixed: the reason-line evidence ran into its sentence ("listed.38 sold"); a space was added.
@@ -190,7 +192,7 @@ Assessment B, the detector and `label_once`:
 ## Input needed
 
 - Item 6: show the direction arrow on an Unknown read with deck counts? Owner grant: yes.
-- Item 10: the G key in the price field. Owner grant: yes.
+- Item 10: the D key in the price field. Owner grant: yes.
 - Item 1: is a play phrase directly under the price field clear enough as "play, not price"? The answer
   in words is the opened read and the facet's footer. If not, `p=reason` is the fallback.
 - The critique's closing questions: should the quiet dashed marks for missing reads be stronger (spec
