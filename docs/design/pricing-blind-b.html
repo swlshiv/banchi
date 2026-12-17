@@ -110,7 +110,9 @@ kbd{font:600 12px/1"Schibsted Grotesk",system-ui;border:1px solid var(--line);bo
 .top h1{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1}
 .top .ctx{font-size:14px;color:var(--ink-2);margin-top:6px}
 .tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.fresh{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink-2);min-width:0}
+.fresh{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:14px;color:var(--ink-2);min-width:0;width:390px;height:36px;white-space:nowrap}
+.fresh .ell{min-width:0}
+@media (max-width:900px){.fresh{width:100%;flex-basis:100%;justify-content:flex-start}}
 .fresh .stamp{white-space:nowrap}
 .fresh .bar{width:90px;height:4px;background:var(--line-2);border-radius:2px;overflow:hidden}
 .fresh .bar i{display:block;height:100%;background:var(--accent);width:0}
@@ -287,6 +289,8 @@ kbd{font:600 12px/1"Schibsted Grotesk",system-ui;border:1px solid var(--line);bo
 .d-title .meta{font-size:13px;color:var(--ink-2);margin-top:2px}
 .d-title .flags{text-align:right;flex:none;max-width:45%}
 .d-sec{min-width:0}
+.d-hold{grid-column:1/-1;grid-row:3}
+.d-hold .holdform{margin-top:0}
 .d-sec h4{font-size:13px;font-weight:700;color:var(--ink-2);margin-bottom:8px}
 .figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line-2);border:1px solid var(--line-2);border-radius:var(--r-s);overflow:hidden}
 .figs>div{background:var(--surface);padding:7px 9px;min-width:0}
@@ -628,7 +632,8 @@ const Server = (()=>{
   function farMove(it, cents){
     const c = cents===undefined ? it.typed : cents;
     if (c==null || !it.asking || it.kind!=="live") return "";
-    const pc = Math.round((c/it.asking-1)*100);
+    let pc = Math.round((c/it.asking-1)*100);
+    if (pc<=-100) pc = -99;
     if (Math.abs(pc)<25) return "";
     return (pc>0?"up ":"down ")+Math.abs(pc)+"%";
   }
@@ -727,13 +732,14 @@ const ui = {
   bench:{ids:[],i:0}, spot:null, holdFor:null,
   undo:[], refresh:{state:"idle",step:0,n:0}, asOf:"21:40",
   send:{state:"idle",n:0,total:0}, lineOpen:null, linePage:0,
-  saveErr:{}, saving:{}, pendingText:{}, typedPanel:{scope:"list",age:0}, md:{days:"7",under:true,pct:"10",most:""}, liveRead:"today 21:58", liveStale:false,
+  saveErr:{}, saving:{}, savingText:{}, pendingText:{}, typedPanel:{scope:"list",age:0}, md:{days:"7",under:true,pct:"10",most:""}, liveRead:"today 21:58", liveStale:false,
   ruleDraft:null, ruleErr:null
 };
 
 /* ---------- pool and snapshots ---------- */
 function pool(){
   if (["empty","allsent"].includes(ui.dev)) return [];
+  if (ui.runsPick && !ui.runsPick.size) return [];
   if (!ui.runsPick) return S.items;
   return S.items.filter(it=>it.runs.some(r=>ui.runsPick.has(r)));
 }
@@ -794,9 +800,9 @@ function savePrice(it, str){
   if (c==null){ ui.saveErr[it.id]="Type digits and a point, like 4.20."; paintItem(it); return false }
   if (ui.dev==="demo"){ ui.saveErr[it.id]="Demo mode refuses writes. The field shows what you typed; nothing was saved."; ui.pendingText[it.id]=str; paintItem(it); return false }
   if (c===S.priceOf(it).c && !ui.saveErr[it.id]) return true;
-  ui.saving[it.id]=true; delete ui.saveErr[it.id]; paintItem(it);
+  ui.saving[it.id]=true; ui.savingText[it.id]=str; delete ui.saveErr[it.id]; paintItem(it);
   setTimeout(()=>{
-    delete ui.saving[it.id];
+    delete ui.saving[it.id]; delete ui.savingText[it.id];
     if (ui.dev==="err-save" && it.id===ui.errItem && str===ui.pendingText[it.id]){
       ui.saveErr[it.id]="The store could not confirm this price. The price field shows what you typed. Change it to try the save again.";
       paintItem(it); return;
@@ -868,7 +874,7 @@ function renderShelf(){
         <label class="opt"><input type="checkbox" id="two" ${s.twoFiles?"checked":""}> Two files on download, split at the floor</label>
       </div>
       <div class="field"><label for="f-value">Value line</label><span class="money-in"><span>$</span><input id="f-value" value="${S.asInput(s.value)}" inputmode="decimal"></span><span class="help">A card at or above this waits for you.</span></div>
-      <div class="field"><label for="f-limit">Suggestion limit</label><span class="money-in"><input id="f-limit" value="${s.limit}" inputmode="numeric" style="width:52px"><span style="padding-right:8px">%</span></span><span class="help">How far a suggestion may move a live price either way. A bigger move needs your tick.</span></div>
+      <div class="field"><label for="f-limit">Suggestion limit</label><span class="money-in"><input id="f-limit" value="${s.limit}" inputmode="numeric" style="width:52px"><span style="padding-right:8px">%</span></span>${ui.limitErr?`<p class="bad" role="alert">${esc(ui.limitErr)}</p>`:`<span class="help">How far a suggestion may move a live price either way. A bigger move needs your tick.</span>`}</div>
     </div></section>`;
   }
   if (ui.panel==="typed"){
@@ -951,13 +957,14 @@ function stopName(k){return {needs:"Needs you",sugg:"Suggested changes",rule:"Go
 function renderNav(){
   const loading = ui.dev==="loading";
   const c = counts();
-  const needs = inStop("needs"), ans = needs.filter(S.answered).length;
+  /* The tab counts the day's fixed list, as the bench does: an item kept off still counts, as answered. */
+  const needs = ui.bench.ids.length ? ui.bench.ids.map(id=>S.byId.get(id)) : inStop("needs"), ans = needs.filter(S.answered).length;
   const tk = inStop("sugg").filter(i=>i.ticked).length;
   const s = S.summary(pool());
   const tab = (k,n,sub,meter) => `<button class="tab" role="tab" data-stop="${k}" aria-selected="${ui.stop===k}"><span class="tl ell">${stopName(k)}</span><span class="tn">${loading?"&ndash;":n}</span><span class="ts ell">${loading?"Reading":sub}</span>${meter!=null?`<span class="meter" aria-hidden="true"><i style="width:${meter}%"></i></span>`:""}</button>`;
   const sendSub = ui.dev==="stale" ? "Refresh first" : ui.send.state==="done"?"Sent today": ui.send.state==="refused"?"6 refused": ui.send.state==="unfinished"?"Stopped part way": ui.send.state==="failed"?(ui.send.why?"Rejected":"Not sent"): ui.send.state==="held"?"Held": s.blocked ? s.blocked+" have no price" : s.lines?"prices ready":"Nothing ready";
   $("#dividers").innerHTML =
-    tab("needs", fmtN(c.needs), needs.length? ans+" of "+needs.length+" answered":"Nothing today", needs.length?ans/needs.length*100:null) +
+    tab("needs", fmtN(needs.length), needs.length? ans+" of "+needs.length+" answered":"Nothing today", needs.length?ans/needs.length*100:null) +
     tab("sugg", fmtN(c.sugg), tk+" ticked to go", null) +
     tab("rule", fmtN(c.rule), S.ruleLabel(), null) +
     tab("kept", fmtN(c.kept), "Not in the send", null) +
@@ -1007,7 +1014,7 @@ let lastRange="";
 function mountList(host, cls){
   vl.rowH = rowH(); vl.cls = cls; vl.el = null; lastRange="";
   if (!snap.length){
-    host.innerHTML = `<div class="vl" style="height:auto"><div class="listempty"><h3>Nothing matches</h3><p>No item in ${esc(stopName(ui.stop).toLowerCase())} fits ${esc(describeFilter())}.</p><p style="margin-top:12px"><button class="btn" data-act="clear-filters">Clear filters and search</button></p></div></div>`;
+    host.innerHTML = `<div class="vl" style="height:${vl.lastH||560}px"><div class="listempty"><h3>Nothing matches</h3><p>No item in ${esc(stopName(ui.stop).toLowerCase())} fits ${esc(describeFilter())}.</p><p style="margin-top:12px"><button class="btn" data-act="clear-filters">Clear filters and search</button></p></div></div>`;
     return;
   }
   host.innerHTML = `<div class="vl ${ui.stop}" tabindex="-1" aria-label="${esc(stopName(ui.stop))} list"><div class="vl-in"></div></div>`;
@@ -1019,13 +1026,18 @@ function drawRows(force){
   if (!vl.el || !vl.el.isConnected) return;
   const o = openIndex(), H = vl.rowH;
   // An opened row grows its window, so the whole detail is in view without a second scroll.
-  const want = o>=0 ? Math.min(snap.length*H + vl.openH, vl.openH + H*2 + 2)+"px" : "";
+  let wantN = o>=0 ? Math.min(snap.length*H + vl.openH, vl.openH + H*2 + 2) : 0;
+  if (o>=0 && vl.keep && vl.keep.id===ui.openId) wantN = Math.max(wantN, vl.keep.h);
+  const want = o>=0 ? wantN+"px" : "";
   const base = innerWidth<=900 ? 520 : 560;
   if (vl.el.style.height !== want && (o<0 || parseFloat(want) > base)) vl.el.style.height = want;
   else if (o>=0 && parseFloat(want) <= base) vl.el.style.height = "";
   const view = vl.el.clientHeight || 560, st = vl.el.scrollTop;
+  vl.keep = o>=0 ? {id:ui.openId, h:Math.max(view, vl.keep&&vl.keep.id===ui.openId?vl.keep.h:0)} : null;
+  vl.lastH = view;
   const total = snap.length*H + (o>=0?vl.openH:0);
-  const inner = vl.el.firstElementChild; inner.style.height = total+"px";
+  /* Never let the scroll range shrink under the current view, so a shorter detail cannot pull the rows. */
+  const inner = vl.el.firstElementChild; inner.style.height = Math.max(total, o>=0 ? st+view : 0)+"px";
   const idxAt = y => { if (o<0 || y < (o+1)*H) return Math.floor(y/H); if (y < (o+1)*H+vl.openH) return o; return Math.floor((y-vl.openH)/H) };
   const a = Math.max(0, idxAt(st)-6), b = Math.min(snap.length-1, idxAt(st+view)+6);
   const key = a+":"+b+":"+o+":"+vl.openH;
@@ -1052,7 +1064,9 @@ function describeFilter(){
 }
 function thumb(it){ return `<span class="thumb ${it.photo?"":"none"} ${it.sealed?"sealed":""}" style="--h:${it.hue}" ${it.photo?'aria-hidden="true"':'role="img" aria-label="No product photo"'}></span>` }
 function priceField(it, lg){
-  const p = S.priceOf(it), err = ui.saveErr[it.id], val = err && ui.pendingText[it.id] ? ui.pendingText[it.id] : S.asInput(p.c);
+  const p = S.priceOf(it), err = ui.saveErr[it.id];
+  /* While a save is in flight, and after it fails, the field keeps what the person typed. */
+  const val = ui.saving[it.id] && ui.savingText[it.id]!=null ? ui.savingText[it.id] : err && ui.pendingText[it.id] ? ui.pendingText[it.id] : S.asInput(p.c);
   return `<span class="pin ${lg?"lg":""} ${err?"err":""} ${ui.saving[it.id]?"saving":""}"><span>$</span><input data-price="${it.id}" value="${val}" data-was="${S.asInput(p.c)}" inputmode="decimal" autocomplete="off" placeholder="${p.c==null?"Price":""}" aria-label="Price for ${esc(it.name)}" ${it.held?"disabled":""} ${err?'aria-invalid="true"':""}></span>`;
 }
 function srcLabel(src){ return src==="None"?"No price":src==="Kept"?"Kept off":src }
@@ -1151,9 +1165,10 @@ function detailHTML(it){
         <span class="cmp ${err?"err":""}">${err?esc(err):esc(S.cmpText(it))}</span>
         ${it.held?`<button class="btn" data-act="release" data-id="${it.id}">Release</button>`:ui.holdFor===it.id?"":`<button class="btn" data-act="hold" data-id="${it.id}">Keep off</button>`}
         ${it.sugg!=null && !it.held?`<label class="opt"><input type="checkbox" class="tick" data-tick="${it.id}" ${it.ticked?"checked":""}> Send the suggestion, ${M(it.sugg)}</label>`:""}
-      </div>${holdHTML(it)}
+      </div>
       ${it.reason?`<p class="kv">Why suggested: <b>${esc(it.reason)}</b></p>`:""}
     </div>
+    ${ui.holdFor===it.id?`<div class="d-hold">${holdHTML(it)}</div>`:""}
     <div class="d-sec d-hist"><h4>Last 90 days</h4>${chartSVG(it)}${legendHTML(it)}
       <div class="facts"><div><span>Last sale here</span><b>${esc(it.lastSale)}</b></div><div><span>Sold, 7 days</span><b>${it.sold7}</b></div><div><span>Sold, 30 days</span><b>${it.sold30}</b></div><div><span>7-day range</span><b>${it.range7?M(it.range7[0])+" to "+M(it.range7[1]):"No sales"}</b></div></div>
       <p class="kv"><a href="#" data-act="noop">Full product page</a></p></div>
@@ -1168,7 +1183,12 @@ function paintCue(it, el, str){
   const c = S.parse(str||""), far = c==null ? "" : S.farMove(it, c);
   el.classList.toggle("far", !!far);
   if (far){ const up = far.startsWith("up"); el.textContent = (up?"Up ":"Down ")+far.replace(/^(up|down) /,"")+(up?" on":" from")+" the live price of "+M(it.asking)+". Check for a slipped digit. Save asks once more." }
-  else el.textContent = S.cmpText(it);
+  else el.textContent = cmpTyped(it, c);
+}
+/* The compare sentence for a price not yet saved: the server's sentence, asked about the typed value. */
+function cmpTyped(it, c){
+  if (c==null) return S.cmpText(it);
+  const was = it.typed; it.typed = c; const t = S.cmpText(it); it.typed = was; return t;
 }
 /* repaint one item wherever it shows, without re-sorting anything */
 function paintItem(){
@@ -1208,6 +1228,9 @@ function renderStop(){
   if (d==="allsent"){
     el.innerHTML = `<div class="state"><h2>Everything is sent</h2><p>The last send went out today at 21:40: 1,118 prices and 61 new copies. Nothing new has come in since.</p><div class="acts"><button class="btn" data-act="download">Download that send's file</button><a class="btn" href="#">Products' full history</a></div></div>`; return;
   }
+  if (ui.runsPick && ui.runsPick.size===0){
+    el.innerHTML = `<div class="state"><h2>No run is picked</h2><p>Pick at least one run to price, or go back to everything unsent.</p><div class="acts"><button class="btn primary" data-act="runs-clear">Back to everything unsent</button>${ui.panel==="runs"?"":`<button class="btn" data-panel="runs">Pick runs</button>`}</div></div>`; return;
+  }
   if (ui.stop==="needs") return renderNeeds(el);
   if (ui.stop==="sugg") return renderList(el,"sugg");
   if (ui.stop==="rule") return renderRule(el);
@@ -1226,6 +1249,10 @@ function benchHTML(mode){
   const done = ids.filter(id=>isDone(S.byId.get(id))).length;
   const head = `<div class="b-pos"><div><h2 style="font-size:22px">${mode==="spot"?"Spot check: 12 at random":"Needs you today"}</h2><p class="muted">${mode==="spot"?"Twelve items picked from the rule. Look at each one, then say it is right or change it.":"The rule will not price these for you. Answer each one. The order stays fixed while you work."}</p></div>
     <div class="prog"><span>${done} of ${ids.length} answered</span><span class="m"><i style="width:${done/ids.length*100}%;${mode==="spot"?"background:var(--rule)":""}"></i></span></div></div>`;
+  if (mode==="spot" && B.finished){
+    const changed = ids.filter(id=>S.byId.get(id).typed!=null).length;
+    return head + `<div class="result"><h3>Spot check done: ${done} of ${ids.length} looked at</h3><p>${changed?changed+" changed by you. ":"Nothing changed. "}${done<ids.length?(ids.length-done)+" skipped. ":""}The rest of the rule stays as it is.</p><p style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="spot-end">End spot check</button><button class="btn" data-act="spot-start">Check 12 more</button><button class="btn" data-act="bench-go" data-v="0">Look again from the first</button></p></div>` + queueHTML(mode);
+  }
   if (mode==="needs" && B.finished && done===ids.length){
     return head + `<div class="result"><h3>All ${ids.length} answered</h3><p>Nothing needs you now. Next, check the ${fmtN(counts().sugg)} suggested changes.</p><p style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-stop="sugg">Check the suggestions</button><button class="btn" data-act="bench-go" data-v="0">Look again from the top</button></p></div>` + queueHTML(mode);
   }
@@ -1292,8 +1319,8 @@ function benchGo(k, focus){
   const B = ui.stop==="needs"?ui.bench:ui.spot; if (!B) return;
   if (k>=B.ids.length){
     if (ui.stop==="needs"){ const open = B.ids.findIndex(id=>!S.answered(S.byId.get(id))); if (open<0){ B.finished=true; k=B.ids.length-1 } else k=open }
-    else k=B.ids.length-1;
-  } else if (ui.stop==="needs") B.finished=false;
+    else { k=B.ids.length-1; B.finished=true }
+  } else B.finished=false;
   B.i = Math.max(0,k); ui.holdFor=null;
   renderBenchOnly();
   if (focus){ const inp = $(`#stop [data-price="${B.ids[B.i]}"]`); if (inp){ inp.focus({preventScroll:true}); inp.select() } }
@@ -1477,7 +1504,7 @@ function writeHash(){
 /* ---------- dev states ---------- */
 let sendTimer=null, refreshTimer=null;
 function applyDev(k, fromHash){
-  ui.dev=k; clearInterval(sendTimer); clearInterval(refreshTimer);
+  ui.dev=k; clearInterval(sendTimer); clearInterval(refreshTimer); ui.undo=[]; ui.limitErr=null;
   ui.refresh={state:"idle",step:0,n:0}; ui.send={state:"idle",n:0,total:0}; ui.saveErr={}; ui.pendingText={}; REFUSED=null;
   ui.liveStale = (k==="stale");
   // The send states start from a list whose decisions are all answered.
@@ -1543,7 +1570,10 @@ document.addEventListener("click", e=>{
     case "noop": break;
     case "undo": undo(); break;
     case "refresh": startRefresh(); break;
-    case "open": { const i=snap.indexOf(it.id); ui.openId = ui.openId===it.id?null:it.id; ui.holdFor=null; lastRange=""; drawRows(true); if (ui.openId && vl.el){ const top=rowTop(i); if (top < vl.el.scrollTop || top > vl.el.scrollTop+vl.el.clientHeight-120) vl.el.scrollTop = top-8 } writeHash(); break }
+    case "open": { const i=snap.indexOf(it.id); ui.openId = ui.openId===it.id?null:it.id; ui.holdFor=null; lastRange=""; drawRows(true);
+      if (ui.openId && vl.el){ vl.el.scrollTop = Math.max(0, rowTop(i)-8); vl.top=vl.el.scrollTop; drawRows(true);
+        const r=vl.el.getBoundingClientRect(), bandH=$("#band").getBoundingClientRect().bottom; if (r.top < bandH || r.bottom > innerHeight) window.scrollBy({top: r.top-bandH-8}) }
+      writeHash(); break }
     case "reveal": { ui.browse=true; ui.f={...ui.f,q:"",band:"all",flag:"all",kind:"all",live:"all",game:"all",set:"all",sort:"market"}; takeSnapshot(); ui.openId=it.id; renderStop(); const i=snap.indexOf(it.id); if (vl.el){ vl.el.scrollTop = Math.max(0,rowTop(i)-8); drawRows(true) } $("#list").scrollIntoView({block:"start"}); writeHash(); break }
     case "use": { const host = t.closest(".detail,.bench"); const inp = host && host.querySelector(`[data-price="${it.id}"]`); if (inp){ inp.value=S.asInput(+t.dataset.v); savePrice(it, inp.value) } break }
     case "qty": { const was=it.qty; it.qty=Math.max(0,Math.min(it.mayGo,it.qty+(+t.dataset.v))); if (it.qty!==was){ pushUndo("Sending "+it.qty+" of "+it.mayGo+" copies of "+it.name, ()=>{it.qty=was}); paintItem(it); renderSlip() } break }
@@ -1613,7 +1643,7 @@ document.addEventListener("change", e=>{
   const money = (id,key,label) => { if (t.id!==id) return false; const c=S.parse(t.value.trim()); if (c==null){ t.setCustomValidity("Type an amount like 0.25"); t.reportValidity(); return true } t.setCustomValidity(""); setSetting(key,c,label+" set to "+M(c)); return true };
   if (money("f-floor","floor","Floor")) return;
   if (money("f-value","value","Value line")) return;
-  if (t.id==="f-limit"){ const v=parseInt(t.value,10); if (!(v>0&&v<100)) return; setSetting("limit",v,"Suggestion limit set to "+v+"%"); return }
+  if (t.id==="f-limit"){ const v=Number(t.value.trim()); if (!(Number.isInteger(v)&&v>0&&v<100)){ ui.limitErr="Type a whole number from 1 to 99. The limit stays at "+S.settings.limit+"%."; renderShelf(); const n=$("#f-limit"); if (n){ n.value=t.value; n.focus() } return } ui.limitErr=null; setSetting("limit",v,"Suggestion limit set to "+v+"%"); return }
   if (t.dataset.runfloor){ const c=S.parse(t.value.trim()); if (c==null) return; const was={...S.settings.runFloors}; S.settings.runFloors[t.dataset.runfloor]=c; pushUndo("Floor for "+t.dataset.runfloor.replace("r","Run ")+" set to "+M(c), ()=>{S.settings.runFloors=was}); refreshAll(); return }
   if (t.id==="md-under"){ ui.md.under=t.checked; renderShelf() }
 });
@@ -1622,7 +1652,8 @@ document.addEventListener("input", e=>{
   if (t.id==="q"){ ui.f.q=t.value; clearTimeout(window._qd); window._qd=setTimeout(()=>{ ui.openId=null; takeSnapshot(); const pos=t.selectionStart; renderStop(); const q=$("#q"); if (q){ q.focus(); q.setSelectionRange(pos,pos) } },200); return }
   if (["md-days","md-pct","md-most"].includes(t.id)){ ui.md[t.id.slice(3)]=t.value; clearTimeout(window._md); const id=t.id; window._md=setTimeout(()=>{ renderShelf(); const n=$("#"+id); if (n){ n.focus(); n.setSelectionRange(n.value.length,n.value.length) } },300); return }
   if (t.dataset.price){ const clean = t.value.replace(/[^\d.]/g,"").replace(/(\..*)\./g,"$1").replace(/(\.\d{2}).+/,"$1"); if (clean!==t.value) t.value=clean;
-    const cmp = t.closest(".bench") && $("#bench-card .b-cmp"); if (cmp && !ui.saveErr[t.dataset.price]) paintCue(S.byId.get(t.dataset.price), cmp, t.value) }
+    const cmp = t.closest(".bench") && $("#bench-card .b-cmp"); if (cmp && !ui.saveErr[t.dataset.price]) paintCue(S.byId.get(t.dataset.price), cmp, t.value);
+    const rn = !t.closest(".bench") && t.closest(".row") && t.closest(".row").querySelector("span.w .note"); if (rn && !ui.saveErr[t.dataset.price]){ const x=cmpTyped(S.byId.get(t.dataset.price), S.parse(t.value)); rn.textContent=x; rn.title=x } }
 });
 document.addEventListener("keydown", e=>{
   const t=e.target; if (!t.dataset || !t.dataset.price) return;
@@ -1727,6 +1758,38 @@ function selfTest(){
   ok("Do not send again sets the note", !!(ui.unf&&ui.unf.never) && /will not be sent again/.test($("#stop").textContent));
   const far = S.items.find(x=>x.kind==="live" && x.asking>200 && !x.held);
   ok("Far cue", /up 92%/.test(S.farMove(far, Math.round(far.asking*1.92))));
+  applyDev("default");
+  // F1: the field shows the typed text while the save is in flight.
+  setStop("needs"); const bi2=S.byId.get(ui.bench.ids[ui.bench.i]); savePrice(bi2,"180.5"); const fv=$(`#stop [data-price="${bi2.id}"]`);
+  ok("Typed text holds while saving", !!fv && fv.value==="180.5");
+  // F2: opening the 8th row puts its top 8px under the window top, with the detail inside the window.
+  setStop("rule"); ui.browse=true; takeSnapshot(); renderStop(); const ids=snap.filter(x=>!x.startsWith("H:")); const id8=ids[7];
+  vl.el.scrollTop=0; drawRows(true); document.querySelector(`[data-row="${id8}"] [data-act="open"]`).click();
+  const vr=vl.el.getBoundingClientRect(), rr=document.querySelector(`[data-row="${id8}"]`).getBoundingClientRect(), dr=document.querySelector(`[data-row="${id8}"] .detail`).getBoundingClientRect();
+  ok("Open row sits at the window top ("+Math.round(rr.top-vr.top)+"px)", Math.abs(rr.top-vr.top-8)<=2); ok("Detail inside the window", dr.bottom<=vr.bottom+1);
+  // Keep off from a list detail does not move the row.
+  document.querySelector(`[data-row="${id8}"] .detail [data-act="hold"]`).click(); const t0=document.querySelector(`[data-row="${id8}"]`).getBoundingClientRect().top;
+  document.querySelector(`[data-row="${id8}"] [data-act="hold-save"]`).click(); const t1=document.querySelector(`[data-row="${id8}"]`).getBoundingClientRect().top;
+  ok("Keep off keeps the row still ("+Math.round(t1-t0)+"px)", Math.abs(t1-t0)<=1); ui.undo[0]&&undo();
+  // A search with no match keeps the page height.
+  ui.openId=null; drawRows(true); const h0=document.documentElement.scrollHeight; ui.f.q="zzzz"; takeSnapshot(); renderStop(); const h1=document.documentElement.scrollHeight; ui.f.q=""; takeSnapshot(); renderStop();
+  ok("No match keeps the page height ("+(h1-h0)+"px)", Math.abs(h1-h0)<=40);
+  // F3: the top tools hold still through the refresh states.
+  const lefts=new Set(), tops=new Set(); for (const st of [{state:"idle"},{state:"running",step:0,n:0},{state:"running",step:2,n:412},{state:"failed"}]){ ui.refresh=Object.assign({step:0,n:0},st); renderTop(); const b=$('#top [data-panel="runs"]').getBoundingClientRect(); lefts.add(Math.round(b.left)); tops.add(Math.round($("#band").getBoundingClientRect().top)) }
+  ui.refresh={state:"idle",step:0,n:0}; renderTop();
+  ok("Tools hold still in refresh", lefts.size===1 && tops.size===1);
+  // A suggestion limit out of range says so and changes nothing.
+  ui.panel="rule"; renderShelf(); const fl=$("#f-limit"); fl.value="150"; fl.dispatchEvent(new Event("change",{bubbles:true}));
+  ok("Limit 150 refused with a message", S.settings.limit===25 && /1 to 99/.test($("#slip").textContent)); ui.panel=null; ui.limitErr=null; renderShelf();
+  // The Needs-you tab keeps the bench's count after a hold.
+  setStop("needs"); const hb=S.byId.get(ui.bench.ids[3]); hb.held={reason:"Keep off",was:S.priceOf(hb).c}; renderNav();
+  ok("Tab count matches the bench after a hold", $('.tab[data-stop="needs"] .tn').textContent===String(ui.bench.ids.length)); hb.held=null; renderNav();
+  // The spot check ends on a done state.
+  setStop("rule"); $('[data-act="spot-start"]').click(); benchGo(ui.spot.ids.length,false);
+  ok("Spot check has a done state", /Spot check done/.test($("#spot").textContent)); ui.spot=null;
+  // An empty state carries no Undo; a zero-run pick has its own state.
+  pushUndo("test",()=>{}); applyDev("empty"); ok("Empty state has no Undo", !$('#band [data-act="undo"]'));
+  applyDev("default"); ui.runsPick=new Set(); refreshAll(); ok("Zero runs has its own state", /No run is picked/.test($("#stop").textContent)); ui.runsPick=null;
   applyDev("default");
   const m=document.createElement("p"); m.id="selftest"; m.textContent="Self-test: "+res.join("; ")+"."; $("#dev").appendChild(m); document.title=m.textContent;
 }
