@@ -732,7 +732,7 @@ table below, none of those are reachable from the Fulfillment view at all.
 D10 makes undo a hard delete of the record, the sidecar and the photo, with no backup. So it is simultaneously the remedy this rule relies on and the one irreversible action in the app. Those two facts point opposite ways and the ruling is: one tap, no dialog.
 
 The reasoning matters more than the ruling, because the reasoning is what stops a later
-session from "fixing" it. **The deleted photo is of a card that is still physically in your hand**. So the remedy for a wrong undo is to photograph it again. That bounds the loss in a
+session from "fixing" it. **The deleted photo is of a card that is still physically in your hand**. So the remedy for a wrong undo is to photograph it again. An identified card also loses its paid answer, and the next run pays again. That bounds the loss in a
 way a wrong pull or a wrong sale is not bounded, and the "genuinely destructive actions may
 still gate" clause above is about those. A dialog on the screen the owner spends the most hours in would also make the common case cost two actions. The common case is one blurry photo, caught instantly. Two actions is the thing this whole rule exists to prevent.
 

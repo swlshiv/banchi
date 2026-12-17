@@ -74,7 +74,8 @@ is required, and `facingMode` is never used.
 `docs/DESIGN.md` refuses a confirm on a reversible action. Undo deletes the record, the
 sidecar and the photo (D10, inventory model). Even so, it takes one tap and no dialog. The
 deleted photo is of a card still in the operator's hand, so the remedy for a wrong undo is to
-photograph the card again. That loss is bounded in a way a wrong pull or sale is not.
+photograph the card again. An identified card also loses its paid answer (D10 ruling 2), so
+the next run pays to identify it again. That loss is bounded in a way a wrong pull or sale is not.
 
 Rejected: a confirm only on a second consecutive undo. If a held key ever walks backwards
 through good cards, try that first.

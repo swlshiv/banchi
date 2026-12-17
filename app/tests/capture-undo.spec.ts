@@ -710,7 +710,7 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
   await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 2$/)
   await expect(rows(page).last()).toHaveAttribute('aria-label', /Card 1$/)
 
-  // And the undo still reaches the captured cards — a hydrated row is not a read-only picture.
+  // And the undo reaches the hydrated identified card — a hydrated row is not a read-only picture.
   await page.keyboard.press('u')
   expect(wire.deletes).toEqual(['/inventory/3/2'])
 })
