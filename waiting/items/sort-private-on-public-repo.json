@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-16T22:18:39-06:00",
+  "context": "Goal: Keep the Riftbound card sort private, as ruled.\nProblem (rule): a copy of the Riftbound sort page is on the public repo's roadmap branch, and the Riftbound session says it matches the version 4 sort that you ruled stays a private page.\nBased on (notes): the file artifacts/riftbound-card-sort/page/page.html is on origin/roadmap and the repo is public, both seen on 2026-12-16; your earlier ruling that the sort stays private is the Riftbound session's report, and this session did not read it.\nDeparts from: the sort page is exported to the roadmap branch each wake \u2014 it is removed from the tip and no longer exported.\nWaiting on: the sort stays on the public branch until your answer; the triage session then removes it and opens a pull request for the registry entry.\nAlso: the registry file .claude/layout-extras.json lists this page with an export path, so a later copy step could put the file back. Deleting the file alone may be undone, so the entry should go too. History keeps the old file either way, and only a history rewrite of the roadmap branch removes it, which is your act.",
+  "home": "step riftbound-sort-off-public-repo",
+  "kind": "decision",
+  "n": 274,
+  "options": [
+    {
+      "gain": "The page leaves the branch tip and is not exported again.",
+      "how": "Triage deletes the file on the roadmap branch and opens a pull request that removes the registry export path.",
+      "id": "delete-it-from-the-branch-tip-and-drop-its-export-entry",
+      "key": "a",
+      "label": "Delete it from the branch tip and drop its export entry",
+      "lose": "The old file stays readable in the public history."
+    },
+    {
+      "gain": "No work and no registry change.",
+      "how": "Nothing changes.",
+      "id": "leave-it-on-the-branch",
+      "key": "b",
+      "label": "Leave it on the branch",
+      "lose": "The private sort stays public, against the ruling."
+    },
+    {
+      "gain": "The file is gone from the public history too.",
+      "how": "After a tip delete, you run a history rewrite of the roadmap branch and force-push it.",
+      "id": "delete-it-and-also-rewrite-the-branch-history",
+      "key": "c",
+      "label": "Delete it and also rewrite the branch history",
+      "lose": "A history rewrite cannot be undone, and it moves every other session's copy of the branch."
+    }
+  ],
+  "owner": "local_1a1870de-f1ec-404b-87e4-d4a9a876455b",
+  "port": false,
+  "rank": 1,
+  "rankWhy": "A private page sits on a public repo now, so it goes first.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Private sort on public repo",
+  "shown": [
+    {
+      "id": "delete-it-from-the-branch-tip-and-drop-its-export-entry",
+      "key": "a",
+      "label": "Delete it from the branch tip and drop its export entry"
+    },
+    {
+      "id": "leave-it-on-the-branch",
+      "key": "b",
+      "label": "Leave it on the branch"
+    },
+    {
+      "id": "delete-it-and-also-rewrite-the-branch-history",
+      "key": "c",
+      "label": "Delete it and also rewrite the branch history"
+    }
+  ],
+  "status": "open",
+  "title": "The private Riftbound sort sits on the public roadmap branch: remove it?",
+  "why": "It stops the file being exported again and removes it from the tip without touching shared history."
+}
