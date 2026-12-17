@@ -482,7 +482,7 @@ function sigCell(c){
 function renderLedger(){
   const rows = visible();
   const head = `<div class="lrow head" role="row">
-    <span></span><span>Card</span><span class="c-qty r">Qty</span><span class="c-market r">Market</span><span class="c-ask r">Your ask</span>
+    <span></span><span class="mark" data-mark="Today: card, qty, market, ask, reason">Card</span><span class="c-qty r">Qty</span><span class="c-market r">Market</span><span class="c-ask r">Your ask</span>
     <span class="c-sig mark" data-mark="New">Play signal</span><span class="c-reason">Why the price may change</span><span class="c-act mark" data-mark="New: later">&nbsp;</span></div>`;
   const body = rows.map(c0 => { const c = cardState(c0); return `
     <div class="lrow ${c.id===S.r?'cur':''} ${c.filler?'filler':''}" role="row" data-id="${c.id}">
@@ -567,7 +567,7 @@ function bandHTML(c){
           <span class="meta">${s.meta.map(m=>`<span>${m}</span>`).join('')}${s.warns.map(w=>`<span class="warn">${w}</span>`).join('')}</span>${s.act ? `<span>${s.act}</span>` : ''}</div></div>
         ${shares}
       </div>
-      <div class="price">
+      <div class="price mark" data-mark="Today: market, ask, reason">
         <div class="pair"><span class="muted">Market</span><span class="mkt num">${money(c.mkt)}</span></div>
         <div class="pair"><label for="lask-${c.id}">Your ask</label><input class="ask num" id="lask-${c.id}" value="${c.ask.toFixed(2)}" inputmode="decimal"></div>
         <span class="reason-full">${c.why}</span>
