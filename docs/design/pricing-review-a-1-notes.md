@@ -45,7 +45,7 @@ Focus ids for the waiting page: `#sendbar`, `#counts`, `#count-live`, `#count-al
 
 3. **The bar holds the Send press and the counts, nothing else.** The counts are 1,089 copies, 878
    new, 554 live moves, 19 rises, 65 falls and 127 typed. After a divider comes 38 kept off, with the
-   lock. The Send press keeps its words (`SendCard.tsx` `MovesPhrase`, round 7). At 1440 it is one
+   lock. Each count has the summary line's quiet chip fill, so it reads as a press at rest. The Send press keeps its words (`SendCard.tsx` `MovesPhrase`, round 7). At 1440 it is one
    line, 48px. At 820 the bar wraps: the press on line one and the counts on line two, 92px in all,
    still the one sticky part. The same bar wraps by its own width, not by a media query.
    Gain: every figure is one look away, with no press. Loss: at 820 the sticky part is 92px, not 48px.
