@@ -78,7 +78,7 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .btn.small{padding:3px 9px;font-size:13px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 .btn[aria-expanded="true"],.btn[aria-pressed="true"]{background:var(--act-soft);border-color:var(--act);color:var(--act)}
-.key{display:inline-block;min-width:18px;padding:0 4px;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;font-size:11px;line-height:16px;text-align:center;color:var(--ink-3);background:var(--raise)}
+.key{display:inline-block;min-width:18px;padding:0 4px;border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;font-size:12px;line-height:16px;text-align:center;color:var(--ink-3);background:var(--raise)}
 
 /* header */
 .hd{padding-top:18px;padding-bottom:6px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
@@ -105,12 +105,18 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .band-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
 .band-h h2{font-size:19px}
 .band p{margin:0 0 8px;color:var(--ink-2);max-width:72ch}
+.band .rstat{min-height:2.9em}.band .rstat.bad{color:var(--down);font-weight:500}
+.steps li{min-height:22px}
 .cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
 @media (max-width:1100px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .field{display:flex;flex-direction:column;gap:6px;font-size:14px;min-width:0}
 .field > .lbl{font-weight:600}
 .field .help{color:var(--ink-3);font-size:13px}
-.field .bad{color:var(--down);font-size:13px;font-weight:500}
+.ldbad{display:block;min-height:1.5em;color:var(--down);font-size:13px;font-weight:500;margin-top:8px}
+.runfl{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:13px;max-height:200px;overflow:auto}
+.runfl label{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.runfl input{width:64px}
+.field .bad{color:var(--down);font-size:13px;font-weight:500;display:block;min-height:3.9em}
 .inline{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .input{border:1px solid var(--line-2);background:var(--surface);border-radius:var(--radius-s);padding:5px 8px;min-width:0}
 .radio{display:flex;gap:8px;align-items:flex-start;font-size:14px}
@@ -186,8 +192,8 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 /* detail: the opened state, shared by the desk and every opened row */
 .detail{padding:20px 22px 22px}
 .d-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:16px}
-.d-name{font-family:var(--font-head);font-weight:700;font-size:24px;line-height:1.2;overflow-wrap:anywhere}
-.d-meta{color:var(--ink-2);font-size:14px;margin-top:4px}
+.d-name{font-family:var(--font-head);font-weight:700;font-size:24px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-meta{color:var(--ink-2);font-size:14px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .d-whys{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .d-why{display:inline-flex;gap:8px;align-items:flex-start;background:var(--need-soft);color:var(--ink);border-radius:var(--radius-s);padding:6px 10px;font-size:14px;max-width:70ch}
 .d-why.s{background:var(--up-soft)}
@@ -233,10 +239,10 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .legend div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dotted var(--line);padding:3px 0}
 .legend dt{color:var(--ink-2);display:flex;gap:6px;align-items:center;white-space:nowrap}
 .legend dd{margin:0;font-weight:500}
-.lk{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1.5px solid var(--ink-3);font-size:9px;font-weight:700;color:var(--ink);flex:none}
+.lk{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;border:1.5px solid var(--ink-3);font-size:10px;font-weight:700;color:var(--ink);flex:none}
 .lk.M{border-color:var(--chart-1)} .lk.R{border-color:var(--rule);background:var(--rule-soft)} .lk.G{border-color:var(--up);background:var(--up-soft)}
 
-.priceblock{margin-top:18px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:start}
+.priceblock{margin-top:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:start}
 .pbig{display:flex;align-items:center;border:2px solid var(--line-2);border-radius:var(--radius-m);background:var(--surface);padding:0 10px;height:52px;width:170px}
 .pbig:focus-within{border-color:var(--act)}
 .pbig span{font-size:22px;color:var(--ink-3);font-family:var(--font-head)}
@@ -252,6 +258,7 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .copies{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink-2)}
 .answers{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .answered{grid-column:1/-1;font-size:14px;color:var(--up);font-weight:600;min-height:40px}
+.opened .priceblock{margin-top:16px}
 .answered.err{color:var(--down);font-weight:500}
 .qty{display:inline-flex;align-items:center;border:1px solid var(--line-2);border-radius:var(--radius-s);overflow:hidden}
 .qty button{border:0;background:var(--raise);width:28px;height:28px}
@@ -259,6 +266,7 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .qty.sm button{width:24px;height:26px}.qty.sm span{min-width:50px;font-size:12px}
 .qty button:disabled{opacity:.4}
 
+.sendq{height:32px;margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px}
 .d-figs dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:5px 12px;font-size:13px}
 .d-figs dt{color:var(--ink-2)} .d-figs dd{margin:0;text-align:right;font-weight:500}
 .d-figs .grp{margin-bottom:16px}
@@ -272,6 +280,8 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .series button[aria-pressed="false"]{opacity:.5;text-decoration:line-through}
 .series i{width:10px;height:3px;border-radius:2px;display:inline-block}
 .chart{width:100%;height:auto;display:block;max-height:240px}
+.chart .off-t{display:none;text-anchor:middle;fill:var(--ink-2)}
+.d-chart.all-off .off-t{display:block}
 .chart text{font-size:var(--fs,11px);fill:var(--ink-3);font-family:var(--font-ui)}
 .chart .grid{stroke:var(--line);stroke-width:1}
 .hide-ours .s-ours,.hide-ship .s-ship,.hide-direct .s-direct,.hide-sales .s-sales,.hide-sugg .s-sugg{display:none}
@@ -319,14 +329,14 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .cols-sugg{grid-template-columns:26px 34px minmax(0,1fr) 230px 220px 28px}
 .cname .why2{font-size:13px;color:var(--ink-2);margin-top:2px;overflow-wrap:anywhere}
 .cols-rule{grid-template-columns:34px minmax(0,2.4fr) 96px 96px 118px 200px 28px}
-.cols-kept{grid-template-columns:34px minmax(0,1fr) 150px 110px}
+.cols-kept{grid-template-columns:34px minmax(0,1fr) 150px 110px 28px}
 .cols-man{grid-template-columns:34px minmax(0,2.4fr) 110px 110px 100px}
 @media (max-width:1000px){
   .cols-sugg{grid-template-columns:22px minmax(0,1fr) 150px 172px 28px;gap:10px}
   .cols-sugg .c-thumb{display:none}
   .cols-rule{grid-template-columns:minmax(0,1fr) 80px 112px 172px 28px;gap:10px}
   .cols-rule .c-low,.cols-rule .c-thumb{display:none}
-  .cols-kept{grid-template-columns:minmax(0,1fr) 130px 96px}
+  .cols-kept{grid-template-columns:minmax(0,1fr) 130px 96px 28px}
   .cols-kept .c-thumb{display:none}
   .cols-man{grid-template-columns:minmax(0,1fr) 90px 90px 90px}
   .cols-man .c-thumb{display:none}
@@ -344,13 +354,13 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .mv .pct{font-size:12px;font-weight:600;border-radius:4px;padding:0 5px}
 .mv .pct.up{background:var(--up-soft);color:var(--up)} .mv .pct.dn{background:var(--down-soft);color:var(--down)}
 .c-why{font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pcell{display:grid;grid-template-columns:84px minmax(0,1fr);grid-template-rows:auto 16px;gap:2px 6px;align-items:center}
+.pcell{display:grid;grid-template-columns:84px minmax(0,1fr);grid-template-rows:auto 17px;gap:2px 6px;align-items:center}
 .pin{width:84px;border:1px solid var(--line-2);border-radius:var(--radius-s);padding:4px 6px;text-align:right;background:var(--surface);font-weight:600;color:var(--ink)}
 .pin:focus{border-color:var(--act);outline:none;box-shadow:0 0 0 2px var(--act-soft)}
 .pin.err{border-color:var(--down)}
 .pin::placeholder{color:var(--ink-3);font-weight:400}
 .pin[disabled]{background:var(--raise)}
-.pcell .st{grid-column:1/-1;font-size:11px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcell .st{grid-column:1/-1;font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcell .st.err{color:var(--down)}
 .chev{border:0;background:transparent;width:28px;height:28px;border-radius:6px;color:var(--ink-2);display:grid;place-items:center}
 .chev:hover{background:var(--sunk)}
@@ -547,6 +557,8 @@ const ITEMS=[];
   ITEMS.push(...all);
 })();
 const BYID=new Map(ITEMS.map(i=>[i.id,i]));
+/* about one live listing in six is already the cheapest on the marketplace, so the undercut filter has something to leave out */
+for(const it of ITEMS)if(it.live&&it.low!=null&&it.id%6===0)it.low=Math.round(it.asking*1.08);
 
 /* ---------- state ---------- */
 const S={
@@ -557,7 +569,7 @@ const S={
   asOf:'9:12 PM today',stale:false,liveRead:{day:'today, 9:02 PM',old:false},
   refresh:{state:'idle',step:0,n:0},send:{state:'idle'},hidden:new Set(),copyIdx:{},holdOpen:null,
   ldf:{days:7,under:true,pct:10,most:''}, clr:{scope:'all',age:0}, saveErr:new Set(), sendOpen:new Set(),
-  sort:{sugg:'suggested',rule:'market',kept:'name'}, runsAll:false, lastCleared:null, sent:null, rcpt:{seg:'moved',p:0}
+  sort:{sugg:'suggested',rule:'market',kept:'name'}, runFloor:{}, unf:null, runsAll:false, lastCleared:null, sent:null, rcpt:{seg:'moved',p:0}
 };
 
 /* ---------- fake server ---------- */
@@ -649,7 +661,7 @@ function ruleLabel(){const s=S.set;if(s.rule==='match')return 'Match market';if(
 
 /* ---------- undo, ten deep ---------- */
 function pushUndo(label,fn,btn){S.undo.unshift({label,fn});if(S.undo.length>10)S.undo.pop();S.notice={kind:'undo',text:label,btn:btn||'Undo'};renderNotice()}
-function doUndo(){const u=S.undo.shift();if(!u)return;u.fn();S.notice={kind:'info',text:'Undone: '+u.label.replace(/\.$/,'')+'.'};render()}
+function doUndo(){const u=S.undo.shift();if(!u)return;const r=u.fn();S.notice={kind:'info',text:typeof r==='string'?r:'Undone: '+u.label.replace(/\.$/,'')+'.'};render()}
 
 /* ---------- drawing helpers ---------- */
 function thumb(it){if(!it.photo)return `<div class="thumb missing" title="No product photo">none</div>`;
@@ -709,7 +721,9 @@ function chart(it){
   s+=`<path class="s-ours" d="${path(ours)}" fill="none" stroke="var(--chart-1)" stroke-width="2.4"/>`;
   s+=`<g class="s-sales">${sales.map(([i,v])=>`<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" fill="var(--chart-3)"><title>Sold ${money(v)}</title></circle>`).join('')}</g>`;
   s+=`<g class="s-sugg">${sugg.map(([i,v])=>`<rect x="${X(i)-3.5}" y="${Y(v)-3.5}" width="7" height="7" transform="rotate(45 ${X(i)} ${Y(v)})" fill="none" stroke="var(--up)" stroke-width="1.5"><title>Suggested ${money(v)}</title></rect>`).join('')}</g>`;
+  s+=`<text class="off-t" x="${W/2}" y="${H/2}">Every line is hidden. Press one above to show it.</text>`;
   return s+'</svg>'}
+const chartSeries=it=>['ours','ship','sales','sugg'].filter(k=>k!=='sugg'||it.sugg!=null).concat(it.direct?['direct']:[]);
 const SER=[['ours','Our price','var(--chart-1)'],['sales','Our sales','var(--chart-3)'],['sugg','Suggestions','var(--up)'],['ship','Lowest shipped','var(--chart-2)'],['direct','Direct low','var(--chart-4)']];
 const copyButtons=it=>`<button class="btn small" data-act="copyfig" data-f="market" data-id="${it.id}" ${it.market==null||it.held||it.kept?'disabled':''}>Market <span class="key">M</span></button>
   <button class="btn small" data-act="copyfig" data-f="low" data-id="${it.id}" ${it.low==null||it.held||it.kept?'disabled':''}>Lowest <span class="key">L</span></button>
@@ -730,16 +744,16 @@ function detail(it,desk){
   const priceBlock=desk?`<div class="priceblock">
       <label class="pbig ${err?'err':''}"><span>$</span><input class="pin-big" data-pin="${it.id}" inputmode="decimal" autocomplete="off" aria-label="Price for ${esc(it.name)}" value="${it.typed?(it.typed.c/100).toFixed(2):''}" placeholder="${e.c!=null?(e.c/100).toFixed(2):'0.00'}" ${it.held?'disabled':''}></label>
       <div class="pinfo"><div><span data-src="${it.id}">${srcTag(e)}</span> <span class="cmp" data-cmp="${it.id}">${esc(cmpText(it,e.c))}</span></div><div class="flags" data-flags="${it.id}">${fl.map(f=>`<span class="flag">${f}</span>`).join('')}</div></div>
-      <div class="copies">Copy a figure in: ${copyButtons(it)}</div>
-      <div class="copies mut">Enter saves and opens the next item. Shift+Enter goes back. Esc resets the field.</div>
       <div class="answers">${answerButtons(it)}</div>
       ${S.holdOpen===it.id?holdForm(it):''}
       <div class="answered ${err?'err':''}" data-ans="${it.id}">${err?ERRSAVE:answeredText(it)}</div>
+      <div class="copies">Copy a figure in: ${copyButtons(it)}</div>
+      <div class="copies mut">Enter saves and opens the next item. Shift+Enter goes back. Esc resets the field.</div>
     </div>`
    :`<div class="copies" style="margin-top:14px">Copy a figure into this row's price: ${copyButtons(it)}</div><div class="answers" style="margin-top:10px">${answerButtons(it)}</div>${S.holdOpen===it.id?holdForm(it):''}`;
   return `<div class="detail">
-    <div class="d-head"><div style="min-width:0"><div class="d-name">${esc(it.name)}</div>
-      <div class="d-meta">${esc(it.set)} (${it.code})${it.num?', number '+it.num:''}, ${esc(it.cond)}, ${esc(it.game)}, ${it.kind==='sealed'?'sealed':'single'}, ${it.sku}</div>${w?`<div class="d-whys">${w}</div>`:''}</div>
+    <div class="d-head"><div style="min-width:0"><div class="d-name" title="${esc(it.name)}">${esc(it.name)}</div>
+      <div class="d-meta" title="${esc(it.set)} (${it.code})${it.num?', number '+it.num:''}, ${esc(it.cond)}">${esc(it.set)} (${it.code})${it.num?', number '+it.num:''}, ${esc(it.cond)}, ${esc(it.game)}, ${it.kind==='sealed'?'sealed':'single'}, ${it.sku}</div>${w?`<div class="d-whys">${w}</div>`:''}</div>
       <div class="d-read">Figures read ${it.readMin<60?it.readMin+' min':Math.round(it.readMin/60)+' h'} ago</div></div>
     <div class="d-grid">
       <div class="d-photo">${photoBig(it)}
@@ -747,19 +761,19 @@ function detail(it,desk){
           <div class="where"><span><strong>${it.box}</strong>, <span style="white-space:nowrap">slot ${it.pos.replace(/\d+$/,n=>+n+ci)}</span></span>
           <span class="step"><button class="btn small" data-act="copy" data-d="-1" data-id="${it.id}" ${ci===0?'disabled':''} aria-label="Previous copy">&lsaquo;</button><button class="btn small" data-act="copy" data-d="1" data-id="${it.id}" ${ci>=nCopies-1?'disabled':''} aria-label="Next copy">&rsaquo;</button></span></div></div>
       </div>
-      <div class="d-main"><div class="d-sec">Every figure on one line</div>${ruler(it,desk)}${priceBlock}</div>
+      <div class="d-main">${desk?priceBlock+'<div class="d-sec" style="margin-top:18px">Every figure on one line</div>'+ruler(it,desk):'<div class="d-sec">Every figure on one line</div>'+ruler(it,desk)+priceBlock}</div>
       <div class="d-figs">
         <div class="grp"><div class="d-sec">Copies</div><dl>
           <dt>Owned</dt><dd>${it.owned}</dd><dt>On hand</dt><dd>${it.onHand}</dd><dt>Live now</dt><dd>${it.liveN}</dd><dt>Pushed to the marketplace</dt><dd>${it.pushed}</dd><dt>Sold since</dt><dd>${it.soldSince}</dd>
           <dt>May still go</dt><dd>${it.mayGo}</dd></dl>
-          ${!it.live&&it.mayGo>0?`<div class="inline" style="margin-top:8px;font-size:13px">Send ${qtyStep(it).replace('qty sm','qty')}</div>`:''}</div>
+          <div class="sendq">${!it.live&&it.mayGo>0?`Send ${qtyStep(it).replace('qty sm','qty')}`:`<span class="mut">${it.live?'Live copies move with the price':'No copy to add'}</span>`}</div></div>
         <div class="grp"><div class="d-sec">Sales</div><dl>
-          <dt>Last sale here</dt><dd>${it.lastSale==null?'Never':it.lastSale===0?'Today':it.lastSale+' days ago'}</dd><dt>Sold in 7 days</dt><dd>${it.sold7}</dd><dt>Sold in 30 days</dt><dd>${it.sold30}</dd>
+          <dt>Last sale here</dt><dd>${it.lastSale==null?(it.live?'Never, listed '+listedDays(it)+' days':'Never'):it.lastSale===0?'Today':it.lastSale+' days ago'}</dd><dt>Sold in 7 days</dt><dd>${it.sold7}</dd><dt>Sold in 30 days</dt><dd>${it.sold30}</dd>
           <dt>7 day range</dt><dd>${it.range7?money(it.range7[0])+' to '+money(it.range7[1]):'No sales'}</dd></dl></div>
         <div class="grp"><div class="d-sec">In runs</div><div class="runs-l">${it.runs.map(r=>`<span>${RUNS.find(x=>x.id===r).name}</span>`).join('')}</div></div>
       </div>
     </div>
-    <div class="d-chart ${hidden}"><div class="d-chart-h"><div class="d-sec" style="margin:0">Last 90 days</div>
+    <div class="d-chart ${hidden} ${chartSeries(it).every(k=>S.hidden.has(k))?'all-off':''}" data-series="${chartSeries(it).join(' ')}"><div class="d-chart-h"><div class="d-sec" style="margin:0">Last 90 days</div>
       <div class="series">${SER.map(([k,l,c])=>`<button data-act="series" data-k="${k}" aria-pressed="${!S.hidden.has(k)}"><i style="background:${c}"></i>${l}</button>`).join('')}</div>
       <a href="#" data-act="noop" style="font-size:13px;color:var(--act)">Full product page</a></div>${chart(it)}</div>
     ${desk?'':`<div class="closebar"><button class="btn small" data-act="open" data-id="${it.id}">Close ${it.name.length>40?'this item':esc(it.name)}</button></div>`}
@@ -799,6 +813,7 @@ function renderHeader(){
       <button class="btn" data-act="theme">${isDark()?'Light theme':'Dark theme'}</button></div></div>`}
 function renderNotice(){const n=S.notice;let h='';
   if(S.forced==='errsignin')h=`<div class="notice err" role="alert"><span class="grow"><strong>The marketplace is not signed in.</strong> Live copies stay listed as they are. Sign in, then refresh.</span><span class="acts"><button class="btn small" data-act="noop">Sign in</button><button class="btn small" data-act="refresh">Refresh</button></span></div>`;
+  else if(S.forced==='demo')h=`<div class="notice err" role="status"><span class="grow"><strong>Demo store. Writes are refused.</strong> ${S.demoMsg?esc(S.demoMsg):'Look at anything. A price, tick, hold or send you try is refused and nothing changes.'}</span></div>`;
   else if(S.forced==='errrefresh')h=`<div class="notice err" role="alert"><span class="grow"><strong>The refresh stopped at sales history, 41 of 63.</strong> The marketplace did not answer in time. Figures from the steps before are saved.</span><span class="acts"><button class="btn small" data-act="refresh">Try again</button><button class="btn small quiet" data-act="band" data-b="refresh" aria-expanded="${S.band==='refresh'}">Details</button></span></div>`;
   else if(!n)h=`<div class="notice hint">Every change saves as you make it. Undo keeps the last ten.</div>`;
   else if(n.kind==='undo')h=`<div class="notice"><span class="grow" title="${esc(n.text)}">${esc(n.text)}</span><span class="acts"><button class="btn small" data-act="undo">${n.btn||'Undo'}</button>${S.undo.length>1?`<span class="mut" style="font-size:13px">${S.undo.length-1} more</span>`:''}<button class="btn quiet small" data-act="dismiss">Close</button></span></div>`;
@@ -831,11 +846,11 @@ function renderBand(){const b=S.band;if(!b){$('#band').innerHTML='';return}
       <div class="inline" style="padding-left:22px;${s.rule==='custom'?'':'opacity:.5'}"><select class="input" data-set="cdir" ${s.rule!=='custom'?'disabled':''} aria-label="Under or over"><option value="under" ${cu.dir==='under'?'selected':''}>Under</option><option value="over" ${cu.dir==='over'?'selected':''}>Over</option></select>
         <input class="input" data-set="cpct" style="width:56px" value="${cu.pct}" ${s.rule!=='custom'?'disabled':''} aria-label="Percent">%
         <select class="input" data-set="cbasis" ${s.rule!=='custom'?'disabled':''} aria-label="Basis"><option value="market" ${cu.basis==='market'?'selected':''}>from market</option><option value="low" ${cu.basis==='low'?'selected':''}>from the marketplace low</option></select></div>
-      ${bad?`<span class="bad" role="alert">${bad}</span>`:''}</div>
+      <span class="bad" role="alert">${bad}</span></div>
      <div class="field"><span class="lbl">Floor</span><div class="inline">$<input class="input" data-set="floor" style="width:80px" value="${(s.floor/100).toFixed(2)}" aria-label="Floor"></div>
       <select class="input" data-set="floorMode" aria-label="Floor scope"><option value="store" ${s.floorMode==='store'?'selected':''}>Store-wide</option><option value="run" ${s.floorMode==='run'?'selected':''}>Its own per run</option></select>
       <span class="help">${fmtN(fu)} under, ${fmtN(fa)} above. Nothing lists below the floor.</span>
-      ${s.floorMode==='run'?`<div style="font-size:13px;display:grid;grid-template-columns:1fr 80px;gap:4px;align-items:center">${WORKRUNS.slice(0,4).map(r=>`<span>${r.name}</span><input class="input" value="${(s.floor/100).toFixed(2)}" aria-label="Floor for ${r.name}">`).join('')}<span class="mut">and 8 more runs</span></div>`:''}</div>
+      ${s.floorMode==='run'?`<div class="runfl">${WORKRUNS.map(r=>`<label><span>${r.name}</span><span class="inline">$<input class="input" data-runfloor="${r.id}" value="${((S.runFloor[r.id]??s.floor)/100).toFixed(2)}" aria-label="Floor for ${r.name}"></span></label>`).join('')}</div><span class="help" data-rfh>${runFloorHelp()}</span>`:''}</div>
      <div class="field"><span class="lbl">Value line</span><div class="inline">$<input class="input" data-set="value" style="width:90px" value="${(s.value/100).toFixed(2)}" aria-label="Value line"></div><span class="help">A card at or above it waits for you in Needs you.</span></div>
      <div class="field"><span class="lbl">Suggestion limit</span><div class="inline"><input class="input" data-set="limit" style="width:60px" value="${s.limit}" aria-label="Suggestion limit">%</div><span class="help">How far a suggestion may move a live price either way. A bigger move waits for you.</span></div></div></section>`}
   if(b==='runs'){const shown=S.runsAll?RUNS:RUNS.filter(r=>r.work);const sentN=RUNS.filter(r=>r.status==='all sent').length,other=RUNS.length-12-sentN;
@@ -847,8 +862,7 @@ function renderBand(){const b=S.band;if(!b){$('#band').innerHTML='';return}
     const steps=[['Read the live listings'],['Read market and lowest prices'],[`Read sales history${r.state==='idle'?'':', '+Math.min(r.n,63)+' of 63'}`]];
     const ic=i=>r.state==='idle'?'':i<r.step||r.state==='done'?'ok':i===r.step?(r.state==='failed'?'bad':'run'):'';
     h=`<section class="band"><div class="band-h"><h2>Refresh prices</h2>${close}</div>
-      <p>${r.state==='idle'?(S.asOf?'Prices as of '+S.asOf+'.':'Prices have not been refreshed yet.')+' A refresh reads listings, catalog prices and sales history. Rows keep their places.':r.state==='running'?'Refreshing. You can keep pricing while it runs.':r.state==='done'?'Done. Prices as of '+S.asOf+'.':''}</p>
-      ${r.state==='failed'?`<p style="color:var(--down);font-weight:500">The refresh stopped at sales history, 41 of 63. The marketplace did not answer in time. Figures from the steps before are saved.</p>`:''}
+      <p class="rstat ${r.state==='failed'?'bad':''}">${r.state==='idle'?(S.asOf?'Prices as of '+S.asOf+'.':'Prices have not been refreshed yet.')+' A refresh reads listings, catalog prices and sales history. Rows keep their places.':r.state==='running'?'Refreshing. You can keep pricing while it runs. Rows keep their places.':r.state==='done'?'Done. Prices as of '+S.asOf+'. Rows kept their places.':'The refresh stopped at sales history, 41 of 63. The marketplace did not answer in time. Figures from the steps before are saved.'}</p>
       <ol class="steps">${steps.map((s,i)=>`<li><span class="s ${ic(i)}"></span><span>${s[0]}</span><span class="mut" style="font-size:13px">${ic(i)==='ok'?'Done':ic(i)==='run'?'Running':ic(i)==='bad'?'Failed':''}</span></li>`).join('')}</ol>
       <div class="inline" style="margin-top:12px">${r.state==='running'?`<button class="btn" disabled>Refreshing</button>`:`<button class="btn primary" data-act="refresh">${r.state==='failed'?'Try again':'Refresh now'}</button>`}</div></section>`}
   if(b==='live'){const n=markdownMatches().length;const l=S.ldf;const old=S.liveRead.old||S.forced==='stale';
@@ -856,10 +870,11 @@ function renderBand(){const b=S.band;if(!b){$('#band').innerHTML='';return}
       <p>${old?`<strong style="color:var(--down)">This read is from Dec 14.</strong>`:`Live read from ${S.liveRead.day}.`} <button class="btn small" data-act="readlive">Read again</button></p>
       <p>Mark down live listings that are not selling. This writes rule prices to them. It edits live listings and deletes nothing. One undo puts them all back.</p>
       <div class="cols"><div class="field"><span class="lbl">Not sold in</span><div class="inline"><input class="input" data-ld="days" style="width:60px" value="${l.days}" aria-label="Days"> days</div></div>
-       <div class="field"><span class="lbl">Price</span><label class="radio"><input type="checkbox" data-ld="under" ${l.under?'checked':''}> Under or at your price</label></div>
-       <div class="field"><span class="lbl">Percent under market</span><div class="inline"><input class="input" data-ld="pct" style="width:60px" value="${l.pct}" aria-label="Percent">%</div></div>
+       <div class="field"><span class="lbl">Undercut</span><label class="radio"><input type="checkbox" data-ld="under" ${l.under?'checked':''}> The marketplace low is under or at your price</label></div>
+       <div class="field"><span class="lbl">Mark down at least</span><div class="inline"><input class="input" data-ld="pct" style="width:60px" value="${l.pct}" aria-label="Percent">% under your price</div><span class="help">A bigger number matches fewer.</span></div>
        <div class="field"><span class="lbl">Most off a card</span><div class="inline">$<input class="input" data-ld="most" style="width:80px" value="${l.most}" placeholder="no cap" aria-label="Most off a card"></div></div></div>
-      <div class="inline" style="margin-top:14px"><button class="btn primary" data-act="markdown" ${n?'':'disabled'}>Mark down ${n}</button><span class="mut" style="font-size:13px">${n?n+' live listings match.':'No live listing matches these filters.'}</span></div></section>`}
+      <span class="bad ldbad" role="alert">${ldBad()}</span>
+      <div class="inline" style="margin-top:6px"><button class="btn primary" data-act="markdown" ${n?'':'disabled'}>Mark down ${n}</button><span class="mut" style="font-size:13px">${n?plu(n,'live listing matches','live listings match')+'.':ldBad()?'Fix the filter above.':'No live listing matches these filters.'}</span></div></section>`}
   if(b==='download'){const m=manifest();let fu=0;for(const id of m.lists.new.concat(m.lists.up,m.lists.dn)){if(eff(BYID.get(id)).src==='Floor')fu++}const rows=m.newN+m.up+m.dn;
     h=`<section class="band"><div class="band-h"><h2>Download the file</h2>${close}</div><p>Writes a file of this send instead of sending it. Nothing is published.</p>
       <label class="radio"><input type="radio" name="dl" data-act="split" value="one" ${S.set.split?'':'checked'}> One file, ${fmtN(rows)} rows</label>
@@ -873,17 +888,25 @@ function renderBand(){const b=S.band;if(!b){$('#band').innerHTML='';return}
       <div class="inline" style="margin-top:12px"><button class="btn primary" data-act="clear" ${c.ids.length?'':'disabled'}>Clear ${plu(c.ids.length,'typed price')}</button>${c.ids.length?'':'<span class="mut">No typed price matches.</span>'}
         ${S.lastCleared?`<button class="btn" data-act="restorecl">Restore the last cleared set, ${plu(S.lastCleared.length,'price')}</button>`:''}</div></section>`}
   $('#band').innerHTML=h}
+function runFloorHelp(){const n=Object.keys(S.runFloor).filter(k=>S.runFloor[k]!==S.set.floor).length;return n?`${plu(n,'run has','runs have')} its own floor. The rest use ${money(S.set.floor)}.`:`Every run uses ${money(S.set.floor)} until you change one.`}
 function customBad(){const c=S.set.custom;if(S.set.rule!=='custom')return '';const p=+c.pct;
   if(!/^\d+(\.\d+)?$/.test(String(c.pct)))return 'Type a number, such as 5.';if(p===0)return c.basis==='market'?'Nothing off the basis price is Match market. Pick that instead.':'Nothing off the marketplace low lists at the low. Pick a preset or type a percent.';
   if(p>90)return 'A move of more than 90% is refused. Type 90 or less.';return ''}
-function markdownMatches(){const l=S.ldf;return ITEMS.filter(it=>{if(!it.live||it.kept||it.held||it.markdown||it.typed||!inPick(it))return false;if(classify(it)!=='rule')return false;const r=rulePrice(it);if(!r||r.c>=it.asking)return false;
-  if(!(it.lastSale==null||it.lastSale>=+l.days))return false;if(it.market!=null&&l.pct&&(it.asking-it.market)/it.market*100<-(+l.pct))return false;
-  if(l.most&&(it.asking-r.c)>+l.most*100)return false;return true})}
+/* a listing never sold counts as not selling only once it has been listed that long */
+const listedDays=it=>Math.max(it.lastSale||0,5+(it.id*37)%180);
+function ldBad(){const l=S.ldf;if(!/^\d+$/.test(String(l.days).trim())||+l.days<1)return 'Type a whole number of days, such as 7.';if(String(l.pct).trim()!==''&&!/^\d+(\.\d+)?$/.test(String(l.pct).trim()))return 'Type a percent, such as 10, or leave it empty.';
+  if(+l.pct>90)return 'A mark down of more than 90% is refused. Type 90 or less.';if(String(l.most).trim()!==''&&!/^\d+(\.\d+)?$/.test(String(l.most).trim()))return 'Type a dollar amount, such as 5, or leave it empty.';return ''}
+function markdownMatches(){const l=S.ldf;if(ldBad())return [];return ITEMS.filter(it=>{if(!it.live||it.kept||it.held||it.markdown||it.typed||!inPick(it))return false;if(classify(it)!=='rule')return false;const r=rulePrice(it);if(!r||r.c>=it.asking)return false;
+  const quiet=it.lastSale==null?listedDays(it):it.lastSale;if(quiet<+l.days)return false;
+  if(l.under&&!(it.low!=null&&it.low<=it.asking))return false;
+  if(+l.pct&&(it.asking-r.c)/it.asking*100<+l.pct)return false;
+  if(String(l.most).trim()!==''&&(it.asking-r.c)>+l.most*100)return false;return true})}
 function clearSet(){const out={ids:[],held:0,nomkt:0,nodate:0};const inList=new Set(S.order[S.station]||[]);for(const it of ITEMS){if(!it.typed)continue;
   if(S.clr.scope==='list'&&!inList.has(it.id))continue;
   if(it.held||it.kept){out.held++;continue}if(it.market==null){out.nomkt++;continue}if(it.typed.day==null){out.nodate++;continue}
   if(it.typed.day>=+S.clr.age)out.ids.push(it.id)}return out}
-function restoreCleared(){let n=0;for(const [i,t] of S.lastCleared||[]){const x=BYID.get(i);if(!x.typed){x.typed=t;n++}}S.lastCleared=null;return n}
+function restoreCleared(){const all=S.lastCleared||[];let n=0;for(const [i,t] of all){const x=BYID.get(i);if(!x.typed){x.typed=t;n++}}S.lastCleared=null;const k=all.length-n;
+  return `Restored ${plu(n,'typed price')}.${k?` Skipped ${plu(k,'item')} you typed again since; ${k===1?'it keeps':'they keep'} the new price.`:' None was skipped.'}`}
 function stationName(s){return {need:'Needs you',sugg:'Suggested changes',rule:'Going at the rule',kept:'Kept off',send:'Send'}[s]}
 
 /* ---------- stations ---------- */
@@ -947,7 +970,7 @@ function rowHtml(it,s){const open=S.open.has(it.id);const meta=`${esc(it.set)}${
       <div class="num c-cp">${it.live?`${it.liveN} live<small>listed</small>`:it.mayGo?qtyStep(it):'<span class="mut">None</span><small>to add</small>'}</div>${priceCell(it)}${chev}</div>`}
   else if(s==='kept'){const h=it.held||{};const why=`${h.reason||''}.${h.note?' '+h.note:''}${h.alert?` Alert above ${money(h.alert)}.`:''}`;
     r=`<div class="row cols-kept ${open?'is-open':''}" data-row="${it.id}"><span class="c-thumb">${thumb(it)}</span>${name.replace(/<\/div><\/div>$/,`</div><div class="why2">${esc(why)}</div></div>`)}
-      <div class="num">${money(priceBefore(it))}<small>price it replaced</small></div><div style="text-align:right">${it.held||it.kept?`<button class="btn small" data-act="release" data-id="${it.id}">Release</button>`:'<span class="src src-Live">Released</span>'}</div></div>`}
+      <div class="num">${money(priceBefore(it))}<small>price it replaced</small></div><div style="text-align:right">${it.held||it.kept?`<button class="btn small" data-act="release" data-id="${it.id}">Release</button>`:'<span class="src src-Live">Released</span>'}</div>${chev}</div>`}
   if(open)r+=`<div class="opened" data-opened="${it.id}">${detail(it,false)}</div>`;
   return r}
 function renderList(s){const ids=S.order[s]||[];const per=50;let p=S.page[s]||0;if(p*per>=ids.length&&p>0)p=S.page[s]=0;
@@ -960,7 +983,7 @@ function renderList(s){const ids=S.order[s]||[];const per=50;let p=S.page[s]||0;
   if(!ids.length){h+=`<div class="empty"><h2>Nothing matches</h2><p>No item in ${stationName(s)} matches ${S.f.q?`“${esc(S.f.q)}” and `:''}these filters.</p><button class="btn primary" data-act="clearf">Clear the filters</button></div>`;$('#main').innerHTML=h;return}
   const head=s==='sugg'?`<div class="lhead cols-sugg"><span></span><span class="c-thumb"></span><span>Item</span><span style="text-align:right">Live price, then suggested</span><span>Price</span><span></span></div>`
    :s==='rule'?`<div class="lhead cols-rule"><span class="c-thumb"></span><span>Item</span><span class="c-mk" style="text-align:right">Market</span><span class="c-low" style="text-align:right">Lowest</span><span class="c-cp" style="text-align:right">Copies</span><span>Price</span><span></span></div>`
-   :`<div class="lhead cols-kept"><span class="c-thumb"></span><span>Item and why it is kept off</span><span style="text-align:right">Price</span><span></span></div>`;
+   :`<div class="lhead cols-kept"><span class="c-thumb"></span><span>Item and why it is kept off</span><span style="text-align:right">Price</span><span></span><span></span></div>`;
   h+=`<div class="list" data-list="${s}">${head}${ids.slice(p*per,p*per+per).map(id=>rowHtml(BYID.get(id),s)).join('')}${pager(ids.length,per,p,'page')}</div>`;
   $('#main').innerHTML=h}
 function trustPanel(){const rows=ITEMS.filter(it=>memberOf('rule',it));const by={};let floored=0;
@@ -979,10 +1002,18 @@ function renderSend(){const m=manifest();const f=S.forced;let h=`<div class="sh"
       <ol class="steps"><li><span class="s ok"></span><span>Checked that prices are current</span><span class="mut">Done</span></li><li><span class="s ${p<60?'run':'ok'}"></span><span>New copies, ${Math.round(Math.min(p,60)/60*m.copies)} of ${m.copies}</span><span class="mut">${p<60?'Running':'Done'}</span></li><li><span class="s ${p>=60&&p<95?'run':p>=95?'ok':''}"></span><span>Price moves, ${m.up+m.dn}</span><span class="mut">${p>=60&&p<95?'Running':p>=95?'Done':''}</span></li><li><span class="s ${p>=95?'run':''}"></span><span>Reading back what went out</span><span></span></li></ol></div>`;
     $('#main').innerHTML=h;return}
   if(f==='senddone'||S.send.state==='done'){h+=receipt();$('#main').innerHTML=h;return}
-  if(f==='refused'){const rows=refusedRows();h+=`<div class="receipt" style="border-top-color:var(--need)"><h2>Sent, with 6 refused</h2><p>${plu(Math.max(0,m.copies-4),'copy','copies')} and ${plu(Math.max(0,m.moves-2),'price move')} went out. The marketplace refused 6 rows. Each one says why.</p></div>
+  if(f==='refused'){const rows=refusedRows();h+=`<div class="receipt" style="border-top-color:var(--need)"><h2>Sent, with 6 refused</h2><p>${plu(S.sent.m.copies,'new copy','new copies')} and ${plu(Math.max(0,S.sent.m.moves-6),'price move')} went out. The marketplace refused 6 rows. Each one says why.</p></div>
       <div class="list refused">${rows.map(r=>`<div class="refrow"><div class="cname"><span class="nm" title="${esc(r.it.name)}">${esc(r.it.name)}</span><span class="mt" style="display:block">${esc(r.it.set)}</span></div><div class="rwhy">${esc(r.why)}</div><div style="text-align:right">${r.resend?(r.done?`<span class="src src-Suggested">Sent at ${money(r.y)}</span>`:`<button class="btn small primary" data-act="resend" data-id="${r.it.id}">Send ${money(r.y)}?</button>`):'<span class="mut" style="font-size:13px">No resend</span>'}</div></div>`).join('')}</div>`;$('#main').innerHTML=h;return}
-  if(f==='unfinished'){h+=`<div class="receipt" style="border-top-color:var(--need)"><h2>The last send did not finish</h2><p>It stopped after 212 of 418 copies. The marketplace did not say whether the rest went out.</p>
-      <div class="inline" style="margin-top:12px"><button class="btn primary" data-act="sendnow">Send anyway</button><button class="btn" data-act="noop">Take them back</button><button class="btn quiet" data-act="noop">Do not send these copies again</button></div></div>`;$('#main').innerHTML=h;return}
+  if(f==='rejected'){h+=`<div class="receipt" style="border-top-color:var(--down)"><h2>The marketplace refused the whole send</h2><p>It could not be reached: no answer after 30 seconds. Nothing went out. Every price below is still waiting, as it was.</p>
+      <div class="inline" style="margin-top:12px"><button class="btn primary" data-act="sendnow">Send again</button><button class="btn" data-act="band" data-b="download">Download instead</button></div></div>`}
+  if(f==='sendheld'){h+=`<div class="receipt" style="border-top-color:var(--need)"><h2>This send is held</h2><p>Another send from this store is still running. It started at 9:58 PM. This one starts by itself when that one ends. Keep pricing: a price you change now goes in.</p>
+      <div class="inline" style="margin-top:12px"><button class="btn" data-act="dev2" data-k="normal">Cancel this send</button></div></div>`}
+  if(f==='unfinished'){const u=S.unf;
+    h+=u==='back'?`<div class="receipt"><h2>Took back 206 copies</h2><p>They are off the marketplace and back in Going at the rule, at the prices they had. Nothing was deleted. The 212 that went out stay live.</p>
+      <div class="inline" style="margin-top:12px"><button class="btn" data-act="unf" data-k="">Back to the unfinished send</button></div></div>`
+     :`<div class="receipt" style="border-top-color:var(--need)"><h2>The last send did not finish</h2><p>It stopped after 212 of 418 copies. The marketplace did not say whether the other 206 went out.</p>
+      ${u==='never'?`<p style="margin-top:8px;color:var(--ink);font-weight:500">Marked: these 206 copies will not be sent again. Take them back if they did go out.</p>`:''}
+      <div class="inline" style="margin-top:12px"><button class="btn primary" data-act="sendnow" ${u==='never'?'disabled':''}>Send anyway</button><button class="btn" data-act="unf" data-k="back">Take them back</button><button class="btn quiet" data-act="unf" data-k="${u==='never'?'':'never'}" aria-pressed="${u==='never'}">${u==='never'?'Allow sending them again':'Do not send these copies again'}</button></div></div>`;$('#main').innerHTML=h;return}
   const lines=[['new','N','New copies',`${plu(m.newN,'item')}, listing for ${money(m.newSum)}`,fmtN(m.copies),'new'],['up','+','Rises',`up ${money(m.upSum)} in all`,m.up,'up'],['dn','&minus;','Falls',`down ${money(m.dnSum)} in all`,m.dn,'dn'],
     ['you','Y','Typed by you','Counted in the lines above',m.you,'you'],
     ['block','!','Blocks the send','No price yet. The send cannot go until each has one',m.noPrice,'wait'],
@@ -994,7 +1025,8 @@ function renderSend(){const m=manifest();const f=S.forced;let h=`<div class="sh"
       ${open?`<div class="inner">${ids.length?`<div class="lhead cols-man"><span class="c-thumb"></span><span>Item</span><span style="text-align:right">Live now</span><span style="text-align:right">Goes at</span><span style="text-align:right">From</span></div>${ids.slice(0,10).map(id=>{const it=BYID.get(id),e=eff(it);return `<div class="row cols-man"><span class="c-thumb">${thumb(it)}</span><div class="cname"><span class="nm" title="${esc(it.name)}">${esc(it.name)}</span><div class="mt">${esc(it.set)}</div></div><div class="num">${it.live?money(it.asking):'New'}</div><div class="num"><strong>${e.c!=null?money(e.c):'No price'}</strong></div><div class="num">${srcTag(e)}</div></div>`}).join('')}${ids.length>10?`<div class="pager"><span>10 of ${fmtN(ids.length)} shown here.</span><button class="btn small" data-act="station" data-s="${dest(k)}">See them all in ${stationName(dest(k))}</button></div>`:''}`:'<p class="mut" style="padding:12px 14px;margin:0">None.</p>'}</div>`:''}</div>`}).join('')}</div>`;
   const stale=S.stale||f==='stale',signin=f==='errsignin',block=m.noPrice>0;const nothing=m.copies+m.up+m.dn===0;
   let msg='',btn='';
-  if(stale){msg='The send is refused while prices are older than the last refresh. Refresh, then send.';btn=`<button class="btn primary" data-act="refresh">Refresh prices</button>`}
+  if(f==='sendheld'){msg='Held behind another send. It starts by itself.';btn=`<button class="btn" disabled>Held</button>`}
+  else if(stale){msg='The send is refused while prices are older than the last refresh. Refresh, then send.';btn=`<button class="btn primary" data-act="refresh">Refresh prices</button>`}
   else if(signin){msg='The marketplace is not signed in. Sign in, then press Refresh.';btn=`<button class="btn" disabled>Send</button>`}
   else if(block){msg=`Blocked: ${plu(m.noPrice,'item has','items have')} no price, so the send cannot go. Ready so far: ${sendPhrase(m)}.`;btn=`<button class="btn primary" data-act="station" data-s="need">Price them</button>`}
   else if(nothing){msg='Nothing is ready to send.';btn=`<button class="btn" disabled>Send</button>`}
@@ -1009,8 +1041,10 @@ function applySend(sn){for(const r of sn.seg.moved){const it=BYID.get(r.id);it.s
   for(const r of sn.seg.new){const it=BYID.get(r.id);it.sent=true;it.live=true;it.liveN=r.qty;it.asking=r.now;it.shown=r.now;it.pushed+=r.qty;it.mayGo=Math.max(0,it.mayGo-r.qty);it.qty=it.mayGo;it.typed=null;it.ticked=false}
   S.open.clear();reorderAll()}
 /* The Send done preview prices only the items that block, sends, and keeps a copy of every item, so leaving the preview puts the data back as it was */
-function previewSend(){if(S.preSend){const f=S.forced;S.forced='normal';leavePreview();S.forced=f}S.preSend=ITEMS.map(it=>Object.assign({},it));for(const id of manifest().lists.block){const it=BYID.get(id);it.typed={c:it.low||250,day:0}}S.sent=snapSend();applySend(S.sent)}
-function leavePreview(){if(!S.preSend||S.forced==='senddone')return;for(const o of S.preSend){const it=BYID.get(o.id);for(const k of Object.keys(it))if(!(k in o))delete it[k];Object.assign(it,o)}S.preSend=null;reorderAll()}
+function previewSend(kind){if(S.preSend){const f=S.forced;S.forced='normal';leavePreview();S.forced=f}S.preSend=ITEMS.map(it=>Object.assign({},it));for(const id of manifest().lists.block){const it=BYID.get(id);it.typed={c:it.low||250,day:0}}S.sent=snapSend();applySend(S.sent);
+  /* refused rows did not go out: their live price stays as it was */
+  if(kind==='refused')for(const r of S.sent.seg.moved.slice(0,6)){const it=BYID.get(r.id);it.asking=r.was;it.shown=r.was;it.sent=false}}
+function leavePreview(){if(!S.preSend||S.forced==='senddone'||S.forced==='refused')return;for(const o of S.preSend){const it=BYID.get(o.id);for(const k of Object.keys(it))if(!(k in o))delete it[k];Object.assign(it,o)}S.preSend=null;reorderAll()}
 function answerEveryNeed(){for(const it of ITEMS)if(classify(it)==='need'&&!answered(it)){if(it.market==null)it.typed={c:it.low||250,day:0};else if(it.live)it.keepLive=true;else it.ticked=true}}
 function receipt(){const sn=S.sent||(S.sent=snapSend());const m=sn.m,R=S.rcpt;const per=20;
   const segs=[['moved','Price moves',sn.seg.moved.length],['new','New copies',sn.seg.new.reduce((a,r)=>a+r.qty,0)],['out','Left out',sn.seg.out.length],['held','Held',sn.seg.held.length]];
@@ -1021,23 +1055,23 @@ function receipt(){const sn=S.sent||(S.sent=snapSend());const m=sn.m,R=S.rcpt;co
     ${rows.length?`<div class="list rlist"><div class="lhead cols-rc"><span>Item</span><span style="text-align:right">Was</span><span style="text-align:right">${R.seg==='out'||R.seg==='held'?'Price it has':'Now'}</span><span style="text-align:right">${R.seg==='new'?'Copies sent':'Copies'}</span><span>${R.seg==='out'?'Why':'From'}</span></div>
       ${rows.slice(p*per,p*per+per).map(r=>{const it=BYID.get(r.id);return `<div class="row cols-rc"><div class="cname"><span class="nm" title="${esc(it.name)}">${esc(it.name)}</span><div class="mt" title="${esc(it.set)}">${esc(it.set)}, ${esc(it.box)}</div></div><div class="num">${r.was==null?'New':money(r.was)}</div><div class="num"><strong>${r.now==null?'None':money(r.now)}</strong></div><div class="num">${r.qty}</div><div>${why(r)}</div></div>`}).join('')}
       ${pager(rows.length,per,p,'rpage')}${R.seg==='new'?`<div class="pager"><span>${plu(rows.length,'item')}, ${plu(rows.reduce((a,r)=>a+r.qty,0),'copy','copies')} in all</span></div>`:''}</div>`:'<p class="mut" style="margin-top:12px">None.</p>'}
-    <div class="inline" style="margin-top:14px"><button class="btn" data-act="sendreset">Back to the send</button><button class="btn quiet" data-act="noop">Download the receipt</button></div></div>`}
+    <div class="inline" style="margin-top:14px"><button class="btn" data-act="sendreset">Back to the send</button><button class="btn quiet" data-act="dlreceipt">Download the receipt</button></div></div>`}
 function listNames(ids,n){const a=ids.slice(0,n).map(i=>BYID.get(i).name);return a.length?esc(a.join(', '))+(ids.length>n?`, and ${ids.length-n} more`:''):'none'}
 let REF=null;
-function refusedRows(){if(REF)return REF;const lv=ITEMS.filter(i=>i.live&&!i.kept).slice(0,6);
-  const w=[it=>({why:`The marketplace's price moved. It shows ${money(it.asking-37)} now, not the ${money(it.asking)} this list showed.`,resend:true,y:it.asking-37}),
+function refusedRows(){if(REF)return REF;const lv=(S.sent?S.sent.seg.moved.slice(0,6).map(r=>BYID.get(r.id)):ITEMS.filter(i=>i.live&&!i.kept).slice(0,6));
+  const w=[it=>({why:`The marketplace's price moved. It shows ${money(Math.max(15,it.asking-37))} now, not the ${money(it.asking)} this list showed.`,resend:true,y:Math.max(15,it.asking-37)}),
     it=>({why:'Live copies would move that this send did not name.',resend:true,y:it.asking}),it=>({why:'The copy count does not match the marketplace: 3 here, 2 there.',resend:true,y:it.asking}),
     it=>({why:`Under the floor of ${money(S.set.floor)}.`,resend:false}),it=>({why:'Not saved before the send started.',resend:false}),it=>({why:'Not in this send.',resend:false})];
   REF=lv.map((it,i)=>Object.assign({it},w[i](it)));return REF}
 
 /* ---------- render ---------- */
 function render(){leavePreview();renderHeader();renderNotice();renderBand();renderRail();renderMain();renderFoot();renderDev()}
-const DEV=[['normal','Normal'],['loading','Loading'],['empty','Empty'],['allsent','All sent'],['nomatch','No match'],['errsave','Error: price not saved'],['errsignin','Error: not signed in'],['errrefresh','Error: refresh failed'],['sending','Sending'],['senddone','Send done'],['refused','Send refused'],['unfinished','Unfinished send'],['stale','Stale prices']];
+const DEV=[['normal','Normal'],['demo','Demo store'],['rejected','Send rejected'],['sendheld','Send held'],['loading','Loading'],['empty','Empty'],['allsent','All sent'],['nomatch','No match'],['errsave','Error: price not saved'],['errsignin','Error: not signed in'],['errrefresh','Error: refresh failed'],['sending','Sending'],['senddone','Send done'],['refused','Send refused'],['unfinished','Unfinished send'],['stale','Stale prices']];
 function renderDev(){$('#dev').innerHTML=`<div class="wrap"><b>Mockup states</b>${DEV.map(([k,l])=>`<button data-dev="${k}" aria-pressed="${S.forced===k}">${l}</button>`).join('')}<button data-devx="answer">Answer every need</button><button data-devx="theme">Theme</button></div>`}
-function setForced(k){S.forced=k;S.saveErr.clear();S.send.state='idle';S.sent=null;S.rcpt={seg:'moved',p:0};if(k==='senddone'){S.undo=[];S.notice=null;S.station='send';previewSend()}
+function setForced(k){S.forced=k;S.demoMsg=null;S.unf=null;REF=null;S.saveErr.clear();S.send.state='idle';S.sent=null;S.rcpt={seg:'moved',p:0};if(k==='senddone'||k==='refused'){S.undo=[];S.notice=null;S.station='send';previewSend(k)}
   if(k==='nomatch'){S.station='rule';S.f.q='zzq nothing';reorderAll()}else if(S.f.q==='zzq nothing'){S.f.q='';reorderAll()}
   if(k==='errsave'){S.station='need';S.desk.i=0;S.desk.qp=0;const it=BYID.get(S.order.need[0]);it.typed={c:425,day:0};S.saveErr.add(it.id)}
-  if(['sending','senddone','refused','unfinished','stale'].includes(k))S.station='send';
+  if(['sending','senddone','refused','unfinished','stale','rejected','sendheld'].includes(k))S.station='send';
   if(k==='normal'||k==='loading'||k==='empty'||k==='allsent'){if(S.station==='send'&&k==='normal')S.station='need'}
   writeHash();render()}
 function writeHash(){const t=document.documentElement.dataset.theme;const p=[];if(S.forced!=='normal')p.push('s='+S.forced);if(t)p.push('t='+t);if(S.station!=='need')p.push('v='+S.station);try{history.replaceState(null,'',p.length?'#'+p.join('&'):location.pathname+location.search)}catch(_){}}
@@ -1053,6 +1087,7 @@ function readHash(){const h=new URLSearchParams(location.hash.slice(1));const t=
 /* ---------- typing a price: saves by itself, never reorders ---------- */
 const timers=new Map();
 function savePrice(id,val){const it=BYID.get(id);const prev=it.typed;
+  if(S.forced==='demo'){document.querySelectorAll(`[data-pin="${id}"]`).forEach(x=>x.value=prev?(prev.c/100).toFixed(2):'');demoRefuse('a typed price on '+it.name);return}
   if(val===''){if(!prev)return;it.typed=null}else{const c=Math.round(parseFloat(val)*100);if(isNaN(c))return;if(prev&&prev.c===c&&!S.saveErr.has(id))return;it.typed={c,day:0}}
   S.saveErr.delete(id);
   setStatus(id,'Saving…');
@@ -1080,6 +1115,9 @@ document.addEventListener('input',e=>{const t=e.target;
     const id=+t.dataset.pin;clearTimeout(timers.get(id));timers.set(id,setTimeout(()=>savePrice(id,t.value),800));return}
   if(t.dataset.f==='q'){clearTimeout(timers.get('q'));timers.set('q',setTimeout(()=>{S.f.q=t.value;S.page[S.station]=0;reorderAll();renderMain();const s=$('.search');if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length)}},250));return}
   if(t.dataset.set&&t.tagName==='INPUT'&&t.type!=='radio'){setSetting(t);return}
+  if(t.dataset.runfloor&&S.forced==='demo'){demoRefuse('a run floor');renderBand();return}
+  if(t.dataset.runfloor){const c=Math.round(parseFloat(t.value)*100);if(isNaN(c)||c<1)return;const r=t.dataset.runfloor,prev=S.runFloor[r];S.runFloor[r]=c;const hl=document.querySelector('[data-rfh]');if(hl)hl.textContent=runFloorHelp();
+    clearTimeout(timers.get('rf'+r));timers.set('rf'+r,setTimeout(()=>pushUndo(`Set the floor for ${RUNS.find(x=>x.id===r).name} to ${money(c)}.`,()=>{if(prev==null)delete S.runFloor[r];else S.runFloor[r]=prev}),600));return}
   if(t.dataset.ld&&t.type!=='checkbox'){S.ldf[t.dataset.ld]=t.value;clearTimeout(timers.get('ld'));timers.set('ld',setTimeout(()=>{const a=document.activeElement&&document.activeElement.dataset.ld;renderBand();if(a){const x=document.querySelector(`[data-ld="${a}"]`);if(x){x.focus();try{x.setSelectionRange(x.value.length,x.value.length)}catch(_){}}}},300))}
 });
 document.addEventListener('keydown',e=>{const t=e.target;if(!t.dataset||!t.dataset.pin)return;const id=+t.dataset.pin,it=BYID.get(id);const desk=t.classList.contains('pin-big');
@@ -1093,12 +1131,14 @@ document.addEventListener('keydown',e=>{const t=e.target;if(!t.dataset||!t.datas
   if(k.length===1&&!/[0-9.]/.test(k)&&!e.metaKey&&!e.ctrlKey)e.preventDefault()});
 function copyFig(it,f,input){const v=it[f];if(v==null)return;const val=(v/100).toFixed(2);
   const el=input||document.querySelector(`#desk [data-pin="${it.id}"]`)||document.querySelector(`.pin[data-pin="${it.id}"]`);if(el)el.value=val;savePrice(it.id,val)}
-function deskMove(d,focus){const ids=S.order.need;S.desk.i=Math.max(0,Math.min(ids.length-1,S.desk.i+d));S.desk.qp=Math.floor(S.desk.i/24);S.holdOpen=null;renderMain();
+function deskMove(d,focus){const ids=S.order.need;
+  if((d>0&&S.desk.i>=ids.length-1)||(d<0&&S.desk.i<=0)){const open=ids.filter(i=>!answered(BYID.get(i))).length;
+    S.notice={kind:'info',text:d>0?`That was the last item in this list.${open?` ${plu(open,'item is','items are')} not answered: press Next not answered.`:' Every item here is answered. The send is next.'}`:'This is the first item in this list.'};renderNotice();return}S.desk.i=Math.max(0,Math.min(ids.length-1,S.desk.i+d));S.desk.qp=Math.floor(S.desk.i/24);S.holdOpen=null;renderMain();
   if(focus){const p=document.querySelector('.pin-big');if(p){p.focus();p.select()}}}
 
 /* ---------- settings ---------- */
 let setTimer=null;
-function setSetting(t){const k=t.dataset.set;const before=JSON.parse(JSON.stringify(S.set));const s=S.set;
+function setSetting(t){if(S.forced==='demo'){demoRefuse('a change to the rule or floor');renderBand();return}const k=t.dataset.set;const before=JSON.parse(JSON.stringify(S.set));const s=S.set;
   const m2=v=>{const c=Math.round(parseFloat(v)*100);return isNaN(c)?null:c};
   if(k==='rule')s.rule=t.value;else if(k==='cdir')s.custom.dir=t.value;else if(k==='cpct')s.custom.pct=t.value;else if(k==='cbasis')s.custom.basis=t.value;
   else if(k==='floor'){const c=m2(t.value);if(c==null||c<1)return;s.floor=c}else if(k==='value'){const c=m2(t.value);if(c==null)return;s.value=c}
@@ -1123,6 +1163,9 @@ document.addEventListener('change',e=>{const t=e.target;
   if(t.dataset.act==='runsall'){S.runsAll=!t.checked;renderBand();return}
   if(t.dataset.act==='split'){S.set.split=t.value==='two';renderBand();return}
   if(t.dataset.ld&&t.type==='checkbox'){S.ldf[t.dataset.ld]=t.checked;renderBand()}});
+const WRITES=['accept','keeplive','hold','release','tickall','markdown','clear','restorecl','sendnow','resend','qty','copyfig','unf','tick','pickrun'];
+function demoRefuse(what){S.demoMsg=`Refused: ${what}. The demo store takes no writes. Nothing changed.`;renderNotice()}
+document.addEventListener('click',e=>{if(S.forced!=='demo')return;const a=e.target.closest('[data-act]');if(a&&WRITES.includes(a.dataset.act)&&a.dataset.act!=='pickrun'){e.preventDefault();e.stopImmediatePropagation();demoRefuse((a.textContent||'that change').trim().replace(/\s+/g,' ').slice(0,60))}},true);
 document.addEventListener('click',e=>{
   const dv=e.target.closest('[data-dev]');if(dv){setForced(dv.dataset.dev);return}
   const dx=e.target.closest('[data-devx]');if(dx){if(dx.dataset.devx==='theme')toggleTheme();else{answerEveryNeed();render()}return}
@@ -1130,7 +1173,7 @@ document.addEventListener('click',e=>{
   if(a.tagName==='A'||act==='noop')e.preventDefault();
   if(a.tagName==='INPUT'&&act==='tick')return;
   switch(act){
-  case 'station':S.station=a.dataset.s;if(S.station!=='send')buildOrder(S.station);S.holdOpen=null;if(!['normal','errsignin','stale','errsave'].includes(S.forced)){S.forced='normal';if(S.f.q==='zzq nothing')S.f.q='';reorderAll()}writeHash();render();{const top=$('.shell').getBoundingClientRect().top+window.scrollY-8;if(window.scrollY>top)window.scrollTo(0,top)}break;
+  case 'station':S.station=a.dataset.s;if(S.station!=='send')buildOrder(S.station);S.holdOpen=null;if(!['normal','errsignin','stale','errsave','demo'].includes(S.forced)){S.forced='normal';if(S.f.q==='zzq nothing')S.f.q='';reorderAll()}writeHash();render();{const top=$('.shell').getBoundingClientRect().top+window.scrollY-8;if(window.scrollY>top)window.scrollTo(0,top)}break;
   case 'band':{const b=a.dataset.b;S.band=S.band===b?null:b;renderHeader();renderBand();break}
   case 'theme':toggleTheme();break;
   case 'undo':doUndo();break;
@@ -1146,18 +1189,18 @@ document.addEventListener('click',e=>{
   case 'spot':{const ids=S.order.rule;const vis=ids.slice((S.page.rule||0)*50,(S.page.rule||0)*50+50);S.open.clear();const r2=rng(Date.now()%99991);let guard=0;while(S.open.size<Math.min(5,vis.length)&&guard++<50)S.open.add(vis[Math.floor(r2()*vis.length)]);renderMain();break}
   case 'bandf':S.f.band=S.f.band===a.dataset.k?'all':a.dataset.k;S.page.rule=0;buildOrder('rule');renderMain();break;
   case 'clearf':S.f={q:'',kind:'both',live:'all',game:'all',set:'all',band:'all'};if(S.forced==='nomatch')S.forced='normal';reorderAll();render();break;
-  case 'series':{const k=a.dataset.k;S.hidden.has(k)?S.hidden.delete(k):S.hidden.add(k);document.querySelectorAll('.d-chart').forEach(c=>c.classList.toggle('hide-'+k,S.hidden.has(k)));document.querySelectorAll(`.series [data-k="${k}"]`).forEach(b=>b.setAttribute('aria-pressed',!S.hidden.has(k)));break}
+  case 'series':{const k=a.dataset.k;S.hidden.has(k)?S.hidden.delete(k):S.hidden.add(k);document.querySelectorAll('.d-chart').forEach(c=>c.classList.toggle('hide-'+k,S.hidden.has(k)));document.querySelectorAll(`.series [data-k="${k}"]`).forEach(b=>b.setAttribute('aria-pressed',!S.hidden.has(k)));document.querySelectorAll('.d-chart').forEach(c=>c.classList.toggle('all-off',c.dataset.series.split(' ').every(x=>S.hidden.has(x))));break}
   case 'copy':{const n=Math.max(1,it.onHand||it.owned);S.copyIdx[id]=Math.max(0,Math.min(n-1,(S.copyIdx[id]||0)+ +a.dataset.d));rerenderItem(it);break}
   case 'copyfig':copyFig(it,a.dataset.f);break;
   case 'qty':{const prev=it.qty;it.qty=Math.max(1,Math.min(it.mayGo,it.qty+ +a.dataset.d));document.querySelectorAll(`[data-qty="${id}"]`).forEach(x=>{x.textContent=`${it.qty} of ${it.mayGo}`;const q=x.parentNode;q.firstElementChild.disabled=it.qty<=1;q.lastElementChild.disabled=it.qty>=it.mayGo});renderRail();if(prev!==it.qty)pushUndo(`Set ${it.name} to send ${it.qty} of ${it.mayGo} copies.`,()=>{it.qty=prev});break}
   case 'accept':{const prev=it.ticked;it.ticked=!it.ticked;it.keepLive=false;rerenderItem(it);renderRail();pushUndo(`${it.ticked?'Ticked':'Unticked'} ${it.name} at the rule.`,()=>{it.ticked=prev});break}
   case 'keeplive':{const prev=it.keepLive;it.keepLive=!it.keepLive;if(it.keepLive)it.ticked=false;rerenderItem(it);renderRail();pushUndo(`${it.keepLive?'Kept':'Stopped keeping'} the live price on ${it.name}.`,()=>{it.keepLive=prev});break}
-  case 'holdopen':S.holdOpen=S.holdOpen===id?null:id;rerenderItem(it);{const f=document.querySelector('.holdform');if(f)f.scrollIntoView({block:'nearest'})}break;
-  case 'holdcancel':{const h=BYID.get(S.holdOpen);S.holdOpen=null;if(h)rerenderItem(h);break}
+  case 'holdopen':S.holdOpen=S.holdOpen===id?null:id;S.focusTo=S.holdOpen?'.holdform input[name="hr"]:checked':null;rerenderItem(it);{const f=document.querySelector('.holdform');if(f)f.scrollIntoView({block:'nearest'})}break;
+  case 'holdcancel':{const h=BYID.get(S.holdOpen);S.holdOpen=null;if(h){S.focusTo=`[data-act="holdopen"][data-id="${h.id}"]`;rerenderItem(h)}break}
   case 'hold':{const reason=document.querySelector('input[name="hr"]:checked').value;const al=parseFloat(document.getElementById('halert').value);const note=document.getElementById('hnote').value;
-    it.held={reason,alert:isNaN(al)?null:Math.round(al*100),note,prev:{typed:it.typed},since:0};S.holdOpen=null;
+    it.held={reason,alert:isNaN(al)?null:Math.round(al*100),note,prev:{typed:it.typed},since:0};S.holdOpen=null;S.focusTo=`[data-act="release"][data-id="${it.id}"]`;
     rerenderItem(it);renderRail();pushUndo(`Held back ${it.name}. It keeps ${money(priceBefore(it))} for when you release it.`,()=>{it.held=null});break}
-  case 'release':{const was=it.held,wk=it.kept;const p=was&&was.prev||{};it.held=null;it.kept=false;if(p.typed)it.typed=p.typed;
+  case 'release':{const was=it.held,wk=it.kept;const p=was&&was.prev||{};it.held=null;it.kept=false;if(p.typed)it.typed=p.typed;S.focusTo=`[data-act="holdopen"][data-id="${it.id}"]`;
     rerenderItem(it);renderRail();pushUndo(`Released ${it.name}. It is back at ${money(eff(it).c)}.`,()=>{it.held=was;it.kept=wk});break}
   case 'tickall':{const v=a.dataset.v;const ids=(S.order.sugg||[]).slice((S.page.sugg||0)*50,(S.page.sugg||0)*50+50);const prev=ids.map(i=>[i,BYID.get(i).ticked]);
     let n=0;for(const i of ids){const x=BYID.get(i);if(x.held)continue;const was=x.ticked;if(v==='1')x.ticked=true;else if(v==='0')x.ticked=false;else if(x.sugg<x.asking)x.ticked=false;if(was!==x.ticked)n++}
@@ -1170,20 +1213,27 @@ document.addEventListener('click',e=>{
   case 'download':S.notice={kind:'ok',text:S.set.split?'Wrote pricing-under-floor.csv and pricing-above-floor.csv. Nothing was published.':'Wrote pricing.csv. Nothing was published.'};S.band=null;renderBand();renderHeader();renderNotice();break;
   case 'clear':{const c=clearSet();const saved=c.ids.map(i=>[i,BYID.get(i).typed]);for(const i of c.ids)BYID.get(i).typed=null;S.lastCleared=saved;render();
     pushUndo(`Cleared ${plu(c.ids.length,'typed price')}. Restore puts them back. An item you typed again since is skipped.`,restoreCleared,'Restore');break}
-  case 'restorecl':{const n=restoreCleared();render();S.notice={kind:'ok',text:`Restored ${plu(n,'typed price')}. Items you typed again since were skipped.`};renderNotice();break}
+  case 'restorecl':{const t=restoreCleared();render();S.notice={kind:'ok',text:t};renderNotice();break}
   case 'sopen':{const k=a.dataset.k;S.sendOpen.has(k)?S.sendOpen.delete(k):S.sendOpen.add(k);renderMain();break}
   case 'sendnow':runSend();break;
+  case 'dev2':setForced(a.dataset.k);break;
+  case 'unf':S.unf=a.dataset.k||null;renderMain();if(S.unf){S.notice={kind:'ok',text:S.unf==='back'?'Took back 206 copies. Nothing was deleted.':'These 206 copies will not be sent again.'};renderNotice()}break;
+  case 'dlreceipt':{const sn=S.sent;const n=sn?Object.values(sn.seg).reduce((a,x)=>a+x.length,0):0;S.notice={kind:'ok',text:`Wrote receipt.csv, ${plu(n,'row')}: moved, new, left out and held. Nothing was published.`};renderNotice();break}
   case 'rseg':S.rcpt={seg:a.dataset.k,p:0};renderMain();break;
   case 'rpage':S.rcpt.p=+a.dataset.p;renderMain();break;
   case 'sendreset':S.send.state='idle';S.sent=null;if(S.forced==='senddone'){S.forced='normal';leavePreview();render()}renderDev();renderMain();break;
-  case 'resend':{const r=REF.find(x=>x.it.id===id);r.done=true;renderMain();S.notice={kind:'ok',text:`Sent ${r.it.name} at ${money(r.y)}.`};renderNotice();break}
+  case 'resend':{const r=REF.find(x=>x.it.id===id);r.done=true;r.it.asking=r.y;r.it.shown=r.y;r.it.sent=true;renderMain();S.notice={kind:'ok',text:`Sent ${r.it.name} at ${money(r.y)}.`};renderNotice();break}
   }});
-function rerenderItem(it){if(S.station==='need'&&S.order.need[S.desk.i]===it.id){const y=window.scrollY;renderMain();window.scrollTo(0,y);return}
-  const row=document.querySelector(`[data-row="${it.id}"]`);if(!row)return;const o=document.querySelector(`[data-opened="${it.id}"]`);
-  const tmp=document.createElement('div');tmp.innerHTML=rowHtml(it,S.station);if(o)o.remove();row.replaceWith(...tmp.childNodes)}
+/* a re-render puts focus back on the control the person pressed, or on the one S.focusTo names */
+function rerenderItem(it){const ae=document.activeElement,d=ae&&ae.dataset||{};
+  const sel=S.focusTo||(d.act?`[data-act="${d.act}"]${d.id?`[data-id="${d.id}"]`:''}${d.f?`[data-f="${d.f}"]`:''}${d.d?`[data-d="${d.d}"]`:''}`:null);S.focusTo=null;
+  if(S.station==='need'&&S.order.need[S.desk.i]===it.id){const y=window.scrollY;renderMain();window.scrollTo(0,y)}
+  else{const row=document.querySelector(`[data-row="${it.id}"]`);if(!row)return;const o=document.querySelector(`[data-opened="${it.id}"]`);
+    const tmp=document.createElement('div');tmp.innerHTML=rowHtml(it,S.station);if(o)o.remove();row.replaceWith(...tmp.childNodes)}
+  if(sel){const x=document.querySelector(sel);if(x&&!x.disabled)x.focus({preventScroll:true})}}
 function nowT(){return new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}
 let refIv=null;
-function runRefresh(){clearInterval(refIv);S.refresh={state:'running',step:0,n:0};if(S.forced==='errrefresh')S.forced='normal';renderBand();renderDev();
+function runRefresh(){clearInterval(refIv);S.refresh={state:'running',step:0,n:0};if(S.forced==='errrefresh')S.forced='normal';S.notice={kind:'info',text:'Refreshing prices. You can keep pricing. Rows keep their places.'};renderNotice();renderBand();renderDev();
   refIv=setInterval(()=>{const r=S.refresh;if(r.step<2)r.step++;else{r.n+=9;if(r.n>=63){r.state='done';S.asOf=nowT()+' today';S.stale=false;clearInterval(refIv);if(S.forced==='stale')S.forced='normal';renderHeader();renderDev();renderRail();if(S.station==='send')renderMain();S.notice={kind:'ok',text:'Prices refreshed. Rows kept their places.'};renderNotice()}}if(S.band==='refresh')renderBand()},450)}
 let sendIv=null;
 function runSend(){clearInterval(sendIv);S.sent=snapSend();S.rcpt={seg:'moved',p:0};S.undo=[];S.send={state:'sending',p:4};S.forced='normal';S.notice=null;renderNotice();renderDev();renderMain();sendIv=setInterval(()=>{S.send.p+=8;if(S.send.p>=100){clearInterval(sendIv);S.send.state='done';applySend(S.sent);renderRail();S.notice={kind:'sent',text:'Sent. The receipt names every price that went out, left out or held.'};renderNotice()}if(S.station==='send')renderMain()},300)}
@@ -1198,7 +1248,12 @@ async function selfTest(){const out=[];const wait=ms=>new Promise(r=>setTimeout(
     ok('1,273 items generated',ITEMS.length===1273);
     const c=counts();ok('groups 78 / 141 / 1,033 / 21',c.need===78&&c.sugg===141&&c.rule===1033&&c.kept===21);
     ok('opens on Needs you',S.station==='need'&&document.getElementById('desk'));
+    {const f=document.querySelector('.pin-big').getBoundingClientRect(),an=document.querySelector('#desk .answers').getBoundingClientRect(),st=document.querySelector('.stns').getBoundingClientRect();
+      ok(`price field and answers in view on arrival (field ${Math.round(f.top)} to ${Math.round(f.bottom)}, answers end ${Math.round(an.bottom)}, view ${innerHeight})`,f.top>=st.bottom-(innerWidth<1000?0:9999)&&an.bottom<=innerHeight)}
     {const c0=JSON.stringify(counts());setForced('senddone');ok('Send done preview lists the items left out',S.sent.seg.out.length>0&&/Left out/.test($('#main').textContent));setForced('normal');ok('the preview leaves the data as it was',JSON.stringify(counts())===c0&&S.station==='need')}
+    {setForced('demo');click('[data-act="station"][data-s="sugg"]');const t=document.querySelector('.row .tick'),was=BYID.get(+t.dataset.id).ticked;t.click();ok('the demo store refuses a tick and says so',BYID.get(+t.dataset.id).ticked===was&&t.checked===was&&/Refused/.test($('#notice').textContent));setForced('normal')}
+    {const c0=JSON.stringify(counts());setForced('refused');ok('Send refused shows the rail after the send',counts().sugg<JSON.parse(c0).sugg&&/6 refused/.test($('#main').textContent));setForced('normal');ok('leaving Send refused puts every count back',JSON.stringify(counts())===c0)}
+    click('[data-act="station"][data-s="need"]');
     const first=S.order.need[0],second=S.order.need[1];
     /* the field must not move on the first keystroke or the save that follows, for an item with no market and one with a market */
     const fieldStill=async(label)=>{const f=document.querySelector('.pin-big');const top=el=>el.getBoundingClientRect().top+window.scrollY;f.focus();const t0=top(f);typeIn(f,'2');const t1=top(f);await wait(1300);
@@ -1260,6 +1315,21 @@ async function selfTest(){const out=[];const wait=ms=>new Promise(r=>setTimeout(
       ok('rail, heading and pager agree on every station after a hold and a release',agree);nd.held=null;kp.kept=true;reorderAll();render()}
     await wait(80);{let small=0;document.querySelectorAll('svg.ruler,svg.chart').forEach(svg=>{const k=svg.getBoundingClientRect().width/svg.viewBox.baseVal.width;svg.querySelectorAll('text').forEach(t=>{const px=parseFloat(getComputedStyle(t).fontSize)*k;if(px<10.9){small++;if(small===1)window.__small=svg.getAttribute('class')+' '+t.textContent+' '+px.toFixed(1)+' w'+svg.getBoundingClientRect().width.toFixed(0)}})});ok('every chart and ruler label reads at 11px or more'+(small?' ('+small+', '+window.__small+')':''),small===0)}
     if(innerWidth<1000){click('[data-act="station"][data-s="rule"]');click('[data-act="page"][data-p="1"]');await wait(50);const l=document.querySelector('.list').getBoundingClientRect().top,b=document.querySelector('.stns').getBoundingClientRect().bottom;ok('at 820 the sticky station row covers no row after paging',l>=b-1);click('[data-act="station"][data-s="need"]')}
+    {setForced('normal');click('[data-act="station"][data-s="need"]');S.desk.i=0;renderMain();const q0=()=>Math.round(document.querySelector('.queue').getBoundingClientRect().top+scrollY);const tops=[];
+      for(let k=0;k<6;k++){tops.push(q0());deskMove(1,false)}ok(`the queue stays put from item to item (${[...new Set(tops)].join(', ')})`,new Set(tops).size===1)}
+    {S.desk.i=S.order.need.length-1;renderMain();deskMove(1,false);ok('Enter on the last item says the list has ended',/last item in this list/.test($('#notice').textContent));S.desk.i=0;renderMain()}
+    {click('[data-act="holdopen"]');ok('the hold form takes focus',document.activeElement&&document.activeElement.name==='hr');click('[data-act="holdcancel"]');ok('cancel gives focus back to Hold it back',document.activeElement&&document.activeElement.dataset.act==='holdopen')}
+    {const b=document.querySelector('#desk [data-act="accept"],#desk [data-act="keeplive"]');if(b){b.focus();b.click();ok('a desk answer keeps focus on its button',document.activeElement&&document.activeElement.dataset.act===b.dataset.act);b.click&&document.querySelector(`#desk [data-act="${b.dataset.act}"]`).click()}}
+    {for(const k of chartSeries(BYID.get(S.order.need[S.desk.i])))if(!S.hidden.has(k))click(`#desk [data-act="series"][data-k="${k}"]`);ok('every line hidden says so in the chart',document.querySelector('#desk .d-chart').classList.contains('all-off'));S.hidden.clear();renderMain()}
+    {click('[data-act="band"][data-b="settings"]');const cr=document.querySelector('input[data-set="rule"][value="custom"]');cr.checked=true;cr.dispatchEvent(new Event('change',{bubbles:true}));await wait(60);
+      const lim=()=>document.querySelector('[data-set="limit"]').getBoundingClientRect().top+scrollY;const y0=lim();const cp=document.querySelector('[data-set="cpct"]');typeIn(cp,'abc');await wait(700);
+      ok('a refused custom percent moves nothing below it',/Type a number/.test($('#band').textContent)&&Math.abs(lim()-y0)<1);S.set.rule='m5';S.set.custom.pct=5;S.undo=[];S.band=null;render()}
+    {click('[data-act="band"][data-b="refresh"]');const h0=document.querySelector('#band .band').offsetHeight;S.forced='errrefresh';renderNotice();click('#band [data-act="refresh"]');await wait(20);
+      ok('the refresh band keeps its height when it starts',document.querySelector('#band .band').offsetHeight===h0);ok('a retry clears the failure notice',!/stopped at sales history/.test($('#notice').textContent));for(let k=0;k<40&&S.refresh.state!=='done';k++)await wait(200);click('#band [data-act="band"][data-b="refresh"]')}
+    {click('[data-act="band"][data-b="live"]');const n0=(S.ldf.pct=0,markdownMatches().length),n50=(S.ldf.pct=50,markdownMatches().length);S.ldf.pct=10;
+      ok(`a bigger mark down matches fewer (${n0} at 0%, ${n50} at 50%)`,n50<=n0);S.ldf.days='9999';const big=markdownMatches().length;S.ldf.days='abc';const bad=markdownMatches().length;S.ldf.days=7;renderBand();
+      ok('9999 days or "abc" match nothing, and "abc" is refused with a sentence',big===0&&bad===0&&(S.ldf.days='abc',/whole number/.test(ldBad())));S.ldf.days=7;S.ldf.under=false;const nu=markdownMatches().length;S.ldf.under=true;ok(`the undercut box narrows the count (${nu} off, ${markdownMatches().length} on)`,markdownMatches().length<nu);click('[data-act="band"][data-b="live"]')}
+    {click('[data-act="station"][data-s="kept"]');const ch=document.querySelector('.cols-kept .chev');ok('a kept row opens like the others',ch&&(ch.click(),document.querySelector('.opened')));click('[data-act="station"][data-s="need"]')}
     setForced('errrefresh');ok('refresh failed shows in the notice slot, not a band',/Try again/.test($('#notice').textContent)&&$('#band').innerHTML==='');
     setForced('empty');ok('empty state hides the zero stations',document.querySelector('.shell').classList.contains('solo'));setForced('normal');
     click('[data-act="band"][data-b="refresh"]');click('[data-act="refresh"]');await wait(300);ok('refresh runs with steps',S.refresh.state==='running');
