@@ -4824,6 +4824,11 @@ export type SendSummary = {
   /** Price-only rows (Add to Quantity 0): cards already live whose typed price this send
    *  changed. The mixed send, the owner's ruling of 2026-09-24. */
   prices: number
+  /** Each price row as sent, by TCGplayer id: the price and the live price it replaced (`was`). The one-card
+   *  undo reads `was` here. Absent on a receipt made before it. */
+  price_rows?: Record<string, { price: string; was: string | null }>
+  /** True for a one-card press (`repriceCard`). Absent on a receipt made before it. */
+  card?: boolean
   /** What the check past the wait found of those prices. `live` is TCGplayer's price then. */
   price_check: {
     expected: number

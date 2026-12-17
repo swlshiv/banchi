@@ -3160,6 +3160,21 @@ export async function sendSuggestions(prices: readonly PriceChange[]): Promise<S
   return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })) })
 }
 
+/**
+ * ONE CARD, ONE PRESS: reprice a single live listing, on the owner's yes on this exact card and price.
+ * It is `POST /pipeline/send` with `card: true`, no run and one typed price, so the double-send guard, the
+ * floor, the live read (`live_moved`) and the receipt are the send's own. No cap judges it: the button names
+ * the price. The undo is the same call at the receipt's old price, with the price now live as `was`.
+ * **This changes what buyers pay.**
+ */
+export async function repriceCard(sku: string, price: string, was: string | null): Promise<SendAnswer> {
+  return (await request('/pipeline/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ runs: [], confirm: true, card: true, prices: [{ sku, price, was }] }),
+  })) as SendAnswer
+}
+
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */
 export async function sendsStatus(): Promise<SendsStatus> {
   return (await request('/pipeline/sends')) as SendsStatus

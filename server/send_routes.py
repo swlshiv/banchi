@@ -710,6 +710,9 @@ def _summary(
         "copies": int(record.get("copies_total") or 0),
         # THE PRICE-ONLY ROWS: how many, and what the check past the wait found of them.
         "prices": len(record.get("prices") or {}),
+        # EACH PRICE ROW AS SENT, sku -> {price, was}: the one-card receipt's undo reads `was`.
+        "price_rows": record.get("prices") or {},
+        "card": record.get("card") is True,
         "price_check": record.get("price_check"),
         "rows": int(rows or 0),
         "published_at": record.get("published_at"),
@@ -1231,10 +1234,39 @@ def do_send(payload: dict) -> dict:
             "confirm_required",
             "A send reaches TCGplayer and makes copies live, so it needs your confirmation. Nothing was sent.",
         )
+    _refuse_bad_card_press(payload, wanted, download)
     directories = [pipeline_routes._open_run(str(name)) for name in wanted]
     with _press("listing"):
         refreshed = pipeline_routes.refresh_before_send([d.name for d in directories], progress=lambda *_: files.mark_activity())
         return _send(payload, directories, download, refreshed)
+
+
+def _refuse_bad_card_press(payload: dict, wanted: list, download: bool) -> None:
+    """A ONE-CARD PRESS (`card: true`) is exactly one typed price on a card already live, and nothing else.
+
+    THE OWNER'S YES ON THAT EXACT CARD AND PRICE: the screen shows the live price, the new price and
+    the change, and the owner presses once. So the press carries no run, no live-copy move, no kept
+    suggestion and no download, and `_refuse_past_cap` does not judge it (a cap guards a price the
+    owner never saw named; this one is named on the button). The floor, `live_moved` and every
+    other gate in `emit` still apply.
+    """
+    card = payload.get("card")
+    if card is None:
+        return
+    prices = payload.get("prices") or []
+    if (
+        card is not True
+        or wanted
+        or download
+        or len(prices) != 1
+        or prices[0].get("source")
+        or payload.get("moves")
+    ):
+        raise PipelineRefusal(
+            HTTPStatus.BAD_REQUEST,
+            "card_invalid",
+            "A one-card press names exactly one typed price and nothing else. Nothing was sent.",
+        )
 
 
 def _named_prices(payload: dict) -> List[dict]:
@@ -1561,7 +1593,9 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     # only names the row, and a flag with no kept tick that still holds behind it exempts nothing.
     ticked = {row["sku"] for row in payload["prices"] if row.get("ticked") is True} & kept_ticks
     payload = _keep_server_ticks(payload, kept_ticks)
-    over = sendguard.suggestions_past_cap({s: v for s, v in checked.items() if s not in ticked}, prices, limit, names)
+    # A ONE-CARD PRESS IS THE OWNER'S YES ON THIS PRICE (`_refuse_bad_card_press`), so no cap judges it.
+    judged = {} if payload.get("card") is True else {s: v for s, v in checked.items() if s not in ticked}
+    over = sendguard.suggestions_past_cap(judged, prices, limit, names)
     if over:
         parts = [
             f"{note.name or note.sku}: ${note.price} is more than {int(limit * 100)}% from the ${note.live} TCGplayer shows"
@@ -1784,6 +1818,7 @@ def _write_and_send(
                 for sku, price in _price_rows(path).items()
             },
             "prices_left": list(said_prices.get("left") or []),
+            "card": payload.get("card") is True,
             # THE LIVE COPIES THIS PRESS'S LISTING ROWS MOVE, and to what price (round 7, R6-3).
             "moves": list(said_prices.get("moves") or []),
             "names": names,
