@@ -1,0 +1,10 @@
+{
+  "title": "Capture undo stops at the first identified card",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "A session reports that undoing a bad capture run of 20 cards stops partway once the ML has matched some of them, because UNDOABLE_STATES in server/capture_server.py holds only the captured state.",
+  "note": "Waiting page item 277 asks the owner which bound capture undo uses for identified cards: the listing hold (the same bound as the mid-box delete), a time window, or keep the rule and pause matching during capture. The asking session waits for the answer.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-16T23:31:52-06:00"
+}
