@@ -1496,7 +1496,15 @@ export function SendCard({
       </div>
 
       <Disclosed open={copiesOpen} onClose={() => setCopiesOpen(false)} title="What this send carries">
-        {details}
+        {/* A PRESS INSIDE IT THAT CHANGES THE PAGE (Price Them) CLOSES IT, so the change is seen and no scrim stands over it. */}
+        <div
+          className="send-carries"
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest('button, a') !== null) setCopiesOpen(false)
+          }}
+        >
+          {details}
+        </div>
         <MovesList moves={liveMoves} />
       </Disclosed>
 

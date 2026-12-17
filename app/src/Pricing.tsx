@@ -156,7 +156,7 @@ import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase
  * The client performs no arithmetic on money beyond the comparisons that pick a flag: every
  * figure it can put in a field came pre-rounded out of the join. */
 
-/** HOW A DISCLOSURE OPENS, IN ONE PLACE: a row's details and the send bar's drawers (the live copies and the download option).
+/** HOW A DISCLOSURE OPENS, IN ONE PLACE: a row's details and the send bar's panels (the live copies and the download option).
  *  'sheet' opens them in a side sheet, so nothing on the page moves and no page text is covered (D118, D313). 'in-place' opens
  *  them in the page's flow, under the row or the bar, and pushes what is below down (the mockup `docs/design/pricing.html`). The owner
  *  has not ruled on in-place, so the default keeps D118 and D313. The send bar gets the same value as `SendCard`'s `disclosure`. */
@@ -2068,6 +2068,7 @@ export function Pricing() {
   const pin = useCallback((sku: string) => setPinned((held) => (held.has(sku) ? held : new Set(held).add(sku))), [])
   /** The first row a press of "Show more" brings into view: it takes focus, since the pressed button leaves. */
   const [focusAfter, setFocusAfter] = useState<string | null>(null)
+  const [focusBar, setFocusBar] = useState(false)
   /** The group the owner pressed on the summary line, scrolled to once it is drawn. */
   const [restAt, setRestAt] = useState<string | null>(null)
   const restShown = restOpen || filtering
@@ -3508,6 +3509,8 @@ export function Pricing() {
   /* THE SUMMARY LINE'S FIGURES, from the groups the server and the filter made (never from what is drawn). */
   const needsGroup = filterHeld ? null : (visible[0] ?? null)
   const restCount = filterHeld ? 0 : drawn.slice(1).reduce((sum, group) => sum + group.rows.length, 0)
+  /* THE ROWS KEPT OFF BEFORE THIS LOAD sit in no group; a row held this visit stays in its group, which already counts it. */
+  const keptApart = heldUnderChips.filter((row) => keptAtLoad.has(row.sku)).length
   const closedCount = drawn.slice(3).reduce((sum, group) => sum + group.rows.length, 0)
 
   /* A PRESS ON THE SUMMARY LINE OPENS THE REST AT ITS GROUP: the page scrolls to it once it is drawn, which is the owner's own press. */
@@ -3517,6 +3520,13 @@ export function Pricing() {
     target?.scrollIntoView({ block: 'start' })
     setRestAt(null)
   }, [restAt, restShown, visible])
+
+  /* A PRESS THAT REMOVES THE SUMMARY LINE (the kept-off chip) MOVES FOCUS TO THE SEARCH FIELD, the nearest live control. */
+  useEffect(() => {
+    if (!focusBar) return
+    document.querySelector<HTMLInputElement>('.pricing-filterbar .bn-filterbar-search input')?.focus()
+    setFocusBar(false)
+  }, [focusBar, filterHeld])
 
   /* A PRESS OF "SHOW MORE" REMOVES ITS OWN BUTTON, so focus goes to the first row it brought in (its price field, else its lock). */
   useEffect(() => {
@@ -3693,6 +3703,9 @@ export function Pricing() {
             ) : null}
           </Notice>
         )}
+        {/* WHAT NO PRESS CAN SEND IS ALWAYS NAMED, above the list and above its empty states, whether the rest of the list is open or not (D156). */}
+        {readView ? null : <UnreachableLine at={work?.unreachable ?? null} />}
+
         {table !== null && table.length === 0 ? (
           readView ? (
             <EmptyState icon="tag" title="Nothing live in that read" body="Every row TCGplayer returned was sold out." />
@@ -3701,6 +3714,19 @@ export function Pricing() {
           )
         ) : (
           <>
+          {/* SEARCH, FILTER AND SORT ARE REACHABLE WHENEVER THE PAGE HAS ROWS, whether the rest of the list is open or not. */}
+          {rows.length === 0 ? null : (
+          <FilterBar<PricingSortKey>
+            className="pricing-filterbar"
+            facets={facets}
+            value={facetPicks}
+            onChange={setFacetPicks}
+            count={{ shown: drawn.reduce((sum, group) => sum + group.rows.length, 0), total: rows.length, noun: { one: 'item', many: 'items' } }}
+            search={{ query, onChange: setQuery, placeholder: 'Name, set, number or SKU…', label: 'Search This List' }}
+            action={keptPress}
+            sort={{ options: sortOptions, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
+          />
+          )}
           {/* NEEDS YOU FIRST, ALONE: the rows that wait on the owner, one line each. The rest is one summary line below it. */}
           {needsGroup === null ? null : (
             <section className="pricing-group pricing-needs" aria-label={needsGroup.head} data-group={needsGroup.head}>
@@ -3710,7 +3736,7 @@ export function Pricing() {
                 {needsGroup.lede === undefined ? null : <span className="pricing-group-lede">{needsGroup.lede}</span>}
               </h2>
               <div className="pricing-list" ref={measureList}>
-                {needsGroup.total === 0 ? (
+                {needsGroup.total === 0 && !filtering ? (
                   <p className="pricing-none">
                     <Icon name="check" size={16} />
                     Nothing needs you.
@@ -3735,9 +3761,9 @@ export function Pricing() {
               )}
             </section>
           )}
-          {filterHeld || rows.length === 0 || restCount + heldUnderChips.length === 0 ? null : (
+          {filterHeld || rows.length === 0 || restCount + keptApart === 0 ? null : (
             <div className="pricing-summary" role="group" aria-label="The rest of the list">
-              <span className="pricing-summary-lead">{`${(restCount + heldUnderChips.length).toLocaleString('en-US')} more`}</span>
+              <span className="pricing-summary-lead">{`${(restCount + keptApart).toLocaleString('en-US')} more`}</span>
               <span className="pricing-summary-chips">
                 {[
                   { key: 'suggested', n: drawn[1]?.rows.length ?? 0, label: 'suggested', at: drawn[1]?.head },
@@ -3751,7 +3777,11 @@ export function Pricing() {
                       type="button"
                       className="pricing-chip"
                       onClick={() => {
-                        if (chip.key === 'kept') return showRows({}, true)
+                        if (chip.key === 'kept') {
+                          showRows({}, true)
+                          setFocusBar(true)
+                          return
+                        }
                         setRestOpen(true)
                         setRestAt(chip.at ?? null)
                       }}
@@ -3776,17 +3806,6 @@ export function Pricing() {
           )}
           {!restShown || rows.length === 0 ? null : (
             <div className="pricing-rest">
-              <FilterBar<PricingSortKey>
-                className="pricing-filterbar"
-                facets={facets}
-                value={facetPicks}
-                onChange={setFacetPicks}
-                count={{ shown: drawn.reduce((sum, group) => sum + group.rows.length, 0), total: rows.length, noun: { one: 'item', many: 'items' } }}
-                search={{ query, onChange: setQuery, placeholder: 'Name, set, number or SKU…', label: 'Search This List' }}
-                action={keptPress}
-                sort={{ options: sortOptions, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
-              />
-              {readView ? null : <UnreachableLine at={work?.unreachable ?? null} />}
               {filtering && drawn.every((group) => group.rows.length === 0) ? (
                 <EmptyState icon="search" title="Nothing matches" body="Loosen a filter." didYouMean={{ name: nearName, onPick: setQuery }} />
               ) : null}
