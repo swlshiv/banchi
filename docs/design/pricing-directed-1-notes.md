@@ -11,14 +11,17 @@ Mockup: `pricing-directed-1.html`. It opens from disk, with the repo's own fonts
 Deep links: `#s=open` (default), `#s=fold`, `#s=few`, `#s=clear`, `#s=moves`, `#s=download`,
 `#s=sent`, `#s=row`, `#s=nameless`, `#s=rest`, `#s=settings`, `#s=empty`. Add `&f=1440` or
 `&f=820` for one frame, `&t=light` or `&t=dark`, `&notes=off` to hide the dashed tags, and
-`&hide=cond,answered,chips` to cull options. With no `t`, the page follows `prefers-color-scheme`.
-Each frame draws a dashed line at 900px, the bottom of a 900-high window.
+`&hide=cond,answered,chips` to cull options, and `&y=N` to scroll the page N pixels on load. With
+no `t`, the page follows `prefers-color-scheme`. Each frame draws a dashed line at 900px, the
+bottom of a 900-high window.
 
 Measured with `shoot` at 820 x 900 and 1440 x 900, light and dark: in `#s=open` the summary
-line ends about 60px above the 900px line. The send bar is 48px. It is the only sticky element.
+line ends about 90px above the 900px line. The send bar is 48px. In `#s=fold&f=820&y=700` the
+bar is the only element pinned at the top.
 
 Focus ids for the waiting page: `#sendbar`, `#needs`, `#row-long`, `#row-nameless`, `#moves`,
-`#row-detail`, `#summary`, `#prices-panel`, `#opt-cond`, `#opt-answered`, `#opt-chips`.
+`#row-detail`, `#summary`, `#prices-panel`, `#answered` (option "answered"), `#cond-long`
+(option "cond"), `#summary` (option "chips").
 
 ## Choices
 
@@ -100,6 +103,10 @@ Focus ids for the waiting page: `#sendbar`, `#needs`, `#row-long`, `#row-nameles
     Option "chips" (hide it with `#opt-chips`): one plain sentence and one press instead.
     Gain of the counts: one press to the group you want. Loss: four presses on one line.
     Pick: the counts.
+    The groups in the rest open 50 rows at a time, with "Show 50 more". Gain: an open rest is not
+    a 50,000px page. Loss: the browser's own find reaches only the rows drawn; the search field
+    reaches all. Departs from: `Pricing.tsx` `drawn`, which draws every row of every group.
+    Owner grant: yes.
 
 12. **Needs You folds after 12 rows (`#s=fold`).** "Show 17 more that need you" opens the rest
     in place. On the store's data (9 new copies and 102 live listings), the fold is the normal case.
@@ -127,7 +134,7 @@ Focus ids for the waiting page: `#sendbar`, `#needs`, `#row-long`, `#row-nameles
 | Today | Now |
 |---|---|
 | Clear typed prices, Undo (`U`), reload | Title row, same icons |
-| Run picker popover | Title row "All", opens a list in place under the title row |
+| Run picker popover | Title row "All", opens a list in place under the title row (not drawn) |
 | Lens and kind segmented controls (a read's view) | The rest's filter bar |
 | Figures line in the bar | "1,089 copies" disclosure, under the bar |
 | Send press and its label | Bar, unchanged words |
@@ -135,12 +142,12 @@ Focus ids for the waiting page: `#sendbar`, `#needs`, `#row-long`, `#row-nameles
 | Live copies list (`MovesList`) | Under the bar, in the flow |
 | Owed take-offs, receipts, refusals, staged warning | Under the bar, in the flow |
 | Prices as of, Refresh Now, movers | "Prices as of" panel |
-| Rule line, Change, rule sheet | "Prices as of" panel; the editor opens in the panel |
+| Rule line, Change, rule sheet | "Prices as of" panel; the editor opens in the panel (editor not drawn) |
 | Value line | "Prices as of" panel |
 | Read line, Read Settings, Read Again, Mark down N | "Prices as of" panel. Mark down N stays on a read opened by its stamp |
-| Restore cleared | A notice under the title row, as today, in the flow |
+| Restore cleared | A notice under the title row, as today, in the flow (not drawn) |
 | Unreachable line ("Excluded") | Summary "left out" count; the rest shows the line with Go to Review |
-| Status notices (Review queue, unread batches, failed save) | Under the title row, in the flow, only when not normal |
+| Status notices (Review queue, unread batches, failed save) | Under the title row, in the flow, only when not normal (not drawn) |
 | Filter bar: search, facets, sort, count, Show Kept Off | The rest's filter bar |
 | Suggested changes, Going at the rule, closed groups | The rest, pages of 50 |
 | Kept off group, Release | "kept off" count opens it; Release is in each row's details |
@@ -155,12 +162,12 @@ Focus ids for the waiting page: `#sendbar`, `#needs`, `#row-long`, `#row-nameles
 | Row: history door and float | Details, the chart |
 | Row: hold (`H`) and its popover | `H` keeps working; the reasons are in details |
 | Photo sheet | Details, the photo and "Next Copy's Photo" |
-| Clear typed prices sheet | A confirm that opens in place under the title row |
+| Clear typed prices sheet | A confirm that opens in place under the title row (not drawn) |
 | Empty states | `#s=empty`, and "Nothing needs you" in `#s=clear` |
 | Stale read ("Read Again" in place of Send) and a read's own Send | Same one-line bar shape, other words |
 
 ## Input Needed
 
-- Choices 1, 4, 7, 8, 10 and 14 depart from a ruling or the spec. Each is marked `Owner grant: yes`.
+- Choices 1, 4, 7, 8, 10, 11 (pages of 50) and 14 depart from a ruling or the spec. Each is marked `Owner grant: yes`.
 - A short reason from the server would beat a cut clause (choice 5). That is a change to the
   worklist route, outside the design folder.

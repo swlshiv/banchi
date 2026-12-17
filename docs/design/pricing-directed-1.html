@@ -25,6 +25,7 @@
 
   /* The repo's tokens, copied from app/src/tokens.css (light, then dark). Every colour below is one of these. */
   :root {
+    color-scheme: light;
     --bn-bg: #f4f5f8; --bn-surface: #ffffff; --bn-surface-2: #eceef2; --bn-surface-3: #f7f8fa;
     --bn-hover: rgba(15, 18, 23, 0.03);
     --bn-ink: #0f1217; --bn-ink-2: #3b414b; --bn-ink-3: #666c76; --bn-ink-4: #7f8791;
@@ -54,6 +55,7 @@
     --bn-control-h: 34px; --bn-control-h-lg: 40px; --bn-control-h-sm: 28px;
   }
   :root[data-theme='dark'] {
+    color-scheme: dark;
     --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
     --bn-hover: rgba(255, 255, 255, 0.04);
     --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
@@ -71,6 +73,7 @@
   /* Without the script, the system theme still applies. */
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme='light']) {
+    color-scheme: dark;
     --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
     --bn-hover: rgba(255, 255, 255, 0.04);
     --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
@@ -520,7 +523,7 @@ function drawer(w) {
 
 function nameCell(r) {
   const label = r.n === null ? 'No name from TCGplayer' : r.n
-  const cond = r.c ? `<span class="cond"><span class="long">${r.c}</span><span class="short">${r.c.includes('Foil') ? 'Foil' : ''}</span></span>` : ''
+  const cond = r.c ? `<span class="cond" ${r.id === 'row-long' ? 'id="cond-long"' : ''}><span class="long">${r.c}</span><span class="short">${r.c.includes('Foil') ? 'Foil' : ''}</span></span>` : ''
   return `<span class="id"><a class="name" href="#" ${r.n === null ? 'data-none="true"' : ''} title="${esc(label)}">${esc(label)}</a>${cond}</span>`
 }
 function field(r) {
@@ -629,6 +632,8 @@ function page(w) {
 const widths = one ? [one] : ['1440', '820']
 document.getElementById('frames').innerHTML = widths.map((w) => `<div><p class="frame-cap">${w} x 900, ${document.documentElement.dataset.theme}, state ${st}</p>
   <div class="frame" data-w="${w}">${shell(w, page(w))}<div class="foldmark"><span>900px: the bottom of a ${w} x 900 window</span></div></div></div>`).join('')
+/* y=N scrolls the page on load, so a shot can check what stays pinned. */
+if (HASH.has('y')) addEventListener('load', () => scrollTo(0, Number(HASH.get('y')) || 0))
 addEventListener('hashchange', () => location.reload())
 </script>
 </body>
