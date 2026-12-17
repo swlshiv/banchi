@@ -742,7 +742,7 @@
   }
 
   /* ---- build the frames ---- */
-  const one = ['1440', '820'].includes(HASH.get('f')) ? HASH.get('f') : null
+  const one = HASH.get('f') === '1440' ? '1440' : HASH.get('f') === '820' ? '820' : null
   if (HASH.get('notes') === 'off') document.body.classList.add('nonotes')
   if (one) document.body.classList.add('one')
   const frames = document.getElementById('frames')

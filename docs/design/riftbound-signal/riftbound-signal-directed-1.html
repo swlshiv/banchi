@@ -665,7 +665,7 @@
     f.querySelector('[data-cull]').innerHTML = '<span>Options to judge. One press hides one.</span>' + OPTIONS.map(([k, label]) =>
       `<button class="bn-btn bn-btn-sm" type="button" data-hide="${k}" aria-pressed="${hidden.has(k)}">${label}</button>`).join('')
     f.querySelector('[data-states]').innerHTML = '<span>States:</span>' + STATES.map(([k, label]) =>
-      `<a href="#s=${k}${HASH.get('t') === 'dark' || HASH.get('t') === 'light' ? `&t=${HASH.get('t')}` : ''}${fsel ? `&f=${fsel}` : ''}" aria-current="${k === state}" data-state>${label}</a>`).join('')
+      `<a href="#s=${k}${HASH.get('t') === 'dark' ? '&t=dark' : HASH.get('t') === 'light' ? '&t=light' : ''}${fsel ? `&f=${fsel}` : ''}" aria-current="${k === state}" data-state>${label}</a>`).join('')
   }
 
   function setHash() {
@@ -674,7 +674,7 @@
   }
 
   /* ---- frames: f=1440|820|both; with no f, one frame laid out for the window ---- */
-  const fsel = HASH.get('f') === 'both' ? 'both' : (['1440', '820'].includes(HASH.get('f')) ? HASH.get('f') : null)
+  const fsel = HASH.get('f') === 'both' ? 'both' : HASH.get('f') === '1440' ? '1440' : HASH.get('f') === '820' ? '820' : null
   if (HASH.get('notes') === 'off') document.body.classList.add('nonotes')
   const widths = fsel === 'both' ? ['1440', '820'] : fsel ? [fsel] : [innerWidth >= 1100 ? '1440' : '820']
   if (fsel !== 'both') document.body.classList.add('one')
