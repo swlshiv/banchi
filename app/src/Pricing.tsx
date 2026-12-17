@@ -139,7 +139,7 @@ import type { FilterFacet, SortOption, SortValue } from './kit'
 import { dismissToast, toast } from './kit/toast'
 import { PriceMovers } from './PriceMovers'
 import { PricingRowChart } from './PricingRowChart'
-import { shortReason } from './pricingReason'
+import { narrowReason, shortReason } from './pricingReason'
 import './Pricing.css'
 import { SendCard, useOwedTakeOffs } from './SendCard'
 import { useLeaveWarning } from './useLeaveWarning'
@@ -156,7 +156,7 @@ import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase
  * The client performs no arithmetic on money beyond the comparisons that pick a flag: every
  * figure it can put in a field came pre-rounded out of the join. */
 
-/** HOW A DISCLOSURE OPENS, IN ONE PLACE: a row's details and the send bar's drawers (the live copies and the download option).
+/** HOW A DISCLOSURE OPENS, IN ONE PLACE: a row's details and the send bar's panels (the live copies and the download option).
  *  'sheet' opens them in a side sheet, so nothing on the page moves and no page text is covered (D118, D313). 'in-place' opens
  *  them in the page's flow, under the row or the bar, and pushes what is below down (the mockup `docs/design/pricing.html`). The owner
  *  has not ruled on in-place, so the default keeps D118 and D313. The send bar gets the same value as `SendCard`'s `disclosure`. */
@@ -2068,6 +2068,7 @@ export function Pricing() {
   const pin = useCallback((sku: string) => setPinned((held) => (held.has(sku) ? held : new Set(held).add(sku))), [])
   /** The first row a press of "Show more" brings into view: it takes focus, since the pressed button leaves. */
   const [focusAfter, setFocusAfter] = useState<string | null>(null)
+  const [focusBar, setFocusBar] = useState(false)
   /** The group the owner pressed on the summary line, scrolled to once it is drawn. */
   const [restAt, setRestAt] = useState<string | null>(null)
   const restShown = restOpen || filtering
@@ -3508,6 +3509,8 @@ export function Pricing() {
   /* THE SUMMARY LINE'S FIGURES, from the groups the server and the filter made (never from what is drawn). */
   const needsGroup = filterHeld ? null : (visible[0] ?? null)
   const restCount = filterHeld ? 0 : drawn.slice(1).reduce((sum, group) => sum + group.rows.length, 0)
+  /* THE ROWS KEPT OFF BEFORE THIS LOAD sit in no group; a row held this visit stays in its group, which already counts it. */
+  const keptApart = heldUnderChips.filter((row) => keptAtLoad.has(row.sku)).length
   const closedCount = drawn.slice(3).reduce((sum, group) => sum + group.rows.length, 0)
 
   /* A PRESS ON THE SUMMARY LINE OPENS THE REST AT ITS GROUP: the page scrolls to it once it is drawn, which is the owner's own press. */
@@ -3517,6 +3520,13 @@ export function Pricing() {
     target?.scrollIntoView({ block: 'start' })
     setRestAt(null)
   }, [restAt, restShown, visible])
+
+  /* A PRESS THAT REMOVES THE SUMMARY LINE (the kept-off chip) MOVES FOCUS TO THE SEARCH FIELD, the nearest live control. */
+  useEffect(() => {
+    if (!focusBar) return
+    document.querySelector<HTMLInputElement>('.pricing-filterbar .bn-filterbar-search input')?.focus()
+    setFocusBar(false)
+  }, [focusBar, filterHeld])
 
   /* A PRESS OF "SHOW MORE" REMOVES ITS OWN BUTTON, so focus goes to the first row it brought in (its price field, else its lock). */
   useEffect(() => {
@@ -3667,11 +3677,6 @@ export function Pricing() {
           return readView ? moves : <PricesAsOf state={refresh.state} refused={refresh.refused} onPress={refresh.press}>{moves}</PricesAsOf>
         })()}
         {ruleLine}
-        {valueLine === null || readView ? null : (
-          <p className="pricing-value-line">
-            Value line <Money value={Number(valueLine)} />. A card worth this or more waits for you.
-          </p>
-        )}
         {readOnly || sheet === null ? null : readLine}
         {/* UN-11: outlives the toast, and a reload. Gone once a send has carried a cleared
             SKU (`clear_built_on`) — the next read finds no `last_clear`. */}
@@ -3693,6 +3698,17 @@ export function Pricing() {
             ) : null}
           </Notice>
         )}
+        {/* WHAT NO PRESS CAN SEND IS ALWAYS NAMED, above the list and above its empty states, whether the rest of the list is open or not (D156). */}
+        {/* THE VALUE LINE AND THE EXCLUDED LINE SHARE ONE ROW of small print, so neither is a line of its own. */}
+        <div className="pricing-fineprint">
+          {valueLine === null || readView ? null : (
+            <p className="pricing-value-line">
+              Value line <Money value={Number(valueLine)} />. A card worth this or more waits for you.
+            </p>
+          )}
+          {readView ? null : <UnreachableLine at={work?.unreachable ?? null} />}
+        </div>
+
         {table !== null && table.length === 0 ? (
           readView ? (
             <EmptyState icon="tag" title="Nothing live in that read" body="Every row TCGplayer returned was sold out." />
@@ -3701,6 +3717,25 @@ export function Pricing() {
           )
         ) : (
           <>
+          {/* SEARCH, FILTER AND SORT ARE REACHABLE WHENEVER THE PAGE HAS ROWS, whether the rest of the list is open or not. */}
+          {rows.length === 0 ? null : (
+          <FilterBar<PricingSortKey>
+            className="pricing-filterbar"
+            facets={facets}
+            value={facetPicks}
+            onChange={setFacetPicks}
+            count={{
+              /* "N of M" IS SAID ONLY WHILE A FILTER OR A SEARCH HIDES ROWS: at rest it is one line the page does not need. */
+              shown: filtering ? drawn.reduce((sum, group) => sum + group.rows.length, 0) : rows.length,
+              total: rows.length,
+              noun: { one: 'item', many: 'items' },
+              quietAtRest: true,
+            }}
+            search={{ query, onChange: setQuery, placeholder: 'Name, set, number or SKU…', label: 'Search This List' }}
+            action={keptPress}
+            sort={{ options: sortOptions, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
+          />
+          )}
           {/* NEEDS YOU FIRST, ALONE: the rows that wait on the owner, one line each. The rest is one summary line below it. */}
           {needsGroup === null ? null : (
             <section className="pricing-group pricing-needs" aria-label={needsGroup.head} data-group={needsGroup.head}>
@@ -3710,7 +3745,7 @@ export function Pricing() {
                 {needsGroup.lede === undefined ? null : <span className="pricing-group-lede">{needsGroup.lede}</span>}
               </h2>
               <div className="pricing-list" ref={measureList}>
-                {needsGroup.total === 0 ? (
+                {needsGroup.total === 0 && !filtering ? (
                   <p className="pricing-none">
                     <Icon name="check" size={16} />
                     Nothing needs you.
@@ -3730,14 +3765,14 @@ export function Pricing() {
                     setNeedsAll(true)
                   }}
                 >
-                  {`Show ${needsGroup.total - needsGroup.rows.length} more that need you`}
+                  {`Show ${needsGroup.total - needsGroup.rows.length} more`}
                 </Button>
               )}
             </section>
           )}
-          {filterHeld || rows.length === 0 || restCount + heldUnderChips.length === 0 ? null : (
+          {filterHeld || rows.length === 0 || restCount + keptApart === 0 ? null : (
             <div className="pricing-summary" role="group" aria-label="The rest of the list">
-              <span className="pricing-summary-lead">{`${(restCount + heldUnderChips.length).toLocaleString('en-US')} more`}</span>
+              <span className="pricing-summary-lead">{`${(restCount + keptApart).toLocaleString('en-US')} more`}</span>
               <span className="pricing-summary-chips">
                 {[
                   { key: 'suggested', n: drawn[1]?.rows.length ?? 0, label: 'suggested', at: drawn[1]?.head },
@@ -3751,7 +3786,11 @@ export function Pricing() {
                       type="button"
                       className="pricing-chip"
                       onClick={() => {
-                        if (chip.key === 'kept') return showRows({}, true)
+                        if (chip.key === 'kept') {
+                          showRows({}, true)
+                          setFocusBar(true)
+                          return
+                        }
                         setRestOpen(true)
                         setRestAt(chip.at ?? null)
                       }}
@@ -3776,17 +3815,6 @@ export function Pricing() {
           )}
           {!restShown || rows.length === 0 ? null : (
             <div className="pricing-rest">
-              <FilterBar<PricingSortKey>
-                className="pricing-filterbar"
-                facets={facets}
-                value={facetPicks}
-                onChange={setFacetPicks}
-                count={{ shown: drawn.reduce((sum, group) => sum + group.rows.length, 0), total: rows.length, noun: { one: 'item', many: 'items' } }}
-                search={{ query, onChange: setQuery, placeholder: 'Name, set, number or SKU…', label: 'Search This List' }}
-                action={keptPress}
-                sort={{ options: sortOptions, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
-              />
-              {readView ? null : <UnreachableLine at={work?.unreachable ?? null} />}
               {filtering && drawn.every((group) => group.rows.length === 0) ? (
                 <EmptyState icon="search" title="Nothing matches" body="Loosen a filter." didYouMean={{ name: nearName, onPick: setQuery }} />
               ) : null}
@@ -4014,10 +4042,11 @@ type RowProps = {
  *  `shortReason`; a new copy's is the client's own sentence. */
 function rowReason(
   props: Pick<RowProps, 'listed' | 'fresh' | 'flag' | 'from' | 'standing' | 'sku' | 'asking'>,
-): { short: ReactNode; full: ReactNode; text: string; tone: 'warn' | 'quiet' } | null {
+): { short: ReactNode; narrow?: string; full: ReactNode; text: string; tone: 'warn' | 'quiet' } | null {
   const { listed, fresh, flag, from, standing, sku, asking } = props
   if (listed !== undefined && listed.reason !== '') {
-    return { short: shortReason(listed.reason, listed.group), full: listed.reason, text: listed.reason, tone: listed.group === 'needs_you' ? 'warn' : 'quiet' }
+    const short = shortReason(listed.reason, listed.group)
+    return { short, narrow: narrowReason(short), full: listed.reason, text: listed.reason, tone: listed.group === 'needs_you' ? 'warn' : 'quiet' }
   }
   if (fresh !== undefined && fresh.reason !== null) return { ...fresh.reason, tone: 'warn' }
   if (flag !== null && flag.kind === 'drift') return { short: flag.text, full: flag.text, text: '', tone: 'warn' }
@@ -4025,7 +4054,7 @@ function rowReason(
   const state = fieldState(sku, standing, asking)
   if (state !== null) return { short: state.text, full: state.text, text: state.title ?? '', tone: state.tone === 'warn' ? 'warn' : 'quiet' }
   /* A PRICE THE OWNER TYPED, WITH NO OTHER REASON, SAYS SO: the row never leaves its reason blank. */
-  if (typeof standing === 'string' && !isWithheld(standing)) return { short: 'Your price', full: 'Your price', text: '', tone: 'quiet' }
+  if (typeof standing === 'string' && !isWithheld(standing)) return { short: 'Your price', full: null, text: '', tone: 'quiet' }
   return null
 }
 
@@ -4042,7 +4071,10 @@ function PricingRow(props: RowProps) {
   const answer = lockedWhy !== null ? 'locked' : withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'
   /* A ROW WITH NO PRICE: no price of ours, none typed, and no market to price from. Its field edge is amber. */
   const needsPrice =
-    lockedWhy === null && !withheld && (props.from === 'No price yet' || (sku.snap.market === null && typeof standing !== 'string'))
+    lockedWhy === null &&
+    !withheld &&
+    (props.from === 'No price yet' ||
+      (typeof standing !== 'string' && (sku.snap.market === null || (source.proposes && suggestion === ''))))
   return (
     <div className="pricing-item" data-open={open ? 'true' : undefined}>
       <div
@@ -4149,7 +4181,14 @@ function PricingRow(props: RowProps) {
 
         {/* THE SHORT REASON: the whole sentence is the title and opens with the row. */}
         <span className="pricing-reason" data-tone={reason?.tone} title={reason?.text === '' ? undefined : reason?.text}>
-          {reason?.short ?? null}
+          {reason?.narrow !== undefined && reason.narrow !== reason.short ? (
+            <>
+              <span className="pricing-reason-wide">{reason.short}</span>
+              <span className="pricing-reason-narrow">{reason.narrow}</span>
+            </>
+          ) : (
+            (reason?.short ?? null)
+          )}
         </span>
 
         <span className="pricing-acts">
@@ -4206,12 +4245,13 @@ function RowDetails(props: RowProps) {
           ? `${sku.on_hand} on hand, ${sku.add_to_quantity} can be sent`
           : null
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
-  const shownNow = was === undefined || was === null || lockedWhy !== null || withheld ? null : was
+  /* WHAT TCGPLAYER HOLDS NOW: the price the field differs from, else the asking price the row already carries. */
+  const shownNow = lockedWhy !== null || withheld ? null : (was ?? moneyField(props.asking) ?? null)
   const typedRange = typeof range === 'object' && range !== null ? range : null
   const set = [sku.set_name, sku.row['Number'], sku.row['Rarity']].filter((part): part is string => typeof part === 'string' && part !== '')
   return (
     <div className="pricing-details" data-details="">
-      {reason === null ? null : <p className="pricing-details-reason">{reason.full}</p>}
+      {reason === null || reason.full === null ? null : <p className="pricing-details-reason">{reason.full}</p>}
       <div className="pricing-details-body">
         <div className="pricing-details-top">
         {!source.copies ? null : (
@@ -4239,14 +4279,14 @@ function RowDetails(props: RowProps) {
             </>
           )}
           <dt>
-            Market <Kbd>M</Kbd>
+            Market {DISCLOSURE === 'in-place' ? <Kbd>M</Kbd> : null}
           </dt>
           <dd>
             {sku.snap.market === null ? '—' : <Money value={Number(sku.snap.market)} />}
             {age === null ? null : <span className="pricing-ref-age"> {age}</span>}
           </dd>
           <dt>
-            Lowest <Kbd>L</Kbd>
+            Lowest {DISCLOSURE === 'in-place' ? <Kbd>L</Kbd> : null}
           </dt>
           <dd>{sku.snap.low === null ? '—' : <Money value={Number(sku.snap.low)} />}</dd>
           {range === false ? null : (

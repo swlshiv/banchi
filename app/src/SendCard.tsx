@@ -47,11 +47,23 @@ export type SendDisclosure = 'sheet' | 'in-place'
 const DisclosureContext = createContext<SendDisclosure>('sheet')
 
 /** What a disclosure of this card shows when it is open, drawn where `DISCLOSURE` says. */
-function Disclosed({ open, onClose, title, children }: { readonly open: boolean; readonly onClose: () => void; readonly title: string; readonly children: ReactNode }) {
+function Disclosed({
+  open,
+  onClose,
+  title,
+  icon = 'send',
+  children,
+}: {
+  readonly open: boolean
+  readonly onClose: () => void
+  readonly title: string
+  readonly icon?: 'send' | 'download'
+  readonly children: ReactNode
+}) {
   const mode = useContext(DisclosureContext)
   if (mode === 'sheet') {
     return (
-      <Sheet open={open} onClose={onClose} title={title} icon="send">
+      <Sheet open={open} onClose={onClose} title={title} icon={icon}>
         {children}
       </Sheet>
     )
@@ -398,8 +410,8 @@ function OwedTakeOffsLine({
     )
   }
 
-  /* SEVERAL: one line and a fold; each entry has its own press, and there is no press for all. Open, the list floats over the worklist
-     (`.send-moves`), so the bar keeps its height. */
+  /* SEVERAL: one line and a fold; each entry has its own press, and there is no press for all. Open, the list is drawn by `Disclosed`: in a
+     side sheet, or in the page's flow. */
   /* THE TOTAL IS WHAT TCGPLAYER STILL LISTS: an entry that was taken off, or already matched, leaves it. */
   const left = shown.reduce((sum, entry) => (['matches', 'sent'].includes(viewOfEntry(entry)) ? sum : sum + ownedCopies(entry)), 0)
   const accepted = shown.reduce((sum, entry) => {
@@ -482,7 +494,7 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
 
 /** KEPT SUGGESTIONS THE PRESS CHANGED, on one compact line: a price that moved a few cents since the person loaded the list
  *  (sent at the fresh one), and a suggestion left out because it changed further or is gone. The sentence counts and the fold
- *  names (`MovesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
+ *  names (`Disclosed`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
  *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both kinds of left-out row: a
  *  Needs-you row is unticked, a Suggested row is ticked again by default at its new price. */
 function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
@@ -751,7 +763,8 @@ function MovesList({ moves }: { readonly moves: readonly LiveMove[] }) {
   if (new Set(moves.map((move) => Number(move.price))).size < 2) return null
   /* IT DRAWS INSIDE THE "N COPIES" DISCLOSURE OF THE BAR, open and flat: the bar's own press opens it, so the list has no fold of its own. */
   return (
-    <Notice tone="info" compact className="send-moves" title="Live copies this press moves to their new price.">
+    <section className="send-moves send-moves-flat" aria-label="Live copies this press moves">
+      <h3 className="send-moves-head">Live copies this press moves to their new price.</h3>
       <ul className="send-names">
         {moves.map((move) => (
           <li key={move.sku}>
@@ -765,7 +778,7 @@ function MovesList({ moves }: { readonly moves: readonly LiveMove[] }) {
           </li>
         ))}
       </ul>
-    </Notice>
+    </section>
   )
 }
 
@@ -1150,6 +1163,7 @@ export function SendCard({
   const [downloadOpen, setDownloadOpen] = useState(false)
   /* THE BAR IS ONE LINE AT EVERY WIDTH: the press, the "N copies" disclosure, Download and Refresh. What each opens is drawn by `Disclosed`. */
   const [copiesOpen, setCopiesOpen] = useState(false)
+  const copiesPress = useRef<HTMLButtonElement | null>(null)
   const [split, setSplit] = useState(false)
   const [takingBack, setTakingBack] = useState(false)
   const [dismissing, setDismissing] = useState(false)
@@ -1240,6 +1254,17 @@ export function SendCard({
       }
     })()
   }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, liveMoves, confirmed, onSent])
+
+  /* A DOWNLOAD THAT FAILS CLOSES ITS SHEET: the refusal, its Retry and the prices to send again draw in the card under the bar, which
+     a sheet's scrim would hide, and a press on the scrim only closes the sheet. */
+  useEffect(() => {
+    if (failure !== null) setDownloadOpen(false)
+  }, [failure])
+  /* A WRITE THAT WENT THROUGH CLOSES THE SHEET TOO, so the card's files and its took-off line show and no scrim stands over them. In the page's flow the panel stays open. */
+  const wroteDownload = sent !== null && sent.kind === 'download'
+  useEffect(() => {
+    if (wroteDownload && disclosure === 'sheet') setDownloadOpen(false)
+  }, [wroteDownload, sent, disclosure])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -1459,6 +1484,7 @@ export function SendCard({
         <Button
           variant="ghost"
           iconRight={copiesOpen ? 'chevronUp' : 'chevronDown'}
+          ref={copiesPress}
           className="send-door send-copies"
           aria-expanded={copiesOpen}
           onClick={() => setCopiesOpen((open) => !open)}
@@ -1483,7 +1509,18 @@ export function SendCard({
       </div>
 
       <Disclosed open={copiesOpen} onClose={() => setCopiesOpen(false)} title="What this send carries">
-        {details}
+        {/* A PRESS INSIDE IT THAT CHANGES THE PAGE (Price Them) CLOSES IT, so the change is seen and no scrim stands over it. */}
+        <div
+          className="send-carries"
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest('button, a') === null) return
+            setCopiesOpen(false)
+            /* THE PANEL'S OWN PRESS LEAVES WITH IT, so focus goes to the press that opened it, not to the page's body. */
+            window.setTimeout(() => copiesPress.current?.focus(), 0)
+          }}
+        >
+          {details}
+        </div>
         <MovesList moves={liveMoves} />
       </Disclosed>
 
@@ -1502,7 +1539,7 @@ export function SendCard({
         />
       )}
 
-      <Disclosed open={downloadOpen} onClose={() => setDownloadOpen(false)} title="Download the file">
+      <Disclosed open={downloadOpen} onClose={() => setDownloadOpen(false)} title="Download the file" icon="download">
         <div className="send-download">
           <label className="bn-check">
             <input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} />
@@ -1513,19 +1550,20 @@ export function SendCard({
                 spinner, and the status line above says what it is doing. */}
             {split ? 'Write the two files' : 'Write the file'}
           </Button>
-          {sent === null || sent.kind !== 'download' ? null : (
-            <span className="send-files">
-              {sent.files.map((file) => (
-                <a key={file} className="bn-btn bn-btn-ghost" href={sendFileUrl(sent.stamp, file)} download={file}>
-                  <Icon name="download" size={16} />
-                  {file}
-                </a>
-              ))}
-            </span>
-          )}
         </div>
       </Disclosed>
 
+      {/* THE FILES A DOWNLOAD WROTE, AND WHAT IT TOOK OFF TCGPLAYER, ARE SAID IN THE CARD, never inside the sheet: a sheet that closes (a refusal, or a write that went through) must not hide them. */}
+      {sent === null || sent.kind !== 'download' ? null : (
+        <span className="send-files">
+          {sent.files.map((file) => (
+            <a key={file} className="bn-btn bn-btn-ghost" href={sendFileUrl(sent.stamp, file)} download={file}>
+              <Icon name="download" size={16} />
+              {file}
+            </a>
+          ))}
+        </span>
+      )}
       {sent !== null && sent.kind === 'download' ? <TookOff taken={sent.taken_off} download /> : null}
 
       {offered.length > 0 ? (

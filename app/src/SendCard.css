@@ -201,6 +201,10 @@
   text-align: end;
 }
 
+/* THE LIVE COPIES LIST draws flat inside the bar's disclosure: a heading and its entries, with no icon column or tint of a notice. */
+.send-moves-flat { min-width: 0; margin-top: var(--bn-3); }
+.send-moves-head { margin: 0; font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink); }
+
 /* A MOVE READS AS TWO LINES, the card then its figures, so every entry has the same shape in a narrow sheet. */
 .send-moves:not(.send-owed) .send-names li { flex-direction: column; gap: 0; }
 .send-moves:not(.send-owed) .send-figure { flex: none; text-align: start; }

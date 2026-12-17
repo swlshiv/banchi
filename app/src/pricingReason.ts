@@ -32,3 +32,10 @@ export function shortReason(full: string, group: 'needs_you' | 'suggested' | 'at
   if (full.trim() === '') return ''
   return group === 'needs_you' ? needsYouReason(full) : suggestedReason(full)
 }
+
+/** The same line in a narrow column: cut at its first comma, so the decisive words ("Unsold 95 days", "Worth $25 or more") stay
+ *  and the rest is one press away in the row's title and details. A line with no comma is already short. */
+export function narrowReason(short: string): string {
+  const at = short.indexOf(', ')
+  return at === -1 ? short : short.slice(0, at)
+}
