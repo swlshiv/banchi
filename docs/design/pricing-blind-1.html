@@ -206,6 +206,7 @@ details.raw pre { margin: 0; padding: var(--space-2); background: var(--surface-
 .meta { color: var(--text-muted); font-size: var(--text-s); overflow-wrap: anywhere; }
 .why { font-size: var(--text-s); color: var(--attention); }
 .why.slip, .rl-sub .why.slip { color: var(--danger); }
+.why.calm { color: var(--text-muted); }
 .slip-field .price-field, .trow:has(.why.slip) .price-field, .rl:has(.why.slip) .price-field { border-color: var(--danger); border-width: 2px; }
 .trow.done { background: var(--accent-tint); }
 .trow.done .why { color: var(--text-muted); }
@@ -475,13 +476,15 @@ function buildAuto(kind, n, seedv) {
 const STATES = [
   ["loaded", "Loaded (6 of 43 settled)"], ["loading", "Reading prices"], ["allwell", "Nothing needs him"],
   ["failed", "Price read failed"], ["moved", "Many prices moved"], ["history", "Price history open"],
-  ["rule", "Changing the rule"], ["moves", "Live copies the send moves"], ["keptoff", "Kept-off list"],
+  ["rule", "Changing the rule"], ["folded", "Every reason line closed"], ["moves", "Live copies the send moves"], ["keptoff", "Kept-off list"],
   ["find", "Find with hits"], ["nofind", "Find emptied by filters"], ["sending", "Sending"], ["sent", "Sent"],
 ];
 const CONCEPTS = [["shortlist", "Short list"], ["receipt", "Receipt"]];
 function readHash() {
   const o = { c: "shortlist", s: "loaded", t: "", w: "", hide: "", tags: "on" };
   location.hash.replace(/^#/, "").split("&").forEach(kv => { const [k, v] = kv.split("="); if (k && k in o) o[k] = decodeURIComponent(v || ""); });
+  const m = /^(shortlist|receipt)-(.+)$/.exec(o.s);
+  if (m) { o.c = m[1]; o.s = m[2]; }
   if (!STATES.some(s => s[0] === o.s)) o.s = "loaded";
   return o;
 }
@@ -504,7 +507,7 @@ function model() {
     rule: buildAuto("rule", 14, 501), up: buildAuto("up", 8, 601), down: buildAuto("down", 10, 701),
     typed: buildAuto("typed", 10, 801), off: buildAuto("off", 12, 901),
     pct: 15, floor: 0.14, view: "needs", q: "", filters: [], histId: null,
-    open: new Set(H.s === "allwell" ? [] : ["nomkt"]),
+    open: new Set(H.s === "allwell" || H.s === "folded" ? [] : ["nomkt"]),
   };
   if (H.s === "history") { M.histId = needs[14].id; M.open = new Set(["unsold"]); }
   if (H.s === "moves") M.view = "moves";
@@ -583,7 +586,7 @@ function slRow(it, opt = {}) {
   return `<div class="${cls}" tabindex="0" data-id="${it.id}">
     ${thumb(it)}
     <div class="card"><div class="nm${it.name ? "" : " noname"}">${nameHTML(it)}</div><div class="meta">${esc(metaText(it))}</div>${opt.where ? `<div class="found-where">${opt.where}</div>` : ""}</div>
-    <div class="why${farOff(it) ? " slip" : ""}">${farOff(it) ? `<strong>Check:</strong> ${esc(farText(it))}` : opt.whyHTML ?? esc(opt.why ?? it.why)}</div>
+    <div class="why${farOff(it) ? " slip" : opt.ready || opt.off ? " calm" : ""}">${farOff(it) ? `<strong>Check:</strong> ${esc(farText(it))}` : opt.whyHTML ?? esc(opt.why ?? it.why)}</div>
     <div class="live num">${cell(it.live)}</div>
     <div class="mkt num">${cell(it.market, failed)}</div>
     <div class="riv num">${cell(it.rivals, failed)}</div>
@@ -609,8 +612,8 @@ function slMain() {
     if (H.s === "loading") body = M.needs.slice(0, 8).map(it => slRow(it)).join("");
     else for (const g of GROUPS) {
       const items = M.needs.filter(n => n.group === g.key);
-      const open = items.filter(n => !n.done).length;
-      body += `<div class="grp"><h3>${esc(g.title)}</h3><span class="n">${open} open of ${items.length}</span>${g.key !== "nomkt" && H.s !== "loading" && open ? `<button class="btn" data-act="tickgroup" data-g="${g.key}">Tick the ${open} at the proposal</button>` : ""}</div>`;
+      const open = items.filter(n => !n.done).length, bulk = items.filter(n => !n.done && n.proposed != null && n.mine == null).length;
+      body += `<div class="grp"><h3>${esc(g.title)}</h3><span class="n">${open} open of ${items.length}</span>${g.key !== "nomkt" && bulk ? `<button class="btn" data-act="tickgroup" data-g="${g.key}">Tick the ${bulk} at the proposal</button>` : ""}</div>`;
       body += items.map(it => slRow(it)).join("");
     }
     return `<div class="sl-viewhead"><h2>Needs you</h2><p>Each one waits for your price or your tick. The reason is in orange.</p>${tag("grouped by reason")}</div>
@@ -805,7 +808,7 @@ function render() {
   const visible = CONCEPTS.filter(c => !hidden.includes(c[0]));
   if (visible.length && !visible.some(c => c[0] === H.c)) H.c = visible[0][0];
   model();
-  for (const [k] of CONCEPTS) document.getElementById("concept-" + k).hidden = k !== H.c || hidden.includes(k);
+  for (const [k] of CONCEPTS) { const el = document.getElementById("concept-" + k); el.hidden = k !== H.c || hidden.includes(k); el.dataset.state = k === H.c ? k + "-" + H.s : ""; }
   document.getElementById("all-hidden").hidden = visible.length > 0;
   if (H.c === "shortlist") renderShortlist(document.getElementById("concept-shortlist"));
   else renderReceipt(document.getElementById("concept-receipt"));
@@ -845,7 +848,7 @@ stage.addEventListener("click", e => {
   if (a === "hist") { M.histId = M.histId === b.dataset.id ? null : b.dataset.id; rerender(); }
   else if (a === "off" && it) { it.done = "off"; rerender(); }
   else if (a === "putback" && it) { it.done = null; rerender(); }
-  else if (a === "tickgroup") { M.needs.filter(n => n.group === b.dataset.g && !n.done && n.proposed != null).forEach(n => { n.done = "price"; n.mine = n.proposed; }); rerender(); }
+  else if (a === "tickgroup") { M.needs.filter(n => n.group === b.dataset.g && !n.done && n.proposed != null && n.mine == null).forEach(n => { n.done = "price"; n.mine = n.proposed; }); rerender(); }
   else if (a === "rule") go({ s: "rule" });
   else if (a === "rulecancel" || a === "clearfind" || a === "clearfilters" || a === "refresh") go({ s: "loaded" });
   else if (a === "toggle") go({ s: H.s === b.dataset.s ? "loaded" : b.dataset.s });
