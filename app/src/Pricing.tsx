@@ -592,6 +592,12 @@ function displayName(name: string, number: string): string {
   return pattern === null ? name : name.replace(pattern, '')
 }
 
+/** The first row of a group that its drawn slice does not hold yet: the one a "Show more" press brings in first. */
+function firstHidden(group: { readonly rows: readonly MergedSku[] } | undefined, shown: readonly MergedSku[]): string | null {
+  const have = new Set(shown.map((row) => row.sku))
+  return group?.rows.find((row) => !have.has(row.sku))?.sku ?? null
+}
+
 /* ------------------------------------------------------------------- the needs-you flags */
 
 /** WHY A ROW NEEDS THE OWNER (D277, Q2): no market price, worth $5 or more, or a typed price
@@ -2055,6 +2061,13 @@ export function Pricing() {
   const [detailFor, setDetailFor] = useState<string | null>(null)
   const [needsAll, setNeedsAll] = useState(false)
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({})
+  /* A ROW THE OWNER TOOK HOLD OF STAYS DRAWN. Its price field holds text that only the field knows until a blur commits it, so a
+     reload that re-sorted the row out of a fold or a page would unmount the field and lose that text. A pinned row is drawn
+     in its own place whatever the slice says, for the rest of the visit. */
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set())
+  const pin = useCallback((sku: string) => setPinned((held) => (held.has(sku) ? held : new Set(held).add(sku))), [])
+  /** The first row a press of "Show more" brings into view: it takes focus, since the pressed button leaves. */
+  const [focusAfter, setFocusAfter] = useState<string | null>(null)
   /** The group the owner pressed on the summary line, scrolled to once it is drawn. */
   const [restAt, setRestAt] = useState<string | null>(null)
   const restShown = restOpen || filtering
@@ -2062,10 +2075,16 @@ export function Pricing() {
     () =>
       drawn.map((group, at) => {
         const needs = !filterHeld && at === 0
+        const drawnHere = needs || restShown
         const room = needs ? (needsAll ? group.rows.length : NEEDS_FOLD) : restShown ? PAGE * (1 + (pages[group.head] ?? 0)) : 0
-        return { ...group, needs, rows: group.rows.slice(0, room), total: group.rows.length }
+        return {
+          ...group,
+          needs,
+          rows: drawnHere ? group.rows.filter((row, place) => place < room || pinned.has(row.sku)) : [],
+          total: group.rows.length,
+        }
       }),
-    [drawn, filterHeld, needsAll, restShown, pages],
+    [drawn, filterHeld, needsAll, restShown, pages, pinned],
   )
   /* THE KEYBOARD'S ORDER IS THE ROWS ACTUALLY DRAWN: an arrow never aims at a row that is folded away. */
   const order = useMemo(() => visible.flatMap((group) => group.rows.map((row) => row.sku)), [visible])
@@ -3324,7 +3343,7 @@ export function Pricing() {
         />
       )
     ) : staleRead ? (
-      <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send these prices">
+      <aside className="pricing-bar" ref={measureBar} role="region" aria-label="Send these prices">
         <p className="pricing-bar-says">
           {sheet?.at ? `This read was taken on an earlier day, ${absoluteDate(sheet.at)}. ` : 'This read has no date. '}
           Read again to see what would change.
@@ -3499,6 +3518,14 @@ export function Pricing() {
     setRestAt(null)
   }, [restAt, restShown, visible])
 
+  /* A PRESS OF "SHOW MORE" REMOVES ITS OWN BUTTON, so focus goes to the first row it brought in (its price field, else its lock). */
+  useEffect(() => {
+    if (focusAfter === null) return
+    const target = inputs.current.get(focusAfter) ?? holdButtons.current.get(focusAfter)
+    target?.focus({ preventScroll: true })
+    setFocusAfter(null)
+  }, [focusAfter, visible])
+
   /** EVERYTHING ONE ROW NEEDS, for its line and for its details, the same for both. */
   const rowProps = (sku: MergedSku, index: number): RowProps => {
     const standing = answerFor(sku)
@@ -3565,6 +3592,7 @@ export function Pricing() {
       onAsked: (text) => setAsked(sku.sku, text),
       holding: holdFor === sku.sku,
       open: detailFor === sku.sku,
+      onTouch: () => pin(sku.sku),
       onToggleDetails: () => setDetailFor((was) => (was === sku.sku ? null : sku.sku)),
       registerInput: (node) => {
         if (node) inputs.current.set(sku.sku, node)
@@ -3583,7 +3611,10 @@ export function Pricing() {
       onUnhold: () => void unhold(sku),
       unholding: unholding === sku.sku,
       onKey: (event) => onKey(event, sku),
-      onCommit: (value) => commit(sku, value),
+      onCommit: (value) => {
+        pin(sku.sku)
+        commit(sku, value)
+      },
       onFirstKey: () => {
         const firstKey = !touched.current.has(sku.sku)
         touched.current.add(sku.sku)
@@ -3690,7 +3721,15 @@ export function Pricing() {
                 ))}
               </div>
               {needsGroup.total <= needsGroup.rows.length ? null : (
-                <Button className="pricing-fold" variant="ghost" icon="chevronDown" onClick={() => setNeedsAll(true)}>
+                <Button
+                  className="pricing-fold"
+                  variant="ghost"
+                  icon="chevronDown"
+                  onClick={() => {
+                    setFocusAfter(firstHidden(drawn[0], needsGroup.rows))
+                    setNeedsAll(true)
+                  }}
+                >
                   {`Show ${needsGroup.total - needsGroup.rows.length} more that need you`}
                 </Button>
               )}
@@ -3769,7 +3808,10 @@ export function Pricing() {
                         className="pricing-fold"
                         variant="ghost"
                         icon="chevronDown"
-                        onClick={() => setPages((held) => ({ ...held, [group.head]: (held[group.head] ?? 0) + 1 }))}
+                        onClick={() => {
+                          setFocusAfter(firstHidden(drawn.find((one) => one.head === group.head), group.rows))
+                          setPages((held) => ({ ...held, [group.head]: (held[group.head] ?? 0) + 1 }))
+                        }}
                       >
                         {`Show ${Math.min(PAGE, group.total - group.rows.length)} more`}
                       </Button>
@@ -3952,6 +3994,8 @@ type RowProps = {
   onAsked: (text: string) => void
   holding: boolean
   open: boolean
+  /** The owner took hold of this row: its price field took focus, or its tick was pressed. The screen keeps it drawn from then on. */
+  onTouch: () => void
   onToggleDetails: () => void
   registerInput: (node: HTMLInputElement | null) => void
   registerHold: (node: HTMLButtonElement | null) => void
@@ -3986,7 +4030,7 @@ function rowReason(
 }
 
 function PricingRow(props: RowProps) {
-  const { sku, index, source, standing, flag, listed, fresh, note, holding, open, onToggleDetails, registerInput, registerHold, onHover, onHold, onKey, onCommit, onFirstKey, suggestion } = props
+  const { sku, index, source, standing, flag, listed, fresh, note, holding, open, onTouch, onToggleDetails, registerInput, registerHold, onHover, onHold, onKey, onCommit, onFirstKey, suggestion } = props
   const withheld = isWithheld(standing)
   const lockedWhy = source.locked(sku.sku)
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
@@ -4019,7 +4063,10 @@ function PricingRow(props: RowProps) {
                 type="checkbox"
                 checked={tick.on}
                 aria-label={`Send the new price for ${sku.name}`}
-                onChange={(event) => tick.onChange(event.currentTarget.checked)}
+                onChange={(event) => {
+                  onTouch()
+                  tick.onChange(event.currentTarget.checked)
+                }}
               />
             </label>
           )}
@@ -4078,7 +4125,10 @@ function PricingRow(props: RowProps) {
                       : ''
                 }
                 ref={registerInput}
-                onFocus={(event) => event.currentTarget.select()}
+                onFocus={(event) => {
+                  event.currentTarget.select()
+                  onTouch()
+                }}
                 onBeforeInput={(event) => {
                   const native = event.nativeEvent as InputEvent
                   const insert = native.data ?? ''
@@ -4116,7 +4166,7 @@ function PricingRow(props: RowProps) {
           <IconButton
             icon={open && DISCLOSURE === 'in-place' ? 'chevronUp' : 'chevronDown'}
             label={open ? 'Hide Details' : 'Show Details'}
-            name={`${open ? 'Hide' : 'Show'} details of ${sku.name}`}
+            name={`${open ? 'Hide' : 'Show'} Details of ${sku.name}`}
             className="pricing-more"
             aria-expanded={open}
             onClick={onToggleDetails}

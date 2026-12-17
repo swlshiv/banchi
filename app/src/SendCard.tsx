@@ -532,7 +532,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
       className="send-suggestions send-moves"
       title={`${said.join(' and ')}. Their prices changed ${since}.`}
       action={
-        <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} aria-controls={listId} words="word-only-control">
+        <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
           {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the moves list's does. */}
           <span className="send-toggle">
             <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${cards}`}</span>
@@ -1435,7 +1435,7 @@ export function SendCard({
   const inCopies = units ?? copies ?? 0
   return (
     <DisclosureContext.Provider value={disclosure}>
-      <div className="send-act" ref={barRef} role="region" aria-label="Send to TCGplayer" data-float-ceiling="">
+      <div className="send-act" ref={barRef} role="region" aria-label="Send to TCGplayer">
         <Button
           variant="primary"
           size="lg"
