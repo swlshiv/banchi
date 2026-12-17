@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock study, blind mockup</title>
+<style>
+/* Tokens. House step 4 px, radius 8 px. Colour names are roles, never hues. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --radius: 8px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Container breakpoint, named: --bp-narrow is 1100px of device width. */
+
+  --page: #e9ecf1;
+  --surface: #f5f6f8;
+  --panel: #ffffff;
+  --ink: #161a22;
+  --ink-2: #434a58;
+  --ink-3: #636a78;
+  --line: #d9dde4;
+  --line-2: #b9bfca;
+  --accent: #3344c4;
+  --accent-ink: #ffffff;
+  --accent-soft: #e5e8fb;
+  --mark: #8a5a00;          /* mockup-only "New:" tags, never product meaning */
+  --g-staple: #2f5fa8;
+  --g-meta: #7a4fa3;
+  --g-out: #80603f;
+  --g-banned: #2a2c33;
+  --g-unknown: #646b79;
+  --hatch: rgba(22, 26, 34, .5);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0e12; --surface: #12151b; --panel: #1a1e26; --ink: #e7e9ee; --ink-2: #bcc2cd;
+    --ink-3: #9aa1af; --line: #2b313c; --line-2: #444c5c; --accent: #9aa6ff; --accent-ink: #0d1020;
+    --accent-soft: #252b4d; --mark: #e0b25a; --g-staple: #79a3e6; --g-meta: #bb95df; --g-out: #c8a27c;
+    --g-banned: #d9dbe1; --g-unknown: #a3aab7; --hatch: rgba(231, 233, 238, .5); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0c0e12; --surface: #12151b; --panel: #1a1e26; --ink: #e7e9ee; --ink-2: #bcc2cd;
+  --ink-3: #9aa1af; --line: #2b313c; --line-2: #444c5c; --accent: #9aa6ff; --accent-ink: #0d1020;
+  --accent-soft: #252b4d; --mark: #e0b25a; --g-staple: #79a3e6; --g-meta: #bb95df; --g-out: #c8a27c;
+  --g-banned: #d9dbe1; --g-unknown: #a3aab7; --hatch: rgba(231, 233, 238, .5); color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--ink); font: .875rem/1.45 var(--font); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+h1, h2, h3, p { margin: 0; }
+
+/* Layout primitives */
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.stack-1 { display: flex; flex-direction: column; gap: var(--space-1); }
+.stack-2 { display: flex; flex-direction: column; gap: var(--space-2); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* Mockup chrome, outside the device */
+.mock { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
+.sample { background: var(--ink); color: var(--panel); padding: var(--space-2) var(--space-4); border-radius: var(--radius); font-weight: 600; }
+.mockbar { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; color: var(--ink-2); }
+.mockbar fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: var(--space-1); align-items: center; }
+.mockbar legend { float: left; padding-inline-end: var(--space-2); }
+.seg { border: 1px solid var(--line-2); background: var(--panel); padding: var(--space-1) var(--space-3); border-radius: var(--radius); }
+.seg[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.concept-tab { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden; background: var(--panel); }
+.concept-tab button { border: 0; background: none; padding: var(--space-1) var(--space-3); }
+.concept-tab .pick[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+.concept-tab .hide { border-inline-start: 1px solid var(--line-2); color: var(--ink-3); }
+.new { border: 1.5px dashed var(--mark); color: var(--mark); border-radius: var(--radius); padding: 0 var(--space-2); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.device-wrap { overflow-x: auto; }
+.device { container-type: inline-size; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); margin-inline: auto; min-height: 860px; }
+
+/* Shared product parts */
+.glyph { inline-size: 14px; block-size: 14px; flex: none; }
+.sig { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.unread { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; border: 1px dashed var(--ink-3); border-radius: 4px; padding: 0 var(--space-1) 0 12px; background: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 5px) left / 8px 100% no-repeat; }
+.hatchfill { background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 6px); border: 1px dashed var(--ink-3); border-radius: 4px; }
+.quiet { color: var(--ink-3); }
+.btn { border: 1px solid var(--line-2); background: var(--panel); padding: var(--space-2) var(--space-3); border-radius: var(--radius); }
+.btn-main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn-text { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; text-underline-offset: 2px; }
+.search { border: 1px solid var(--line-2); background: var(--panel); border-radius: var(--radius); padding: var(--space-2) var(--space-3); inline-size: 260px; }
+.disclaim { color: var(--ink-3); font-size: .8125rem; }
+.later { position: relative; display: inline-flex; }
+.later button { border: 1px dashed var(--line-2); background: none; color: var(--ink-3); border-radius: var(--radius); padding: 2px var(--space-2); font-size: .75rem; cursor: not-allowed; }
+.later .tip { display: none; position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 4px); z-index: 5; inline-size: 220px; background: var(--ink); color: var(--panel); padding: var(--space-2); border-radius: var(--radius); font-size: .75rem; }
+.later:hover .tip, .later:focus-within .tip { display: block; }
+.receipt { color: var(--ink); background: var(--accent-soft); border-radius: var(--radius); padding: var(--space-1) var(--space-3); }
+.state-note { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; padding: var(--space-6); }
+.skel { background: var(--line); border-radius: 4px; block-size: 12px; }
+
+/* Data table */
+.tbl { inline-size: 100%; border-collapse: collapse; font-size: .8125rem; }
+.tbl th { text-align: start; font-weight: 600; color: var(--ink-2); padding: var(--space-2); border-bottom: 1px solid var(--line-2); white-space: nowrap; position: sticky; top: 0; background: var(--panel); }
+.tbl th button { border: 0; background: none; padding: 0; font-weight: 600; color: inherit; }
+.tbl td { padding: var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
+.tbl td.r, .tbl th.r { text-align: end; }
+.tbl tbody tr { cursor: pointer; }
+.tbl tbody tr:hover { background: var(--surface); }
+.tbl tbody tr[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.tbl .name { font-weight: 600; white-space: nowrap; }
+.tbl td.nw { white-space: nowrap; }
+.tbl .sub { color: var(--ink-3); font-size: .75rem; }
+.detail-row { display: none; }
+
+/* Concept: Workbench */
+.wb { display: grid; grid-template-columns: 240px minmax(0, 1fr) 300px; grid-template-rows: auto 1fr; min-height: 860px; }
+.wb-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--line); background: var(--panel); }
+.wb-head h1 { font-size: 1.25rem; }
+.wb-rail { border-inline-end: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-6); }
+.wb-rail h2, .wb-side h2 { font-size: .8125rem; color: var(--ink-2); }
+.grp { display: grid; grid-template-columns: 14px 1fr auto; gap: var(--space-1) var(--space-2); align-items: center; inline-size: 100%; text-align: start; border: 1px solid transparent; background: none; border-radius: var(--radius); padding: var(--space-2); }
+.grp:hover { background: var(--panel); }
+.grp[aria-pressed="true"] { background: var(--panel); border-color: var(--accent); }
+.grp .bar { grid-column: 2 / -1; block-size: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.grp .bar i { display: block; block-size: 100%; background: currentColor; }
+.grp .bar i.hatchfill { border: 0; border-radius: 0; }
+.grp .meta { grid-column: 2 / -1; color: var(--ink-3); font-size: .75rem; }
+.wb-main { display: flex; flex-direction: column; min-inline-size: 0; background: var(--panel); }
+.wb-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.chip { display: inline-flex; gap: var(--space-1); align-items: center; border: 1px solid var(--line-2); border-radius: var(--radius); padding: 2px var(--space-2); background: var(--surface); }
+.chip button { border: 0; background: none; padding: 0 2px; color: var(--ink-3); }
+.wb-table { flex: 1; overflow: auto; }
+.wb-foot { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); background: var(--surface); }
+.wb-side { border-inline-start: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-6); }
+.insp { display: flex; flex-direction: column; gap: var(--space-3); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-4); }
+.insp h3 { font-size: 1rem; }
+.share { display: grid; grid-template-columns: 5.5rem 1fr 3rem; gap: var(--space-1) var(--space-2); align-items: center; font-size: .8125rem; }
+.share .track { block-size: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.share .track i { display: block; block-size: 100%; background: var(--ink-2); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); font-size: .8125rem; }
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; }
+.change { display: flex; flex-direction: column; gap: var(--space-1); }
+.change button { display: grid; grid-template-columns: 14px 1fr; gap: var(--space-2); text-align: start; border: 0; background: none; padding: var(--space-2); border-radius: var(--radius); }
+.change button:hover { background: var(--panel); }
+.change small { grid-column: 2; color: var(--ink-3); }
+.strip { display: none; }
+
+@container (max-width: 1099px) {
+  .wb { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .wb-rail, .wb-side { display: none; }
+  .strip { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); background: var(--surface); }
+  .strip .moneybar { display: flex; gap: 2px; block-size: 8px; }
+  .strip .moneybar i { min-inline-size: 4px; border-radius: 2px; }
+  .strip .segs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .strip .segs button { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-1) var(--space-2); white-space: nowrap; background: var(--panel); display: flex; align-items: center; gap: var(--space-2); font-size: .8125rem; }
+  .strip .segs button[aria-pressed="true"] { border-color: var(--accent); }
+  .strip .chg { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .col-wide { display: none; }
+  .detail-row { display: table-row; }
+  .detail-row > td { background: var(--surface); }
+  .detail-row .insp { border: 0; padding: var(--space-2) 0; background: none; }
+  .search { inline-size: 200px; }
+}
+
+/* Concept: Money river */
+.rv { display: flex; flex-direction: column; min-height: 860px; }
+.rv-head { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-end; justify-content: space-between; padding: var(--space-5) var(--space-8) var(--space-3); }
+.rv-head h1 { font-size: 1.5rem; letter-spacing: -.01em; }
+.rv-look { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: 0 var(--space-8) var(--space-3); }
+.rv-look button { border: 1px solid var(--line-2); background: var(--panel); border-radius: var(--radius); padding: var(--space-1) var(--space-3); }
+.rv-look button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.rv-canvas { padding: 0 var(--space-8); }
+.rv-canvas svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+.rv-canvas text { fill: var(--ink); font: 600 12px var(--font); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.rv-canvas text.small { font-weight: 400; fill: var(--ink-2); }
+.rv-canvas text.colhead { font: 600 13px var(--font); fill: var(--ink-2); }
+.rv-canvas .hit { cursor: pointer; }
+.rv-canvas .hit:focus { outline: none; }
+.rv-canvas .hit:focus-visible .shape, .rv-canvas .hit[aria-pressed="true"] .shape { stroke: var(--accent); stroke-width: 2.5px; }
+.rv-canvas .ribbon { opacity: .22; transition: opacity .12s; }
+.rv-canvas .ribbon.moved { opacity: .55; }
+.rv-canvas .hit:hover .ribbon { opacity: .7; }
+.rv-canvas .hit[aria-pressed="true"] .ribbon { opacity: .85; }
+.rv-canvas.dim svg { opacity: .35; }
+.rv-below { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-6); padding: var(--space-4) var(--space-8) var(--space-8); }
+.rv-sel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; }
+.rv-sel-head { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.rv-sel-head h2 { font-size: 1rem; }
+.rv-legend { display: flex; flex-direction: column; gap: var(--space-3); font-size: .8125rem; }
+.rv-legend h2 { font-size: .8125rem; color: var(--ink-2); }
+.rv-legend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.rv-legend li { display: flex; gap: var(--space-2); align-items: flex-start; }
+@container (max-width: 1099px) {
+  .rv-head, .rv-look, .rv-canvas { padding-inline: var(--space-4); }
+  .rv-below { grid-template-columns: minmax(0, 1fr); padding-inline: var(--space-4); }
+  .rv-legend ul { flex-direction: row; flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (forced-colors: active) { .unread { border-style: dashed; } .grp[aria-pressed="true"] { outline: 2px solid CanvasText; } }
+</style>
+</head>
+<body>
+<div class="mock">
+  <div class="sample" role="note">Sample. No figure, card count or dollar amount on this page is real.</div>
+  <div class="mockbar">
+    <span>Designer kind: blind. Designer: riftbound-signal-analysis-blind-1.</span>
+    <span class="new">New: the whole screen</span>
+  </div>
+  <div class="mockbar" id="mockbar">
+    <fieldset><legend>Concept</legend><span id="concepts" class="cluster"></span></fieldset>
+    <fieldset><legend>State</legend><select id="state" aria-label="State"></select></fieldset>
+    <fieldset><legend>Width</legend><button class="seg" data-w="1440">1440</button><button class="seg" data-w="820">820</button></fieldset>
+    <fieldset><legend>Theme</legend><button class="seg" data-t="light">Light</button><button class="seg" data-t="dark">Dark</button></fieldset>
+  </div>
+  <div class="device-wrap"><div class="device" id="device"></div></div>
+</div>
+
+<script>
+/* ---------- Sample data ---------- */
+const GROUPS = {
+  staple:  { label: 'Staple',         cards: 60,  held: 1240, line: 'Played in many decks, steady.' },
+  meta:    { label: 'Meta-dependent', cards: 380, held: 2180, line: 'Value follows which champion wins.' },
+  out:     { label: 'Outclassed',     cards: 110, held: 46,   line: 'Another named card does the same job better.' },
+  banned:  { label: 'Banned',         cards: 12,  held: 9,    line: 'Not legal in the main format.' },
+  unknown: { label: 'Unknown',        cards: 500, held: 610,  line: 'Not enough play data to read.' },
+};
+const ORDER = ['staple', 'meta', 'out', 'banned', 'unknown'];
+const QUALITY = {
+  stale:  { label: 'Stale read',      cards: 41,  held: 260, line: 'Read more than 3 weeks ago.' },
+  low:    { label: 'Low confidence',  cards: 212, held: 540, line: 'Too few decks to trust the read.' },
+  nocount:{ label: 'No deck count',   cards: 540, held: 805, line: 'No deck data, so no direction.' },
+};
+const ROWS = [
+  { id: 'astral', name: 'Astral Heron', rar: 'Epic', qty: 3, price: 48.92, g: 'staple', dir: 'falling', d3: 4732, d7: 94, s3: 39.4, s7: 18.8, wk: -6.1, conf: 'High', read: '2 days', l1: 'staple', l2: 'falling' },
+  { id: 'stupefy', name: 'Stupefy', rar: 'Common', qty: 40, price: 0.30, g: 'staple', dir: 'rising', d3: 5957, d7: 345, s3: 49.6, s7: 69.0, wk: 3.2, conf: 'High', read: '2 days', l1: 'staple', l2: 'rising' },
+  { id: 'stale', name: 'Sample staple', rar: 'Rare', qty: 8, price: 2.40, g: 'staple', dir: 'rising', d3: 3100, d7: 160, s3: 25.8, s7: 32.0, wk: 1.1, conf: 'Medium', read: '5 weeks', stale: true, l1: 'staple', l2: 'stale' },
+  { id: 'hunker', name: 'Hunker Down', rar: 'Uncommon', qty: 22, price: 0.21, g: 'unknown', dir: 'rising', d3: 405, d7: 98, s3: 3.4, s7: 19.6, wk: 8.4, conf: 'Low', read: '2 days', l1: 'unknown', l2: 'rising' },
+  { id: 'axe', name: 'Spinning Axe', rar: 'Epic', qty: 4, price: 0.89, g: 'meta', dir: 'falling', d3: 227, d7: 8, s3: 1.9, s7: 1.6, wk: -0.4, conf: 'Medium', read: '2 days', note: 'Rises only if one champion wins more events.', l1: 'meta', l2: 'falling' },
+  { id: 'edict', name: "King's Edict", rar: 'Rare', qty: 6, price: 0.16, g: 'out', better: 'Hidden Blade', dir: 'falling', d3: 310, d7: 6, s3: 2.6, s7: 1.2, wk: -0.5, conf: 'Medium', read: '2 days', from: 'meta', l1: 'meta', l2: 'falling' },
+  { id: 'primal', name: 'Primal Strength', rar: 'Rare', qty: 5, price: 0.29, g: 'out', better: 'Punch First', conf: 'Medium', read: '2 days', from: 'meta', l1: 'meta', l2: 'nocount' },
+  { id: 'pendulum', name: 'Pendulum Blade', rar: 'Uncommon', qty: 14, price: 0.07, g: 'out', better: 'Long Sword', conf: 'High', read: '2 days', from: 'meta', l1: 'meta', l2: 'nocount' },
+  { id: 'tree', name: 'The Dreaming Tree', rar: 'Uncommon', qty: 3, price: 0.13, g: 'banned', conf: 'High', read: '2 days', from: 'meta', l1: 'meta', l2: 'nocount' },
+  { id: 'leesin', name: 'Lee Sin, Ascetic', rar: 'Epic', qty: 2, price: 0.73, g: 'unknown', conf: 'Low', read: '2 days', l1: 'unknown', l2: 'nocount' },
+];
+ROWS.forEach(r => { r.held = r.qty * r.price; });
+
+/* River flows: dollars at this week's market price, so a band shows a change of signal, not of price. */
+const COL1 = ORDER, COL2 = ORDER, COL3 = ['rising', 'falling', 'nocount', 'stale'];
+const COL3LBL = { rising: 'Rising', falling: 'Falling', nocount: 'No deck count', stale: 'Stale read' };
+const L1 = [ // last week -> this week
+  ['staple','staple',1140,52], ['staple','meta',62,3], ['meta','staple',70,4], ['meta','meta',2040,362],
+  ['meta','out',14,9], ['meta','banned',4,1], ['unknown','staple',30,4], ['unknown','meta',78,15],
+  ['unknown','unknown',610,500], ['out','out',32,101], ['banned','banned',5,11],
+];
+const L2 = [ // this week -> trend
+  ['staple','rising',420,20], ['staple','falling',700,28], ['staple','stale',120,12],
+  ['meta','rising',760,110], ['meta','falling',980,160], ['meta','nocount',310,90], ['meta','stale',130,20],
+  ['out','falling',30,40], ['out','nocount',16,70],
+  ['unknown','rising',90,38], ['unknown','falling',40,85], ['unknown','nocount',470,368], ['unknown','stale',10,9],
+  ['banned','nocount',9,12],
+];
+
+/* ---------- Helpers ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+/* Group and band totals are whole dollars; a card's figures keep cents. */
+const usd = n => '$' + Math.round(n).toLocaleString('en-US');
+const usd2 = n => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const plural = (n, one, many) => `${int(n)} ${n === 1 ? one : many}`;
+const int = n => n.toLocaleString('en-US');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function glyph(g) {
+  const c = `style="color:var(--g-${g})"`;
+  const shapes = {
+    staple: '<rect x="2" y="2" width="10" height="10" rx="1" fill="currentColor"/>',
+    meta: '<path d="M7 1 13 7 7 13 1 7Z" fill="currentColor"/>',
+    out: '<rect x="2.5" y="2.5" width="9" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 11.5 11.5 2.5" stroke="currentColor" stroke-width="1.6"/>',
+    banned: '<circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.2 4.2 9.8 9.8M9.8 4.2 4.2 9.8" stroke="currentColor" stroke-width="1.6"/>',
+    unknown: '<circle cx="7" cy="7" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 2"/>',
+    stale: '<circle cx="7" cy="7" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 2"/><path d="M7 4v3.4l2 1.4" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    low: '<path d="M2 12h10M2 9h6M2 6h3" stroke="currentColor" stroke-width="1.6"/>',
+    nocount: '<path d="M3 7h8" stroke="currentColor" stroke-width="1.8"/>',
+    rising: '<path d="M7 2 12 9H2Z" fill="currentColor"/>',
+    falling: '<path d="M7 12 12 5H2Z" fill="currentColor"/>',
+  };
+  const col = shapes[g] && !GROUPS[g] ? 'style="color:var(--ink-2)"' : c;
+  return `<svg class="glyph" viewBox="0 0 14 14" aria-hidden="true" ${col}>${shapes[g] || ''}</svg>`;
+}
+function unreadRow(r) { return r.stale || r.conf === 'Low' || r.g === 'unknown'; }
+function signalCell(r, failed) {
+  if (failed) return `<span class="sig unread">Not read</span>`;
+  const g = GROUPS[r.g];
+  const body = `<span class="sig">${glyph(r.g)}<span>${g.label}</span></span>`;
+  const sub = r.better ? `<div class="sub">by ${esc(r.better)}</div>` : r.note ? `<div class="sub">One champion</div>` : '';
+  return (unreadRow(r) ? `<span class="unread">${body}</span>` : body) + sub;
+}
+function trendCell(r, failed) {
+  if (failed) return '<span class="quiet">Not read</span>';
+  if (r.wk == null) return `<span class="sig quiet">${glyph('nocount')}No count</span>`;
+  const sign = r.wk > 0 ? '+' : '';
+  return `<span class="sig">${glyph(r.dir)}<span class="num">${sign}${r.wk.toFixed(1)} pts</span></span>`;
+}
+function readCell(r, failed) {
+  if (failed) return '<span class="unread">Failed</span>';
+  if (r.stale) return `<span class="unread">${r.read}, stale</span>`;
+  if (r.conf === 'Low') return `<span>${r.read}, <span class="unread">low</span></span>`;
+  return `<span>${r.read}, ${r.conf.toLowerCase()}</span>`;
+}
+function verdict(r) {
+  const parts = [GROUPS[r.g].line];
+  if (r.g === 'out') parts.push(`Outclassed by ${r.better}. Unlikely to rise unless ${r.better} is banned or leaves the format.`);
+  if (r.note) parts.push(r.note);
+  if (r.wk != null) parts.push(`Deck share ${r.dir === 'rising' ? 'rose' : 'fell'} from ${Math.round(r.s3)}% over 3 months to ${Math.round(r.s7)}% in the last 7 days.`);
+  else if (r.g !== 'banned') parts.push('No deck count, so no direction.');
+  if (r.stale) parts.push('This read is 5 weeks old. Read it again before you rely on it.');
+  if (r.conf === 'Low') parts.push('Low confidence. Treat this card as unread.');
+  return parts;
+}
+function laterBtn(r) {
+  return `<span class="later"><button aria-disabled="true" aria-describedby="tip-${r.id}" onclick="event.stopPropagation()">Reprice</button><span class="tip" role="tooltip" id="tip-${r.id}">Reprice one card comes in a later build. Nothing reprices from this screen.</span></span>`;
+}
+function inspector(r) {
+  const share = r.wk == null ? '' : `
+    <div class="share" aria-label="Deck share">
+      <span class="quiet">3 months</span><span class="track"><i style="inline-size:${r.s3}%"></i></span><span class="num">${Math.round(r.s3)}%</span>
+      <span class="quiet">7 days</span><span class="track"><i style="inline-size:${r.s7}%"></i></span><span class="num">${Math.round(r.s7)}%</span>
+    </div>`;
+  return `<div class="insp" aria-label="Card detail">
+    <div class="cluster" style="justify-content:space-between"><h3>${esc(r.name)}</h3>${signalCell(r)}</div>
+    <div class="stack-1">${verdict(r).map(p => `<p>${esc(p)}</p>`).join('')}</div>
+    ${share}
+    <dl class="kv num">
+      <dt>Decks, 3 months</dt><dd>${r.d3 != null ? int(r.d3) + ' of about 12,000' : 'No count'}</dd>
+      <dt>Decks, 7 days</dt><dd>${r.d7 != null ? int(r.d7) + ' of about 500' : 'No count'}</dd>
+      <dt>Held</dt><dd>${r.qty} at ${usd2(r.price)}, ${usd2(r.held)}</dd>
+      <dt>Read</dt><dd>${r.stale ? '<span class="unread">5 weeks ago, stale</span>' : r.conf === 'Low' ? `${r.read} ago, <span class="unread">low confidence</span>` : `${r.read} ago, ${r.conf.toLowerCase()} confidence`}</dd>
+    </dl>
+    <p class="disclaim">Your own play analysis. Not a price, and not advice.</p>
+  </div>`;
+}
+
+/* ---------- State ---------- */
+const STATES = {
+  loaded: 'Loaded', select: 'Cards selected', sent: 'Opened in pricing list', stale: 'Stale read in focus',
+  loading: 'Loading', failed: 'Signal read failed', empty: 'Filter emptied the list', nodata: 'No signal read yet',
+};
+const CONCEPTS = { workbench: 'Workbench', river: 'Money river' };
+let H = {};
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches;
+  H = {
+    c: CONCEPTS[p.get('c')] ? p.get('c') : 'workbench',
+    s: STATES[p.get('s')] ? p.get('s') : 'loaded',
+    t: p.get('t') === 'dark' || p.get('t') === 'light' ? p.get('t') : (prefersDark ? 'dark' : 'light'),
+    w: p.get('w') === '820' ? 820 : 1440,
+    hide: (p.get('hide') || '').split(',').filter(x => CONCEPTS[x]),
+  };
+  if (H.hide.includes(H.c)) H.c = Object.keys(CONCEPTS).find(k => !H.hide.includes(k)) || H.c;
+}
+function writeHash(patch) {
+  Object.assign(H, patch);
+  const p = new URLSearchParams({ c: H.c, s: H.s, t: H.t, w: H.w });
+  if (H.hide.length) p.set('hide', H.hide.join(','));
+  location.hash = p.toString();
+}
+/* In-page interaction state, reset per hash state */
+let UI = {};
+function resetUI() {
+  UI = { filter: [], checked: [], focus: 'astral', receipt: false, sel: { kind: 'link1', key: 'meta>out' }, q: '' };
+  if (H.s === 'select') UI.checked = ['edict', 'primal', 'pendulum'];
+  if (H.s === 'sent') { UI.filter = ['out']; UI.receipt = true; UI.focus = 'edict'; }
+  if (H.s === 'stale') { UI.filter = ['stale']; UI.focus = 'stale'; UI.sel = { kind: 'n3', key: 'stale' }; }
+  if (H.s === 'empty') { UI.filter = ['banned', 'rising']; UI.q = 'Zed'; }
+  if (H.s === 'select' ) UI.sel = { kind: 'n3', key: 'rising' };
+}
+
+/* ---------- Mockup chrome ---------- */
+function renderChrome() {
+  document.documentElement.dataset.theme = H.t;
+  $('#concepts').innerHTML = Object.entries(CONCEPTS).filter(([k]) => !H.hide.includes(k)).map(([k, v]) =>
+    `<span class="concept-tab"><button class="pick" aria-pressed="${H.c === k}" data-c="${k}">${v}</button><button class="hide" data-hide="${k}" aria-label="Hide ${v}">Hide</button></span>`).join('')
+    + (H.hide.length ? `<button class="btn-text" data-unhide>Show hidden concepts (${H.hide.length})</button>` : '');
+  $('#state').innerHTML = Object.entries(STATES).map(([k, v]) => `<option value="${k}" ${k === H.s ? 'selected' : ''}>${v}</option>`).join('');
+  document.querySelectorAll('[data-w]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.w === H.w)));
+  document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === H.t)));
+  $('#device').style.inlineSize = H.w + 'px';
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.c) writeHash({ c: t.dataset.c });
+  else if (t.dataset.hide) writeHash({ hide: [...H.hide, t.dataset.hide] });
+  else if (t.hasAttribute('data-unhide')) writeHash({ hide: [] });
+  else if (t.dataset.w) writeHash({ w: +t.dataset.w });
+  else if (t.dataset.t) writeHash({ t: t.dataset.t });
+});
+$('#state').addEventListener('change', e => writeHash({ s: e.target.value }));
+
+/* ---------- Concept: Workbench ---------- */
+function rowMatches(r, f) {
+  if (GROUPS[f]) return r.g === f;
+  if (f === 'stale') return !!r.stale;
+  if (f === 'low') return r.conf === 'Low';
+  if (f === 'nocount') return r.wk == null;
+  if (f === 'rising' || f === 'falling') return r.dir === f && r.wk != null;
+  if (f === 'moved') return !!r.from;
+  return true;
+}
+const FLABEL = f => (GROUPS[f] || QUALITY[f] || {}).label || ({ rising: 'Rising', falling: 'Falling', moved: 'Changed group this week' })[f];
+function aggFor(filters) {
+  if (!filters.length) return { cards: 1062, held: 4085 };
+  if (filters.length === 1) {
+    const f = filters[0];
+    if (GROUPS[f]) return GROUPS[f]; if (QUALITY[f]) return QUALITY[f];
+    if (f === 'rising') return { cards: 168, held: 1270 }; if (f === 'falling') return { cards: 313, held: 1750 };
+    if (f === 'moved') return { cards: 36, held: 258 };
+  }
+  return null;
+}
+function renderWorkbench(el) {
+  const s = H.s, failed = s === 'failed';
+  const rows = ROWS.filter(r => UI.filter.every(f => rowMatches(r, f)));
+  const agg = aggFor(UI.filter);
+  const focusRow = ROWS.find(r => r.id === UI.focus && rows.includes(r)) || rows[0];
+  const railGroup = k => {
+    const g = GROUPS[k], pct = g.held / 4085 * 100;
+    return `<button class="grp" style="color:var(--g-${k})" aria-pressed="${UI.filter.includes(k)}" data-f="${k}">
+      ${glyph(k)}<span style="color:var(--ink);font-weight:600">${g.label}</span><span class="num" style="color:var(--ink)">${usd(g.held)}</span>
+      <span class="bar"><i ${k === 'unknown' ? 'class="hatchfill"' : ''} style="inline-size:${Math.max(pct, 1.5)}%"></i></span>
+      <span class="meta num">${int(g.cards)} cards, ${pct < 1 ? 'under 1%' : Math.round(pct) + '%'} of the money</span></button>`;
+  };
+  const railQ = k => `<button class="grp" style="color:var(--ink-2)" aria-pressed="${UI.filter.includes(k)}" data-f="${k}">
+      ${glyph(k)}<span style="color:var(--ink);font-weight:600" class="unread">${QUALITY[k].label}</span><span class="num" style="color:var(--ink)">${usd(QUALITY[k].held)}</span>
+      <span class="meta num">${int(QUALITY[k].cards)} cards. ${QUALITY[k].line}</span></button>`;
+  const changes = [
+    { f: 'moved', g: 'out', t: '9 cards turned outclassed', d: '$14 held. 1 card was banned ($4).' },
+    { f: 'falling', g: 'falling', t: 'Astral Heron fell 6.1 points', d: 'Your largest holding, $146.76.' },
+    { f: 'rising', g: 'rising', t: 'Hunker Down rose 8.4 points', d: 'Low confidence. Treat as unread.' },
+    { f: 'stale', g: 'stale', t: '12 more reads went stale', d: '41 stale in all, $260 held.' },
+  ];
+  const changeList = `<div class="change">${changes.map(c => `<button data-f="${c.f}">${glyph(c.g)}<span>${c.t}</span><small>${c.d}</small></button>`).join('')}</div>`;
+
+  let body;
+  if (s === 'loading') {
+    body = `<div class="state-note" aria-busy="true"><p>Reading your stock.</p>${Array.from({ length: 10 }, () => `<div class="skel" style="inline-size:100%"></div>`).join('')}</div>`;
+  } else if (s === 'nodata') {
+    body = `<div class="state-note"><p>No signal read yet. A read fills this list with a signal for each card.</p><button class="btn btn-main">Read signals</button></div>`;
+  } else if (!rows.length) {
+    body = `<div class="state-note"><p>No card is ${UI.filter.map(FLABEL).join(' and ')}.</p><button class="btn" data-clear>Clear filters</button></div>`;
+  } else {
+    body = `<table class="tbl">
+      <thead><tr>
+        <th><input type="checkbox" aria-label="Select all shown"></th>
+        <th><button>Card</button></th><th><button>Signal</button></th><th><button>Share change, week</button></th>
+        <th class="r col-wide"><button>Decks, 3 mo</button></th><th class="r col-wide"><button>Decks, 7 d</button></th>
+        <th class="r"><button aria-sort="descending">Held ▾</button></th><th><button>Read</button></th>
+        <th><span class="new">New: later</span></th>
+      </tr></thead><tbody>
+      ${rows.map(r => `
+        <tr data-row="${r.id}" aria-current="${focusRow && r.id === focusRow.id}">
+          <td><input type="checkbox" aria-label="Select ${esc(r.name)}" data-check="${r.id}" ${UI.checked.includes(r.id) ? 'checked' : ''}></td>
+          <td><div class="name">${esc(r.name)}</div><div class="sub">${r.rar}</div></td>
+          <td>${signalCell(r, failed)}</td>
+          <td>${trendCell(r, failed)}</td>
+          <td class="r num col-wide">${failed ? '' : r.d3 != null ? int(r.d3) : '<span class="quiet">none</span>'}</td>
+          <td class="r num col-wide">${failed ? '' : r.d7 != null ? int(r.d7) : '<span class="quiet">none</span>'}</td>
+          <td class="r num nw"><b>${usd2(r.held)}</b><div class="sub">${r.qty} × ${usd2(r.price)}</div></td>
+          <td class="nw">${readCell(r, failed)}</td>
+          <td>${laterBtn(r)}</td>
+        </tr>
+        ${focusRow && r.id === focusRow.id && !failed ? `<tr class="detail-row"><td></td><td colspan="8">${inspector(r)}</td></tr>` : ''}`).join('')}
+      </tbody></table>
+      <p class="quiet" style="padding:var(--space-3) var(--space-4)">${plural(rows.length, 'sample row', 'sample rows')} shown${agg ? ` of ${int(agg.cards)} cards` : ''}.</p>`;
+  }
+  const checked = ROWS.filter(r => UI.checked.includes(r.id));
+  const n = checked.length ? checked.length : agg ? agg.cards : rows.length;
+  const held = checked.length ? checked.reduce((a, r) => a + r.held, 0) : agg ? agg.held : rows.reduce((a, r) => a + r.held, 0);
+  const what = checked.length ? `${n} selected` : UI.filter.length ? `${int(n)} cards in this filter` : `All ${int(n)} cards`;
+  const foot = (s === 'loading' || s === 'nodata' || !rows.length) ? '' : `
+    <div class="wb-foot">
+      <span class="num"><b>${what}</b>, ${checked.length ? usd2(held) : usd(held)} held</span>
+      <button class="btn${checked.length || UI.filter.length ? ' btn-main' : ''}" data-send>${checked.length ? 'Open selected in pricing list' : UI.filter.length ? 'Open these in pricing list' : `Open all ${int(n)} in pricing list`}</button>
+      ${UI.receipt ? `<span class="receipt" role="status">Opened ${int(n)} cards in the pricing list as a filter. No price changed. <button class="btn-text" data-undo>Undo</button></span>` : ''}
+      ${checked.length ? '<button class="btn-text" data-uncheck>Clear selection</button>' : ''}
+      <span class="new">New: hand a group to pricing</span>
+    </div>`;
+  const chips = UI.filter.length ? UI.filter.map(f => `<span class="chip">${FLABEL(f)}<button data-unf="${f}" aria-label="Remove ${FLABEL(f)} filter">×</button></span>`).join('') + '<button class="btn-text" data-clear>Clear</button>' : '<span class="quiet">All cards. Pick a group to filter.</span>';
+  const failBanner = failed ? `<div class="wb-tools" role="alert"><span><b>The signal read failed.</b> Your cards and prices are shown. Their signals are not read.</span><button class="btn">Try again</button></div>` : '';
+  const showFilters = s !== 'nodata' && s !== 'loading';
+
+  el.innerHTML = `<section class="wb" id="workbench" aria-label="Workbench">
+    <header class="wb-head">
+      <div class="stack-1"><h1>Stock study</h1><p class="quiet num">1,062 Riftbound cards, about $4,085 at market. Signals read 2 days ago.</p></div>
+      ${showFilters ? `<input class="search" type="search" placeholder="Find a card" aria-label="Find a card" value="${esc(s === 'empty' ? '' : '')}">` : ''}
+    </header>
+    <aside class="wb-rail" aria-label="Where the money sits">
+      ${showFilters && !failed ? `<div class="stack-2"><h2>Where the money sits</h2>${ORDER.map(railGroup).join('')}</div>
+      <div class="stack-2"><h2>Needs a look</h2>${['stale', 'low', 'nocount'].map(railQ).join('')}</div>` : `<p class="quiet">${failed ? 'Groups show after a signal read.' : s === 'loading' ? 'Reading.' : 'Groups show after the first signal read.'}</p>`}
+      <p class="disclaim">Your own play analysis. Not a price, and not advice.</p>
+    </aside>
+    <div class="wb-main">
+      ${showFilters && !failed ? `<div class="strip" aria-label="Where the money sits">
+        <div class="moneybar" aria-hidden="true">${ORDER.map(k => `<i ${k === 'unknown' ? 'class="hatchfill"' : ''} style="flex:${GROUPS[k].held};background-color:${k === 'unknown' ? 'transparent' : `var(--g-${k})`}"></i>`).join('')}</div>
+        <div class="segs">${ORDER.map(k => `<button data-f="${k}" aria-pressed="${UI.filter.includes(k)}">${glyph(k)}<span><b>${GROUPS[k].label}</b> <span class="num">${usd(GROUPS[k].held)}</span></span></button>`).join('')}</div>
+        <div class="chg">${['stale', 'low', 'nocount'].map(k => `<button class="chip" data-f="${k}">${glyph(k)}<span class="unread">${QUALITY[k].label}</span> <span class="num">${QUALITY[k].cards}</span></button>`).join('')}
+        ${changes.slice(0, 2).map(c => `<button class="chip" data-f="${c.f}">${glyph(c.g)}${c.t}</button>`).join('')}</div>
+      </div>` : ''}
+      ${failBanner}
+      ${showFilters && !failed ? `<div class="wb-tools">${chips}</div>` : ''}
+      <div class="wb-table">${body}</div>
+      ${foot}
+    </div>
+    <aside class="wb-side" aria-label="Detail and changes">
+      ${focusRow && !failed && s !== 'loading' && s !== 'nodata' ? `<div class="stack-2"><h2>Card</h2>${inspector(focusRow)}</div>` : ''}
+      ${showFilters && !failed ? `<div class="stack-2"><h2>Since last week</h2>${changeList}</div>` : ''}
+    </aside>
+  </section>`;
+}
+
+/* ---------- Concept: Money river ---------- */
+function riverLayout(W) {
+  const top = 36, nodeW = 14, gap = 34, H = 460, minN = 8, minL = 2;
+  const k = (H - gap * 4) / 4085;
+  const x = [150, Math.round(W / 2) - 7, W - 200];
+  const th = v => Math.max(minL, v * k);
+  const cols = [COL1, COL2, COL3];
+  const nodes = {};
+  const inSum = {}, outSum = {};
+  L1.forEach(([a, b, v]) => { outSum['0' + a] = (outSum['0' + a] || 0) + th(v); inSum['1' + b] = (inSum['1' + b] || 0) + th(v); });
+  L2.forEach(([a, b, v]) => { outSum['1' + a] = (outSum['1' + a] || 0) + th(v); inSum['2' + b] = (inSum['2' + b] || 0) + th(v); });
+  cols.forEach((col, ci) => {
+    let y = top;
+    col.forEach(key => {
+      const id = ci + key;
+      const h = Math.max(minN, inSum[id] || 0, outSum[id] || 0);
+      nodes[id] = { ci, key, x: x[ci], y, h, outY: y, inY: y };
+      y += h + gap;
+    });
+  });
+  const links = [];
+  const add = (stage, list) => list.forEach(([a, b, v, n]) => {
+    const s = nodes[stage + a], t = nodes[(stage + 1) + b], w = th(v);
+    links.push({ stage, a, b, v, n, w, x0: s.x + nodeW, y0: s.outY, x1: t.x, y1: t.inY });
+    s.outY += w; t.inY += w;
+  });
+  add(0, L1); add(1, L2);
+  return { nodes, links, nodeW, x, height: Math.max(...Object.values(nodes).map(n => n.y + n.h)) + 24 };
+}
+function nodeInfo(ci, key) {
+  if (ci === 2) { const v = L2.filter(l => l[1] === key); return { label: COL3LBL[key], held: v.reduce((a, l) => a + l[2], 0), cards: v.reduce((a, l) => a + l[3], 0) }; }
+  const list = ci === 0 ? L1.filter(l => l[0] === key) : L1.filter(l => l[1] === key);
+  return { label: GROUPS[key].label, held: list.reduce((a, l) => a + l[2], 0), cards: list.reduce((a, l) => a + l[3], 0) };
+}
+function renderRiverSvg(W) {
+  const L = riverLayout(W);
+  const unreadNode = (ci, key) => (ci < 2 && key === 'unknown') || (ci === 2 && (key === 'stale' || key === 'nocount'));
+  const colorOf = (ci, key) => ci < 2 ? `var(--g-${key})` : 'var(--ink-2)';
+  const sel = UI.sel;
+  const ribbons = L.links.map(l => {
+    const mx = (l.x0 + l.x1) / 2;
+    const d = `M${l.x0},${l.y0} C${mx},${l.y0} ${mx},${l.y1} ${l.x1},${l.y1} L${l.x1},${l.y1 + l.w} C${mx},${l.y1 + l.w} ${mx},${l.y0 + l.w} ${l.x0},${l.y0 + l.w} Z`;
+    const key = `${l.a}>${l.b}`, kind = 'link' + (l.stage + 1);
+    const moved = l.stage === 0 && l.a !== l.b;
+    const from = l.stage === 0 ? GROUPS[l.a].label + ' last week' : GROUPS[l.a].label;
+    const to = l.stage === 0 ? GROUPS[l.b].label.toLowerCase() + ' this week' : COL3LBL[l.b].toLowerCase();
+    const fill = l.stage === 1 && unreadNode(2, l.b) ? 'url(#hatch)' : colorOf(0, l.a);
+    return `<g class="hit" role="button" tabindex="0" aria-pressed="${sel.kind === kind && sel.key === key}" data-sel="${kind}|${key}" aria-label="${from}, ${to}: ${int(l.n)} cards, ${usd(l.v)}">
+      <path class="ribbon shape${moved ? ' moved' : ''}" d="${d}" fill="${fill}" stroke="${moved ? colorOf(0, l.a) : 'none'}" stroke-width="${moved ? 1 : 0}"/></g>`;
+  }).join('');
+  const nodes = Object.values(L.nodes).map(n => {
+    const info = nodeInfo(n.ci, n.key), kind = 'n' + (n.ci + 1);
+    const pressed = sel.kind === kind && sel.key === n.key;
+    const fill = unreadNode(n.ci, n.key) ? 'url(#hatch)' : colorOf(n.ci, n.key);
+    const tx = n.ci === 0 ? n.x - 10 : n.x + L.nodeW + 10;
+    const anchor = n.ci === 0 ? 'end' : 'start';
+    const midY = n.y + n.h / 2;
+    return `<g class="hit" role="button" tabindex="0" aria-pressed="${pressed}" data-sel="${kind}|${n.key}" aria-label="${info.label}, ${['last week', 'this week', 'deck trend'][n.ci]}: ${int(info.cards)} cards, ${usd(info.held)}">
+      <rect class="shape" x="${n.x}" y="${n.y}" width="${L.nodeW}" height="${n.h}" rx="3" fill="${fill}" stroke="${unreadNode(n.ci, n.key) ? 'var(--ink-2)' : 'none'}" stroke-dasharray="${unreadNode(n.ci, n.key) ? '3 2' : ''}"/>
+      <text x="${tx}" y="${midY - 2}" text-anchor="${anchor}">${info.label}</text>
+      <text class="small num" x="${tx}" y="${midY + 13}" text-anchor="${anchor}">${int(info.cards)} cards, ${usd(info.held)}</text></g>`;
+  }).join('');
+  const heads = ['Signal last week', 'Signal this week', 'Deck trend this week'];
+  const hx = [L.x[0] + L.nodeW, L.x[1] + L.nodeW / 2, L.x[2]];
+  const anchors = ['end', 'middle', 'start'];
+  return `<svg viewBox="0 0 ${W} ${L.height}" width="${W}" role="group" aria-label="Money river: dollars held, by signal last week, signal this week and deck trend">
+    <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="var(--surface)"/><rect width="2.5" height="6" fill="var(--g-unknown)"/></pattern></defs>
+    ${heads.map((h, i) => `<text class="colhead" x="${hx[i]}" y="14" text-anchor="${anchors[i]}">${h}</text>`).join('')}
+    ${ribbons}${nodes}</svg>`;
+}
+function selInfo() {
+  const [kind, key] = [UI.sel.kind, UI.sel.key];
+  if (kind === 'link1' || kind === 'link2') {
+    const [a, b] = key.split('>');
+    const l = (kind === 'link1' ? L1 : L2).find(x => x[0] === a && x[1] === b);
+    const title = kind === 'link1' ? (a === b ? `${GROUPS[a].label} both weeks` : `${GROUPS[a].label} last week, ${GROUPS[b].label.toLowerCase()} this week`) : `${GROUPS[a].label}, ${COL3LBL[b].toLowerCase()}`;
+    const rows = ROWS.filter(r => kind === 'link1' ? (r.l1 === a && r.g === b) : (r.g === a && r.l2 === b));
+    return { title, cards: l[3], held: l[2], rows };
+  }
+  const ci = +kind.slice(1) - 1, info = nodeInfo(ci, key);
+  const rows = ROWS.filter(r => ci === 0 ? r.l1 === key : ci === 1 ? r.g === key : r.l2 === key);
+  const when = ['last week', 'this week', 'this week'][ci];
+  return { title: `${info.label} ${when}`, cards: info.cards, held: info.held, rows };
+}
+function renderRiver(el) {
+  const s = H.s, W = H.w === 1440 ? 1440 - 64 - 2 : 820 - 32 - 2;
+  const looks = [
+    { sel: 'n3|stale', t: '$260 on stale reads' },
+    { sel: 'n3|nocount', t: '$805 with no deck count' },
+    { sel: 'link1|meta>out', t: '$14 turned outclassed this week' },
+    { sel: 'link1|meta>banned', t: '$4 was banned this week' },
+  ];
+  let canvas, below;
+  if (s === 'loading') {
+    canvas = `<div class="state-note" aria-busy="true" style="block-size:440px"><p>Reading your stock.</p><div class="skel" style="inline-size:100%;block-size:360px"></div></div>`;
+    below = '';
+  } else if (s === 'nodata') {
+    canvas = `<div class="state-note" style="block-size:440px"><p>No signal read yet. A read draws where your money sits and how it moved.</p><button class="btn btn-main">Read signals</button></div>`;
+    below = '';
+  } else if (s === 'failed') {
+    canvas = `<div class="state-note" role="alert" style="block-size:440px"><p><b>The signal read failed.</b> 1,062 cards, about $4,085 at market, have no signal this week. Last week's read is not shown as this week's.</p>
+      <div class="hatchfill" style="inline-size:100%;block-size:300px;display:grid;place-items:center"><span>Not read: 1,062 cards, $4,085</span></div>
+      <button class="btn">Try again</button></div>`;
+    below = '';
+  } else {
+    canvas = renderRiverSvg(W);
+    const si = selInfo();
+    const rows = s === 'empty' ? [] : si.rows;
+    const table = rows.length ? `<table class="tbl"><thead><tr><th>Card</th><th>Signal</th><th>Share change, week</th><th class="r col-wide">Qty</th><th class="r">Held</th><th>Read</th><th><span class="new">New: later</span></th></tr></thead><tbody>
+      ${rows.map(r => `<tr data-row="${r.id}" aria-current="${r.id === UI.focus}"><td><div class="name">${esc(r.name)}</div><div class="sub">${r.rar}, ${usd2(r.price)}</div></td><td>${signalCell(r)}${r.g === 'out' ? `<div class="sub">Unlikely to rise unless ${esc(r.better)} is banned or leaves the format.</div>` : ''}</td><td>${trendCell(r)}</td><td class="r num col-wide">${r.qty}</td><td class="r num"><b>${usd2(r.held)}</b></td><td>${readCell(r)}</td><td>${laterBtn(r)}</td></tr>`).join('')}
+      </tbody></table><p class="quiet" style="padding:var(--space-3) var(--space-4)">${plural(rows.length, 'sample row', 'sample rows')} shown of ${int(si.cards)} cards.</p>`
+      : s === 'empty' ? `<div class="state-note"><p>No card matches “${esc(UI.q)}”.</p><button class="btn" data-clearq>Clear search</button></div>`
+      : `<div class="state-note"><p>No sample row in this band. The full list holds ${int(si.cards)} cards.</p></div>`;
+    below = `<div class="rv-below">
+      <section class="rv-sel" aria-label="Chosen band">
+        <div class="rv-sel-head">
+          <div class="stack-1"><h2>${si.title}</h2><span class="quiet num">${int(si.cards)} cards, ${usd(si.held)} held</span></div>
+          ${s === 'empty' ? '' : `<div class="cluster"><button class="btn btn-main" data-send>Open these ${int(si.cards)} in pricing list</button><span class="new">New: hand a band to pricing</span></div>`}
+          ${UI.receipt ? `<span class="receipt" role="status">Opened ${int(si.cards)} cards in the pricing list as a filter. No price changed. <button class="btn-text" data-undo>Undo</button></span>` : ''}
+        </div>
+        ${table}
+      </section>
+      <aside class="rv-legend" aria-label="How to read the river">
+        <h2>How to read the river</h2>
+        <ul>${ORDER.map(k => `<li>${glyph(k)}<span><b>${GROUPS[k].label}.</b> ${GROUPS[k].line}</span></li>`).join('')}
+          <li><svg class="glyph" viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" fill="url(#hatch)" stroke="var(--ink-2)" stroke-dasharray="3 2"/></svg><span><b>Hatched.</b> Unknown, stale or no deck count. Treat it as unread.</span></li>
+        </ul>
+        <p class="quiet">Band height is dollars at this week's market price, so a band shows a change of signal, not of price. Bands under about $20 are drawn at a minimum width; the figure is the truth.</p>
+        <p class="disclaim">Your own play analysis. Not a price, and not advice.</p>
+      </aside>
+    </div>`;
+  }
+  el.innerHTML = `<section class="rv" id="river" aria-label="Money river">
+    <header class="rv-head">
+      <div class="stack-1"><h1>Stock study</h1><p class="quiet num">1,062 Riftbound cards, about $4,085 at market. Signals read 2 days ago, compared with the read a week before.</p></div>
+      ${s === 'loading' || s === 'nodata' ? '' : `<input class="search" type="search" placeholder="Find a card" aria-label="Find a card" value="${esc(UI.q)}">`}
+    </header>
+    ${s === 'loaded' || s === 'select' || s === 'sent' || s === 'stale' || s === 'empty' ? `<div class="rv-look"><span class="quiet">Needs a look:</span>${looks.map(l => `<button data-sel="${l.sel}" aria-pressed="${UI.sel.kind + '|' + UI.sel.key === l.sel}">${l.t}</button>`).join('')}</div>` : ''}
+    <div class="rv-canvas${s === 'empty' ? ' dim' : ''}">${canvas}</div>
+    ${below}
+  </section>`;
+}
+
+/* ---------- In-device interaction ---------- */
+const device = $('#device');
+device.addEventListener('click', e => {
+  const sel = e.target.closest('[data-sel]');
+  if (sel) { const [kind, key] = sel.dataset.sel.split('|'); UI.sel = { kind, key }; UI.receipt = false; return render(); }
+  const f = e.target.closest('[data-f]');
+  if (f) { const k = f.dataset.f; UI.filter = UI.filter.includes(k) ? UI.filter.filter(x => x !== k) : [k]; UI.receipt = false; UI.checked = []; return render(); }
+  if (e.target.closest('[data-unf]')) { const k = e.target.closest('[data-unf]').dataset.unf; UI.filter = UI.filter.filter(x => x !== k); return render(); }
+  if (e.target.closest('[data-clear]')) { UI.filter = []; return render(); }
+  if (e.target.closest('[data-clearq]')) { UI.q = ''; H.s = 'loaded'; return writeHash({ s: 'loaded' }); }
+  if (e.target.closest('[data-send]')) { UI.receipt = true; return render(); }
+  if (e.target.closest('[data-undo]')) { UI.receipt = false; return render(); }
+  if (e.target.closest('[data-uncheck]')) { UI.checked = []; return render(); }
+  const cb = e.target.closest('[data-check]');
+  if (cb) { const id = cb.dataset.check; UI.checked = cb.checked ? [...UI.checked, id] : UI.checked.filter(x => x !== id); return render(); }
+  const row = e.target.closest('[data-row]');
+  if (row && !e.target.closest('.later')) { UI.focus = row.dataset.row; return render(); }
+});
+device.addEventListener('keydown', e => {
+  const g = e.target.closest('g.hit');
+  if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); g.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+});
+
+function render() {
+  const keep = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.sel;
+  if (H.hide.length === Object.keys(CONCEPTS).length) {
+    device.innerHTML = `<div class="state-note"><p>Every concept is hidden.</p><button class="btn" data-unhide>Show all concepts</button></div>`;
+    return;
+  }
+  if (H.c === 'workbench') renderWorkbench(device); else renderRiver(device);
+  if (keep) { const el = device.querySelector(`[data-sel="${keep}"]`); if (el) el.focus(); }
+}
+function boot() { readHash(); resetUI(); renderChrome(); render(); }
+addEventListener('hashchange', boot);
+boot();
+</script>
+</body>
+</html>

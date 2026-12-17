@@ -283,8 +283,9 @@ owner's own decisions. It is not investment advice and never a price.
 | No read | The file has no row for this card. | none |
 
 Direction (rising, falling) is a mark beside the group, never a group. It shows only for a card with a
-deck count. It never shows on an old or unknown read. A group and a direction may disagree (an unknown
-card can be rising): both show.
+deck count, and never on an old or no-read card. A group and a direction may disagree (an unknown card
+with a deck count can be rising): both show. This settles a contradiction the mockups found; it is a
+pick, reversible.
 
 Old sort sizes (frozen 2 Nov): 59 staple, 112 outclassed, 381 meta-dependent, 503 unknown, 12 banned.
 
@@ -337,22 +338,42 @@ beside it as evidence. Nothing in the signal is an input to it. This section dra
   signal not loaded", and every row shows No read. A failed load never leaves old groups looking current.
 - Low confidence shows as Unknown with the group in the open row only.
 
-### Options (the owner picks one)
+### Options: two layers, not five rivals
+
+The play signal has two jobs, so the options split into two layers that read one signal file and share
+one set of group words. The owner picks one row option, and separately decides whether the analysis
+layer is wanted. Mockups are in `docs/design/riftbound-signal/`, each with notes.
+
+**Row layer (a fast read while pricing, on `#/pricing`):**
 
 | Option | Mockup | What it is | Cost |
 |---|---|---|---|
-| A. Glyph in the reason line | `directed-2` | One glyph and one phrase in the existing reason slot. No column. Detail in the open row and the float card. | A new copy priced by the rule gains a reason line, one row taller. |
-| B. Play column | `informed-1` | A mark column between Trend and Price. | Item column narrows by about 150px at 1440. |
-| C. Counts strip that filters | `directed-1` | A strip of group counts above the list, one press filters. | A second filter row against D311. Ten chips. |
-| D. Drift lanes | `blind-1` | Four lanes per row; position is the verdict. A Ledger concept beside it. | New structure. About 680px at 1440. Verdict words read as advice. |
-| E. Field plot | `blind-2` | A plot of market price against deck share. A Ledger of four bands beside it. | A second view of the stock, off the pricing row. |
+| A. Glyph in the reason line | `riftbound-signal-directed-2` | One glyph and one phrase in the existing reason slot. | A new copy priced by the rule gains one reason line. |
+| B. Play column | `riftbound-signal-informed-1` | A mark column between Trend and Price. | Item column narrows by about 150px at 1440. |
+| C. Counts strip | `riftbound-signal-directed-1` | Group counts above the list; one press filters. | A second filter row against D311 (filters are one kit control). |
+| R1. Lens list | `riftbound-signal-row-blind-1` | The focused card opens wide; other rows shrink to one line. | Rows move as focus moves. |
+| R2. Mark under the price | `riftbound-signal-row-informed-1` | Mark and words sit under the price field. No column, no taller row. | Figures move to the name line. |
+| R3. Keyboard peek | `riftbound-signal-row-directed-1` | The read shows when a price field takes focus, beside the history float. Only outclassed, banned and old reads mark a resting row. | New keys (Alt+Down, Alt+Up, Alt+Enter). Unknown rows look unmarked at rest, which risks reading as safe. |
 
-Pictures at 1440, light: `docs/design/riftbound-signal/option-A-1440-light.png` to `option-E-1440-light.png`, one per option, in table order. D and E open on their Ledger concept; the lanes and the plot are in the mockup's concept switch.
+**Analysis layer (a new screen, `#/play`, for studying the stock between pricing sessions):**
 
-**Recommendation: A, with C's counts inside the FilterBar facet.** A is the only option that adds no
-column and no row height, and shape-not-colour fits the fence. C's counts answer "how many outclassed"
-without a second row. D and E name verdicts or plot money against play, which drifts toward advice and
-away from the row where the price is set.
+| Option | Mockup | What it is | Cost |
+|---|---|---|---|
+| D. Drift lanes | `riftbound-signal-blind-1` | Four lanes per row. | Verdict words read as advice; a green lane breaks the fences. |
+| E. Field plot | `riftbound-signal-blind-2` | Price against deck share, with a Ledger of four bands. | Plot marks crowd under $1. |
+| N1. Money river | `riftbound-signal-analysis-blind-1` | Dollars held, flowing by group. A Workbench concept beside it. | Hatching for unread cards. |
+| N2. Play workbench | `riftbound-signal-analysis-informed-1` | Money bar and group table, "since last week" tiles, a price-against-play plot, a card read pane, and a hand-off to Pricing. | Two tiles need last week's file kept. |
+| N3. Selection tray | `riftbound-signal-analysis-directed-1` | Few large linked panels; a tray holds the selection; one press sends it to Pricing. | The hand-off sends named cards, not a live filter. |
+
+The analysis layer is a new screen. Banchi's rule is that nothing is built until a screen reaches it, so
+it needs its own nav entry, its own spec and its own build lane. It never changes a price. A selection
+made there reaches Pricing through the one selection grammar (`pipeline/selection.py`, D180: a press
+names the cards).
+
+**Recommendation: A for the row, with C's counts inside the FilterBar facet; N2 for the analysis layer,
+built later, with its own spec.** A adds no column and no row height. N2 answers "where does my money sit"
+and "what changed this week", and its wording stays inside the fences. D is not recommended (verdict
+words, green). R3's unmarked unknown rows are the risk the fences name.
 
 ### The signal file (what the research session writes)
 
