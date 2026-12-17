@@ -1,0 +1,21 @@
+{
+  "_about": "THE SHRINKING PENDING LIST for `layout-checks.spec.ts`. KEY SHAPE: route -> check -> finding key -> the lane that owes the fix. The check is `layout-overlap` or `layout-clip`. The finding key is the finding's own key as the spec prints it: the layer's or the clipped element's tag and first class, then the first 40 characters of the text. An entry excuses that ONE finding at both widths; a new finding on the same route is still red. The spec also fails on a listed entry that matches nothing this run (stale: delete it). `#/pricing` is never listed: the shape test refuses it. A lane that fixes its screen deletes its own entries in the same commit.",
+  "#/capture": {
+    "layout-overlap": {
+      "div.capture-open C": "housekeeping",
+      "div.capture-open Capture": "housekeeping",
+      "div.capture-open Locked": "housekeeping",
+      "div.capture-open Section": "housekeeping",
+      "div.capture-open [": "housekeeping",
+      "div.capture-open ]": "housekeeping"
+    }
+  },
+  "#/revenue": {
+    "layout-overlap": {
+      "div.bn-pick-panel $0.00": "housekeeping",
+      "div.bn-pick-panel 3": "housekeeping",
+      "div.bn-pick-panel Breakdown": "housekeeping",
+      "div.bn-pick-panel Foil": "housekeeping"
+    }
+  }
+}
