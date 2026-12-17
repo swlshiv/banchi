@@ -64,6 +64,9 @@
   color: var(--bn-ink-2);
 }
 .pricing-rule-when { color: var(--bn-ink-3); }
+.pricing-fineprint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1) var(--bn-4); min-width: 0; }
+.pricing-fineprint:empty { display: none; }
+.pricing-fineprint .pricing-unreachable { margin-left: auto; white-space: nowrap; }
 .pricing-unreachable {
   display: flex;
   align-items: flex-start;

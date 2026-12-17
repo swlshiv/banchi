@@ -3677,11 +3677,6 @@ export function Pricing() {
           return readView ? moves : <PricesAsOf state={refresh.state} refused={refresh.refused} onPress={refresh.press}>{moves}</PricesAsOf>
         })()}
         {ruleLine}
-        {valueLine === null || readView ? null : (
-          <p className="pricing-value-line">
-            Value line <Money value={Number(valueLine)} />. A card worth this or more waits for you.
-          </p>
-        )}
         {readOnly || sheet === null ? null : readLine}
         {/* UN-11: outlives the toast, and a reload. Gone once a send has carried a cleared
             SKU (`clear_built_on`) — the next read finds no `last_clear`. */}
@@ -3704,7 +3699,15 @@ export function Pricing() {
           </Notice>
         )}
         {/* WHAT NO PRESS CAN SEND IS ALWAYS NAMED, above the list and above its empty states, whether the rest of the list is open or not (D156). */}
-        {readView ? null : <UnreachableLine at={work?.unreachable ?? null} />}
+        {/* THE VALUE LINE AND THE EXCLUDED LINE SHARE ONE ROW of small print, so neither is a line of its own. */}
+        <div className="pricing-fineprint">
+          {valueLine === null || readView ? null : (
+            <p className="pricing-value-line">
+              Value line <Money value={Number(valueLine)} />. A card worth this or more waits for you.
+            </p>
+          )}
+          {readView ? null : <UnreachableLine at={work?.unreachable ?? null} />}
+        </div>
 
         {table !== null && table.length === 0 ? (
           readView ? (
@@ -3721,7 +3724,13 @@ export function Pricing() {
             facets={facets}
             value={facetPicks}
             onChange={setFacetPicks}
-            count={{ shown: drawn.reduce((sum, group) => sum + group.rows.length, 0), total: rows.length, noun: { one: 'item', many: 'items' } }}
+            count={{
+              /* "N of M" IS SAID ONLY WHILE A FILTER OR A SEARCH HIDES ROWS: at rest it is one line the page does not need. */
+              shown: filtering ? drawn.reduce((sum, group) => sum + group.rows.length, 0) : rows.length,
+              total: rows.length,
+              noun: { one: 'item', many: 'items' },
+              quietAtRest: true,
+            }}
             search={{ query, onChange: setQuery, placeholder: 'Name, set, number or SKU…', label: 'Search This List' }}
             action={keptPress}
             sort={{ options: sortOptions, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
