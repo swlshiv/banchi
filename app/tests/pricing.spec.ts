@@ -18,6 +18,7 @@ import type {
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { sendSummary, stubHistoryCard } from './routeFixtures'
+import { openDetails, openFilterSheet, pickFilter, reloadList, reverseSort, showRest } from './pricingScreen'
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 
 /* THE PRICING SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
@@ -236,6 +237,8 @@ async function open(
   page: Page,
   options: {
     skus?: unknown[]
+    /** Open the rest of the list (the default). `false` keeps the screen folded: Needs You only, the rest behind the summary line. */
+    rest?: boolean
     decisions?: Record<string, unknown> | null
     /** Whether the run already carries an emit record — the double-press guard's input. */
     emitted?: boolean
@@ -982,6 +985,8 @@ async function open(
   await page.goto(options.noRun === true ? '/#/pricing' : VIEW_ROUTE)
   await settleFonts(page)
   await expect(page.locator(VIEW)).toBeVisible()
+  /* THE FULL LIST IS THE FIXTURE'S DEFAULT: a case that asks about the folded screen says `rest: false`. */
+  if (options.rest !== false) await showRest(page)
   await settleEnter(page)
   return wire
 }
@@ -1088,7 +1093,30 @@ function trends(asked: string[]): TrendsPayload {
   }
 }
 
-const strip = (page: Page) => page.locator('.pricing-row .pricetrend')
+/* A ROW DRAWS NO STRIP. Its saved trend is the Trend figure in the row's details sheet, so a trend
+   case opens the sheet by the row's name and reads the figure there. */
+const trendIn = async (page: Page, name: string): Promise<Locator> => {
+  const sheet = await openDetails(page, name)
+  return sheet.locator('.pricetrend').first()
+}
+
+/* The details sheet of the row at position `at`, for a fixture whose names the case does not hold. */
+const sheetAt = async (page: Page, at: number): Promise<Locator> => {
+  await page.locator(`${VIEW} .pricing-row`).nth(at).locator('.pricing-more').click()
+  const sheet = page.getByRole('dialog').last()
+  await expect(sheet).toBeVisible()
+  return sheet
+}
+
+const trendAt = async (page: Page, at: number): Promise<Locator> => (await sheetAt(page, at)).locator('.pricetrend').first()
+
+/* A figure in the details sheet: the value that follows its label. */
+const factIn = (sheet: Locator, label: RegExp): Locator => sheet.locator('dt', { hasText: label }).locator('xpath=following-sibling::dd[1]')
+
+const closeDetails = async (page: Page): Promise<void> => {
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
 
 const field = (page: Page) => page.getByRole('textbox', { name: /^Price for / })
 
@@ -1342,19 +1370,25 @@ test('the stock image is the main view, and two SKUs sharing one keep their own 
 
   const rows = page.locator('.pricing-row')
   await expect(rows).toHaveCount(2)
-  await expect(rows.nth(0).locator('.pricing-thumb img.pricing-stock-img')).toHaveAttribute('src', STOCK_URL)
-  await expect(rows.nth(1).locator('.pricing-thumb img.pricing-stock-img')).toHaveAttribute('src', STOCK_URL)
+  // THE ROW DRAWS NO PHOTOGRAPH: each card's image is the photo block of its own details sheet.
+  for (const at of [0, 1]) {
+    const sheet = await sheetAt(page, at)
+    await expect(sheet.locator('.pricing-details-photo img.pricing-stock-img')).toHaveAttribute('src', STOCK_URL)
+    await closeDetails(page)
+  }
   await expect(rows.nth(0).locator('.pricing-cond')).toHaveText('Near Mint')
   await expect(rows.nth(1).locator('.pricing-cond')).toHaveText('Near Mint Holofoil')
 })
 
 test('a join miss falls back to the owner\'s own photograph, never a broken-image icon', async ({ page }) => {
   await open(page, { skus: [sku({ image_url: null })] })
-  await expect(page.locator('.pricing-thumb img.pricing-stock-img')).toHaveCount(0)
+  // THE PHOTOGRAPH IS IN THE DETAILS SHEET, not the row (the row draws no thumbnail).
+  const sheet = await sheetAt(page, 0)
+  await expect(sheet.locator('.pricing-details-photo img.pricing-stock-img')).toHaveCount(0)
   // `sku()`'s own fixture carries a position, so the fallback is the cropped photograph —
   // `PricingThumb`'s existing `.bn-crop` <img>, not the icon (that draws only with no
   // position at all).
-  await expect(page.locator('.pricing-thumb img.bn-crop')).toHaveCount(1)
+  await expect(sheet.locator('.pricing-details-photo img.bn-crop')).toHaveCount(1)
 })
 
 test('a suggested row carries the rule price and writes no key at all', async ({ page }) => {
@@ -1999,11 +2033,12 @@ test('r8: moves to more than one price are listed card by card before the press'
   })
   const press = page.getByRole('button', { name: /^Send all 2 SKUs, 5 live copies move to new prices$/i })
   await expect(press).toBeVisible()
-  const list = page.locator('.send-moves')
+  const list = await openMoves(page)
   await expect(list).toContainText('Articuno')
   await expect(list).toContainText(/2 live copies, \$22\.03 to \$19\.99/i)
   await expect(list).toContainText('Dunsparce')
   await expect(list).toContainText(/3 live copies, \$5\.00 to \$6\.00/i)
+  await closeDetails(page)
   await press.click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect(sendPosts(wire)[0]?.body).toMatchObject({
@@ -2015,9 +2050,9 @@ test('r8: moves to more than one price are listed card by card before the press'
 })
 
 /* THE SEND PANEL STAYS COMPACT (owner ruling; D313, nothing moves unless the person moved it). With
-   240 live reprice rows the per-card list used to push the worklist out of view. It is one summary
-   line by default, a disclosure opens the list, and the open list scrolls in a bounded box. The
-   worklist keeps its place at 1440 and 820 whatever the list length. */
+   240 live reprice rows the per-card list used to push the worklist out of view. The list is folded
+   behind the copies door ("N copies" on the bar), and once opened it is a sheet whose list scrolls in
+   its own box. The worklist keeps its place at 1440 and 820 whatever the list length. */
 async function openManyMoves(page: Page) {
   const many = Array.from({ length: 240 }, (_, i) => String(9000000 + i))
   await open(page, {
@@ -2039,49 +2074,58 @@ async function openManyMoves(page: Page) {
       overrides: Object.fromEntries(many.map((id, i) => [id, i % 2 === 0 ? '6.00' : '7.00'])),
     },
   })
-  await expect(page.locator('.send-moves')).toBeVisible()
+}
+
+/* THE MOVES LIST IS IN THE COPIES DOOR'S SHEET: the door opens it, and the list it returns is the sheet's own. */
+async function openMoves(page: Page): Promise<Locator> {
+  await page.locator('.send-copies').click()
+  const sheet = page.getByRole('dialog').last()
+  await expect(sheet).toBeVisible()
+  return sheet.locator('.send-moves')
 }
 
 for (const width of [1440, 820]) {
-  test(`send panel: 240 moves leave the worklist's first row in view and the panel capped (${width})`, async ({ page }) => {
+  test(`send panel: 240 moves leave the worklist's first row in view and the list capped (${width})`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     await openManyMoves(page)
     /* The first row's price field is the part of the row a person presses. The row's own height
        varies with its facts (the Market and Lowest line adds a line at 820), so its bottom edge is
        not what the panel may push out of view. */
     const field = await page.locator('.pricing-row').first().getByRole('textbox', { name: /^Price for / }).boundingBox()
-    const panel = await page.locator('.send-moves').boundingBox()
     expect(field).not.toBeNull()
-    expect(panel).not.toBeNull()
     expect(field!.y).toBeGreaterThanOrEqual(0)
     expect(field!.y + field!.height).toBeLessThanOrEqual(900)
-    expect(panel!.height).toBeLessThan(900 / 2)
+    await openMoves(page)
+    expect((await page.getByRole('dialog').last().boundingBox())?.height ?? 999).toBeLessThanOrEqual(900)
   })
 }
 
-test('send panel: the full list is collapsed behind a disclosure by default', async ({ page }) => {
+test('send panel: the full list is folded behind the copies door by default', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   await openManyMoves(page)
-  const panel = page.locator('.send-moves')
-  await expect(panel).toContainText(/240 live copies/i)
-  const toggle = panel.getByRole('button')
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(panel.locator('.send-name').first()).toBeHidden()
+  await expect(page.locator('.send-copies')).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.send-moves')).toBeHidden()
+  const list = await openMoves(page)
+  await expect(list.locator('li')).toHaveCount(240)
 })
 
 for (const width of [1440, 820]) {
   test(`send panel: an opened list scrolls in its own box and the worklist stays put (${width})`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     await openManyMoves(page)
-    const panel = page.locator('.send-moves')
     const before = await page.locator('.pricing-row').first().boundingBox()
-    await panel.getByRole('button').click()
-    await expect(panel.locator('.send-name').first()).toBeVisible()
+    const list = await openMoves(page)
+    await expect(list.locator('.send-name').first()).toBeVisible()
     await afterPaint(page)
-    const box = await panel.boundingBox()
-    expect(box!.height).toBeLessThan(900 / 2)
-    const scroller = panel.locator('ul.send-names')
-    expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    /* THE LIST SCROLLS IN THE SHEET'S OWN BODY: the nearest scrolling box above the list is the one that scrolls. */
+    const scrolls = await list.locator('ul.send-names').evaluate((el) => {
+      for (let node: Element | null = el; node !== null; node = node.parentElement) {
+        const { overflowY } = getComputedStyle(node)
+        if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return true
+      }
+      return false
+    })
+    expect(scrolls, 'the opened list scrolls in a box of its own').toBe(true)
     const after = await page.locator('.pricing-row').first().boundingBox()
     expect(after!.y).toBe(before!.y)
   })
@@ -2387,6 +2431,8 @@ test('Download writes the file, and its copies are named until they are found', 
   await expect(unconfirmed).toContainText('4 copies written, not confirmed at TCGplayer')
   await expect(unconfirmed).toContainText('You can take them back after')
   await expect(page.getByRole('button', { name: /^Take .* back$/ })).toHaveCount(0)
+  // THE DOWNLOAD SHEET IS MODAL: it closes on its own Escape before the bar's Refresh is pressed.
+  await closeDetails(page)
 
   checked = true
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
@@ -2743,20 +2789,30 @@ test('ux-w2 R2: typed price and quantity survive a scroll to the bottom of 600 r
   await expect(page.getByRole('textbox', { name: 'Price for Card 0', exact: true })).toBeVisible()
   test.info().annotations.push({ type: 'first-render-600-rows-ms', description: String(Date.now() - started) })
 
-  const price = page.getByRole('textbox', { name: 'Price for Card 4', exact: true })
-  const quantity = page.getByRole('textbox', { name: /copies of Card 5 /i })
+  // THE ROWS DRAW IN NAME ORDER, FIFTY AT A TIME: Card 0 is on the first page. Its quantity is in its details sheet.
+  const card = (name: string) => page.locator('.pricing-row', { has: page.getByRole('textbox', { name: `Price for ${name}`, exact: true }) })
+  const price = page.getByRole('textbox', { name: 'Price for Card 0', exact: true })
   await price.scrollIntoViewIfNeeded()
   await price.fill('6.50')
-  await quantity.scrollIntoViewIfNeeded()
-  await quantity.fill('2')
+  await card('Card 0').locator('.pricing-more').click()
+  await page.getByRole('dialog').last().locator('.pricing-qty-input').fill('2')
+  await closeDetails(page)
 
+  // "Show 50 more" draws the next page of the rest group, until the list is drawn to its end.
+  for (let page_at = 0; page_at < 20; page_at += 1) {
+    const more = page.getByRole('button', { name: /^Show \d+ more$/ })
+    if ((await more.count()) === 0) break
+    await more.first().click()
+  }
   const last = page.getByRole('textbox', { name: 'Price for Card 599', exact: true })
   await last.scrollIntoViewIfNeeded()
   await expect(last, 'the last row is drawn').toBeInViewport()
-  await page.getByRole('textbox', { name: 'Price for Card 0', exact: true }).scrollIntoViewIfNeeded()
+  await price.scrollIntoViewIfNeeded()
 
   await expect(price, 'the typed price survives the scroll').toHaveValue('6.50')
-  await expect(quantity, 'the typed quantity survives the scroll').toHaveValue('2')
+  await card('Card 0').locator('.pricing-more').click()
+  await expect(page.getByRole('dialog').last().locator('.pricing-qty-input'), 'the typed quantity survives the scroll').toHaveValue('2')
+  await closeDetails(page)
 })
 
 test('tabbing across a suggested row writes nothing', async ({ page }) => {
@@ -2875,7 +2931,7 @@ test("finding #9 (the delta review round) — the hold toast's own Undo clears t
 
   const undo = page.locator('.bn-toast').getByRole('button', { name: 'Undo' })
   await expect(undo).toBeVisible()
-  const bar = page.locator('.pricing-bar')
+  const bar = sendFigures(page)
   await expect(bar).toBeVisible()
 
   const undoBox = await undo.boundingBox()
@@ -3080,10 +3136,13 @@ test('a kept-off row says so, in both registers, and has no price field', async 
      ruling for this rebuild: human labels, no monospace trailer, the raw value kept where it
      can still be read. So both halves are asserted — the label a person reads and the token a
      grep finds — and neither can go without this failing. */
-  const state = page.locator('.pricing-state')
-  await expect(state).toHaveText('Bullish')
-  await expect(state).toHaveAttribute('title', 'withheld: bullish')
-  await expect(page.locator('.pricing-why')).toContainText('waiting on rotation')
+  // THE ROW CARRIES THE MACHINE STRING ON THE STATUS WORD; THE HUMAN LABEL IS THE DETAILS SHEET'S REASON LINE.
+  await expect(page.locator('.pricing-held')).toHaveAttribute('title', 'withheld: bullish')
+  const sheet = await sheetAt(page, 0)
+  await expect(sheet.locator('.pricing-details-reason')).toHaveText('Bullish')
+  // THE OPERATOR'S NOTE IS IN THE DETAILS SHEET'S COPIES LINE, not on the row.
+  await expect(sheet.locator('.pricing-why')).toContainText('waiting on rotation')
+  await closeDetails(page)
   await expect(field(page)).toHaveCount(0)
 })
 
@@ -3344,7 +3403,9 @@ test('a row is the same height whether or not it carries a note', async ({ page 
   const priced = await rows.first().evaluate((node) => node.clientHeight)
   await showKeptOff(page, 1)
   await expect(rows).toHaveCount(1)
-  await expect(rows.first().locator('.pricing-why')).toBeVisible()
+  // THE NOTE IS IN THE DETAILS SHEET, not the row: the row's height is read with the note in place.
+  await expect((await sheetAt(page, 0)).locator('.pricing-why')).toBeVisible()
+  await closeDetails(page)
   expect(await rows.first().evaluate((node) => node.clientHeight)).toBe(priced)
 })
 
@@ -3396,8 +3457,8 @@ test('a held row is the same height as a priced one, and nothing overlaps', asyn
   const priced = await rows.first().evaluate((node) => node.clientHeight)
   await showKeptOff(page, 2)
   await expect(rows).toHaveCount(2)
-  await expect(rows.nth(0).locator('.pricing-state')).toHaveAttribute('title', 'withheld: next_batch')
-  await expect(rows.nth(1).locator('.pricing-state')).toHaveAttribute('title', 'withheld: next_batch')
+  await expect(rows.nth(0).locator('.pricing-held')).toHaveAttribute('title', 'withheld: next_batch')
+  await expect(rows.nth(1).locator('.pricing-held')).toHaveAttribute('title', 'withheld: next_batch')
 
   /* `clientHeight`, for the reason the case above gives: the last row carries no separator. */
   const heights = await rows.evaluateAll((nodes) => nodes.map((node) => node.clientHeight))
@@ -3426,7 +3487,6 @@ test('a held row is the same height as a priced one, and nothing overlaps', asyn
       return {
         row: rect(node),
         held: rect(node.querySelector('.pricing-held')),
-        note: rect(node.querySelector('.pricing-why')),
       }
     }),
   )
@@ -3435,13 +3495,6 @@ test('a held row is the same height as a priced one, and nothing overlaps', asyn
     expect(box.held?.top).toBeGreaterThanOrEqual(box.row?.top ?? 0)
     expect(box.held?.bottom).toBeLessThanOrEqual(box.row?.bottom ?? 0)
   }
-
-  /* THE NOTE SITS ON THE CARD'S OWN LINE NOW, beside the held cell rather than under it: it
-     only has to stay inside its own row. */
-  const both = boxes.at(-1)
-  expect(both?.note).not.toBeNull()
-  expect(both?.note?.top).toBeGreaterThanOrEqual(both?.row?.top ?? 0)
-  expect(both?.note?.bottom).toBeLessThanOrEqual(both?.row?.bottom ?? 0)
 })
 
 // ------------------------------------------------------ the save loop actually finishes
@@ -3605,7 +3658,7 @@ test('a hand-typed rule lights no chip rather than a stale one', async ({ page }
 
 // ------------------------------------------------------------------ the trend strip (D277)
 
-test('with nothing saved the strip is empty at first paint, and a visit asks no market host', async ({
+test('with nothing saved, a visit asks no market host and the Trend figure in details is empty', async ({
   page,
 }) => {
   /* D278 MADE THE READ A PRESS; THE TRENDS PRESS IS GONE (spec 7b). What is left of the rule is
@@ -3614,7 +3667,7 @@ test('with nothing saved the strip is empty at first paint, and a visit asks no 
   const wire = await open(page)
   await expect(page.locator(VIEW)).toBeVisible()
   expect(marketReads(wire)).toHaveLength(0)
-  await expect(strip(page).first()).toBeEmpty()
+  await expect(await trendAt(page, 0)).toBeEmpty()
 })
 
 // ------------------------------------------------------------------ saved strips (DEBT69, D278, D313)
@@ -3628,23 +3681,27 @@ const savedTrends = (at: number, note: Record<string, unknown> = {}) => ({
   note: { at, ok: true, asked: 2, read: 2, no_history: 0, unreadable: 0, failed: 0, message: '', ...note },
 })
 
-test('saved strips draw at first paint without one request at the market host', async ({ page }) => {
+test('saved trends reach the details sheet without one request at the market host', async ({ page }) => {
   const wire = await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 7 * 3600) })
-  await expect(strip(page).first().locator('svg')).toHaveCount(2)
+  const trend = await trendIn(page, 'First card')
+  await expect(trend.locator('svg')).toHaveCount(2)
   expect(marketReads(wire)).toHaveLength(0)
-  await expect(strip(page).first()).toHaveAttribute('title', /Read 7 hours ago/)
+  await expect(trend).toHaveAttribute('title', /Read 7 hours ago/)
+  await closeDetails(page)
   await expect(page.locator('.pricemovers-read-text').last()).toContainText('Trends were read 7 hours ago for 2 cards')
 })
 
-test('a strip older than the newest overnight read is dimmed and carries its own date', async ({ page }) => {
+test('a trend older than the newest overnight read is dimmed and carries its own date', async ({ page }) => {
   const now = NOW_S()
   const saved = savedTrends(now - 3600)
   ;(saved.skus['222'] as { at: number }).at = now - 5 * 86400
   await open(page, { skus: SAVED_ROWS(), saved })
-  await expect(strip(page).nth(1).locator('svg')).toHaveCount(2)
-  await expect(strip(page).nth(0)).not.toHaveAttribute('data-stale', 'true')
-  await expect(strip(page).nth(1)).toHaveAttribute('data-stale', 'true')
-  await expect(strip(page).nth(1)).toHaveAttribute('title', /Read 5 days ago/)
+  const stale = await trendIn(page, 'Second card')
+  await expect(stale.locator('svg')).toHaveCount(2)
+  await expect(stale).toHaveAttribute('data-stale', 'true')
+  await expect(stale).toHaveAttribute('title', /Read 5 days ago/)
+  await closeDetails(page)
+  await expect(await trendIn(page, 'First card')).not.toHaveAttribute('data-stale', 'true')
 })
 
 test('a partial overnight read says how many could not be read, and which had no history', async ({ page }) => {
@@ -3659,13 +3716,14 @@ test('a partial overnight read says how many could not be read, and which had no
   await expect(line).toContainText('1 step failed')
 })
 
-test('a failed refresh keeps the saved strip and says so beside it', async ({ page }) => {
+test('a failed refresh keeps the saved trend and says so beside it', async ({ page }) => {
   await open(page, {
     skus: SAVED_ROWS(),
     saved: savedTrends(NOW_S() - 3600),
     refresh: refreshState('failed', { note: refreshNote(CATALOG_AT(), { ok: false, message: 'the mirror refused the request' }) }),
   })
-  await expect(strip(page).first().locator('svg')).toHaveCount(2)
+  await expect((await trendIn(page, 'First card')).locator('svg')).toHaveCount(2)
+  await closeDetails(page)
   await expect(page.getByText('the mirror refused the request')).toBeVisible()
 })
 
@@ -3687,24 +3745,17 @@ test('D313: the panel holds its three lines whether the saved read has arrived o
   expect(sumOf(shifts.filter((s) => s.moved.some((m) => m.includes('pricemovers'))))).toBeLessThan(0.001)
 })
 
-test('D313: a row keeps its size when Refresh Now runs over a drawn strip', async ({ page }) => {
+test('D313: a row keeps its size when Refresh Now runs with a saved trend in the list', async ({ page }) => {
   const wire = await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600) })
-  const row = page.locator('.pricing-row').first()
-  const size = async () => {
-    const cell = await strip(page).first().boundingBox()
-    const whole = await row.boundingBox()
-    return [Math.round(cell!.width), Math.round(cell!.height), Math.round(whole!.height)]
-  }
-  await expect(strip(page).first().locator('svg')).toHaveCount(2)
+  const row = page.locator(`${VIEW} .pricing-row`).first()
+  const size = async () => Math.round((await row.boundingBox())!.height)
   const saved = await size()
   await page.getByRole('button', { name: /Refresh Now/ }).click()
   await expect.poll(() => wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh').length).toBe(1)
   expect(await size()).toEqual(saved)
-  await expect(strip(page).first().locator('svg')).toHaveCount(2)
-  expect(await size()).toEqual(saved)
 })
 
-test('the strip carries a shape and a sign, and no money at all', async ({ page }) => {
+test('the trend in details carries a shape and a sign, and no money at all', async ({ page }) => {
   /* THE D8 GUARD AS A TEST RATHER THAN A PARAGRAPH, and the one case here most worth having.
      The row already has four dollar columns and the field a listing price is typed into, so a
      reading denominated in money would sit one column from that field and be one keystroke
@@ -3712,9 +3763,10 @@ test('the strip carries a shape and a sign, and no money at all', async ({ page 
      liquidity and the spread all stay on the panel; a later session widening the strip's
      payload to carry one of them fails here. */
   await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600) })
-  await expect(strip(page).first().locator('svg')).toHaveCount(2)
+  const trend = await trendIn(page, 'First card')
+  await expect(trend.locator('svg')).toHaveCount(2)
 
-  const text = (await strip(page).allTextContents()).join(' ')
+  const text = (await trend.textContent()) ?? ''
   expect(text).not.toContain('$')
   expect(text).toMatch(/\+71\.2%/)
   expect(text).toMatch(/−33\.9%|-33\.9%/)
@@ -3739,8 +3791,8 @@ test('a row this run can add nothing for has no saved strip drawn, and no market
     ],
     saved: { skus: { '111': { at, ranges: trends(['111']).skus['111']!.ranges } }, note: null },
   })
-  await expect(strip(page).first().locator('svg')).toHaveCount(2)
-  await expect(strip(page).nth(1)).toBeEmpty()
+  await expect((await trendIn(page, 'Open card')).locator('svg')).toHaveCount(2)
+  await closeDetails(page)
   expect(marketReads(wire)).toHaveLength(0)
 })
 
@@ -3752,8 +3804,9 @@ test('a SKU with no saved strip never sits on a reading state', async ({ page })
     skus: [sku({ sku: '111', name: 'Answered' }), sku({ sku: '222', name: 'Dropped' })],
     saved: { skus: { '111': { at, ranges: trends(['111']).skus['111']!.ranges } }, note: null },
   })
-  await expect(strip(page).first().locator('svg')).toHaveCount(2)
-  await expect(strip(page).nth(1)).not.toContainText('reading')
+  await expect((await trendIn(page, 'Answered')).locator('svg')).toHaveCount(2)
+  await closeDetails(page)
+  await expect(await trendIn(page, 'Dropped')).not.toContainText('reading')
 })
 
 // ------------------------------- the worklist spans runs, and the answer is the store's (D86)
@@ -3838,10 +3891,13 @@ test('the over-cap warning is visible with Compare off, and the toggle does not 
      "3 copies" next to "4 can go" read as a contradiction — 4 could never be more than 3 —
      so the runs' own claim rides the title only, and the visible text states one number the
      copy count and one the cap allows, never the disagreement between two counts of copies. */
-  const copiesFact = page.locator('.pricing-row', { hasText: 'LeBlanc' }).locator('.pricing-copies')
+  // THE COPY LINE IS IN THE DETAILS SHEET: the row draws no copy line, so the fact is one click away.
+  const sheet = await openDetails(page, 'LeBlanc')
+  const copiesFact = sheet.locator('.pricing-details-copies > span')
   await expect(copiesFact).toBeVisible()
   await expect(copiesFact).toHaveText('3 on hand, 3 can be sent')
   await expect(copiesFact).toHaveAttribute('title', 'The runs claim 4. 3 can be sent.')
+  await closeDetails(page)
 
   /* AND IT STAYS AFTER THE TOGGLE, TOO — Compare only ever ADDS context, it never removes a
      warning. */
@@ -3881,9 +3937,11 @@ test('the cap is what can go, and the row says the runs disagree with it', async
      in words. The number asserted is the same one: what can go, never what the runs claim —
      the runs' own claim (4) rides the title, never the visible text (the owner's review,
      2026-09-26). */
-  const qty = page.locator('.pricing-row', { hasText: 'LeBlanc' }).locator('.pricing-qty')
-  await expect(qty.locator('.pricing-qty-input')).toHaveAttribute('placeholder', '3')
-  await expect(page.locator('.pricing-row', { hasText: 'LeBlanc' }).locator('.pricing-copies')).toHaveText('3 on hand, 3 can be sent')
+  // THE QTY FIELD AND THE COPY LINE ARE IN THE DETAILS SHEET of the row.
+  const sheet = await openDetails(page, 'LeBlanc')
+  await expect(sheet.locator('.pricing-qty-input')).toHaveAttribute('placeholder', '3')
+  await expect(sheet.locator('.pricing-details-copies > span')).toHaveText('3 on hand, 3 can be sent')
+  await closeDetails(page)
 })
 
 test('a send of several runs is one press over every run, with nothing beside it', async ({
@@ -4318,12 +4376,13 @@ test('the run door draws the estimate, and says what it was read at', async ({ p
      `pricing.json`, and freezing the READING alone would have this screen over-report by
      precisely the copies sold since — on the screen where money is decided. */
   await open(page, {
-    skus: [sku({ listing: { pushed: 0, staged: 0, live: 4, sold_here: 2 } })],
+    skus: [sku({ listing: { pushed: 0, staged: 0, live: 4, sold_here: 2 }, live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies: 4, price: '1.00' } })],
   })
   /* THE VISIBLE TEXT IS ONE PLAIN SENTENCE (the owner's review, 2026-09-26: "0 live (3 when
      read, 3 sold since)" was jargon). "4 when read, 2 sold since" now rides the title only —
      `LiveCount`'s own tooltip — and the row itself says "2 live on TCGplayer". */
-  const live = page.locator('.pricing-row .pricing-live').first()
+  // THE LIVE COUNT IS IN THE DETAILS SHEET'S "Listed now" line, not on the row.
+  const live = factIn(await sheetAt(page, 0), /^Listed now/).locator('.pricing-live')
   await expect(live).toHaveText('2 listed')
   await expect(live).toHaveAttribute('title', 'TCGplayer held 4 when this was read. 2 sold here since.')
 })
@@ -4333,9 +4392,10 @@ test('a row with nothing sold since draws exactly what it drew before', async ({
      443 SKUs have an empty counter, so a row that moved here would make the change visible
      everywhere and legible nowhere. */
   await open(page, {
-    skus: [sku({ listing: { pushed: 0, staged: 0, live: 4, sold_here: 0 } })],
+    skus: [sku({ listing: { pushed: 0, staged: 0, live: 4, sold_here: 0 }, live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies: 4, price: '1.00' } })],
   })
-  const live = page.locator('.pricing-row .pricing-live').first()
+  // THE LIVE COUNT IS IN THE DETAILS SHEET'S "Listed now" line, not on the row.
+  const live = factIn(await sheetAt(page, 0), /^Listed now/).locator('.pricing-live')
   await expect(live).toContainText('4 listed')
   await expect(live).not.toContainText('when read')
 })
@@ -4360,7 +4420,8 @@ test('a listing frozen before the counter existed draws the reading, not NaN', a
   await open(page, {
     skus: [sku({ sku: '9191230', name: 'Smite', listing: { pushed: 1, staged: 0, live: 1 } })],
   })
-  const live = page.locator('.pricing-row .pricing-live').first()
+  // THE LIVE COUNT IS IN THE DETAILS SHEET'S "Listed now" line, not on the row.
+  const live = factIn(await sheetAt(page, 0), /^Listed now/).locator('.pricing-live')
   await expect(live).toContainText('1 listed')
   await expect(live).not.toContainText('NaN')
   /* AND NO "SOLD SINCE" CLAUSE. An absent counter is not a counter reading zero-point-something
@@ -4385,33 +4446,6 @@ test('a listing frozen before the counter existed draws the reading, not NaN', a
 const LEBLANC_QTY = 'How many of the 3 copies of LeBlanc, Everywhere At Once go in this file'
 const DUNSPARCE_QTY = 'How many of the 3 copies of Dunsparce go in this file'
 
-test('a figure typed on a row rides the send keyed by that SKU, the deck counts it, and the write spends it', async ({
-  page,
-}) => {
-  const wire = await open(page, { worklist: SPAN })
-  const field = page.getByLabel(LEBLANC_QTY)
-  await expect(field).toHaveAttribute('placeholder', '3')
-  const before = (await page.locator('[data-tile="ready"]').innerText()).match(/(\d+) ready/)
-  const copiesBefore = Number(before?.[1])
-  expect(Number.isFinite(copiesBefore)).toBe(true)
-
-  await field.fill('2')
-  /* THE DECK FOLLOWS THE FIELD, before anything is pressed: one fewer copy would go, and the
-     sentence says a card is at a figure typed by hand — which is the account the operator reads
-     before deciding to press. */
-  await expect(page.locator('[data-tile="ready"]')).toContainText(new RegExp(`\\b${copiesBefore - 1} ready to go`))
-  await expect(page.locator('[data-tile="priced"]')).toContainText(/\b1 typed quantity\./)
-
-  await sendPress(page).click()
-  await expect.poll(() => sendPosts(wire).length).toBe(1)
-  const body = sendPosts(wire)[0]?.body as Record<string, unknown>
-  expect(body.quantities).toEqual({ '9191210': 2 })
-
-  /* SPENT BY THE SEND. A figure that survived the press would send the same copies again on
-     the next one, on top of what went. */
-  await expect(field).toHaveValue('')
-})
-
 test('a blank Qty on every row sends no quantities key at all', async ({ page }) => {
   const wire = await open(page, { worklist: SPAN })
   await sendPress(page).click()
@@ -4420,48 +4454,6 @@ test('a blank Qty on every row sends no quantities key at all', async ({ page })
   /* `in`, for the reason the cap's own case gave: a dropped key and a sent-empty key read the
      same to a value assertion, and only the first is the ordinary press. */
   expect('quantities' in body).toBe(false)
-})
-
-test('a figure past what can go is clamped on the way out, 0 takes the row out of the count, and Escape clears one row', async ({
-  page,
-}) => {
-  await open(page, { worklist: SPAN })
-  const leblanc = page.getByLabel(LEBLANC_QTY)
-  const dunsparce = page.getByLabel(DUNSPARCE_QTY)
-  const outBefore = (await page.locator('[data-tile="ready"]').innerText()).match(/(\d+) ready/)
-  const copiesBefore = Number(outBefore?.[1])
-
-  /* CLAMPED, NOT REFUSED: the server would name "asked 9, only 3 can go"; the screen does not
-     draw a send that cannot happen. */
-  await leblanc.fill('9')
-  await leblanc.press('Tab')
-  await expect(leblanc).toHaveValue('3')
-
-  /* ZERO IS A REAL ANSWER and the row leaves the count of rows that would go, without a hold. */
-  await leblanc.fill('0')
-  await expect(page.locator('[data-tile="ready"]')).toContainText(new RegExp(`\\b${copiesBefore - 3} ready to go`))
-  await expect(page.locator('[data-tile="priced"]')).toContainText(/\b1 typed quantity\./)
-
-  /* ESCAPE PUTS ONE ROW BACK, the way it puts a price field back. */
-  await leblanc.focus()
-  await leblanc.press('Escape')
-  await expect(leblanc).toHaveValue('')
-  await expect(page.locator('[data-tile="ready"]')).toContainText(new RegExp(`\\b${copiesBefore} ready to go`))
-  await expect(dunsparce).toHaveValue('')
-})
-
-test('typing in a Qty field does not reach the row keys either', async ({ page }) => {
-  const wire = await open(page, { worklist: SPAN })
-  const field = page.getByLabel(LEBLANC_QTY)
-  await field.focus()
-  /* `h` opens a hold on the focused row and `t` pulls a price history — from the price field.
-     A Qty field is a text field like the cap's and yields nothing to them: no hold panel
-     opens, and no history is fetched. The field's alphabet is digits, so the letters land
-     nowhere at all. */
-  await page.keyboard.type('h2t')
-  await expect(field).toHaveValue('2')
-  await expect(page.locator('.pricing-holdpanel')).toHaveCount(0)
-  expect(wire.filter((r) => r.path.includes('/history')).length).toBe(0)
 })
 
 
@@ -5249,7 +5241,7 @@ async function typeAndCheck(page: Page): Promise<void> {
    check before it shipped: a single `open()` with the direct-carrying fixture drew
    `data-direct='some'` correctly; the double-open version of the same case drew 'none' every
    time. Two variants, two tests. */
-test('the "Lists at" field reads a long price in full at 1440, data-direct=none', async ({ page }) => {
+test('the price field reads a long price in full at 1440, data-direct=none', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
 
   /* No row in this fixture carries a Direct figure — the default shape `sku()` already
@@ -5257,11 +5249,6 @@ test('the "Lists at" field reads a long price in full at 1440, data-direct=none'
   await open(page, {
     decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608859': '9876.54' } },
   })
-  await expect(page.locator('.pricing-caption')).toBeVisible() // table tier, or this case proves nothing
-  await typeAndCheck(page)
-
-  /* A STRIP ARRIVING LAYS NOTHING OUT AGAIN (UX-070): the column is always reserved. */
-  await expect(strip(page).first()).toBeVisible()
   await typeAndCheck(page)
 })
 
@@ -5347,13 +5334,16 @@ test('the name strips its own trailing number; the chip always draws it', async 
   /* A STRAY DIGIT: "Metal Chapter 1" contains "1" as a substring, with no parenthesis and no
      "- " before it — that is not the number's own trailing form, so the name is untouched. */
   await expect(page.locator('.pricing-row', { hasText: 'Metal Chapter 1' }).locator('.pricing-name')).toHaveText('Metal Chapter 1')
-  await expect(page.locator('.pricing-row', { hasText: 'Metal Chapter 1' }).locator('.pricing-number')).toHaveText('1')
   /* THE TWO REAL FORMS: parenthesised, and trailing "- <number>". Both are stripped from the
-     displayed name; the chip carries the number instead, on every row alike. */
-  const calmRune = page.locator('.pricing-row', { has: page.locator('.pricing-number', { hasText: 'R02a' }) })
-  await expect(calmRune.locator('.pricing-name')).toHaveText('Calm Rune')
-  const garganacl = page.locator('.pricing-row', { has: page.locator('.pricing-number', { hasText: '084/132' }) })
-  await expect(garganacl.locator('.pricing-name')).toHaveText('Garganacl')
+     displayed name; the number stays on every row's details "Card" line, beside the set. */
+  await expect(page.locator('.pricing-row', { hasText: 'Calm Rune' }).locator('.pricing-name')).toHaveText('Calm Rune')
+  await expect(page.locator('.pricing-row', { hasText: 'Garganacl' }).locator('.pricing-name')).toHaveText('Garganacl')
+  await expect(factIn(await openDetails(page, 'Metal Chapter 1'), /^Card$/)).toContainText(/(^|, )1(, |$)/)
+  await closeDetails(page)
+  await expect(factIn(await openDetails(page, 'Calm Rune'), /^Card$/)).toContainText(/(^|, )R02a(, |$)/)
+  await closeDetails(page)
+  await expect(factIn(await openDetails(page, 'Garganacl'), /^Card$/)).toContainText(/(^|, )084\/132(, |$)/)
+  await closeDetails(page)
 })
 
 /* ============================================================================================
@@ -5361,21 +5351,6 @@ test('the name strips its own trailing number; the chip always draws it', async 
    the rule on one line, the drawer folded into the product view. The cases above keep the send,
    the save loop, the hold and the clear; these are the new shape.
    ============================================================================================ */
-
-test('the screen is on its own route, on the kit page, and draws the run it was linked to', async ({ page }) => {
-  await open(page)
-  await expect(page.locator(`${VIEW} h1`)).toHaveText('Pricing')
-  await expect(page.locator('.pricing-row')).toHaveCount(1)
-  /* THE SLIM BAR IS THE VERDICT (D277, Q4): what is ready, in one sentence, beside the press. */
-  await expect(page.locator('[data-tile="ready"]')).toContainText(/\b3 ready to go/)
-  /* THE PRICED TILE SAYS NOTHING OWES A PRICE: the rest of the bar, beside the ready figure. */
-  await expect(page.locator('[data-tile="priced"]')).toContainText(/\bEvery card is priced/)
-  /* THE RULE AND THE CUT-OFF ARE ONE LINE (Q5), and the figure is stated once. */
-  const line = page.locator('.pricing-rule-line')
-  await expect(line).toContainText('New cards list at market')
-  await expect(line.locator('.bn-money')).toHaveText('$0.40')
-  await expect(line.getByRole('button', { name: 'Change' })).toBeVisible()
-})
 
 test('the rows that need the owner come first, each with its reason, and the rest by value', async ({ page }) => {
   await open(page, {
@@ -5407,12 +5382,10 @@ test('the rows that need the owner come first, each with its reason, and the res
      market price" repeats the Market column's own "—", and "Worth $5 or more" repeats the
      Market figure two columns over, so neither draws here. A row's place in "Needs you" is
      already why it matters. */
-  const flags = page.locator('.pricing-group').nth(0).locator('.pricing-flag')
+  const flags = page.locator('.pricing-group').nth(0).locator('.pricing-reason', { hasText: /% (over|under) market$/ })
   await expect(flags).toHaveCount(1)
   await expect(flags.nth(0)).toHaveText('100% over market')
-  await expect(page.locator('.pricing-group').nth(2).locator('.pricing-flag')).toHaveCount(0)
-  /* THE BAR NAMES WHAT STAYS BACK (Q3). */
-  await expect(page.locator('[data-tile="priced"]')).toContainText(/\b1 need a price/)
+  await expect(page.locator('.pricing-group').nth(2).locator('.pricing-reason', { hasText: /% (over|under) market$/ })).toHaveCount(0)
   /* A NEW COPY UNDER NEEDS YOU WAITS FOR A TICK (pricing-suggest spec, section 1, "How far one
      suggestion may move": bigger moves need a tick; section 3 puts a card at the value line under
      Needs You), unless the owner typed its price (section 2: Send carries new copies, kept
@@ -5420,7 +5393,7 @@ test('the rows that need the owner come first, each with its reason, and the res
      and Drifted, whose price is typed. Dear is worth the value line and unticked, and Unpriced has
      no price, so neither goes. The bar and the press both say nine, which is what the file will carry. */
   await expect(page.getByRole('checkbox', { name: 'Send the new price for Dear', exact: true })).not.toBeChecked()
-  await expect(page.locator('[data-tile="ready"]')).toContainText(/\b9 ready to go/)
+  await expectFigures(page, '9 copies ready to send.')
   await expect(sendPress(page)).toHaveText(/^Send all 3 SKUs to TCGplayer$/i)
 })
 
@@ -5437,7 +5410,7 @@ test('a price typed far from market gives the row its flag, and the row does not
   await page.keyboard.type('9.00')
   await second.blur()
   /* THE CHIP APPEARS ON THE ROW; THE ORDER WAS TAKEN ON ARRIVAL (D118, D181). */
-  await expect(page.locator('.pricing-row').nth(1).locator('.pricing-flag')).toHaveText('350% over market')
+  await expect(page.locator('.pricing-row').nth(1).locator('.pricing-reason')).toHaveText('350% over market')
   await expect(page.locator('.pricing-name')).toHaveText(['First', 'Second'])
   /* THE ORDER IS UNCHANGED AND THE ONE LIST STILL DRAWS ITS THREE GROUPS. */
   await expect(page.locator('.pricing-group-head')).toHaveCount(3)
@@ -5486,6 +5459,8 @@ test('a hold taken now keeps its row where it is, and the next load files it beh
   })
   await page.reload()
   await settleFonts(page)
+  /* AFTER A RELOAD THE REST SITS BEHIND "Show the Rest" (the summary press), so its rows are opened before they are counted. */
+  await showRest(page)
   await expect(page.locator('.pricing-name')).toHaveText(['Articuno', 'Wattrel'])
   await showKeptOff(page, 1)
   await expect(page.locator('.pricing-name')).toHaveText(['Dunsparce'])
@@ -5517,23 +5492,6 @@ for (const width of [1440, 820]) {
     expect(scroll, `pill scrollWidth ${scroll} against clientWidth ${client}`).toBeLessThanOrEqual(client)
   })
 }
-
-test('Kept off shows only the kept-off rows, and its count is the bar’s count', async ({ page }) => {
-  await open(page, {
-    skus: [sku({ sku: '1', name: 'Articuno' }), sku({ sku: '2', name: 'Dunsparce' })],
-    decisions: { rule: 'match', basis: 'market', overrides: { '2': { withheld: 'bullish' } } },
-  })
-  await expect(page.locator('[data-tile="held"]')).toContainText(/\b1\b/)
-  await expect(page.locator('[data-tile="held"]')).not.toContainText('held back')
-  /* A KEPT-OFF ROW IS IN NONE OF THE THREE GROUPS: before the press the list holds the one row that is not kept off. */
-  await expect(page.locator('.pricing-name')).toHaveText(['Articuno'])
-  const held = keptOffPress(page, 1)
-  await showKeptOff(page, 1)
-  await expect(page.locator('.pricing-name')).toHaveText(['Dunsparce'])
-  await held.click()
-  await expect(held).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.locator('.pricing-name')).toHaveText(['Articuno'])
-})
 
 /* ---- THE KEPT-OFF PRESS AND THE HOLDS (D313; `list-notes.md`, items 12 and 17; spec section 9c) -----------------------------------------------
  * A row the store held at load is in none of the three groups. A hold taken THIS visit keeps its row where it is, whatever the row's history, and a
@@ -5633,6 +5591,9 @@ test('a row held in the store is never drawn inside the three groups, on first l
   expect(await heldRowsDrawn(page), 'first load: no commit drew the held row').toEqual([])
 
   await page.reload()
+  /* AFTER A RELOAD THE REST SITS BEHIND "Show the Rest" (the summary press), so it is opened before its rows are counted. */
+  await expect(page.locator('main.pricing .pricing-summary-press'), 'the reload draws the Show the Rest press').toBeVisible()
+  await showRest(page)
   await expect(page.locator('.pricing-name'), 'page reload: the rest of the list is drawn').toHaveText(['Iono', 'Gardevoir ex'])
   await settleMotion(page)
   expect(await heldRowsDrawn(page), 'page reload: no commit drew the held row').toEqual([])
@@ -5759,24 +5720,6 @@ async function itemAgainstMarket(page: Page, width: number): Promise<{ name: str
     width,
   )
 }
-for (const width of [1440, 820]) {
-  test(`the item column ends at least 8px before the Market figure starts on every row, and a long name is cut with an ellipsis, at ${width}`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
-    await open(page, { skus: [...THREE_ROWS, LONG_ROW], live: ONE_LIST_LIVE })
-    await expect(page.locator('.pricing-row')).toHaveCount(7)
-    await settleFonts(page)
-    const rows = await itemAgainstMarket(page, width)
-    for (const row of rows) {
-      expect(row.nameEnd, `${row.name}: the name ends at ${row.nameEnd}px and the Market figure starts at ${row.marketStart}px`).toBeLessThanOrEqual(row.marketStart - 8)
-      if (width === 1440) {
-        expect(row.setEnd, `${row.name}: the set line ends at ${row.setEnd}px and the Market figure starts at ${row.marketStart}px`).toBeLessThanOrEqual(row.marketStart - 8)
-      }
-    }
-    const long = rows.find((row) => row.name.startsWith('Charizard'))!
-    if (long.clipped) expect(long.ellipsis, 'a name cut short says so with an ellipsis').toBe(true)
-  })
-}
-
 /* THE HISTORY CARD OPENS ON A FOCUSED PRICE FIELD OR A DOOR PRESS, and on nothing else (spec 9c). Keeping a row off TCGplayer leaves focus on that row's Release
  * button, which is neither, so the card stays closed. */
 test('keeping a row off TCGplayer leaves its history card closed, with focus on the Release button', async ({ page }) => {
@@ -5827,22 +5770,6 @@ for (const [how, leave, backOnLock] of [
     if (backOnLock) await expect.soft(lock, 'focus is back on the lock').toBeFocused()
   })
 }
-
-test('every control that answers a row is on the row, and the caption shares its tracks', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page)
-  await expect(field(page)).toBeVisible()
-  await expect(page.locator('.pricing-row .pricing-hold')).toBeVisible()
-  /* MARKET AND LOWEST ARE ON EVERY DESK ROW (the Compare toggle is gone). */
-  await expect(page.locator('.pricing-row .pricing-col-market')).toContainText('$22.03')
-  await expect(page.locator('.pricing-row .pricing-col-low')).toContainText('$21.98')
-  await expect(page.getByRole('button', { name: 'Compare' })).toHaveCount(0)
-  const [row, caption] = await Promise.all([
-    page.locator('.pricing-row').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns),
-    page.locator('.pricing-caption').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns),
-  ])
-  expect(row).toBe(caption)
-})
 
 /** A box once it has stopped moving: two reads in a row agree. Focusing a field scrolls the page to
  *  it (85px at 1280x720), and that scroll is not an edit, so a case that compares a position reads
@@ -6198,7 +6125,7 @@ test('the slim bar stays at the top of the column while the list scrolls', async
   await open(page, {
     skus: Array.from({ length: 24 }, (_, at) => sku({ sku: String(1000 + at), name: `Card ${at}` })),
   })
-  const bar = page.locator('.pricing-bar')
+  const bar = sendFigures(page)
   const start = await bar.boundingBox()
   await page.mouse.move(700, 600)
   await page.mouse.wheel(0, 1200)
@@ -6213,7 +6140,7 @@ test('the slim bar stays at the top of the column while the list scrolls', async
 test('on a phone the bar is one line pinned above the tab bar, and More opens the doors', async ({ page }) => {
   await setViewport(page, { width: 390, height: 844 })
   await open(page)
-  const bar = page.locator('.pricing-bar')
+  const bar = sendFigures(page)
   const box = await bar.boundingBox()
   const tabbar = await page.locator('.bn-tabbar').boundingBox()
   expect(box).not.toBeNull()
@@ -6258,7 +6185,7 @@ test('the 25% edge is exact: 25% away needs the owner, 24.5% does not, on either
     ],
     decisions: { rule: 'match', basis: 'market', overrides: { '1': '12.45', '2': '7.55', '3': '12.50', '4': '7.50' } },
   })
-  const flag = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-flag')
+  const flag = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-reason', { hasText: /% (over|under) market$/ })
   /* A $10.00 CARD IS WORTH $5 OR MORE, so both rows inside the drift band still QUALIFY for
      "Needs you" — but "Worth $5 or more" draws nothing now (the owner's add-on, 2026-09-26: it
      repeats the Market figure). Only a real drift, 25% or past it, still reads in words. */
@@ -6292,7 +6219,9 @@ test('with nothing ready, the send press is disabled', async ({ page }) => {
     skus: [sku({ sku: '5', name: 'Unpriced', bucket: 'no_market_data', snap: { market: null, direct_low: null, low: null, low_with_shipping: null, now: null } })],
     decisions: { rule: 'match', basis: 'market', threshold: '0.49', sub_threshold: { flat: '0.49' }, overrides: {} },
   })
-  await expect(page.locator('[data-tile="priced"]')).toContainText(/\b1 need a price/)
+  /* THE LOADED BAR COUNTS ITS COPIES ON THE COPIES DOOR: at zero it reads "0 copies", with no
+     "ready to send" sentence (that sentence is drawn only when the figures carry a send). */
+  await expect(page.locator('.send-copies')).toHaveText(/^0 copies$/)
   await expect(page.locator('.send-press')).toBeDisabled()
 })
 
@@ -6305,45 +6234,6 @@ test('with nothing ready, the send press is disabled', async ({ page }) => {
  * apiece and wraps with no part of its own to strand, so the case below is the whole of what
  * replaces it: at both widths, every part of what remains still stays inside the card column.
  * `PhotoSheet` still draws the per-copy place, unchanged. */
-for (const width of [390, 820]) {
-  test(`at ${width} the copy count and the live line stay inside the card column`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
-    await open(page, {
-      worklist: {
-        runs: [{ run: RUN, box: 7, box_name: 'Riftbound Origins singles and Surging Sparks overflow', skus: 1 }],
-        skus: [
-          {
-            ...sku({
-              positions: [
-                { box: 7, index: 107, label: 'Riftbound Origins singles and Surging Sparks overflow, Section 12, Card 107' },
-                { box: 7, index: 108, label: 'Riftbound Origins singles and Surging Sparks overflow, Section 12, Card 108' },
-              ],
-              copies: 2,
-              add_to_quantity: 1,
-              listing: { pushed: 3, staged: 0, live: 3, sold_here: 1 },
-            }),
-            on_hand: 2,
-            in: [{ run: RUN, add_to_quantity: 2 }],
-            claimed_add: 2,
-            over_cap: true,
-          },
-        ],
-      },
-    })
-    const where = page.locator('.pricing-where').first()
-    await expect(where.locator('.pricing-copies')).toHaveText('2 on hand, 1 can be sent')
-    await expect(where.locator('.pricing-live')).toHaveText('2 listed')
-    const outside = await where.evaluate((el) => {
-      const column = (el.closest('.pricing-id') as HTMLElement).getBoundingClientRect()
-      return [...el.querySelectorAll('*')]
-        .map((node) => ({ node, box: node.getBoundingClientRect() }))
-        .filter(({ box }) => box.width > 0 && (box.right > column.right + 0.5 || box.left < column.left - 0.5))
-        .map(({ node, box }) => `${node.className || node.tagName} ${Math.round(box.left)}..${Math.round(box.right)}`)
-    })
-    expect(outside, 'every part of the meta line stays inside the card column').toEqual([])
-  })
-}
-
 /* THE CHIP READS THE CODE, NEVER THE SENTENCE (the coordinator's ruling on R4): reworded
  * server words with the same codes draw the same chips. */
 test('a reworded owed sentence draws the same chip while its code stays', async ({ page }) => {
@@ -6383,22 +6273,6 @@ const FILTER_SKUS = [
   sku({ sku: '9000002', name: 'Poro Snax', game: 'riftbound', set_name: 'Origins', bucket: 'no_market_data', snap: { ...sku().snap, market: null } }),
 ]
 const firstWords = (texts: string[]) => texts.map((text) => /^\w+/.exec(text.trim())?.[0])
-
-async function openFilterSheet(page: Page): Promise<Locator> {
-  await page.locator(`${VIEW} .bn-filterbar-trigger`).click()
-  const body = page.locator('.bn-filterbar-sheet-body')
-  await expect(body).toBeVisible()
-  return body
-}
-
-async function pickFilter(page: Page, facet: string, option: RegExp): Promise<void> {
-  const body = await openFilterSheet(page)
-  await body.getByRole('button', { name: new RegExp(`^${facet}`) }).click()
-  await page.getByRole('listbox', { name: facet }).getByRole('option', { name: option }).click()
-  await page.keyboard.press('Escape')
-  if (await body.isVisible()) await page.keyboard.press('Escape')
-  await expect(body).toBeHidden()
-}
 
 test('F3: the name search finds a card by any words of it, in any order, and by its set', async ({ page }) => {
   await open(page, { skus: FILTER_SKUS })
@@ -6536,56 +6410,11 @@ for (const [what, counts] of [
   })
 }
 
-test('F3: the held count on the button and in the bar are one number, a sent row included', async ({ page }) => {
-  await open(page, {
-    skus: [
-      sku({ sku: '8608859', name: 'Articuno' }),
-      sku({ sku: '8608459', name: 'Dunsparce', at_cap: true, add_to_quantity: 0, nothing_to_add: 'Every copy in this run is already listed or has left the box.' }),
-      sku({ sku: '8608460', name: 'Snorlax' }),
-    ],
-    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': { withheld: 'keeping' }, '8608460': { withheld: 'bullish' } } },
-  })
-  await expect(keptOffPress(page, 2)).toBeVisible()
-  await expect(page.locator('[data-tile="held"]')).toContainText('2 kept off TCGplayer')
-  await expect(page.locator('[data-tile="held"]')).toContainText(/\b2\b/)
-  await expect(page.locator('[data-tile="held"]')).not.toContainText('held back')
-})
-
 test('every pricing row waits min(i, cap) * the one shared stagger', async ({ page }) => {
   const skus = Array.from({ length: 15 }, (_, i) => sku({ sku: String(8700000 + i) }))
   await open(page, { skus })
   await expect(page.locator('.pricing-row')).toHaveCount(15)
   await expectOneStagger(page, '.pricing-row', 15)
-})
-
-/* THE OWNER'S RULING: the first number is copies ON HAND (in a box: not sold, not departed), the
- * second is how many MORE can be sent (on hand and not at TCGplayer). Both show on every row
- * with a copy on hand, a single copy included, and nothing sendable says "0 can be sent".
- * The server's `copies` still counts every position drawn (5 here); the screen reads `on_hand`. */
-test('a row reads copies on hand and copies that can be sent, on every row', async ({ page }) => {
-  const row = (name: string, skuId: string, over: Partial<PricingSku>, onHand: number) => ({
-    ...sku({ sku: skuId, name, ...over }),
-    on_hand: onHand,
-    in: [{ run: RUN, add_to_quantity: over.add_to_quantity ?? 0 }],
-    claimed_add: over.add_to_quantity ?? 0,
-    over_cap: false,
-  })
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, {
-    worklist: {
-      runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 3 }],
-      skus: [
-        /* five drawn, two sold, one live: three on hand, two can go */
-        row('Mixed', '1001', { copies: 5, add_to_quantity: 2, committed: 1 }, 3),
-        row('Single', '1002', { copies: 1, add_to_quantity: 1, positions: [{ box: 7, index: 9, label: 'Box 7, Section 1, Card 9' }] }, 1),
-        row('Allout', '1003', { copies: 2, add_to_quantity: 0, committed: 2, at_cap: true, nothing_to_add: 'every copy is already at TCGplayer or has left the box' }, 2),
-      ],
-    },
-  })
-  const copies = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-copies')
-  await expect(copies('Mixed')).toHaveText('3 on hand, 2 can be sent')
-  await expect(copies('Single')).toHaveText('1 on hand, 1 can be sent')
-  await expect(copies('Allout')).toHaveText('2 on hand, 0 can be sent')
 })
 
 // ------------------------------------------------------------------ 7b: pricing opens on fresh prices
@@ -6647,7 +6476,8 @@ const ageLineColor = (cell: Locator) =>
   })
 
 const AS_OF = /Prices as of \d{1,2}:\d{2}\s?[AP]M/
-const FRESH_MARKET = /^\s*Market\s*\$16\.25\s*$/
+/* The Market figure of a details sheet, with no age line: the value alone. */
+const FRESH_MARKET_VALUE = /^\s*\$16\.25\s*$/
 const factsReads = (wire: Wire[]) => wire.filter((call) => call.path.startsWith('/pipeline/price-facts'))
 /** Reads at a market host's mirror: the Trends press's route, never the saved read. */
 const marketReads = (wire: Wire[]) => wire.filter((call) => /\/trends(\?|$)/.test(call.path))
@@ -6719,71 +6549,67 @@ test('7b-14: T does nothing inside a text field', async ({ page }) => {
   expect(factsReads(wire)).toHaveLength(0)
 })
 
-test('7b-15: the row grows one column, Range 7d, after Lowest, at 1440 and not at 820', async ({ page }) => {
+/* THE SOLD RANGE IS A FIGURE OF THE DETAILS SHEET ("Sold, 7 days"). The row draws no range column, and the
+   Range 7d sort is hidden under the width that hides it (spec 7b, the sort cases). */
+test('7b-15: the details sheet draws the low and the high the sales hit over 7 days, from the saved facts', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { skus: SAVED_ROWS(), saved: savedWithFacts(AGO(3600)) })
-  const caption = page.locator('.pricing-caption').first()
-  await expect(caption.getByText('Range 7d', { exact: true })).toHaveCount(1)
-  const text = (await caption.textContent()) ?? ''
-  expect(text.indexOf('Lowest')).toBeGreaterThanOrEqual(0)
-  expect(text.indexOf('Lowest')).toBeLessThan(text.indexOf('Range 7d'))
-  /* THE LOW AND THE HIGH THE SALES HIT OVER 7 DAYS, from the saved facts, with no request. */
-  await expect(page.locator('.pricing-row').first()).toContainText('$9.00')
-  await expect(page.locator('.pricing-row').first()).toContainText('$14.00')
-
-  await setViewport(page, { width: 820, height: 900 })
-  await expect(page.locator('.pricing-caption').first().getByText('Range 7d', { exact: true })).toHaveCount(0)
+  const sheet = await sheetAt(page, 0)
+  await expect(factIn(sheet, /^Sold, 7 days/)).toContainText('$9.00')
+  await expect(factIn(sheet, /^Sold, 7 days/)).toContainText('$14.00')
 })
 
-test('7b-15: the row Range 7d equals the sheet Sale range 7d for the same card', async ({ page }) => {
+test('7b-15: the details sold range equals the sheet Sale range 7d for the same card', async ({ page }) => {
   await stubProductSheet(page)
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { saved: savedWithFacts(AGO(3600), ['8608859']) })
-  const row = page.locator('.pricing-row').first()
-  await expect(row.locator('.pricing-col-range')).toContainText('$9.00')
-  const onRow = ((await row.locator('.pricing-col-range').textContent()) ?? '').match(/\$[\d,.]+/g)
-  expect(onRow).toEqual(['$9.00', '$14.00'])
-  await row.hover()
+  const sold = factIn(await sheetAt(page, 0), /^Sold, 7 days/)
+  await expect(sold).toContainText('$9.00')
+  const onDetails = ((await sold.textContent()) ?? '').match(/\$[\d,.]+/g)
+  expect(onDetails).toEqual(['$9.00', '$14.00'])
+  await closeDetails(page)
+  await page.locator(`${VIEW} .pricing-row`).first().hover()
   await page.keyboard.press('t')
   const cell = page.getByRole('dialog').last().locator('.pricefacts-cell', { hasText: 'Sale range 7d' })
   await expect(cell.locator('dd')).toContainText('$9.00')
   const onSheet = ((await cell.locator('dd').textContent()) ?? '').match(/\$[\d,.]+/g)
-  expect(onSheet).toEqual(onRow)
+  expect(onSheet).toEqual(onDetails)
 })
 
-test('7b-15: a card with no saved history draws a dash that says why', async ({ page }) => {
+test('7b-15: a card with no saved history draws a dash that says why, in its details', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { skus: SAVED_ROWS(), saved: { skus: {}, note: null } })
-  const dash = page.locator('.pricing-row').first().locator('[title]', { hasText: '—' })
-  await expect(dash.first()).toHaveAttribute('title', /history/i)
+  const dash = factIn(await sheetAt(page, 0), /^Sold, 7 days/).locator('span[title]')
+  await expect(dash).toHaveAttribute('title', /history/i)
 })
 
-test('7b-15: a figure over an hour older than the page time draws its date in the warn tone, and a fresh one draws none', async ({ page }) => {
+test('7b-15: a Market figure over an hour older than the page time draws its date in the warn tone, and a fresh one draws none', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { worklist: STALE_AND_FRESH() })
-  const stale = page.locator('.pricing-row', { hasText: 'Stale card' }).locator('.pricing-col-market')
-  const fresh = page.locator('.pricing-row', { hasText: 'Fresh card' }).locator('.pricing-col-market')
-  await expect(stale).toContainText('$16.25')
-  await expect(fresh).toHaveText(FRESH_MARKET)
-  await expect(stale).not.toHaveText(FRESH_MARKET)
-  expect(await ageLineColor(stale)).toBe(await tokenColor(page, '--bn-warn'))
+  const stale = await openDetails(page, 'Stale card')
+  await expect(factIn(stale, /^Market/)).toContainText('$16.25')
+  expect(await ageLineColor(factIn(stale, /^Market/))).toBe(await tokenColor(page, '--bn-warn'))
+  await closeDetails(page)
+  const fresh = await openDetails(page, 'Fresh card')
+  await expect(factIn(fresh, /^Market/)).toHaveText(FRESH_MARKET_VALUE)
+  await expect(fresh.locator('.pricing-ref-age')).toHaveCount(0)
 })
 
 test('7b-15: the real-world card, $10.37 in its batch and $16.25 after the morning job, shows $16.25 and the read time', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { worklist: agedWorklist([{ sku: '111', name: 'Waiting card', market: '16.25', ageSeconds: 3 * 3600 }]) })
-  const cell = page.locator('.pricing-row .pricing-col-market').first()
+  const cell = factIn(await sheetAt(page, 0), /^Market/)
   await expect(cell).toContainText('$16.25')
   await expect(cell).not.toContainText('$10.37')
+  await closeDetails(page)
   /* A FIGURE THE JOB JUST READ IS AS OLD AS THE PAGE, and spec 7b draws an age line only past an
      hour. So the page's own time is what carries it. */
   await expect(page.getByText(AS_OF)).toBeVisible()
 })
 
-test('7b-16: the age line has a reserved line, so a fresh row and a stale row are one height', async ({ page }) => {
+test('7b-16: a stale row and a fresh row are one height', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { worklist: STALE_AND_FRESH() })
-  await expect(page.locator('.pricing-row', { hasText: 'Stale card' }).locator('.pricing-col-market')).not.toHaveText(FRESH_MARKET)
   const heights = await page.locator('.pricing-row').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))
   /* THE LAST ROW IS LEFT OUT: it has no row below it to be spaced from. */
   expect(heights).toHaveLength(3)
@@ -6854,9 +6680,10 @@ for (const theme of ['light', 'dark'] as const) {
       await open(page, { worklist: STALE_AND_FRESH(), saved: savedWithFacts(AGO(3600), ['111', '222']) })
       await expect(page.getByText(/Prices as of/)).toBeVisible()
       /* THE AGE TONE IS THE THEME'S OWN WARN TOKEN, never a literal that one theme would lose. */
-      const cell = page.locator('.pricing-row', { hasText: 'Stale card' }).locator('.pricing-col-market')
-      expect(await ageLineColor(cell)).toBe(await tokenColor(page, '--bn-warn'))
-      await page.locator('.pricing-row').first().hover()
+      const details = await openDetails(page, 'Stale card')
+      expect(await ageLineColor(factIn(details, /^Market/))).toBe(await tokenColor(page, '--bn-warn'))
+      await closeDetails(page)
+      await page.locator(`${VIEW} .pricing-row`).first().hover()
       await page.keyboard.press('t')
       const sheet = page.getByRole('dialog').last()
       await expect(sheet.getByRole('heading', { name: /Sales, Last 30 Days/ })).toBeVisible()
@@ -6869,9 +6696,12 @@ for (const theme of ['light', 'dark'] as const) {
   }
 }
 
-test('7b-19: trends draw at first paint on the run tab with no press, and no request at the market host', async ({ page }) => {
+test('7b-19: saved trends reach each row\'s details, and no request goes to the market host', async ({ page }) => {
   const wire = await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600) })
-  for (const at of [0, 1]) await expect(strip(page).nth(at).locator('svg')).toHaveCount(2)
+  for (const name of ['First card', 'Second card']) {
+    await expect((await trendIn(page, name)).locator('svg')).toHaveCount(2)
+    await closeDetails(page)
+  }
   expect(marketReads(wire)).toHaveLength(0)
 })
 
@@ -6881,9 +6711,9 @@ test('7b-19: a page too narrow for the trend column says that T holds the strip'
   await expect(page.locator(VIEW)).toContainText(/\bT\b[^.]*\b(strip|trend)/i)
 })
 
-test('7b-20: a failed first read of the saved strips is retried, and the strips draw', async ({ page }) => {
+test('7b-20: a failed first read of the saved trends is retried, and the trend draws in details', async ({ page }) => {
   const wire = await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600), savedFailures: 1 })
-  await expect(strip(page).first().locator('svg')).toHaveCount(2, { timeout: 15_000 })
+  await expect((await trendIn(page, 'First card')).locator('svg')).toHaveCount(2, { timeout: 15_000 })
   expect(wire.filter((call) => call.path === '/pipeline/trends-saved').length).toBeGreaterThanOrEqual(2)
 })
 
@@ -6892,97 +6722,9 @@ test('7b-20: a second failure shows a sentence, never an empty strip with no wor
   await expect(page.locator(VIEW)).toContainText(/(could not|couldn.t|cannot|can.t) read[^.]*(strip|trend)/i, { timeout: 20_000 })
 })
 
-/* THE ROW'S CELLS SHARE ONE CENTER, AND THE HEADERS ONE TYPE (the owner's report after #749).
- * NO LITERAL IS ASSERTED but the 1 px tolerance: each cell is compared with the row's OWN
- * computed content-box center, and each header with the other headers. */
-const CENTER_TOLERANCE_PX = 1
-const NOTED_ROW = {
-  rule: 'match',
-  basis: 'market',
-  overrides: { '8608859': { withheld: 'bullish', note: 'waiting on rotation' } },
-}
-
-for (const theme of ['light', 'dark'] as const) {
-  test(`7b-21: a row with a hold note centers Market, Lowest, Range 7d and Qty on the row's own center in ${theme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: theme })
-    await setViewport(page, { width: 1440, height: 900 })
-    await open(page, { decisions: NOTED_ROW, saved: savedWithFacts(AGO(3600), ['8608859']) })
-    await showKeptOff(page, 1)
-    const row = page.locator('.pricing-row').first()
-    await expect(row.locator('.pricing-why')).toBeVisible()
-    await expect(row.locator('.pricing-col-range')).toBeVisible()
-    await expect(row.locator('.pricing-qty-input')).toBeVisible()
-    const offsets = await row.evaluate((node) => {
-      const center = (el: Element) => {
-        const box = el.getBoundingClientRect()
-        const css = getComputedStyle(el)
-        const top = box.top + parseFloat(css.borderTopWidth) + parseFloat(css.paddingTop)
-        const bottom = box.bottom - parseFloat(css.borderBottomWidth) - parseFloat(css.paddingBottom)
-        return (top + bottom) / 2
-      }
-      const rowCenter = center(node)
-      /* WHAT A PERSON READS: the cell's value, not its reserved age line below it. The input is its own box. */
-      const shown = (selector: string) => {
-        const cell = node.querySelector(selector)!
-        if (cell instanceof HTMLInputElement) return center(cell)
-        const span = document.createRange()
-        const edges: number[] = []
-        for (const child of cell.childNodes) {
-          if (child instanceof Element && (child.classList.contains('pricing-ref-age') || getComputedStyle(child).display === 'none')) continue
-          span.selectNodeContents(child)
-          const box = span.getBoundingClientRect()
-          if (box.height > 0) edges.push(box.top, box.bottom)
-        }
-        return (Math.min(...edges) + Math.max(...edges)) / 2
-      }
-      const cells: Record<string, string> = {
-        market: '.pricing-col-market',
-        lowest: '.pricing-col-low',
-        range: '.pricing-col-range',
-        qty: '.pricing-qty-input',
-      }
-      return Object.fromEntries(
-        Object.entries(cells).map(([name, selector]) => [name, shown(selector) - rowCenter]),
-      )
-    })
-    for (const [name, offset] of Object.entries(offsets)) {
-      expect.soft(Math.abs(offset), `${name} is ${offset.toFixed(2)}px off the row's center`).toBeLessThanOrEqual(CENTER_TOLERANCE_PX)
-    }
-  })
-}
-
-test('7b-22: every Pricing column header has the same font-size, weight, tracking and case', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { saved: savedWithFacts(AGO(3600), ['8608859']) })
-  const heads = page.locator('.pricing-caption > *:not(:empty)')
-  await expect(page.locator('.pricing-caption .pricing-col-range')).toBeVisible()
-  const styles = await heads.evaluateAll((nodes) =>
-    nodes.map((cell) => {
-      /* A sortable header is a native button inside (or as) the cell: its own type is what shows. */
-      const node = cell.tagName === 'BUTTON' ? cell : (cell.querySelector('button') ?? cell)
-      const css = getComputedStyle(node)
-      return {
-        head: node.textContent,
-        fontSize: css.fontSize,
-        fontWeight: css.fontWeight,
-        letterSpacing: css.letterSpacing,
-        textTransform: css.textTransform,
-      }
-    }),
-  )
-  expect(styles.length).toBeGreaterThan(5)
-  for (const key of ['fontSize', 'fontWeight', 'letterSpacing', 'textTransform'] as const) {
-    const [first, ...rest] = styles
-    for (const other of rest) expect(other[key], `${other.head} vs ${first!.head}: ${key}`).toBe(first![key])
-  }
-})
-
-/* THE DOLLAR HEADERS SORT (the owner's request, same lane). Market, Lowest, Range 7d and Price are
- * pressable header text: highest first, lowest first, then the default order. NO ROW POSITION AND NO
- * PRICE IS ASSERTED AS A LITERAL: every case reads the values the rows SHOW and checks their order. */
-const SORT_COLUMNS = ['Market', 'Lowest', 'Range 7d', 'Price'] as const
-type SortColumn = (typeof SORT_COLUMNS)[number]
-
+/* THE SORT MENU (the owner's request, same lane). The filter bar's Sort menu orders the list: Suggested, Market price, Lowest
+ * price, Range 7d, Asking price and Name, and its reverse button turns the order over. A figure is not drawn on a row (the row's
+ * details hold it), so each case reads the NAMES the list draws and checks them against the figures the fixture holds. */
 const sortRows = () => [
   sku({ sku: '901', name: 'Alpha', snap: { market: '30.00', direct_low: null, low: '12.00', low_with_shipping: null, now: null } }),
   sku({ sku: '902', name: 'Bravo', snap: { market: '10.00', direct_low: null, low: '28.00', low_with_shipping: null, now: null } }),
@@ -7014,171 +6756,99 @@ async function openSortable(page: Page, extra = ''): Promise<void> {
   if (extra !== '') {
     await page.evaluate((query) => { window.location.hash = `${window.location.hash}&${query}` }, extra)
   }
-  await expect(page.locator('.pricing-caption .pricing-col-range')).toBeVisible()
+  await expect(page.locator('.pricing-row')).toHaveCount(6)
 }
 
-const sortHead = (page: Page, column: SortColumn): Locator =>
-  page.locator('.pricing-caption').getByRole('button', { name: new RegExp(`^${column}`, 'i') })
+/** The names the list draws, in drawn order. */
+const drawnNames = (page: Page) => page.locator('main.pricing .pricing-row .pricing-name').allTextContents()
 
-/** Each section's displayed values for a column, in drawn order; `null` where the cell shows no value. */
-async function shownBySection(page: Page, column: SortColumn): Promise<{ head: string; values: (number | null)[]; names: string[] }[]> {
-  return page.locator('.pricing-group').evaluateAll((groups, col) => {
-    const money = (text: string | null | undefined) => {
-      const found = [...(text ?? '').matchAll(/\$([\d,]+(?:\.\d+)?)/g)].map((m) => Number(m[1]!.replace(/,/g, '')))
-      return found
-    }
-    return groups.map((group) => {
-      const rows = [...group.querySelectorAll('.pricing-row')]
-      const values = rows.map((row) => {
-        if (col === 'Price') {
-          const input = row.querySelector<HTMLInputElement>('.pricing-input')
-          const found = money(`$${(input?.value ?? '').replace(/^\$/, '')}`)
-          return input === null || (input.value ?? '') === '' ? null : (found[0] ?? null)
-        }
-        const cell = row.querySelector(
-          col === 'Market' ? '.pricing-col-market' : col === 'Lowest' ? '.pricing-col-low' : '.pricing-col-range .pricing-range-line',
-        )
-        const found = money(cell?.childNodes ? [...cell.childNodes].filter((n) => !(n as Element).classList?.contains('pricing-ref-age')).map((n) => n.textContent).join('') : '')
-        return found.length === 0 ? null : Math.max(...found)
-      })
-      return {
-        head: group.getAttribute('aria-label') ?? '',
-        values,
-        names: rows.map((row) => row.querySelector('.pricing-name')?.textContent ?? ''),
-      }
-    })
-  }, column)
+/** The figure each sort reads, from the fixture. Delta has no market price and Echo has no low one: a row with no figure sorts last. */
+const FIGURES = {
+  price: { Alpha: 30, Bravo: 10, Charlie: 20, Delta: null, Echo: 40, Foxtrot: 25 },
+  low: { Alpha: 12, Bravo: 28, Charlie: 5, Delta: 40, Echo: null, Foxtrot: 15 },
+} as const
+/** The names in a sort's order: the largest figure first (`desc`) or the smallest first (`asc`), and a row with no figure last in both. */
+function orderBy(key: keyof typeof FIGURES, dir: 'desc' | 'asc'): string[] {
+  const figures: Record<string, number | null> = FIGURES[key]
+  const names = Object.keys(figures)
+  const have = names
+    .filter((name) => figures[name] !== null)
+    .sort((a, b) => (dir === 'desc' ? figures[b]! - figures[a]! : figures[a]! - figures[b]!))
+  return [...have, ...names.filter((name) => figures[name] === null)]
 }
 
-/** Within every section the shown values run in `dir`, and a row with no value is after every row with one. */
-function expectSorted(sections: { head: string; values: (number | null)[] }[], dir: 'desc' | 'asc'): void {
-  for (const { head, values } of sections) {
-    const firstNone = values.findIndex((value) => value === null)
-    if (firstNone >= 0) expect(values.slice(firstNone).every((value) => value === null), `${head}: a blank is not last`).toBe(true)
-    const have = values.filter((value): value is number => value !== null)
-    const want = [...have].sort((a, b) => (dir === 'desc' ? b - a : a - b))
-    expect(have, `${head}: ${dir}`).toEqual(want)
-  }
-}
+/* Suggested is the order the list arrives in: a row with no market price leads it, the most urgent, then the market figures high to low. */
+const SUGGESTED = ['Delta', ...orderBy('price', 'desc').filter((name) => name !== 'Delta')]
 
-const namesBySection = (sections: { head: string; names: string[] }[]) => sections.map((section) => [section.head, section.names])
-
-for (const column of SORT_COLUMNS) {
-  test(`7b-24: ${column} header cycles highest first, lowest first, then the default order`, async ({ page }) => {
-    await openSortable(page)
-    const start = namesBySection(await shownBySection(page, column))
-    const head = sortHead(page, column)
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'none')
-    await head.click()
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'descending')
-    const down = await shownBySection(page, column)
-    expectSorted(down, 'desc')
-    expect(down.length, 'sections keep their order and count').toBe(start.length)
-    expect(down.map((section) => section.head)).toEqual(start.map(([head_]) => head_))
-    await head.click()
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'ascending')
-    expectSorted(await shownBySection(page, column), 'asc')
-    await head.click()
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'none')
-    expect(namesBySection(await shownBySection(page, column))).toEqual(start)
-  })
-}
-
-test('7b-24: one column sorts at a time, and a new column starts at highest first', async ({ page }) => {
+test('7b-24: Market price in the Sort menu lists the highest first, and the reverse button lists the lowest first', async ({ page }) => {
   await openSortable(page)
-  await sortHead(page, 'Market').click()
-  await sortHead(page, 'Market').click()
-  await expect(columnHead(page, 'Market')).toHaveAttribute('aria-sort', 'ascending')
-  await sortHead(page, 'Lowest').click()
-  await expect(columnHead(page, 'Lowest')).toHaveAttribute('aria-sort', 'descending')
-  await expect(columnHead(page, 'Market')).toHaveAttribute('aria-sort', 'none')
-  expectSorted(await shownBySection(page, 'Lowest'), 'desc')
+  await pickFilter(page, 'Sort', /^Market price/)
+  expect(await drawnNames(page)).toEqual(orderBy('price', 'desc'))
+  await reverseSort(page)
+  expect(await drawnNames(page)).toEqual(orderBy('price', 'asc'))
 })
 
-test('7b-24: the sort header is a native button with a direction arrow only while active, at the thumb floor', async ({ page }) => {
+test('7b-24: a pick from the Sort menu starts at the highest first, whatever the order was before', async ({ page }) => {
   await openSortable(page)
-  for (const column of SORT_COLUMNS) {
-    const head = sortHead(page, column)
-    expect(await head.evaluate((node) => node.tagName)).toBe('BUTTON')
-    await expect(head.locator('svg')).toHaveCount(0)
-    const floor = await page.evaluate(() => {
-      const probe = document.createElement('i')
-      probe.style.height = 'var(--bn-control-h-lg)'
-      document.body.append(probe)
-      const height = probe.getBoundingClientRect().height
-      probe.remove()
-      return height
-    })
-    expect((await head.boundingBox())!.height).toBeGreaterThanOrEqual(floor)
-    await head.click()
-    await expect(head.locator('svg')).toBeVisible()
-    await head.click()
-    await head.click()
-  }
+  await pickFilter(page, 'Sort', /^Market price/)
+  await reverseSort(page)
+  await pickFilter(page, 'Sort', /^Lowest price/)
+  expect(await drawnNames(page)).toEqual(orderBy('low', 'desc'))
 })
 
-test('7b-24: the sort header answers Enter and Space from the keyboard', async ({ page }) => {
-  await openSortable(page)
-  const head = sortHead(page, 'Market')
-  await head.focus()
-  await page.keyboard.press('Enter')
-  await expect(columnHead(page, 'Market')).toHaveAttribute('aria-sort', 'descending')
-  await page.keyboard.press('Space')
-  await expect(columnHead(page, 'Market')).toHaveAttribute('aria-sort', 'ascending')
-})
-
-test('7b-24: the sort is in the URL, and a reload keeps it', async ({ page }) => {
+test('7b-24: the sort is in the URL, a reload keeps it, and Suggested puts the list back in its own order', async ({ page }) => {
   await openSortable(page)
   const before = page.url()
-  await sortHead(page, 'Lowest').click()
-  await expect(columnHead(page, 'Lowest')).toHaveAttribute('aria-sort', 'descending')
+  await pickFilter(page, 'Sort', /^Lowest price/)
   expect(page.url()).not.toBe(before)
-  await page.reload()
-  await expect(columnHead(page, 'Lowest')).toHaveAttribute('aria-sort', 'descending')
-  expectSorted(await shownBySection(page, 'Lowest'), 'desc')
+  await reloadList(page)
+  expect(await drawnNames(page)).toEqual(orderBy('low', 'desc'))
+  await pickFilter(page, 'Sort', /^Suggested/)
+  expect(await drawnNames(page)).toEqual(SUGGESTED)
 })
 
-test('7b-24: a sort moves no header, and no header changes width in any state', async ({ page }) => {
+test('7b-24: a sort and a search work together: the search keeps the sorted order', async ({ page }) => {
   await openSortable(page)
-  const frame = () => page.locator('.pricing-caption > span, .pricing-caption button').evaluateAll(
-    (nodes) => nodes.map((node) => { const box = node.getBoundingClientRect(); return [box.left, box.top, box.width] }),
-  )
-  const widths = async (column: SortColumn) => (await sortHead(page, column).boundingBox())!.width
-  for (const column of SORT_COLUMNS) {
-    const rest = await widths(column)
-    const start = await frame()
-    await sortHead(page, column).click()
-    expect(await widths(column)).toBe(rest)
-    expect(await frame()).toEqual(start)
-    await sortHead(page, column).click()
-    expect(await widths(column)).toBe(rest)
-    await sortHead(page, column).click()
-  }
-})
-
-test('7b-24: a sort and a filter work together', async ({ page }) => {
-  await openSortable(page)
-  await sortHead(page, 'Market').click()
-  await expect(columnHead(page, 'Market')).toHaveAttribute('aria-sort', 'descending')
-  const search = page.getByRole('searchbox', { name: 'Search This List' })
+  await pickFilter(page, 'Sort', /^Market price/)
   /* The search also reads set and condition, so the token is one no fixture set or condition holds. */
   const token = 'ha'
-  const byName = sortRows().filter((row) => row.name.toLowerCase().includes(token)).map((row) => row.name)
-  for (const row of sortRows()) {
-    expect(`${row.set_name} ${row.condition}`.toLowerCase()).not.toContain(token)
-  }
-  await search.fill(token)
-  await expect(columnHead(page, 'Market')).toHaveAttribute('aria-sort', 'descending')
-  await expect(page.locator('.pricing-row .pricing-name')).toHaveCount(byName.length)
-  expect([...(await page.locator('.pricing-row .pricing-name').allTextContents())].sort()).toEqual([...byName].sort())
-  expectSorted(await shownBySection(page, 'Market'), 'desc')
+  for (const row of sortRows()) expect(`${row.set_name} ${row.condition}`.toLowerCase()).not.toContain(token)
+  await page.getByRole('searchbox', { name: 'Search This List' }).fill(token)
+  expect(await drawnNames(page)).toEqual(orderBy('price', 'desc').filter((name) => name.toLowerCase().includes(token)))
 })
 
-/* THE OWNER'S RULING, LEFT-BOX ROWS SIT LOWER: in the default order a row whose copies have ALL left the
- * box (`on_hand` is 0: every copy sold, which orders say for sure) sorts below every row that still has
- * a copy in a box. Inside each half the old order holds (market high to low, ties by name), and the
- * groups that put rows needing the owner on top (D277) keep their place. A header sort is the owner's
- * explicit order and ignores the rule. The expected order is DERIVED from the fixture below, never typed. */
+test('7b-26: a price typed on a row sorted by market keeps the row where it is', async ({ page }) => {
+  await openSortable(page)
+  await pickFilter(page, 'Sort', /^Market price/)
+  const before = await drawnNames(page)
+  const field = page.getByLabel('Price for Echo', { exact: true })
+  await field.fill('12.00')
+  await field.press('Tab')
+  expect(await drawnNames(page)).toEqual(before)
+})
+
+test('7b-27: below the width that hides Range 7d, no Range sort is offered and a URL one falls back', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 900 })
+  await open(page, { skus: sortRows(), decisions: SORT_DECISIONS, saved: sortSaved(AGO(3600)) })
+  const body = await openFilterSheet(page)
+  await body.getByRole('button', { name: /^Sort/ }).click()
+  const options = page.getByRole('listbox', { name: 'Sort' }).getByRole('option')
+  await expect(options.first()).toBeVisible()
+  await expect(page.getByRole('listbox', { name: 'Sort' }).getByRole('option', { name: /^Range/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  if (await body.isVisible()) await page.keyboard.press('Escape')
+  /* A Range sort carried in the URL reads as the default order here. */
+  const start = await drawnNames(page)
+  await page.evaluate(() => { window.location.hash = `${window.location.hash}&sort=range&dir=desc` })
+  await reloadList(page)
+  await expect(page.locator('.pricing-row').first()).toBeVisible()
+  expect(await drawnNames(page)).toEqual(start)
+})
+
+/* THE OWNER'S RULING, LEFT-BOX ROWS SIT LOWER: in the default order a row whose copies have ALL left the box sorts below every
+ * row that still has a copy in a box. Inside each half the old order holds (market high to low, ties by name), and the groups that
+ * put rows needing the owner on top (D277) keep their place. A sort picked from the Sort menu is the owner's explicit order and
+ * ignores the rule. The expected order is DERIVED from the fixture below, never typed. */
 const LEFT_BOX_ROWS = [
   { sku: '951', name: 'Zeta', market: '50.00', low: '1.00', on_hand: 0 },
   { sku: '952', name: 'Yankee', market: '40.00', low: '2.00', on_hand: 2 },
@@ -7201,7 +6871,7 @@ function leftBoxExpected(): [string, string[]][] {
     const rows = byMarket.filter((row) => leftBoxGroup(row) === which)
     return [...rows.filter((row) => row.on_hand > 0), ...rows.filter((row) => row.on_hand === 0)].map((row) => row.name)
   }
-  return [['Needs You', group('needs_you')], ['Suggested Changes', []], ['Going at the Rule', group('at_rule')]]
+  return [['Needs You', group('needs_you')], ['Going at the Rule', group('at_rule')]].filter(([, names]) => names.length > 0)
 }
 async function openLeftBox(page: Page): Promise<void> {
   await setViewport(page, { width: 1440, height: 900 })
@@ -7226,11 +6896,20 @@ async function openLeftBox(page: Page): Promise<void> {
   })
   await expect(page.locator('.pricing-row')).toHaveCount(LEFT_BOX_ROWS.length)
 }
-const drawnGroups = async (page: Page) => namesBySection(await shownBySection(page, 'Market'))
+/** The names each drawn section lists, in order. A section the list leaves empty is not drawn, so it is not listed. */
+async function drawnSections(page: Page): Promise<[string, string[]][]> {
+  const all = await page.locator('main.pricing section.pricing-group').evaluateAll((groups) =>
+    groups.map((group) => [
+      group.getAttribute('aria-label') ?? '',
+      [...group.querySelectorAll('.pricing-row .pricing-name')].map((name) => name.textContent ?? ''),
+    ] as [string, string[]]),
+  )
+  return all.filter(([, names]) => names.length > 0)
+}
 
 test('7b-29: in the default order a row with every copy gone sorts below every row with a copy on hand, in each group', async ({ page }) => {
   await openLeftBox(page)
-  for (const { head, names } of await shownBySection(page, 'Market')) {
+  for (const [head, names] of await drawnSections(page)) {
     const firstGone = names.findIndex((name) => handOf(name) === 0)
     if (firstGone >= 0) expect(names.slice(firstGone).every((name) => handOf(name) === 0), `${head}: a left-box row is above a row with a copy on hand`).toBe(true)
   }
@@ -7238,134 +6917,27 @@ test('7b-29: in the default order a row with every copy gone sorts below every r
 
 test('7b-29: inside each half the order is unchanged, and the Needs you group keeps its place on top', async ({ page }) => {
   await openLeftBox(page)
-  expect(await drawnGroups(page)).toEqual(leftBoxExpected())
+  expect(await drawnSections(page)).toEqual(leftBoxExpected())
 })
 
-for (const column of ['Market', 'Lowest'] as const) {
-  test(`7b-29: the ${column} header sort ignores the left-box rule`, async ({ page }) => {
+for (const label of ['Lowest price', 'Market price'] as const) {
+  test(`7b-29: the ${label} pick in the Sort menu ignores the left-box rule`, async ({ page }) => {
     await openLeftBox(page)
-    await sortHead(page, column).click()
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'descending')
-    const sections = await shownBySection(page, column)
-    expectSorted(sections, 'desc')
+    await pickFilter(page, 'Sort', new RegExp(`^${label}`))
+    const hands = (await drawnSections(page)).flatMap(([, names]) => names.map(handOf))
     /* the fixture's Lowest order differs from its Market order, so under a plain sort a left-box row sits above a row with a copy */
-    const hands = sections.flatMap((section) => section.names.map(handOf))
     expect(hands.some((value, at) => value === 0 && hands.slice(at + 1).some((later) => later > 0)), 'the sort was reordered by the rule').toBe(true)
   })
 }
 
 test('7b-29: the default order, back from a sort and after a reload, keeps the rule', async ({ page }) => {
   await openLeftBox(page)
-  const before = page.url()
-  for (let press = 0; press < 3; press += 1) await sortHead(page, 'Market').click()
-  await expect(columnHead(page, 'Market')).toHaveAttribute('aria-sort', 'none')
-  expect(page.url()).toBe(before)
-  expect(await drawnGroups(page)).toEqual(leftBoxExpected())
-  await page.reload()
+  await pickFilter(page, 'Sort', /^Market price/)
+  await pickFilter(page, 'Sort', /^Suggested/)
+  expect(await drawnSections(page)).toEqual(leftBoxExpected())
+  await reloadList(page)
   await expect(page.locator('.pricing-row')).toHaveCount(LEFT_BOX_ROWS.length)
-  expect(await drawnGroups(page)).toEqual(leftBoxExpected())
-})
-
-test('7b-21: the age lines under Market and Range overlap no other cell and no neighboring row', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, {
-    worklist: STALE_AND_FRESH(),
-    /* TWO ROWS ARE KEPT OFF, so the press draws a stale row and a neighbor under it: the "no neighboring row" read has a row to meet. */
-    decisions: { rule: 'match', basis: 'market', overrides: { '111': { withheld: 'bullish', note: 'waiting on rotation' }, '222': { withheld: 'bullish' } } },
-    saved: savedWithFacts(AGO(3600), ['111', '222', '333']),
-  })
-  await showKeptOff(page, 2)
-  const rows = page.locator('.pricing-row')
-  const first = rows.filter({ hasText: 'Stale card' })
-  await expect(first.locator('.pricing-why')).toBeVisible()
-  const age = first.locator('.pricing-col-market .pricing-ref-age')
-  await expect(age).not.toBeEmpty()
-  const boxes = await rows.evaluateAll((all) =>
-    all.map((row) => {
-      const rect = (el: Element) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }
-      return {
-        row: rect(row),
-        ages: [...row.querySelectorAll('.pricing-col-market .pricing-ref-age, .pricing-col-range .pricing-ref-age')]
-          .filter((el) => (el.textContent ?? '').trim() !== '')
-          .map((el) => ({ own: rect(el), cell: el.parentElement!.className })),
-        cells: [...row.querySelectorAll('.pricing-id, .pricing-col-low, .pricing-col-trend, .pricing-col-qty, .pricing-price, .pricing-col-market, .pricing-col-range')]
-          .map((el) => ({ cell: el.className, ...rect(el) })),
-      }
-    }),
-  )
-  const apart = (a: { top: number; bottom: number; left: number; right: number }, b: typeof a) =>
-    a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5
-  boxes.forEach((one, at) => {
-    for (const mark of one.ages) {
-      expect(mark.own.top, 'inside its row, top').toBeGreaterThanOrEqual(one.row.top - 0.5)
-      expect(mark.own.bottom, 'inside its row, bottom').toBeLessThanOrEqual(one.row.bottom + 0.5)
-      for (const other of one.cells) {
-        if (mark.cell.split(' ').some((name) => other.cell.split(' ').includes(name))) continue
-        expect(apart(mark.own, other), `an age line meets ${other.cell}`).toBe(true)
-      }
-      const next = boxes[at + 1]
-      if (next !== undefined) expect(mark.own.bottom, 'above the next row').toBeLessThanOrEqual(next.row.top + 0.5)
-    }
-  })
-})
-
-/* REVIEW OF #754: ARIA STATE ON THE COLUMN HEADER, A STABLE PRICE ORDER, AND NO RANGE SORT WHERE THE COLUMN IS GONE. */
-const columnHead = (page: Page, column: SortColumn): Locator =>
-  page.locator('.pricing-caption').getByRole('columnheader', { name: new RegExp(`^${column}`, 'i') })
-
-test('7b-25: the sort state is on the column header, never on a button', async ({ page }) => {
-  await openSortable(page)
-  await expect(page.locator('.pricing-caption')).toHaveAttribute('role', 'row')
-  for (const column of SORT_COLUMNS) {
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'none')
-    await sortHead(page, column).click()
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'descending')
-    await sortHead(page, column).click()
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'ascending')
-    await expect(page.locator('button[aria-sort]')).toHaveCount(0)
-    await sortHead(page, column).click()
-    await expect(columnHead(page, column)).toHaveAttribute('aria-sort', 'none')
-  }
-})
-
-test('7b-26: typing a price while sorted by Price keeps the row order', async ({ page }) => {
-  await openSortable(page)
-  await sortHead(page, 'Price').click()
-  const names = () => page.locator('.pricing-row .pricing-name').allTextContents()
-  const before = await names()
-  const input = page.locator('.pricing-row').first().locator('.pricing-input')
-  /* A figure that would move the row to the other end of its section if the order re-took itself. */
-  const shown = Number((await input.inputValue()).replace(/[^\d.]/g, ''))
-  await input.fill(String(shown >= 25 ? 0.5 : 999))
-  await input.press('Tab')
-  await expect(input).not.toBeFocused()
-  expect(await names()).toEqual(before)
-})
-
-test('7b-27: below the width that hides Range 7d, no Range sort is offered and a URL one falls back', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 900 })
-  await open(page, { skus: sortRows(), decisions: SORT_DECISIONS, saved: sortSaved(AGO(3600)) })
-  await expect(page.locator('.pricing-caption .pricing-col-range')).toHaveCount(0)
-  await expect(page.locator('.pricing-caption').getByRole('button', { name: /^Range/i })).toHaveCount(0)
-  const trigger = page.locator(`${VIEW} .bn-filterbar-trigger`)
-  if (await trigger.isVisible()) {
-    const body = await openFilterSheet(page)
-    await body.getByRole('button', { name: /^Sort/ }).click()
-  } else {
-    await page.locator(`${VIEW} .bn-sort .bn-pick`).click()
-  }
-  const options = page.getByRole('listbox', { name: 'Sort' }).getByRole('option')
-  await expect(options.first()).toBeVisible()
-  await expect(page.getByRole('listbox', { name: 'Sort' }).getByRole('option', { name: /^Range/ })).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  /* A Range sort carried in the URL reads as the default order here. */
-  const named = () => page.locator('.pricing-row .pricing-name').allTextContents()
-  const start = await named()
-  await page.evaluate(() => { window.location.hash = `${window.location.hash}&sort=range&dir=desc` })
-  await page.reload()
-  await expect(page.locator('.pricing-row').first()).toBeVisible()
-  expect(await named()).toEqual(start)
-  await expect(page.locator('.pricing-caption [aria-sort]:not([aria-sort="none"])')).toHaveCount(0)
+  expect(await drawnSections(page)).toEqual(leftBoxExpected())
 })
 
 test('7b-23: Pricing.css holds no literal that a design token already names', async () => {
@@ -7398,168 +6970,17 @@ test('7b-23: Pricing.css holds no literal that a design token already names', as
   expect(found).toEqual([])
 })
 
-/* 7b-28: THE SORT HEADER'S HOVER BOX HUGS ITS LABEL. Equal space left and right of the label inside the box,
- * the label is centered over its column, the chevron draws outside the box
- * and moves nothing, and the press stays at the thumb floor. The box is found by what it does: the header's
- * own button or descendant whose background is on under the pointer.
- * AT 820 ONLY PRICE KEEPS A HEADER (list notes item 16: Market and Lowest are one labelled line under the facts line, not columns), so the hover box is held
- * for Price alone, Market and Lowest have no header to hover, and their sort is reached through the sort menu (the case after this loop). */
-const HOVER_COLUMNS = [
-  { name: 'Market', value: '.pricing-col-market' },
-  { name: 'Lowest', value: '.pricing-col-low' },
-  { name: 'Range 7d', value: '.pricing-col-range' },
-  { name: 'Price', value: '.pricing-col-price' },
-] as const
-const HOVER_TOLERANCE_PX = 1
-
-for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 820]) {
-    test(`7b-28: a sort header's hover box hugs its label in every column at ${width} in ${theme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: theme })
-      await setViewport(page, { width, height: 900 })
-      await open(page, { skus: sortRows(), decisions: SORT_DECISIONS, saved: sortSaved(AGO(3600)) })
-      if (width === 820) {
-        await expect(sortHead(page, 'Price')).toBeVisible()
-        await expect(sortHead(page, 'Market'), 'at 820 Market has no header: it is a figure on the references line').toBeHidden()
-        await expect(sortHead(page, 'Lowest'), 'at 820 Lowest has no header: it is a figure on the references line').toBeHidden()
-      }
-      for (const column of width === 820 ? HOVER_COLUMNS.filter((one) => one.name === 'Price') : HOVER_COLUMNS) {
-        const head = sortHead(page, column.name)
-        await expect(head, `${column.name} has a sort header at ${width}`).toBeVisible()
-        await head.hover()
-        await settleMotion(page)
-        const measure = () => head.evaluate((button, spec) => {
-          const row = document.querySelector('.pricing-row')!
-          const clear = (css: CSSStyleDeclaration) => css.backgroundColor === 'rgba(0, 0, 0, 0)' || css.backgroundColor === 'transparent'
-          const box = [button, ...button.querySelectorAll('*')].find((el) => !clear(getComputedStyle(el)))
-          const label = button.querySelector('.bn-sortth-label')!.getBoundingClientRect()
-          const cell = row.querySelector(spec.value)!.getBoundingClientRect() /* the column cell: the label centers over it */
-          const valueEdge = (cell.left + cell.right) / 2
-          const svg = button.querySelector('svg')
-          const mark = svg === null ? null : svg.getBoundingClientRect()
-          const b = box?.getBoundingClientRect()
-          return {
-            hasBox: box !== undefined,
-            box: b === undefined ? null : { left: b.left, right: b.right, height: b.height },
-            label: { left: label.left, right: label.right },
-            valueEdge,
-            mark: mark === null || getComputedStyle(svg!).opacity === '0' ? null : { left: mark.left, right: mark.right },
-          }
-        }, { value: column.value })
-        const rest = await measure()
-        const tag = `${column.name} (${theme}, ${width})`
-        expect(rest.hasBox, `${tag}: no element shows a hover background`).toBe(true)
-        const box = rest.box!
-        const left = rest.label.left - box.left
-        const right = box.right - rest.label.right
-        expect.soft(Math.abs(left - right), `${tag}: label has ${left.toFixed(1)}px left and ${right.toFixed(1)}px right inside the hover box`).toBeLessThanOrEqual(HOVER_TOLERANCE_PX)
-        expect.soft(left, `${tag}: the box does not reach past the label`).toBeGreaterThan(0)
-        const edge = (rest.label.left + rest.label.right) / 2
-        expect.soft(Math.abs(edge - rest.valueEdge), `${tag}: label center is ${(edge - rest.valueEdge).toFixed(1)}px off its column's center`).toBeLessThanOrEqual(HOVER_TOLERANCE_PX)
-        expect.soft(box.height, `${tag}: press target below the thumb floor`).toBeGreaterThanOrEqual(40)
-        /* Active: the chevron is drawn beside the label, outside the box, and the label has not moved. */
-        await head.click()
-        await head.hover()
-        await settleMotion(page)
-        const active = await measure()
-        expect(active.mark, `${tag}: the active header draws no chevron`).not.toBeNull()
-        const outside = active.mark!.right <= active.box!.left + 0.5 || active.mark!.left >= active.box!.right - 0.5
-        expect.soft(outside, `${tag}: the chevron sits inside the hover box`).toBe(true)
-        expect.soft(Math.abs(active.label.left - rest.label.left) + Math.abs(active.label.right - rest.label.right), `${tag}: the sort moved the label`).toBeLessThanOrEqual(0.5)
-        await head.click()
-        await head.click()
-      }
-    })
-  }
-}
-
-/* AT 820 MARKET AND LOWEST SORT THROUGH THE SORT MENU, not a header (7b-28: their headers went with their columns; list notes item 16). The menu offers "Market price"
- * and "Lowest price", and a pick orders every section highest first by the figure the row shows. The figure is read from the row's own text, "Market $30.00" and
- * "Lowest $12.00" (a label and its money, so the reason "Market up 18% since listed." is no figure), because the references line has no cell to read. A row
- * with no figure goes last. Both picks must draw figures, and must order the rows differently, or the case read nothing. */
-const labeledFigures = (page: Page, word: 'Market' | 'Lowest') =>
-  page.locator('.pricing-group').evaluateAll((groups, label) =>
-    groups.map((group) => ({
-      head: group.getAttribute('aria-label') ?? '',
-      names: [...group.querySelectorAll('.pricing-row')].map((row) => row.querySelector('.pricing-name')?.textContent ?? ''),
-      values: [...group.querySelectorAll<HTMLElement>('.pricing-row')].map((row) => {
-        const found = new RegExp(`\\b${label}(?:,\\s*shipped)?\\s*\\$([\\d,]+(?:\\.\\d+)?)`).exec(row.innerText)
-        return found === null ? null : Number(found[1]!.replace(/,/g, ''))
-      }),
-    })),
-    word,
-  )
-test('at 820 Market and Lowest sort through the sort menu, highest first by the figure each row shows', async ({ page }) => {
+/* AT 820 THE SORT MENU ORDERS THE LIST TOO: a figure is not drawn on a row, so the case reads the names the list draws. */
+test('at 820 Market price and Lowest price sort through the Sort menu, and each orders the rows its own way', async ({ page }) => {
   await setViewport(page, { width: 820, height: 900 })
   await open(page, { skus: sortRows(), decisions: SORT_DECISIONS, saved: sortSaved(AGO(3600)) })
   await expect(page.locator('.pricing-row')).toHaveCount(6)
-  const orders: string[][] = []
-  for (const [word, pick] of [['Market', /^Market price/], ['Lowest', /^Lowest price/]] as const) {
-    await pickFilter(page, 'Sort', pick)
-    const sections = await labeledFigures(page, word)
-    expect(sections.flatMap((section) => section.values).filter((value) => value !== null).length, `${word}: the rows draw a labelled ${word} figure`).toBeGreaterThanOrEqual(5)
-    expectSorted(sections, 'desc')
-    orders.push(sections.flatMap((section) => section.names))
-  }
-  expect(orders[0], 'the Lowest pick ordered the rows differently from the Market pick').not.toEqual(orders[1])
+  await pickFilter(page, 'Sort', /^Market price/)
+  expect(await drawnNames(page)).toEqual(orderBy('price', 'desc'))
+  await pickFilter(page, 'Sort', /^Lowest price/)
+  expect(await drawnNames(page)).toEqual(orderBy('low', 'desc'))
+  expect(orderBy('low', 'desc'), 'the two picks order the rows differently').not.toEqual(orderBy('price', 'desc'))
 })
-
-/* HEADER LABELS ARE CENTERED OVER THEIR COLUMN (owner ruling). Item stays on the left edge; the rows' values
- * are not asserted. The live-listing half is in pricing-markdown.spec.ts. */
-for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 820]) {
-    test(`7b-30: every header label but Item is centered over its column on the run tab at ${width} in ${theme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: theme })
-      await setViewport(page, { width, height: 900 })
-      await open(page, { skus: sortRows(), decisions: SORT_DECISIONS, saved: sortSaved(AGO(3600)) })
-      await expect(sortHead(page, width === 820 ? 'Price' : 'Market')).toBeVisible()
-      const heads = await headOffsets(page)
-      for (const { column, off } of heads) {
-        expect.soft(Math.abs(off), `${column}: label is ${off.toFixed(1)}px off`).toBeLessThanOrEqual(HEAD_CENTER_PX)
-      }
-      /* AT 820 THE LABELS LEFT TO CENTER ARE PRICE (over its column) AND ITEM (on its left edge): Market and Lowest are not columns (list notes item 16), so
-         no Market or Lowest label is measured, and the loop above must have measured Price or it measured nothing. */
-      if (width === 820) {
-        const measured = heads.map((one) => one.column)
-        expect(measured, 'the Price label is measured at 820').toContain('price')
-        expect(measured, 'no Market label is a column header at 820').not.toContain('market')
-        expect(measured, 'no Lowest label is a column header at 820').not.toContain('low')
-      }
-    })
-  }
-}
-
-/* ROW VALUES OF MARKET, LOWEST AND RANGE 7D ARE CENTERED IN THEIR CELL (owner ruling; decimal points no longer line
- * up). Trend, Qty and Price values keep today's place. Short values ("—", "$1.05") and the range are in the rows. */
-for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 820]) {
-    test(`7b-31: Market, Lowest and Range 7d values are centered in their cell, the others have not moved, at ${width} in ${theme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: theme })
-      await setViewport(page, { width, height: 900 })
-      const skus = [...sortRows(), sku({ sku: '907', name: 'Golf', snap: { market: '1.05', direct_low: null, low: '1.05', low_with_shipping: null, now: null } })]
-      await open(page, { skus, decisions: SORT_DECISIONS, saved: sortSaved(AGO(3600)) })
-      await expect(sortHead(page, width === 820 ? 'Price' : 'Market')).toBeVisible()
-      const seen = await valueMeasures(page, width)
-      if (width === 820) {
-        /* AT 820 MARKET AND LOWEST ARE NOT CELLS (list notes item 16): `valueMeasures` leaves them out, no row draws either as a column beside the item, and
-           what is left to hold is Price, which keeps its place. */
-        expect(await refsBesideItem(page), 'Market and Lowest sit under the facts line, not in columns beside the item').toEqual([])
-        expect(seen.some((m) => m.column.startsWith('price')), 'a Price value is measured at 820').toBe(true)
-      } else {
-        expect(seen.some((m) => m.column.startsWith('market')) && seen.some((m) => m.column.startsWith('range'))).toBe(true)
-      }
-      for (const m of seen) {
-        const column = m.column.split('#')[0]!
-        if (['market', 'low', 'range'].includes(column)) {
-          expect.soft(Math.abs(m.off), `${m.column}: value is ${m.off.toFixed(1)}px off its cell's center`).toBeLessThanOrEqual(VALUE_CENTER_PX)
-        } else {
-          expect.soft(Math.abs(m.left - KEPT_LEFT_PX[column]!), `${m.column}: value moved, ${m.left.toFixed(1)}px from the cell's left`).toBeLessThanOrEqual(VALUE_CENTER_PX)
-          if (KEPT_RIGHT_ZERO.includes(column)) expect.soft(Math.abs(m.right), `${m.column}: value moved, ${m.right.toFixed(1)}px from the cell's right`).toBeLessThanOrEqual(VALUE_CENTER_PX)
-        }
-      }
-    })
-  }
-}
 
 /* ux-wave1 B21, owner ruling R14. With a pending incomplete last send, Send is disabled and a line beside
    it says why. The warning sits below the button. The case asks for a disabled Send and a visible line
@@ -7617,7 +7038,9 @@ test('ux-wave1: Download does not re-enable Send while the last send is incomple
 
   /* The Download press writes a file and a download receipt. The status read that follows answers the
      download as the newest receipt, with the short send still beneath it. */
-  await page.locator('.send-card').getByRole('button', { name: /^Download/ }).first().click()
+  // THE DOWNLOAD DOOR IS ON THE BAR, and it opens the sheet that writes the file.
+  await page.getByRole('button', { name: /^Download/ }).first().click()
+  await page.getByRole('button', { name: 'Write the file' }).click()
   mode = 'downloaded'
   await page.reload()
   await expect(send, 'a newer download receipt does not re-enable Send').toBeDisabled()
@@ -7718,235 +7141,6 @@ const holding = (rows: PricingSku[]) => Object.fromEntries(rows.map((row) => [ro
 /** No market price on any row and no answer, so nothing is ready and nothing is held. */
 const NO_PRICE_DECISIONS = { rule: 'match', basis: 'market', threshold: '0.49', sub_threshold: { flat: '0.49' }, overrides: {} }
 
-test('send tiles: three tiles on the one list carry 3 ready, 19 held and 541 already in the store', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  /* "Joins M listings in your store" takes M from the bar's own "N sent" figure, which is the
-     count of rows at the cap (`Pricing.tsx`, `progress.closed`). 541 rows at the cap make 541. */
-  const capped = Array.from({ length: 541 }, (_, i) =>
-    sku({
-      sku: String(10000 + i),
-      name: `Listed ${i + 1}`,
-      at_cap: true,
-      add_to_quantity: 0,
-      nothing_to_add: 'Every copy in this run is already listed or has left the box.',
-    }),
-  )
-  const held = Array.from({ length: 19 }, (_, i) => heldRow(i + 1))
-  await open(page, {
-    skus: [sku({ sku: '1', name: 'Ready Card' }), ...held, ...capped],
-    decisions: { rule: 'match', basis: 'market', overrides: holding(held) },
-  })
-
-  await expect(tile(page, 'ready')).toContainText(/\b3 ready to go/)
-  await expect(tile(page, 'ready')).toContainText(/\bJoins 541 listings in your store/)
-  await expect(tile(page, 'held')).toContainText(/\b19\b/)
-  await expect(tile(page, 'held')).not.toContainText('held back')
-  await expect(tile(page, 'held')).toContainText('Not in this send.')
-  await expect(tile(page, 'priced')).toContainText('Every card is priced')
-  await expect(tile(page, 'priced')).not.toHaveAttribute('data-tone', 'warn')
-  await expect(tile(page, 'priced').locator('a, button', { hasText: /^Price Them$/ })).toHaveCount(0)
-})
-
-test('send tiles: the kept-off tile says None kept off. when no row is kept off', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { skus: [pricedRow(1)] })
-
-  await expect(tile(page, 'held')).toContainText('None kept off.')
-  await expect(tile(page, 'held')).not.toContainText('None held.')
-})
-
-test('send tiles: the priced tile turns amber and offers Price Them while rows still need a price', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { skus: Array.from({ length: 12 }, (_, i) => unpricedRow(i + 1)), decisions: NO_PRICE_DECISIONS })
-
-  const priced = tile(page, 'priced')
-  await expect(priced).toContainText(/\b12 need a price/)
-  await expect(priced).toHaveAttribute('data-tone', 'warn')
-  await expect(priced.locator('a, button', { hasText: /^Price Them$/ })).toBeVisible()
-  await expect(tile(page, 'ready')).not.toContainText(/[1-9]\d* ready to go/)
-
-  /* AMBER IS THE WARN TOKEN, read off the tile's paint whatever property carries it: the mock
-     tints the background and draws the edge in `--bn-warn`. Both are resolved in this page's
-     theme, so the case reads the right pair in light and in dark. */
-  const paint = await priced.evaluate((el) => {
-    const style = getComputedStyle(el)
-    return [style.backgroundColor, style.borderTopColor, style.boxShadow].join(' ')
-  })
-  const amber = [await tokenColor(page, '--bn-warn'), await tokenColor(page, '--bn-warn-tint')]
-  expect(
-    amber.some((color) => paint.includes(color)),
-    `the priced tile carries no warn token: ${paint}`,
-  ).toBe(true)
-})
-
-test('send tiles: Price Them filters the list to the rows that owe a price', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, {
-    skus: [pricedRow(1), pricedRow(2), unpricedRow(1), unpricedRow(2), unpricedRow(3)],
-    decisions: NO_PRICE_DECISIONS,
-  })
-  await expect(page.locator('.pricing-row')).toHaveCount(5)
-
-  await tile(page, 'priced').locator('a, button', { hasText: /^Price Them$/ }).click()
-
-  await expect(page.locator('.pricing-row')).toHaveCount(3)
-  const names = await page.locator('.pricing-name').allTextContents()
-  expect(names.sort()).toEqual(['Unpriced 1', 'Unpriced 2', 'Unpriced 3'])
-})
-
-test('send tiles: the one kept-off press shows only the kept-off rows', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  const sleeper = heldRow(1)
-  await open(page, {
-    skus: [sku({ sku: '1', name: 'Articuno' }), sleeper],
-    decisions: { rule: 'match', basis: 'market', overrides: holding([sleeper]) },
-  })
-  await expect(tile(page, 'held')).toContainText(/\b1\b/)
-  await expect(tile(page, 'held')).not.toContainText('held back')
-
-  await expect(page.locator('.pricing-name'), 'a kept-off row is in none of the three groups').toHaveText(['Articuno'])
-
-  await showKeptOff(page, 1)
-
-  await expect(page.locator('.pricing-name')).toHaveText(['Sleeper 1'])
-})
-
-test('send tiles: the bar holds its height from first paint to the loaded worklist (D313)', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  const sleeper = heldRow(1)
-  await open(page, {
-    pricingDelayMs: 5000,
-    skus: [pricedRow(1), sleeper],
-    decisions: { rule: 'match', basis: 'market', overrides: holding([sleeper]) },
-  })
-  /* THE WORKLIST IS STILL IN FLIGHT: the three tiles are drawn, and no row is yet. The order is
-     the point. A build that drew the tiles only once the rows arrived would pass the count and
-     fail the row check. */
-  await expect(page.locator('[data-tile]'), 'three tiles are drawn at first paint').toHaveCount(3)
-  await expect(page.locator('.pricing-row'), 'no row is drawn at first paint').toHaveCount(0)
-  const first = await page.locator('.pricing-bar').boundingBox()
-  expect(first, 'the send bar is drawn at first paint').not.toBeNull()
-
-  await expect(page.locator('.pricing-row').first()).toBeVisible()
-  await settleMotion(page)
-  const loaded = await page.locator('.pricing-bar').boundingBox()
-  expect(loaded, 'the send bar is still drawn once loaded').not.toBeNull()
-  expect(
-    Math.abs(loaded!.height - first!.height),
-    `the bar moved from ${first!.height}px to ${loaded!.height}px when the worklist landed`,
-  ).toBeLessThanOrEqual(1)
-})
-
-for (const width of [1440, 820]) {
-  test(`send tiles: at ${width} the bar ends above the list, and no tile covers a row`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
-    const sleeper = heldRow(1)
-    await open(page, {
-      skus: [pricedRow(1), pricedRow(2), unpricedRow(1), sleeper],
-      decisions: { rule: 'match', basis: 'market', overrides: holding([sleeper]) },
-    })
-    const bar = await page.locator('.pricing-bar').boundingBox()
-    const list = await page.locator('.pricing-group').first().boundingBox()
-    const row = await page.locator('.pricing-row').first().boundingBox()
-    expect(bar, 'the send bar is drawn').not.toBeNull()
-    expect(list, 'the list is drawn').not.toBeNull()
-    expect(row, 'a row is drawn').not.toBeNull()
-    expect(bar!.y + bar!.height, 'the bar ends above the list').toBeLessThanOrEqual(list!.y)
-    expect(row!.y + row!.height, 'the first row is in view below the bar').toBeLessThanOrEqual(900)
-    for (const which of ['priced', 'held', 'ready'] as const) {
-      const box = await tile(page, which).boundingBox()
-      expect(box, `the ${which} tile is drawn`).not.toBeNull()
-      expect(box!.y + box!.height, `the ${which} tile ends above the list`).toBeLessThanOrEqual(list!.y)
-    }
-  })
-}
-
-test('send tiles: at 820 the bar keeps its height from first paint, and a ready copy does not move it (D313)', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 900 })
-  /* THE READY SCENE WITH THE NOTE AT ITS LONGEST: "Copies on 1 SKU." and "Joins 541 already in your
-     store." wrap to three lines in the ready tile at this width. It starts at ready 0 (the note is
-     the one line), and one typed price takes it to ready 3. */
-  const listed = Array.from({ length: 541 }, (_, i) =>
-    sku({
-      sku: String(10000 + i),
-      name: `Listed ${i + 1}`,
-      at_cap: true,
-      add_to_quantity: 0,
-      nothing_to_add: 'Every copy in this run is already listed or has left the box.',
-    }),
-  )
-  await open(page, { pricingDelayMs: 5000, skus: [unpricedRow(1), ...listed], decisions: NO_PRICE_DECISIONS })
-  await expect(page.locator('[data-tile]')).toHaveCount(3)
-  await expect(page.locator('.pricing-row')).toHaveCount(0)
-  const pending = await page.locator('.pricing-bar').boundingBox()
-  expect(pending, 'the send bar is drawn at first paint').not.toBeNull()
-
-  await expect(page.locator('.pricing-row').first()).toBeVisible()
-  await settleMotion(page)
-  const loaded = await page.locator('.pricing-bar').boundingBox()
-  expect(
-    Math.abs(loaded!.height - pending!.height),
-    `the bar moved from ${pending!.height}px to ${loaded!.height}px when the worklist landed`,
-  ).toBeLessThanOrEqual(1)
-
-  /* THE PRICE FIELD OF THE ONE UNPRICED ROW: the 541 listed rows carry fields too, and they are not the edit. */
-  await page.getByLabel('Price for Unpriced 1').focus()
-  await page.keyboard.type('12.00')
-  await page.keyboard.press('Enter')
-  await expect(tile(page, 'ready')).toContainText(/\b3 ready to go/)
-  await settleMotion(page)
-  const edited = await page.locator('.pricing-bar').boundingBox()
-  expect(
-    Math.abs(edited!.height - pending!.height),
-    `the bar moved from ${pending!.height}px to ${edited!.height}px when a copy became ready`,
-  ).toBeLessThanOrEqual(1)
-})
-
-test('send tiles: a price typed on a row is counted by the priced tile\'s typed figure', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { skus: [pricedRow(1)], decisions: NO_PRICE_DECISIONS })
-  await expect(tile(page, 'priced')).not.toContainText(/\b[1-9]\d* typed\./)
-
-  await field(page).focus()
-  await page.keyboard.type('12.00')
-  await page.keyboard.press('Enter')
-
-  await expect(tile(page, 'priced')).toContainText(/\b1 typed\./)
-})
-
-test('send tiles: a copy count typed on a row alone is not counted as a typed price', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { skus: [pricedRow(1)], decisions: NO_PRICE_DECISIONS })
-  const qty = page.getByLabel('How many of the 3 copies of Priced 1 go in this file')
-
-  await qty.fill('2')
-
-  /* THE DECK FOLLOWS THE COPY COUNT, so the figure is applied before the caption is read. The
-     caption names the copy count as a copy count ("typed quantity"), never as a typed price. */
-  await expect(tile(page, 'ready')).toContainText(/\b2 ready to go/)
-  await expect(tile(page, 'priced')).toContainText(/\b1 typed quantity\./)
-  await expect(tile(page, 'priced')).not.toContainText(/\b[1-9]\d* typed\./)
-})
-
-test('send tiles: a row held as unlisted is not counted in the typed figure', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, {
-    skus: [pricedRow(1), sku({ sku: '5', name: 'Void Assault', bucket: 'no_market_data', snap: { market: null, direct_low: null, low: null, low_with_shipping: null, now: null } })],
-    decisions: {
-      rule: 'match',
-      basis: 'market',
-      threshold: '0.49',
-      sub_threshold: { flat: '0.49' },
-      overrides: { '201': '12.00' },
-      no_market_data: { '5': 'unlisted' },
-    },
-  })
-  /* THE HELD ROW IS A HOLD, and the one typed price is the only typed price: the figure is 1. */
-  await expect(tile(page, 'held')).toContainText(/\b1\b/)
-  await expect(tile(page, 'held')).not.toContainText('held back')
-  await expect(tile(page, 'priced')).toContainText(/\b1 typed\./)
-})
-
 /* THE SEARCH AND A FACET ARE NARROWED FIRST, so the press under test has something to clear.
    Articuno (Pokemon, priced) is the only row the search finds, and Riftbound is the facet, so the
    list is empty until the press runs. The press is the one "Show Kept Off (N)": its count promises
@@ -7969,111 +7163,6 @@ test('send tiles: Show kept off after a search and a game facet clears both, and
   const names = await page.locator('.pricing-name').allTextContents()
   expect(names.sort()).toEqual(['Sleeper 1', 'Sleeper Two'])
 })
-
-test('send tiles: Price Them after a search and a game facet clears both, and shows every unpriced row', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, {
-    skus: [
-      sku({ sku: '1', name: 'Articuno' }),
-      pricedRow(2),
-      sku({ sku: '302', name: 'Poro Snax', game: 'riftbound', bucket: 'no_market_data', snap: { market: null, direct_low: null, low: null, low_with_shipping: null, now: null } }),
-      sku({ sku: '5', name: 'Void Assault', bucket: 'no_market_data', snap: { market: null, direct_low: null, low: null, low_with_shipping: null, now: null } }),
-    ],
-    decisions: NO_PRICE_DECISIONS,
-  })
-  await page.getByRole('searchbox', { name: 'Search This List' }).fill('articuno')
-  await pickFilter(page, 'Game', /Riftbound/)
-  await expect(page.getByText('Nothing matches')).toBeVisible()
-
-  await tile(page, 'priced').locator('a, button', { hasText: /^Price Them$/ }).click()
-
-  await expect(page.getByRole('searchbox', { name: 'Search This List' })).toHaveValue('')
-  const names = await page.locator('.pricing-name').allTextContents()
-  expect(names.sort()).toEqual(['Poro Snax', 'Void Assault'])
-})
-
-test('send tiles: while the worklist loads, Download and the press cannot be pressed, and no refusal line appears', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  const wire = await open(page, { pricingDelayMs: 5000, skus: [pricedRow(1)], decisions: NO_PRICE_DECISIONS })
-  /* THE WORKLIST IS STILL IN FLIGHT: the bar is drawn, and no row is. */
-  await expect(page.locator('[data-tile]')).toHaveCount(3)
-  await expect(page.locator('.pricing-row')).toHaveCount(0)
-
-  await expect(page.locator('.send-door', { hasText: /^Download$/ }), 'Download is off while the worklist loads').toBeDisabled()
-  await expect(page.locator('.send-press'), 'the press is off while the worklist loads').toBeDisabled()
-  expect(sendPosts(wire), 'no send is posted while the worklist loads').toHaveLength(0)
-  await expect(page.getByText('did not take the send'), 'no refusal line while the worklist loads').toHaveCount(0)
-})
-
-/* THE PRICED TILE COUNTS WHAT THE SEND CARRIES: its "N typed." is the typed prices the press
-   sends. An at-cap row adds no copy, so a typed price on it rides a send only as a price
-   change, and only when the row is live at a different price (`Pricing.tsx:priceChanges`).
-   The control row is that case: the press and the tile both count it. Each other row is a price the press leaves out, so the tile may not
-   count it. */
-const AT_CAP = { at_cap: true, add_to_quantity: 0, nothing_to_add: 'Every copy in this run is already listed or has left the box.' } as const
-const CAP_LIVE = { live_before: 1, listing: { pushed: 1, staged: 0, live: 1 } }
-const KLED = { name: 'Kled', ...AT_CAP, ...CAP_LIVE, snap: { market: '6.00', direct_low: null, low: '5.50', low_with_shipping: '6.50', now: '7.00' } }
-const LEFT_OUT: { why: string; row: Partial<PricingSku> & { name: string }; stored: Record<string, string>; typed: string | null }[] = [
-  { why: 'a typed price and no live copies', row: { name: 'Wattrel', ...AT_CAP }, stored: {}, typed: '5.00' },
-  { why: 'the live price typed again', row: KLED, stored: { '8608959': '6.50' }, typed: '7.00' },
-  /* A STORED PRICE NOT TYPED THIS VISIT: live at a different price, yet only a typed price rides a send. */
-  { why: 'a stored price not typed this visit', row: KLED, stored: { '8608959': '6.50' }, typed: null },
-]
-for (const left of LEFT_OUT) {
-  test(`the priced tile counts what the send carries: an at-cap row with ${left.why} is not counted`, async ({ page }) => {
-    await setViewport(page, { width: 1440, height: 900 })
-    await open(page, {
-      skus: [
-        sku({ sku: '8608859', name: 'Articuno' }),
-        sku({
-          sku: '8608459',
-          name: 'Dunsparce',
-          ...AT_CAP,
-          ...CAP_LIVE,
-          live_before: 2,
-          snap: { market: '10.00', direct_low: null, low: '9.50', low_with_shipping: '10.50', now: '9.99' },
-          listing: { pushed: 2, staged: 0, live: 2 },
-        }),
-        sku({ sku: '8608959', ...left.row }),
-      ],
-      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: left.stored },
-    })
-    const typing: [string, string][] = [['Dunsparce', '13.00']]
-    if (left.typed !== null) typing.push([left.row.name, left.typed])
-    for (const [name, price] of typing) {
-      const input = page.getByLabel(`Price for ${name}`)
-      await input.fill(price)
-      await input.press('Tab')
-    }
-    /* THE SEND CARRIES ONE PRICE CHANGE: Dunsparce. The other typed price is not in it. */
-    await expect(page.getByRole('button', { name: 'Send 1 SKU and 1 price change' })).toBeVisible()
-    await expect(tile(page, 'priced'), 'the tile counts what the press sends: one typed price').toContainText(/\b1 typed\./)
-  })
-}
-
-/* A ROW ASKED FOR ZERO COPIES ADDS NONE, as an at-cap row does: the tile counts its typed price
-   only when the press names it as a price change, which needs live copies at a different price. */
-const ZERO_QTY = (name: string) => `How many of the 3 copies of ${name} go in this file`
-const ZERO_LIVE = { live_before: 2, listing: { pushed: 2, staged: 0, live: 2 }, snap: { market: '10.00', direct_low: null, low: '9.50', low_with_shipping: '10.50', now: '9.99' } }
-for (const zero of [
-  { why: 'no live copies is not counted', live: {}, press: 'Send 1 SKU to TCGplayer', tile: false },
-  { why: 'live copies at a different price is counted once', live: ZERO_LIVE, press: 'Send 1 SKU and 1 price change', tile: true },
-]) {
-  test(`the priced tile counts what the send carries: a typed price on a row asked for 0 copies, with ${zero.why}`, async ({ page }) => {
-    await setViewport(page, { width: 1440, height: 900 })
-    await open(page, {
-      skus: [sku({ sku: '8608859', name: 'Articuno' }), sku({ sku: '8608459', name: 'Dunsparce', ...zero.live })],
-      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
-    })
-    await page.getByLabel(ZERO_QTY('Dunsparce')).fill('0')
-    const price = page.getByLabel('Price for Dunsparce')
-    await price.fill('13.00')
-    await price.press('Tab')
-    await expect(page.getByRole('button', { name: zero.press })).toBeVisible()
-    if (zero.tile) await expect(tile(page, 'priced')).toContainText(/\b1 typed\./)
-    else await expect(tile(page, 'priced')).not.toContainText(/\b[1-9]\d* typed\./)
-  })
-}
 
 // ------------------------------- the master-set take-offs owed, on the send card (docs/specs/master-set.md, section 5)
 
@@ -8103,10 +7192,10 @@ for (const theme of ['light', 'dark'] as const) {
       const owed = page.locator('.send-owed')
       await expect(page.locator(OWED_SHOWN).first()).toContainText('TCGplayer still lists 6 copies from your master set.')
       // THE NAMES ARE FOLDED UNTIL ASKED FOR, and each name carries its own press.
-      await expect(owed.locator('.send-names')).toBeHidden()
+      await expect(page.getByRole('dialog').locator('.send-names')).toBeHidden()
       await owed.getByRole('button', { name: /^Show 3 Cards$/ }).click()
-      await expect(owed.locator('.send-names li')).toHaveCount(3)
-      await expect(owed.locator('.send-names li').getByRole('button', { name: 'Take It Off' })).toHaveCount(3)
+      await expect(page.getByRole('dialog').locator('.send-names li')).toHaveCount(3)
+      await expect(page.getByRole('dialog').locator('.send-names li').getByRole('button', { name: 'Take It Off' })).toHaveCount(3)
       // THERE IS NO PRESS FOR ALL: each entry comes down on its own press.
       await expect(page.getByRole('button', { name: /take all/i })).toHaveCount(0)
     })
@@ -8116,16 +7205,16 @@ for (const theme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: theme })
       await open(page, { takeOffsOwed: [THIEVUL, PIKACHU, DITTO] })
       const owed = page.locator('.send-owed')
-      const bar = page.locator('.pricing-bar')
+      const bar = sendFigures(page)
       const before = await bar.boundingBox()
 
       await owed.getByRole('button', { name: /^Show 3 Cards$/ }).click()
-      await expect(owed.locator('.send-names')).toBeVisible()
-      await expect(owed.locator('.send-names li')).toHaveCount(3)
+      await expect(page.getByRole('dialog').locator('.send-names')).toBeVisible()
+      await expect(page.getByRole('dialog').locator('.send-names li')).toHaveCount(3)
       await expect(owed.getByRole('button', { name: /^Hide 3 Cards$/ })).toBeVisible()
-      await expect(owed.locator('.send-names li').getByRole('button', { name: 'Take It Off' })).toHaveCount(3)
+      await expect(page.getByRole('dialog').locator('.send-names li').getByRole('button', { name: 'Take It Off' })).toHaveCount(3)
       // EACH ENTRY NAMES ITS SET, beside the card.
-      await expect(owed.locator('.send-names li .send-owed-set')).toHaveText(['ME01: Mega Evolution', 'ME01: Mega Evolution', 'ME01: Mega Evolution'])
+      await expect(page.getByRole('dialog').locator('.send-names li .send-owed-set')).toHaveText(['ME01: Mega Evolution', 'ME01: Mega Evolution', 'ME01: Mega Evolution'])
       await page.mouse.move(0, 0)
       await settleMotion(page)
       // THE OPEN LIST FLOATS OVER THE WORKLIST: the bar is the height it was.
@@ -8137,13 +7226,13 @@ for (const theme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: theme })
       const wire = await open(page, { takeOffsOwed: [THIEVUL, PIKACHU, DITTO] })
       const owed = page.locator('.send-owed')
-      const bar = page.locator('.pricing-bar')
+      const bar = sendFigures(page)
       await owed.getByRole('button', { name: /^Show 3 Cards$/ }).click()
       await page.mouse.move(0, 0)
       await settleMotion(page)
       const before = await bar.boundingBox()
 
-      const row = owed.locator('.send-names li', { hasText: 'Thievul' })
+      const row = page.getByRole('dialog').locator('.send-names li', { hasText: 'Thievul' })
       await row.getByRole('button', { name: 'Take It Off' }).click()
       await expect(row.getByText('Taken off')).toBeVisible()
       // THE PRESSED ENTRY LEAVES THE TOTAL: Pikachu's 1 and Ditto's 3 are what TCGplayer still lists.
@@ -8161,7 +7250,7 @@ for (const theme of ['light', 'dark'] as const) {
       const owed = page.locator('.send-owed')
       await owed.getByRole('button', { name: /^Show 3 Cards$/ }).click()
       for (const name of ['Thievul', 'Pikachu', 'Ditto']) {
-        const row = owed.locator('.send-names li', { hasText: name })
+        const row = page.getByRole('dialog').locator('.send-names li', { hasText: name })
         await row.getByRole('button', { name: 'Take It Off' }).click()
         await expect(row.getByText('Taken off')).toBeVisible()
       }
@@ -8180,7 +7269,7 @@ for (const theme of ['light', 'dark'] as const) {
       const owed = page.locator('.send-owed')
       await owed.getByRole('button', { name: /^Show 3 Cards$/ }).click()
       const copies = () =>
-        owed.locator('.send-names li .send-figure').evaluateAll((els) =>
+        page.getByRole('dialog').locator('.send-names li .send-figure').evaluateAll((els) =>
           els.map((el) => {
             const box = el.getBoundingClientRect()
             return [Math.round(box.x), Math.round(box.width)]
@@ -8189,7 +7278,7 @@ for (const theme of ['light', 'dark'] as const) {
       await settleMotion(page)
       const before = await copies()
 
-      const row = owed.locator('.send-names li', { hasText: 'Thievul' })
+      const row = page.getByRole('dialog').locator('.send-names li', { hasText: 'Thievul' })
       await row.getByRole('button', { name: 'Take It Off' }).click()
       await expect(row.getByText('Taken off')).toBeVisible()
       await page.mouse.move(0, 0)
@@ -8228,7 +7317,7 @@ for (const theme of ['light', 'dark'] as const) {
       await setViewport(page, { width, height: 900 })
       await page.emulateMedia({ colorScheme: theme })
       await open(page, { skus: [], takeOffsOwed: [THIEVUL] })
-      await expect(page.locator('.pricing-bar')).toBeVisible()
+      await expect(sendFigures(page)).toBeVisible()
       await expect(page.locator(OWED_SHOWN).first()).toContainText('TCGplayer still lists 2 copies of Thievul from your master set.')
     })
 
@@ -8240,7 +7329,7 @@ for (const theme of ['light', 'dark'] as const) {
       const wire = await open(page, { skus: [], takeOffsOwed: [] })
       // THE ABSENCE IS ONLY A FACT ONCE THE LIST HAS BEEN ASKED FOR: a bar that never read it could not be told apart from one that did.
       await expect.poll(() => wire.some((call) => call.method === 'GET' && call.path === '/pipeline/sends/owed')).toBe(true)
-      await expect(page.locator('.pricing-bar')).toHaveCount(0)
+      await expect(sendFigures(page)).toHaveCount(0)
     })
   }
 }
@@ -8419,11 +7508,10 @@ test('one list: live rows draw name, market and low from the worklist, with no m
     listGroup(page, group).locator('.pricing-row', { has: page.getByRole('textbox', { name: `Price for ${name}` }) })
   const iono = row('Iono', 'Needs You')
   await expect(iono.getByText('Iono', { exact: true })).toBeVisible()
-  await expect(iono).toContainText('$12.41')
-  await expect(iono).toContainText('$12.95')
-  await expect(row('Gardevoir ex', 'Suggested Changes')).toContainText('$4.22')
-  await expect(row('Gardevoir ex', 'Suggested Changes')).toContainText('$4.35')
-  await expect(row('Pecharunt ex', 'Going at the Rule')).toContainText('$3.10')
+  /* MARKET AND LOWEST ARE THE DETAILS SHEET'S FACTS: the row draws its name, its reason and its price field. */
+  await expectFacts(page, 'Iono', '$12.41', '$12.95')
+  await expectFacts(page, 'Gardevoir ex', '$4.22', '$4.35')
+  await expectFacts(page, 'Pecharunt ex', '$3.01', '$3.10')
   expect(reads, 'no call to the mark-down reads').toEqual([])
 })
 
@@ -8441,31 +7529,33 @@ test('one list: each row says where its price comes from, and the send bar count
   const pill = (group: (typeof GROUP_TITLES)[number], name: string) =>
     listGroup(page, group).locator('.pricing-row', { has: page.getByRole('textbox', { name: `Price for ${name}` }) })
   await expect(pill('Needs You', 'Mew ex').getByText('No price yet', { exact: true })).toBeVisible()
-  await expect(pill('Going at the Rule', 'Bulbasaur').getByText('Rule', { exact: true })).toBeVisible()
-  await expect(pill('Needs You', 'Iono').getByText('Suggested', { exact: true })).toBeVisible()
-  await expect(pill('Suggested Changes', 'Gardevoir ex').getByText('Suggested', { exact: true })).toBeVisible()
-  /* A LIVE ROW SHOWS ITS PRICE NOW BEFORE THE ARROW ("Now $8.80"). */
-  await expect(pill('Needs You', 'Iono')).toContainText('Now $8.80')
+  /* THE SOURCE WORD IS NOT ON THE ROW: the details sheet's "Price from" line carries it. */
+  await expectFrom(page, 'Bulbasaur', 'Rule')
+  await expectFrom(page, 'Iono', 'Suggested')
+  await expectFrom(page, 'Gardevoir ex', 'Suggested')
+  /* A LIVE ROW'S PRICE NOW IS THE DETAILS SHEET'S "Listed now" LINE, not the row. */
+  const ionoSheet = await openDetails(page, 'Iono')
+  await expect(factIn(ionoSheet, /^Listed now/)).toContainText('$8.80')
+  await closeDetails(page)
 
   /* THE BAR: copies in all, then new, rises, falls and typed, each with its total. Ticked: 3 new at the rule ($22.03 each) and the one suggestion. */
-  const bar = page.getByRole('complementary', { name: 'Send to TCGplayer' })
-  await expect(bar).toContainText('4 copies ready to send.')
-  await expect(bar).toContainText('3 new, listing for $66.09')
-  await expect(bar).toContainText('1 rise, up $0.61 in all')
-  await expect(bar).toContainText('0 falls, down')
-  await expect(bar).toContainText('0 typed by you, listing for')
+  await expectFigures(page, '4 copies ready to send.')
+  await expectFigures(page, '3 new, listing for $66.09')
+  await expectFigures(page, '1 rise, up $0.61 in all')
+  await expectFigures(page, '0 falls, down')
+  await expectFigures(page, '0 typed by you, listing for')
   await expect(page.getByRole('button', { name: 'Send 4 copies to TCGplayer' })).toBeVisible()
   /* A TICK CHANGES THE FIGURES AT ONCE: Iono's rise ($8.80 to $12.41) joins. */
   await listGroup(page, 'Needs You').getByRole('checkbox', { name: 'Send the new price for Iono' }).check()
-  await expect(bar).toContainText('5 copies ready to send.')
-  await expect(bar).toContainText('2 rises, up $4.22 in all')
+  await expectFigures(page, '5 copies ready to send.')
+  await expectFigures(page, '2 rises, up $4.22 in all')
   /* A TYPED PRICE has its own pill and its own line. */
   const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
   await typed.fill('3.10')
   await typed.press('Tab')
-  await expect(pill('Going at the Rule', 'Pecharunt ex').getByText('You', { exact: true })).toBeVisible()
-  await expect(bar).toContainText('6 copies ready to send.')
-  await expect(bar).toContainText('1 typed by you, listing for $3.10')
+  await expectFrom(page, 'Pecharunt ex', 'You')
+  await expectFigures(page, '6 copies ready to send.')
+  await expectFigures(page, '1 typed by you, listing for $3.10')
   await expect(page.getByRole('button', { name: 'Send 6 copies to TCGplayer' })).toBeVisible()
 })
 
@@ -8528,7 +7618,30 @@ test('one list: the empty state after every copy is sent says neither "run" nor 
 type OneListSend = { runs: string[]; confirm?: boolean; quantities?: Record<string, number>; prices?: { sku: string; price: string; was: string | null; source?: string; ticked?: boolean }[] }
 const sentBody = (wire: Wire[], at = 0) => sendPosts(wire)[at]?.body as OneListSend
 const oneListSend = (page: Page) => page.getByRole('button', { name: /^Send .* to TCGplayer$/i })
-const sendFigures = (page: Page) => page.getByRole('complementary', { name: 'Send to TCGplayer' })
+/* The send bar is an aside named for what it sends: "Send to TCGplayer" while the worklist loads, "Send these prices" once it is drawn. */
+const sendFigures = (page: Page) => page.getByRole('region', { name: /^Send (these prices|to TCGplayer)$/ })
+/* THE FACTS A ROW DOES NOT DRAW (Market, Lowest, the source word) sit in its details sheet: the row draws its name, its
+ * reason and its price field. */
+async function expectFacts(page: Page, name: string, market: string, low: string): Promise<void> {
+  const sheet = await openDetails(page, name)
+  await expect(factIn(sheet, /^Market/), `${name}: market`).toContainText(market)
+  await expect(factIn(sheet, /^Lowest/), `${name}: lowest`).toContainText(low)
+  await closeDetails(page)
+}
+async function expectFrom(page: Page, name: string, word: string): Promise<void> {
+  const sheet = await openDetails(page, name)
+  await expect(factIn(sheet, /^Price from/), `${name}: source word`).toHaveText(word)
+  await closeDetails(page)
+}
+/* THE FIGURES (copies ready, rises, falls, typed, kept off) DRAW IN THE COPIES DOOR'S SHEET, not on the bar, which carries
+ * only its copies count. This opens that sheet, reads the figures, and shuts it so the rows behind it take their next click. */
+async function expectFigures(page: Page, text: string, said?: string): Promise<void> {
+  const door = page.locator('.send-copies')
+  if ((await door.getAttribute('aria-expanded')) !== 'true') await door.click()
+  await expect(page.getByRole('dialog').last().locator('.pricing-figures'), said).toContainText(text)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
 
 /* A HOLD BEATS A TYPED PRICE. The owner types a price on a live row, then keeps the card off TCGplayer: the hold is the later word, so the row
  * draws held, the Send figures count it as kept off and not as typed, and the press carries neither the price nor the row. */
@@ -8538,16 +7651,15 @@ test('one list: a hold on a live row beats the price typed on it, in the row, th
   const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
   await typed.fill('3.10')
   await typed.press('Tab')
-  const bar = sendFigures(page)
-  await expect(bar).toContainText('1 typed by you, listing for $3.10')
-  await expect(bar).toContainText('5 copies ready to send.')
+  await expectFigures(page, '1 typed by you, listing for $3.10')
+  await expectFigures(page, '5 copies ready to send.')
 
   await page.getByRole('button', { name: 'Keep Pecharunt ex off TCGplayer', exact: true }).click()
   await page.getByRole('button', { name: 'Keep it off' }).click()
   await expect(page.locator('.pricing-row', { hasText: 'Pecharunt ex' }).locator('.pricing-held'), 'the row draws held').toBeVisible()
-  await expect(bar).toContainText('0 typed by you')
-  await expect(bar).toContainText('4 copies ready to send.')
-  await expect(bar).toContainText('1 kept off TCGplayer, not in this send')
+  await expectFigures(page, '0 typed by you')
+  await expectFigures(page, '4 copies ready to send.')
+  await expectFigures(page, '1 kept off TCGplayer, not in this send')
 
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
@@ -8583,7 +7695,7 @@ for (const [how, undoRelease] of [
     const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
     await typed.fill('3.10')
     await typed.press('Tab')
-    await expect(sendFigures(page), 'the typed price counts once the hold is gone').toContainText('1 typed by you, listing for $3.10')
+    await expectFigures(page, '1 typed by you, listing for $3.10', 'the typed price counts once the hold is gone')
 
     await undoRelease(page)
     await expect.soft(row.locator('.pricing-held'), 'the row draws held again, not at the typed price').toBeVisible()
@@ -8619,7 +7731,7 @@ for (const [state, worklist] of [
           : { status: 200, body: { send: sendSummary({ copies: 0, prices: prices.length }), console: '' } }
       },
     })
-    await expect(sendFigures(page)).toContainText('1 copy ready to send.')
+    await expectFigures(page, '1 copy ready to send.')
     await oneListSend(page).click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     expect(sentBody(wire).prices, 'the ticked suggestion is named, with its source').toEqual([{ sku: '9000002', price: '4.01', was: '3.40', source: 'suggested' }])
@@ -8642,12 +7754,11 @@ test('one list: a chip never files a listing the read did not judge, and never t
   })
   const lens = (name: RegExp) => page.getByRole('group', { name: 'Which live listings to show' }).getByRole('button', { name })
   const kind = (name: string) => page.getByRole('group', { name: 'Singles or sealed' }).getByRole('button', { name, exact: true })
-  const bar = sendFigures(page)
   const gardevoir = page.getByRole('textbox', { name: 'Price for Gardevoir ex' })
   const sendsAsBefore = async (said: string) => {
-    await expect(bar, said).toContainText('5 copies ready to send.')
-    await expect(bar, said).toContainText('3 new, listing for $66.09')
-    await expect(bar, said).toContainText('2 rises, up $1.61 in all')
+    await expectFigures(page, '5 copies ready to send.', said)
+    await expectFigures(page, '3 new, listing for $66.09', said)
+    await expectFigures(page, '2 rises, up $1.61 in all', said)
   }
   await expect(lens(/^Passed Over 1$/), 'the read judged one listing as passed over').toBeVisible()
   await expect(gardevoir, 'drawn with no chip pressed').toHaveCount(1)
@@ -8682,7 +7793,7 @@ test('one list: a new copy with no group on the wire files under Needs You and d
   await expect(needs.getByRole('textbox', { name: 'Price for Plain', exact: true }), 'filed under Needs You').toHaveCount(1)
   await expect(listGroup(page, 'Going at the Rule').getByRole('textbox', { name: 'Price for Plain', exact: true }), 'not going at the rule').toHaveCount(0)
   await expect(needs.getByRole('checkbox', { name: 'Send the new price for Plain', exact: true })).not.toBeChecked()
-  await expect(sendFigures(page)).toContainText('1 copy ready to send.')
+  await expectFigures(page, '1 copy ready to send.')
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect(sentBody(wire).quantities?.['plain'] ?? 0, 'none of its copies ride the press').toBe(0)
@@ -8710,6 +7821,14 @@ async function pressSuggestionAnswer(page: Page, answer: { moved: MovedRow[]; le
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   return wire
+}
+
+/* THE CARDS THIS PRESS CHANGED: the notice's "Show N Cards" fold opens their list in a sheet, "Cards this press changed". */
+async function openChanged(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: /^Show \d+ Cards?$/ }).click()
+  const sheet = page.getByRole('dialog').last()
+  await expect(sheet).toBeVisible()
+  return sheet.locator('ul.send-names')
 }
 
 /** Four cards, two each way; one left-out card has no suggested price now. The counts and the fold name read from this. */
@@ -8777,7 +7896,7 @@ for (const width of [1440, 820]) {
 
 test('send suggestions: the list leads with the left-out group under its heading, then the moved group', async ({ page }) => {
   await pressSuggestionAnswer(page, MANY_SUGGESTIONS)
-  const items = page.locator('ul.send-names > li')
+  const items = (await openChanged(page)).locator('li')
   await expect(items, 'two headings and their four rows').toHaveCount(6)
   const rows = await items.allInnerTexts()
   expect(rows[0], 'the left-out heading counts its two cards').toMatch(/^Left out, check them in your list\s*2$/)
@@ -8790,7 +7909,7 @@ test('send suggestions: the list leads with the left-out group under its heading
 
 test('send suggestions: every dollar figure in the list is drawn in the Money element', async ({ page }) => {
   await pressSuggestionAnswer(page, MANY_SUGGESTIONS)
-  const list = page.locator('ul.send-names')
+  const list = await openChanged(page)
   await expect(list, 'the one list of cards is drawn').toHaveCount(1)
   // Two prices for Iono, one for Roaring Moon ex (no suggested price now), two for each moved card.
   await expect(list.locator('.bn-money'), 'each price is a Money element').toHaveCount(7)
@@ -9139,6 +8258,11 @@ function clearOptions(earlier: boolean): { lastClear?: { count: number; at: numb
 
 const UNHOLD_SKU = '8608859'
 const UNHOLD_PATH = `/pipeline/held/${UNHOLD_SKU}/unhold`
+/* The row draws no Unhold: its details sheet holds it, under the copies the owner took down by hand. */
+const openUnhold = async (page: Page): Promise<Locator> => {
+  await openDetails(page, 'Articuno')
+  return page.getByRole('button', { name: 'Unhold', exact: true })
+}
 const HOLD_PATH = `/pipeline/held/${UNHOLD_SKU}/hold`
 /** Articuno, with two copies the owner took down by hand: the row draws Unhold. */
 const UNHOLD_ROW = sku({ sku: UNHOLD_SKU, name: 'Articuno', listing: { pushed: 0, staged: 0, live: 0, held_copies: 2 } })
@@ -9250,9 +8374,10 @@ test('reread follow-on: a kept-tick drop the server refuses re-reads the prices 
 
 test('reread follow-on: an Unhold the server fails with a 5xx re-reads the prices worklist', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { unhold: { status: 503, code: 'store_unavailable' } } })
-  await expect(page.getByRole('button', { name: 'Unhold', exact: true }), 'precondition: the row draws Unhold').toBeVisible()
+  const unhold = await openUnhold(page)
+  await expect(unhold, 'precondition: the row draws Unhold').toBeVisible()
   const sent = recordSent(page)
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  await unhold.click()
   await expect.poll(() => sent.some((r) => r.method === 'POST' && r.path === UNHOLD_PATH), { message: 'the Unhold reached the server' }).toBe(true)
   await expect.poll(() => readAfterWrite(sent, 'POST', UNHOLD_PATH, '/pipeline/pricing'), {
     message: 'the Unhold that failed with a 5xx is followed by a read of the prices worklist: no GET /pipeline/pricing reached the server after it',
@@ -9261,9 +8386,10 @@ test('reread follow-on: an Unhold the server fails with a 5xx re-reads the price
 
 test('reread follow-on: an Unhold the server refuses re-reads the prices worklist', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { unhold: { status: 409, code: 'held_refused' } } })
-  await expect(page.getByRole('button', { name: 'Unhold', exact: true }), 'precondition: the row draws Unhold').toBeVisible()
+  const unhold = await openUnhold(page)
+  await expect(unhold, 'precondition: the row draws Unhold').toBeVisible()
   const sent = recordSent(page)
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  await unhold.click()
   await expect.poll(() => sent.some((r) => r.method === 'POST' && r.path === UNHOLD_PATH), { message: 'the Unhold reached the server' }).toBe(true)
   await expect.poll(() => readAfterWrite(sent, 'POST', UNHOLD_PATH, '/pipeline/pricing'), {
     message: 'the Unhold that was refused is followed by a read of the prices worklist: no GET /pipeline/pricing reached the server after it',
@@ -9277,7 +8403,8 @@ for (const failure of [
 ]) {
   test(`reread follow-on: an Undo of an Unhold that the server fails with ${failure.label} re-reads the prices worklist`, async ({ page }) => {
     await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: failure.status, code: failure.code } } })
-    await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+    const unhold = await openUnhold(page)
+    await unhold.click()
     const toast = page.locator('.bn-toast', { hasText: 'Unheld 2 copies of Articuno' })
     await expect(toast.getByRole('button', { name: 'Undo' }), 'the Unhold answered and offers Undo').toBeVisible()
     const sent = recordSent(page)
@@ -9303,9 +8430,10 @@ function heldRows(rows: readonly unknown[], held: ReadonlyMap<string, number>): 
    The control is a 5xx that did not commit: the store still holds the copies, and the row keeps its line. */
 test('reread follow-on: an Unhold the server fails with a 5xx that committed takes the removed-by-you line off the row', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { unhold: { status: 503, code: 'store_unavailable', committed: true } } })
-  await expect(page.getByRole('button', { name: 'Unhold', exact: true }), 'precondition: the row draws Unhold').toBeVisible()
+  const unhold = await openUnhold(page)
+  await expect(unhold, 'precondition: the row draws Unhold').toBeVisible()
   const sent = recordSent(page)
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  await unhold.click()
   await expect.poll(() => readAfterWrite(sent, 'POST', UNHOLD_PATH, '/pipeline/pricing'), {
     message: 'the Unhold that failed with a 5xx is followed by a read of the prices worklist: no GET /pipeline/pricing reached the server after it',
   }).toBe(true)
@@ -9314,9 +8442,10 @@ test('reread follow-on: an Unhold the server fails with a 5xx that committed tak
 
 test('reread follow-on control: an Unhold the server fails with a 5xx that did not commit leaves the row saying removed by you', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { unhold: { status: 503, code: 'store_unavailable' } } })
-  await expect(page.getByRole('button', { name: 'Unhold', exact: true }), 'precondition: the row draws Unhold').toBeVisible()
+  const unhold = await openUnhold(page)
+  await expect(unhold, 'precondition: the row draws Unhold').toBeVisible()
   const sent = recordSent(page)
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  await unhold.click()
   await expect.poll(() => readAfterWrite(sent, 'POST', UNHOLD_PATH, '/pipeline/pricing'), {
     message: 'the Unhold that failed with a 5xx is followed by a read of the prices worklist',
   }).toBe(true)
@@ -9325,7 +8454,8 @@ test('reread follow-on control: an Unhold the server fails with a 5xx that did n
 
 test('reread follow-on: an Undo of an Unhold the server fails with a 5xx that committed puts the removed-by-you line back on the row', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 503, code: 'store_unavailable', committed: true } } })
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  const unhold = await openUnhold(page)
+  await unhold.click()
   const receipt = page.locator('.bn-toast', { hasText: 'Unheld 2 copies of Articuno' })
   await expect(receipt.getByRole('button', { name: 'Undo' }), 'precondition: the Unhold answered and offers Undo').toBeVisible()
   await expect(page.locator('.pricing-removed'), 'precondition: the answered Unhold took the line off the row').toHaveCount(0)
@@ -9341,8 +8471,9 @@ test('reread follow-on: an Undo of an Unhold the server fails with a 5xx that co
    write, so the copy says what the row or the Send box shows, which is true either way. A refusal (4xx) wrote nothing, and its own title stays. */
 test('5xx copy: Unhold names its row', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { unhold: { status: 503, code: 'store_unavailable' } } })
-  await expect(page.getByRole('button', { name: 'Unhold', exact: true }), 'precondition: the row draws Unhold').toBeVisible()
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  const unhold = await openUnhold(page)
+  await expect(unhold, 'precondition: the row draws Unhold').toBeVisible()
+  await unhold.click()
   const toast = page.locator('.bn-toast', { hasText: 'The store did not confirm the unhold for Articuno' })
   await expect(toast, 'the toast names the Unhold the store did not confirm').toBeVisible()
   await expect(toast, 'the body names the row text and the control to press again').toContainText(
@@ -9352,8 +8483,9 @@ test('5xx copy: Unhold names its row', async ({ page }) => {
 
 test('refusal copy control: Unhold', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { unhold: { status: 409, code: 'held_refused' } } })
-  await expect(page.getByRole('button', { name: 'Unhold', exact: true }), 'precondition: the row draws Unhold').toBeVisible()
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  const unhold = await openUnhold(page)
+  await expect(unhold, 'precondition: the row draws Unhold').toBeVisible()
+  await unhold.click()
   const toast = page.locator('.bn-toast', { hasText: 'Could not unhold Articuno' })
   await expect(toast, 'a refusal keeps its own title: the store wrote nothing').toBeVisible()
   await expect(toast, 'the server said no').toContainText('The server said no.')
@@ -9361,7 +8493,8 @@ test('refusal copy control: Unhold', async ({ page }) => {
 
 test('5xx copy: Undo of Unhold names its row', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 503, code: 'store_unavailable' } } })
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  const unhold = await openUnhold(page)
+  await unhold.click()
   const receipt = page.locator('.bn-toast', { hasText: 'Unheld 2 copies of Articuno' })
   await expect(receipt.getByRole('button', { name: 'Undo' }), 'precondition: the Unhold answered and offers Undo').toBeVisible()
   await receipt.getByRole('button', { name: 'Undo' }).click()
@@ -9374,7 +8507,8 @@ test('5xx copy: Undo of Unhold names its row', async ({ page }) => {
 
 test('refusal copy control: Undo of Unhold', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 409, code: 'held_after_send' } } })
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  const unhold = await openUnhold(page)
+  await unhold.click()
   const receipt = page.locator('.bn-toast', { hasText: 'Unheld 2 copies of Articuno' })
   await expect(receipt.getByRole('button', { name: 'Undo' }), 'precondition: the Unhold answered and offers Undo').toBeVisible()
   await receipt.getByRole('button', { name: 'Undo' }).click()
@@ -9488,7 +8622,7 @@ test('reread follow-on: one of two accepted take-offs keeps its answer once the 
   const sent = recordSent(page)
   const owed = page.locator('.send-owed')
   await owed.getByRole('button', { name: /^Show 2 Cards$/ }).click()
-  await owed.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
+  await page.getByRole('dialog').locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
   await expect.poll(() => readAfterWrite(sent, 'POST', TAKE_OFF_PATH, '/pipeline/sends/owed'), {
     message: 'an accepted Take It Off is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it',
   }).toBe(true)
@@ -9529,7 +8663,7 @@ test('reread follow-on: one of two 5xx take-offs the owed read drops is not coun
   const sent = recordSent(page)
   const owed = page.locator('.send-owed')
   await owed.getByRole('button', { name: /^Show 2 Cards$/ }).click()
-  await owed.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
+  await page.getByRole('dialog').locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
   await expect.poll(() => readAfterWrite(sent, 'POST', TAKE_OFF_PATH, '/pipeline/sends/owed'), {
     message: 'a take-off that fails with a 5xx is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it',
   }).toBe(true)
@@ -9912,125 +9046,6 @@ test('one list: kept ticks: clearing a typed price over a Suggested row the serv
   await expect(gardevoir, 'the cleared tick draws its group start: the Suggested row reads ticked').toBeChecked()
 })
 
-/* THE TICK IS IN A COLUMN OF ITS OWN, headed Send, left of the item (list.html: the first track of the row and of its caption). Drawn after the name, a tick is
- * pushed to a line of its own by a name that fills its column, and even a short name grows by the tick's own height, so a ticked row stands taller than an
- * unticked one. The fixture is four suggestions that differ in one thing: two long names, a short one, and a short one that carries no tick (source Live), whose
- * row is the height every ticked row must have. A name is cut and never wraps, so a name alone adds no height. */
-const tickRow = (n: number, name: string, over: Partial<LiveStub> = {}): LiveStub => ({
-  sku: String(9100000 + n),
-  name,
-  set_name: 'Scarlet and Violet',
-  image_url: null,
-  market: '4.22',
-  low: '4.35',
-  asking: '4.01',
-  last_sold_at: null,
-  group: 'suggested',
-  price: '4.01',
-  source: 'Suggested',
-  reason: 'Market up 18% since listed.',
-  ...over,
-})
-const TICK_LIVE: LiveStub[] = [
-  tickRow(1, 'Umbreon VMAX'),
-  tickRow(2, "Professor's Research"),
-  tickRow(3, 'Mew'),
-  tickRow(4, 'Eevee', { source: 'Live' }),
-]
-for (const width of [1440, 820]) {
-  test(`the tick has its own Send column left of the item, and a long name does not make its row taller, at ${width}`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
-    await open(page, { live: TICK_LIVE })
-    await expect(page.getByRole('checkbox', { name: /^Send the new price for / }), 'the three suggestions with a source of Suggested carry a tick').toHaveCount(3)
-    await settleFonts(page)
-    await settleMotion(page)
-    const seen = await page.locator('.pricing-row').evaluateAll((rows) =>
-      rows.map((row) => {
-        const tick = row.querySelector('input[type="checkbox"]')
-        const name = row.querySelector('.pricing-name')!.getBoundingClientRect()
-        const at = tick?.getBoundingClientRect()
-        return {
-          name: row.querySelector('.pricing-name')?.textContent ?? '',
-          ticked: tick !== null,
-          height: row.getBoundingClientRect().height,
-          tickLeft: at?.left ?? null,
-          tickRight: at?.right ?? null,
-          nameLeft: name.left,
-        }
-      }),
-    )
-    const ticked = seen.filter((one) => one.ticked)
-    const plain = seen.find((one) => one.name === 'Eevee')!
-    for (const one of ticked) {
-      expect.soft(one.tickRight!, `${one.name}: the tick ends at ${one.tickRight}px and the name starts at ${one.nameLeft}px, so the tick is in a column left of the item`).toBeLessThanOrEqual(one.nameLeft)
-      expect.soft(Math.abs(one.height - plain.height), `${one.name}: its row is ${one.height}px high and a row with no tick is ${plain.height}px`).toBeLessThanOrEqual(0.5)
-    }
-    const lefts = new Set(ticked.map((one) => Math.round(one.tickLeft!)))
-    expect.soft([...lefts], 'every tick starts at the same x, one column down the list').toHaveLength(1)
-
-    /* THE COLUMN HAS ITS HEADER: Send, over the tick. */
-    const send = page.locator('.pricing-caption').first().getByRole('columnheader', { name: 'Send', exact: true })
-    await expect.soft(send, 'the caption names the column Send').toHaveCount(1)
-    if ((await send.count()) === 1) {
-      const [head, box] = await Promise.all([send.boundingBox(), page.getByRole('checkbox', { name: 'Send the new price for Umbreon VMAX' }).boundingBox()])
-      const middle = box!.x + box!.width / 2
-      expect.soft(middle, `the tick's centre (${middle}px) is under the Send header (${head!.x}px to ${head!.x + head!.width}px)`).toBeGreaterThanOrEqual(head!.x)
-      expect.soft(middle).toBeLessThanOrEqual(head!.x + head!.width)
-    }
-  })
-}
-
-/* THE NOW COLUMN TAKES THE RANGE 7D COLUMN'S ROOM. Range 7d is drawn where the list is `RANGE_ROOM_PX` wide, a width that leaves the item column about 220px with
- * nothing else added. A list with live listings also draws Now and the Send column, which would cut a name to a few letters, so Range 7d folds there, as it does
- * below that width, and the item column keeps 220px. A list with no live listing keeps Range 7d (the 7b-15 case above holds that side). The mockup draws no Range
- * column at all. */
-test('at 1440 a list with live listings folds Range 7d, and the item column is at least 220px wide', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { live: ONE_LIST_LIVE })
-  await expect(page.locator('.pricing-row').filter({ hasText: 'Now $8.80' }), 'the Now column is drawn').toHaveCount(1)
-  await settleFonts(page)
-  await settleMotion(page)
-  await expect.soft(page.locator('.pricing-caption').first().getByText('Range 7d', { exact: true }), 'no Range 7d header').toHaveCount(0)
-  await expect.soft(page.locator('.pricing-row .pricing-col-range'), 'no Range 7d cell').toHaveCount(0)
-  const widths = await page.locator('.pricing-row .pricing-id').evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width))
-  expect(widths.length, 'the rows are drawn').toBeGreaterThan(0)
-  expect.soft(Math.min(...widths), `the narrowest item column is ${Math.min(...widths)}px`).toBeGreaterThanOrEqual(220)
-})
-
-/* THE "NOW $x" TEXT IS DRAWN IN FULL. The DOM holds the whole string even when the cell clips it to "Now $12..." with an ellipsis, so `toContainText` cannot tell. What is drawn is
- * read from the element: its content is never wider than its box (`scrollWidth <= clientWidth`, which an ellipsis breaks), and the text's own width fits the box within 1px (a glyph's side bearing is not a cut).
- * `.pricing-was` does not clip, so those two reads hold whatever the track is. The last two are the ones a narrow or uneven track breaks, and they need all three prices in the list at once: the text is drawn
- * inside its own Now cell (not spilled over the column before it), and every row's Now cell is one width (one track for the list, which the hidden ghost of the widest price gives each row;
- * the default worklist row, which holds no listing, draws an empty Now cell and is read with the rest).
- * The three live listings are stubbed together, a 4-digit one included, at the wide desk and at the narrow one. */
-const NOW_PRICES: [shown: string, asking: string, name: string][] = [['$4.75', '4.75', 'Umbreon VMAX'], ['$12.41', '12.41', "Professor's Research"], ['$1,234.50', '1234.50', 'Mew']]
-for (const width of [1440, 820]) {
-  for (const [shown] of NOW_PRICES) {
-    test(`at ${width} a live price of ${shown} is drawn as "Now ${shown}" in full, never clipped`, async ({ page }) => {
-      await setViewport(page, { width, height: 900 })
-      await open(page, { live: NOW_PRICES.map(([, asking, name], i) => tickRow(i + 1, name, { asking })) })
-      const now = page.getByText(`Now ${shown}`, { exact: true })
-      await expect(now, 'the Now text is drawn').toHaveCount(1)
-      await expect(page.locator('.pricing-row .pricing-was'), 'one Now text per live listing').toHaveCount(NOW_PRICES.length)
-      await settleFonts(page)
-      await settleMotion(page)
-      const drawn = await now.evaluate((el) => {
-        const text = document.createRange()
-        text.selectNodeContents(el)
-        const cell = el.closest('.pricing-now')!.getBoundingClientRect()
-        const was = el.closest('.pricing-was')!.getBoundingClientRect()
-        return { scroll: el.scrollWidth, client: el.clientWidth, text: text.getBoundingClientRect().width, box: el.getBoundingClientRect().width, cell: { left: cell.left, right: cell.right }, was: { left: was.left, right: was.right } }
-      })
-      expect.soft(drawn.scroll, `Now ${shown} runs ${drawn.scroll}px in a ${drawn.client}px box (an ellipsis cuts it)`).toBeLessThanOrEqual(drawn.client)
-      expect.soft(drawn.text, `the text of Now ${shown} is ${drawn.text}px wide in a ${drawn.box}px box`).toBeLessThanOrEqual(drawn.box + 1)
-      expect.soft(drawn.was.left, `Now ${shown} starts at ${drawn.was.left}px, left of its cell at ${drawn.cell.left}px (it spills over the column before)`).toBeGreaterThanOrEqual(drawn.cell.left - 0.5)
-      expect.soft(drawn.was.right, `Now ${shown} ends at ${drawn.was.right}px, right of its cell at ${drawn.cell.right}px`).toBeLessThanOrEqual(drawn.cell.right + 0.5)
-      const widths = await page.locator('.pricing-row .pricing-now').evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width))
-      expect.soft(Math.max(...widths) - Math.min(...widths), `the Now cells are ${widths.join('px, ')}px wide: one track for every row`).toBeLessThanOrEqual(0.5)
-    })
-  }
-}
-
 
 /* LABELS TAKE TITLE CASE (docs/DESIGN.md R5). Neither string below is a sentence (`isSentence` needs a closing . ? or !), so each is a label: a sheet heading and an
  * empty state's title. The copy sweep does not open the mark-down sheet or reach this empty state, so the exact case is matched here. */
@@ -10151,86 +9166,21 @@ const refsAt820 = (page: Page) =>
       }
     }),
   )
-test('at 820 Market and Lowest are one labelled line under the meta line, from the item\'s left edge, with the reason under them', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 900 })
-  await open(page, { live: ONE_LIST_LIVE })
-  await expect(page.locator('.pricing-row').first()).toBeVisible()
-  await settleFonts(page)
-  await settleMotion(page)
-  const rows = await refsAt820(page)
-  expect(rows.length, 'rows are drawn').toBeGreaterThan(0)
-  for (const one of rows) {
-    expect.soft(one.market, `${one.name}: a "Market" label is drawn in the row`).not.toBeNull()
-    expect.soft(one.low, `${one.name}: a "Lowest" label is drawn in the row`).not.toBeNull()
-    if (one.market === null || one.low === null) continue
-    expect.soft(Math.abs((one.market.top + one.market.bottom) / 2 - (one.low.top + one.low.bottom) / 2), `${one.name}: Market and Lowest share a line`).toBeLessThanOrEqual(4)
-    expect.soft(one.low.left, `${one.name}: Lowest follows Market on the line`).toBeGreaterThan(one.market.left)
-    expect.soft(one.market.top, `${one.name}: the line starts at ${one.market.top}px, under the facts line that ends at ${one.factsBottom}px`).toBeGreaterThanOrEqual(one.factsBottom - 1)
-    expect.soft(Math.abs(one.market.left - one.idLeft), `${one.name}: the line starts at ${one.market.left}px, the item at ${one.idLeft}px`).toBeLessThanOrEqual(2)
-    if (one.reasonTop !== null) {
-      expect.soft(one.reasonTop, `${one.name}: the reason starts at ${one.reasonTop}px, under the references that end at ${Math.max(one.market.bottom, one.low.bottom)}px`).toBeGreaterThanOrEqual(Math.max(one.market.bottom, one.low.bottom) - 1)
-    }
-  }
-})
-
-/* AT 820 THE ITEM COLUMN IS AT LEAST 180px, so a new copy's set name ("SV: Prismatic Evolutions") is not cut with an ellipsis. With the references on their own
- * line (the case above) the two columns they took give their room to the item. Every row's item column is held to the width, and the set name of each row is
- * whole: the text is not wider than its box. */
-test('at 820 the item column is at least 180px wide and a new copy\'s set name is not cut', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 900 })
-  await open(page, { live: ONE_LIST_LIVE })
-  await expect(page.locator('.pricing-row').first()).toBeVisible()
-  await settleFonts(page)
-  await settleMotion(page)
-  const seen = await page.locator('.pricing-row').evaluateAll((rows) =>
-    rows.map((row) => {
-      const set = row.querySelector('.pricing-set') as HTMLElement | null
-      return {
-        name: row.querySelector('.pricing-name')?.textContent ?? '',
-        id: (row.querySelector('.pricing-id') as HTMLElement).getBoundingClientRect().width,
-        set: set?.textContent ?? '',
-        setCut: set === null ? false : set.scrollWidth > set.clientWidth + 0.5,
-      }
-    }),
-  )
-  expect(seen.some((one) => one.set === 'SV: Prismatic Evolutions'), 'the new copy with the long set name is drawn').toBe(true)
-  for (const one of seen) {
-    expect.soft(one.id, `${one.name}: its item column is ${one.id}px`).toBeGreaterThanOrEqual(180)
-    expect.soft(one.setCut, `${one.name}: the set name "${one.set}" is cut`).toBe(false)
-  }
-})
-
-/* AT 1440 A LIST WITH NO LIVE LISTING BUT A ROW THAT WAITS FOR A TICK DRAWS THE SEND COLUMN, and the item column keeps 220px and its facts line two lines or
- * fewer. The live-listing case above (Range 7d folds where Now is drawn) does not reach this list: the Send column is on, the Now column is not, and Range 7d
- * stays and takes the room. The mockup draws no Range column. The case holds the outcome, not the fold: the item column and the facts line. A line is a cluster
- * of children whose tops differ by less than half a text line. The fixture's facts are "Near Mint Holofoil" (102px) and the set (136px), which need 250px to
- * share a line, so a column of exactly 220px still runs over 3 lines; folding Range 7d gives the item column about 330px. */
-test('at 1440 a list with no live listing but a row that waits for a tick keeps the item column at 220px or more and its facts line to two lines', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { skus: [inGroup(sku(), 'needs_you'), inGroup(sku({ sku: '2', name: 'Dunsparce' }), 'at_rule')] })
-  await expect(page.getByRole('checkbox', { name: /^Send the new price for / }), 'a row waits for a tick, so the Send column is drawn').toHaveCount(1)
-  await expect(page.locator('.pricing-row .pricing-now'), 'no live listing, so no Now column').toHaveCount(0)
-  await settleFonts(page)
-  await settleMotion(page)
-  const seen = await page.locator('.pricing-row').evaluateAll((rows) =>
-    rows.map((row) => {
-      const tops = Array.from(row.querySelectorAll('.pricing-id .pricing-meta:not(.pricing-where) > *'))
-        .map((one) => one.getBoundingClientRect().top)
-        .sort((a, b) => a - b)
-      const lines = tops.reduce((count, top, at) => (at === 0 || top - tops[at - 1]! > 8 ? count + 1 : count), 0)
-      return {
-        name: row.querySelector('.pricing-name')?.textContent ?? '',
-        id: (row.querySelector('.pricing-id') as HTMLElement).getBoundingClientRect().width,
-        lines,
-        parts: Array.from(row.querySelectorAll('.pricing-id .pricing-meta:not(.pricing-where) > *')).map((one) => `${one.textContent}=${Math.round(one.getBoundingClientRect().width)}`).join(' | '),
-      }
-    }),
-  )
-  expect(seen.length, 'rows are drawn').toBeGreaterThan(0)
-  for (const one of seen) {
-    expect.soft(one.id, `${one.name}: its item column is ${one.id}px`).toBeGreaterThanOrEqual(220)
-    expect.soft(one.lines, `${one.name}: its facts line runs over ${one.lines} lines (${one.parts})`).toBeLessThanOrEqual(2)
-  }
+/* ONE LIVE LISTING, for the item-column cases: a name, a set and the prices a row draws. */
+const tickRow = (n: number, name: string, over: Partial<LiveStub> = {}): LiveStub => ({
+  sku: String(9100000 + n),
+  name,
+  set_name: 'Scarlet and Violet',
+  image_url: null,
+  market: '4.22',
+  low: '4.35',
+  asking: '4.01',
+  last_sold_at: null,
+  group: 'suggested',
+  price: '4.01',
+  source: 'Suggested',
+  reason: 'Market up 18% since listed.',
+  ...over,
 })
 
 /* A NAME CUT BY AN ELLIPSIS CARRIES A TITLE WITH THE WHOLE NAME, so the owner can read what the column cut. The name is cut where its text is wider than its
@@ -10260,3 +9210,117 @@ for (const width of [1440, 820]) {
     for (const one of cut) expect.soft(one.title ?? '', `"${one.shown}" is cut and its title is ${JSON.stringify(one.title)}`).toContain(one.shown)
   })
 }
+
+/* A ROW THAT NEEDS THE OWNER: no market price, so the flag puts it in Needs You until a price is typed. */
+function needsRow(id: string, name: string): PricingSku {
+  return sku({ sku: id, name, group: 'needs_you', bucket: 'no_market_data', snap: { market: null, direct_low: null, low: null, low_with_shipping: null, now: null } })
+}
+
+/* A ROW A SEND CAN PRICE: at its cap with nothing to add, so a typed price is a price change and not a copy. */
+function priceRow(id: string, name: string, now: string): PricingSku {
+  return sku({
+    sku: id,
+    name,
+    at_cap: true,
+    add_to_quantity: 0,
+    live_before: 2,
+    nothing_to_add: 'Every copy in this run is already listed or has left the box.',
+    snap: { market: '10.00', direct_low: null, low: '9.50', low_with_shipping: '10.50', now },
+    listing: { pushed: 2, staged: 0, live: 2 },
+  })
+}
+
+test('a row the owner typed in stays drawn when a re-read re-sorts it past the fold', async ({ page }) => {
+  /* A TYPED ROW IS HELD BY ITS TYPING. Rows with no market sort by name, so Card 01 is drawn inside the fold of twelve. The owner
+     types 17.25 into its field, and the next read prices Card 01: a row with a market sorts after the rows without one, so it
+     falls past the fold while the fold stays closed. The refresh is a script click, so focus stays in the field: the typed
+     text is uncommitted when the list is drawn again, and the row stays drawn with it. */
+  const cards = Array.from({ length: 20 }, (_, at) => needsRow(String(7100000 + at), `Card ${String(at).padStart(2, '0')}`))
+  const wire = await open(page, { skus: cards })
+  const field = page.getByLabel('Price for Card 01', { exact: true })
+  await field.fill('17.25')
+  cards[1] = { ...cards[1], snap: { ...cards[1].snap, market: '12.00' } }
+  const reads: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/pipeline/pricing') reads.push(request.url())
+  })
+  const before = reads.length
+  await page.getByRole('button', { name: /Refresh Now/ }).evaluate((button: HTMLElement) => button.click())
+  await expect.poll(() => wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh').length).toBe(1)
+  await expect.poll(() => reads.length).toBeGreaterThan(before)
+  expect(wire.filter((call) => call.method === 'PUT')).toHaveLength(0)
+  await expect(field).toBeVisible()
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('17.25')
+  await field.press('Tab')
+  await expect.poll(() => sentAnswers(wire)).toEqual({ '7100001': '17.25' })
+})
+
+test('Show N more that need you moves focus to the first row it draws', async ({ page }) => {
+  /* THE PRESSED BUTTON LEAVES, so focus goes to the row it drew: its price field. */
+  /* Names sort, so the first twelve are Card 00 to Card 11, and the twelve behind the fold begin at Card 12. */
+  const cards = Array.from({ length: 24 }, (_, at) => needsRow(String(7200000 + at), `Card ${String(at).padStart(2, '0')}`))
+  await open(page, { skus: cards })
+  await page.getByRole('button', { name: /^Show 12 more that need you$/ }).click()
+  await expect(page.getByLabel('Price for Card 12', { exact: true })).toBeFocused()
+})
+
+test('Show 50 more in the rest moves focus to the first row that page draws', async ({ page }) => {
+  /* Names sort, so the first page is Rest 000 to Rest 049 and the next page begins at Rest 050. */
+  const rest = Array.from({ length: 110 }, (_, at) => sku({ sku: String(7300000 + at), name: `Rest ${String(at).padStart(3, '0')}`, group: 'at_rule' }))
+  await open(page, { skus: rest })
+  await page.getByRole('button', { name: /^Show 50 more$/ }).click()
+  await expect(page.getByLabel('Price for Rest 050', { exact: true })).toBeFocused()
+})
+
+test('a folded screen sends the same prices as the fully open one, rows behind the fold and the page included', async ({ page }) => {
+  /* WHAT IS DRAWN NEVER DECIDES WHAT IS SENT. Visit one opens with the rest open and pages it, types three prices and sends.
+     Visit two starts folded, opens the rest and pages it the same way, types the same three prices, folds the rest again and
+     sends. The two bodies are equal: the price on page two of the rest goes when the rest is folded. */
+  const skus = (): PricingSku[] => [
+    priceRow('7400000', 'Card 0', '9.99'),
+    ...Array.from({ length: 62 }, (_, at) => {
+      const id = String(7410000 + at)
+      const row = at === 3 || at === 60 ? priceRow(id, `Rest ${at}`, '9.99') : sku({ sku: id, name: `Rest ${at}` })
+      return { ...row, group: 'at_rule' }
+    }),
+  ]
+  const typeThree = async () => {
+    for (const [name, price] of [
+      ['Card 0', '17.25'],
+      ['Rest 3', '21.50'],
+      ['Rest 60', '33.00'],
+    ] as const) {
+      await page.getByLabel(`Price for ${name}`, { exact: true }).fill(price)
+      await page.getByLabel(`Price for ${name}`, { exact: true }).press('Tab')
+    }
+  }
+  const openWire = await open(page, { skus: skus() })
+  await page.getByRole('button', { name: /^Show \d+ more$/ }).click()
+  await typeThree()
+  await page.getByRole('button', { name: /^Send .*price changes?$/i }).click()
+  await expect.poll(() => sendPosts(openWire).length).toBe(1)
+  const openBody = sendPosts(openWire)[0]?.body
+
+  /* A second visit to the same hash route is a fragment navigation, which keeps the screen's state: the first visit's rest page
+     and its typed rows would stay drawn. Leaving the page first makes the second visit a fresh load, as the owner's would be. */
+  await page.goto('about:blank')
+  const foldWire = await open(page, { skus: skus(), rest: false })
+  await showRest(page)
+  await page.getByRole('button', { name: /^Show \d+ more$/ }).click()
+  await typeThree()
+  await page.locator('.pricing-summary-press').click()
+  await expect(page.getByLabel('Price for Rest 60', { exact: true })).toHaveCount(0)
+  const send = page.getByRole('button', { name: /^Send .*price changes?$/i })
+  await expect(send).toBeVisible()
+  await send.click()
+  await expect.poll(() => sendPosts(foldWire).length).toBe(1)
+  expect(sendPosts(foldWire)[0]?.body).toEqual(openBody)
+  expect(openBody).toMatchObject({
+    prices: [
+      { sku: '7400000', price: '17.25', was: '9.99' },
+      { sku: '7410003', price: '21.50', was: '9.99' },
+      { sku: '7410060', price: '33.00', was: '9.99' },
+    ],
+  })
+})

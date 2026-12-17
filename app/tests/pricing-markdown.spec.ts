@@ -1,6 +1,5 @@
 // Protects: The one list on Pricing reprices live TCGplayer listings and leaves the new-copy flow untouched.
 // Governs: D28, D278, D103, D107, D118, D218, D273, D277
-import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { settleMotion } from './motionSettled'
@@ -9,6 +8,7 @@ import { readAfterWrite, recordSent } from './wireOrder'
 
 import type { MarkdownSku } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { openDetails, pickFilter, showRest } from './pricingScreen'
 
 /* `#/pricing` AS A LENS OVER LIVE TCGPLAYER LISTINGS (D103): live listings are rows of the one list, with no tab (pricing-suggest spec, section 2; D277, Q6).
  *
@@ -91,6 +91,8 @@ async function open(
   options: {
     skus?: MarkdownSku[]
     counts?: Record<string, number>
+    /** Open the rest of the list before the first row is awaited. The folded screen draws only Needs You, so a case about the rest says so here. */
+    rest?: boolean
     /** What the apply route answers. A function so a case can differ between the check and
      *  the write, which is the pair this screen's two presses are about. */
     apply?: (body: Record<string, unknown>) => Record<string, unknown>
@@ -285,7 +287,8 @@ async function open(
 
   await page.goto(options.route ?? ROUTE)
   await page.locator(VIEW).waitFor()
-  await page.locator('.pricing-row').first().waitFor()
+  if (options.rest) await showRest(page)
+  await page.locator(`${VIEW} .pricing-row`).first().waitFor()
   return wire
 }
 
@@ -307,18 +310,6 @@ test('the lens draws every live listing the survey saw, and no run-shaped cell e
      asks for and what `display: none` would not give. */
   await expect(page.locator('.pricing-thumb')).toHaveCount(0)
   await expect(page.locator('.pricing-qty')).toHaveCount(0)
-  await expect(page.locator('.pricing-caption .pricing-col-qty')).toHaveCount(0)
-
-  /* AND THE GRID FOLLOWS: the list says it holds no copies, and the caption and the rows share
-     one template, so a cell removed from one and not the other would shear every column. */
-  await expect(page.locator('.pricing-list')).toHaveAttribute('data-copies', 'none')
-  const [row, caption] = await Promise.all([
-    page.locator('.pricing-row').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns),
-    page.locator('.pricing-caption').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns),
-  ])
-  expect(row).toBe(caption)
-
-  await expect(page.locator(`${VIEW} .pricing-caption .pricing-col-price`)).toHaveText('New price')
 })
 
 /* NO TYPED MIDDLE DOT OR BULLET REACHES THE LENS (D218). `Live listings, read <date>` and the
@@ -337,7 +328,9 @@ test('no typed middle dot or bullet reaches the pricing lens (D218)', async ({ p
 
 test('a live count is drawn and it is TCGplayer’s own, never a copy count', async ({ page }) => {
   await open(page, { skus: [live({ live: 4 })] })
-  await expect(page.locator('.pricing-row .pricing-live')).toContainText('4')
+  /* THE LIVE COUNT IS IN THE ROW'S DETAILS SHEET NOW (the row keeps one line). */
+  const details = await openDetails(page, 'Articuno')
+  await expect(details.locator('.pricing-live')).toContainText('4')
 })
 
 test('staleness is a filter and All is the default, which is the whole of the lens', async ({
@@ -380,7 +373,9 @@ test('the one list draws the strips of the rows on screen, and asks no market ho
   /* THE TRENDS PRESS IS GONE (spec 7b): the filter narrows what is drawn, and nothing is asked. */
   await page.getByRole('button', { name: /Not Selling/ }).click()
   await expect(page.locator('.pricing-row')).toHaveCount(1)
-  await expect(page.locator('.pricing-row .pricetrend svg')).toHaveCount(2)
+  /* THE TREND LEFT THE ROW: it is drawn in the row's details sheet, from the saved strip. */
+  const details = await openDetails(page, 'Articuno')
+  await expect(details.locator('.pricetrend svg')).toHaveCount(2)
   expect(wire.filter((row) => /\/trends(\?|$)/.test(row.path))).toHaveLength(0)
 })
 
@@ -399,7 +394,8 @@ test('a raise is named on the row and sent, not refused', async ({ page }) => {
   await field.fill('')
   await field.type('25.00')
   await field.blur()
-  await expect(page.locator('.pricing-state').first()).toHaveText('Above the live price')
+  /* THE RAISE IS NAMED IN THE ROW'S ONE REASON LINE (the state line under the price is gone). */
+  await expect(page.locator('.pricing-row .pricing-reason').first()).toHaveText('Above the live price')
 
   /* NO REFUSAL IS PROMISED ANYWHERE: the raise is sent as typed (D107). */
   await expect(page.locator(VIEW)).not.toContainText('only lowers')
@@ -409,7 +405,7 @@ test('a raise is named on the row and sent, not refused', async ({ page }) => {
   await field.fill('')
   await field.type('17.50')
   await field.blur()
-  await expect(page.locator('.pricing-state').first()).toHaveText('Down from $20.00')
+  await expect(page.locator('.pricing-row .pricing-reason').first()).toHaveText('Down from $20.00')
 })
 
 test('the press sends only the rows a hand priced, and carries the revision it read', async ({
@@ -799,20 +795,13 @@ async function legible(page: Page, name: string): Promise<void> {
   expect(clipped, `the ${name} field clips its own value`).toBe(false)
 }
 
-test('the row and caption tracks agree at the table tier, and the price is not clipped (data-copies=none)', async ({
+test('the one-line row keeps its price unclipped at the table tier, and draws no thumbnail', async ({
   page,
 }) => {
   await setViewport(page, { width: 1440, height: 900 })
   await open(page)
   await expect(page.locator(VIEW)).toBeVisible()
-  await expect(page.locator('.pricing-list')).toHaveAttribute('data-copies', 'none')
   await expect(page.locator('.pricing-thumb')).toHaveCount(0) // the absence this screen's own header states
-
-  const [row, caption] = await Promise.all([
-    page.locator('.pricing-row').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns),
-    page.locator('.pricing-caption').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns),
-  ])
-  expect(row, `row tracks "${row}" disagree with caption tracks "${caption}"`).toBe(caption)
 
   const field = page.getByRole('textbox', { name: 'Price for Articuno' })
   await field.click()
@@ -821,21 +810,14 @@ test('the row and caption tracks agree at the table tier, and the price is not c
   await legible(page, 'Price for Articuno')
 })
 
-test('at 700 the row and caption tracks still agree, and the price is not clipped (data-copies=none)', async ({
+test('at 700 the one-line row keeps its price unclipped, and draws no thumbnail', async ({
   page,
 }) => {
-  /* 700 IS THE OWNER'S HALF-SCREEN DESK (D197's 720 width, minus a scrollbar): the column is
-     under the 900px step, so Lowest and the trend leave the row, and both the caption and the
-     rows drop them together. */
+  /* 700 IS THE OWNER'S HALF-SCREEN DESK (D197's 720 width, minus a scrollbar). The row is one line here too,
+     so the price field must still take a long value without clipping. */
   await setViewport(page, { width: 700, height: 900 })
   await open(page)
-  await expect(page.locator('.pricing-list')).toHaveAttribute('data-copies', 'none')
-  await expect(page.locator('.pricing-caption .pricing-col-low')).toBeHidden()
-  const [row, caption] = await Promise.all([
-    page.locator('.pricing-row').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns),
-    page.locator('.pricing-caption').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns),
-  ])
-  expect(row, `row tracks "${row}" disagree with caption tracks "${caption}"`).toBe(caption)
+  await expect(page.locator('.pricing-thumb')).toHaveCount(0)
 
   const field = page.getByRole('textbox', { name: 'Price for Articuno' })
   await field.click()
@@ -970,7 +952,7 @@ test('a read opened by its stamp says how the read was taken, and draws no tab b
 })
 
 test('the one list with live rows and no stamp shows the rule and the floor, never a read’s words', async ({ page }) => {
-  await open(page, { route: '/#/pricing' })
+  await open(page, { route: '/#/pricing', rest: true })
   const line = page.locator('.pricing-rule-line')
   await expect(line).toContainText('New cards list at market')
   await expect(line.locator('.bn-money')).toHaveText('$0.49')
@@ -981,7 +963,7 @@ test('the one list with live rows and no stamp shows the rule and the floor, nev
  * press and no request at the market host. `Pricing.tsx` reads `savedRead` on the run tab only
  * (`trend={trends[sku] ?? (liveTab ? undefined : ...)}`), so a Live tab shows no strip until the
  * Trends press is made. */
-test('7b-19: the one list draws the saved strips of its own SKUs at first paint, with no press', async ({ page }) => {
+test('7b-19: the saved strips of its own SKUs are in each row’s details at first paint, and no trends request is made', async ({ page }) => {
   const at = Math.floor(Date.now() / 1000) - 3600
   const range = (name: string, points: string[]) => ({ range: name, from: '2026-08-01', to: '2026-08-30', fraction: '0.1', points })
   const strips = (sku: string) => ({ at, ranges: [range('month', ['13.5', '15.2', '18.4']), range('annual', ['29.1', '24.0', '19.2'])], sku })
@@ -993,8 +975,12 @@ test('7b-19: the one list draws the saved strips of its own SKUs at first paint,
       note: { at, ok: true, asked: 2, read: 2, no_history: 0, unreadable: 0, failed: 0, message: '' },
     },
   })
-  for (const row of [0, 1]) {
-    await expect(page.locator('.pricing-row').nth(row).locator('.pricetrend svg')).toHaveCount(2)
+  /* THE STRIP IS IN EACH ROW'S DETAILS SHEET (the Trend cell left the row). Opening it asks nothing new. */
+  for (const name of ['Articuno', 'Dunsparce']) {
+    const details = await openDetails(page, name)
+    await expect(details.locator('.pricetrend svg')).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(details).toBeHidden()
   }
   expect(wire.filter((call) => call.path.includes('/trends') && !call.path.includes('trends-saved'))).toHaveLength(0)
 })
@@ -1270,6 +1256,7 @@ async function openLiveLeftBox(page: Page): Promise<void> {
       // `on_hand` is not on `MarkdownSku` yet: the cast is the fixture stating the wire the rule needs.
       ({ ...live({ sku: row.sku, name: row.name, market: row.market, row: { 'TCG Market Price': row.market ?? '' } as Record<string, string> }), on_hand: row.on_hand, group: row.market === null ? 'needs_you' : 'at_rule' }) as MarkdownSku,
     ),
+    rest: true,
   })
   await expect(page.locator('.pricing-row')).toHaveCount(LEFT_BOX_LIVE.length)
 }
@@ -1277,7 +1264,6 @@ const liveGroups = (page: Page) =>
   page.locator('.pricing-group').evaluateAll((groups) =>
     groups.map((group) => [group.getAttribute('aria-label') ?? '', [...group.querySelectorAll('.pricing-row .pricing-name')].map((cell) => cell.textContent ?? '')] as [string, string[]]),
   )
-const liveHead = (page: Page) => page.locator('.pricing-caption').getByRole('button', { name: /^Market/i })
 
 test('7b-29: one list, All lens: a row with every copy gone sorts below every row with a copy on hand, and the order inside each half holds', async ({ page }) => {
   await openLiveLeftBox(page)
@@ -1289,9 +1275,9 @@ test('7b-29: one list, All lens: a row with every copy gone sorts below every ro
   expect(groups).toEqual(liveLeftBoxExpected())
 })
 
-test('7b-29: one list: the Market header sort ignores the left-box rule', async ({ page }) => {
+test('7b-29: one list: the Market price sort from the sort menu ignores the left-box rule', async ({ page }) => {
   await openLiveLeftBox(page)
-  await liveHead(page).click()
+  await pickFilter(page, 'Sort', /^Market price/)
   const [, names] = (await liveGroups(page)).find(([head]) => head === 'Going at the Rule')!
   const market = (name: string) => Number(LEFT_BOX_LIVE.find((row) => row.name === name)!.market)
   expect(names.map(market)).toEqual([...names.map(market)].sort((a, b) => b - a))
@@ -1301,66 +1287,14 @@ test('7b-29: one list: the Market header sort ignores the left-box rule', async 
 
 test('7b-29: one list: the default order, back from a sort and after a reload, keeps the rule', async ({ page }) => {
   await openLiveLeftBox(page)
-  for (let press = 0; press < 3; press += 1) await liveHead(page).click()
+  await pickFilter(page, 'Sort', /^Market price/)
+  await pickFilter(page, 'Sort', /^Suggested/)
   expect(await liveGroups(page)).toEqual(liveLeftBoxExpected())
   await page.reload()
+  await showRest(page)
   await expect(page.locator('.pricing-row')).toHaveCount(LEFT_BOX_LIVE.length)
   expect(await liveGroups(page)).toEqual(liveLeftBoxExpected())
 })
-
-for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 820]) {
-    test(`7b-30: every header label but Item is centered over its column in the one list at ${width} in ${theme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: theme })
-      await setViewport(page, { width, height: 900 })
-      await open(page)
-      await page.goto('/#/pricing')
-      await expect(page.locator('.pricing-row').first()).toBeVisible()
-      const heads = await headOffsets(page)
-      for (const { column, off } of heads) {
-        expect.soft(Math.abs(off), `${column}: label is ${off.toFixed(1)}px off`).toBeLessThanOrEqual(HEAD_CENTER_PX)
-      }
-      /* AT 820 THE LABELS LEFT TO CENTER ARE PRICE AND ITEM: Market and Lowest are one labelled line under the facts line, not columns (list notes item 16). */
-      if (width === 820) {
-        const measured = heads.map((one) => one.column)
-        expect(measured, 'the Price label is measured at 820').toContain('price')
-        expect(measured, 'no Market label is a column header at 820').not.toContain('market')
-        expect(measured, 'no Lowest label is a column header at 820').not.toContain('low')
-      }
-    })
-  }
-}
-
-for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 820]) {
-    test(`7b-31: one list Market, Lowest and Range 7d values are centered in their cell, the others have not moved, at ${width} in ${theme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: theme })
-      await setViewport(page, { width, height: 900 })
-      await open(page)
-      await page.goto('/#/pricing')
-      await expect(page.locator('.pricing-row').first()).toBeVisible()
-      const seen = await valueMeasures(page, width)
-      if (width === 820) {
-        /* AT 820 MARKET AND LOWEST ARE NOT CELLS (list notes item 16): `valueMeasures` leaves them out, no row draws either as a column beside the item,
-           and what is left to hold is Price, which keeps its place. */
-        expect(await refsBesideItem(page), 'Market and Lowest sit under the facts line, not in columns beside the item').toEqual([])
-        expect(seen.some((m) => m.column.startsWith('price')), 'a Price value is measured at 820').toBe(true)
-      } else {
-        expect(seen.some((m) => m.column.startsWith('market'))).toBe(true)
-      }
-      for (const m of seen) {
-        const column = m.column.split('#')[0]!
-        if (['market', 'low', 'range'].includes(column)) {
-          expect.soft(Math.abs(m.off), `${m.column}: value is ${m.off.toFixed(1)}px off its cell's center`).toBeLessThanOrEqual(VALUE_CENTER_PX)
-        } else {
-          expect.soft(Math.abs(m.left - KEPT_LEFT_PX[column]!), `${m.column}: value moved, ${m.left.toFixed(1)}px from the cell's left`).toBeLessThanOrEqual(VALUE_CENTER_PX)
-          if (KEPT_RIGHT_ZERO.includes(column)) expect.soft(Math.abs(m.right), `${m.column}: value moved, ${m.right.toFixed(1)}px from the cell's right`).toBeLessThanOrEqual(VALUE_CENTER_PX)
-        }
-      }
-    })
-  }
-}
-
 
 /* THE LOCKED PILL TAKES THE HELD PILL'S SHAPE (pricing-suggest spec, section 10): no icon, `--bn-2` side padding, and its words
  * never clip. It clipped at 1440 and 820 in both themes before. A listing TCGplayer holds no copies of is the locked row. */
