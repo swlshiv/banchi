@@ -583,7 +583,7 @@
       ['Number', c.n || r.n],
     ].filter(Boolean)
     const beside = r.why && r.src === 'Suggested'
-      ? `<p class="sp-beside">Beside it, the price reason: <b>${r.why.replace(/<[^>]+>/g, '')}</b> The play read does not change the suggested price, its tick or its group. You weigh both.</p>` : ''
+      ? `<p class="sp-beside">Beside it, the price reason: <b>${r.why.split('>').map((part) => part.split('<')[0]).join('')}</b> The play read does not change the suggested price, its tick or its group. You weigh both.</p>` : ''
     return `<div class="sp mark" id="play-open" role="region" aria-label="Play read for ${c.name}">
       <div class="sp-col">
         <div class="sp-head">${mark(c, s)}<span class="sp-title">${groupLine}</span><span class="today new inline">New: the play read, opened</span></div>
