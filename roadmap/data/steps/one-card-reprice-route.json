@@ -1,0 +1,10 @@
+{
+  "title": "Reprice one listed card on the owner's yes, with a way back",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "A session builds a one-card reprice route (docs/specs/pricing-suggest.md section 11, branch worktree-elegant-noether-50270d). Two rulings are open: how undo works, and whether the 25% cap applies.",
+  "note": "Waiting page items 275 (undo) and 276 (cap). The route departs from D273 (one press sends listings live) with a one-card undo, and from queue item 112 with no cap on a one-card press.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-16T22:19:31-06:00"
+}
