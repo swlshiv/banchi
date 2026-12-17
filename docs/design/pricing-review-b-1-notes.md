@@ -49,7 +49,9 @@ Focus ids for the waiting page: `#sendbar` (the worklist bar), `#to-review` (its
 | Receipt, refusal, Retry (`SendStanding`, `refusalTitle`, `Retry`) | Under the review page's presses. |
 
 The sample's figures differ from the brief's (the money totals are counted from made-up rows).
-The counts are the same: 878, 19, 65, 127, 38, 1,089 and 554.
+The counts are the same: 878, 19, 65, 127, 38, 1,089 and 554. The SKU count on the Send press
+is counted as `progress.outRows` counts it (rows that list copies), so it reads 388, not 282: the
+sample spreads the 878 new copies over more cards.
 
 ## Choices
 
@@ -85,15 +87,16 @@ The counts are the same: 878, 19, 65, 127, 38, 1,089 and 554.
    Loss: a total does not filter the list; the Show menu does. Pick: yes.
 
 6. **At 1440 the totals and the two presses sit in a column on the right that stays in view
-   (option "column").** The column is part of the page: same ground, no edge shadow, no close
-   press, nothing slides in. Gain: Send and Back are always in view, beside the full list, like
+   (option "column").** The column is part of the page: the page's own ground, no card, no shadow,
+   one hairline on its left, no close press, nothing slides in. Gain: Send and Back are always in view, beside the full list, like
    a checkout's order summary. Loss: it can read as the side panel the owner rejected. Cull it
    with `#opt-column`: the totals then sit on top and the presses sit in a bar at the foot, as
    at 820. Pick: keep the column, the owner decides.
 
 7. **At 820 the presses sit in a sticky bar at the foot of the page: Back, then Send.** Glass
    ground (`--bn-surface-glass`), as the shell's sticky bars. Gain: Send is in reach at every
-   scroll. Loss: the bar covers about 72px of rows while the page scrolls.
+   scroll. Loss: the bar covers about 72px of rows while the page scrolls, and about
+   170px while a refusal or a receipt shows in it.
 
 8. **One line per change, 36px: card, copies, now, new price, change.** A card whose new copies
    move live ones reads "3 new, 7 live", with "7 live" in the accent colour, then the live

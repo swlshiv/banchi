@@ -230,8 +230,12 @@
 
   /* At 1440: the list on the left, the totals and the two presses in a column that stays in view.
      At 820, or with the column culled: one column, the totals on top, the presses in a bar at the foot. */
-  .rv { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--bn-7); align-items: start; }
+  .rv { display: grid; grid-template-columns: minmax(0, 1fr) 356px; gap: var(--bn-7); align-items: start; }
   .rv-side { position: sticky; top: var(--bn-6); display: flex; flex-direction: column; gap: var(--bn-4); }
+  /* The column is part of the page, not a panel over it: no card ground, no shadow, one hairline on its left. */
+  .frame[data-w='1440'] .rv-side { padding-left: var(--bn-6); border-left: 1px solid var(--bn-line); }
+  .frame[data-w='1440'] .rv-side .figs, .frame[data-w='1440'] .rv-side .acts { background: transparent; box-shadow: none; padding-left: 0; padding-right: 0; }
+  .frame[data-w='1440'] .rv-side .acts { padding-top: 0; }
   .rv-list { grid-column: 1; grid-row: 1; min-width: 0; }
   .frame[data-w='820'] .rv, body.hide-column .rv { display: flex; flex-direction: column; align-items: stretch; gap: var(--bn-5); }
   .frame[data-w='820'] .rv-side, body.hide-column .rv-side { display: contents; }
@@ -429,7 +433,7 @@ function tally(rows) {
   const t = { fresh: 0, freshC: 0, up: 0, upC: 0, down: 0, downC: 0, typed: 0, typedC: 0, held: 0, moves: 0, movesCards: 0, skus: 0, copies: 0, prices: 0, movePrices: new Set() }
   for (const r of rows) {
     if (r.kind === 'off') { t.held++; continue }
-    t.skus++
+    if (r.add > 0) t.skus++ /* `Pricing.tsx` `progress.outRows`: rows that list copies */
     if (r.add > 0 && r.live > 0) { t.moves += r.live; t.movesCards++; t.movePrices.add(r.price) }
     if (r.kind === 'new') { t.fresh += r.add; t.freshC += r.add * r.price; t.copies += r.add }
     else if (r.kind === 'typed' && r.add > 0) { t.typed += r.add; t.typedC += r.add * r.price; t.copies += r.add }
