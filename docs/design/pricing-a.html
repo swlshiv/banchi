@@ -121,7 +121,8 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 @media (max-width:1000px){.shell{grid-template-columns:minmax(0,1fr);gap:14px}}
 
 /* rail: the route through the day */
-.rail{position:sticky;top:12px;display:flex;flex-direction:column;gap:4px}
+.rail{position:sticky;top:12px}
+.stns{display:flex;flex-direction:column;gap:4px}
 .stn{display:grid;grid-template-columns:4px minmax(0,1fr) auto;gap:0 12px;text-align:left;border:1px solid transparent;background:transparent;border-radius:var(--radius-m);padding:10px 12px 10px 0;align-items:center}
 .stn .bar{grid-row:1/4;align-self:stretch;border-radius:0 3px 3px 0}
 .stn .nm{font-weight:600;font-size:15px;grid-column:2}
@@ -141,7 +142,10 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .railsend .btn{width:100%;justify-content:center}
 .railsend .block{font-size:13px;color:var(--need);margin:0 0 10px;font-weight:500}
 @media (max-width:1000px){
-  .rail{position:sticky;top:0;z-index:2;background:var(--paper);padding:8px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+  /* only the station row sticks; the send panel scrolls away with the page */
+  .rail{display:contents}
+  .stns{position:sticky;top:0;z-index:2;background:var(--paper);padding:8px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+  .list,.row,#desk,.queue,.holdform,.receipt{scroll-margin-top:118px}
   .stn{grid-template-columns:minmax(0,1fr);padding:8px 10px;border-color:var(--line);background:var(--raise);gap:2px;border-top:3px solid transparent;border-radius:var(--radius-s)}
   .stn .bar{display:none}
   .stn .nm,.stn .st,.stn .meter{grid-column:1}
@@ -151,7 +155,7 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
   .stn[aria-current="true"]{background:var(--surface);box-shadow:0 0 0 1px var(--ink-3)}
   .stn[data-s="need"]{border-top-color:var(--need)} .stn[data-s="sugg"]{border-top-color:var(--act)}
   .stn[data-s="rule"]{border-top-color:var(--rule)} .stn[data-s="kept"]{border-top-color:var(--kept)} .stn[data-s="send"]{border-top-color:var(--up)}
-  .railsend{grid-column:1/-1;margin-top:0;display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding:8px 12px}
+  .railsend{margin-top:0;display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding:8px 12px}
   .railsend h3{margin:0;font-size:14px}
   .railsend dl{display:flex;gap:4px 14px;margin:0;flex-wrap:wrap}
   .railsend dl div{display:flex;gap:4px}
@@ -218,7 +222,7 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .ruler .flo{fill:var(--sunk)}
 .ruler .stem{stroke:var(--line-2)}
 .ruler .mk circle{fill:var(--surface);stroke:var(--ink-3);stroke-width:1.5}
-.ruler .mk text{font-weight:600;fill:var(--ink);text-anchor:middle;font-size:10px}
+.ruler .mk text{font-weight:600;fill:var(--ink);text-anchor:middle;font-size:var(--fs,11px)}
 .ruler .empty-t{font-size:var(--fs,12px);fill:var(--ink-2);text-anchor:middle}
 .ruler .mk.M circle{stroke:var(--chart-1)} .ruler .mk.R circle{stroke:var(--rule);fill:var(--rule-soft)}
 .ruler .mk.G circle{stroke:var(--up);fill:var(--up-soft)} .ruler .mk.N circle{stroke:var(--ink-2)}
@@ -605,7 +609,8 @@ function sortKey(it,st){const f=S.sort[st];
   if(f==='suggested')return it.sugg!=null?-Math.abs(it.sugg-it.asking)/it.asking:-(it.market||0)/1e7;
   if(f==='market')return -(it.market??-1);if(f==='lowest')return -(it.low??-1);
   if(f==='range')return -(it.range7?it.range7[1]-it.range7[0]:-1);if(f==='asking')return -(it.asking??-1);return 0}
-function memberOf(st,it){if(!inPick(it))return false;if(st==='kept')return it.kept||!!it.held;return classify(it)===st}
+/* a held item belongs to Kept off only; a list it was in keeps its row in place until the person opens that list again */
+function memberOf(st,it){if(!inPick(it))return false;if(st==='kept')return it.kept||!!it.held;if(it.held)return false;return classify(it)===st}
 const WHYRANK={nomarket:0,move:1,value:2};
 /* The order is frozen when the person sets it. A typed price, a tick or a hold never reorders a list. */
 function buildOrder(st){
@@ -619,8 +624,7 @@ function buildOrder(st){
 function reorderAll(){for(const s of ['need','sugg','rule','kept'])buildOrder(s)}
 function counts(){const c={need:0,needOpen:0,sugg:0,suggTicked:0,rule:0,kept:0,ruleNew:0,ruleLive:0};
   for(const it of ITEMS){if(!inPick(it))continue;const g=classify(it);
-    if(g==='kept'){c.kept++;continue}
-    if(it.held){c.kept++}
+    if(g==='kept'||it.held){c.kept++;continue}
     if(g==='need'){c.need++;if(!answered(it))c.needOpen++}
     else if(g==='sugg'){c.sugg++;if(it.ticked&&!it.held)c.suggTicked++}
     else if(g==='rule'){c.rule++;if(it.live)c.ruleLive++;else c.ruleNew++}}
@@ -633,8 +637,9 @@ function manifest(){
     /* an unanswered item with no price blocks the send; one with a price only waits and is left out */
     if(g==='need'&&!answered(it)){if(e.c==null){m.noPrice++;m.lists.block.push(it.id)}else{m.wait++;m.lists.wait.push(it.id)}continue}
     if(e.c==null)continue;
-    if(it.typed){m.you++;m.lists.you.push(it.id)}
-    if(!it.live&&it.qty>0){m.copies+=it.qty;m.newN++;m.newSum+=e.c*it.qty;m.lists.new.push(it.id)}
+    const goes=(!it.live&&it.qty>0&&it.mayGo>0)||(it.live&&e.c!==it.asking);
+    if(it.typed&&goes){m.you++;m.lists.you.push(it.id)}
+    if(!it.live&&it.qty>0&&it.mayGo>0){m.copies+=it.qty;m.newN++;m.newSum+=e.c*it.qty;m.lists.new.push(it.id)}
     if(it.live&&e.c!==it.asking){const d=(e.c-it.asking)*it.liveN;if(d>0){m.up++;m.upSum+=d;m.lists.up.push(it.id)}else{m.dn++;m.dnSum-=d;m.lists.dn.push(it.id)}}}
   m.moves=m.up+m.dn;m.total=m.copies+m.moves;return m}
 /* one sentence for the send, used by the rail and the send view alike */
@@ -681,7 +686,7 @@ function ruler(it,big){
   if(N&&G){const dn=G.v<N.v;s+=`<path class="arr ${dn?'dn':''}" d="M${N.x} ${y0} L${G.x} ${y0}"/><path class="arr ${dn?'dn':''}" d="M${G.x+(dn?6:-6)} ${y0-4} L${G.x} ${y0} L${G.x+(dn?6:-6)} ${y0+4}"/>`}
   const glyph=k=>k==='G'?'S':k==='S'?'+':k;
   for(const p of pts){s+=`<line class="stem" x1="${p.x}" x2="${p.x}" y1="${y0}" y2="${p.y}"/><g class="mk ${p.k}"><title>${p.lab} ${money(p.v)}</title><circle cx="${p.x}" cy="${p.y}" r="9"/><text x="${p.x}" y="${p.y+3.5}">${glyph(p.k)}</text></g>`}
-  if(you!=null){const x=X(you);s+=`<g class="you"><line x1="${x}" x2="${x}" y1="${y0-30}" y2="${y0+28}"/><rect x="${x-18}" y="${y0-46}" width="36" height="16" rx="3"/><text x="${x}" y="${y0-34}" style="font-size:10px">You</text></g>`}
+  if(you!=null){const x=X(you);s+=`<g class="you"><line x1="${x}" x2="${x}" y1="${y0-30}" y2="${y0+28}"/><rect x="${x-18}" y="${y0-46}" width="36" height="16" rx="3"/><text x="${x}" y="${y0-34}">You</text></g>`}
   if(none)s+=`<text class="empty-t" x="${W/2}" y="${y0-22}">No market, lowest or direct price to place.</text><text class="empty-t" x="${W/2}" y="${y0+24}">Type the price. Nothing lists below the floor.</text>`;
   s+='</svg>';
   const slot=(k,lab,v,mark)=>`<div><dt>${mark||`<span class="lk ${k}">${glyph(k)}</span>`}${lab}</dt><dd>${v==null?'<span class="mut">None</span>':money(v)}</dd></div>`;
@@ -803,11 +808,11 @@ function renderRail(){const c=counts(),m=manifest();const f=S.forced;
   const z=f==='empty'||f==='allsent'||f==='loading';
   const st=(k,nm,ct,sub,meter)=>`<button class="stn" data-s="${k}" data-act="station" aria-current="${S.station===k}"><span class="bar"></span><span class="nm">${nm}</span><span class="ct">${z?'0':ct}</span><span class="st" title="${z?'':sub}">${z?(f==='loading'?'Reading':'Nothing here'):sub}</span>${meter!=null&&!z?`<span class="meter"><i style="width:${meter}%"></i></span>`:''}</button>`;
   const done=c.need-c.needOpen;
-  let h=st('need','Needs you',fmtN(c.need),`${done} of ${c.need} answered`,c.need?done/c.need*100:100)
+  let h='<div class="stns">'+st('need','Needs you',fmtN(c.need),`${done} of ${c.need} answered`,c.need?done/c.need*100:100)
    +st('sugg','Suggested changes',fmtN(c.sugg),`${c.suggTicked} ticked to send`)
    +st('rule','Going at the rule',fmtN(c.rule),`${fmtN(c.ruleNew)} new, ${fmtN(c.ruleLive)} live`)
    +st('kept','Kept off',fmtN(c.kept),'Not in the send')
-   +st('send','Send',fmtN(m.total),sendPhrase(m));
+   +st('send','Send',fmtN(m.total),sendPhrase(m))+'</div>';
   const blocked=m.noPrice>0;const dd=(t,v)=>`<div><dt>${t}</dt><dd>${v}</dd></div>`;
   if(!z)h+=`<div class="railsend"><h3>The send so far</h3><dl>${dd('New copies',fmtN(m.copies))}${dd('Rises',m.up)}${dd('Falls',m.dn)}${dd('Typed by you',m.you)}${dd('Blocks the send',m.noPrice)}${dd('Waits, left out',m.wait)}</dl>
     ${blocked?`<p class="block">${plu(m.noPrice,'item has','items have')} no price yet. The send cannot go until each has one.</p>`:''}<button class="btn ${blocked?'':'primary'}" data-act="station" data-s="${blocked?'need':'send'}">${blocked?'Price them':'Review the send'}</button></div>`;
@@ -1003,16 +1008,19 @@ function snapSend(){const m=manifest();const row=id=>{const it=BYID.get(id),e=ef
 function applySend(sn){for(const r of sn.seg.moved){const it=BYID.get(r.id);it.sent=true;it.asking=r.now;it.shown=r.now;it.typed=null;it.ticked=false;it.sugg=null;it.markdown=false;it.keepLive=false}
   for(const r of sn.seg.new){const it=BYID.get(r.id);it.sent=true;it.live=true;it.liveN=r.qty;it.asking=r.now;it.shown=r.now;it.pushed+=r.qty;it.mayGo=Math.max(0,it.mayGo-r.qty);it.qty=it.mayGo;it.typed=null;it.ticked=false}
   S.open.clear();reorderAll()}
+/* The Send done preview prices only the items that block, sends, and keeps a copy of every item, so leaving the preview puts the data back as it was */
+function previewSend(){if(S.preSend){const f=S.forced;S.forced='normal';leavePreview();S.forced=f}S.preSend=ITEMS.map(it=>Object.assign({},it));for(const id of manifest().lists.block){const it=BYID.get(id);it.typed={c:it.low||250,day:0}}S.sent=snapSend();applySend(S.sent)}
+function leavePreview(){if(!S.preSend||S.forced==='senddone')return;for(const o of S.preSend){const it=BYID.get(o.id);for(const k of Object.keys(it))if(!(k in o))delete it[k];Object.assign(it,o)}S.preSend=null;reorderAll()}
 function answerEveryNeed(){for(const it of ITEMS)if(classify(it)==='need'&&!answered(it)){if(it.market==null)it.typed={c:it.low||250,day:0};else if(it.live)it.keepLive=true;else it.ticked=true}}
 function receipt(){const sn=S.sent||(S.sent=snapSend());const m=sn.m,R=S.rcpt;const per=20;
-  const segs=[['moved','Moved',sn.seg.moved.length],['new','New copies',sn.seg.new.length],['out','Left out',sn.seg.out.length],['held','Held',sn.seg.held.length]];
+  const segs=[['moved','Price moves',sn.seg.moved.length],['new','New copies',sn.seg.new.reduce((a,r)=>a+r.qty,0)],['out','Left out',sn.seg.out.length],['held','Held',sn.seg.held.length]];
   const rows=sn.seg[R.seg];const p=Math.min(R.p,Math.max(0,Math.ceil(rows.length/per)-1));
   const why=r=>R.seg==='out'?(r.now==null?'No price':'Not answered'):R.seg==='held'?'Held':srcTag({src:r.src});
   return `<div class="receipt"><h2>Sent ${sendPhrase(m)}</h2><p>At ${sn.at}. New copies listing for ${money(m.newSum)}. ${plu(m.up,'rise')}, up ${money(m.upSum)}. ${plu(m.dn,'fall')}, down ${money(m.dnSum)}. A send cannot be undone. To change a price, price it again and send.</p>
     <div class="segs" role="tablist" aria-label="Receipt">${segs.map(([k,l,n])=>`<button role="tab" data-act="rseg" data-k="${k}" aria-selected="${R.seg===k}">${l} <span class="n">${fmtN(n)}</span></button>`).join('')}</div>
-    ${rows.length?`<div class="list rlist"><div class="lhead cols-rc"><span>Item</span><span style="text-align:right">Was</span><span style="text-align:right">${R.seg==='out'||R.seg==='held'?'Price it has':'Now'}</span><span style="text-align:right">Copies</span><span>${R.seg==='out'?'Why':'From'}</span></div>
+    ${rows.length?`<div class="list rlist"><div class="lhead cols-rc"><span>Item</span><span style="text-align:right">Was</span><span style="text-align:right">${R.seg==='out'||R.seg==='held'?'Price it has':'Now'}</span><span style="text-align:right">${R.seg==='new'?'Copies sent':'Copies'}</span><span>${R.seg==='out'?'Why':'From'}</span></div>
       ${rows.slice(p*per,p*per+per).map(r=>{const it=BYID.get(r.id);return `<div class="row cols-rc"><div class="cname"><span class="nm" title="${esc(it.name)}">${esc(it.name)}</span><div class="mt" title="${esc(it.set)}">${esc(it.set)}, ${esc(it.box)}</div></div><div class="num">${r.was==null?'New':money(r.was)}</div><div class="num"><strong>${r.now==null?'None':money(r.now)}</strong></div><div class="num">${r.qty}</div><div>${why(r)}</div></div>`}).join('')}
-      ${pager(rows.length,per,p,'rpage')}</div>`:'<p class="mut" style="margin-top:12px">None.</p>'}
+      ${pager(rows.length,per,p,'rpage')}${R.seg==='new'?`<div class="pager"><span>${plu(rows.length,'item')}, ${plu(rows.reduce((a,r)=>a+r.qty,0),'copy','copies')} in all</span></div>`:''}</div>`:'<p class="mut" style="margin-top:12px">None.</p>'}
     <div class="inline" style="margin-top:14px"><button class="btn" data-act="sendreset">Back to the send</button><button class="btn quiet" data-act="noop">Download the receipt</button></div></div>`}
 function listNames(ids,n){const a=ids.slice(0,n).map(i=>BYID.get(i).name);return a.length?esc(a.join(', '))+(ids.length>n?`, and ${ids.length-n} more`:''):'none'}
 let REF=null;
@@ -1023,10 +1031,10 @@ function refusedRows(){if(REF)return REF;const lv=ITEMS.filter(i=>i.live&&!i.kep
   REF=lv.map((it,i)=>Object.assign({it},w[i](it)));return REF}
 
 /* ---------- render ---------- */
-function render(){renderHeader();renderNotice();renderBand();renderRail();renderMain();renderFoot();renderDev()}
+function render(){leavePreview();renderHeader();renderNotice();renderBand();renderRail();renderMain();renderFoot();renderDev()}
 const DEV=[['normal','Normal'],['loading','Loading'],['empty','Empty'],['allsent','All sent'],['nomatch','No match'],['errsave','Error: price not saved'],['errsignin','Error: not signed in'],['errrefresh','Error: refresh failed'],['sending','Sending'],['senddone','Send done'],['refused','Send refused'],['unfinished','Unfinished send'],['stale','Stale prices']];
 function renderDev(){$('#dev').innerHTML=`<div class="wrap"><b>Mockup states</b>${DEV.map(([k,l])=>`<button data-dev="${k}" aria-pressed="${S.forced===k}">${l}</button>`).join('')}<button data-devx="answer">Answer every need</button><button data-devx="theme">Theme</button></div>`}
-function setForced(k){S.forced=k;S.saveErr.clear();S.send.state='idle';S.sent=null;S.rcpt={seg:'moved',p:0};if(k==='senddone'){S.undo=[];S.notice=null;S.station='send';answerEveryNeed();S.sent=snapSend();applySend(S.sent)}
+function setForced(k){S.forced=k;S.saveErr.clear();S.send.state='idle';S.sent=null;S.rcpt={seg:'moved',p:0};if(k==='senddone'){S.undo=[];S.notice=null;S.station='send';previewSend()}
   if(k==='nomatch'){S.station='rule';S.f.q='zzq nothing';reorderAll()}else if(S.f.q==='zzq nothing'){S.f.q='';reorderAll()}
   if(k==='errsave'){S.station='need';S.desk.i=0;S.desk.qp=0;const it=BYID.get(S.order.need[0]);it.typed={c:425,day:0};S.saveErr.add(it.id)}
   if(['sending','senddone','refused','unfinished','stale'].includes(k))S.station='send';
@@ -1122,7 +1130,7 @@ document.addEventListener('click',e=>{
   if(a.tagName==='A'||act==='noop')e.preventDefault();
   if(a.tagName==='INPUT'&&act==='tick')return;
   switch(act){
-  case 'station':S.station=a.dataset.s;S.holdOpen=null;if(!['normal','errsignin','stale','errsave'].includes(S.forced)){S.forced='normal';if(S.f.q==='zzq nothing')S.f.q='';reorderAll()}writeHash();render();{const top=$('.shell').getBoundingClientRect().top+window.scrollY-8;if(window.scrollY>top)window.scrollTo(0,top)}break;
+  case 'station':S.station=a.dataset.s;if(S.station!=='send')buildOrder(S.station);S.holdOpen=null;if(!['normal','errsignin','stale','errsave'].includes(S.forced)){S.forced='normal';if(S.f.q==='zzq nothing')S.f.q='';reorderAll()}writeHash();render();{const top=$('.shell').getBoundingClientRect().top+window.scrollY-8;if(window.scrollY>top)window.scrollTo(0,top)}break;
   case 'band':{const b=a.dataset.b;S.band=S.band===b?null:b;renderHeader();renderBand();break}
   case 'theme':toggleTheme();break;
   case 'undo':doUndo();break;
@@ -1167,7 +1175,7 @@ document.addEventListener('click',e=>{
   case 'sendnow':runSend();break;
   case 'rseg':S.rcpt={seg:a.dataset.k,p:0};renderMain();break;
   case 'rpage':S.rcpt.p=+a.dataset.p;renderMain();break;
-  case 'sendreset':S.send.state='idle';S.sent=null;if(S.forced==='senddone')S.forced='normal';renderDev();renderMain();break;
+  case 'sendreset':S.send.state='idle';S.sent=null;if(S.forced==='senddone'){S.forced='normal';leavePreview();render()}renderDev();renderMain();break;
   case 'resend':{const r=REF.find(x=>x.it.id===id);r.done=true;renderMain();S.notice={kind:'ok',text:`Sent ${r.it.name} at ${money(r.y)}.`};renderNotice();break}
   }});
 function rerenderItem(it){if(S.station==='need'&&S.order.need[S.desk.i]===it.id){const y=window.scrollY;renderMain();window.scrollTo(0,y);return}
@@ -1190,6 +1198,7 @@ async function selfTest(){const out=[];const wait=ms=>new Promise(r=>setTimeout(
     ok('1,273 items generated',ITEMS.length===1273);
     const c=counts();ok('groups 78 / 141 / 1,033 / 21',c.need===78&&c.sugg===141&&c.rule===1033&&c.kept===21);
     ok('opens on Needs you',S.station==='need'&&document.getElementById('desk'));
+    {const c0=JSON.stringify(counts());setForced('senddone');ok('Send done preview lists the items left out',S.sent.seg.out.length>0&&/Left out/.test($('#main').textContent));setForced('normal');ok('the preview leaves the data as it was',JSON.stringify(counts())===c0&&S.station==='need')}
     const first=S.order.need[0],second=S.order.need[1];
     /* the field must not move on the first keystroke or the save that follows, for an item with no market and one with a market */
     const fieldStill=async(label)=>{const f=document.querySelector('.pin-big');const top=el=>el.getBoundingClientRect().top+window.scrollY;f.focus();const t0=top(f);typeIn(f,'2');const t1=top(f);await wait(1300);
@@ -1241,6 +1250,16 @@ async function selfTest(){const out=[];const wait=ms=>new Promise(r=>setTimeout(
     ok('send done offers no undo',!document.querySelector('#notice [data-act="undo"]'));
     click('[data-act="rseg"][data-k="out"]');ok('receipt lists every left-out item in a paged table',S.sent.seg.out.length===0||document.querySelectorAll('.rlist .row').length===Math.min(20,S.sent.seg.out.length));
     click('[data-act="rseg"][data-k="moved"]');ok('receipt pages the moved items',S.sent.seg.moved.length<=20||/1 to 20 of/.test(document.querySelector('.rlist .pager').textContent));
+    {const c0=JSON.stringify(counts());setForced('senddone');ok('leaving the Send done preview puts every count back',JSON.stringify(counts())===c0)}
+    {const nd=ITEMS.find(x=>memberOf('need',x)&&!x.held),kp=ITEMS.find(x=>x.kept);nd.held={reason:'Keep it off the marketplace',prev:{typed:nd.typed}};kp.kept=false;render();
+      const tot=()=>{const c=counts();return c.need+c.sugg+c.rule+c.kept};ok('a hold counts once: the stations add up to every item',tot()===ITEMS.filter(inPick).length);
+      let agree=true;const num=t=>+String(t).replace(/,/g,'');
+      for(const st of ['sugg','rule','kept']){click(`[data-act="station"][data-s="${st}"]`);const rail=num(document.querySelector(`[data-s="${st}"] .ct`).textContent);const pg=document.querySelector('.pager span');const pager=pg?num(pg.textContent.split(' of ')[1]):document.querySelectorAll('.list .row').length;
+        const head=st==='kept'?rail:num(($('.sh p').textContent.match(/[\d,]+/)||[])[0]);if(rail!==pager||rail!==head)agree=false}
+      click('[data-act="station"][data-s="need"]');if(num(document.querySelector('[data-s="need"] .ct').textContent)!==S.order.need.length)agree=false;
+      ok('rail, heading and pager agree on every station after a hold and a release',agree);nd.held=null;kp.kept=true;reorderAll();render()}
+    await wait(80);{let small=0;document.querySelectorAll('svg.ruler,svg.chart').forEach(svg=>{const k=svg.getBoundingClientRect().width/svg.viewBox.baseVal.width;svg.querySelectorAll('text').forEach(t=>{const px=parseFloat(getComputedStyle(t).fontSize)*k;if(px<10.9){small++;if(small===1)window.__small=svg.getAttribute('class')+' '+t.textContent+' '+px.toFixed(1)+' w'+svg.getBoundingClientRect().width.toFixed(0)}})});ok('every chart and ruler label reads at 11px or more'+(small?' ('+small+', '+window.__small+')':''),small===0)}
+    if(innerWidth<1000){click('[data-act="station"][data-s="rule"]');click('[data-act="page"][data-p="1"]');await wait(50);const l=document.querySelector('.list').getBoundingClientRect().top,b=document.querySelector('.stns').getBoundingClientRect().bottom;ok('at 820 the sticky station row covers no row after paging',l>=b-1);click('[data-act="station"][data-s="need"]')}
     setForced('errrefresh');ok('refresh failed shows in the notice slot, not a band',/Try again/.test($('#notice').textContent)&&$('#band').innerHTML==='');
     setForced('empty');ok('empty state hides the zero stations',document.querySelector('.shell').classList.contains('solo'));setForced('normal');
     click('[data-act="band"][data-b="refresh"]');click('[data-act="refresh"]');await wait(300);ok('refresh runs with steps',S.refresh.state==='running');
