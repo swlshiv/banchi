@@ -346,6 +346,8 @@ beside it as evidence. Nothing in the signal is an input to it. This section dra
 | D. Drift lanes | `blind-1` | Four lanes per row; position is the verdict. A Ledger concept beside it. | New structure. About 680px at 1440. Verdict words read as advice. |
 | E. Field plot | `blind-2` | A plot of market price against deck share. A Ledger of four bands beside it. | A second view of the stock, off the pricing row. |
 
+Pictures at 1440, light: `docs/design/riftbound-signal/option-A-1440-light.png` to `option-E-1440-light.png`, one per option, in table order. D and E open on their Ledger concept; the lanes and the plot are in the mockup's concept switch.
+
 **Recommendation: A, with C's counts inside the FilterBar facet.** A is the only option that adds no
 column and no row height, and shape-not-colour fits the fence. C's counts answer "how many outclassed"
 without a second row. D and E name verdicts or plot money against play, which drifts toward advice and
