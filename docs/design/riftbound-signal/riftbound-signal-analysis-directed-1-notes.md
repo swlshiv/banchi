@@ -20,7 +20,7 @@ Deep links (hash keys, joined by `&`; each is matched against a fixed literal):
 - `#s=selected`: one selection made: Outclassed and Old read from Stock by Play, and Starfall Relic
   ticked in the list. King's Edict open.
 - `#s=handoff`: Pricing, opened on that selection.
-- `#s=empty`, `#s=failed`, `#s=late`.
+- `#s=empty`, `#s=failed`, `#s=late`, `#s=loading`.
 - `t=light` or `t=dark`; `f=1440` or `f=820`; `hide=plot,changes,detail,tail,bars`; `notes=off`.
 
 Focus ids for the waiting page: `tray`, `panel-stock`, `panel-plot`, `panel-changes`, `panel-list`,
@@ -118,10 +118,10 @@ Each item: what it is, gain, loss, pick. The cull key is in brackets.
     behaviour (shared rule `building-port-keeps-behaviour`).
 
 15. **Where the screen lives** (`nav-play`). Drawn as `#/play`, nav label "Play", last in the Library
-    group. Departs from: the D105 argument in `app/src/App.tsx` (comment above `ROUTES`, "a second pricing
+    group. Departs from: the argument of D105 (the markdown sheet stays in Pricing) in `app/src/App.tsx` (comment above `ROUTES`, "a second pricing
     route would be two screens for one job"). The argument for a route: this screen sets no price and
     studies stock, like Inventory. Other places: a lens, `#/pricing?view=play`, which follows D105 and the
-    `?markdown=` lens; or off-nav like `#/product` (D227), reached from Pricing's header and the palette.
+    `?markdown=` lens; or off-nav like `#/product` (D227, the product view is off-nav), reached from Pricing's header and the palette.
     A new route also moves the `route census` and `route rosters` rows of `make docs-audit`. Owner grant:
     yes.
 
@@ -129,8 +129,8 @@ Each item: what it is, gain, loss, pick. The cull key is in brackets.
     "Open Inventory"; no panels, no tray. Failed (`s=failed`): a warn line "Play signal not loaded", Read
     Again, and "What the server said" closed. Every card shows No read; deck counts and shares clear; the
     plot and Since Last Week say there is nothing to show without a current read. Late (`s=late`): the
-    same, with "The newest weekly read is 12 days old" (spec 9d: late after 10 days). Loading is not
-    drawn. Pick: as drawn.
+    same, with "The newest weekly read is 12 days old" (spec 9d: late after 10 days). Loading (`s=loading`):
+    every panel at its loaded size with kit skeleton rows, and the tray says the read is in flight. Pick: as drawn.
 
 17. **Direction on an unknown card.** Spec 9d says direction "never shows on an old or unknown read",
     and also "an unknown card can be rising: both show". The fixture flags two unknown cards (Hunker
@@ -169,7 +169,7 @@ titles). Total 28 of 40.
   as its title.
 
 Assessment B: the detector found two items. "Auto-scrolling marquee" is the kit's `.bn-skeleton`
-shimmer in the linked `kit.css`, which this page does not draw: a false alarm. "Repeating-gradient
+shimmer in the linked `kit.css`, drawn here only in the loading state, where the shimmer marks a load in flight: kept. "Repeating-gradient
 stripes" is the hatch on thin, old and missing reads (item 5): kept, it carries meaning. `label_once`
 named "copies", "cards", "at market", "read" and "outclassed": the first three are column captions of two
 tables and the tray's figure units; "outclassed" is the opened card's own group, data. The detail pane's

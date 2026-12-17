@@ -13,7 +13,7 @@
   /* Hash keys, joined by &. Each is matched against a fixed literal; no hash text reaches the page.
        t=light | t=dark                         theme (default: prefers-color-scheme)
        f=1440 | f=820                           one frame at that width (default: the window's width)
-       s=first | s=selected | s=handoff | s=empty | s=failed | s=late
+       s=first | s=selected | s=handoff | s=empty | s=failed | s=late | s=loading
        hide=plot,changes,detail,tail,bars       options the owner culled
        notes=off                                hides the dashed Today and New tags */
   const PARTS = location.hash.slice(1).split('&')
@@ -410,7 +410,7 @@
   const dirMark = (c) => c.flag ? `<svg class="dir" viewBox="0 0 12 12" role="img" aria-label="${c.flag === 'rise' ? 'Rising' : 'Falling'}"><title>${c.flag === 'rise' ? 'Rising' : 'Falling'}</title><use href="#g-${c.flag}"/></svg>` : ''
 
   /* ---------------- state, read from the hash by fixed literals only ---------------- */
-  const STATES = ['first', 'selected', 'handoff', 'empty', 'failed', 'late']
+  const STATES = ['first', 'selected', 'handoff', 'empty', 'failed', 'late', 'loading']
   let state = STATES.find((s) => has('s=' + s)) || 'first'
   const OPTIONS = [['plot', 'Price Against Play'], ['changes', 'Since Last Week'], ['detail', 'Card Detail'], ['tail', '3-Month Tails'], ['bars', 'Dollar Bars']]
   const hidePart = PARTS.find((p) => p.startsWith('hide=')) || 'hide='
@@ -665,6 +665,22 @@
       : ''
     const head = `<header class="pg-head"><div><h1 class="pg-title">Play</h1>
         <p class="pg-lede">How your Riftbound cards are played, from the weekly play read. Card play only: never a price, and not advice.</p></div>${asof}</header>`
+    if (state === 'loading') {
+      /* every panel keeps its loaded size; the shimmer marks a load in flight, not decoration */
+      const bar = (w) => `<span class="bn-skeleton" style="display:block;height:14px;width:${w}"></span>`
+      const srows = Array.from({ length: 7 }, (_, i) => `<div class="scols srow" style="cursor:default">${bar('16px')}${bar(['40%', '60%', '45%', '30%', '38%', '42%', '36%'][i])}${bar('100%')}${bar('100%')}${bar('100%')}<span></span></div>`).join('')
+      const lrows = Array.from({ length: 8 }, () => `<div class="lcols lrow">${bar('18px')}${bar('16px')}${bar('60%')}${bar('100%')}${bar('100%')}${bar('100%')}<span class="c-d7">${bar('100%')}</span>${bar('100%')}<span class="c-read">${bar('100%')}</span></div>`).join('')
+      return `${head.replace('<p class="asof">', '<p class="asof" hidden>')}
+        <section class="tray mark" id="tray" data-on="false" aria-label="Selection"><i class="tag new">New: loading</i>
+          <div class="tray-terms"><span class="tray-head">Selection</span><span class="tray-empty">Reading the weekly play read. Nothing selected yet.</span></div>
+          <div class="tray-act"><button class="bn-btn bn-btn-primary go" type="button" disabled title="Select cards first">${svg('arrow', 18)}Open in Pricing</button></div></section>
+        <div class="bench" aria-busy="true">
+          <div class="bench-col"><section class="panel"><div class="panel-head"><h2 class="panel-title">Stock by Play</h2></div><div class="srows">${srows}</div></section></div>
+          <div class="bench-col"><section class="panel" data-opt="plot"><div class="panel-head"><h2 class="panel-title">Price Against Play</h2></div><div class="bn-skeleton" style="aspect-ratio:680/400;width:100%"></div></section></div>
+          <section class="panel wide" data-opt="changes"><div class="panel-head"><h2 class="panel-title">Since Last Week</h2></div><div class="ctiles">${Array.from({ length: 5 }, () => '<div class="bn-skeleton" style="height:64px"></div>').join('')}</div></section>
+          <section class="panel wide"><div class="panel-head"><h2 class="panel-title">Cards</h2></div><div>${lrows}</div></section>
+        </div>`
+    }
     if (state === 'empty') return `${head}<div class="empty mark" id="panel-empty"><i class="tag new">New: empty state</i><p>You hold no Riftbound cards. Play reads the Riftbound cards in your store.</p><a class="bn-btn bn-btn-primary" href="#">${svg('box', 18)}Open Inventory</a></div>`
     return `${head}${fail}${trayHtml()}
       <div class="bench">
@@ -723,7 +739,7 @@
       <p class="cull-kind"><b>Designer kind: directed.</b> Direction: selection first. Linked panels where every panel selects; the selection sits in a tray, and one press opens it in Pricing as a filter.</p>
       <div class="cull-row"><span>Views to judge. One press hides one.</span>${OPTIONS.map(([k, label]) =>
         `<button class="bn-btn bn-btn-sm" type="button" data-hide="${k}" aria-pressed="${hidden.has(k)}">${label}</button>`).join('')}</div>
-      <div class="cull-row"><span>States:</span>${[['first', 'First Screen'], ['selected', 'One Selection'], ['handoff', 'Hand-off'], ['empty', 'Empty'], ['failed', 'Failed Load'], ['late', 'Late Read']].map(([k, label]) =>
+      <div class="cull-row"><span>States:</span>${[['first', 'First Screen'], ['selected', 'One Selection'], ['handoff', 'Hand-off'], ['empty', 'Empty'], ['failed', 'Failed Load'], ['late', 'Late Read'], ['loading', 'Loading']].map(([k, label]) =>
         `<button class="bn-btn bn-btn-sm" type="button" data-state="${k}" aria-pressed="${state === k}">${label}</button>`).join('')}</div>
     </div>`
   }
