@@ -7,7 +7,7 @@ Verdict: confirmed on the process side, partly measured on the pixel side. Sourc
 
 A state means one thing a press opens: a sheet, modal, popover, disclosure, expanded list, detail view, inline editor, error, refusal, empty state, or a toast with Undo.
 
-| Screen | States | Shot or layout-asserted | Behaviour only | None | Unknown |
+| Screen | States | Shot or layout-asserted | Behavior only | None | Unknown |
 |---|---|---|---|---|---|
 | Capture | 8 | 1 | 3 | 2 | 2 |
 | Review (with the runs sheet) | 27 | 11 | 3 | 4 | 9 |
@@ -23,7 +23,7 @@ A state means one thing a press opens: a sheet, modal, popover, disclosure, expa
 | Product | 3 | 0 | 1 | 0 | 2 |
 | **Total (a floor)** | **139** | **34 (24%)** | **21** | **27** | **57** |
 
-Home and Runs have none (Runs redirects into Review). The shell adds 6 more, counted once: 3 shot, 2 behaviour only, 1 unknown.
+Home and Runs have none (Runs redirects into Review). The shell adds 6 more, counted once: 3 shot, 2 behavior only, 1 unknown.
 
 How far to trust it: "shot" is a heuristic. A state counts when a spec that loads the screen names the state's own class or title and also makes a layout or look assertion. That assertion may be about something else on the page. The 57 unknowns are states whose trigger or test could not be read. The count is a floor: the shared Filters sheet is missing on five screens, and the five largest screen files were read in part. Re-reading the unknowns is the first follow-up. Against that, all 14 landing pages are covered by every sweep.
 
