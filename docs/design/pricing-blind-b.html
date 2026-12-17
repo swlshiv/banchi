@@ -85,7 +85,7 @@ a{color:var(--accent)}
 .btn.quiet:hover{background:var(--surface-2)}
 .btn[aria-expanded="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:2px;font-weight:500}
-kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:2px 4px;color:var(--ink-2);background:var(--surface)}
+kbd{font:600 12px/1"Schibsted Grotesk",system-ui;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:2px 4px;color:var(--ink-2);background:var(--surface)}
 
 /* source tags: where each price came from */
 .src{display:inline-block;font-size:12px;font-weight:600;padding:1px 6px;border-radius:3px;line-height:1.5;white-space:nowrap}
@@ -144,7 +144,9 @@ kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);b
 .runs tr.bad td.st{color:var(--err);font-weight:600}
 
 /* ---------- status band: reserved height, never grows ---------- */
-.band{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:center;height:52px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:14px}
+/* sticky: it keeps its own reserved space in the flow, so nothing sits under it at rest */
+.band{position:sticky;top:0;z-index:5;background:var(--bg);display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:center;height:52px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:14px}
+.bandsend{display:none}
 .band>div{min-width:0;display:flex;align-items:center;gap:10px}
 .band .sys{color:var(--ink-2)}
 .band .sys.err{color:var(--err)}
@@ -156,7 +158,7 @@ kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);b
 .dot.err{background:var(--err)} .dot.warn{background:var(--floor)} .dot.busy{background:var(--accent);animation:pulse 1s infinite alternate}
 @keyframes pulse{to{opacity:.3}}
 @media (prefers-reduced-motion:reduce){.dot.busy{animation:none}}
-@media (max-width:900px){.band{grid-template-columns:1fr;height:92px;gap:4px;align-content:center}.band .chg{justify-content:flex-start}}
+@media (max-width:900px){.band{grid-template-columns:1fr;height:96px;gap:4px;align-content:center}.band .chg{justify-content:flex-start}.bandsend{display:inline-flex;margin-left:auto}}
 
 /* ---------- dividers: the five stops, drawn as box dividers ---------- */
 .dividers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:18px;align-items:end}
@@ -175,13 +177,20 @@ kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);b
 /* ---------- body: stop + send slip ---------- */
 .body{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:20px;align-items:start}
 .stop{background:var(--surface);border:1px solid var(--line);border-radius:0 0 var(--r-m) var(--r-m);padding:22px 24px 26px;min-width:0}
-@media (max-width:900px){.body{grid-template-columns:minmax(0,1fr)}.stop{padding:18px 16px 20px}}
+@media (max-width:900px){.body,.body.tool{grid-template-columns:minmax(0,1fr)}.stop{padding:18px 16px 20px}}
 .stop-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:16px}
 .stop-head h2{font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.25;max-width:48ch}
 .stop-head p{color:var(--ink-2);margin-top:4px;max-width:70ch}
 
 /* send slip: the ledger of what goes, beside the work on wide screens */
-.slip{position:sticky;top:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);padding:16px 18px;margin-top:-1px}
+.body.nosl{grid-template-columns:minmax(0,1fr)}
+.body.nosl .slip{display:none}
+.body.tool{grid-template-columns:minmax(0,1fr) 400px}
+.slip.tool{position:static;padding:0;border:0;background:none}
+.runbad{margin:0 0 10px;padding:8px 12px;border-radius:var(--r-s);background:var(--err-soft);font-size:14px}
+.slip.tool .shelf{border-radius:var(--r-m);margin:0}
+.slip.tool .shelf-grid{grid-template-columns:minmax(0,1fr);gap:18px}
+.slip{position:sticky;top:64px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);padding:16px 18px;margin-top:-1px}
 .slip h3{font-size:16px;font-weight:700;margin-bottom:10px}
 .ledger{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;font-size:14px;margin:0}
 .ledger dt{color:var(--ink-2)}
@@ -199,6 +208,12 @@ kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);b
   .slip .ledger .rule{display:none}
   .slip .act{margin:0}
   .slip .block{grid-column:1/-1;margin:0}
+  /* at 820 an opened tool takes the stop's place under the tabs; the stop comes back on Done */
+  .body.tool{grid-template-columns:minmax(0,1fr)}
+  .body.tool #stop{display:none}
+  .slip.tool{display:block;order:-1}
+  .slip.tool .shelf{border-radius:0 0 var(--r-m) var(--r-m)}
+  .slip.tool .shelf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 /* ---------- filter bar ---------- */
@@ -223,19 +238,23 @@ kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);b
 .row .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .meta{font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .fig{font-size:14px;text-align:right;white-space:nowrap}
-.row .fig small{display:block;font-size:11px;color:var(--ink-3);line-height:1.1}
+.row .fig small{display:block;font-size:12px;color:var(--ink-3);line-height:1.1}
 .note{font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;display:block}
+.row .note{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
+.row .meta .cue,.cue{color:var(--needs);font-weight:600}
+.row .why2{font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .note.err{color:var(--err);font-weight:500}
 .note.ok{color:var(--ok);font-weight:500}
 .row.held .nm{color:var(--ink-2)}
 .cols-rule{--cols:30px minmax(0,1fr) 66px 66px 76px 150px minmax(0,170px) 62px}
-.cols-sugg{--cols:22px 30px minmax(0,1fr) 170px minmax(0,200px) 150px 62px}
-.cols-kept{--cols:30px minmax(0,1fr) 120px minmax(0,220px) 90px 62px}
+.cols-sugg{--cols:22px 30px minmax(0,1fr) 170px minmax(0,220px) 184px 62px}
+.cols-kept{--cols:30px minmax(0,1fr) 120px 100px minmax(0,220px) 90px 62px}
 .cols-send{--cols:30px minmax(0,1fr) 150px 110px minmax(0,240px)}
 @media (max-width:900px){
   .cols-rule{--cols:28px minmax(0,1fr) 140px 58px}
-  .cols-sugg{--cols:20px 28px minmax(0,1fr) 140px 58px}
-  .cols-kept{--cols:28px minmax(0,1fr) 110px 58px}
+  .cols-sugg{--cols:20px 28px minmax(0,1fr) 184px 58px}
+  .cols-kept{--cols:28px minmax(0,1fr) 110px 92px 58px}
+  .vl.sugg{--row:84px}
   .cols-send{--cols:28px minmax(0,1fr) 150px}
   .w{display:none !important}
   .n{display:inline !important}
@@ -306,29 +325,44 @@ kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);b
 .holdform .line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
 
 /* ---------- bench: walk the decisions one at a time ---------- */
-.bench{display:grid;grid-template-columns:160px minmax(0,1fr) minmax(0,.95fr);gap:26px;align-items:start}
+.bench{display:grid;grid-template-columns:160px minmax(0,1.1fr) minmax(0,.9fr);gap:26px;align-items:start}
 @media (max-width:900px){.bench{grid-template-columns:110px minmax(0,1fr);gap:18px}.bench .b-hist{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:4px 18px;align-items:start}.bench .b-hist>h4{grid-column:1/-1}.bench .b-hist .chart{grid-row:span 4}.bench .card-ph.big{width:110px}.bench .stepper .btn{padding:5px 8px}.bench .b-hist .facts{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:6px}}
 .b-pos{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
 .b-pos p{max-width:60ch}
 .b-pos .prog{flex:0 1 320px;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-2)}
 .b-pos .prog .m{flex:1;height:6px;border-radius:3px;background:var(--line-2);overflow:hidden;min-width:80px}
 .b-pos .prog .m i{display:block;height:100%;background:var(--needs)}
-.b-name{font-size:26px;font-weight:800;letter-spacing:-.015em;line-height:1.15;overflow-wrap:anywhere;margin-top:2px}
-.b-meta{color:var(--ink-2);margin-top:4px;font-size:14px}
-.why{margin-top:14px;padding:10px 12px;border-left:4px solid var(--needs);background:var(--needs-soft);font-size:15px;border-radius:0 var(--r-s) var(--r-s) 0}
+.b-item{font-size:13px;color:var(--ink-2);height:20px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.b-item .ell{min-width:0}
+.b-name{font-size:24px;font-weight:800;letter-spacing:-.015em;line-height:28px;max-height:56px;overflow:hidden;overflow-wrap:anywhere;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.b-head{height:82px;overflow:hidden}
+.b-price .qty{white-space:nowrap}
+.bench .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bench .facts b{white-space:nowrap}
+.b-meta{color:var(--ink-2);margin-top:4px;font-size:14px;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.why{margin-top:10px;padding:8px 12px;border-left:4px solid var(--needs);background:var(--needs-soft);font-size:15px;line-height:21px;border-radius:0 var(--r-s) var(--r-s) 0;height:58px;box-sizing:border-box;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.b-cmp{font-size:14px;line-height:20px;height:40px;margin-top:6px;color:var(--ink-2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.b-cmp.err{color:var(--err);font-weight:500}
+.b-nav{display:inline-flex;gap:14px;flex:none}
+.b-nav .link{font-size:13px}
+.b-nav .link:disabled{color:var(--ink-3);text-decoration:none;cursor:default}
+.b-figs{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.b-reason{font-size:14px;line-height:20px;height:40px;margin-top:10px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.b-own{font-size:14px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .why.spot{border-left-color:var(--rule);background:var(--rule-soft)}
-.b-price{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.b-price{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:12px;min-height:46px;min-width:0}
 .pin.lg{height:46px;padding-left:12px}
 .pin.lg span{font-size:20px}
 .pin.lg input{font-size:22px;width:110px}
-.b-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.b-keys{font-size:12px;color:var(--ink-3);margin-top:12px;line-height:1.9}
+.b-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.b-keys{font-size:12px;color:var(--ink-2);margin-top:10px;line-height:1.9}
 .queue{margin-top:26px;border-top:1px solid var(--line);padding-top:14px}
 .queue-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
 .queue-head h3{font-size:16px}
 .qlist{position:relative;max-height:300px;overflow:auto;border:1px solid var(--line-2);border-radius:var(--r-s);overscroll-behavior:contain}
 .qrow{display:grid;grid-template-columns:16px minmax(0,1fr) minmax(0,200px) 150px;gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line-2);font-size:14px;width:100%;text-align:left;background:var(--surface);border-left:0;border-right:0;border-top:0}
 .qrow:hover{background:var(--surface-2)}
+.qhint{font-size:13px;color:var(--ink-2);margin-top:6px}
 .qrow[aria-current="true"]{background:var(--needs-soft);font-weight:600;box-shadow:inset 4px 0 0 var(--needs)}
 .queue.spot .qrow[aria-current="true"]{background:var(--rule-soft);box-shadow:inset 4px 0 0 var(--rule)}
 .qrow .st{width:12px;height:12px;border-radius:50%;border:2px solid var(--ink-3)}
@@ -383,7 +417,12 @@ kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);b
 .steps .s.now{border-color:var(--accent);background:var(--accent-soft)}
 .result{border-left:4px solid var(--ok);background:var(--ok-soft);padding:14px 16px;border-radius:0 var(--r-s) var(--r-s) 0}
 .result.err{border-left-color:var(--err);background:var(--err-soft)}
+.result.warn{border-left-color:var(--floor);background:var(--needs-soft)}
 .result h3{font-size:19px;margin-bottom:4px}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.choice{border:1px solid var(--line);border-radius:var(--r-s);padding:14px 16px;display:grid;gap:8px;align-content:start;justify-items:start}
+.choice h4{font-size:16px;font-weight:700}
+.choice p{color:var(--ink-2);font-size:14px}
 .refused{width:100%;border-collapse:collapse;font-size:14px;margin-top:14px}
 .refused th{text-align:left;font-size:13px;color:var(--ink-2);font-weight:600;padding:8px;border-bottom:1px solid var(--line)}
 .refused td{padding:10px 8px;border-bottom:1px solid var(--line-2);vertical-align:top}
@@ -406,7 +445,6 @@ kbd{font:600 11px/1 "Schibsted Grotesk",system-ui;border:1px solid var(--line);b
 <div class="wrap">
   <p class="sample"><b>Sample.</b> Every name, price, count and time on this page is made up. Designer kind: blind.</p>
   <header class="top" id="top"></header>
-  <div id="shelf"></div>
   <div class="band" id="band" aria-live="polite"></div>
   <nav class="dividers" id="dividers" role="tablist" aria-label="Pricing stops"></nav>
   <div class="body">
@@ -580,8 +618,16 @@ const Server = (()=>{
     }
     if (p.c==null) return "No price yet.";
     if (p.c===it.asking) return "Unchanged from the live price.";
-    if (p.c>it.asking) return "Above the live price of "+m(it.asking)+".";
-    return "Down from "+m(it.asking)+".";
+    const far = farMove(it);
+    if (p.c>it.asking) return far ? "Up "+far.slice(3)+" on the live price of "+m(it.asking)+". Check for a slipped digit." : "Above the live price of "+m(it.asking)+".";
+    return far ? "Down "+far.slice(5)+" from the live price of "+m(it.asking)+". Check for a slipped digit." : "Down from "+m(it.asking)+".";
+  }
+  /* A typed price 25% or more from live gets a cue, so a slipped digit shows at once. */
+  function farMove(it){
+    if (it.typed==null || !it.asking || it.kind!=="live") return "";
+    const pc = Math.round((it.typed/it.asking-1)*100);
+    if (Math.abs(pc)<25) return "";
+    return (pc>0?"up ":"down ")+Math.abs(pc)+"%";
   }
   function flags(it){
     const f=[]; const p=priceOf(it);
@@ -594,7 +640,7 @@ const Server = (()=>{
   const BANDS = [["u1","Under $1"],["1-5","$1 to $5"],["5-20","$5 to $20"],["20+","$20 and up"]];
   function history(it){
     const r = mulberry32(parseInt(it.id.slice(1))*97);
-    const base = it.asking || it.market || 300;
+    const base = it.asking || it.market || it.low || 300;
     const our=[], low=[], dir=[], sales=[], sug=[];
     let p = base*(0.9+r()*.2), l = base*(0.85+r()*.1);
     for (let d=0; d<90; d++){
@@ -659,7 +705,7 @@ const Server = (()=>{
       rows.push([it.sku,it.name,it.set,it.cond,it.kind==="new"?it.qty:it.liveNow,asInput(p.c),p.src]) }
     return rows.map(r=>r.map(v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(",")).join("\n");
   }
-  return {items, byId, settings, RUNS, m, parse, asInput, rulePrice, priceOf, group, needWhy, answered, cmpText, flags, band, BANDS, history, copies, summary, bandStats, floorSplit, ruleLabel, validateRule, moveOf, csv, TODAY};
+  return {items, byId, settings, RUNS, m, parse, asInput, rulePrice, priceOf, group, needWhy, answered, cmpText, farMove, flags, band, BANDS, history, copies, summary, bandStats, floorSplit, ruleLabel, validateRule, moveOf, csv, TODAY};
 })();
 
 /* =====================================================================
@@ -678,7 +724,7 @@ const ui = {
   bench:{ids:[],i:0}, spot:null, holdFor:null,
   undo:[], refresh:{state:"idle",step:0,n:0}, asOf:"21:40",
   send:{state:"idle",n:0,total:0}, lineOpen:null, linePage:0,
-  saveErr:{}, saving:{}, pendingText:{}, typedPanel:{scope:"all",age:0}, md:{days:"7",under:true,pct:"10",most:""}, liveRead:"today 21:58", liveStale:false,
+  saveErr:{}, saving:{}, pendingText:{}, typedPanel:{scope:"list",age:0}, md:{days:"7",under:true,pct:"10",most:""}, liveRead:"today 21:58", liveStale:false,
   ruleDraft:null, ruleErr:null
 };
 
@@ -743,6 +789,7 @@ function savePrice(it, str){
   const before = {typed:it.typed, day:it.typedDay};
   if (str==="") return false;
   if (c==null){ ui.saveErr[it.id]="Type digits and a point, like 4.20."; paintItem(it); return false }
+  if (ui.dev==="demo"){ ui.saveErr[it.id]="Demo mode refuses writes. The field shows what you typed; nothing was saved."; ui.pendingText[it.id]=str; paintItem(it); return false }
   if (c===S.priceOf(it).c && !ui.saveErr[it.id]) return true;
   ui.saving[it.id]=true; delete ui.saveErr[it.id]; paintItem(it);
   setTimeout(()=>{
@@ -779,7 +826,7 @@ function renderTop(){
     <div class="tools">
       <button class="btn" data-panel="runs" aria-expanded="${ui.panel==="runs"}">Runs</button>
       <button class="btn" data-panel="rule" aria-expanded="${ui.panel==="rule"}">Rule and floor</button>
-      <button class="btn" data-panel="typed" aria-expanded="${ui.panel==="typed"}">Typed prices (${typedN})</button>
+      <button class="btn" data-panel="typed" aria-expanded="${ui.panel==="typed"}">Typed by you: ${fmtN(typedN)}</button>
       <button class="btn" data-panel="md" aria-expanded="${ui.panel==="md"}">Slow listings</button>
       <div class="fresh">${fresh}</div>
     </div>`;
@@ -787,13 +834,15 @@ function renderTop(){
 
 /* ---------- tool shelf: one opened tool at a time, in the page flow ---------- */
 function renderShelf(){
-  const el = $("#shelf");
-  if (!ui.panel){ el.innerHTML=""; return }
+  if (!ui.panel){ renderSlip(); return }
+  const el = $("#slip");
+  setBodyMode();
   const close = `<button class="btn" data-panel="${ui.panel}">Done</button>`;
   if (ui.panel==="runs"){
     const work = S.RUNS.filter(r=>r.work), rest = S.RUNS.filter(r=>!r.work);
-    const row = r => `<tr class="${r.bad?"bad":""}"><td>${r.bad?"":`<input type="checkbox" data-run="${r.id}" ${(!ui.runsPick||ui.runsPick.has(r.id))?"checked":""} aria-label="Price ${r.name}">`}</td><td><b>${r.name}</b><div class="muted" style="font-size:13px">${r.box}</div></td><td class="st">${esc(r.status)}${r.bad?". Its file is gone, so its items are not in this list.":""}</td></tr>`;
-    el.innerHTML = `<section class="shelf" aria-label="Runs"><div class="shelf-head"><div><h2>Which runs to price</h2><p class="muted">12 runs have work. One cannot be read; it is named here, not dropped.</p></div><div class="tools"><button class="btn" data-act="runs-clear" ${ui.runsPick?"":"disabled"}>Back to everything unsent</button>${close}</div></div>
+    const row = r => `<tr class="${r.bad?"bad":""}"><td>${r.bad?"":`<input type="checkbox" data-run="${r.id}" ${(!ui.runsPick||ui.runsPick.has(r.id))?"checked":""} aria-label="Price ${r.name}">`}</td><td><b>${r.name}</b><div class="muted" style="font-size:13px">${r.box}</div></td><td class="st">${esc(r.status)}</td></tr>`;
+    el.innerHTML = `<section class="shelf" aria-label="Runs"><div class="shelf-head"><div><h2>Which runs to price</h2><p class="muted">12 runs have work. Pick the ones to price.</p></div><div class="tools"><button class="btn" data-act="runs-clear" ${ui.runsPick?"":"disabled"}>Back to everything unsent</button>${close}</div></div>
+      ${S.RUNS.filter(r=>r.bad).map(r=>`<p class="runbad" role="note"><b>${esc(r.name)} cannot be read.</b> Its file is gone, so its items are not in any list here.</p>`).join("")}
       <div style="max-height:320px;overflow:auto;border:1px solid var(--line-2);border-radius:var(--r-s)"><table class="runs"><thead><tr><th style="width:36px"><span class="vh">Pick</span></th><th>Run</th><th>Status</th></tr></thead><tbody>${work.map(row).join("")}</tbody></table>
       <details style="padding:8px 10px"><summary class="muted">30 runs with nothing to price</summary><table class="runs"><tbody>${rest.map(r=>`<tr><td style="width:36px"></td><td><b>${r.name}</b></td><td class="st">${r.status}</td></tr>`).join("")}</tbody></table></details></div></section>`;
   }
@@ -822,7 +871,7 @@ function renderShelf(){
   if (ui.panel==="typed"){
     const tp = ui.typedPanel, r = typedClearSet();
     const ages=[[0,"Any age"],[1,"1+ days"],[3,"3+ days"],[7,"7+ days"],[14,"14+ days"]];
-    el.innerHTML = `<section class="shelf" aria-label="Typed prices"><div class="shelf-head"><div><h2>Clear typed prices</h2><p class="muted">Cleared prices go back to the rule. You can restore them.</p></div>${close}</div>
+    el.innerHTML = `<section class="shelf" aria-label="Typed prices"><div class="shelf-head"><div><h2>Clear typed prices</h2><p class="muted">You typed ${fmtN(r.all)} prices in all. ${tp.scope==="list"?"This list holds "+fmtN(r.inScope)+" of them.":""} Cleared prices go back to the rule. Undo restores them.</p></div>${close}</div>
       <div class="shelf-grid">
         <div class="field"><span class="lab">Where</span><div class="seg"><button data-act="tp-scope" data-v="list" aria-pressed="${tp.scope==="list"}">This list</button><button data-act="tp-scope" data-v="all" aria-pressed="${tp.scope==="all"}">Everywhere</button></div><span class="help">${tp.scope==="list"?"Only the "+stopName(ui.stop).toLowerCase()+" list.":"Every list on this page."}</span></div>
         <div class="field"><span class="lab">Typed how long ago</span><div class="chips">${ages.map(([v,l])=>`<button class="chip" data-act="tp-age" data-v="${v}" aria-pressed="${tp.age===v}">${l}</button>`).join("")}</div></div>
@@ -843,11 +892,12 @@ function renderShelf(){
 }
 function typedClearSet(){
   const tp=ui.typedPanel; const src = tp.scope==="list" ? (ui.stop==="needs"?inStop("needs"):snap.filter(x=>!x.startsWith("H:")).map(id=>S.byId.get(id))) : pool();
-  let held=0,nomarket=0,nodate=0; const clear=[];
-  for (const it of src){ if (it.held){ if (it.typed!=null) held++; continue } if (it.typed==null) continue;
+  let held=0,nomarket=0,nodate=0,inScope=0; const clear=[];
+  const all = pool().filter(it=>it.typed!=null && !it.held).length;
+  for (const it of src){ if (it.held){ if (it.typed!=null) held++; continue } if (it.typed==null) continue; inScope++;
     if (it.market==null){nomarket++;continue} if (it.typedDay==null){nodate++;continue}
     if (S.TODAY-it.typedDay < tp.age) continue; clear.push(it) }
-  return {clear,held,nomarket,nodate};
+  return {clear,held,nomarket,nodate,inScope,all};
 }
 function markdownSet(){
   const days=+ui.md.days||0, pct=+ui.md.pct||0, most=S.parse(ui.md.most||"");
@@ -871,6 +921,12 @@ function renderBand(flash){
   else if (d==="err-save" && Object.keys(ui.saveErr).length){cls="err";dot="err";txt=`One price was not saved. It is marked where you typed it. Change it to save again.`}
   else if (ui.refresh.state==="running"){dot="busy";txt="Refreshing prices. Keep working; rows stay where they are."}
   else if (ui.send.state==="sending"){dot="busy";txt=`Sending ${fmtN(ui.send.n)} of ${fmtN(ui.send.total)} prices. Rows stay where they are.`}
+  else if (d==="demo"){cls="warn";dot="warn";txt="Demo mode. Every control answers, but writes are refused: nothing is saved or sent."}
+  else if (ui.send.state==="unfinished"){cls="err";dot="err";txt=`An earlier send stopped at ${fmtN(ui.send.n)} of ${fmtN(ui.send.total)} prices. Choose what happens to the rest${ui.stop==="send"?" below.":`. <button class="link" data-act="to-send">Open the send</button>`}`}
+  else if (ui.send.state==="failed"){cls="err";dot="err";txt=`The marketplace could not be reached at 22:06. Nothing was sent, and your prices are kept. <button class="link" data-act="retry-send">Try the send again</button>`}
+  else if (ui.send.state==="held"){cls="warn";dot="warn";txt=`Your send of ${fmtN(ui.send.total)} prices is held behind another send from this store. Nothing in it has gone yet.`}
+  else if (ui.send.state==="refused"){ const rr=refusedRows(), left=rr.filter(r=>!r.done).length; cls=left?"warn":""; dot=left?"warn":""; txt=`Sent ${fmtN(ui.send.total-rr.length+rr.filter(r=>r.done).length)} prices. ${left?left+" refused by the marketplace; each says why on the Send stop.":"The refused lines are sorted."}`}
+  else if (ui.send.state==="done"){ const s=S.summary(pool()); txt=`Sent ${fmtN(ui.send.total)} prices at 22:10. ${fmtN(s.kept)} kept off did not go${s.waiting?", and "+fmtN(s.waiting)+" still wait for you":""}.`}
   else if (d==="loading"){dot="busy";txt="Reading 12 runs."}
   else if (!pool().length){txt= d==="allsent"?"Everything is sent.":"Nothing waits for a price."}
   else {
@@ -880,8 +936,11 @@ function renderBand(flash){
   }
   const u = ui.undo[0];
   const chg = flash ? esc(flash) : u ? esc(u.label) : "No changes yet";
-  $("#band").innerHTML = `<div class="sys ${cls}"><span class="dot ${dot}"></span><span class="txt">${txt}</span></div>
-    <div class="chg"><span class="txt muted" title="${chg}">${!flash&&u?"Last change: ":""}${chg}</span>${u?`<button class="btn" data-act="undo">Undo${ui.undo.length>1?` (${ui.undo.length-1} more)`:""}</button>`:""}</div>`;
+  const plain = txt.replace(/<[^>]+>/g,"");
+  const sl = pool().length ? S.summary(pool()).lines : 0;
+  const quick = ui.stop!=="send" && sl && ["idle"].includes(ui.send.state) && d!=="loading" ? `<button class="btn primary bandsend" data-act="to-send">Review the send: ${fmtN(sl)}</button>` : "";
+  $("#band").innerHTML = `<div class="sys ${cls}"><span class="dot ${dot}"></span><span class="txt" title="${esc(plain)}">${txt}</span></div>
+    <div class="chg"><span class="txt muted" title="${chg}">${!flash&&u?"Last change: ":""}${chg}</span>${u?`<button class="btn" data-act="undo" title="Ctrl+Z or Cmd+Z">Undo${ui.undo.length>1?` (${ui.undo.length-1} more)`:""}</button>`:""}${quick}</div>`;
 }
 
 /* ---------- dividers ---------- */
@@ -893,7 +952,7 @@ function renderNav(){
   const tk = inStop("sugg").filter(i=>i.ticked).length;
   const s = S.summary(pool());
   const tab = (k,n,sub,meter) => `<button class="tab" role="tab" data-stop="${k}" aria-selected="${ui.stop===k}"><span class="tl ell">${stopName(k)}</span><span class="tn">${loading?"&ndash;":n}</span><span class="ts ell">${loading?"Reading":sub}</span>${meter!=null?`<span class="meter" aria-hidden="true"><i style="width:${meter}%"></i></span>`:""}</button>`;
-  const sendSub = ui.dev==="stale" ? "Refresh first" : ui.send.state==="done"?"Sent today": ui.send.state==="refused"?"6 refused": s.blocked ? s.blocked+" have no price" : s.lines?"prices ready":"Nothing ready";
+  const sendSub = ui.dev==="stale" ? "Refresh first" : ui.send.state==="done"?"Sent today": ui.send.state==="refused"?"6 refused": ui.send.state==="unfinished"?"Stopped part way": ui.send.state==="failed"?"Not sent": ui.send.state==="held"?"Held": s.blocked ? s.blocked+" have no price" : s.lines?"prices ready":"Nothing ready";
   $("#dividers").innerHTML =
     tab("needs", fmtN(c.needs), needs.length? ans+" of "+needs.length+" answered":"Nothing today", needs.length?ans/needs.length*100:null) +
     tab("sugg", fmtN(c.sugg), tk+" ticked to go", null) +
@@ -903,7 +962,15 @@ function renderNav(){
 }
 
 /* ---------- send slip ---------- */
+function setBodyMode(){
+  const b=$(".body"), el=$("#slip");
+  b.classList.toggle("tool", !!ui.panel); el.classList.toggle("tool", !!ui.panel);
+  b.classList.toggle("nosl", ui.stop==="send" && !ui.panel);
+  el.setAttribute("aria-label", ui.panel ? "Opened tool" : "What the send carries");
+}
 function renderSlip(){
+  if (ui.panel) return renderShelf();
+  setBodyMode();
   const el = $("#slip");
   if (ui.dev==="loading"){ el.innerHTML=`<h3>What goes</h3><div class="skel"></div><div class="skel" style="width:70%"></div><div class="skel"></div>`; return }
   if (!pool().length){ el.innerHTML=`<h3>What goes</h3><p class="muted" style="font-size:14px">Nothing to send.</p>`; return }
@@ -915,7 +982,7 @@ function renderSlip(){
       <dt>Rises (${fmtN(s.upN)})</dt><dd>up ${s.upText}</dd>
       <dt>Falls (${fmtN(s.dnN)})</dt><dd>down ${s.dnText}</dd>
       <div class="rule"></div>
-      <dt>Typed by you</dt><dd>${fmtN(s.typed)}</dd>
+      <dt>Typed by you, in this send</dt><dd>${fmtN(s.typed)}</dd>
       <dt>Kept off</dt><dd>${fmtN(s.kept)}</dd>
       <dt>Waiting for you</dt><dd>${fmtN(s.waiting)}</dd>
     </dl>
@@ -930,7 +997,7 @@ function renderSlip(){
 
 /* ---------- windowed list ---------- */
 const vl = {top:0, openH:420, el:null, rowH:58, cls:""};
-function rowH(){ return parseInt(getComputedStyle(document.documentElement).getPropertyValue("--row"))||58 }
+function rowH(el){ return parseInt(getComputedStyle(el||document.documentElement).getPropertyValue("--row"))||58 }
 function openIndex(){ return ui.openId ? snap.indexOf(ui.openId) : -1 }
 function rowTop(i){ const o=openIndex(); return i*vl.rowH + (o>=0 && i>o ? vl.openH : 0) }
 let lastRange="";
@@ -940,8 +1007,8 @@ function mountList(host, cls){
     host.innerHTML = `<div class="vl" style="height:auto"><div class="listempty"><h3>Nothing matches</h3><p>No item in ${esc(stopName(ui.stop).toLowerCase())} fits ${esc(describeFilter())}.</p><p style="margin-top:12px"><button class="btn" data-act="clear-filters">Clear filters and search</button></p></div></div>`;
     return;
   }
-  host.innerHTML = `<div class="vl" tabindex="-1" aria-label="${esc(stopName(ui.stop))} list"><div class="vl-in"></div></div>`;
-  vl.el = $(".vl", host);
+  host.innerHTML = `<div class="vl ${ui.stop}" tabindex="-1" aria-label="${esc(stopName(ui.stop))} list"><div class="vl-in"></div></div>`;
+  vl.el = $(".vl", host); vl.rowH = rowH(vl.el);
   vl.el.addEventListener("scroll", ()=>{ vl.top = vl.el.scrollTop; drawRows() }, {passive:true});
   drawRows(true); vl.el.scrollTop = vl.top;
 }
@@ -950,8 +1017,9 @@ function drawRows(force){
   const o = openIndex(), H = vl.rowH;
   // An opened row grows its window, so the whole detail is in view without a second scroll.
   const want = o>=0 ? Math.min(snap.length*H + vl.openH, vl.openH + H*2 + 2)+"px" : "";
-  if (vl.el.style.height !== want && (o<0 || parseFloat(want) > (H>60?520:560))) vl.el.style.height = want;
-  else if (o>=0 && parseFloat(want) <= (H>60?520:560)) vl.el.style.height = "";
+  const base = innerWidth<=900 ? 520 : 560;
+  if (vl.el.style.height !== want && (o<0 || parseFloat(want) > base)) vl.el.style.height = want;
+  else if (o>=0 && parseFloat(want) <= base) vl.el.style.height = "";
   const view = vl.el.clientHeight || 560, st = vl.el.scrollTop;
   const total = snap.length*H + (o>=0?vl.openH:0);
   const inner = vl.el.firstElementChild; inner.style.height = total+"px";
@@ -993,21 +1061,24 @@ function noteFor(it){
   return `<span class="note" title="${esc(t)}">${esc(t)}</span>`;
 }
 function rowHTML(it){
-  const nameMeta = `<div class="who"><div class="nm" title="${esc(it.name)}">${esc(it.name)}</div><div class="meta" title="${esc(it.set+", "+it.num+", "+it.cond)}">${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}${it.game!=="Starfall Legends"?", "+esc(it.game):""}</div></div>`;
+  const far = S.farMove(it), cue = far?`<span class="n cue"> ${far}</span>`:"";
+  const nameMeta = `<div class="who"><div class="nm" title="${esc(it.name)}">${esc(it.name)}</div><div class="meta" title="${esc(it.set+", "+it.num+", "+it.cond)}">${far?`<span class="n cue">${far} from live. </span>`:""}${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}${it.game!=="Starfall Legends"?", "+esc(it.game):""}</div></div>`;
   const open = `<button class="openbtn" data-act="open" data-id="${it.id}" aria-expanded="${ui.openId===it.id}">${ui.openId===it.id?"Close":"Open"}</button>`;
   const fig = (k,v)=>`<span class="fig w"><small>${k}</small>${v}</span>`;
   if (vl.cls==="cols-sugg"){
     const mv=S.moveOf(it);
-    const nm2 = `<div class="who"><div class="nm" title="${esc(it.name)}">${esc(it.name)}</div><div class="meta"><span class="w">${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}</span><span class="n">Live ${M(it.asking)}, suggested ${M(it.sugg)} (${mv>0?"+":""}${mv}%)</span></div></div>`;
+    const reason = it.held?S.cmpText(it):it.reason;
+    const nm2 = `<div class="who"><div class="nm" title="${esc(it.name)}">${esc(it.name)}</div><div class="meta"><span class="w">${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}</span><span class="n">Live ${M(it.asking)}, suggested ${M(it.sugg)} (${mv>0?"+":""}${mv}%)${cue}</span></div><div class="why2 n" title="${esc(reason)}">${esc(reason)}</div></div>`;
     return `<div class="row cols-sugg ${it.held?"held":""}"><input type="checkbox" class="tick" data-tick="${it.id}" ${it.ticked?"checked":""} ${it.held?"disabled":""} aria-label="Send the suggestion for ${esc(it.name)}">${thumb(it)}${nm2}
       <span class="fig w" style="text-align:left"><small>Live, then suggested</small>${M(it.asking)} to ${M(it.sugg)} <span class="muted">(${mv>0?"+":""}${mv}%)</span></span>
-      <span class="note w" title="${esc(it.reason)}">${esc(it.held?S.cmpText(it):it.reason)}</span>
+      <span class="note w" title="${esc(reason)}">${far?`<span class="cue">Your price is ${far} from live. </span>`:""}${esc(reason)}</span>
       <span class="pf">${priceField(it)}${srcTag(it)}</span>${open}</div>`;
   }
   if (vl.cls==="cols-kept"){
     const p=S.priceOf(it);
-    return `<div class="row cols-kept">${thumb(it)}${nameMeta}<span class="pf">${it.held?`<span class="src src-Kept">${esc(it.held.reason)}</span>`:`<span class="src src-${p.src}">${srcLabel(p.src)} ${M(p.c)}</span>`}</span>
-      <span class="note w" title="${esc(it.held&&it.held.note||"")}">${it.held? esc((it.held.note||"No note.")+(it.held.alert?" Alert above "+M(it.held.alert)+".":"")+" Keeps "+M(it.held.was)+".") : "Released. Back in the send."}</span>
+    return `<div class="row cols-kept">${thumb(it)}${nameMeta}<span class="pf">${it.held?`<span class="src src-Kept">${esc(it.held.reason)}</span>`:`<span class="src src-${p.src}">${srcLabel(p.src)}</span>`}</span>
+      <span class="fig"><small>${it.held?"Release puts back":"Now at"}</small>${M(it.held?it.held.was:p.c)}</span>
+      <span class="note w" title="${esc(it.held&&it.held.note||"")}">${it.held? esc((it.held.note||"No note.")+(it.held.alert?" Alert when market is above "+M(it.held.alert)+".":"")) : "Released. Back in the send."}</span>
       <span class="w">${it.held?`<button class="btn" data-act="release" data-id="${it.id}">Release</button>`:`<span class="note ok">Released</span>`}</span>${open}</div>`;
   }
   const third = it.kind==="live" ? fig("Live",M(it.asking)) : fig("Copies", it.mayGo? it.mayGo+" can go" : "0 to add");
@@ -1025,20 +1096,21 @@ function chartSVG(it, big){
   const L = ui.legend, top=hi/1.05, bot=lo/0.95;
   return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Price history for the last 90 days">
     <line x1="${padL}" x2="${W-8}" y1="${y(top)}" y2="${y(top)}" stroke="var(--line-2)"/><line x1="${padL}" x2="${W-8}" y1="${y(bot)}" y2="${y(bot)}" stroke="var(--line-2)"/>
-    <text x="${padL-6}" y="${y(top)+4}" text-anchor="end" font-size="10" fill="var(--ink-2)">${M(Math.round(top))}</text>
-    <text x="${padL-6}" y="${y(bot)+4}" text-anchor="end" font-size="10" fill="var(--ink-2)">${M(Math.round(bot))}</text>
-    <text x="${padL}" y="${Hh-4}" font-size="10" fill="var(--ink-2)">90 days ago</text><text x="${W-8}" y="${Hh-4}" font-size="10" text-anchor="end" fill="var(--ink-2)">Today</text>
+    <text x="${padL-6}" y="${y(top)+4}" text-anchor="end" font-size="11" fill="var(--ink-2)">${M(Math.round(top))}</text>
+    <text x="${padL-6}" y="${y(bot)+4}" text-anchor="end" font-size="11" fill="var(--ink-2)">${M(Math.round(bot))}</text>
+    <text x="${padL}" y="${Hh-4}" font-size="11" fill="var(--ink-2)">90 days ago</text><text x="${W-8}" y="${Hh-4}" font-size="11" text-anchor="end" fill="var(--ink-2)">Today</text>
     ${L.low?line(h.low,"var(--sugg)",true):""}${L.dir&&it.direct?line(h.dir,"var(--floor)",true):""}${L.our?line(h.our,"var(--accent)"):""}
     ${L.sales?h.sales.map(([d,v])=>`<circle cx="${x(d)}" cy="${y(v)}" r="3" fill="var(--ink)"/>`).join(""):""}
     ${L.sug?h.sug.map(([d,v])=>`<rect x="${x(d)-3}" y="${y(v)-3}" width="6" height="6" fill="var(--sugg)" transform="rotate(45 ${x(d)} ${y(v)})"/>`).join(""):""}
   </svg>`;
 }
+/* The legend always holds the same five keys, so the panel keeps its size from item to item. A key with no data is shown off. */
 function legendHTML(it){
-  const L=ui.legend, b=(k,l,c)=>`<button data-act="legend" data-v="${k}" aria-pressed="${L[k]}"><i style="background:${c}"></i>${l}</button>`;
-  return `<div class="legend">${b("our","Our price","var(--accent)")}${b("low","Lowest shipped","var(--sugg)")}${it.direct?b("dir","Direct low","var(--floor)"):""}${b("sales","Our sales","var(--ink)")}${it.sugg?b("sug","Suggestions","var(--sugg)"):""}</div>`;
+  const L=ui.legend, b=(k,l,c,has)=>has?`<button data-act="legend" data-v="${k}" aria-pressed="${L[k]}"><i style="background:${c}"></i>${l}</button>`:`<button disabled title="No ${l.toLowerCase()} for this item"><i style="background:${c}"></i>${l}</button>`;
+  return `<div class="legend">${b("our","Our price","var(--accent)",true)}${b("low","Lowest shipped","var(--sugg)",true)}${b("dir","Direct low","var(--floor)",!!it.direct)}${b("sales","Our sales","var(--ink)",true)}${b("sug","Suggestions","var(--sugg)",!!it.sugg)}</div>`;
 }
 function figsHTML(it){
-  const use = (key,c)=> c==null||it.held?"":`<button class="use" data-act="use" data-id="${it.id}" data-v="${c}">Use<kbd>${key}</kbd></button>`;
+  const use = (key,c)=> c==null||it.held?`<span class="use" aria-hidden="true" style="visibility:hidden">Use<kbd>${key}</kbd></span>`:`<button class="use" data-act="use" data-id="${it.id}" data-v="${c}">Use<kbd>${key}</kbd></button>`;
   return `<div class="figs">
     <div><div class="k">Market</div><div class="v">${M(it.market)}</div>${use("M",it.market)}</div>
     <div><div class="k">Lowest</div><div class="v">${M(it.low)}</div>${use("L",it.low)}</div>
@@ -1060,11 +1132,11 @@ function holdHTML(it){
     <div class="opts">${["Bullish","Keep off","A later batch"].map((r,i)=>`<label class="chip"><input type="radio" name="hr-${it.id}" value="${r}" ${i===0?"checked":""}> ${r}</label>`).join("")}</div>
     <div class="line"><label for="ha-${it.id}">Alert when market is above</label><span class="money-in"><span>$</span><input id="ha-${it.id}" placeholder="optional" inputmode="decimal"></span></div>
     <div class="line" style="flex-wrap:nowrap"><label for="hn-${it.id}">Note</label><input class="inp" id="hn-${it.id}" style="flex:1" placeholder="optional"></div>
-    <div class="line"><button class="btn primary" data-act="hold-save" data-id="${it.id}">Keep off</button><button class="btn" data-act="hold-cancel">Cancel</button><span class="muted" style="font-size:13px">It keeps ${M(S.priceOf(it).c)} for when you release it.</span></div></div>`;
+    <div class="line"><button class="btn primary" data-act="hold-save" data-id="${it.id}">Keep off</button><button class="btn" data-act="hold-cancel">Cancel</button><span class="muted" style="font-size:13px">${S.priceOf(it).c==null?"It has no price to keep. Release brings it back with none.":"It keeps "+M(S.priceOf(it).c)+" for when you release it."}</span></div></div>`;
 }
 function qtyHTML(it){
   if (it.kind!=="new" || !it.mayGo || it.held) return "";
-  return `<span class="qty">Send <button data-act="qty" data-id="${it.id}" data-v="-1" aria-label="Fewer copies">&minus;</button><b>${it.qty}</b><button data-act="qty" data-id="${it.id}" data-v="1" aria-label="More copies">+</button> of ${it.mayGo} that may go</span>`;
+  return `<span class="qty" title="Send ${it.qty} of the ${it.mayGo} copies that may go">Send <button data-act="qty" data-id="${it.id}" data-v="-1" aria-label="Fewer copies">&minus;</button><b>${it.qty}</b><button data-act="qty" data-id="${it.id}" data-v="1" aria-label="More copies">+</button> of ${it.mayGo}<span class="vh"> that may go</span></span>`;
 }
 function detailHTML(it){
   const f = S.flags(it), runs = it.runs.map(r=>S.RUNS.find(x=>x.id===r).name).join(" and ");
@@ -1151,31 +1223,33 @@ function benchHTML(mode){
   const why = mode==="spot" ? `Rule price ${M(rp&&rp.c)}, from ${S.ruleLabel().toLowerCase()}.${rp&&rp.src==="Floor"?" Lifted to the floor.":""}` : S.needWhy(it);
   const err = ui.saveErr[it.id];
   const takeSugg = mode==="needs" && it.sugg!=null && it.market!=null && !it.held;
-  return head + `<div class="bench">
-    <div>${photoHTML(it,true)}</div>
-    <div style="min-width:0">
-      <p class="muted" style="font-size:13px">Item ${i+1} of ${ids.length}, ${it.kind==="new"?"new copies":"live listing"}</p>
-      <h3 class="b-name">${esc(it.name)}</h3>
-      <p class="b-meta">${esc(it.set)}, ${esc(it.num)}, ${esc(it.cond)}, ${esc(it.game)}. SKU ${it.sku}.</p>
-      <p class="why ${mode==="spot"?"spot":""}">${esc(why)}</p>
-      <div style="margin-top:14px">${figsHTML(it)}</div>
-      <div class="b-price">${priceField(it,true)}${srcTag(it)}${qtyHTML(it)}</div>
-      <p class="kv" ${err?'style="color:var(--err);font-weight:500" role="alert"':""}>${err?esc(err):esc(S.cmpText(it))}</p>
+  const cmp = err ? err : S.cmpText(it);
+  const meta = `${it.set}, ${it.num}, ${it.cond}, ${it.game}. SKU ${it.sku}.`;
+  const reason = it.reason ? "Why suggested: "+it.reason : "No suggestion for this item.";
+  /* Every slot above the price field has a fixed height, so the field sits at the same place for every item. */
+  return head + `<div class="bench" id="bench-card">
+    <div class="b-ph">${photoHTML(it,true)}</div>
+    <div class="b-mid" style="min-width:0">
+      <div class="b-item"><span class="ell">Item ${i+1} of ${ids.length}, ${it.kind==="new"?"new copies":"live listing"}</span><span class="b-nav"><button class="link" data-act="bench-go" data-v="${i-1}" ${i===0?"disabled":""}>Previous</button><button class="link" data-act="bench-go" data-v="${i+1}" ${i>=ids.length-1?"disabled":""}>Skip</button></span></div>
+      <div class="b-head"><h3 class="b-name" title="${esc(it.name)}">${esc(it.name)}</h3>
+      <p class="b-meta" title="${esc(meta)}">${esc(meta)}</p></div>
+      <p class="why ${mode==="spot"?"spot":""}" title="${esc(why)}">${esc(why)}</p>
+      <div class="b-price" id="bench-price">${priceField(it,true)}${srcTag(it)}${qtyHTML(it)}</div>
+      <p class="b-cmp ${err?"err":""}" ${err?'role="alert"':""} title="${esc(cmp)}">${esc(cmp)}</p>
       <div class="b-acts">
         ${mode==="spot"?`<button class="btn primary" data-act="spot-ok" data-id="${it.id}">Looks right, next</button>`:`<button class="btn primary" data-act="bench-save" data-id="${it.id}">Save and next</button>`}
-        ${takeSugg?`<button class="btn" data-act="take-sugg" data-id="${it.id}" aria-pressed="${it.ticked}">${it.ticked?"Suggestion ticked":"Tick the suggestion, "+M(it.sugg)}</button>`:""}
+        ${takeSugg?`<button class="btn" data-act="take-sugg" data-id="${it.id}" aria-pressed="${it.ticked}">${it.ticked?"Suggestion ticked":"Use suggested "+M(it.sugg)}</button>`:""}
         ${it.kind==="live"&&it.market==null&&mode==="needs"&&!it.held?`<button class="btn" data-act="keep-live" data-id="${it.id}">${it.confirmed?"Live price kept":"Keep the live "+M(it.asking)}</button>`:""}
         ${it.held?`<button class="btn" data-act="release" data-id="${it.id}">Release</button>`:ui.holdFor===it.id?"":`<button class="btn" data-act="hold" data-id="${it.id}">Keep off</button>`}
-        <button class="btn quiet" data-act="bench-go" data-v="${i-1}" ${i===0?"disabled":""}>Previous</button>
-        <button class="btn quiet" data-act="bench-go" data-v="${i+1}" ${i>=ids.length-1?"disabled":""}>Skip</button>
       </div>
+      <p class="b-keys"><kbd>Enter</kbd> save and next. <kbd>Shift</kbd> <kbd>Enter</kbd> previous. <kbd>Esc</kbd> reset. <kbd>M</kbd> <kbd>L</kbd> <kbd>N</kbd> copy market, lowest or asking. <kbd>Ctrl</kbd> <kbd>Z</kbd> undo.</p>
       ${holdHTML(it)}
-      <p class="b-keys"><kbd>Enter</kbd> save and next. <kbd>Shift</kbd> <kbd>Enter</kbd> previous. <kbd>Esc</kbd> reset. <kbd>M</kbd> <kbd>L</kbd> <kbd>N</kbd> copy market, lowest or asking.</p>
+      <div class="b-figs">${figsHTML(it)}</div>
     </div>
     <div class="b-hist" style="min-width:0"><h4 style="font-size:13px;color:var(--ink-2);margin-bottom:8px">Last 90 days</h4>${chartSVG(it,true)}${legendHTML(it)}
       <div class="facts"><div><span>Last sale</span><b>${esc(it.lastSale)}</b></div><div><span>7 days</span><b>${it.sold7} sold</b></div><div><span>30 days</span><b>${it.sold30} sold</b></div><div><span>7-day range</span><b>${it.range7?M(it.range7[0])+" to "+M(it.range7[1]):"None"}</b></div></div>
-      ${it.reason?`<p class="kv">Why suggested: <b>${esc(it.reason)}</b></p>`:""}
-      <p class="kv">Owned <b>${it.owned}</b>, live <b>${it.liveNow}</b>, may go <b>${it.mayGo}</b>. <a href="#" data-act="noop">Full product page</a></p>
+      <p class="b-reason ${it.reason?"":"muted"}" title="${esc(reason)}">${esc(reason)}</p>
+      <p class="b-own">Owned <b>${it.owned}</b>, live <b>${it.liveNow}</b>, may go <b>${it.mayGo}</b>. <a href="#" data-act="noop">Full product page</a></p>
     </div>
   </div>` + queueHTML(mode);
 }
@@ -1190,7 +1264,7 @@ function queueHTML(mode){
     const p = S.priceOf(it);
     html += `<button class="qrow" data-act="bench-go" data-v="${k}" aria-current="${k===B.i}"><span class="st ${st}" aria-label="${st==="done"?"Answered":st==="held"?"Kept off":"Open"}"></span><span class="ell" title="${esc(it.name)}">${esc(it.name)}</span><span class="w ell muted">${esc(it.set)}</span><span style="text-align:right">${p.c==null?'<span class="src src-None">No price</span>':M(p.c)+` <span class="src src-${p.src}">${srcLabel(p.src)}</span>`}</span></button>`;
   });
-  return `<div class="queue ${mode}"><div class="queue-head"><h3>${mode==="spot"?"The sample":"All "+B.ids.length+", in a fixed order"}</h3>${mode==="spot"?`<button class="btn" data-act="spot-end">End spot check</button>`:""}</div><div class="qlist" id="qlist">${html}</div></div>`;
+  return `<div class="queue ${mode}"><div class="queue-head"><h3>${mode==="spot"?"The sample":"All "+B.ids.length+", in a fixed order"}</h3>${mode==="spot"?`<button class="btn" data-act="spot-end">End spot check</button>`:""}</div><div class="qlist" id="qlist">${html}</div><p class="qhint">The list scrolls inside this box: ${B.ids.length} items, about 9 in view.</p></div>`;
 }
 function renderBenchOnly(){
   const host = ui.stop==="needs" ? $("#bench") : $("#spot");
@@ -1274,6 +1348,32 @@ function renderSend(el){
       <p style="margin-top:16px"><button class="btn" data-act="download">Download what was sent</button></p>`;
     return;
   }
+  if (sd.state==="unfinished"){
+    const unk = unknownRows(), u = ui.unf||{};
+    el.innerHTML = `<div class="result err"><h3>An earlier send stopped part way</h3><p>It stopped at 22:04. ${fmtN(sd.n)} of ${fmtN(sd.total)} prices went and the marketplace read them back. ${fmtN(sd.total-sd.n-unk.length)} did not go. ${unk.length} have an unknown result: the marketplace may hold them or not.</p></div>
+      <div class="choices">
+        <div class="choice"><h4>Send anyway</h4><p>Sends the ${fmtN(sd.total-sd.n-unk.length)} prices that did not go, at the prices in this list now.</p><button class="btn primary" data-act="unf-send">Send ${fmtN(sd.total-sd.n-unk.length)} prices</button></div>
+        <div class="choice"><h4>Take them back</h4><p>Puts the ${fmtN(sd.n)} prices that went back to what they were before the send.</p><button class="btn" data-act="unf-back">Take back ${fmtN(sd.n)} prices</button></div>
+      </div>
+      <h3 style="margin:20px 0 4px;font-size:16px">${unk.length} new copies with an unknown result</h3>
+      <p class="muted" style="margin-bottom:8px">If they went, sending them again lists them twice.</p>
+      <table class="refused"><thead><tr><th>Item</th><th>Copies</th><th class="w" style="text-align:right">This list said</th></tr></thead><tbody>
+      ${unk.map(it=>`<tr><td><b>${esc(it.name)}</b><div class="muted" style="font-size:13px">${esc(it.set)}, ${esc(it.cond)}</div></td><td>${it.mayGo||1}</td><td class="w r">${M(S.priceOf(it).c)}</td></tr>`).join("")}
+      </tbody></table>
+      <p style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${u.never?`<span class="note ok">These ${unk.length} copies will not be sent again. Check them on the marketplace.</span>`:`<button class="btn" data-act="unf-never">Do not send these copies again</button>`}<button class="btn" data-act="download">Download the unknown lines</button></p>`;
+    return;
+  }
+  if (sd.state==="failed"){
+    el.innerHTML = `<div class="result err"><h3>The send did not reach the marketplace</h3><p>The marketplace could not be reached at 22:06. Nothing was sent. Every price in this list is kept, so the send can go again as it is. If the marketplace rejects the file instead, its reason shows here.</p></div>
+      <p style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="retry-send">Try the send again</button><button class="btn" data-act="download">Download the file instead</button></p>`;
+    return;
+  }
+  if (sd.state==="held"){
+    el.innerHTML = `<div class="result warn"><h3>Your send is held</h3><p>Another send from this store started at 22:02 and is still running. Yours waits and starts when that one ends. Nothing in yours has gone, so you can still change a price.</p></div>
+      <ol class="steps"><li><span class="s now"></span>Waiting for the other send: 312 of 540 lines</li><li><span class="s"></span>Sending your ${fmtN(sd.total)} prices</li></ol>
+      <p style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="held-cancel">Cancel my send</button><button class="btn" data-act="download">Download the file instead</button></p>`;
+    return;
+  }
   if (sd.state==="refused"){
     const rows = refusedRows();
     const resendable = rows.filter(r=>r.resend && !r.done).length;
@@ -1318,6 +1418,7 @@ function lineRows(k){
   const r = it=>{const p=S.priceOf(it); return `<div class="row cols-send">${thumb(it)}<div class="who"><div class="nm" title="${esc(it.name)}">${esc(it.name)}</div><div class="meta">${esc(it.set)}, ${esc(it.cond)}</div></div><span class="fig">${M(p.c)} <span class="src src-${p.src}">${srcLabel(p.src)}</span></span><span class="fig w">${it.kind==="live"?"was "+M(it.asking):it.qty+" copies"}</span><span class="note w" title="${esc(S.cmpText(it))}">${esc(S.cmpText(it))}</span></div>`};
   return items.map(r).join("") + `<div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;font-size:13px;gap:8px;flex-wrap:wrap" class="muted"><span>${all.length?`${pg*per+1} to ${Math.min(all.length,pg*per+per)} of ${fmtN(all.length)}`:"None"}</span><span style="display:flex;gap:6px"><button class="btn" data-act="lpage" data-v="-1" ${pg<=0?"disabled":""}>Previous</button><button class="btn" data-act="lpage" data-v="1" ${pg>=pages-1?"disabled":""}>Next</button></span></div>`;
 }
+function unknownRows(){ return S.items.filter(i=>i.kind==="new" && !i.held && i.market!=null && i.mayGo>0).slice(0,12) }
 let REFUSED=null;
 function refusedRows(){
   if (REFUSED) return REFUSED;
@@ -1339,7 +1440,7 @@ function renderFoot(){
 }
 
 /* ---------- dev strip ---------- */
-const DEV = [["default","Today"],["loading","Loading"],["empty","Empty"],["allsent","All sent"],["nomatch","No match"],["err-save","Error: not saved"],["err-signin","Error: not signed in"],["err-refresh","Error: refresh failed"],["sending","Sending"],["senddone","Send done"],["refused","Send refused"],["stale","Stale prices"]];
+const DEV = [["default","Today"],["loading","Loading"],["empty","Empty"],["allsent","All sent"],["nomatch","No match"],["err-save","Error: not saved"],["err-signin","Error: not signed in"],["err-refresh","Error: refresh failed"],["sending","Sending"],["senddone","Send done"],["refused","Send refused"],["unfinished","Send unfinished"],["unreachable","Send unreachable"],["held","Send held"],["stale","Stale prices"],["demo","Demo mode"]];
 function renderDev(){
   const th = document.documentElement.dataset.theme||"auto";
   $("#dev").innerHTML = `<b>Dev strip, not part of the design.</b> State:` + DEV.map(([k,l])=>`<button data-dev="${k}" aria-pressed="${ui.dev===k}">${l}</button>`).join("") +
@@ -1371,14 +1472,19 @@ function applyDev(k, fromHash){
   ui.liveStale = (k==="stale");
   // The send states start from a list whose decisions are all answered.
   (ui.autoAnswered||[]).forEach(x=>x.confirmed=false); ui.autoAnswered=[];
-  if (["sending","senddone","refused"].includes(k)) S.items.forEach(x=>{ if (S.group(x)==="needs" && !S.answered(x)){ x.confirmed=true; ui.autoAnswered.push(x) } });
+  if (["sending","senddone","refused","unfinished","unreachable","held"].includes(k)) S.items.forEach(x=>{ if (S.group(x)==="needs" && !S.answered(x)){ x.confirmed=true; ui.autoAnswered.push(x) } });
   if (k==="nomatch"){ ui.stop="rule"; ui.browse=true; ui.f.q="Quasar"; ui.f.kind="sealed" }
   else if (!fromHash){ ui.f.q=""; ui.f.kind="all" }
   if (k==="err-save"){ ui.stop="needs"; ui.bench.ids=benchQueue(); ui.bench.i=0; const it=S.byId.get(ui.bench.ids[0]); ui.errItem=it.id; ui.saveErr[it.id]="The store could not confirm this price. The price field shows what you typed. Change it to try the save again."; ui.pendingText[it.id]="41.50" }
   if (k==="err-refresh") ui.refresh.state="failed";
-  if (k==="sending"){ ui.stop="send"; ui.send={state:"sending",n:420,total:1180}; startSendTimer() }
-  if (k==="senddone"){ ui.stop="send"; ui.send={state:"done",n:1180,total:1180} }
-  if (k==="refused"){ ui.stop="send"; ui.send={state:"refused",n:1180,total:1180} }
+  const L = S.summary(pool()).lines || 1;
+  if (k==="sending"){ ui.stop="send"; ui.send={state:"sending",n:Math.round(L*.36),total:L}; startSendTimer() }
+  if (k==="senddone"){ ui.stop="send"; ui.send={state:"done",n:L,total:L} }
+  if (k==="refused"){ ui.stop="send"; ui.send={state:"refused",n:L,total:L} }
+  ui.unf=null;
+  if (k==="unfinished"){ ui.stop="send"; ui.send={state:"unfinished",n:Math.round(L*.54),total:L}; ui.unf={never:false} }
+  if (k==="unreachable"){ ui.stop="send"; ui.send={state:"failed",n:0,total:L} }
+  if (k==="held"){ ui.stop="send"; ui.send={state:"held",n:0,total:L} }
   if (["empty","allsent","loading"].includes(k) && !fromHash) ui.stop="needs";
   if (ui.stop==="needs") ui.bench.ids=benchQueue();
   refreshAll(); writeHash();
@@ -1404,6 +1510,7 @@ function startRefresh(){
 }
 
 /* ---------- events ---------- */
+const DEMO_REFUSES=["use","qty","hold-save","release","bench-save","take-sugg","keep-live","spot-ok","tick-group","tick-all","rule-apply","floor-scope","tp-clear","md-go","send","resend","resend-all","unf-send","unf-back","unf-never","retry-send","held-cancel"];
 document.addEventListener("click", e=>{
   const t = e.target.closest("button,a,input[type=checkbox],input[type=radio]");
   if (!t) return;
@@ -1411,13 +1518,15 @@ document.addEventListener("click", e=>{
   if (t.dataset.dev){ applyDev(t.dataset.dev); return }
   if (t.dataset.themeSet){ const v=t.dataset.themeSet; if (v==="auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme=v; renderDev(); writeHash(); return }
   if (t.dataset.stop){ setStop(t.dataset.stop); const top=$("#dividers").getBoundingClientRect().top; if (top<0) window.scrollBy({top:top-8}); return }
-  if (t.dataset.panel){ ui.panel = ui.panel===t.dataset.panel?null:t.dataset.panel; ui.ruleErr=null; ui.ruleDraft=null; renderTop(); renderShelf(); if (ui.panel) $("#shelf").scrollIntoView({block:"nearest"}); return }
+  if (t.dataset.panel){ ui.panel = ui.panel===t.dataset.panel?null:t.dataset.panel; ui.ruleErr=null; ui.ruleDraft=null; renderTop(); renderShelf(); if (ui.panel) $("#slip").scrollIntoView({block:"nearest"}); return }
   if (t.dataset.f){ ui.f[t.dataset.f]=t.dataset.v; ui.openId=null; takeSnapshot(); renderStop(); return }
+  if (ui.dev==="demo" && (t.dataset.tick || t.name==="preset" || t.id==="two")){ e.preventDefault(); renderBand("Demo mode refuses writes. Nothing was saved."); return }
   if (t.dataset.tick){ const it=S.byId.get(t.dataset.tick), was=it.ticked; it.ticked=t.checked; pushUndo((t.checked?"Ticked ":"Unticked ")+it.name, ()=>{it.ticked=was}); paintItem(it); renderNav(); renderSlip(); return }
   if (t.dataset.run){ const ids = S.RUNS.filter(r=>r.work&&!r.bad).map(r=>r.id); const cur = new Set(ui.runsPick||ids); t.checked?cur.add(t.dataset.run):cur.delete(t.dataset.run); ui.runsPick = cur.size===ids.length?null:cur; ui.bench.ids=benchQueue(); ui.bench.i=0; refreshAll(); return }
   if (t.name==="preset"){ const v=t.value; if (v==="custom"){ ui.ruleDraft={preset:"custom",dir:S.settings.dir,pct:String(S.settings.pct),basis:S.settings.basis}; renderShelf(); return } setSetting("preset",v,"Rule set to "+({match:"match market",m5:"market minus 5%",low1:"marketplace low minus 1%"})[v]); return }
   if (t.id==="two"){ S.settings.twoFiles=t.checked; return }
   const a = t.dataset.act; if (!a) return;
+  if (ui.dev==="demo" && DEMO_REFUSES.includes(a)){ renderBand("Demo mode refuses writes. Nothing was saved or sent."); return }
   const it = t.dataset.id ? S.byId.get(t.dataset.id) : null;
   switch(a){
     case "noop": break;
@@ -1475,11 +1584,17 @@ document.addEventListener("click", e=>{
     case "resend": { const r=refusedRows()[+t.dataset.v]; r.done=true; renderStop(); renderBand("Sent "+r.it.name+" at "+M(r.live)); break }
     case "resend-all": { let n=0; refusedRows().forEach(r=>{ if (r.resend && !r.done){ r.done=true; n++ } }); renderStop(); renderBand("Sent "+n+" refused prices at the live price"); break }
     case "download": doDownload(); break;
+    case "unf-send": { const left = ui.send.total-ui.send.n-unknownRows().length; ui.dev="default"; ui.send={state:"sending",n:0,total:left}; refreshAll(false); startSendTimer(); break }
+    case "unf-back": { const n=ui.send.n; ui.dev="default"; ui.send={state:"idle",n:0,total:0}; ui.unf=null; refreshAll(false); renderBand("Took back "+fmtN(n)+" prices. Those listings show their earlier prices again."); break }
+    case "unf-never": ui.unf.never=true; renderStop(); renderBand("These "+unknownRows().length+" copies will not be sent again"); break;
+    case "retry-send": { const s=S.summary(pool()); ui.dev="default"; ui.send={state:"sending",n:0,total:s.lines}; setStop("send"); startSendTimer(); break }
+    case "held-cancel": ui.dev="default"; ui.send={state:"idle",n:0,total:0}; refreshAll(false); renderBand("Cancelled the held send. Nothing went."); break;
   }
 });
 function setSetting(k,v,label){ const was={...S.settings}; S.settings[k]=v; pushUndo(label, ()=>Object.assign(S.settings,was)); ui.bench.ids=benchQueue(); ui.bench.i=Math.min(ui.bench.i,Math.max(0,ui.bench.ids.length-1)); refreshAll() }
 document.addEventListener("change", e=>{
   const t=e.target;
+  if (ui.dev==="demo" && (["f-floor","f-value","f-limit"].includes(t.id) || t.dataset.runfloor)){ renderShelf(); renderBand("Demo mode refuses writes. The setting is as it was."); return }
   if (t.dataset.fs){ ui.f[t.dataset.fs]=t.value; ui.openId=null; takeSnapshot(); renderStop(); return }
   const money = (id,key,label) => { if (t.id!==id) return false; const c=S.parse(t.value.trim()); if (c==null){ t.setCustomValidity("Type an amount like 0.25"); t.reportValidity(); return true } t.setCustomValidity(""); setSetting(key,c,label+" set to "+M(c)); return true };
   if (money("f-floor","floor","Floor")) return;
@@ -1512,6 +1627,15 @@ document.addEventListener("keydown", e=>{
     moveFocus(it.id, e.shiftKey?-1:1); return;
   }
   if ((e.key==="ArrowDown"||e.key==="ArrowUp") && !inBench){ e.preventDefault(); if (t.value && t.value!==t.dataset.was) savePrice(it,t.value); moveFocus(it.id, e.key==="ArrowDown"?1:-1) }
+});
+/* Ctrl+Z or Cmd+Z undoes the last change, unless the focus holds typing of its own to undo. */
+document.addEventListener("keydown", e=>{
+  if (!(e.metaKey||e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase()!=="z") return;
+  const t=e.target;
+  if (t.matches && t.matches("textarea,input:not([type=checkbox]):not([type=radio])")){
+    if (!t.dataset.price || t.value!==t.dataset.was) return;
+  }
+  e.preventDefault(); undo();
 });
 document.addEventListener("focusout", e=>{
   const t=e.target; if (!t.dataset || !t.dataset.price || !t.isConnected) return;
@@ -1554,6 +1678,18 @@ function boot(){
   if (p.get("hold")) ui.holdFor = p.get("hold")==="1" ? (ui.openId || ui.bench.ids[ui.bench.i]) : p.get("hold");
   if (ui.openId || ui.holdFor){ renderStop() }
   if (ui.openId && vl.el){ const i=snap.indexOf(ui.openId); if (i>=0){ vl.el.scrollTop=Math.max(0,rowTop(i)-8); drawRows(true) } }
+  if (p.get("measure")==="1") measureBench();
+}
+/* Dev check: step through every Needs-you item and report where the price field and the card's foot land. */
+function measureBench(){
+  const tops=new Set(), heights=[], cols={}, start=ui.bench.i;
+  ui.bench.ids.forEach((id,k)=>{ ui.bench.i=k; renderBenchOnly();
+    const card=$("#bench-card"), f=$("#bench-price"); if (!card||!f) return;
+    tops.add(Math.round(f.getBoundingClientRect().top-card.getBoundingClientRect().top)); heights.push(Math.round(card.getBoundingClientRect().height));
+    for (const c of ["b-ph","b-mid","b-hist"]){ const h=Math.round(card.querySelector("."+c).getBoundingClientRect().height); (cols[c]=cols[c]||new Set()).add(h) } });
+  ui.bench.i=start; renderBenchOnly();
+  const out = `Measured ${ui.bench.ids.length} items. Price field top: ${[...tops].join(", ")} px from the card top. Card height: ${Math.min(...heights)} to ${Math.max(...heights)} px.` + (" "+Object.entries(cols).map(([k,v])=>k+": "+[...v].sort().join("/")).join("; "));
+  const m=document.createElement("p"); m.id="measure"; m.className="measure"; m.textContent=out; $("#dev").appendChild(m); document.title=out;
 }
 boot();
 </script>
