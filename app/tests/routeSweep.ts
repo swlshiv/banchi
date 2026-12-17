@@ -119,7 +119,9 @@ export async function openSettled(page: Page, route: string): Promise<void> {
   await settleFonts(page)
   await expect(page.locator('main').first(), `${route}: drew no <main>`).toBeVisible()
 
-  if (route === '#/shipping') {
+  /* THE DROP ZONE IS THERE ONLY UNTIL A BATCH IS READ. The second width's visit of `#/shipping` finds the
+   * batch the first width read already drawn, so there is no zone to hand a file to, and the batch is there. */
+  if (route === '#/shipping' && (await page.getByLabel('Read an export').count()) > 0) {
     await page.getByLabel('Read an export').setInputFiles({
       name: 'TCGplayer_ShippingExport_20260830.csv',
       mimeType: 'text/csv',
@@ -154,19 +156,39 @@ async function drawerRoutes(page: Page): Promise<string[]> {
 
 export type Visit = (route: string, width: number) => Promise<void>
 
-/** Every route at 1440 (and at 390 while `PHONE_SPECS_ON` is true), each opened with `openSettled` before
- *  `visit` reads it. Returns every route swept, for the callers' stale-entry checks. */
-export async function sweepEveryRoute(page: Page, visit: Visit): Promise<Set<string>> {
+/** What a caller adds to the sweep. Both fields are optional; with neither, the sweep is what
+ *  `text-checks.spec.ts` runs. */
+export interface SweepOptions {
+  /** Seeds registered AFTER `POPULATED_ROUTE_SEEDS`, in order, so the newest handler wins for its route. A
+   *  caller that replaces one screen's fixture, or stubs a read a disclosure makes, names it here. */
+  readonly afterSeeds?: readonly ((page: Page) => Promise<void>)[]
+  /** The widths of the wide arm, in order. The routes are harvested once at 1440, and every width
+   *  opens that same list. Default `[1440]`. */
+  readonly widths?: readonly number[]
+}
+
+/** Every route at each of `options.widths` (default 1440; 390 too while `PHONE_SPECS_ON` is true),
+ *  each opened with `openSettled` before `visit` reads it. Returns every route swept, for the
+ *  callers' stale-entry checks. */
+export async function sweepEveryRoute(page: Page, visit: Visit, options: SweepOptions = {}): Promise<Set<string>> {
   trackReads(page)
   for (const seed of Object.values(POPULATED_ROUTE_SEEDS)) await seed(page)
+  for (const seed of options.afterSeeds ?? []) await seed(page)
 
   await setViewport(page, { width: 1440, height: 1000 })
+  let at = 1440
   const wide = (await routesFromNav(page)).filter((route) => !EXCLUDED_FROM_SWEEP.test(route))
   expect(wide.length, 'the route harvest returned too few screens to check').toBeGreaterThan(6)
   wide.push(PRODUCT_ROUTE)
-  for (const route of wide) {
-    await openSettled(page, route)
-    await visit(route, 1440)
+  for (const width of options.widths ?? [1440]) {
+    if (width !== at) {
+      await setViewport(page, { width, height: 1000 })
+      at = width
+    }
+    for (const route of wide) {
+      await openSettled(page, route)
+      await visit(route, width)
+    }
   }
 
   /* the phone arm is off with the rest of the phone specs (`phoneSwitch.ts`). */

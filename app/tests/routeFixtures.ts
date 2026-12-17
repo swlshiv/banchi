@@ -975,6 +975,9 @@ export async function seedPopulatedPricing(
   keptOff: readonly string[] = [],
   /** The group the server files a new copy under, by SKU (`PricingSku.group`). A row named nowhere here arrives with none. */
   groups: Readonly<Record<string, 'needs_you' | 'suggested' | 'at_rule'>> = {},
+  /** Caller rows, built with `pricingRow`. When given they REPLACE the Articuno, Dunsparce and filler rows,
+   *  and `extra` is then ignored. `layoutFixtures.ts` is the one caller. */
+  rows?: readonly (ReturnType<typeof pricingRow> & Record<string, unknown>)[],
 ): Promise<void> {
   await page.route(/\/pricing$/, (route) =>
     route.fulfill({
@@ -997,13 +1000,15 @@ export async function seedPopulatedPricing(
       body: JSON.stringify({
         runs: [],
         roster: [],
-        skus: [
-          pricingRow('8608859', 'Articuno', '22.03', '21.98', { box: 2, index: 1, label: 'Box 2, Section 1, Card 1', cid: NAME_A, capture_id: 'cap-2-1' }),
-          pricingRow('8608459', 'Dunsparce', '2.06', '1.48', { box: 3, index: 4, label: 'Box 3, Section 2, Card 4', cid: NAME_B, capture_id: 'cap-3-4' }),
-          ...Array.from({ length: extra }, (_, i) =>
-            pricingRow(`86090${String(i).padStart(2, '0')}`, `Filler ${i + 1}`, '1.50', '1.10', { box: 4, index: i + 1, label: `Box 4, Section 1, Card ${i + 1}`, cid: NAME_A, capture_id: `cap-4-${i + 1}` }),
-          ),
-        ].map((row) => (groups[row.sku] === undefined ? row : { ...row, group: groups[row.sku] })),
+        skus: (
+          rows ?? [
+            pricingRow('8608859', 'Articuno', '22.03', '21.98', { box: 2, index: 1, label: 'Box 2, Section 1, Card 1', cid: NAME_A, capture_id: 'cap-2-1' }),
+            pricingRow('8608459', 'Dunsparce', '2.06', '1.48', { box: 3, index: 4, label: 'Box 3, Section 2, Card 4', cid: NAME_B, capture_id: 'cap-3-4' }),
+            ...Array.from({ length: extra }, (_, i) =>
+              pricingRow(`86090${String(i).padStart(2, '0')}`, `Filler ${i + 1}`, '1.50', '1.10', { box: 4, index: i + 1, label: `Box 4, Section 1, Card ${i + 1}`, cid: NAME_A, capture_id: `cap-4-${i + 1}` }),
+            ),
+          ]
+        ).map((row) => (groups[row.sku] === undefined ? row : { ...row, group: groups[row.sku] })),
         written_at: {},
         skipped: [],
         asked: [],
