@@ -1519,8 +1519,8 @@ export function CaptureScreen() {
       want: number
       /* UN-2's "built on" fix-after (undo.md 11.1's own table row for Capture): "Manage
        * box removes the card." Set only when the refusal's own code is `capture_built_on`
-       * — the sitting the failing card belongs to has already ended (a run identified it,
-       * or the 30-minute gap closed it) — and it names the box the fix-after link goes to.
+       * — the sitting the failing card belongs to has already ended (the 30-minute gap
+       * closed it, or the card was moved) — and it names the box the fix-after link goes to.
        * Null otherwise, including for every other refusal, which keeps its plain sentence. */
       builtOnBox?: number | null
     }) | null
@@ -1844,13 +1844,15 @@ export function CaptureScreen() {
         return
       }
       if (!sitting.open || sitting.cards.length === 0) return
-      /* A MOVED CARD IS NEVER AN UNDOABLE ROW (the coordinator's word, 2026-09-25, after
-       * lane S's own review found the server once answering one). The server already
-       * leaves a moved card out of `_open_sitting` — this is the second reader of that same
-       * fact, not the first: undoing a capture deletes the record and its photograph
-       * (D10 ruling 1), and a card this screen never captured into its CURRENT box is not
-       * that, whatever a future server answer says. */
-      const captured = sitting.cards.filter((card) => card.state === 'captured')
+      /* A MOVED CARD IS NEVER AN UNDOABLE ROW (lane S's review found the server once
+       * answering one). The server already leaves a moved card out of `_open_sitting` —
+       * this is the second reader of that same fact: undoing a capture deletes the record
+       * and its photograph, and a card this screen never captured into its CURRENT box is
+       * not that, whatever a future server answer says. An identified card stays a row
+       * (D10 ruling 2): undo reaches it until its SKU has a listing hold. */
+      const captured = sitting.cards.filter(
+        (card) => card.state === 'captured' || card.state === 'identified',
+      )
       if (captured.length === 0) return
       setShots((prev) =>
         prev.length > 0
@@ -3591,7 +3593,7 @@ export function CaptureScreen() {
             want: plan.length,
             ...failed,
             // UN-2: `capture_built_on` names the sitting the failing card already left —
-            // identified, or the gap closed. `plan[did]` is that card, the first one this
+            // the gap closed, or the card was moved. `plan[did]` is that card, the first one this
             // walk never reached. undo.md 11.1's own fix-after for Capture, once its sitting
             // is built on, is "Manage box removes the card" — offered below by box.
             builtOnBox: failed.code === 'capture_built_on' ? (plan[did]?.box ?? null) : null,

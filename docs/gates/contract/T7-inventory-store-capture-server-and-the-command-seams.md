@@ -99,9 +99,10 @@ at a temporary directory, so nothing here touches the real inventory.
   anything but the newest and anything already written into an import file. All of this is D10
   (inventory positions, sections, stack). All of it was written the same day the route was,
   which is what this bullet promised when it said the cases were writable then.
-  **Narrowed 2026-08-23 by D10's ruling 2**: undo now stops at `captured`, and the case
-  that asserted "undo at `identified` is ALLOWED" asserts the refusal instead — and
-  exercises the three remedies it names (re-shoot, retire, the mid-box remove). The two
+  **D10's ruling 2**: undo reaches `captured` and `identified` and stops at the listing
+  hold. The case asserts an identified card with no hold is deleted, and that a held one
+  refuses `undo_too_late` naming the SKU. It also exercises re-shoot, retire and the
+  mid-box remove on an identified card. The two
   destructive operations the same rulings added are covered the same day they landed:
   the mid-box delete with its contiguous shift (`renumber_blocked` and the aim check,
   photos following their records byte-for-byte, the `renumbered` mapping and the

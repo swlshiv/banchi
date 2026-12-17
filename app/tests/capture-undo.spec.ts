@@ -697,8 +697,9 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
         /* THE SERVER ALREADY LEAVES A MOVED CARD OUT OF THIS LIST (lane S's own review
          * round). Card 3 is here anyway — the client's OWN filter is what this case
          * proves, not the server's, because an undo here deletes a photograph and that is
-         * one guard too important to rest on a single reader. */
-        cards: [sittingCard(1, 'captured'), sittingCard(2, 'captured'), sittingCard(3, 'moved')],
+         * one guard too important to rest on a single reader. Card 2 is identified: the
+         * undo reaches it until its SKU has a listing hold (D10 ruling 2). */
+        cards: [sittingCard(1, 'captured'), sittingCard(2, 'identified'), sittingCard(3, 'moved')],
       }),
     }),
   )
@@ -714,7 +715,7 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
   expect(wire.deletes).toEqual(['/inventory/3/2'])
 })
 
-/* UN-2's fix-after: once the sitting has ended (or a run has identified it), the ordinary
+/* UN-2's fix-after: once the sitting has ended, the ordinary
  * undo route refuses `capture_built_on` (undo.md 11.1's own table row for Capture), and the
  * strip offers the route that DOES still reach the card — Manage box. */
 test('a capture built on its sitting refuses, and offers Manage box', async ({ page }) => {

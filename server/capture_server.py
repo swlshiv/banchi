@@ -155,8 +155,8 @@ the two most destructive things this server can be asked to do. Ruling 1 overrul
 that renumbers may exist" for exactly one case — a junk capture pulled out of a contiguous
 stack, where the cards behind it really do slide forward — and `do_remove_card` holds the
 boundary that keeps the old rule's reason alive: no sold or retired gap above, no listed
-SKU above, refused as `renumber_blocked` otherwise. Ruling 2 narrows the capture-undo to
-`captured` alone (`UNDOABLE_STATES` below has the argument). Ruling 3 lets a whole box go,
+SKU above, refused as `renumber_blocked` otherwise. Ruling 2 bounds the capture-undo at
+the listing hold (`UNDOABLE_STATES` below has the argument). Ruling 3 lets a whole box go,
 refused as `box_not_empty_of_commitments` while anything in it is sold, retired or
 listing-held — those records are history and commitments, not clutter. The routes are the
 gate's mechanism; the typed confirmation `docs/DESIGN.md`'s destructive-action clause asks
@@ -1228,35 +1228,24 @@ ORDER_PULL_TARGET_LIMIT = 50
 # compare and stores what it was given, so this is the spelling that reaches a screen.
 ORDER_FETCH_SOURCE = "TCGplayer"
 
-# States at which a card may still be undone — `captured` ALONE, since the owner's ruling
-# of 2026-08-23 (D10, ruling 2). This tuple held `identified` from the day the route landed,
-# on the argument that the model had answered, the fee was already spent, and nothing
-# outside this Mac knew the card existed. The ruling reverses it: once a card has been
-# identified it has made it into inventory proper, and the capture screen's rapid-fire undo
-# may not reach it. An identified card's remedies are the ones built for it — re-shoot
-# (`POST .../photo`, D26) for a bad photograph, retire (`POST .../retire`, D26) for a card
-# that has left, and the mid-box delete (`POST .../remove`, D10 ruling 1) for a junk record,
-# where its bounds allow — and `undo_too_late` names all three, because a refusal that does
-# not say what would have worked costs a round trip.
+# States at which a card may still be undone: `captured` and `identified` (D10, ruling 2).
+# The bound is the listing hold, not the state. The matcher answers within seconds, so a rig
+# mistake found twenty cards later has an identified back half, and an undo that stopped at
+# the first identified card would leave the operator deleting the rest one by one through
+# Manage box. What undo must not do is make this Mac disagree with a file or with TCGplayer,
+# and `_listing_hold` is the check for exactly that: it refuses a card whose SKU is pushed,
+# staged or live. A paid answer on an undone card is lost with it, as with the mid-box
+# remove, which reaches identified cards on the same bound.
 #
-# Still written as the ALLOWED set rather than the refused one, which is not a style choice:
-# a state added to `store.master.STATES` later is refused by default. The inverse would
+# Written as the ALLOWED set rather than the refused one, which is not a style choice: a
+# state added to `store.master.STATES` later is refused by default. The inverse would
 # silently permit whatever comes next. `retired` (D26) is the state that proved the point:
 # it arrived, and undo refused it with no edit here. It MUST NOT be added — undo is a hard
 # delete that releases the index back to the allocator, and a retired card's gap is
 # permanent by definition; deleting the record would erase the departure and hand its
 # position to the next capture. The reversal of a retirement is `{"undo": true}` on its own
 # route, a state transition backwards like the sale's, never a delete.
-#
-# `_listing_hold` STAYS ON THE UNDO ROUTE, AND RULING 2 MADE IT NEARLY UNREACHABLE THERE
-# RATHER THAN WRONG. It exists because D10 draws a second line at `emit`: after it, a file
-# on disk — and then TCGplayer — would disagree with the inventory. A card with a SKU to
-# hold is a card something identified, which this narrowed tuple now refuses one check
-# earlier — so the hold fires on the undo route only for a record whose `sku` arrived
-# outside the ordinary path. It is kept anyway: a guard on a destructive operation is
-# priced by what it prevents, not by how often it runs, and `do_remove_card` reaches the
-# same helper for the identified cards that route CAN delete.
-UNDOABLE_STATES = (master.CAPTURED,)
+UNDOABLE_STATES = (master.CAPTURED, master.IDENTIFIED)
 
 # What this server appends to `history.jsonl` for a write that moves no card between states.
 # `store/master.py:_log` is reached from `record_capture` and `set_state` alone, and every
@@ -4628,15 +4617,9 @@ def do_delete_card(box: int, index: int) -> dict:
     behaviour rather than anything arranged here: the high-water scan simply stops finding
     the record. T7 asserts it against `Inventory.next_index` directly for that reason.
 
-    ONLY A `captured` CARD, SINCE THE OWNER'S RULING OF 2026-08-23 (D10, ruling 2). This
-    route reached `identified` for as long as it existed — the fee was spent, nothing
-    outside this Mac knew the card — and the ruling reverses that: once a card has been
-    identified it has made it into inventory proper, and the capture screen's rapid-fire
-    undo may not reach it. The boundary is the state, not the money. An identified card's
-    remedies are the ones built for it, and the `undo_too_late` refusal names all three:
-    re-shoot in place (`POST .../photo`), retire (`POST .../retire`), or the mid-box
-    delete with its contiguous shift (`POST .../remove`), where that route's own bounds
-    allow. `UNDOABLE_STATES` carries the rest of the argument.
+    A `captured` OR `identified` CARD WITH NO LISTING HOLD (D10, ruling 2). The bound is
+    the listing hold, not the state: a rig mistake must walk back in one press even after
+    the matcher has answered the back half. `UNDOABLE_STATES` carries the argument.
 
     REPEATED CALLS WALK BACKWARDS, one card each, and that costs no code — every call
     deletes whatever is newest by the time it runs.
@@ -4734,18 +4717,7 @@ def do_delete_card(box: int, index: int) -> dict:
             # terminal states the departure this record holds is reversed on its own route —
             # the sale's, or since D26 the retirement's — never by deleting the record of
             # it; "reverse the sale" on a retired card would send the operator to a route
-            # that will refuse. For `identified` — refused here since 2026-08-23 (D10,
-            # ruling 2) — there are three remedies and the message names all of them,
-            # because which one is right depends on what is wrong with the card, and only
-            # the operator knows that.
-            if card.state == master.IDENTIFIED:
-                raise BadRequest(
-                    HTTPStatus.CONFLICT,
-                    "undo_too_late",
-                    f"{join.said_place(inventory, box, index)} is already identified, so it can no longer be undone. To fix it, re-shoot "
-                    "the photo, retire the card if it left the box, or delete it if it is junk and every "
-                    "card after it is unsold, unretired and unlisted.",
-                )
+            # that will refuse.
             departure, route = (
                 ("a retirement", "retire")
                 if card.state == master.RETIRED
@@ -4817,11 +4789,9 @@ def do_delete_card(box: int, index: int) -> dict:
 
         # `_drop_from_stores` has the argument in full — the wreckage undo used to leave in
         # the queue files and the answer cache, and why the pops are unconditional where
-        # `Queue.release` would preserve a cleared entry. The overlap that makes it live on
-        # THIS route narrowed with ruling 2 but did not close: a queued card is usually
-        # `identified`, which now refuses above, but a card whose identification FAILED —
-        # `identification_failed`, `card_not_detected` — queues while still `captured`, and
-        # that is exactly the junk capture this route exists to walk back.
+        # `Queue.release` would preserve a cleared entry. An identified card carries a paid
+        # answer and often a queue entry, and a card whose identification FAILED —
+        # `identification_failed`, `card_not_detected` — queues while still `captured`.
         review_deleted, parked_deleted, cache_deleted = _drop_from_stores(snapshot, key)
 
         photo_deleted = _unlink(photo)
@@ -4906,7 +4876,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
     retired one as `card_retired` — deleting either would erase the record of a departure
     (D10 makes those gaps permanent on purpose) — and a listing-held target refuses as
     `card_listed`, `_listing_hold`'s argument verbatim. `captured` and `identified` both
-    pass, which is half of what ruling 2 means by pointing an identified card here.
+    pass, on the same listing-hold bound the capture undo uses (D10 ruling 2).
 
     THE BODY IS AN AIM CHECK. `capture_id` is required — the target's own id, or null for
     a record that predates ids — and a mismatch refuses (`capture_id_mismatch`). The shift
@@ -7442,8 +7412,8 @@ def do_capture_sitting() -> dict:
     so, and the screen never measures the gap itself. `cards` is then empty.
 
     Each row is `_card_summary`'s shape, plus the claims the strip draws under a shot and
-    the card's `state`. A card a run has identified is still listed, and its undo refuses
-    `undo_too_late`, as it always has.
+    the card's `state`. A card a run has identified is still listed, and its undo works
+    until its SKU has a listing hold (D10 ruling 2).
     """
     snapshot = Store().read()
     inventory = snapshot.inventory
