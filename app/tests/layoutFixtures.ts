@@ -16,6 +16,10 @@ import { pricingRow, seedPopulatedPricing } from './routeFixtures'
  *   8600102  live copies of a card moving to a new price, and
  *   8600103  a second one at another price                             (two prices make `MovesList` draw)
  *   4000101  a live listing with a sentence reason, in `needs_you`      (listings make the send bar draw)
+ *   4000102  live listings in the open worklist (`needs_you` and `suggested`), names of 33 to 64 characters.
+ *   4000103  On a coarse pointer their name cell is an `inline-flex` box (`kit/data.css`) and cuts mid-letter
+ *   4000104  with no ellipsis; at a fine pointer it is a block that ellipsizes, which is why the sweep also
+ *   4000105  reads a coarse-pointer 820 arm.
  *   8016667  a live listing whose name is null                          (`listedRow` draws "Listing 8016667")
  */
 
@@ -63,6 +67,57 @@ export function layoutLive(): LiveListing[] {
       group: 'needs_you',
       price: '82.86',
       reason: 'unsold 95 days, priced 18% over market; others list at $72.00 with shipping, 15% under yours; at or above $25.00',
+    },
+    {
+      ...base,
+      sku: '4000102',
+      asking: '95.99',
+      name: 'Example Ornn, Fire Below the Mountain (Overnumbered)',
+      set_name: 'Example Spiritforged Set',
+      market: '70.42',
+      low: '71.00',
+      group: 'needs_you',
+      price: '80.98',
+      source: 'Live',
+      reason: 'market down 26% since listed; unsold 81 days, priced 36% over market',
+    },
+    {
+      ...base,
+      sku: '4000103',
+      asking: '60.00',
+      name: 'Example Jhin, Virtuoso (Signature Alternate Art)',
+      set_name: 'Example Spiritforged Set',
+      market: '29.50',
+      low: '30.72',
+      group: 'suggested',
+      price: '33.93',
+      reason: 'unsold 81 days, priced 103% over market; others list at $30.72',
+    },
+    {
+      ...base,
+      sku: '4000104',
+      asking: '33.00',
+      name: 'Example Sivir, Battle Mistress (Overnumbered) Alternate Art Gold',
+      set_name: 'Example Spiritforged Set',
+      market: '18.10',
+      low: '17.40',
+      group: 'needs_you',
+      price: '19.02',
+      source: 'Live',
+      reason: 'unsold 40 days, priced 5% over market',
+    },
+    {
+      ...base,
+      sku: '4000105',
+      asking: '12.50',
+      name: 'Example Fall 2023 Collector Chest',
+      set_name: 'Example Miscellaneous Products',
+      market: '10.20',
+      low: '9.80',
+      group: 'needs_you',
+      price: '11.00',
+      source: 'Live',
+      reason: 'unsold 40 days',
     },
     {
       ...base,

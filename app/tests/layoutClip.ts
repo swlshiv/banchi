@@ -11,6 +11,9 @@
  * than `visible`, and `white-space: nowrap` (or a `-webkit-line-clamp` box), and its box sits inside that
  * ancestor's padding box (or it is the ancestor). Range rects report the whole text width, so an ellipsis on
  * a box wider than the clip cannot be told from the text alone; the box test tells them apart.
+ * text-overflow reaches only BLOCK boxes. A box whose display is `flex` or `grid` (a link made a flex item, or
+ * `inline-flex` on a coarse pointer, `kit/data.css`) cuts its text mid-letter with no ellipsis, so it is not
+ * an ellipsis path.
  * A SCROLL CONTAINER (overflow-x `auto` or `scroll`) ends the walk: the text scrolls, which is legitimate.
  *
  * AN UNCLIPPED OVERRUN is the second finding: an element with `overflow-x: visible` and nowrap text whose
@@ -64,7 +67,8 @@ export function measureClip(): ClipRead {
   const ellipsis = (el: Element): boolean => {
     const cs = of(el)
     const clamped = cs.getPropertyValue('-webkit-line-clamp') !== 'none' && cs.getPropertyValue('-webkit-line-clamp') !== ''
-    return cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && (cs.whiteSpace === 'nowrap' || clamped)
+    const block = ['block', 'inline-block', 'list-item', 'table-cell', '-webkit-box', '-webkit-inline-box'].includes(cs.display)
+    return block && cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && (cs.whiteSpace === 'nowrap' || clamped)
   }
   /** Is `el`'s box inside `clip`'s padding box, or is it `clip`? */
   const fits = (el: Element, clip: Element): boolean => {
