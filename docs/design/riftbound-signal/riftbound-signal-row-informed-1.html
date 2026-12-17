@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Play read under the price</title>
+<!-- The mockup builds on the product's own design files, and nothing else. -->
+<link rel="stylesheet" href="../../../app/src/fonts.css" />
+<link rel="stylesheet" href="../../../app/src/tokens.css" />
+<link rel="stylesheet" href="../../../app/src/base.css" />
+<link rel="stylesheet" href="../../../app/src/kit.css" />
+<script>
+  /* Hash keys, joined by &. Every value is matched against a fixed list before use; nothing from
+     the address is ever written into the page.
+       t=light | t=dark                              theme (default: prefers-color-scheme)
+       f=1440 | f=820                                one frame, edge to edge (default: both, stacked;
+                                                     a window under 1200px wide shows the 820 frame only)
+       s=open | list | float | filter | failed       state (default: open)
+       p=under | reason                              where the play read sits (default: under)
+       hide=dir,words,counts,float,key,reprice,hint  options the owner culled
+       notes=off                                     hides the dashed Today and New tags */
+  const RAW = new Map(location.hash.slice(1).split('&').filter(Boolean).map((part) => {
+    const i = part.indexOf('=')
+    return i < 0 ? [part, ''] : [part.slice(0, i), part.slice(i + 1)]
+  }))
+  const pick = (key, allowed, fallback) => (allowed.includes(RAW.get(key)) ? RAW.get(key) : fallback)
+  const THEME = pick('t', ['light', 'dark'], matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  document.documentElement.setAttribute('data-theme', THEME)
+</script>
+<style>
+  /* Mockup-local rules. Every colour is a --bn-* token. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui);
+         font-size: var(--bn-fs-base); line-height: 1.5; padding: var(--bn-6); }
+  body.one { padding: 0; }
+  .frames { display: flex; flex-direction: column; gap: var(--bn-10); align-items: flex-start; }
+  .frame-cap { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); margin-bottom: var(--bn-2); }
+  .frame { flex: none; background: var(--bn-bg); position: relative; }
+  .frame[data-w='1440'] { width: 1440px; }
+  .frame[data-w='820'] { width: 820px; }
+  body.one .frame { width: 100%; }
+  body.one .frame-cap { display: none; }
+
+  /* ---------- mockup-only layer: the sample ribbon, the kind line, the cull strip, the tags ---------- */
+  .mock-ribbon { position: sticky; top: 0; z-index: 6; height: 40px; display: flex; align-items: center; gap: var(--bn-3);
+                 padding: 0 var(--bn-6); background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-bg);
+                 color: var(--bn-ink); font-size: var(--bn-fs-sm); font-weight: 600; box-shadow: 0 1px 0 var(--bn-line); }
+  .mock-ribbon .bn-pill { flex: none; }
+  .kind { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); padding: var(--bn-2) var(--bn-6); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .cull { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); padding: var(--bn-3) var(--bn-6);
+          border-bottom: 1px dashed var(--bn-line-strong); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .cull button { --btn-h: 40px; }
+  .cull button[aria-pressed='true'] { text-decoration: line-through; color: var(--bn-ink-3); }
+  .cull .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--bn-r); background: var(--bn-surface-2); }
+  .cull .seg button { --btn-h: 36px; box-shadow: none; background: transparent; }
+  .cull .seg button[aria-pressed='true'] { text-decoration: none; color: var(--bn-seg-active-ink); background: var(--bn-seg-active-bg); box-shadow: var(--bn-shadow-1); }
+  .cull .gap { width: var(--bn-3); }
+  .mark { position: relative; }
+  .today { position: absolute; z-index: 2; bottom: calc(100% + 2px); right: 0; padding: 0 var(--bn-1-5);
+           font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); line-height: 16px;
+           color: var(--bn-accent); background: var(--bn-bg); border: 1px dashed var(--bn-accent); border-radius: var(--bn-r-xs);
+           white-space: nowrap; pointer-events: none; }
+  .today.new { color: var(--bn-warn); border-color: var(--bn-warn); }
+  .today.left { right: auto; left: 0; }
+  .today.inline { position: static; margin-left: auto; }
+  .cull button[data-state][aria-pressed='true'] { text-decoration: none; color: var(--bn-ink); font-weight: 700; box-shadow: inset 0 -2px 0 var(--bn-accent); }
+  body.nonotes .today { display: none; }
+
+  /* ---------- the shell: sidebar at 1440, rail at 820 (as list.html) ---------- */
+  .app { display: flex; align-items: stretch; }
+  .side { flex: none; width: 236px; background: var(--bn-surface); border-right: 1px solid var(--bn-line);
+          padding: var(--bn-4) var(--bn-3); display: flex; flex-direction: column; gap: var(--bn-1); }
+  .frame[data-w='820'] .side { width: 64px; align-items: center; }
+  .brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-lg); padding: 0 var(--bn-2) var(--bn-4); }
+  .nav { height: 40px; display: flex; align-items: center; gap: var(--bn-3); padding: 0 var(--bn-2); border-radius: var(--bn-r);
+         color: var(--bn-ink-2); font-weight: 500; text-decoration: none; }
+  .nav svg { width: 20px; height: 20px; flex: none; }
+  .nav[aria-current='page'] { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; }
+  .frame[data-w='820'] .nav { width: 40px; justify-content: center; padding: 0; }
+  .frame[data-w='820'] .nav span { display: none; }
+  .main { flex: 1; min-width: 0; }
+
+  /* ---------- the page ---------- */
+  .pg { padding: var(--bn-6); display: flex; flex-direction: column; gap: var(--bn-5); }
+  .pg-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--bn-4); }
+  .pg-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h1); font-weight: 800; letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); }
+  .pg-lede { color: var(--bn-ink-3); font-size: var(--bn-fs-md); margin-top: var(--bn-1); }
+  .asof { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .send { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--bn-4);
+          padding: var(--bn-4) var(--bn-5); border-radius: var(--bn-r-xl); background: var(--bn-surface); box-shadow: var(--bn-shadow-2); }
+  .send-says { display: flex; flex-direction: column; gap: var(--bn-1-5); min-width: 0; }
+  .send-head { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; }
+  .send-parts { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .send-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .send-press { --btn-h: 48px; min-width: 264px; }
+
+  /* ---------- FilterBar, with the Play facet (D311: one kit control) ---------- */
+  .filters { display: flex; align-items: center; gap: var(--bn-2); flex-wrap: wrap; position: relative; }
+  .filters .bn-input { height: 40px; width: 280px; }
+  .filters .chip { --btn-h: 40px; }
+  .filters .count { margin-left: auto; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .chip-play { gap: var(--bn-2); }
+  .chip-play .tally { display: inline-flex; align-items: center; gap: var(--bn-2); color: var(--bn-ink-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .chip-play .tally > span { display: inline-flex; align-items: center; gap: 2px; }
+  .chip-play[data-set] { color: var(--bn-accent); background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+  .hint { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .hint b { font-weight: 700; color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+  .not-loaded { display: flex; align-items: center; gap: var(--bn-3); font-size: var(--bn-fs-sm); color: var(--bn-ink-2);
+                padding: var(--bn-2) var(--bn-3); border: 1px dashed var(--bn-line-strong); border-radius: var(--bn-r); }
+  .not-loaded .bn-btn { --btn-h: 32px; }
+  .pop { position: absolute; z-index: 8; top: calc(100% + var(--bn-2)); width: 340px; padding: var(--bn-2);
+         background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-3), inset 0 0 0 1px var(--bn-line);
+         display: flex; flex-direction: column; gap: 2px; }
+  .pop-opt { display: grid; grid-template-columns: 20px 20px minmax(0, 1fr) auto; align-items: center; column-gap: var(--bn-2);
+             min-height: 44px; padding: var(--bn-1) var(--bn-2); border-radius: var(--bn-r); cursor: pointer; }
+  .pop-opt:hover { background: var(--bn-hover); }
+  .pop-opt b { font-weight: 600; font-size: var(--bn-fs-base); }
+  .pop-opt small { grid-column: 3 / 4; display: block; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); line-height: 1.35; }
+  .pop-opt .n { grid-row: 1; grid-column: 4; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); font-size: var(--bn-fs-sm); }
+  .pop-opt .pm, .pop-opt input { grid-row: 1 / 3; }
+  .pop-foot { padding: var(--bn-2) var(--bn-2) var(--bn-1); margin-top: var(--bn-1); border-top: 1px solid var(--bn-line); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
+  /* ---------- the one list (as list.html) ---------- */
+  .list { display: flex; flex-direction: column; position: relative; }
+  .cols { display: grid; column-gap: var(--bn-3);
+          grid-template-columns: 40px 36px minmax(0, 1fr) 72px 92px 116px var(--price-w) 84px 40px 40px; --price-w: 200px; }
+  .caption { align-items: end; padding-bottom: var(--bn-2); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3);
+             letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; border-bottom: 1px solid var(--bn-line); line-height: 1.3; }
+  .caption .num { text-align: right; }
+  .group { padding-top: var(--bn-5); }
+  .group-head { display: flex; align-items: baseline; gap: var(--bn-2); padding-bottom: var(--bn-2); }
+  .group-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; }
+  .group-count { font-size: var(--bn-fs-sm); font-weight: 700; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .group-lede { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); margin-left: var(--bn-2); }
+  .group[data-g='needs'] .group-title { color: var(--bn-warn); }
+  .group[hidden], .row[hidden] { display: none; }
+
+  .row { grid-template-rows: auto auto auto; align-items: center; padding: var(--bn-2) 0; border-bottom: 1px solid var(--bn-line); }
+  .row:hover { background: var(--bn-hover); }
+  .row.is-open { background: var(--bn-surface); }
+  /* Every cell names its column, so a row with no tick or no reason never shifts a cell. */
+  .row > .tick, .row > .tick-none { grid-row: 1 / 3; grid-column: 1; }
+  .row > .thumb { grid-row: 1 / 3; grid-column: 2; }
+  .row > .item { grid-row: 1; grid-column: 3; }
+  .row > .c-market { grid-column: 4; } .row > .c-low { grid-column: 5; } .row > .c-trend { grid-column: 6; }
+  .row > .price { grid-column: 7; } .row > .c-src { grid-column: 8; } .row > .c-hist { grid-column: 9; } .row > .c-lock { grid-column: 10; }
+  .row > .why { grid-row: 2; grid-column: 3 / 7; }
+  /* New: the name-line cells sit on the name line, so the meta line's band under the price is free. */
+  .row > .c-market, .row > .c-low, .row > .c-trend, .row > .price, .row > .c-src, .row > .iconb { grid-row: 1; align-self: start; }
+  .row > .c-market, .row > .c-low, .row > .c-trend, .row > .c-src { height: 40px; display: flex; align-items: center; }
+  .row > .c-market, .row > .c-low { justify-content: flex-end; }
+  .tick { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .thumb { width: 36px; aspect-ratio: 5 / 7; border-radius: var(--bn-r-xs); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+  .item { min-width: 0; display: flex; flex-direction: column; }
+  .name { min-height: 40px; display: flex; align-items: center; font-weight: 600; color: var(--bn-ink); text-decoration: none;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: flex-start; max-width: 100%; }
+  .name:hover { text-decoration: underline; }
+  .meta { display: block; height: 20px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .meta > span + span::before { content: ''; display: inline-block; width: 3px; height: 3px; border-radius: var(--bn-r-full);
+           background: var(--bn-ink-4); margin: 0 var(--bn-2); vertical-align: middle; }
+  .meta .numb { font-family: var(--bn-font-mono); }
+  .why { font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); padding-top: var(--bn-0-5); min-width: 0;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .why[data-tone='warn'] { color: var(--bn-warn); }
+  .why .bn-money { font-size: inherit; }
+  .why[data-tone='warn'] .bn-money { color: inherit; }
+  .why .ev { font-weight: 400; color: var(--bn-ink-3); margin-left: var(--bn-1); }
+  .why .ev .bn-money { color: var(--bn-ink-2); font-weight: 500; }
+  .refs-inline { display: none; }
+  .ref { font-size: var(--bn-fs-md); }
+  .dash { color: var(--bn-ink-3); }
+  .trend { gap: var(--bn-1-5); justify-content: flex-end; font-size: var(--bn-fs-xs); font-variant-numeric: tabular-nums; color: var(--bn-ink-3); }
+  .trend svg { width: 56px; height: 20px; color: var(--bn-ink-3); }
+  .price { display: flex; align-items: center; justify-content: flex-end; gap: var(--bn-2); }
+  .was { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .was .bn-money { color: var(--bn-ink-3); font-weight: 500; }
+  .to { width: 14px; height: 14px; color: var(--bn-ink-4); flex: none; }
+  .field { display: inline-flex; align-items: center; gap: 2px; height: 40px; width: var(--field-w); padding: 0 var(--bn-2); --field-w: 104px;
+           border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-field-edge);
+           font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
+  .field > span { color: var(--bn-ink-3); }
+  .field input { all: unset; width: 100%; min-width: 0; color: var(--bn-money); }
+  .field input::placeholder { color: var(--bn-ink-3); font-family: var(--bn-font-ui); font-weight: 500; }
+  .field.is-focus, .field:focus-within { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+  .row[data-src='Suggested'] .field { box-shadow: inset 0 0 0 1px var(--bn-accent); background: var(--bn-accent-tint); }
+  .row[data-src='Suggested'] .field.is-focus { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+  .src { justify-self: start; }
+  .src .bn-pill { height: var(--bn-pill-h-sm); }
+  .src[data-src='Suggested'] .bn-pill { color: var(--bn-pill-ink-accent); background: var(--bn-accent-tint); box-shadow: none; }
+  .src[data-src='none'] .bn-pill { color: var(--bn-ink-3); }
+  .iconb { width: 40px; height: 40px; color: var(--bn-ink-3); }
+  .iconb svg { width: 18px; height: 18px; }
+
+  /* ---------- New: the play mark. Shape carries the group; colour never says "safe". ---------- */
+  .pm { flex: none; display: inline-flex; align-items: center; gap: 1px; color: var(--bn-ink-2); }
+  .pm svg.g { width: 16px; height: 16px; }
+  .pm svg.d { width: 10px; height: 12px; }
+  .pm[data-g='outclassed'], .pm[data-g='banned'] { color: var(--bn-warn); }
+  .pm[data-g='unknown'], .pm[data-g='old'], .pm[data-g='none'] { color: var(--bn-ink-3); }
+
+  /* ---------- New: the play read under the price field ----------
+     It sits in the band the meta line already makes, starting at the price field's left edge, so the
+     marks line up down the list at one x, right where the eye is while pricing. No column, no height. */
+  .play { grid-row: 1; grid-column: 7 / -1; align-self: end; height: 20px; min-width: 0;
+          padding-left: calc(var(--price-w) - 104px); display: flex; }
+  .play-b { all: unset; display: inline-flex; align-items: center; gap: var(--bn-1-5); min-width: 0; max-width: 100%; height: 20px;
+            font-size: var(--bn-fs-sm); color: var(--bn-ink-2); cursor: pointer; position: relative; }
+  .play-b::after { content: ''; position: absolute; inset: -10px -4px; }
+  .play-b .w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .play-b[data-quiet] .w { color: var(--bn-ink-3); }
+  .play-b:hover .w { text-decoration: underline; text-underline-offset: 2px; }
+  .play-b[aria-expanded='true'] .w { color: var(--bn-ink); font-weight: 600; }
+  body.h-words .play-b .w { display: none; }
+  /* The fallback placement: the mark leads the reason line (rows with no reason grow one line). */
+  .why .play-b { vertical-align: middle; margin-right: var(--bn-1-5); font-weight: 500; }
+  .why .play-b + .pr::before { content: ''; display: inline-block; width: 3px; height: 3px; border-radius: var(--bn-r-full);
+           background: var(--bn-ink-4); margin: 0 var(--bn-2); vertical-align: middle; }
+
+  /* ---------- New: the play read, opened, under the row ---------- */
+  .row > .sp { grid-row: 3; grid-column: 3 / -1; }
+  .sp { margin: var(--bn-3) 0 var(--bn-1); padding: var(--bn-4) var(--bn-5); border-radius: var(--bn-r-lg);
+        background: var(--bn-bg); box-shadow: inset 0 0 0 1px var(--bn-line);
+        display: grid; gap: var(--bn-4) var(--bn-6); grid-template-columns: minmax(0, 1fr) 304px; align-items: start; }
+  .sp-col { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; }
+  .sp-head { display: flex; align-items: center; gap: var(--bn-2); flex-wrap: wrap; }
+  .sp-head .pm svg.g { width: 20px; height: 20px; }
+  .sp-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; }
+  .sp-sub { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .sp-say { font-size: var(--bn-fs-md); color: var(--bn-ink); line-height: var(--bn-lh-relaxed); max-width: 64ch; }
+  .sp-beside { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); line-height: var(--bn-lh-base); max-width: 64ch;
+               padding-left: var(--bn-3); box-shadow: inset 2px 0 0 var(--bn-line-strong); }
+  .sp-beside b { color: var(--bn-ink); font-weight: 600; }
+  .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--bn-1) var(--bn-4); font-size: var(--bn-fs-sm); }
+  .facts dt { color: var(--bn-ink-3); }
+  .facts dd { color: var(--bn-ink); }
+  .bars { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--bn-2) var(--bn-3); align-items: center; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .bar { height: 8px; border-radius: var(--bn-r-full); background: var(--bn-surface-2); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--bn-ink-3); border-radius: inherit; }
+  .bv { font-family: var(--bn-font-mono); font-variant-numeric: tabular-nums; color: var(--bn-ink); text-align: right; }
+  .sp-side { display: flex; flex-direction: column; gap: var(--bn-2); align-items: flex-start; }
+  .sp-side .slot { --btn-h: 40px; outline: 1px dashed var(--bn-warn); outline-offset: 2px; }
+  .sp-side small { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); line-height: var(--bn-lh-base); }
+  .sp-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--bn-3); flex-wrap: wrap; padding-top: var(--bn-3);
+             border-top: 1px solid var(--bn-line); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .sp-foot .grow { flex: 1; }
+  .sp-foot .bn-btn { --btn-h: 40px; }
+
+  /* ---------- the floating history card (spec 9c) with its play block ---------- */
+  .fl { position: absolute; z-index: 9; width: 420px; display: flex; flex-direction: column; gap: var(--bn-3);
+        padding: var(--bn-4) var(--bn-5); border-radius: var(--bn-r-xl); background: var(--bn-surface);
+        box-shadow: var(--bn-shadow-3), inset 0 0 0 1px var(--bn-line); }
+  .fl-head { display: flex; align-items: center; gap: var(--bn-3); }
+  .fl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; }
+  .fl-h { font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); }
+  .fl-chart { display: block; width: 100%; height: 96px; }
+  .fl-chart .m { fill: none; stroke: var(--bn-ink-2); stroke-width: 1.75; stroke-linejoin: round; }
+  .fl-chart .gd { stroke: var(--bn-line); }
+  .fl-chart text { font-size: var(--bn-fs-xs); fill: var(--bn-ink-3); font-family: var(--bn-font-ui); }
+  .fl-play { display: flex; flex-direction: column; gap: var(--bn-1-5); padding-top: var(--bn-3); border-top: 1px solid var(--bn-line); font-size: var(--bn-fs-sm); }
+  .fl-play-head { display: flex; align-items: center; gap: var(--bn-2); font-weight: 600; color: var(--bn-ink); }
+  .fl-play p { color: var(--bn-ink-2); line-height: var(--bn-lh-base); }
+  .fl-play .keyline { color: var(--bn-ink-3); display: flex; align-items: center; gap: var(--bn-1-5); }
+  body.h-key .keyline, body.h-key .sp-key { display: none; }
+
+  /* ---------- 820: rail, refs fold under the name (as list.html); the play read takes the refs line's end ---------- */
+  .frame[data-w='820'] .cols { grid-template-columns: 40px 36px minmax(0, 1fr) var(--price-w) 40px 40px; --price-w: 176px; }
+  .frame[data-w='820'] .c-market, .frame[data-w='820'] .c-low, .frame[data-w='820'] .c-trend, .frame[data-w='820'] .c-src { display: none; }
+  .frame[data-w='820'] .row { grid-template-rows: auto auto auto auto; }
+  .frame[data-w='820'] .row > .price { grid-column: 4; } .frame[data-w='820'] .row > .c-hist { grid-column: 5; } .frame[data-w='820'] .row > .c-lock { grid-column: 6; }
+  .frame[data-w='820'] .row > .refs-inline { grid-row: 2; grid-column: 3 / 4; display: block; }
+  .frame[data-w='820'] .row > .play { grid-row: 2; grid-column: 4 / -1; align-self: center; }
+  .frame[data-w='820'] .row > .why { grid-row: 3; grid-column: 3 / -1; }
+  .frame[data-w='820'] .row > .sp { grid-row: 4; grid-template-columns: minmax(0, 1fr); }
+  .frame[data-w='820'] .row > .tick, .frame[data-w='820'] .row > .thumb { grid-row: 1 / 3; align-self: start; }
+  .frame[data-w='820'] .price { flex-direction: column; align-items: flex-end; gap: var(--bn-1); }
+  .frame[data-w='820'] .price .to { display: none; }
+  .frame[data-w='820'] .price-line { display: flex; align-items: center; gap: var(--bn-2); }
+  .price-line { display: contents; }
+  .src-inline { display: none; }
+  .frame[data-w='820'] .src-inline { display: inline-flex; }
+  .frame[data-w='820'] .send { padding: var(--bn-3) var(--bn-4); gap: var(--bn-3); }
+  .frame[data-w='820'] .send-head { display: none; }
+  .frame[data-w='820'] .send-press { min-width: 0; }
+  .frame[data-w='820'] .group-lede { display: block; margin: 0; width: 100%; }
+  .frame[data-w='820'] .group-head { flex-wrap: wrap; }
+  .frame[data-w='820'] .filters .bn-input { width: 240px; }
+  .frame[data-w='820'] .pg-head { flex-direction: column; align-items: flex-start; }
+  .frame[data-w='820'] .fl { width: 384px; }
+  .frame[data-w='820'] .filters .count { margin-left: 0; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<template id="page">
+  <div class="mock-ribbon"><span class="bn-pill bn-pill-warn">Sample</span>Every card row, price, count and date on this page is a sample. No figure is real store data.</div>
+  <p class="kind"><b>Designer kind: informed.</b><span>The play read sits under the price field, in the band the row already has. No new column. No taller row.</span></p>
+  <div class="cull" data-cull></div>
+  <div class="app">
+    <nav class="side" aria-label="Main" data-side></nav>
+    <div class="main">
+      <main class="pg">
+        <header class="pg-head">
+          <div>
+            <h1 class="pg-title">Pricing</h1>
+            <p class="pg-lede">One list. Every row says where its price comes from. Nothing live changes until you send.</p>
+          </div>
+          <p class="asof">Prices read this morning at 7:02.</p>
+        </header>
+
+        <aside class="send" aria-label="Send to TCGplayer">
+          <div class="send-says"><p class="send-head" data-send-head></p><p class="send-parts" data-send-parts></p></div>
+          <button class="bn-btn bn-btn-primary bn-btn-lg send-press" type="button" data-send-press></button>
+        </aside>
+
+        <div class="filters mark" data-filters>
+          <span class="today">Today: FilterBar. New: the Play facet, its counts on the chip</span>
+          <input class="bn-input" type="search" placeholder="Name, set, number or SKU" aria-label="Search this list" />
+          <button class="bn-btn chip" type="button">Game</button>
+          <button class="bn-btn chip" type="button">Set</button>
+          <button class="bn-btn chip" type="button">Market Price</button>
+          <button class="bn-btn chip chip-play" type="button" id="play-filter" data-play-chip aria-haspopup="true"></button>
+          <span class="hint" data-hint hidden></span>
+          <span class="count" data-count></span>
+        </div>
+        <div data-notloaded hidden></div>
+
+        <div class="list mark" data-list>
+          <span class="today">Today: PricingRow. New: the play mark and words under the price field</span>
+          <div class="cols caption" role="row">
+            <span>Send</span><span></span><span>Item</span>
+            <span class="num c-market">Market</span>
+            <span class="num c-low">Lowest, shipped</span>
+            <span class="num c-trend">Trend, 30 days</span>
+            <span class="num">Price</span>
+            <span class="c-src">From</span>
+            <span></span><span></span>
+          </div>
+          <div data-groups></div>
+        </div>
+      </main>
+    </div>
+  </div>
+</template>
+
+<div class="frames" id="frames"></div>
+
+<script>
+  /* ---------- the hash, read through fixed lists only ---------- */
+  const STATES = ['open', 'list', 'float', 'filter', 'failed']
+  const STATE = pick('s', STATES, 'open')
+  const PLACE = pick('p', ['under', 'reason'], 'under')
+  const ONE = pick('f', ['1440', '820'], null)
+  const OPTIONS = [
+    ['dir', 'Rising or falling arrow'], ['words', 'Words beside the mark'], ['counts', 'Counts on the Play chip'],
+    ['hint', 'Money held, on a play filter'], ['float', 'Play block in the history card'], ['key', 'The D key'],
+    ['reprice', 'Reprice slot'],
+  ]
+  const OPTION_KEYS = OPTIONS.map(([k]) => k)
+  const hidden = new Set((RAW.get('hide') || '').split(',').filter((k) => OPTION_KEYS.includes(k)))
+  const NOTES = RAW.get('notes') !== 'off'
+
+  /* ---------- icons (the kit's idiom: 24 grid, 1.75 stroke) ---------- */
+  const PATH = {
+    history: 'M3 3v18h18 M7 15l4-4 3 3 6-6', lock: 'M6 11h12v9H6z M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11',
+    send: 'M4 12l16-8-6 16-2.5-6.5z', arrow: 'M4 12h14 M13 7l5 5-5 5', close: 'M6 6l12 12 M18 6L6 18',
+    home: 'M4 11l8-7 8 7v9H4z', camera: 'M4 8h4l2-3h4l2 3h4v11H4z M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    review: 'M5 4h14v16H5z M9 12l2 2 4-4', box: 'M4 7h16v13H4z M4 7l2-3h12l2 3 M10 11h4',
+    tag: 'M3 12V4h8l10 10-8 8z M8 8h.01', truck: 'M3 6h11v10H3z M14 10h4l3 3v3h-7 M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    chart: 'M4 20V10 M10 20V4 M16 20v-7 M22 20H2', chev: 'M6 9l6 6 6-6',
+  }
+  const svg = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH[n]}"/></svg>`
+  const $ = (v) => `<span class="bn-money">$${v.toFixed(2)}</span>`
+  const NAV = [['home', 'Home'], ['camera', 'Capture'], ['review', 'Review'], ['box', 'Inventory'], ['tag', 'Pricing'], ['truck', 'Orders'], ['chart', 'Revenue']]
+
+  /* ---------- the play groups: name, what it means, its shape ---------- */
+  const GROUPS = {
+    staple: ['Staple', 'In many decks across many legends, steady.'],
+    'meta-dependent': ['Meta-dependent', 'Its value follows which legend wins events.'],
+    outclassed: ['Outclassed', 'A named card does the same job better.'],
+    banned: ['Banned', 'Not legal in Standard.'],
+    unknown: ['Unknown', 'Too few decks to call, or a low-confidence read.'],
+    old: ['Old Read', 'Read more than 21 days ago. Shown in place of its group.'],
+    none: ['No Read', 'The play file has no row for this card.'],
+  }
+  const GORDER = ['staple', 'meta-dependent', 'outclassed', 'banned', 'unknown', 'old', 'none']
+  /* Shape, never colour alone: filled disc, half disc, ring with bar, ring with slash, ring with a
+     question mark, dashed ring with clock hands (old), dashed empty ring (none). */
+  function glyph(g) {
+    const ring = '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+    const dashed = '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 2.2"/>'
+    const body = {
+      staple: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/>',
+      'meta-dependent': ring + '<path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/>',
+      outclassed: ring + '<path d="M4.5 8h7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>',
+      banned: ring + '<path d="M3.8 12.2l8.4-8.4" stroke="currentColor" stroke-width="1.5"/>',
+      unknown: ring + '<path d="M6.3 6.3a1.8 1.8 0 1 1 2.5 1.6c-.5.3-.8.6-.8 1.2v.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".85" fill="currentColor"/>',
+      old: dashed + '<path d="M8 5v3.2l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+      none: dashed,
+    }[g]
+    return `<svg class="g" viewBox="0 0 16 16" aria-hidden="true">${body}</svg>`
+  }
+  const arrow = (d) => `<svg class="d" viewBox="0 0 10 12" aria-hidden="true"><path d="${d === 'rise' ? 'M5 10.5V2 M2 5l3-3 3 3' : 'M5 1.5V10 M2 7l3 3 3-3'}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+
+  /* ---------- sample data: the explore set's fixture (21 cards, inlined because a file: page cannot
+     fetch), plus six cards of this mockup's own, numbered SMP-. read: days since the card's read. ---------- */
+  const TOTAL_3M = 12000, TOTAL_7D = 500, OLD_AFTER = 21
+  const CARDS = {
+    'OGN-095': { name: 'Stupefy', rarity: 'Common', group: 'staple', conf: 'high', d3: 5957, d7: 344 },
+    'OGN-132': { name: 'First Mate', rarity: 'Common', group: 'staple', conf: 'high', d3: 3786, d7: 159 },
+    'OGN-043': { name: 'Charm', rarity: 'Common', group: 'staple', conf: 'high', d3: 6238, d7: 317 },
+    'UNL-002': { name: 'Inferna', rarity: 'Common', group: 'staple', conf: 'medium', d3: 2272, d7: 65 },
+    'UNL-206': { name: 'Altar of Blood', rarity: 'Uncommon', group: 'outclassed', conf: 'medium', beat: 'Trifarian War Camp' },
+    'VEN-011': { name: 'Pendulum Blade', rarity: 'Uncommon', group: 'outclassed', conf: 'medium', beat: 'Long Sword' },
+    'OGN-237': { name: 'King’s Edict', rarity: 'Rare', group: 'outclassed', conf: 'medium', beat: 'Hidden Blade' },
+    'OGN-154': { name: 'Primal Strength', rarity: 'Rare', group: 'outclassed', conf: 'high', beat: 'Punch First', legend: 'Master Yi, Wuju Bladesman' },
+    'OGN-093': { name: 'Smoke Screen', rarity: 'Common', group: 'meta-dependent', conf: 'medium', d3: 2073, d7: 92, legends: 8,
+                 change: 'Wider play: more legends than the 8 that play it now.' },
+    'OGN-044': { name: 'Clockwork Keeper', rarity: 'Common', group: 'meta-dependent', conf: 'medium', d3: 645, d7: 24, legends: 8,
+                 change: 'Wider play: more legends than the 8 that play it now.' },
+    'SFD-186': { name: 'Spinning Axe', rarity: 'Epic', group: 'meta-dependent', conf: 'medium', d3: 227, d7: 7, legend: 'Draven, Glorious Executioner',
+                 change: 'Draven winning again, through an unban or a new card that helps him.' },
+    'OGN-292': { name: 'The Dreaming Tree', rarity: 'Uncommon', group: 'banned', conf: 'high' },
+    'OGN-276': { name: 'Aspirant’s Climb', rarity: 'Uncommon', group: 'banned', conf: 'high' },
+    'RAD-125': { name: 'Dune Devourer', rarity: 'Uncommon', group: 'unknown', conf: 'low', fresh: true },
+    'RAD-097': { name: 'Siren of the Shallows', rarity: 'Common', group: 'unknown', conf: 'low', fresh: true },
+    'OGN-078': { name: 'Lee Sin, Ascetic', rarity: 'Epic', group: 'unknown', conf: 'low', change: 'A Lee Sin legend deck.' },
+    'RAD-034': { name: 'Hunker Down', rarity: 'Uncommon', group: 'unknown', conf: 'low', d3: 405, d7: 98, flag: 'rise' },
+    'UNL-074': { name: 'Frigid Jewel', rarity: 'Uncommon', group: 'meta-dependent', conf: 'medium', d3: 288, d7: 62, flag: 'rise', legend: 'Diana, Scorn of the Moon',
+                 change: 'Diana winning and played more, or more legends playing it.' },
+    'RAD-075': { name: 'Skystrike Squadron', rarity: 'Common', group: 'unknown', conf: 'low', d3: 251, d7: 54, flag: 'rise' },
+    'VEN-100': { name: 'Up from the Deep', rarity: 'Common', group: 'staple', conf: 'high', d3: 1071, d7: 22, flag: 'fall' },
+    'VEN-044': { name: 'Astral Heron', rarity: 'Epic', group: 'staple', conf: 'medium', d3: 4732, d7: 94, flag: 'fall' },
+    /* This mockup's own sample cards. */
+    'SMP-101': { name: 'Gilded Watchpost', rarity: 'Rare', group: 'staple', conf: 'high', d3: 3120, d7: 140, read: 33 },
+    'SMP-102': { name: 'Ashen Courier', rarity: 'Common', group: 'meta-dependent', conf: 'medium', d3: 410, d7: 12, read: 38, legend: 'Volibear, Relentless Storm' },
+    'SMP-103': { name: 'Quiet Harbor', rarity: 'Uncommon', missing: true },
+    'SMP-104': { name: 'Lantern Warden', rarity: 'Rare', missing: true },
+    'SMP-105': { name: 'Riverglass Totem', rarity: 'Uncommon', group: 'meta-dependent', conf: 'low', d3: 96, d7: 9, legend: 'Volibear, Relentless Storm' },
+    'SMP-106': { name: 'Warcaller’s Horn', rarity: 'Rare', group: 'outclassed', conf: 'medium', beat: 'Ironbound Gauntlet' },
+  }
+  const SET_OF = { OGN: 'Origins', UNL: 'Unleashed', VEN: 'Vendetta', SFD: 'Spiritforged', RAD: 'Radiant', SMP: 'Sample set' }
+
+  /* ---------- the price rows (list.html's model). kind: new | live. now: today's live price. ---------- */
+  const G = [
+    { g: 'needs', title: 'Needs you', lede: 'Nothing here goes until you tick it or type a price.', rows: [
+      { n: 'VEN-044', kind: 'new', market: 48.92, low: 49.80, src: 'Rule', tick: false, pct: '−6.2%',
+        why: `Worth ${$(25)} or more. Check the price before it goes.`, tone: 'warn' },
+      { n: 'SFD-186', kind: 'live', market: 0.89, low: 0.95, now: 1.30, src: 'Suggested', tick: false, pct: '−18.4%',
+        why: 'Market down 32% since listed, past your 25% limit.', tone: 'warn' },
+      { n: 'SMP-104', kind: 'new', market: null, low: null, src: 'none', tick: null,
+        why: 'No market price yet. Type a price to send it.', tone: 'warn' },
+    ] },
+    { g: 'suggested', title: 'Suggested changes', lede: 'Ticked rows go with the next send. Untick one to keep its live price.', rows: [
+      { n: 'SMP-106', kind: 'live', market: 2.14, low: 2.25, now: 1.72, src: 'Suggested', tick: true, pct: '+11.8%',
+        why: 'Market up 24% since listed.', ev: `38 sold on TCGplayer in 30 days, ${$(1.90)} to ${$(2.30)}.` },
+      { n: 'UNL-074', kind: 'live', market: 0.18, low: 0.25, now: 0.62, src: 'Suggested', tick: true, pct: '+4.2%',
+        why: `Unsold 21 days, and ${$(0.44)} above market.` },
+      { n: 'RAD-034', kind: 'live', market: 0.21, low: 0.45, now: 0.62, src: 'Suggested', tick: true, pct: '−3.1%',
+        why: `Others list it from ${$(0.45)} with shipping, under your ${$(0.62)}.` },
+      { n: 'SMP-101', kind: 'live', market: 1.40, low: 1.49, now: 1.20, src: 'Suggested', tick: true, pct: '+6.5%',
+        why: 'Market up 14% since listed.' },
+    ] },
+    { g: 'rule', title: 'Going at the rule', lede: 'New copies go at your rule, the floor or a price you typed. Live listings here keep their price.', rows: [
+      { n: 'OGN-095', kind: 'new', copies: 3, market: 0.30, low: 0.41, src: 'Floor', pct: '+1.0%' },
+      { n: 'OGN-043', kind: 'live', still: true, market: 0.41, low: 0.52, now: 0.49, src: 'Live', pct: '0.0%',
+        why: 'Live at the price it listed at. Nothing to change.' },
+      { n: 'OGN-132', kind: 'new', market: 0.23, low: 0.34, src: 'Floor', pct: '+0.4%' },
+      { n: 'VEN-100', kind: 'new', market: 0.08, low: 0.19, src: 'Floor', pct: '−4.1%' },
+      { n: 'OGN-093', kind: 'new', market: 0.18, low: 0.29, src: 'Floor', pct: '+0.3%' },
+      { n: 'SMP-102', kind: 'new', market: 0.36, low: 0.44, src: 'Floor', pct: '−1.2%' },
+      { n: 'OGN-078', kind: 'new', market: 0.73, low: 0.85, src: 'Rule', pct: '−7.5%' },
+      { n: 'OGN-237', kind: 'new', copies: 2, market: 0.16, low: 0.27, src: 'Floor', pct: '−2.4%' },
+      { n: 'OGN-154', kind: 'new', market: 0.29, low: 0.40, src: 'Floor', pct: '−4.8%' },
+      { n: 'UNL-206', kind: 'new', market: 0.06, low: 0.17, src: 'Floor', pct: '0.0%' },
+      { n: 'VEN-011', kind: 'new', market: 0.07, low: 0.18, src: 'Floor', pct: '0.0%' },
+      { n: 'OGN-292', kind: 'new', market: 0.13, low: 0.24, src: 'Floor', pct: '0.0%' },
+      { n: 'OGN-276', kind: 'new', market: 0.20, low: 0.31, src: 'Floor', pct: '−0.5%' },
+      { n: 'RAD-125', kind: 'new', market: 0.12, low: 0.23, src: 'Floor', pct: '−19.0%' },
+      { n: 'RAD-075', kind: 'new', market: 0.10, low: 0.21, src: 'Floor', pct: '+4.2%' },
+      { n: 'SMP-105', kind: 'new', market: 0.22, low: 0.30, src: 'Floor', pct: '+0.9%' },
+      { n: 'SMP-103', kind: 'new', market: 0.35, low: 0.46, src: 'Floor', pct: '0.0%' },
+    ] },
+  ]
+  const FLOOR = 49, CAP = 0.25, OPEN_ID = 'SMP-106', FLOAT_ID = 'UNL-074'
+  const rulePrice = (m) => Math.max(FLOOR, Math.floor((Math.round(m * 100) * 95 + 50) / 100)) / 100
+  for (const r of G.flatMap((g) => g.rows)) {
+    r.c = CARDS[r.n]
+    if (r.market === null || !['Rule', 'Suggested', 'Floor'].includes(r.src)) { r.price = r.src === 'Live' ? r.now : null; continue }
+    r.price = rulePrice(r.market)
+    if (r.src === 'Suggested' && r.price > r.now * (1 + CAP)) r.price = Math.floor(r.now * (1 + CAP) * 100) / 100
+  }
+  const ROWS = G.flatMap((g) => g.rows.map((r) => Object.assign(r, { group: g })))
+  ROWS.forEach((r, i) => { r.id = `r${i}` })
+
+  /* ---------- the read a row shows. A failed load shows No Read everywhere; an old read shows Old
+     Read in place of its group; a low-confidence read shows Unknown, its group in the open row only. ---------- */
+  const failed = STATE === 'failed'
+  function readOf(c) {
+    if (failed || c.missing) return { g: 'none' }
+    const age = c.read ?? 4
+    if (age > OLD_AFTER) return { g: 'old', was: c.group, age }
+    if (c.conf === 'low') return { g: 'unknown', was: c.group === 'unknown' ? null : c.group, age }
+    return { g: c.group, age }
+  }
+  /* Direction shows only with deck counts, and never on an old or missing read. An Unknown card with
+     counts can be rising: both show (spec 9d; one of two readings, see the notes). */
+  const dirOf = (c, s) => (s.g === 'old' || s.g === 'none' || c.d3 == null || !c.flag ? null : c.flag)
+  const pct = (n, of) => Math.round((n / of) * 100)
+  const first = (legend) => legend.split(',')[0]
+  const weeks = (d) => `${Math.round(d / 7)} weeks`
+
+  /* The short words beside the mark. The group's own name is never repeated per row (ux-label-once). */
+  function words(c, s) {
+    const d = dirOf(c, s)
+    switch (s.g) {
+      case 'staple': return d ? `In ${pct(c.d7, TOTAL_7D)}% of decks this week, from ${pct(c.d3, TOTAL_3M)}%` : `In ${pct(c.d7, TOTAL_7D)}% of decks this week`
+      case 'meta-dependent': return c.legend ? `Follows ${first(c.legend)}` : `Played by ${c.legends} legends, in ${pct(c.d7, TOTAL_7D)}% of decks`
+      case 'outclassed': return `${c.beat} does it better`
+      case 'banned': return 'Banned in Standard'
+      case 'unknown':
+        if (s.was) return 'Too few decks to call'
+        if (c.d7) return `${c.d7} decks this week, too few to call`
+        if (c.change) return 'Needs its own legend deck'
+        return 'New set, no decks yet'
+      case 'old': return `Last read ${weeks(s.age)} ago`
+      default: return 'No play read for this card'
+    }
+  }
+  /* The full sentence: spec 9d's reason line, composed from the fields. Never "cannot". */
+  function sentence(c, s) {
+    switch (s.g) {
+      case 'staple': return `In ${c.d3.toLocaleString('en-US')} of about ${TOTAL_3M.toLocaleString('en-US')} decks in 3 months, and ${pct(c.d7, TOTAL_7D)}% of decks this week.`
+      case 'meta-dependent': return c.legend ? `Follows ${c.legend}: rises when it wins more events.` : `Played by ${c.legends} legends. It rises and falls with which decks win.`
+      case 'outclassed': return `${c.beat} does the same job better. Unlikely to rise unless ${c.beat} is banned or leaves Standard.`
+      case 'banned': return 'Banned in Standard.'
+      case 'unknown':
+        return (c.d7 ? `Too few decks to call: ${c.d7} this week, ${c.d3} in 3 months.` : 'Too few decks to call.') +
+          (s.was ? ` The read leans ${GROUPS[s.was][0].toLowerCase()}, at low confidence.` : '')
+      case 'old': return `Read as ${s.was === 'staple' ? 'a staple' : 'meta-dependent'} ${weeks(s.age)} ago. Not read since, so it may no longer hold.`
+      default: return failed ? 'The play signal did not load, so this card shows no read.' : 'No play read for this card. A missing read says nothing about whether the card holds its value.'
+    }
+  }
+  const rarityLine = (c) => (['Rare', 'Epic'].includes(c.rarity)
+    ? `For ${c.rarity === 'Epic' ? 'an epic' : 'a rare'}, play has moved price within weeks.`
+    : `For ${c.rarity === 'Uncommon' ? 'an uncommon' : 'a common'}, play affects how fast it sells, not its price.`)
+
+  function mark(c, s) {
+    const d = hidden.has('dir') ? null : dirOf(c, s)
+    const label = GROUPS[s.g][0] + (d ? (d === 'rise' ? ', rising' : ', falling') : '')
+    return `<span class="pm" data-g="${s.g}" role="img" aria-label="${label}" title="${label}">${glyph(s.g)}${d ? arrow(d) : ''}</span>`
+  }
+  function playButton(r) {
+    const s = readOf(r.c)
+    const quiet = ['unknown', 'old', 'none'].includes(s.g)
+    const open = STATE === 'open' && r.n === OPEN_ID
+    return `<button class="play-b" type="button" tabindex="-1" ${quiet ? 'data-quiet' : ''} aria-expanded="${open}" ${r.n === OPEN_ID ? 'id="play-under"' : ''}
+      title="${GROUPS[s.g][0]}. ${sentence(r.c, s)} Press D in the price field to open the full read.">${mark(r.c, s)}<span class="w" id="pw-${r.id}">${failed ? '' : words(r.c, s)}</span></button>`
+  }
+
+  function sparkSvg(seed) {
+    const pts = Array.from({ length: 8 }, (_, i) => 5 + Math.round(Math.sin(seed + i * 0.9) * 1.6))
+    const max = Math.max(...pts) + 1, min = Math.min(...pts) - 1
+    const d = pts.map((p, i) => `${(i / 7) * 56},${20 - ((p - min) / (max - min)) * 20}`).join(' ')
+    return `<svg viewBox="0 0 56 20" aria-hidden="true"><polyline points="${d}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`
+  }
+
+  /* ---------- the opened read, under the row ---------- */
+  function panel(r) {
+    const c = r.c, s = readOf(c)
+    const groupLine = s.g === 'unknown' && s.was ? `Unknown. Leans ${GROUPS[s.was][0].toLowerCase()}, low confidence` : GROUPS[s.g][0]
+    const counts = c.d3 != null && s.g !== 'none'
+      ? `<p class="sp-sub">Share of top decks</p><div class="bars">
+          <span>This week</span><span class="bar"><i style="width:${pct(c.d7, TOTAL_7D)}%"></i></span><span class="bv">${pct(c.d7, TOTAL_7D)}% · ${c.d7}</span>
+          <span>3 months</span><span class="bar"><i style="width:${pct(c.d3, TOTAL_3M)}%"></i></span><span class="bv">${pct(c.d3, TOTAL_3M)}% · ${c.d3.toLocaleString('en-US')}</span></div>`
+      : `<p class="sp-sub">No deck counts for this card. ${s.g === 'outclassed' ? `Its group comes from reading it against ${c.beat}.` : ''}</p>`
+    const facts = [
+      c.beat ? ['Better card', c.beat] : null,
+      c.legend ? ['Legend', c.legend] : null,
+      c.change ? ['What would change it', c.change] : null,
+      s.g !== 'none' ? ['Confidence', c.conf === 'high' ? 'High' : c.conf === 'medium' ? 'Medium' : 'Low'] : null,
+      s.g !== 'none' ? ['Read', `${s.age} days ago`] : null,
+      ['Number', c.n || r.n],
+    ].filter(Boolean)
+    const beside = r.why && r.src === 'Suggested'
+      ? `<p class="sp-beside">Beside it, the price reason: <b>${r.why.split('>').map((part) => part.split('<')[0]).join('')}</b> The play read does not change the suggested price, its tick or its group. You weigh both.</p>` : ''
+    return `<div class="sp mark" id="play-open" role="region" aria-label="Play read for ${c.name}">
+      <div class="sp-col">
+        <div class="sp-head">${mark(c, s)}<span class="sp-title">${groupLine}</span><span class="today new inline">New: the play read, opened</span></div>
+        <p class="sp-say">${sentence(c, s)} ${rarityLine(c)}</p>
+        ${beside}
+        ${counts}
+        <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${k === 'Number' ? `<span class="bn-mono">${v}</span>` : v}</dd>`).join('')}</dl>
+      </div>
+      <div class="sp-side mark" ${hidden.has('reprice') ? 'hidden' : ''}>
+        <span class="today new">New: the place for Reprice This Card</span>
+        <button class="bn-btn slot" type="button" id="reprice-slot" aria-disabled="true" aria-describedby="reprice-why"
+          title="Not built yet. It will reprice this one card from the suggestion rule.">Reprice This Card</button>
+        <small id="reprice-why">Not built yet. It will reprice this one card from the suggestion rule. The play read is shown beside it as evidence and is never an input.</small>
+      </div>
+      <div class="sp-foot"><span class="grow">Card play only. It never sets a price, and it is not advice.</span>
+        <span class="sp-key"><span class="bn-kbd">D</span> or <span class="bn-kbd">Esc</span> closes; focus stays in the price field.</span>
+        <button class="bn-btn bn-btn-ghost" type="button">${svg('close', 16)}Close</button></div>
+    </div>`
+  }
+
+  function row(r) {
+    const c = r.c
+    const ref = (v) => (v === null ? '<span class="dash">—</span>' : $(v))
+    const tick = r.tick == null ? '<span class="tick-none"></span>'
+      : `<label class="tick bn-check"><input type="checkbox" ${r.tick ? 'checked' : ''} aria-label="Send the new price for ${c.name}" /></label>`
+    const was = r.kind === 'live' && !r.still ? `<span class="was">Now ${$(r.now)}</span><svg class="to" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH.arrow}"/></svg>` : ''
+    const what = r.kind === 'live' ? 'Live' : r.copies ? `${r.copies} new copies` : 'New'
+    const SRC = { Rule: 'Rule', Floor: 'Floor', Suggested: 'Suggested', Live: 'Live', none: 'No price yet' }
+    const chip = `<span class="bn-pill bn-pill-outline">${SRC[r.src]}</span>`
+    const focus = STATE === 'float' && r.n === FLOAT_ID
+    const open = STATE === 'open' && r.n === OPEN_ID
+    const play = playButton(r)
+    const reason = r.why ? `<span class="pr">${r.why}${r.ev ? ' ' + r.ev : ''}</span>` : ''
+    const why = PLACE === 'reason'
+      ? `<span class="why" data-tone="${r.tone || ''}">${play}${reason}</span>`
+      : (r.why ? `<span class="why" data-tone="${r.tone || ''}">${reason}</span>` : '')
+    const [set] = r.n.split('-')
+    return `<div class="cols row${open ? ' is-open' : ''}" data-src="${r.src}" data-n="${r.n}" data-rid="${r.id}">
+      ${tick}
+      <span class="thumb" aria-hidden="true"></span>
+      <div class="item">
+        <a class="name" href="#" onclick="return false" title="Open its price history">${c.name}</a>
+        <span class="meta"><span>Near Mint</span><span>${SET_OF[set]}</span><span class="numb">${r.n}</span><span>${what}</span></span>
+      </div>
+      <span class="meta refs-inline"><span>Market ${ref(r.market)}</span><span>Lowest, shipped ${ref(r.low)}</span>${r.pct ? `<span>${r.pct} in 30 days</span>` : ''}</span>
+      <span class="ref c-market">${ref(r.market)}</span>
+      <span class="ref c-low">${ref(r.low)}</span>
+      <span class="trend c-trend">${r.market === null ? '<span class="dash">—</span>' : sparkSvg(r.n.charCodeAt(5) + r.n.charCodeAt(6)) + (r.pct || '')}</span>
+      <div class="price"><span class="price-line">${was}<label class="field${focus ? ' is-focus' : ''}"><span>$</span><input type="text" inputmode="decimal"
+        aria-label="Price for ${c.name}" aria-describedby="pw-${r.id}" value="${r.price == null ? '' : r.price.toFixed(2)}" placeholder="${r.price == null ? 'Price' : ''}" /></label></span><span class="src src-inline" data-src="${r.src}">${chip}</span></div>
+      <span class="src c-src" data-src="${r.src}">${chip}</span>
+      <button class="bn-icon-btn iconb c-hist" type="button" aria-label="Price history for ${c.name}" title="Price history">${svg('history')}</button>
+      <button class="bn-icon-btn iconb c-lock" type="button" aria-label="Keep ${c.name} off TCGplayer" title="Keep off TCGplayer">${svg('lock')}</button>
+      ${PLACE === 'under' ? `<div class="play">${play}</div>` : ''}
+      ${why}
+      ${open ? panel(r) : ''}
+    </div>`
+  }
+
+  /* ---------- the floating history card, opened by focus on Frigid Jewel's price field ---------- */
+  function floatCard(r) {
+    const c = r.c, s = readOf(c)
+    const pts = [0.70, 0.68, 0.66, 0.64, 0.62, 0.60, 0.55, 0.42, 0.30, 0.24, 0.21, 0.19, 0.18]
+    const xs = (i) => 8 + (i / (pts.length - 1)) * 364, ys = (v) => 82 - (v / 0.8) * 70
+    const line = pts.map((v, i) => `${xs(i).toFixed(1)},${ys(v).toFixed(1)}`).join(' ')
+    return `<div class="fl mark" id="play-float" role="dialog" aria-label="Price history for ${c.name}">
+      <span class="today left">Today: HistoryFloat. New: its play block</span>
+      <div class="fl-head"><span class="fl-name">${c.name}</span><button class="bn-icon-btn iconb" type="button" aria-label="Close">${svg('close', 16)}</button></div>
+      <span class="fl-h">Market price, 90 days</span>
+      <svg class="fl-chart" viewBox="0 0 380 96" preserveAspectRatio="none" aria-hidden="true">
+        <line class="gd" x1="8" x2="372" y1="12" y2="12"/><line class="gd" x1="8" x2="372" y1="47" y2="47"/><line class="gd" x1="8" x2="372" y1="82" y2="82"/>
+        <polyline class="m" points="${line}"/><text x="8" y="95">90 days ago</text><text x="372" y="95" text-anchor="end">Today</text></svg>
+      <div class="fl-play" ${hidden.has('float') ? 'hidden' : ''}>
+        <span class="fl-play-head">${mark(c, s)}<span>${GROUPS[s.g][0]}</span></span>
+        <p>${sentence(c, s)} ${rarityLine(c)}</p>
+        <span class="keyline"><span class="bn-kbd">D</span> opens the full read under the row.</span>
+      </div>
+    </div>`
+  }
+
+  /* ---------- the Play facet: counts on the chip, the key and the filter in its menu ---------- */
+  function counts() {
+    const n = Object.fromEntries(GORDER.map((g) => [g, 0]))
+    for (const r of ROWS) n[readOf(r.c).g]++
+    return n
+  }
+  function chipHtml(n, set) {
+    const tally = hidden.has('counts') ? '' : `<span class="tally">${GORDER.filter((g) => n[g] > 0).map((g) =>
+      `<span title="${GROUPS[g][0]}">${mark({}, { g })}${n[g]}</span>`).join('')}</span>`
+    return `${set ? 'Play: Outclassed' : 'Play'}${set ? '' : tally}${svg('chev', 14)}`
+  }
+  function popHtml(n) {
+    return `<div class="pop mark" role="menu" aria-label="Filter by play">
+      <span class="today new inline">New: the Play facet, open. It is also the key to the marks</span>
+      ${GORDER.map((g) => `<label class="pop-opt"><input type="checkbox" ${g === 'outclassed' ? 'checked' : ''} />${mark({}, { g })}<b>${GROUPS[g][0]}</b><span class="n">${n[g]}</span><small>${GROUPS[g][1]}</small></label>`).join('')}
+      <p class="pop-foot">A filter by play never moves a row between price groups, and never sets a price.</p>
+    </div>`
+  }
+
+  /* ---------- the send bar (list.html's tally) ---------- */
+  function paintSend(root) {
+    const t = { fresh: 0, freshCash: 0, up: 0, upCash: 0, down: 0, downCash: 0 }
+    for (const r of ROWS) {
+      if (r.still || r.price == null || r.tick === false) continue
+      const k = r.copies || 1
+      if (r.kind === 'new') { t.fresh += k; t.freshCash += r.price * k }
+      else if (r.price > r.now) { t.up += k; t.upCash += (r.price - r.now) * k }
+      else { t.down += k; t.downCash += (r.price - r.now) * k }
+    }
+    const units = t.fresh + t.up + t.down
+    root.querySelector('[data-send-head]').textContent = `${units} copies ready to send.`
+    root.querySelector('[data-send-parts]').innerHTML =
+      `<span><b>${t.fresh}</b> new, listing for ${$(t.freshCash)}</span><span><b>${t.up}</b> rises, up ${$(t.upCash)} in all</span>` +
+      `<span><b>${t.down}</b> falls, down ${$(-t.downCash)} in all</span><span><b>3</b> wait in Needs you</span>`
+    root.querySelector('[data-send-press]').innerHTML = `${svg('send', 18)}Send ${units} copies to TCGplayer`
+  }
+
+  /* ---------- the cull strip: one press hides one option; the placement is a two-way switch ---------- */
+  function cull(root) {
+    root.querySelector('[data-cull]').innerHTML =
+      `<span>Where the play read sits:</span><span class="seg">` +
+      [['under', 'Under the price'], ['reason', 'In the reason line']].map(([k, label]) =>
+        `<button class="bn-btn bn-btn-sm" type="button" data-place="${k}" id="play-${k === 'under' ? 'place-under' : 'place-reason'}" aria-pressed="${PLACE === k}">${label}</button>`).join('') +
+      `</span><span class="gap"></span><span>Options to judge. One press hides one.</span>` +
+      OPTIONS.map(([k, label]) => `<button class="bn-btn bn-btn-sm" type="button" data-hide="${k}" aria-pressed="${hidden.has(k)}">${label}</button>`).join('') +
+      `<span class="gap"></span><span>State:</span>` +
+      STATES.map((k) => `<button class="bn-btn bn-btn-sm bn-btn-ghost" type="button" data-state="${k}" aria-pressed="false">${{ open: 'Row opened', list: 'List', float: 'History card', filter: 'Outclassed filter', failed: 'Not loaded' }[k]}</button>`).join('')
+  }
+
+  function go(next) {
+    const parts = [`s=${next.s}`, `p=${next.p}`]
+    if (next.hide.length) parts.push(`hide=${next.hide.join(',')}`)
+    if (ONE) parts.push(`f=${ONE}`)
+    if (RAW.has('t')) parts.push(`t=${THEME}`)
+    if (!NOTES) parts.push('notes=off')
+    location.hash = parts.join('&')
+    location.reload()
+  }
+
+  /* ---------- build the frames ---------- */
+  if (!NOTES) document.body.classList.add('nonotes')
+  for (const k of hidden) document.body.classList.add(`h-${k}`)
+  const widths = ONE ? [ONE] : innerWidth < 1200 ? ['820'] : ['1440', '820']
+  if (widths.length === 1) document.body.classList.add('one')
+  const frames = document.getElementById('frames')
+  const n = counts()
+  for (const w of widths) {
+    const f = document.createElement('div')
+    f.className = 'frame'; f.dataset.w = w
+    f.innerHTML = `<p class="frame-cap">Frame ${w === '820' ? '820' : '1440'}</p>`
+    f.appendChild(document.getElementById('page').content.cloneNode(true))
+    f.querySelector('[data-side]').innerHTML = `<span class="brand">${w === '820' ? 'B' : 'Banchi'}</span>` + NAV.map(([i, label]) =>
+      `<a class="nav" href="#" onclick="return false" ${label === 'Pricing' ? 'aria-current="page"' : ''} title="${label}">${svg(i, 20)}<span>${label}</span></a>`).join('')
+    const keep = (r) => STATE !== 'filter' || readOf(r.c).g === 'outclassed'
+    f.querySelector('[data-groups]').innerHTML = G.map((g) => {
+      const rows = g.rows.filter(keep)
+      return rows.length === 0 ? '' : `<section class="group" data-g="${g.g}"><h2 class="group-head"><span class="group-title">${g.title}</span><span class="group-count">${rows.length}</span><span class="group-lede">${g.lede}</span></h2>${rows.map(row).join('')}</section>`
+    }).join('')
+    const chip = f.querySelector('[data-play-chip]')
+    chip.innerHTML = chipHtml(n, STATE === 'filter')
+    if (STATE === 'filter') {
+      chip.dataset.set = ''
+      chip.setAttribute('aria-expanded', 'true')
+      chip.insertAdjacentHTML('afterend', popHtml(n))
+      const kept = ROWS.filter(keep)
+      if (!hidden.has('hint')) {
+        const hint = f.querySelector('[data-hint]')
+        hint.hidden = false
+        hint.innerHTML = `<b>${kept.length}</b> outclassed cards, <b>${$(kept.reduce((a, r) => a + (r.market || 0) * (r.copies || 1), 0))}</b> at market.`
+      }
+    }
+    if (failed) {
+      chip.style.display = 'none'
+      const nl = f.querySelector('[data-notloaded]')
+      nl.hidden = false
+      nl.className = 'not-loaded mark'
+      nl.innerHTML = `<span class="today new left">New: the one line for a late or unreadable play file</span>${mark({}, { g: 'none' })}<span>Play signal not loaded. Every card shows no read until it loads.</span><button class="bn-btn bn-btn-sm" type="button">Read Again</button>`
+    }
+    f.querySelector('[data-count]').textContent = `${ROWS.filter(keep).length} items`
+    paintSend(f)
+    cull(f)
+    for (const b of f.querySelectorAll('[data-state]')) b.setAttribute('aria-pressed', String(b.dataset.state === STATE))
+    frames.appendChild(f)
+    if (STATE === 'float') {
+      const list = f.querySelector('[data-list]')
+      const r = ROWS.find((x) => x.n === FLOAT_ID)
+      list.insertAdjacentHTML('beforeend', floatCard(r))
+      const card = list.querySelector('.fl')
+      const rowEl = list.querySelector(`[data-n="${FLOAT_ID}"]`)
+      const field = rowEl.querySelector('.field')
+      const lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect(), fr = field.getBoundingClientRect()
+      card.style.top = `${rr.top - lr.top - card.offsetHeight - 8}px`
+      card.style.left = `${Math.max(0, fr.right - lr.left - card.offsetWidth)}px`
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const cur = { s: STATE, p: PLACE, hide: [...hidden] }
+    const h = e.target.closest('[data-hide]'), p = e.target.closest('[data-place]'), s = e.target.closest('[data-state]')
+    if (h && OPTION_KEYS.includes(h.dataset.hide)) {
+      const k = h.dataset.hide
+      go({ ...cur, hide: hidden.has(k) ? cur.hide.filter((x) => x !== k) : [...cur.hide, k] })
+    } else if (p && ['under', 'reason'].includes(p.dataset.place)) go({ ...cur, p: p.dataset.place })
+    else if (s && STATES.includes(s.dataset.state)) go({ ...cur, s: s.dataset.state })
+    else if (e.target.closest('.play-b')) go({ ...cur, s: cur.s === 'open' ? 'list' : 'open' })
+  })
+</script>
+</body>
+</html>
