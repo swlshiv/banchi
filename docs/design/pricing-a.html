@@ -341,7 +341,7 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
   .cols-man{grid-template-columns:minmax(0,1fr) 90px 90px 90px}
   .cols-man .c-thumb{display:none}
 }
-.thumb{width:32px;height:44px;border-radius:4px;display:grid;place-items:center;color:#fff;font-size:9px;font-weight:700}
+.thumb{width:32px;height:44px;border-radius:4px;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700;letter-spacing:-.02em;overflow:hidden}
 .thumb.missing{border:1px dashed var(--line-2);background:transparent;color:var(--ink-3)}
 .cname{min-width:0}
 .cname .nm{display:block;width:100%;text-align:left;border:0;background:none;padding:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
@@ -358,6 +358,7 @@ h1,h2,h3{font-family:var(--font-head);font-weight:700;margin:0;letter-spacing:-.
 .pin{width:84px;border:1px solid var(--line-2);border-radius:var(--radius-s);padding:4px 6px;text-align:right;background:var(--surface);font-weight:600;color:var(--ink)}
 .pin:focus{border-color:var(--act);outline:none;box-shadow:0 0 0 2px var(--act-soft)}
 .pin.err{border-color:var(--down)}
+.input::placeholder,.search::placeholder{color:var(--ink-3);opacity:1}
 .pin::placeholder{color:var(--ink-3);font-weight:400}
 .pin[disabled]{background:var(--raise)}
 .pcell .st{grid-column:1/-1;font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -665,9 +666,9 @@ function doUndo(){const u=S.undo.shift();if(!u)return;const r=u.fn();S.notice={k
 
 /* ---------- drawing helpers ---------- */
 function thumb(it){if(!it.photo)return `<div class="thumb missing" title="No product photo">none</div>`;
-  return `<div class="thumb" style="background:linear-gradient(155deg,hsl(${it.hue} 45% 42%),hsl(${(it.hue+40)%360} 50% 28%))" aria-hidden="true">${it.code}</div>`}
+  return `<div class="thumb" style="background:linear-gradient(155deg,hsl(${it.hue} 45% 28%),hsl(${(it.hue+40)%360} 50% 20%))" aria-hidden="true">${it.code}</div>`}
 function photoBig(it){if(!it.photo)return `<div class="photo missing">No product photo for this item</div>`;
-  return `<div class="photo" style="background:linear-gradient(155deg,hsl(${it.hue} 45% 44%),hsl(${(it.hue+40)%360} 50% 24%))" role="img" aria-label="Product photo placeholder"><span>${esc(it.game)}</span><span><b>${it.code}</b><br>${it.num||'Sealed'}</span></div>`}
+  return `<div class="photo" style="background:linear-gradient(155deg,hsl(${it.hue} 45% 28%),hsl(${(it.hue+40)%360} 50% 18%))" role="img" aria-label="Product photo placeholder"><span>${esc(it.game)}</span><span><b>${it.code}</b><br>${it.num||'Sealed'}</span></div>`}
 function srcTag(e){return `<span class="src src-${e.src}">${e.src}</span>`}
 function cmpText(it,c){if(c==null)return 'No price yet';if(!it.live)return it.mayGo>0?'New listing':'Nothing to add';
   if(it.typed&&it.sugg!=null&&it.ticked&&classify(it)==='sugg')return (c>it.asking?'Up':c<it.asking?'Down':'Unchanged')+'. Yours replaces the suggestion';
@@ -682,7 +683,8 @@ function ruler(it,big){
   const you=it.typed?it.typed.c:null;
   /* The ruler always draws at one size and its legend always holds the same ten slots, so typing a price never moves the field below it. */
   const none=!pts.length&&you==null;
-  const vals=pts.map(p=>p.v).concat(you!=null?[you]:[]);if(none)vals.push(S.set.floor,S.set.floor*20);
+  /* the scale comes from the item's own figures, never from the typed price, so typing moves only the You marker */
+  const vals=pts.map(p=>p.v);if(!pts.length)vals.push(S.set.floor,S.set.floor*20);
   /* the floor joins the scale only when it sits near the figures, so a $0.15 floor does not squash a $40 card */
   if(S.set.floor>=Math.min(...vals)*.5)vals.push(S.set.floor);
   let lo=Math.min(...vals),hi=Math.max(...vals);if(hi-lo<20){lo=Math.max(0,lo-20);hi=hi+20}
@@ -698,7 +700,8 @@ function ruler(it,big){
   if(N&&G){const dn=G.v<N.v;s+=`<path class="arr ${dn?'dn':''}" d="M${N.x} ${y0} L${G.x} ${y0}"/><path class="arr ${dn?'dn':''}" d="M${G.x+(dn?6:-6)} ${y0-4} L${G.x} ${y0} L${G.x+(dn?6:-6)} ${y0+4}"/>`}
   const glyph=k=>k==='G'?'S':k==='S'?'+':k;
   for(const p of pts){s+=`<line class="stem" x1="${p.x}" x2="${p.x}" y1="${y0}" y2="${p.y}"/><g class="mk ${p.k}"><title>${p.lab} ${money(p.v)}</title><circle cx="${p.x}" cy="${p.y}" r="9"/><text x="${p.x}" y="${p.y+3.5}">${glyph(p.k)}</text></g>`}
-  if(you!=null){const x=X(you);s+=`<g class="you"><line x1="${x}" x2="${x}" y1="${y0-30}" y2="${y0+28}"/><rect x="${x-18}" y="${y0-46}" width="36" height="16" rx="3"/><text x="${x}" y="${y0-34}">You</text></g>`}
+  if(you!=null){const raw=X(you),off=raw<P?-1:raw>W-P?1:0,x=Math.max(P,Math.min(W-P,raw));const lab=off?(off<0?'\u2190 You ':'You \u2192 ')+money(you):'You';const bw=off?96:36;const bx=off<0?x:off>0?x-bw:x-18;
+    s+=`<g class="you"><line x1="${x}" x2="${x}" y1="${y0-30}" y2="${y0+28}"/><rect x="${bx}" y="${y0-46}" width="${bw}" height="16" rx="3"/><text x="${bx+bw/2}" y="${y0-34}">${lab}</text></g>`}
   if(none)s+=`<text class="empty-t" x="${W/2}" y="${y0-22}">No market, lowest or direct price to place.</text><text class="empty-t" x="${W/2}" y="${y0+24}">Type the price. Nothing lists below the floor.</text>`;
   s+='</svg>';
   const slot=(k,lab,v,mark)=>`<div><dt>${mark||`<span class="lk ${k}">${glyph(k)}</span>`}${lab}</dt><dd>${v==null?'<span class="mut">None</span>':money(v)}</dd></div>`;
@@ -1279,6 +1282,9 @@ async function selfTest(){const out=[];const wait=ms=>new Promise(r=>setTimeout(
     const pin=document.querySelector('.row .pin');typeIn(pin,'1.23');key(pin,'Enter');await wait(450);ok('typing in a row saves, list order unchanged',S.order.sugg.slice(0,5).join()===before&&BYID.get(+pin.dataset.pin).typed.c===123);
     ok('Enter moves to the next row field',document.activeElement&&document.activeElement.classList.contains('pin')&&document.activeElement!==pin);
     click(document.querySelector('.row .chev'));ok('row opens inline with a ruler and a chart',document.querySelector('.opened .ruler')&&document.querySelector('.opened .chart'));
+    {const op=document.querySelector('.opened');const id=+op.dataset.opened;const cx=()=>[...document.querySelectorAll(`[data-opened="${id}"] .ruler .mk circle`)].map(c=>c.getAttribute('cx')).join();const before=cx();
+      const pn=document.querySelector(`.row [data-pin="${id}"]`);typeIn(pn,'1.11');key(pn,'Enter');await wait(450);const youX=document.querySelector(`[data-opened="${id}"] .ruler .you line`);
+      ok('typing in an opened row moves only the You marker',before&&cx()===before&&youX);click('[data-act="undo"]');await wait(30)}
     click('[data-act="series"][data-k="ship"]');ok('chart series hides',document.querySelector('.opened .d-chart').classList.contains('hide-ship'));
     click('[data-act="station"][data-s="rule"]');ok('rule list is paged at 50',document.querySelectorAll('.list .row').length===50);
     click('[data-act="page"][data-p="1"]');ok('page 2 shows rows 51 to 100',/51 to 100/.test(document.querySelector('.pager').textContent));
