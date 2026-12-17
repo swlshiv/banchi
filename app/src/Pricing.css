@@ -117,7 +117,6 @@
 .pricing-rest { display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; }
 /* A PRESS ON THE SUMMARY LINE SCROLLS TO ITS GROUP, which then stands under the sticky send bar, not behind it. */
 .pricing-rest .pricing-group { scroll-margin-top: calc(48px + var(--bn-4)); }
-.pricing-rest .pricing-filterbar { margin-bottom: 0; }
 
 /* THE SUMMARY LINE: the rest of the list, closed, in one line. */
 .pricing-summary {

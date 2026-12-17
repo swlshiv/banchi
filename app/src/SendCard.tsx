@@ -410,8 +410,8 @@ function OwedTakeOffsLine({
     )
   }
 
-  /* SEVERAL: one line and a fold; each entry has its own press, and there is no press for all. Open, the list floats over the worklist
-     (`.send-moves`), so the bar keeps its height. */
+  /* SEVERAL: one line and a fold; each entry has its own press, and there is no press for all. Open, the list is drawn by `Disclosed`: in a
+     side sheet, or in the page's flow. */
   /* THE TOTAL IS WHAT TCGPLAYER STILL LISTS: an entry that was taken off, or already matched, leaves it. */
   const left = shown.reduce((sum, entry) => (['matches', 'sent'].includes(viewOfEntry(entry)) ? sum : sum + ownedCopies(entry)), 0)
   const accepted = shown.reduce((sum, entry) => {
@@ -494,7 +494,7 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
 
 /** KEPT SUGGESTIONS THE PRESS CHANGED, on one compact line: a price that moved a few cents since the person loaded the list
  *  (sent at the fresh one), and a suggestion left out because it changed further or is gone. The sentence counts and the fold
- *  names (`MovesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
+ *  names (`Disclosed`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
  *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both kinds of left-out row: a
  *  Needs-you row is unticked, a Suggested row is ticked again by default at its new price. */
 function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
@@ -1163,6 +1163,7 @@ export function SendCard({
   const [downloadOpen, setDownloadOpen] = useState(false)
   /* THE BAR IS ONE LINE AT EVERY WIDTH: the press, the "N copies" disclosure, Download and Refresh. What each opens is drawn by `Disclosed`. */
   const [copiesOpen, setCopiesOpen] = useState(false)
+  const copiesPress = useRef<HTMLButtonElement | null>(null)
   const [split, setSplit] = useState(false)
   const [takingBack, setTakingBack] = useState(false)
   const [dismissing, setDismissing] = useState(false)
@@ -1253,6 +1254,12 @@ export function SendCard({
       }
     })()
   }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, liveMoves, confirmed, onSent])
+
+  /* A DOWNLOAD THAT FAILS CLOSES ITS SHEET: the refusal, its Retry and the prices to send again draw in the card under the bar, which
+     a sheet's scrim would hide, and a press on the scrim only closes the sheet. */
+  useEffect(() => {
+    if (failure !== null) setDownloadOpen(false)
+  }, [failure])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -1472,6 +1479,7 @@ export function SendCard({
         <Button
           variant="ghost"
           iconRight={copiesOpen ? 'chevronUp' : 'chevronDown'}
+          ref={copiesPress}
           className="send-door send-copies"
           aria-expanded={copiesOpen}
           onClick={() => setCopiesOpen((open) => !open)}
@@ -1500,7 +1508,10 @@ export function SendCard({
         <div
           className="send-carries"
           onClick={(event) => {
-            if ((event.target as HTMLElement).closest('button, a') !== null) setCopiesOpen(false)
+            if ((event.target as HTMLElement).closest('button, a') === null) return
+            setCopiesOpen(false)
+            /* THE PANEL'S OWN PRESS LEAVES WITH IT, so focus goes to the press that opened it, not to the page's body. */
+            window.setTimeout(() => copiesPress.current?.focus(), 0)
           }}
         >
           {details}
@@ -1544,10 +1555,10 @@ export function SendCard({
               ))}
             </span>
           )}
+          {/* WHAT A DOWNLOAD TOOK OFF TCGPLAYER IS SAID INSIDE THE SHEET, beside the files: outside it, the scrim would hide it. */}
+          {sent !== null && sent.kind === 'download' ? <TookOff taken={sent.taken_off} download /> : null}
         </div>
       </Disclosed>
-
-      {sent !== null && sent.kind === 'download' ? <TookOff taken={sent.taken_off} download /> : null}
 
       {offered.length > 0 ? (
         <ResendPrices rows={offered} busy={busy} onSend={() => resend(offered)} />

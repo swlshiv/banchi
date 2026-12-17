@@ -3765,7 +3765,7 @@ export function Pricing() {
                     setNeedsAll(true)
                   }}
                 >
-                  {`Show ${needsGroup.total - needsGroup.rows.length} more that need you`}
+                  {`Show ${needsGroup.total - needsGroup.rows.length} more`}
                 </Button>
               )}
             </section>
@@ -4279,14 +4279,14 @@ function RowDetails(props: RowProps) {
             </>
           )}
           <dt>
-            Market <Kbd>M</Kbd>
+            Market {DISCLOSURE === 'in-place' ? <Kbd>M</Kbd> : null}
           </dt>
           <dd>
             {sku.snap.market === null ? '—' : <Money value={Number(sku.snap.market)} />}
             {age === null ? null : <span className="pricing-ref-age"> {age}</span>}
           </dd>
           <dt>
-            Lowest <Kbd>L</Kbd>
+            Lowest {DISCLOSURE === 'in-place' ? <Kbd>L</Kbd> : null}
           </dt>
           <dd>{sku.snap.low === null ? '—' : <Money value={Number(sku.snap.low)} />}</dd>
           {range === false ? null : (
