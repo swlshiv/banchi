@@ -61,7 +61,7 @@ card's photo is taken.
   gap reads off the file.
 - **The dispenser log.** The dealer records connect, chooser canceled, connect failed (the error name),
   connected, link lost, every command sent or failed, every reply as received (awaited or not) and every
-  stop of a dealing run with its reason code (`StopReason`). It starts at the first Connect of the page
+  stop of a dealing run with its reason code (`StopReason`). It starts at the first Connect of the page,
   needs no armed motion, and outlives leaving the Capture screen. **Save trace** puts it in the trace file as `dispenser`, on the frame clock;
   an entry from before arming has a negative `t`. With no frames the button reads "dispenser log".
   Cost: memory only, about two entries a card, at most `DEALER_LOG_MAX`, no request and no storage.
