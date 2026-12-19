@@ -3369,6 +3369,8 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     """`POST /inventory/<box>/<index>/take-off` — take the excess live copies of a master_set card's
     SKU off TCGplayer, on the owner's yes (`confirm`).
 
+    `cid` aims the press at the card the screen showed.
+
     D100's phantom take-off, exactly: a fresh live read; the size is live minus on hand, less the
     copies sold since that read, never above live; at 0 or below nothing is sent and the answer is
     `matches`. Else ONE row, `Add to Quantity` minus the size, price unchanged, pushed with
@@ -3376,6 +3378,7 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     made live. The store waits for the live check, as the hold take-off's does. A failed push leaves
     the retirement standing, and the card is never touched.
     """
+    Store().read().inventory.aimed_card(box, index, payload.get("cid"))
     _, card = _master_card(box, index)
     if not card.sku:
         raise PipelineRefusal(

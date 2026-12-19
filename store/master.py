@@ -354,6 +354,35 @@ class CardNotFound(ValueError):
     """`move_card` was asked to move a position holding no record."""
 
 
+class AimRefused(ValueError):
+    """A write that names a card by its position did not name the card that is there.
+
+    Carries the position, never words: the server's `_dispatch` says the place (D259).
+    `Inventory.aimed_card` is the one check that raises these.
+    """
+
+    def __init__(self, box, index=None) -> None:
+        super().__init__(f"the write did not name the card at {box}/{index}")
+        self.box = box
+        self.index = index
+
+
+class CidRequired(AimRefused):
+    """The write carried no `cid`."""
+
+
+class NoCardThere(AimRefused, CardNotFound):
+    """No card sits at the position the write names."""
+
+
+class CardUnnamed(AimRefused):
+    """The stored card holds no `cid`, so nothing can be matched against it (D172)."""
+
+
+class CardChanged(AimRefused):
+    """The position holds a different card from the one the write names."""
+
+
 class CardNotSold(ValueError):
     """`record_photo_reclaimed` was asked about a card that has not sold (D89)."""
 
@@ -2012,6 +2041,38 @@ class Inventory:
         # IN THE BOX'S ORDER (D294): by each card's own order key.
         out.sort(key=lambda row: (row[2].order_key, row[0]))
         return out
+
+    def aimed_card(self, box, index, cid) -> Card:
+        """The card at `box`/`index`, only if it is the card `cid` names.
+
+        THE ONE AIM CHECK for every write that names a card by its position: a position can
+        come to hold another card (a mid-box delete, an undo then a capture, a reused box
+        number), and `cid` is the one id that follows the card (D172). Call it inside the
+        write's own lock, before the state refusals, so a stale screen is told the card
+        changed. A move's tombstone (`moved:<cid>`) names the card that left it.
+
+        Raises `CidRequired`, `NoCardThere`, `CardUnnamed` or `CardChanged`.
+        """
+        if not isinstance(cid, str) or not cid:
+            raise CidRequired(box, index)
+        card = self.cards.get(position_key(box, index))
+        if card is None:
+            raise NoCardThere(box, index)
+        if not card.cid:
+            raise CardUnnamed(box, index)
+        if card.cid != cid and not (
+            card.cid.startswith(MOVED_CID_PREFIX)
+            and card.cid[len(MOVED_CID_PREFIX):].split("@", 1)[0] == cid
+        ):
+            raise CardChanged(box, index)
+        return card
+
+    def aimed_cards(self, box, indices: Sequence[int], cids) -> List[Card]:
+        """`aimed_card` for a list of positions: `cids` holds one `cid` per index, in the
+        same order. Every one must hold, so a refusal writes nothing."""
+        if not isinstance(cids, list) or len(cids) != len(indices):
+            raise CidRequired(box)
+        return [self.aimed_card(box, index, cid) for index, cid in zip(indices, cids)]
 
     # ------------------------------------------------------------ the order key (D294)
 

@@ -1910,7 +1910,9 @@ def follow_moved(
         card = inventory.cards.get(at)
     if card is None:
         return None, "its move link points at no card"
-    if not name or card.cid != name:
+    try:
+        inventory.aimed_card(card.box, card.index, name)
+    except master.AimRefused:
         return None, "the card at the end of its move link has another name"
     if digest and photos.digest_of(card.cid) not in (None, digest):
         return None, "the card at the end of its move link has another photograph"

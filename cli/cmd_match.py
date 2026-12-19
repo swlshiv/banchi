@@ -34,6 +34,7 @@ from identify import match, sweep
 from pipeline import join
 from store import db
 from store import files as store_files
+from store import master
 from store import photos
 from store.cache import ENGINE_MATCHER
 from store.session import Store
@@ -231,13 +232,11 @@ def _export_for(game: str, *, fresh: bool = False):
 def _still_here(inventory, card, key) -> bool:
     """THE CARD MAY HAVE CHANGED WHILE IT WAS READ: gone, no longer captured, re-shot (a new
     capture id) or renamed (a new cid). Then the answer is about bytes that no longer stand there."""
-    now = inventory.cards.get(key)
-    return (
-        now is not None
-        and now.state == "captured"
-        and now.capture_id == card.capture_id
-        and now.cid == card.cid
-    )
+    try:
+        now = inventory.aimed_card(card.box, card.index, card.cid)
+    except master.AimRefused:
+        return False
+    return now.state == "captured" and now.capture_id == card.capture_id
 
 
 def _adopt(target, accepted, meta, paths, session, *, rehearsal=False):
@@ -543,7 +542,6 @@ def audit(say, *, write: bool = False) -> int:
 def _audit_locked(say, write: bool) -> int:
     from pipeline import games
     from pipeline.routing import FREE_READER_DISAGREES
-    from store import master
     from store.queues import QueueEntry
 
     os.nice(10)  # the sweep's own level: the capture server and the feeder come first
@@ -587,8 +585,11 @@ def _audit_locked(say, write: bool) -> int:
     if write and found:
         with Store().write() as writable:  # the only lock, held for the write alone
             for result, card, path in found:
-                now = writable.inventory.cards.get(result.key)
-                if (now is None or now.state in master.TERMINAL_STATES or now.cid != card.cid
+                try:
+                    now = writable.inventory.aimed_card(card.box, card.index, card.cid)
+                except master.AimRefused:
+                    continue
+                if (now.state in master.TERMINAL_STATES
                         or (now.read_name, now.read_number) != (card.read_name, card.read_number)
                         or result.key in writable.review.entries):
                     continue  # changed since the read: the answer is about another card or photograph
