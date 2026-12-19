@@ -364,6 +364,8 @@
 .capture-section-val span { min-width: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .capture-section-val.is-empty strong,
 .capture-section-val.is-default strong { color: var(--bn-ink-3); font-weight: 400; }
+/* A stale pick's sentence takes the second line, so it covers nothing and moves nothing (D313). */
+.capture-section-val > span.capture-refused { color: var(--bn-danger); }
 .capture-row-lg:has(.capture-box-val.is-empty) { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1.5px var(--bn-accent); }
 .capture-row-lg:has(.capture-box-val.is-empty) .capture-row-icon { color: var(--bn-accent); }
 /* UX-137: declared AFTER `:has(.is-empty)` so an empty box still gets a visible hover
@@ -391,20 +393,6 @@
    flow and sizes it, and its own open field overlays it without moving the shutter or the
    blocker list below (docs/specs/subbox-capture.md §5). */
 .capture-section-slot { position: relative; min-height: 40px; }
-/* FINDING 7 (D118): the stale-pick fallback sentence overlays the space below the row rather
-   than adding to the slot's own flow height — matching `.capture-open-pinned`'s own trick just
-   above, an appearing/clearing note must never move `.capture-controls` under the operator's
-   hand. Opaque for the same reason that class is: it sits OVER what would otherwise show
-   through, not beside it. */
-.capture-section-note {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  background: var(--bn-surface);
-  padding-top: var(--bn-2);
-}
 /* The closed row while the field is open: still in flow (it is what sizes the slot), but
    invisible and out of the tab order — the pinned overlay above it is what the operator
    sees and reaches. `visibility`, not `display: none`, is the whole trick: a hidden element
