@@ -53,7 +53,6 @@ from harness.tests.t7.common import (
     _spawn_server,
     attempt,
     capture_payload,
-    cid_at,
     command,
     error_code,
     hermetic,
