@@ -1993,6 +1993,33 @@ def check_master_take_off(checks: Checks) -> None:
             "A COPY SOLD AFTER THE LIVE READ IS NOT TAKEN OFF AGAIN: live 3, on hand 1, one sold since: one copy",
         )
 
+    # ------------------------------------------------ a card replaced between the live read and the posting is refused
+    with _case(checks, "card replaced after the read"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        portal["rows"].clear()
+        aimed = cid_at(3, 3)
+
+        def replace_card():
+            # The position's card is swapped for another, as a move-in leaves it: the cid the press
+            # aimed by no longer names the card that stands there. The same plant `undo_built_on`
+            # makes on a moved card's cid (`snapshot.inventory.cards[...].cid = ...`).
+            with Store().write() as snapshot:
+                snapshot.inventory.cards[master.position_key(3, 3)].cid = "replaced-after-the-read"
+
+        refused = None
+        with _after_call(send_routes, "_fetch_live", replace_card):
+            try:
+                send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": aimed})
+            except master.AimRefused as caught:
+                refused = caught
+        checks.equal(
+            type(refused).__name__, "CardChanged",
+            "THE TAKE-OFF AIMS AGAIN WHERE IT POSTS: a card replaced after the live read is refused",
+        )
+        checks.ok(not portal["rows"], "and nothing reaches TCGplayer")
+        checks.equal(_take_off_postings(), [], "and no take-off posting is written")
+
     # ------------------------------------------------ a push that ends unknown leaves the card and the take-off standing
     with _case(checks, "send unknown"), send_portal() as portal, synced_home():
         _settled_live(checks, portal)
@@ -2327,6 +2354,8 @@ def check_master_take_off_mutants(checks: Checks) -> None:
         (
             "posting: recorded after the push, not at the file",
             "        with Store().write() as writable:\n"
+            "            # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.\n"
+            "            writable.inventory.aimed_card(box, index, card.cid)\n"
             "            writable.postings.record(\n"
             "                sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price\n"
             "            )\n"
@@ -2335,6 +2364,9 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             "        raise\n"
             "    try:\n"
             "        answer = _push_and_publish(directory, record, \"\")\n",
+            "        with Store().write() as writable:\n"
+            "            # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.\n"
+            "            writable.inventory.aimed_card(box, index, card.cid)\n"
             "    except Exception:\n"
             "        shutil.rmtree(directory, ignore_errors=True)\n"
             "        raise\n"
