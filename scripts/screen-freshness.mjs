@@ -354,6 +354,8 @@ const RECORDED = {
     'unconfirmedPriceUndo', 'unconfirmedRestore', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
     // The card preview's address: `photoUrl` plus `crop=card`. A string, no request.
     'previewUrl',
+    // The `CardAim` off a row: what a card write is aimed with. An object, no request.
+    'cardAim',
   ],
 }
 

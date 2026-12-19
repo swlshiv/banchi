@@ -597,8 +597,8 @@ export function refusalToast(err: unknown, title?: string) {
  * THE SLOT ROUTE IS THE FALLBACK AND IT IS NOT DEPRECATION THEATRE. `runs/<n>/pricing.json`
  * holds 3,629 position records across 12 immutable files, 0 of which carry a cid, and
  * `#/pricing?run=<n>` is the screen that draws them — so a row whose cid the wire did not
- * carry (a run's frozen positions, a queue entry, a code-card ledger line, an order pick, a
- * deck built from box records alone) addresses the slot, exactly as it always did. The call
+ * carry (a run's frozen positions, a duplicate code's other positions, a deck built from box
+ * records alone) addresses the slot, exactly as it always did. The call
  * sites that do that say so in a comment beside the call; none of them is an oversight.
  *
  * A `cid` THE ROUTE CANNOT SERVE FALLS BACK RATHER THAN 404ING, and the test is the route's
@@ -1368,11 +1368,10 @@ async function cardWrite(
   body: Record<string, unknown>,
   method: 'POST' | 'PUT' = 'POST',
 ): Promise<unknown> {
-  return request(cardPath(root, at.box, at.index, action), {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...body, cid: at.cid }),
-  })
+  const path = cardPath(root, at.box, at.index, action)
+  const init = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, cid: at.cid }) }
+  /* The verb is a literal in each call: `scripts/screen-freshness.mjs` reads it to know a write. */
+  return method === 'PUT' ? request(path, { method: 'PUT', ...init }) : request(path, { method: 'POST', ...init })
 }
 
 /**

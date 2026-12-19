@@ -932,13 +932,9 @@ export function Codes() {
                             ) : (
                               <a
                                 key={i}
-                                /* THE SLOT ROUTE: a code-card ledger line carries no `cid`
-                                   (D172). `codes/ledger.py:Entry` is its own record — the
-                                   code, its state, `box`, `index`, `photo` and
-                                   `photo_sha256` — and it has never held the card record's
-                                   name. NOR IS ITS `photo_sha256` ONE: that is the digest of
-                                   the file as it stands, which a re-shoot moves, where a
-                                   `cid` is frozen at issue and does not. */
+                                /* THE SLOT ROUTE: a duplicate's other positions carry no `cid`
+                                   (`codes/ledger.py` `Entry`'s `duplicate_positions` holds `box`,
+                                   `index` and `photo`). */
                                 href={photoUrl(p.box, p.index) ?? undefined}
                                 target="_blank"
                                 rel="noreferrer"
