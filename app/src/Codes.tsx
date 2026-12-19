@@ -299,15 +299,20 @@ function ProductTable({ rows }: { readonly rows: readonly { product: string; dis
 
 /* A CLAIM IS AIMED AT THE CARD, AND A LEDGER LINE CARRIES NO `cid`. So each box holding an unclaimed code is read with the
  * ledger: `GET /codes` stays a ledger read, and its budget is no store read. One box at a time, so this is never a burst.
- * A box that will not read leaves its codes with no `cid`, and the server refuses their claim. */
-async function unclaimedCids(ledger: CodeLedger): Promise<ReadonlyMap<string, string>> {
+ * A box that will not read leaves its codes with no `cid`, and `failure` is why: the screen says that, and sends no claim. */
+async function unclaimedCids(ledger: CodeLedger): Promise<{ cids: ReadonlyMap<string, string>; failure: Failure | null }> {
   const boxes = new Set(ledger.entries.flatMap((e) => (e.state === 'held' && !e.product && e.box !== null ? [e.box] : [])))
   const cids = new Map<string, string>()
+  let failure: Failure | null = null
   for (const box of boxes) {
-    const read = await getInventoryBox(box).catch(() => null)
-    for (const [key, card] of Object.entries(read?.cards ?? {})) if (card.cid) cids.set(key, card.cid)
+    try {
+      const read = await getInventoryBox(box)
+      for (const [key, card] of Object.entries(read.cards)) if (card.cid) cids.set(key, card.cid)
+    } catch (err) {
+      failure = describeFailure(err)
+    }
   }
-  return cids
+  return { cids, failure }
 }
 
 /* ==================================================================================================== */
@@ -316,6 +321,7 @@ export function Codes() {
   const [ledger, setLedger] = useState<CodeLedger | null>(null)
   /** The card at each `box/index` of a box with unclaimed codes, read with the ledger. */
   const [cids, setCids] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const [boxFailure, setBoxFailure] = useState<Failure | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
   /* A failure to READ the ledger is the page's, not a sheet's: it is drawn as an empty state
      with the way back in it, and never inside a task sheet. */
@@ -376,7 +382,9 @@ export function Codes() {
       .catch(() => setBoxes((held) => held ?? []))
     try {
       const [ledgerNext, lotsNext] = await Promise.all([getCodes(), getLots()])
-      setCids(await unclaimedCids(ledgerNext))
+      const aims = await unclaimedCids(ledgerNext)
+      setCids(aims.cids)
+      setBoxFailure(aims.failure)
       setLedger(ledgerNext)
       setLots(lotsNext.lots)
       setLoadFailure(null)
@@ -450,6 +458,10 @@ export function Codes() {
   const fixProduct = useCallback(
     async (box: number, cards: readonly CardAim[], product: string, named: string) => {
       if (product === '') return
+      if (boxFailure !== null && cards.some((card) => card.cid === '')) {
+        setFailure(boxFailure)
+        return
+      }
       setBusy(true)
       setPending(`fix-${box}`)
       try {
@@ -481,7 +493,7 @@ export function Codes() {
         setPending(null)
       }
     },
-    [load, boxes],
+    [load, boxes, boxFailure],
   )
 
   const runPreview = useCallback(async () => {
@@ -824,6 +836,17 @@ export function Codes() {
         <div className="codes-failure bn-anim-pop">
           <Notice tone={failureTone(loadFailure)} title={loadFailure.message} code={loadFailure.code || undefined}>
             The screen is showing codes as they were last read.
+          </Notice>
+          <Button variant="ghost" size="sm" icon="refresh" busy={retrying} disabled={retrying} onClick={() => void retry()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
+
+      {boxFailure !== null && ledger !== null ? (
+        <div className="codes-failure bn-anim-pop">
+          <Notice tone={failureTone(boxFailure)} title={boxFailure.message} code={boxFailure.code || undefined}>
+            A box could not be read, so its unclaimed codes cannot be claimed yet.
           </Notice>
           <Button variant="ghost" size="sm" icon="refresh" busy={retrying} disabled={retrying} onClick={() => void retry()}>
             Try again

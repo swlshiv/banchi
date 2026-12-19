@@ -229,9 +229,10 @@ def _export_for(game: str, *, fresh: bool = False):
     return None
 
 
-def _still_here(inventory, card, key) -> bool:
+def _still_here(inventory, card) -> bool:
     """THE CARD MAY HAVE CHANGED WHILE IT WAS READ: gone, no longer captured, re-shot (a new
-    capture id) or renamed (a new cid). Then the answer is about bytes that no longer stand there."""
+    capture id) or renamed (a new cid). Then the answer is about bytes that no longer stand there.
+    A card with no `cid` cannot be checked, so nothing is written on it (`Inventory.aimed_card`)."""
     try:
         now = inventory.aimed_card(card.box, card.index, card.cid)
     except master.AimRefused:
@@ -332,7 +333,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
                     session.sets[path] = sorted({str(r.get(tcgcsv.SET_COLUMN) or "") for r in export.rows} - {""})
                     session.stamp[path] = stamps[path]
             snap = store.read()
-            ready = [r for r in live if _still_here(snap.inventory, meta[r.key][0], r.key)]
+            ready = [r for r in live if _still_here(snap.inventory, meta[r.key][0])]
             adopted = _adopt(snap, ready, meta, paths, session, rehearsal=True)
             if priced and (adopted or session.recover):
                 run = session.open_run()
@@ -355,14 +356,14 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
         with store.write() as writable:
             if resolved is not None and (
                 any(_stamp(p) != stamps[p] for p in paths.values())
-                or [r.key for r in ready if not _still_here(writable.inventory, meta[r.key][0], r.key)]
+                or [r.key for r in ready if not _still_here(writable.inventory, meta[r.key][0])]
             ):
                 continue  # something moved since the prep: nothing written, prepare again
             ok = [r for r in (ready if resolved is not None else live)
-                  if _still_here(writable.inventory, meta[r.key][0], r.key)]
+                  if _still_here(writable.inventory, meta[r.key][0])]
             for result in results:
                 if not (result.accepted and result.payload is not None) and _still_here(
-                    writable.inventory, meta[result.key][0], result.key
+                    writable.inventory, meta[result.key][0]
                 ):
                     noted[result.key] = meta[result.key][1]
             accepted = len(ok)

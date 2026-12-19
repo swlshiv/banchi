@@ -3287,13 +3287,17 @@ def _master_card(box: int, index: int):
         raise PipelineRefusal(
             HTTPStatus.NOT_FOUND, "card_not_found", "No card at that place. A take-off is pressed on a card that exists."
         )
+    _require_master_set(card)
+    return snapshot, card
+
+
+def _require_master_set(card) -> None:
     if card.state != master.RETIRED or card.retire_reason != master.MASTER_SET:
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "not_master_set",
             "Only a card retired for the master set can be taken off TCGplayer from here. Nothing was sent.",
         )
-    return snapshot, card
 
 
 def _has_session() -> bool:
@@ -3378,8 +3382,8 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     made live. The store waits for the live check, as the hold take-off's does. A failed push leaves
     the retirement standing, and the card is never touched.
     """
-    Store().read().inventory.aimed_card(box, index, payload.get("cid"))
-    _, card = _master_card(box, index)
+    card = Store().read().inventory.aimed_card(box, index, payload.get("cid"))
+    _require_master_set(card)
     if not card.sku:
         raise PipelineRefusal(
             HTTPStatus.CONFLICT, "sku_unknown",
@@ -3478,6 +3482,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
         # on disk and before the push, the gate `emit` keeps for a send. A failed store write
         # removes the file, so no file goes out without its posting.
         with Store().write() as writable:
+            # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.
+            writable.inventory.aimed_card(box, index, card.cid)
             writable.postings.record(
                 sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price
             )

@@ -6093,6 +6093,13 @@ def do_move_sections_batch(payload: dict) -> dict:
                 raise BadRequest(HTTPStatus.BAD_REQUEST, "draft_invalid", "Each move needs the box it starts from.") from None
             if move_kind == "section":
                 _reject_unknown(move, MOVE_BATCH_SECTION_STEP_FIELDS)
+                # THE DIGESTS ARE A SECTION STEP'S AIM, so a box the draft never drew has none.
+                if inventory.box(move_box) is not None and move_box not in pre_state and move_box not in created_boxes:
+                    raise BadRequest(
+                        HTTPStatus.CONFLICT, "draft_stale",
+                        f"{inventory.box_title(move_box)} was not on the map as drawn, so nothing was moved. "
+                        f"The map shows it as it is now.",
+                    )
                 step = _move_sections_core(snapshot, inventory, move_box, move, check_freshness=False)
             else:
                 _reject_unknown(move, MOVE_BATCH_RANGE_STEP_FIELDS)
