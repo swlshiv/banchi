@@ -31,6 +31,7 @@ import {
   reclaimBoxPhotos,
   releaseBoxListings,
   updateBox,
+  cardAim,
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
@@ -383,6 +384,15 @@ export function BoxOps({
   /* Every card picked is the whole box, so the write sends no list. */
   const selection = narrowed === null || narrowed.length === everyIndex.length ? [] : narrowed
   const emptyPick = narrowed !== null && narrowed.length === 0
+  /* A write that names cards carries each one's `cid`, off the same rows the picker drew. */
+  const picked = () => {
+    const chosen = new Set(selection)
+    return pool.flatMap((section) =>
+      section.cards
+        .filter((card) => chosen.has(card.index))
+        .map((card) => cardAim({ box: record.box, index: card.index, cid: card.cid })),
+    )
+  }
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
@@ -439,7 +449,7 @@ export function BoxOps({
       return
     }
     const result = await write(() =>
-      afterWrite(() => applyBoxClaims(record.box, patch, selection.length > 0 ? [...selection] : undefined)),
+      afterWrite(() => applyBoxClaims(record.box, patch, selection.length > 0 ? picked() : undefined)),
     )
     if (result !== null) {
       setClaimed(result)
@@ -473,7 +483,7 @@ export function BoxOps({
     setSectionTrouble(null)
     const result = await write(() =>
       afterWrite(() =>
-        moveCards(record.box, selection.length > 0 ? [...selection] : null, toBox, {
+        moveCards(record.box, selection.length > 0 ? picked() : null, toBox, {
           div: sectionDiv as string,
           layoutToken: moveTargetToken as string,
         }),

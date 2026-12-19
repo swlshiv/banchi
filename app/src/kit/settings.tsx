@@ -220,7 +220,7 @@ export function SettingsEditor({
 export type PickGroup = {
   readonly key: string
   readonly title: string
-  readonly cards: readonly { readonly index: number; readonly label: string; readonly departed?: boolean }[]
+  readonly cards: readonly { readonly index: number; readonly label: string; readonly departed?: boolean; readonly cid?: string | null }[]
 }
 
 /* THE ITEMS A SETTING REACHES, PICKED BESIDE THE ACT (D314, picked inside the sheet; the list

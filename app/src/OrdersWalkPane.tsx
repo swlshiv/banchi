@@ -27,7 +27,7 @@ import { SectionTitle } from './SectionTitle'
 import { isEditableTarget } from './keys'
 import { cancel, queueWrite, sayQueued, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
-import { ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSale, walkPlan } from './server'
+import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSale, walkPlan } from './server'
 import type { Failure } from './server'
 import type {
   InventoryCard,
@@ -629,9 +629,9 @@ export function newestWalkSale(): { readonly copyKey: string } | null {
 
 /** Is a reversal of this pull already in the line, queued behind its write or out? `U` skips that pull in the hub's `pulls`
  *  while this says yes, so a second press never queues a second reversal of the same copy. */
-export function walkReversalHeld(captureId: string): boolean {
+export function walkReversalHeld(cid: string): boolean {
   for (const sale of lineSales.values()) {
-    if (!sale.gone && sale.target.capture_id === captureId && (sale.undoAfter || sale.phase === 'undoing')) return true
+    if (!sale.gone && sale.target.cid === cid && (sale.undoAfter || sale.phase === 'undoing')) return true
   }
   return false
 }
@@ -1134,7 +1134,7 @@ export function useOrderWalk({
       })
       return
     }
-    const target: PullTarget | null = copy.capture_id === null ? null : { box: copy.place.box, index: copy.place.index, capture_id: copy.capture_id }
+    const target: PullTarget | null = copy.capture_id === null ? null : cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid })
     if (target === null) return
     const place = copy.place.label === null ? null : sayPlace(copy.place.label)
     /* STRICTLY LATER THAN EVERY RECEIPT BEFORE IT, on any mount, so two presses in one millisecond still rank. */
@@ -1208,7 +1208,7 @@ export function useOrderWalk({
   const undoRecordedTarget = (target: PullTarget): boolean => {
     const copyKey = `${target.box}/${target.index}`
     const receipt = receiptsRef.current.get(copyKey)
-    if (receipt === undefined || receipt.phase !== 'recorded' || receipt.target.capture_id !== target.capture_id) return false
+    if (receipt === undefined || receipt.phase !== 'recorded' || receipt.target.cid !== target.cid) return false
     noteUndoPressedBy(copyKey)
     queueReversal(copyKey, receipt)
     return lineSales.has(copyKey)

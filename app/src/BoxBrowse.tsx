@@ -40,6 +40,7 @@ import {
   undoSale,
   failureTone,
   SALE_BUILT_ON,
+  cardAim,
 } from './server'
 import { BoxIdentity, BoxOps, ClaimEditor, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
@@ -1424,7 +1425,7 @@ export function BoxBrowse({
       const url = String(reader.result)
       const imageBase64 = url.slice(url.indexOf(',') + 1)
       const captureId = newCaptureId()
-      afterWrite(() => reshootPhoto(row.card.box, row.card.index, imageBase64, captureId))
+      afterWrite(() => reshootPhoto(cardAim(row.card), imageBase64, captureId))
         .then(() => {
           setReshot((held) => ({ ...held, [row.key]: captureId }))
           setReshootBusy(null)
@@ -1979,6 +1980,7 @@ export function BoxBrowse({
         const name = nameOf(row.card)
         return {
           index: row.card.index as number,
+          cid: row.card.cid,
           label: name === null ? rowSlot(row) : `${rowSlot(row)} ${name}`,
           departed: hasDeparted(row.card),
         }
@@ -3190,7 +3192,7 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      await afterWrite(() => updateCard(row.card.box, row.card.index, patch))
+      await afterWrite(() => updateCard(cardAim(row.card), patch))
       toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${row.key}: ${Object.keys(patch).join(', ')}` })
       setOpen(null)
     } catch (err) {
@@ -3205,10 +3207,7 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      /* The capture id is the aim, sent exactly as the record holds it, null included. */
-      const result: RemoveResult = await afterWrite(() =>
-        removeCardInPlace(row.card.box, row.card.index, row.card.capture_id),
-      )
+      const result: RemoveResult = await afterWrite(() => removeCardInPlace(cardAim(row.card)))
       toast({
         kind: 'ok',
         icon: 'trash',
@@ -3249,7 +3248,7 @@ function CardOps({
        * §11.9): a true reversal is always "<what it undid> undone", the same words
        * `Inventory.tsx` uses for the identical write reached from its own screen. */
       if (row.card.state === 'sold') {
-        const result: SaleResult = await afterWrite(() => undoSale(row.card.box, row.card.index))
+        const result: SaleResult = await afterWrite(() => undoSale(cardAim(row.card)))
         toast({
           kind: 'ok',
           icon: 'undo',
@@ -3260,7 +3259,7 @@ function CardOps({
           ttlMs: 12000,
         })
       } else {
-        await afterWrite(() => undoRetire(row.card.box, row.card.index))
+        await afterWrite(() => undoRetire(cardAim(row.card)))
         toast({
           kind: 'ok',
           icon: 'undo',
@@ -3303,7 +3302,7 @@ function CardOps({
       // sigil-ok: a store key, the same shape `resurrect`'s own label above draws and the
       // same reason (D92) — this card is not in a slot to count, same as that one.
       const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
-      const result = await afterWrite(() => saleStillHere(row.card.box, row.card.index))
+      const result = await afterWrite(() => saleStillHere(cardAim(row.card)))
       const orderNote =
         result.order_effect === 'filled_by_hand'
           ? ' The order it was pulled for is now marked filled by hand.'

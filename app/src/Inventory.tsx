@@ -11,6 +11,7 @@ import type {
   SearchCopy,
   SearchGroup,
   SectionDetail,
+  CardAim,
 } from './types'
 import type { Failure, MoveSection } from './server'
 import {
@@ -33,6 +34,7 @@ import {
   unconfirmedCopyWrite,
   unconfirmedSale,
   type Unconfirmed,
+  cardAim,
 } from './server'
 import { BoxBrowse, type Row } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
@@ -266,6 +268,8 @@ type Receipt = {
   key: string
   box: number
   index: number
+  /** The card this receipt's write reached: every way back aims at it. */
+  cid: string
   place: string
   said: string
   canUndo: boolean
@@ -274,7 +278,7 @@ type Receipt = {
    *  tombstone (`box`/`index` above) and refuses `move_built_on` once either box has changed
    *  again. The remedy then is an ordinary `moveCard`, aimed at THIS location, back to `box`
    *  (`server.ts:moveCard`'s own doc comment). */
-  current?: { box: number; index: number; captureId: string | null }
+  current?: CardAim
   /** MASTER-SET RETIREMENT ONLY: the card's name and where its TCGplayer take-off stands, which
    *  the receipt's toast offers the press for (`TakeOffLine`). */
   takeOff?: { name: string; state: MasterTakeOff }
@@ -492,7 +496,7 @@ function InventoryWalk({
       action: receipt.canUndo ? { label: 'Undo', onPress: () => doUndoRef.current(receipt) } : undefined,
       extra:
         receipt.takeOff === undefined ? undefined : (
-          <TakeOffLine box={receipt.box} index={receipt.index} name={receipt.takeOff.name} start={receipt.takeOff.state} toastId={toastId} />
+          <TakeOffLine at={cardAim(receipt)} name={receipt.takeOff.name} start={receipt.takeOff.state} toastId={toastId} />
         ),
     })
     toastId.current = id
@@ -508,15 +512,14 @@ function InventoryWalk({
 
       const seat = {
         key: copy.key,
-        box: copy.place.box,
-        index: copy.place.index,
+        ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
         const reversible = canTakeBack(
           await afterWrite(async () => {
             try {
-              return await markSold(copy.place.box, copy.place.index)
+              return await markSold(cardAim(seat))
             } catch (err) {
               /* A SALE THAT GOT NO ANSWER MAY HAVE COMMITTED, AND ANOTHER DEVICE'S SALE OR RETIREMENT HAS: either way the
                  re-read `afterWrite` starts next brings the departure back. The row is held first, so that read cannot
@@ -576,14 +579,13 @@ function InventoryWalk({
 
       const seat = {
         key: copy.key,
-        box: copy.place.box,
-        index: copy.place.index,
+        ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
         const result = await afterWrite(async () => {
           try {
-            return await retireCard(copy.place.box, copy.place.index, reason)
+            return await retireCard(cardAim(seat), reason)
           } catch (err) {
             /* AS THE SALE: a retire that got no answer may have committed, and the re-read `afterWrite` starts next brings
                the departure back. The row is held first, so that read cannot fold it away under a search (D313, D181). */
@@ -641,13 +643,13 @@ function InventoryWalk({
     async (copy: SearchCopy, toBox: number, section: MoveSection, sectionLabel: string) => {
       if (busyKey !== null) return
       setBusyKey(copy.key)
-      const seat = { key: copy.key, box: copy.place.box, index: copy.place.index }
+      const seat = { key: copy.key, ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }) }
       setMoveRefused(null)
       setMoveTrouble(null)
       try {
         const result = await afterWrite(async () => {
           try {
-            return await moveCard(copy.place.box, copy.place.index, copy.capture_id, toBox, section)
+            return await moveCard(cardAim(seat), toBox, section)
           } catch (err) {
             /* AS THE SALE: a move that got no answer may have committed (D313, D181). */
             if (gotNoAnswer(err)) holdRank(copy.key)
@@ -665,7 +667,7 @@ function InventoryWalk({
           said: `Moved to ${where}`,
           canUndo: true,
           note: renumberNote(copy.place),
-          current: { box: result.new_box, index: result.new_index, captureId: result.card.capture_id },
+          current: cardAim({ box: result.new_box, index: result.new_index, cid: result.card.cid }),
         })
       } catch (err) {
         const code = refusalCode(err)
@@ -710,10 +712,10 @@ function InventoryWalk({
        * that. Only the move undo's own response carries the restored place. */
       let restoredPlace: string | null = null
       try {
-        if (receipt.kind === 'sale') await afterWrite(() => undoSale(receipt.box, receipt.index))
-        else if (receipt.kind === 'retirement') await afterWrite(() => undoRetire(receipt.box, receipt.index))
+        if (receipt.kind === 'sale') await afterWrite(() => undoSale(cardAim(receipt)))
+        else if (receipt.kind === 'retirement') await afterWrite(() => undoRetire(cardAim(receipt)))
         else {
-          const result = await afterWrite(() => undoMove(receipt.box, receipt.index))
+          const result = await afterWrite(() => undoMove(cardAim(receipt)))
           restoredPlace = result.card.place?.label ?? null
         }
       } catch (err) {
@@ -729,7 +731,7 @@ function InventoryWalk({
         if (receipt.kind === 'move' && refusalCode(err) === MOVE_BUILT_ON && receipt.current !== undefined) {
           const at = receipt.current
           try {
-            const result = await afterWrite(() => moveCard(at.box, at.index, at.captureId, receipt.box))
+            const result = await afterWrite(() => moveCard(at, receipt.box))
             movedBack = true
             movedBackTo = result.card.label === undefined ? null : sayPlace(result.card.label)
           } catch (remedyErr) {

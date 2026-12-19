@@ -14,7 +14,9 @@ import {
   scanCodes,
   type Failure,
   failureTone,
+  cardAim,
 } from './server'
+import type { CardAim } from './types'
 import type {
   BoxRecord,
   CodeEntry,
@@ -429,12 +431,12 @@ export function Codes() {
    * and steps over sold and retired records, naming them — both land in the receipt below.
    */
   const fixProduct = useCallback(
-    async (box: number, indices: readonly number[], product: string, named: string) => {
+    async (box: number, cards: readonly CardAim[], product: string, named: string) => {
       if (product === '') return
       setBusy(true)
       setPending(`fix-${box}`)
       try {
-        const claimed = await applyBoxClaims(box, { product }, [...indices])
+        const claimed = await applyBoxClaims(box, { product }, cards)
         const reread = await scanCodes({ box, preview: false })
         setFailure(null)
         const stepped =
@@ -663,7 +665,7 @@ export function Codes() {
    * refused by both lanes over a plausible wrong one, and a pre-filled picker is exactly the
    * thoughtless press that ruling exists to prevent. */
   const unclaimedFix = useMemo(() => {
-    const byBox = new Map<number, number[]>()
+    const byBox = new Map<number, Map<number, CardAim>>()
     const claimedIn = new Map<number, Map<string, number>>()
     let adrift = 0
     for (const e of ledger?.entries ?? []) {
@@ -679,12 +681,12 @@ export function Codes() {
         adrift += 1
         continue
       }
-      const held = byBox.get(e.box)
-      if (held === undefined) byBox.set(e.box, [e.index])
-      else held.push(e.index)
+      const held = byBox.get(e.box) ?? new Map<number, CardAim>()
+      held.set(e.index, cardAim({ box: e.box, index: e.index, cid: e.cid }))
+      byBox.set(e.box, held)
     }
     const boxes = [...byBox.entries()]
-      .map(([box, indices]) => {
+      .map(([box, held]) => {
         const ranked = [...(claimedIn.get(box) ?? new Map<string, number>()).entries()].sort(
           (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
         )
@@ -692,13 +694,13 @@ export function Codes() {
         const display = top === undefined ? null : ledger?.products.find((p) => p.key === top[0])?.display
         return {
           box,
-          indices: [...new Set(indices)].sort((a, b) => a - b),
+          cards: [...held.values()].sort((a, b) => a.index - b.index),
           company: top === undefined || !display ? null : { display, count: top[1] },
         }
       })
       /* Biggest first: one press clears the most codes. Ties by box number, so the order is
          stable across a reload rather than the map's insertion order. */
-      .sort((a, b) => b.indices.length - a.indices.length || a.box - b.box)
+      .sort((a, b) => b.cards.length - a.cards.length || a.box - b.box)
     return { boxes, adrift }
   }, [ledger])
 
@@ -1002,7 +1004,7 @@ export function Codes() {
                           <li key={row.box} className="codes-fix-row">
                             <div className="codes-fix-where">
                               <span className="codes-fix-box" data-typed>{boxName(row.box, boxes)}</span>
-                              <span className="codes-fix-n">{count(row.indices.length, 'unclaimed code')}</span>
+                              <span className="codes-fix-n">{count(row.cards.length, 'unclaimed code')}</span>
                               {row.company === null ? null : (
                                 <span className="codes-fix-company">
                                   the other {count(row.company.count, 'code')} in this box say {row.company.display}
@@ -1038,9 +1040,9 @@ export function Codes() {
                                 icon="check"
                                 busy={working}
                                 disabled={busy || chosen === ''}
-                                onClick={() => void fixProduct(row.box, row.indices, chosen, entry?.display ?? chosen)}
+                                onClick={() => void fixProduct(row.box, row.cards, chosen, entry?.display ?? chosen)}
                               >
-                                Apply to {count(row.indices.length, 'code')}
+                                Apply to {count(row.cards.length, 'code')}
                               </Button>
                             </div>
                           </li>

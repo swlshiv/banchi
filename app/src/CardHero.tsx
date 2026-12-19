@@ -61,7 +61,9 @@ import {
   undoConfirmIdentity,
   undoCorrectAnswer,
   refusalToast,
+  cardAim,
 } from './server'
+import type { CardAim } from './types'
 import type { BoxRecord, CandidateRow, CatalogLookup, InventoryCard, Listing, PricingPayload, SearchGroup } from './types'
 import './CardHero.css'
 
@@ -1098,8 +1100,8 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
     return label ? `${sayPlace(label)} — ${rest}` : rest.charAt(0).toUpperCase() + rest.slice(1)
   }
 
-  const runUndo = (atBox: number, atIndex: number) => {
-    void afterWrite(() => undoCorrectAnswer(atBox, atIndex))
+  const runUndo = (at: CardAim) => {
+    void afterWrite(() => undoCorrectAnswer(at))
       .then((result) => {
         setWritten({
           sku: result.sku,
@@ -1123,7 +1125,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
   const choose = (row: CandidateRow) => {
     if (busy) return
     setBusy(true)
-    afterWrite(() => correctAnswer(box, index, row.sku))
+    afterWrite(() => correctAnswer(cardAim(card), row.sku))
       .then((result) => {
         setOpen(false)
         setWritten({
@@ -1138,7 +1140,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
           icon: 'wand',
           title: 'Card corrected',
           body: `${result.card.name ?? row.name} — SKU ${result.previous_sku ?? '?'} → ${result.sku}`,
-          action: result.restores_to ? { label: 'Undo', onPress: () => runUndo(box, index) } : undefined,
+          action: result.restores_to ? { label: 'Undo', onPress: () => runUndo(cardAim(card)) } : undefined,
         })
       })
       .catch((err: unknown) => {
@@ -1151,8 +1153,8 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
   // `runUndo` above's own twin. `do_confirm_identity` always captures a full snapshot before
   // it writes, so a fresh confirm's own Undo is offered unconditionally below, unlike
   // `choose`'s `result.restores_to` check — this route has no such field to be null.
-  const runUndoConfirm = (atBox: number, atIndex: number) => {
-    void afterWrite(() => undoConfirmIdentity(atBox, atIndex))
+  const runUndoConfirm = (at: CardAim) => {
+    void afterWrite(() => undoConfirmIdentity(at))
       .then((result) => {
         setWritten({
           sku: result.sku,
@@ -1176,7 +1178,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
   const runConfirm = () => {
     if (confirmBusy) return
     setConfirmBusy(true)
-    afterWrite(() => confirmIdentity(box, index))
+    afterWrite(() => confirmIdentity(cardAim(card)))
       .then((result) => {
         setWritten({
           sku: result.sku,
@@ -1190,7 +1192,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
           icon: 'check',
           title: 'Listing confirmed',
           body: `${result.card.name ?? name ?? 'Card'} stays SKU ${result.sku}.`,
-          action: { label: 'Undo', onPress: () => runUndoConfirm(box, index) },
+          action: { label: 'Undo', onPress: () => runUndoConfirm(cardAim(card)) },
         })
       })
       .catch((err: unknown) => {
