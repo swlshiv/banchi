@@ -103,8 +103,8 @@ const SECTION_FRONT_KEY = ']'
 const SECTION_STEP_KEYS: readonly [string, string] = [SECTION_BACK_KEY, SECTION_FRONT_KEY]
 /** Why a stored pick was dropped. Each must fit the Section row's second line whole. */
 const STALE_PICK_NOTE: Record<'expired' | 'gone', string> = {
-  expired: 'Pick expired. Now the last section.',
-  gone: 'That section is gone. Now the last.',
+  expired: 'Your pick expired.',
+  gone: 'That section is gone.',
 }
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
