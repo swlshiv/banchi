@@ -2,8 +2,9 @@
 
 **Nothing on screen moves, is hidden or is blocked unless the person did it.** This holds for every
 screen and control. No element changes place or size unless the person moved it. A late read, a
-press, a re-read and a changed string are not the person. A press changes what is on screen, never
-where the rest of it is. The order of rows is part of where they are (D181, order is taken once).
+re-read and a changed string are not the person. Nor is a press, except one that asks to see more. A
+press changes what is on screen, never where the rest of it is, except as that press is allowed
+below. The order of rows is part of where they are (D181, order is taken once).
 
 Kind: process
 Home: app/tests/stability.spec.ts
@@ -11,8 +12,11 @@ Home: app/tests/stability.spec.ts
 **Nothing covers a control unless the person opened it.** A message the person did not ask for gets
 reserved space, or sits inside the thing it is about.
 
-**Not ruled:** whether a press that opens content in place may push down what lies below it. This
-record allows no such push. `docs/notes/d118-d313-narrowing-draft.md` holds the open draft.
+**A press that asks to see more opens under what was pressed, and may push down what is below it.**
+The pressed control, and everything above or beside it, stay still. In a task you repeat, the next
+thing you press never moves; if opening would move it, the content covers instead, or its room is
+kept ready. A press that writes, and any change the person did not ask for, moves and covers
+nothing.
 
 **One exception: the Review band sheet's title count.** The sheet titled "N Waiting for a Paid
 Look" (and its three siblings) shows the band's live count in its title, so the count updates when a
@@ -60,7 +64,8 @@ because Chrome judges it against the page viewport plus a margin of several scre
 - **One height for every card.** `.browse-band` has a fixed height in its two-column form, bounded by
   the viewport and never by the card. The copies list scrolls inside it and fades at its bottom edge.
   `.browse-shot` is `align-self: start`. The cost: a card with more copies than the band holds shows
-  about one and a half rows before it scrolls. This reopens if that is the wrong trade.
+  about one and a half rows before it scrolls. This reopens if that is the wrong trade. Stepping
+  cards is a repeated task, so the band keeps its room ready.
 - **A departed copy keeps its lens** (amends D68, a departed label names its record, and D41, an
   address is a rank and not a list). `PositionBar` keeps the mark mounted with `data-gone` and eases it out.
 - **The slot column is reserved before the sale.** `.browse-row-slotghost` holds the width of the
@@ -114,3 +119,6 @@ a loaded frame that changed from one that only loads differently.
 
 **NOT MECHANIZED:** that nothing covers, hides or blocks a control, and where an unasked message
 sits. A machine would need every screen state drawn and each control hit-tested in it.
+
+**NOT MECHANIZED:** that the next control of a repeated task stays still when a press opens content.
+`docs/notes/next-press-still-unchecked.md` holds the gap.
