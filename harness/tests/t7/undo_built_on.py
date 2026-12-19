@@ -1104,7 +1104,7 @@ def check_undo_until_built_on(checks: Checks) -> None:
             "7/2" not in after.cards
             and asdict(after.cards["6/2"]) == neighbor
             and asdict(after.cards["7/1"]) == stayer,
-            "and the transplant is gone, and nothing else in either box moved (D118)",
+            "and the transplant is gone, and nothing else in either box moved (D313)",
         )
         checks.equal(
             (getattr(home, "order", None), getattr(home, "order_key", None) is not None),

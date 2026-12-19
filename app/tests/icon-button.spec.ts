@@ -1,5 +1,5 @@
 // Protects: The icon button keeps its 40px hit area, unclipped tooltip, no ghost click after a long press, readable toast close and correct glyph size.
-// Governs: D118, D288
+// Governs: D313, D288
 import { test, expect } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { settleMotion } from './motionSettled'
@@ -18,7 +18,7 @@ declare global {
  *
  * EACH CASE WAS OBSERVED RED, ON THE REVIEW'S OWN MEASUREMENTS, BEFORE THIS FILE EXISTED:
  *   - the hit area: before round 2, the 40px floor was the whole box, so it grew a 34px field
- *     row (FLT-24) and the search field on the first keystroke (D118). `SD/review/kit-icons/
+ *     row (FLT-24) and the search field on the first keystroke (D313). `SD/review/kit-icons/
  *     fields.mjs` measured the growth; the fix moved the floor to a `::before`.
  *   - the tooltip inside a sheet: `SD/review/kit-icons/overlay.mjs` measured the overlay
  *     Close tooltip's own top landing at -14px, clipped by `.bn-sheet`'s `overflow: hidden`.
@@ -115,7 +115,7 @@ test('the tooltip shows on hover and on keyboard focus, and hides after a mouse 
   await expect(tip).toHaveCSS('opacity', '0')
 })
 
-test('showing the tooltip moves nothing else on the page (D118)', async ({ page }) => {
+test('showing the tooltip moves nothing else on the page (D313)', async ({ page }) => {
   const section = page.locator('[data-kit-section="icon-button"]')
   const btn = section.getByRole('button', { name: 'Retire' })
   await btn.scrollIntoViewIfNeeded()
@@ -149,7 +149,7 @@ test('the overlay Close tooltip is not clipped by the sheet, at 1440 and at 390'
     // The sheet/modal's own entrance animation (bn-dialog-in/bn-sheet-up, kit.css) still moves
     // the Close button under a transform for the first --bn-t-slow after it mounts. A hover
     // landing mid-animation loses the button out from under the pointer as it keeps sliding,
-    // which reads here as opacity climbing then reversing (fulfillment.spec.ts's own D118
+    // which reads here as opacity climbing then reversing (fulfillment.spec.ts's own D313
     // comment names the same shape of reading). settleMotion first, like that file does.
     await settleMotion(page)
     await close.hover()

@@ -298,7 +298,7 @@ test('the box header hides the same empty section too, and a move target still s
   await expect(options.nth(1)).toContainText('0 cards')
 })
 
-/* THE OWNER'S "REVERSE COUNT" MUST NOT COLLAPSE UNDER THE WALK'S OWN FEET (D118, D181): selling
+/* THE OWNER'S "REVERSE COUNT" MUST NOT COLLAPSE UNDER THE WALK'S OWN FEET (D313, D181): selling
  * the only card of a section empties it to `count: 0`, the same shape as a section that was
  * never filled — but the walk is standing on that exact card when the press happens, so its
  * section must stay drawn, on the ruler and in the header, through the sale. This is
@@ -551,7 +551,7 @@ async function openSale(page: Page): Promise<{ sell: () => void }> {
   }
 }
 
-test('selling the only card of a section keeps that section on the ruler and the header (D118, D181, F9)', async ({
+test('selling the only card of a section keeps that section on the ruler and the header (D313, D181, F9)', async ({
   page,
 }) => {
   await openSale(page)

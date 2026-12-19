@@ -1,5 +1,5 @@
 // Protects: The Capture section picker fills its row, steps with the bracket keys, sends S with the right section, falls back plainly on a stale pick, and never moves the shutter.
-// Governs: D118, D128, D164, D260, D264
+// Governs: D313, D128, D164, D260, D264
 import { expect, test, type Locator } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { stubMatched } from './routeFixtures'
@@ -13,7 +13,7 @@ import { afterPaint, settleMotion } from './motionSettled'
  * (docs/specs/subbox-capture.md §5). Lane A (the store, the server, the harness) is proved by
  * `harness/tests/t7_box_map.py:check_capture_into_section`; this file proves the SCREEN: the
  * picked section fills the Section row, `[`/`]` step it, S sends `after` and moves the pick,
- * a stale pick falls back with a plain sentence, and D118 holds (a pick or an S never moves
+ * a stale pick falls back with a plain sentence, and D313 holds (a pick or an S never moves
  * the shutter below it).
  *
  * THE CAMERA IS A CANVAS, exactly as `capture-undo.spec.ts` does it — `useCamera` needs to
@@ -311,7 +311,7 @@ function sectionRow(page: Page) {
   return page.locator('.capture-section-slot .capture-row').first()
 }
 
-/** Document-relative, never `boundingBox()` — D118's own measure (`capture-undo.spec.ts`
+/** Document-relative, never `boundingBox()` — D313's own measure (`capture-undo.spec.ts`
  *  carries the argument: viewport coordinates move with the scroll a field's opening causes,
  *  document coordinates do not). */
 async function place(page: Page, selector: string): Promise<{ top: number; height: number }> {
@@ -361,7 +361,7 @@ test('every capture sends the picked section, and the placed label reads it back
 /* REVIEWER'S FINDING (Lane J, item 2 follow-up): `patchSectionCount` moved the Section row's
  * own count up on every capture (the test above) but nothing ever moved it back down on an
  * undo — `undoBack` called `patchOnHand` alone. The Section row stayed at the count from a
- * card that no longer existed until the next `GET /boxes`, and D118's own "one number
+ * card that no longer existed until the next `GET /boxes`, and D313's own "one number
  * everywhere" ruling (item 2 of this same batch) then fanned that stale number out to the
  * header stat, the Box row and the stage foot too. Fixed by decrementing `patchSectionCount`
  * from the `UndoTarget`'s own `sectionDiv`, the same field the capture handler reads to
@@ -534,7 +534,7 @@ test('a stale pick falls back to the last section, with one plain sentence', asy
   await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('the last section')
 })
 
-test('the row does not move the shutter below it, on a pick or an S (D118)', async ({ page }) => {
+test('the row does not move the shutter below it, on a pick or an S (D313)', async ({ page }) => {
   await open(page)
   const atRest = await place(page, '.capture-shutter')
 
@@ -542,7 +542,7 @@ test('the row does not move the shutter below it, on a pick or an S (D118)', asy
   const withListOpen = await place(page, '.capture-shutter')
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
   const afterPick = await place(page, '.capture-shutter')
-  // THE POSITION IS D118'S OWN CONCERN, never the shutter's own rendered height — a longer
+  // THE POSITION IS D313'S OWN CONCERN, never the shutter's own rendered height — a longer
   // label on the row above it (a section's name, or "before section N") can shift Chromium's
   // own sub-pixel text rounding by a hair without moving anything at all.
   expect(afterPick.top).toBe(withListOpen.top)
