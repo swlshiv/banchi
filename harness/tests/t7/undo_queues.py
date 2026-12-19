@@ -1301,8 +1301,8 @@ def check_remove_and_box_delete(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_remove_card(3, 2, {}),
-            "capture_id_required",
-            "a remove without the target's capture_id refuses — the aim check is what "
+            "cid_required",
+            "a remove without the target's cid refuses — the aim check is what "
             "stops a replay from deleting the card that slid in",
         )
         refusal(
@@ -1317,14 +1317,17 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             "card_not_found",
             "a position holding no card refuses — there is nothing to shift onto",
         )
+        # The aim names the card by its cid (the photograph's digest, D172). 3/3 holds a
+        # different card, so its cid is a wrong aim for 3/2.
+        wrong_cid = Store().read().inventory.get("3/3").cid
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_remove_card(3, 2, {"capture_id": "r3"}),
-            "a WRONG capture_id refuses — a stale read of the box must not delete the "
+            lambda: capture_server.do_remove_card(3, 2, {"cid": wrong_cid}),
+            "a WRONG cid refuses — a stale read of the box must not delete the "
             "card that now sits at this index",
         )
         if caught is not None:
-            checks.equal(getattr(caught, "code", None), "capture_id_mismatch", "in its own code")
+            checks.equal(getattr(caught, "code", None), "card_changed", "in its own code")
         checks.equal(
             len(Store().read().inventory.cards), 5, "and a refused aim deleted nothing"
         )
@@ -1528,8 +1531,8 @@ def check_remove_and_box_delete(checks: Checks) -> None:
         # aim check is what notices.
         refusal(
             checks,
-            lambda: capture_server.do_remove_card(3, 2, {"capture_id": "r2"}),
-            "capture_id_mismatch",
+            lambda: capture_server.do_remove_card(3, 2, {"cid": target_cid}),
+            "card_changed",
             "replaying the remove refuses — the neighbor that slid in is not the card "
             "the request describes",
         )

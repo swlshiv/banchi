@@ -1810,14 +1810,17 @@ def check_move_again_after_a_committed_move(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(6, capture_id="cap-61"))
         capture_server.do_capture(capture_payload(7))
         mover = Store().read().inventory.cards["6/1"]
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+        setup = _refusal_text(
+            lambda: capture_server.do_move_card(6, 1, {"cid": mover.cid, "to_box": 7, **back_of(7)})
+        )
+        checks.equal(setup, None, "the first move, aimed by the card's cid, is accepted")
         refused = _refusal_text(
-            lambda: capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+            lambda: capture_server.do_move_card(6, 1, {"cid": mover.cid, "to_box": 7, **back_of(7)})
         )
         checks.equal(
             refused and refused[0],
-            "capture_id_mismatch",
-            "UN-14: a second Move aimed at the copy's own capture id is refused on the aim, not read as a move",
+            "card_changed",
+            "UN-14: a second Move aimed at the copy's own cid is refused on the aim, not read as a move",
         )
         checks.equal(
             refused and refused[1],
