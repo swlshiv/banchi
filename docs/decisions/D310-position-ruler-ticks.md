@@ -9,7 +9,7 @@ the pitch is 10 and the numbers fall every 50 (`rulerTicksOf`).
 **One set of lines.** The ruler's old comb (a 1-2-5 ladder of teeth) is deleted, and the ticks
 replace it. The section strip above draws section boundaries as chips, a different instrument,
 and is unchanged. The pin, the filled cell and the end labels are unchanged. The ruler's height
-is unchanged (D155, D118): the numbers sit in the top band, the end labels at mid-height.
+is unchanged (D155, D313): the numbers sit in the top band, the end labels at mid-height.
 
 **A chip names the card.** A small accent chip beside the pin shows the card's number. It uses
 `--bn-accent` and `--bn-on-accent`, so both themes read. It sits at mid-height, under the tick

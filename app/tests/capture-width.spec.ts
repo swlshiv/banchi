@@ -1,5 +1,5 @@
 // Protects: The Capture screen leaves no unused horizontal band inside its page frame at 1440 and 820.
-// Governs: D118, D195, D197
+// Governs: D313, D195, D197
 import { expect, test, type Page } from '@playwright/test'
 import { card, sealEveryTest, settleAnimations } from './shell'
 import { setViewport } from './phoneSwitch'

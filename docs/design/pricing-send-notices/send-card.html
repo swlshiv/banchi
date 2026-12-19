@@ -1609,13 +1609,13 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 /* ---- IconButton ------------------------------------------------------------
    ONE BOX, PAINTED AT ITS OWN FACE SIZE (28px at rest) — round 2's fix, option (a): the
    visual box used to sit at a 40px floor, which broke FLT-24 (one height in a field row),
-   grew `SearchField` on the first keystroke (D118), and read wrong against `.bn-sort-dir`'s
+   grew `SearchField` on the first keystroke (D313), and read wrong against `.bn-sort-dir`'s
    own field edge. `app/src/kit/index.tsx` sizes `.bn-icon-btn` itself per `size` (inline
    style, the FACE_PX table) — this file no longer sets a width or height on it at all. The
    40px thumb floor (D117) is `::before`: `max(40px, 100%)`, centred over the real box, so it
    never grows past 40px once the box itself is already 40 (`size="xl"`) and never shrinks the
    floor below it otherwise. A `::before` expands the CLICKABLE region without existing in
-   layout, the same way `base.css` never lets `:hover`/`:active` move anything (D118). */
+   layout, the same way `base.css` never lets `:hover`/`:active` move anything (D313). */
 .bn-icon-btn {
   position: relative;
   display: inline-flex;
@@ -1656,7 +1656,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
    inherits directly now that it is a plain child — no second rule needed to reach it. */
 
 /* A small count at the corner — a filter bar's active-facet count. `position: absolute` and
-   drawn outside the flow, so its arrival moves nothing else (D118). The count is
+   drawn outside the flow, so its arrival moves nothing else (D313). The count is
    `aria-hidden`; the caller's own `name` prop is what carries it to a screen reader. */
 .bn-icon-count {
   position: absolute;
@@ -2412,7 +2412,7 @@ span.bn-slot { display: inline-block; }
   overflow-wrap: anywhere;
 }
 
-/* A ONE-LINE ANSWER DRAWS EXACTLY THE SLOT'S MINIMUM, AT EVERY WIDTH (D118). A compact notice, and
+/* A ONE-LINE ANSWER DRAWS EXACTLY THE SLOT'S MINIMUM, AT EVERY WIDTH (D313). A compact notice, and
    any notice inside `StatusSlot`, is a grid whose rows have known heights: the sentence runs at a
    20px line, and "What the server said" and an action sit in a row one `--bn-control-h-sm` tall,
    which the thumb floor raises to 40 on a phone and a coarse pointer. So the slot's minimum is
@@ -2465,7 +2465,7 @@ span.bn-slot { display: inline-block; }
 }
 
 /* ---- the status slot (Page) ---------------------------------------------------------------
-   AT LEAST one notice high whether or not a notice is in it (D118), and that height is exactly
+   AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
    what the one-line notice above draws at this tier. */
 .bn-status-slot {
   position: relative;
@@ -3254,7 +3254,7 @@ img.bn-crop[data-cropped='true'] {
 /* ---- FilterCount: "12 of 40 cards, filtered by …" and a Clear press ---------------------------- */
 /* CENTERED IN A LINE HELD AT THE CONTROL FLOOR, never on the Clear press's baseline: on a phone
    the press is 40px, and a baseline row put the words where the press put them, so they moved
-   when the last filter cleared and the press went (D118). */
+   when the last filter cleared and the press went (D313). */
 .bn-filtercount {
   display: flex;
   align-items: center;
@@ -3396,7 +3396,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-pick-label { flex: none; font-weight: 500; color: var(--bn-ink-3); }
 /* THE VALUE SLOT IS AS WIDE AS THE WIDEST VALUE IT CAN SHOW. Every possible value sits in the
    one grid cell, all but the current one invisible, so a pick changes the words and never the
-   width (D118). The cap above still holds: past it, the current value ellipsizes. */
+   width (D313). The cap above still holds: past it, the current value ellipsizes. */
 .bn-pick-slot {
   flex: 1 1 auto;
   display: grid;
@@ -3443,7 +3443,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-fchip-more { font-weight: 500; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 /* It is an IconButton now (D288): its own box, colour and hover paint are
    `.bn-icon-btn` in kit.css. This rule only places it — centred over the trigger's own
-   chevron slot, so revealing it changes no width (D118), the reason it was absolute here
+   chevron slot, so revealing it changes no width (D313), the reason it was absolute here
    before IconButton existed. */
 .bn-fchip-clear { position: absolute; top: 0; bottom: 0; right: var(--bn-2); margin: auto 0; }
 /* `.bn-fchip-clear` and `.bn-sort-dir` match `.bn-pick`/`Select`'s own height beside them
@@ -3460,7 +3460,7 @@ img.bn-crop[data-cropped='true'] {
    the button's own reported centre missed it every time, landing on `.bn-pick` instead, and
    the same margin-based centring below fixed it outright. `top: 0; bottom: 0; margin: auto 0`
    centres the same way with no `transform`, so there is no separate compositor layer to
-   mis-hit. `.bn-fchip-clear` is drawn OVER the pick trigger's own chevron slot (D118, the
+   mis-hit. `.bn-fchip-clear` is drawn OVER the pick trigger's own chevron slot (D313, the
    comment above); only its height changes there, never its width, so it never overlaps the
    label. */
 
@@ -4170,7 +4170,7 @@ span.pricing-thumb { cursor: default; }
 
 /* ---- the price field: 40px tall, sized for "$999.99" (UX-002), money in the mono face ------- */
 .pricing-price { display: flex; flex-direction: column; align-items: stretch; gap: var(--bn-0-5); min-width: 0; }
-/* ONE HEIGHT FOR THE PRICE CELL IN EVERY STATE (D118): a held row, a typed one and one carrying
+/* ONE HEIGHT FOR THE PRICE CELL IN EVERY STATE (D313): a held row, a typed one and one carrying
    a note stand exactly as tall, so no state moves the rows under it. */
 .pricing-list .pricing-price { height: calc(var(--bn-8) + var(--bn-4)); justify-content: flex-start; }
 .pricing-field {
@@ -4256,7 +4256,7 @@ span.pricing-thumb { cursor: default; }
   color: var(--bn-ink-2);
   font-weight: 600;
 }
-/* THE NOTE NEVER MOVES THE PILL (D118, and the owner's review, 2026-09-26): `.pricing-price`
+/* THE NOTE NEVER MOVES THE PILL (D313, and the owner's review, 2026-09-26): `.pricing-price`
    reserves ONE FIXED HEIGHT for every answer state — locked, held, typed, suggested — so the
    pill (or the field) always starts at the same top edge whether or not a note draws under
    it. See `.pricing-list .pricing-price` above: `justify-content: flex-start` inside that

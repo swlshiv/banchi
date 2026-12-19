@@ -1,5 +1,5 @@
 // Protects: The kit data primitives and the shared search matcher give the right output and draw right at four widths in both themes.
-// Governs: D118, D195, D288
+// Governs: D313, D195, D288
 import { test, expect, type Page } from '@playwright/test'
 
 import { sealEveryTest, settleAnimations } from './shell'
@@ -503,7 +503,7 @@ test('Clear all and the count line Clear leave focus on something that stays', a
 })
 
 /* ============================================================================================
- * D118: a pick moves nothing.
+ * D313: a pick moves nothing.
  * ============================================================================================ */
 
 for (const width of [1440, 390] as const) {

@@ -60,7 +60,7 @@ Edge cases:
   only primary. Inventory's row "Mark sold" is ICON. The phone bar "Mark sold" is WORDS. A
   list of per-row primaries is not "the only primary". Each row's press is ICON and does not
   use the primary tone.
-- **Meaning changes by state.** Use one footprint (D118).
+- **Meaning changes by state.** Use one footprint (D313).
   - A toggle of one act (Hold/Release, Reveal/Hide, Collapse/Expand) uses `pressed`. Change
     the label and the icon together, never the icon alone.
   - When the act itself changes (Mark sold, then Undo — Value my stock, then Refresh), decide
@@ -195,7 +195,7 @@ that owns the screen:**
 1. **Orders Mark sold as an icon, with a broken Undo.** Undo on Orders refuses today (UX-195,
    HOR-07). The fix is in the later undo session. **The owner accepted this risk**: Orders'
    PickLine and RowAction convert to `sold` now, ahead of that fix.
-2. **D118 slot sizes.** Inventory reserves 137x28 for the Mark sold and Retire pair. Two
+2. **D313 slot sizes.** Inventory reserves 137x28 for the Mark sold and Retire pair. Two
    40x40 targets make each row 12px taller. That fights UX-206 and UX-169, which want a
    taller walk. `IconButton`'s own answer: draw the face at 28px, extend the hit area to
    40px. Where two hit areas overlap in a dense row, that is the inventory lane's own call.

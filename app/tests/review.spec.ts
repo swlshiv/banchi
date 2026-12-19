@@ -1,5 +1,5 @@
 // Protects: Review shows the photograph beside the choices and lets the owner resolve each card in the queue.
-// Governs: D23, D24, D28, D32, D77, D118, D218
+// Governs: D23, D24, D28, D32, D77, D313, D218
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest, settleAnimations, stubStore } from './shell'
@@ -766,7 +766,7 @@ test('control: a U pressed while a reversal is out sends nothing, and the next a
 })
 
 /* U takes a press while an answer is out, and the receipt it reverses must not move for it. The
- * queued words draw where they take no row space (D329, D118), so the Undo keeps its x from the
+ * queued words draw where they take no row space (D329, D313), so the Undo keeps its x from the
  * press to the queued state. The box is read after the entry motion has settled, so a reading is
  * a position and not a frame of a transition. */
 test('U during a held answer leaves the receipt Undo where it was', async ({ page }) => {
@@ -797,7 +797,7 @@ test('U during a held answer leaves the receipt Undo where it was', async ({ pag
   await expect.poll(() => posts().filter((s) => (s.body as { undo?: boolean } | null)?.undo === true).length, 'the queued U sends its reversal on release').toBe(1)
 })
 
-test('finding #10 (the Opus review round) — the receipt reserves its own row, and nothing else moves (D118)', async ({
+test('finding #10 (the Opus review round) — the receipt reserves its own row, and nothing else moves (D313)', async ({
   page,
 }) => {
   /* Review used to draw the same receipt twice: `.review-tray`'s own reserved row in the
@@ -1079,7 +1079,7 @@ function whatMoved(before: Record<string, Placed>, after: Record<string, Placed>
 }
 
 /** Sampled twice, 75ms apart, until two reads agree — `confirm-identity.spec.ts`'s own
- *  `settled()`, read for the before and after samples the D118 sweep below takes. */
+ *  `settled()`, read for the before and after samples the D313 sweep below takes. */
 async function settled(page: Page, tries = 40): Promise<Record<string, Placed>> {
   let last = await outsideThePanel(page)
   for (let i = 0; i < tries; i += 1) {
@@ -1091,7 +1091,7 @@ async function settled(page: Page, tries = 40): Promise<Record<string, Placed>> 
   return last
 }
 
-test('"Show N More" adds rows below and moves nothing outside the card panel (D118)', async ({
+test('"Show N More" adds rows below and moves nothing outside the card panel (D313)', async ({
   page,
 }) => {
   await openWide(page)
@@ -1967,7 +1967,7 @@ test('after a spend the band reads again and stops offering the claimed cards', 
   await expect(press(page)).toHaveCount(0)
 })
 
-/* A REFUSED PRESS MOVES NOTHING (D118). The refusal is a toast, never a notice that grows the
+/* A REFUSED PRESS MOVES NOTHING (D313). The refusal is a toast, never a notice that grows the
  * band, so the card under review stays where it was. */
 test('a refused press says so in a toast and moves nothing', async ({ page }) => {
   await waiting(page, 12)

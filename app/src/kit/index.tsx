@@ -135,7 +135,7 @@ export function QueuedNote({ id, children }: { readonly id?: string; readonly ch
    `.bn-sort-dir` field-edge floor everywhere else — this is that fix (the orchestrator's
    ruling, round 2, option a). The pseudo-element expands the CLICKABLE region past the
    painted box without moving anything, the same way base.css never lets `:hover`/`:active`
-   touch layout (D118). Reuses `button`'s own D50 cursor/response/press floors for free (a
+   touch layout (D313). Reuses `button`'s own D50 cursor/response/press floors for free (a
    bare-tag selector in base.css).
 
    `label` is BOTH the tooltip text and, when `name` is not given, the accessible name. `name`
@@ -189,8 +189,8 @@ export function QueuedNote({ id, children }: { readonly id?: string; readonly ch
 
    `pressed` marks a toggle of one act (Hold/Release, Reveal/Hide) with `aria-pressed`, tinted
    like `Chip`'s own pressed state — change the label AND the icon together on a toggle, never
-   the icon alone (D118). `badge` draws a small count at the corner, `aria-hidden` and
-   `pointer-events: none`, so its arrival moves nothing (D118) — the accessible name for a
+   the icon alone (D313). `badge` draws a small count at the corner, `aria-hidden` and
+   `pointer-events: none`, so its arrival moves nothing (D313) — the accessible name for a
    badged control is the caller's job (`name`), because only the caller knows the right
    phrasing ("Filters, 3 on"). `kbd` also sets `aria-keyshortcuts`, so the key survives in the
    accessible name's own metadata even though it is drawn only in the tooltip, not the face. */
@@ -236,10 +236,10 @@ export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'chi
   readonly tone?: 'danger'
   readonly busy?: Busy
   /** A toggle of one act: Hold vs. Release, Reveal vs. Hide. Change the label and the icon
-   *  together with it, never the icon alone (D118). */
+   *  together with it, never the icon alone (D313). */
   readonly pressed?: boolean
   /** A small count at the corner — a filter bar's active-facet count. Never moves the layout
-   *  (D118): it is `position: absolute`, drawn outside the flow. Pass `name` too: the count
+   *  (D313): it is `position: absolute`, drawn outside the flow. Pass `name` too: the count
    *  is `aria-hidden` and never reaches the accessible name by itself. */
   readonly badge?: number | string
   /** A keycap, shown inside the tooltip beside the label and set as `aria-keyshortcuts` on
@@ -791,7 +791,7 @@ export function EmptyState({
  *  one press away for a bug report and never in plain view (UX-038).
  *
  *  `compact` draws one line that fits `StatusSlot`, and the disclosure opens OVER the page, so
- *  the answer to a press moves nothing below it (D118). `action` is one control beside the
+ *  the answer to a press moves nothing below it (D313). `action` is one control beside the
  *  sentence: a retry, a way forward. */
 export function Notice({
   tone = 'info',

@@ -457,7 +457,7 @@ The band has four figures in four equal columns. Three of them become one `butto
 - The `button` wraps the existing number and label, with the number above the label. Its name is the count and its label, "12 waiting for a paid look". It is a real `button`, not a `role="button"` on a `div`.
 - The cursor is a pointer, from the floor in `base.css`. Hover lifts the surface one step with an inset `box-shadow`. Hover moves no layout. The label takes `--bn-ink-2`. A chevron icon from the kit shows at rest at the label's end. A count then reads as a door before the hand is on it. The button is 40 px tall or more (a thumb press, CLAUDE.md).
 - Focus is the global `:focus-visible` ring from `base.css`, inset so the band's edge does not clip it. Enter and Space press it. Tab order is the counts above zero and the "N need a set named" line, left to right. Then "Read the N left", then "Back to Capture".
-- A press dips by `translate`, as the floor says (D118, a press changes what is on screen). It never moves the figures.
+- A press dips by `translate`, as the floor says (D313, a press changes what is on screen). It never moves the figures.
 - While the band is not loaded, the counts are `disabled` and keep their size. The sheet never opens on a count the band has not read.
 - The button carries `aria-haspopup="dialog"` and `aria-expanded` while its sheet is open. Focus returns to the same count on close, through the kit's `useReturnFocus`.
 - No new key binding is added, so nothing enters `SHORTCUTS` in `app/src/keys.ts`.

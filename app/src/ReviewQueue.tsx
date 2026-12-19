@@ -905,7 +905,7 @@ export function ReviewQueue() {
    * a second tab can never buy the same cards twice. THIS REF IS THE DOUBLE-PRESS GUARD ON THE
    * SCREEN: a second press before the first answers sends nothing. The receipt's count is the
    * server's own `started[0].cards`, never the strip's N. A refusal is a toast, so it moves
-   * nothing on the screen (D118). */
+   * nothing on the screen (D313). */
   const spending = useRef(false)
   const [spendBusy, setSpendBusy] = useState(false)
   const identifyNow = useCallback(async (scope: readonly string[]) => {
@@ -1634,7 +1634,7 @@ export function ReviewQueue() {
       title="Review"
       /* NO HEADER DOOR (finding #10, the Opus review round, `docs/specs/undo.md` §11.12): the
          in-body Tray below already reserves its own row and moves nothing when it mounts
-         (D118). A second, unreserved `PageUndo` here drew the same receipt twice and was the
+         (D313). A second, unreserved `PageUndo` here drew the same receipt twice and was the
          one pushing every row below it down 56px on the first answer of a session. Dropped. */
       lede={
         <span className="review-progress" aria-live="polite">
@@ -1689,7 +1689,7 @@ export function ReviewQueue() {
             <IconButton
               icon="list"
               label="Queue"
-              /* The badge is aria-hidden (D118), so the count reaches a screen reader
+              /* The badge is aria-hidden (D313), so the count reaches a screen reader
                  through `name` only — the same pattern `kit/filters.tsx`'s own trigger
                  uses for its active-facet count. */
               name={`Queue, ${everyone.length}`}
@@ -1866,7 +1866,7 @@ function Tray({
                 second verb competing with "Closed". */}
             {receipt.outcome === undefined ? null : <span className="review-receipt-outcome">{receipt.outcome}</span>}
             {/* THE WORDS OF A QUEUED UNDO (D329), inside the text span that already takes the row's spare width: the Undo keeps its
-                place (D118), and the label gives way before the words do. */}
+                place (D313), and the label gives way before the words do. */}
             {queued?.key === receipt.key && receipt.undoable ? <QueuedNote id="review-queued-note">{sayQueued(queued.ahead)}</QueuedNote> : null}
           </span>
           {/* NO CLOCK (UN-5): the drain bar is gone, because this row does not fade with a
@@ -2548,7 +2548,7 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
   // cut off i should see all rows that matched unless it's an egregious amount ... or a
   // 'show 10 more' etc"). The server sends every match up to its own egregious ceiling
   // (`CATALOG_EGREGIOUS_LIMIT`); `revealed` is how many of THOSE rows this press has
-  // uncovered, never a second network round trip — D118: a press adds rows below and
+  // uncovered, never a second network round trip — D313: a press adds rows below and
   // moves nothing above it. Reset per search, so an earlier reveal never survives a typed
   // query it does not belong to.
   const [revealed, setRevealed] = useState(MAX_KEYED_CANDIDATES)

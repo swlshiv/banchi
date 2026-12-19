@@ -4,10 +4,9 @@ This spec holds the screen-stability rule and the mechanisms that break it. It g
 reusable fix pattern per mechanism, the audit's findings, and how a check enforces each class.
 The fix lanes are built. §7 lists what was fixed and the rows still open.
 
-Governing decisions: D118 (a press changes what is on screen), D50 (feedback is the product's),
-D195 (same-role buttons share a width), D197 (a page is anchored to the shell inset). The
-`load-stability` lane's decision, D313 (nothing on screen moves unless the person moved it; a
-loading area holds its loaded size), owns class A.
+Governing decisions: D313 (nothing on screen moves unless the person moved it; a press changes
+what is on screen; a loading area holds its loaded size, class A), D50 (feedback is the product's),
+D195 (same-role buttons share a width), D197 (a page is anchored to the shell inset).
 
 ## 1. The rule
 
@@ -15,9 +14,14 @@ loading area holds its loaded size), owns class A.
 their own action at that spot.** A read, a timer, a font, an image, a scrollbar, a banner or a
 toast never moves content the person did not touch.
 
+D313, the screen stability record, holds what a press may move.
+
 - "At that spot" is the pressed control and the region it owns: a disclosure opening under its
   own header, a list re-sorting under its own sort control, a marker sliding along its own
-  track. Content outside that region holds still.
+  track. Content outside that region holds still, with one exception. A press that asks to see
+  more may push down what is below it. Nothing above or beside the pressed control moves.
+- In a repeated task, the next button never moves. A press that writes moves nothing and covers
+  no control.
 - An action that needs a read holds its old frame until the new one is ready. It never draws an
   intermediate frame of another size.
 - One press gives at most one layout change. Two layout changes inside 300 ms after one press is
@@ -202,7 +206,7 @@ font, an image, a scrollbar, a banner or a toast never moves content (this spec)
 | Class | Check | Mechanized? |
 |---|---|---|
 | A | `app/tests/stability.spec.ts` (D313, nothing moves unless the person moved it). It must stop excluding `#/fulfillment`, or a Fulfillment-only case must cover S1. | Yes |
-| B, C, C′, E | New rows in `app/tests/stability.spec.ts`. A press registry beside `ROUTES` (to be built, in the same spec) names each screen's primary presses and keys. The spec runs each press at 1440 and 820 and sums `layout-shift` entries including `hadRecentInput`. It leaves out sources inside the pressed control's own region and inside `.bn-toasts`. It fails a sum of 0.005 or more, and it fails two entries inside 300 ms after one press. A new screen with no registry entry fails. Exceptions are a shrinking allow list (D280). | Yes |
+| B, C, C′, E | New rows in `app/tests/stability.spec.ts`. A press registry beside `ROUTES` (to be built, in the same spec) names each screen's primary presses and keys. The spec runs each press at 1440 and 820 and sums `layout-shift` entries including `hadRecentInput`. It leaves out sources inside the pressed control's own region and inside `.bn-toasts`, and, for a see-more press, sources below it. It names each repeated task's next button, and that button holds still even below a see-more press. It fails a sum of 0.005 or more, and it fails two entries inside 300 ms after one press. A new screen with no registry entry fails. Exceptions are a shrinking allow list (D280). | Yes |
 | D | A spec refuses `/status`, asserts the banner shows, and asserts 0 shift on `.bn-view`. A toast case sends three receipts and asserts the first toast's rect holds. | Yes |
 | F | A `docs-audit` row asserts `scrollbar-gutter: stable` on `html` in `base.css`. The spec above also runs once with classic bars forced. | Yes |
 | G | A `docs-audit` row asserts a preload link for each face in `app/index.html` and a metric fallback in `fonts.css`. A spec with fonts held 2 s asserts a sum under 0.001. | Yes |

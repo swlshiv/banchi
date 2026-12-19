@@ -1,5 +1,5 @@
 // Protects: Every control shows the right cursor, response and press behavior, and no press or hover moves the layout.
-// Governs: D43, D50, D70, D110, D118
+// Governs: D43, D50, D70, D110, D313
 import { test, expect } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { routesFromNav } from './routes'
@@ -192,7 +192,7 @@ sealEveryTest({ store: true })
  * A POINTER STATE MAY REPAINT A CONTROL. IT MAY NOT RE-LAY IT OUT.
  *
  * The owner's report, 2026-09-07: "I am getting a lot of screen shake when I am in inventory and
- * am marking something sold, things should not be moving around when I hit buttons". D118 is the
+ * am marking something sold, things should not be moving around when I hit buttons". D313 is the
  * entry, and this is the half of it that is not about one screen: the three floors above answer
  * what a control SAYS to the pointer and the finger, and nothing answered what the PAGE does
  * around it.
@@ -564,7 +564,7 @@ test('no screen spells the press dip as a transform — the floor owns it', asyn
 })
 
 
-/* THE DIP AND THE SQUEEZE LAND ON THE SAME FRAME (D118). `base.css`'s press floor is deliberately
+/* THE DIP AND THE SQUEEZE LAND ON THE SAME FRAME (D313). `base.css`'s press floor is deliberately
  * not transitioned — its own comment says adding `translate` to the response floor's list "would
  * put 120ms of lag between the finger and the feedback" — and `.bn-btn` then transitioned
  * `transform`, which is where its `scale(0.99)` lives. So every button in the product dropped 1px

@@ -1175,7 +1175,7 @@ export function Fulfillment() {
             </Button>
           )}
           {/* THE WORDS OF A QUEUED UNDO (D329), in the strip the X already keeps above the receipt: out of the flow, so the
-              sheet does not grow on the press (D118). */}
+              sheet does not grow on the press (D313). */}
           {!newest.canUndo || queued?.key !== newest.card.key ? null : (
             <QueuedNote id="ff-queued-note-sheet">{sayQueued(wordsFor(queued.ahead))}</QueuedNote>
           )}

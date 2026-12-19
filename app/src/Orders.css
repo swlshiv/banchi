@@ -171,7 +171,7 @@
    While a buyer is walked (`?walk=1`) and the page's column is under 1000px, everything the walk
    does not need folds away: the title and the walk line share one slim row, the verdict, the
    filter bar, the buyer list, the order header and the walk's tools hide. The walk takes the
-   rest. Entering and leaving is a navigation (D118). At 1000px and wider the three columns stay.
+   rest. Entering and leaving is a navigation (D313). At 1000px and wider the three columns stay.
    The verdict hides there too: while one buyer is walked, the store's total is not what the hand
    needs.
 
@@ -274,7 +274,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   background: transparent;
 }
 /* THE SELECTED UNIT IS THE WHOLE ITEM, checkbox included: a tint and a 3px accent spine on the
-   item's own edge, the spine always in the DOM (D118). */
+   item's own edge, the spine always in the DOM (D313). */
 .orders-index-item::before {
   content: '';
   position: absolute;
@@ -659,7 +659,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 
 /* ---- the copy map: which drawers hold THIS card, densest first ------------------------- */
 .orders-map { display: flex; flex-direction: column; gap: var(--bn-2); }
-/* MIN-HEIGHT RESERVES THE TALLEST STATE (D118). The sentence itself changes on a pull — "Pull 2"
+/* MIN-HEIGHT RESERVES THE TALLEST STATE (D313). The sentence itself changes on a pull — "Pull 2"
    drops to "Pull 1", then to "All 2 pulled" — and the element stays mounted throughout rather
    than unmounting when satisfied, so the box rows beneath it never move under the write. */
 .orders-map-lede {
@@ -1196,7 +1196,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* The card pane's own paging: two arrow buttons around the two key caps. */
 .orders-pick-nav { display: flex; align-items: center; justify-content: center; gap: var(--bn-3); padding: var(--bn-3) 0; }
 .orders-pick-keys { display: inline-flex; gap: var(--bn-1); }
-/* THE BAND KEEPS INVENTORY'S HEIGHT AS ITS FLOOR AND GROWS PAST IT (D118). Inventory fixes the band and lets its copy
+/* THE BAND KEEPS INVENTORY'S HEIGHT AS ITS FLOOR AND GROWS PAST IT (D313). Inventory fixes the band and lets its copy
    list scroll; here no list scrolls, so a pick with many copies makes the band taller and the page carries it. */
 @container pane (min-width: 560px) {
   .orders-cardcol .browse-band { height: auto; min-height: min(720px, max(520px, calc(100dvh - 280px))); }
@@ -1220,7 +1220,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   .orders-cardcol .browse-hero-fig-live { width: auto; }
 }
 /* THE PANE'S COPY ROWS DO NOT SCROLL ON THEIR OWN. The list's own scroll serves Inventory's fixed hero band
-   (D118, `CardLocations.css`); here the column is sticky in the page, so the wheel over a row scrolls the page. */
+   (D313, `CardLocations.css`); here the column is sticky in the page, so the wheel over a row scrolls the page. */
 .orders-cardcol .card-locations-rows {
   overflow: visible;
   overscroll-behavior: auto;

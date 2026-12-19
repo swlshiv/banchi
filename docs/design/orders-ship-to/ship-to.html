@@ -1602,13 +1602,13 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 /* ---- IconButton ------------------------------------------------------------
    ONE BOX, PAINTED AT ITS OWN FACE SIZE (28px at rest) — round 2's fix, option (a): the
    visual box used to sit at a 40px floor, which broke FLT-24 (one height in a field row),
-   grew `SearchField` on the first keystroke (D118), and read wrong against `.bn-sort-dir`'s
+   grew `SearchField` on the first keystroke (D313), and read wrong against `.bn-sort-dir`'s
    own field edge. `app/src/kit/index.tsx` sizes `.bn-icon-btn` itself per `size` (inline
    style, the FACE_PX table) — this file no longer sets a width or height on it at all. The
    40px thumb floor (D117) is `::before`: `max(40px, 100%)`, centred over the real box, so it
    never grows past 40px once the box itself is already 40 (`size="xl"`) and never shrinks the
    floor below it otherwise. A `::before` expands the CLICKABLE region without existing in
-   layout, the same way `base.css` never lets `:hover`/`:active` move anything (D118). */
+   layout, the same way `base.css` never lets `:hover`/`:active` move anything (D313). */
 .bn-icon-btn {
   position: relative;
   display: inline-flex;
@@ -1649,7 +1649,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
    inherits directly now that it is a plain child — no second rule needed to reach it. */
 
 /* A small count at the corner — a filter bar's active-facet count. `position: absolute` and
-   drawn outside the flow, so its arrival moves nothing else (D118). The count is
+   drawn outside the flow, so its arrival moves nothing else (D313). The count is
    `aria-hidden`; the caller's own `name` prop is what carries it to a screen reader. */
 .bn-icon-count {
   position: absolute;
@@ -2405,7 +2405,7 @@ span.bn-slot { display: inline-block; }
   overflow-wrap: anywhere;
 }
 
-/* A ONE-LINE ANSWER DRAWS EXACTLY THE SLOT'S MINIMUM, AT EVERY WIDTH (D118). A compact notice, and
+/* A ONE-LINE ANSWER DRAWS EXACTLY THE SLOT'S MINIMUM, AT EVERY WIDTH (D313). A compact notice, and
    any notice inside `StatusSlot`, is a grid whose rows have known heights: the sentence runs at a
    20px line, and "What the server said" and an action sit in a row one `--bn-control-h-sm` tall,
    which the thumb floor raises to 40 on a phone and a coarse pointer. So the slot's minimum is
@@ -2458,7 +2458,7 @@ span.bn-slot { display: inline-block; }
 }
 
 /* ---- the status slot (Page) ---------------------------------------------------------------
-   AT LEAST one notice high whether or not a notice is in it (D118), and that height is exactly
+   AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
    what the one-line notice above draws at this tier. */
 .bn-status-slot {
   position: relative;
@@ -3534,7 +3534,7 @@ img.bn-crop[data-cropped='true'] {
    While a buyer is walked (`?walk=1`) and the page's column is under 1000px, everything the walk
    does not need folds away: the title and the walk line share one slim row, the verdict, the
    filter bar, the buyer list, the order header and the walk's tools hide. The walk takes the
-   rest. Entering and leaving is a navigation (D118). At 1000px and wider the three columns stay.
+   rest. Entering and leaving is a navigation (D313). At 1000px and wider the three columns stay.
    The verdict hides there too: while one buyer is walked, the store's total is not what the hand
    needs.
 
@@ -3637,7 +3637,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   background: transparent;
 }
 /* THE SELECTED UNIT IS THE WHOLE ITEM, checkbox included: a tint and a 3px accent spine on the
-   item's own edge, the spine always in the DOM (D118). */
+   item's own edge, the spine always in the DOM (D313). */
 .orders-index-item::before {
   content: '';
   position: absolute;
@@ -4023,7 +4023,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 
 /* ---- the copy map: which drawers hold THIS card, densest first ------------------------- */
 .orders-map { display: flex; flex-direction: column; gap: var(--bn-2); }
-/* MIN-HEIGHT RESERVES THE TALLEST STATE (D118). The sentence itself changes on a pull — "Pull 2"
+/* MIN-HEIGHT RESERVES THE TALLEST STATE (D313). The sentence itself changes on a pull — "Pull 2"
    drops to "Pull 1", then to "All 2 pulled" — and the element stays mounted throughout rather
    than unmounting when satisfied, so the box rows beneath it never move under the write. */
 .orders-map-lede {
@@ -4560,13 +4560,13 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* The card pane's own paging: two arrow buttons around the two key caps. */
 .orders-pick-nav { display: flex; align-items: center; justify-content: center; gap: var(--bn-3); padding: var(--bn-3) 0; }
 .orders-pick-keys { display: inline-flex; gap: var(--bn-1); }
-/* THE BAND KEEPS INVENTORY'S HEIGHT AS ITS FLOOR AND GROWS PAST IT (D118). Inventory fixes the band and lets its copy
+/* THE BAND KEEPS INVENTORY'S HEIGHT AS ITS FLOOR AND GROWS PAST IT (D313). Inventory fixes the band and lets its copy
    list scroll; here no list scrolls, so a pick with many copies makes the band taller and the page carries it. */
 @container pane (min-width: 560px) {
   .orders-cardcol .browse-band { height: auto; min-height: min(720px, max(520px, calc(100dvh - 280px))); }
 }
 /* THE PANE'S COPY ROWS DO NOT SCROLL ON THEIR OWN. The list's own scroll serves Inventory's fixed hero band
-   (D118, `CardLocations.css`); here the column is sticky in the page, so the wheel over a row scrolls the page. */
+   (D313, `CardLocations.css`); here the column is sticky in the page, so the wheel over a row scrolls the page. */
 .orders-cardcol .card-locations-rows {
   overflow: visible;
   overscroll-behavior: auto;
@@ -6419,7 +6419,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
    replaced the hover lift outright, so this button sat 1px below rest then and does now. */
 .pull-confirm:active,
 [data-force-state='pressed'] .pull-confirm {
-  /* THE MOVEMENT LANDS ON THIS FRAME; THE REPAINT STILL EASES (D118). The rest rule above
+  /* THE MOVEMENT LANDS ON THIS FRAME; THE REPAINT STILL EASES (D313). The rest rule above
      transitions `transform` for the hover LIFT — a response to the pointer arriving, which is
      right to ease — and that transition was also easing the squeeze below, 120ms behind the
      instant 1px dip `base.css` supplies. Naming the two repaints here and leaving the movement

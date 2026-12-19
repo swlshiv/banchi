@@ -1312,7 +1312,7 @@ export function SendCard({
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy and no price change the press could
      only be refused, so it is disabled until a copy is ready. */
   const empty = copies === 0 && priceChanges.length === 0 && listed.length === 0
-  /* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (round 9, D118: a press changes what is on the
+  /* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313: a press changes what is on the
      screen, never where the rest of it is). Its label named the live copies on two lines at a
      phone width and became one short line under the finger, so the sticky bar shrank and the
      press moved. `busy` draws the spinner on it; what the press is doing is said to a screen
@@ -1480,7 +1480,7 @@ export function SendCard({
             <span>Split in two files at the floor</span>
           </label>
           <Button icon="download" busy={phase === 'downloading'} disabled={busy} onClick={() => press('download')}>
-            {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D118, b-runs round 9): `busy` draws the
+            {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): `busy` draws the
                 spinner, and the status line above says what it is doing. */}
             {split ? 'Write the two files' : 'Write the file'}
           </Button>

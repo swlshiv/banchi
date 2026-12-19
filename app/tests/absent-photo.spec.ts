@@ -1,5 +1,5 @@
 // Protects: a missing photograph says so in one plain sentence with one way to re-shoot, and never prints an address.
-// Governs: D118, D196, D172
+// Governs: D313, D196, D172
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { place, seedPopulatedPricing } from './routeFixtures'

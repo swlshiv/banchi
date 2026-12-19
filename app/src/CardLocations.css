@@ -50,7 +50,7 @@
 /* ---- the rows ---- */
 /* EVERY copy, drawn the same way. Nothing here folds a row away, reorders one, or dresses one
    up as the recommended stop: the owner picks the copy he reaches for. */
-/* THE LIST IS WHAT SCROLLS INSIDE THE FIXED BAND (D118). `#/inventory`'s hero holds one height
+/* THE LIST IS WHAT SCROLLS INSIDE THE FIXED BAND (D313). `#/inventory`'s hero holds one height
    for the whole walk, and this is the part that gives: a list is the one thing in the panel a
    person already expects to scroll, where a photograph or a location card is not. `overflow-y`
    rather than `overflow`, so a wide row still clips to the panel's radius as it always did. */
@@ -104,7 +104,7 @@
   /* The ruler's marks ring themselves in the ground they stand on. */
   --pb-knockout: var(--bn-surface-2);
   transition: background-color var(--bn-t-fast) var(--bn-ease);
-  /* FADE ONLY, NEVER A TRANSLATE (D118). This list is a scroll-snap container and a row is a snap
+  /* FADE ONLY, NEVER A TRANSLATE (D313). This list is a scroll-snap container and a row is a snap
      target, so a row that moves is a snap position that moves: `bn-page-in`'s 6px `translateY`
      made the browser re-snap the list every frame, `scrollTop` crept 6 to 0 and the rows
      wobbled under the hand once a held arrow key was let go. Opacity moves no geometry. */
@@ -203,7 +203,7 @@
   min-width: 0;
   white-space: nowrap;
 }
-/* THE SLOT KEEPS ITS HEIGHT WHEN THE CONTROL BECOMES ITS OWN RESULT (D118). `Mark sold` is a
+/* THE SLOT KEEPS ITS HEIGHT WHEN THE CONTROL BECOMES ITS OWN RESULT (D313). `Mark sold` is a
    28px `sm` button and what stands here afterwards is a pill, an `Undo` or nothing at all — so
    the row lost 6px on the press, and every row beneath it moved under a pointer that had just
    clicked. A press changes what a slot holds; it may not change how big the slot is. */
@@ -217,11 +217,11 @@
   align-items: center;
   justify-content: flex-start;
   gap: var(--bn-1);
-  /* THE FOOT KEEPS ITS HEIGHT WHEN THE CONTROL BECOMES ITS OWN RESULT (D118): a pill, an `Undo`
+  /* THE FOOT KEEPS ITS HEIGHT WHEN THE CONTROL BECOMES ITS OWN RESULT (D313): a pill, an `Undo`
      or nothing at all stands here after a sale, and a 40px control is what the row reserves. */
   min-height: var(--bn-control-h-lg);
   /* AND ITS WIDTH: what stands here after a press (a `Sold` pill, an `Undo`) is narrower than the
-     128px button, and the slot may not shrink under it (D118). */
+     128px button, and the slot may not shrink under it (D313). */
   min-width: 160px;
 }
 /* THE SALE BUTTONS ARE SCOPED TO THEIR OWN CLASSES, never to the row: the phone's action bar and
@@ -250,7 +250,7 @@
 .card-locations-sell:hover .bn-icon { transform: scale(1.15); }
 
 /* UNDO SALE: Mark sold's own frame as a neutral outline with the undo glyph, so it can never read
-   as "sell again" and the slot never changes size under the press (D118, D195). */
+   as "sell again" and the slot never changes size under the press (D313, D195). */
 .card-locations-undo-wrap { position: relative; display: inline-flex; flex: none; }
 .card-locations-undo.bn-icon-btn {
   background: transparent;
@@ -307,10 +307,10 @@
 /* --------------------------------------------------- the receipt, inside the slot (D119)
    THE SALE'S UNDO LANDS WHERE THE SALE WAS PRESSED, AND IT FITS THE SLOT RATHER THAN MOVING
    IT. `.card-locations-action` above reserves the button pair's own 137x28 precisely so a
-   press cannot resize the cell it lands in (D118), and the kit's `.bn-receipt` panel does not
+   press cannot resize the cell it lands in (D313), and the kit's `.bn-receipt` panel does not
    fit that: it is ~268px intrinsic and 36px tall. Measured both ways it breaks the floor — in
    the cell it grows the cell and shoves the address, and given a grid row of its own it grew
-   this row from 175px to 213px on the press, which is the screen shake D118 was built to end.
+   this row from 175px to 213px on the press, which is the screen shake D313 was built to end.
 
    SO WHAT THE ROW DRAWS IS THE BUTTON, at the size the buttons already were. The
    sentence stays the phone bar's and the toast's — the state pill two cells left already reads
@@ -319,7 +319,7 @@
    stayed empty was the "it looks dead but it still works" shape this removed. `flex: 1 1 auto`
    plus `justify-content: flex-end` fills the reserved cell the same way the drain once did,
    so `Undo` still lands at the slot's own right edge and the slot's width still never moves
-   under the press (D118). */
+   under the press (D313). */
 .card-locations-owner .card-locations-action > .inventory-receipt {
   flex: 1 1 auto;
   min-width: 0;

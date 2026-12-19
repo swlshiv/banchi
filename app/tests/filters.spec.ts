@@ -1,5 +1,5 @@
 // Protects: The shared filter bar, hide toggle, sortable table header and match highlight behave the same on every screen that filters a list.
-// Governs: D118, D132, D270, D288
+// Governs: D313, D132, D270, D288
 import { createRequire } from 'node:module'
 
 import { test, expect, type Page } from '@playwright/test'
@@ -234,7 +234,7 @@ test.describe('FilterBar', () => {
       await page.keyboard.press('Escape')
     })
 
-    test(`every facet trigger in the popover is ONE width at ${width}, and a pick changes none (the owner's gripe, D118)`, async ({ page }) => {
+    test(`every facet trigger in the popover is ONE width at ${width}, and a pick changes none (the owner's gripe, D313)`, async ({ page }) => {
       await open(page, width)
       const overlay = await openTrigger(page, BAR)
       const triggers = overlay.locator('.bn-fchip > .bn-pick')
@@ -336,7 +336,7 @@ test.describe('FilterBar', () => {
     await page.keyboard.press('Escape')
   })
 
-  test('at 390, the popover trigger opens a floating panel, nothing outside it moves (D118)', async ({ page }) => {
+  test('at 390, the popover trigger opens a floating panel, nothing outside it moves (D313)', async ({ page }) => {
     await open(page, 390)
     const before = await page.locator('[data-specimen="HideToggle"]').boundingBox()
     const trigger = page.locator(`${BAR} .bn-filterbar-trigger`)

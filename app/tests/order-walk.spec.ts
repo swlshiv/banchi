@@ -1,5 +1,5 @@
 // Protects: Undo in the order walk stays on the newest pull and never expires on a clock.
-// Governs: D118, D136, D164, D252
+// Governs: D313, D136, D164, D252
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { showDoneOnly, showOpenOnly } from './ordersFilterSheet'
@@ -455,7 +455,7 @@ test('only the newest pull in the walk offers Undo — the older one reads Sold'
    * (D304, lane A3) — the old `.orders-card-copy`
    * pane forked its own rows, and that fork is deleted. */
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
-  /* THE SLOT HOLDS EVERY STATE (D118): the Mark sold icon, the Undo icon and the Sold pill all
+  /* THE SLOT HOLDS EVERY STATE (D313): the Mark sold icon, the Undo icon and the Sold pill all
      fit the one reserved width, so a press never moves the place beside it. */
   const slotWidth = () => rows.nth(0).locator('.card-locations-action').evaluate((el) => Math.round(el.getBoundingClientRect().width))
   const atRest = await slotWidth()
@@ -476,7 +476,7 @@ test('only the newest pull in the walk offers Undo — the older one reads Sold'
   expect(await slotWidth(), 'the Sold pill widened the action slot').toBe(atRest)
 })
 
-/* A PULL PRESS MOVES NOTHING, MEASURED BY THE BROWSER (D118, D313). The
+/* A PULL PRESS MOVES NOTHING, CHECKED BY THE BROWSER (D313). The
    cases here compare widths; this one reads the browser's own `layout-shift` entries over the
    500 ms after the press, with no input exclusion, so a line that a new string re-flows is seen. */
 test('a pull press causes no layout shift in the half second after it', async ({ page }) => {
@@ -1794,8 +1794,8 @@ test('the walk row keeps its box while the queued Undo and its words show', asyn
     await expect(rows.nth(0).getByRole('status')).toHaveText('Waits for the sale to save.')
     const queued = await rows.nth(0).boundingBox()
     expect(queued, 'the row has a box in the queued state').not.toBeNull()
-    expect(queued?.height, 'the queued state and its words keep the row height (D118)').toBe(sending?.height)
-    expect(queued?.width, 'the queued state and its words keep the row width (D118)').toBe(sending?.width)
+    expect(queued?.height, 'the queued state and its words keep the row height (D313)').toBe(sending?.height)
+    expect(queued?.width, 'the queued state and its words keep the row width (D313)').toBe(sending?.width)
   } finally {
     sale.release()
   }

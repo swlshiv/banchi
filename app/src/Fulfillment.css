@@ -1428,7 +1428,7 @@
 /* The words at this view's floor: 20px, in ink-2, the glyph at 20px. */
 .fulfillment .bn-queued-note { font-size: var(--ff-fs-base); line-height: 1.2; min-height: 44px; }
 .fulfillment .bn-queued-note svg { width: 20px; height: 20px; }
-/* Where the words sit: in room the screen already keeps, out of the flow, so the press moves nothing (D118, D313). On a
+/* Where the words sit: in room the screen already keeps, out of the flow, so the press moves nothing (D313). On a
    receipt, in the strip above the Undo that the X already keeps, ending before the X. */
 .ff-receipt > .bn-queued-note { position: absolute; top: var(--bn-2); right: calc(var(--bn-2) + 44px + var(--bn-3)); }
 /* A Pulled today row has no free room, so its words sit on the heading line. */

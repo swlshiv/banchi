@@ -174,7 +174,7 @@ example after a reload), the stack is one unlabeled row. It aims at the server's
 in the box.
 
 An open Section or Box list shows in front of the Recent strip and scrolls. It stays out of
-flow (D118, a press changes what is on screen). When an edge would sit under a bar, opening the
+flow (D313, a press changes what is on screen). When an edge would sit under a bar, opening the
 list scrolls the viewport.
 
 ### 5.5 — Failure behavior

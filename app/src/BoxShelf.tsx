@@ -272,7 +272,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [over, setOver] = useState<GapId | null>(null)
   const [cardsReload, setCardsReload] = useState(0)
   const [dragging, setDragging] = useState<Dragging | null>(null)
-  /* A click on the grip that did not drag answers in the verdict line, in place of a row (D118, D313). */
+  /* A click on the grip that did not drag answers in the verdict line, in place of a row (D313). */
   const [gripHint, setGripHint] = useState(false)
 
   const load = useCallback(() => {
@@ -487,7 +487,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   /* U undoes the batch the receipt shows, the one `U` primitive (`kit/undo.ts`). */
   useUndoHotkey(() => (receipt === null ? null : () => void undo()))
 
-  /* THE POINTER DRAG. The lifted block follows nothing on screen (D118); the gap under the
+  /* THE POINTER DRAG. The lifted block follows nothing on screen (D313); the gap under the
      pointer opens instead, and the release drops there. */
   const drag = useRef<{ id: number } | null>(null)
   const gapAt = (x: number, y: number): HTMLElement | null => {
@@ -1052,7 +1052,7 @@ function BoxRow({
   )
 }
 
-/** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE, OVER THE PAGE, MOVING NOTHING (D313, D118). It
+/** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE, OVER THE PAGE, MOVING NOTHING (D313). It
  *  is positioned against the controls that were pressed, so it never takes a row of its own, and
  *  it scrolls itself into view so it cannot land off screen. */
 function Answer({ children, above }: { readonly children: ReactNode; readonly above?: boolean }) {

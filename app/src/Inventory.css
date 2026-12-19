@@ -9,7 +9,7 @@
 /* The node beside the photograph. A query container, so the copy rows answer to the width they
    actually get. */
 /* `min-height: 0` and `height: 100%` on both of these are the chain that carries `.browse-band`'s
-   fixed height (D118) down to the list that scrolls in it. Without the zero minimum a flex item
+   fixed height (D313) down to the list that scrolls in it. Without the zero minimum a flex item
    refuses to shrink below its content and the band grows back to the card's own size, silently. */
 .inventory-detail {
   display: flex;
@@ -30,7 +30,7 @@
   flex: 1 1 auto;
 }
 /* The list takes what the band leaves it, and it is the only thing in this column that does
-   — D118 fixed the band's height and made the list the part that gives. The location card was
+   — D313 fixed the band's height and made the list the part that gives. The location card was
    `flex: none` beside it until D119 deleted the card. */
 .inventory-copies > .card-locations, .inventory-copies > .inventory-list > .card-locations, .inventory-copies > .inventory-held > .card-locations { flex: 1 1 auto; min-height: 0; }
 /* The one list's wrapper is the list's own flex slot, so the answer, the held list and the known copy share one box (D313). */

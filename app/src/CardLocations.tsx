@@ -257,7 +257,7 @@ export type CardLocationsProps = {
   glint?: boolean
 
   /** An extra class on the outer `<section>` — a CSS seam so a caller's own stylesheet can
-   *  scope a rule to its usage (the walk's row `min-height`, D118) without it reaching
+   *  scope a rule to its usage (the walk's row `min-height`, D313) without it reaching
    *  `#/inventory` or `#/fulfillment`. Omitted, the section carries its usual two classes only. */
   className?: string
 }
@@ -549,7 +549,7 @@ const SHOWN_UNDOS = new Map<string, number>()
 /** Is an Undo for this copy drawn right now? */
 export const undoShownFor = (saleKey: string): boolean => (SHOWN_UNDOS.get(saleKey) ?? 0) > 0
 
-/** THE UNDO THAT STANDS WHERE MARK SOLD WAS: the same frame (`--sale-w` by 40px, D195, D118), as a
+/** THE UNDO THAT STANDS WHERE MARK SOLD WAS: the same frame (`--sale-w` by 40px, D195, D313), as a
  *  neutral outline with the undo glyph, so it never reads as "sell again". Right after a press,
  *  drawn bills fly up and out of it, once. They are `pointer-events: none` and absolutely placed,
  *  so they never take a click and never move the row; reduced motion drops them and the frame is
@@ -694,7 +694,7 @@ function OwnerRows({
   const gone = group.copies.filter((copy) => isSold(copy, soldKeys))
   /* Stays where it is: the copy the walk stands on, a copy sold from this screen while its
      receipt stands, and — since the order is frozen — every copy that left after this order was
-     taken, whose receipt is long gone. The press may not move the rows beneath it (D118), and
+     taken, whose receipt is long gone. The press may not move the rows beneath it (D313), and
      neither may the twenty seconds afterwards. */
   /* `ranksAsShown` is asked with `departed: true` because both callers below have already
      established that — `gone.filter(stays)` and `sinks`, which tests `isSold` first. Spelled
@@ -711,7 +711,7 @@ function OwnerRows({
      are grouped by box and section and the section holding the most of them is drawn first,
      because that is the place a hand can pull the most from. Within a section the server's
      card order holds. A copy sold from THIS screen still counts for its section while its
-     receipt stands, so the press that sold it moves no row (D118); the store's own sold copies
+     receipt stands, so the press that sold it moves no row (D313); the store's own sold copies
      count for nothing and, when shown, sink under everything.
 
      AND A COPY THAT LEFT SINCE THIS ORDER WAS TAKEN GOES ON COUNTING FOR ITS SECTION, which is
@@ -766,7 +766,7 @@ function OwnerRows({
              identical bars a screen apart read as a rendering fault rather than as hero-and-list.
              That card is deleted, so the duplication is gone and the exception with it.
 
-             A DEPARTED COPY (D118). It was excluded on the reasoning that a bar cannot draw a
+             A DEPARTED COPY (D313). It was excluded on the reasoning that a bar cannot draw a
              card that is in no place — true of the MARK and not of the lens, which draws the BOX.
              Dropping the row cost this list a line's height at the moment a sale landed, so every
              row beneath the sold one moved under a pointer that had just pressed. The bar stays
@@ -887,7 +887,7 @@ function OwnerRows({
                   already says so (S2); an optimistic sale whose re-read is still in flight needs a
                   word, and a sale whose undo window is still running draws its draining clock
                   and an `Undo` here since D119 — inside this cell, at the size the cell already
-                  reserves (D118), because a press may not resize the slot it lands in. */}
+                  reserves (D313), because a press may not resize the slot it lands in. */}
               <span className="card-locations-action">
                 {renderAction !== undefined ? (
                   renderAction(copy)
