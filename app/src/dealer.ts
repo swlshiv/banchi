@@ -85,8 +85,25 @@ export interface DealerLog {
 export type StopReason =
   | 'owner' | 'end' | 'fault' | 'silence' | 'lost' | 'no-photo' | 'not-saved' | 'dropped'
   | 'halted' | 'not-ready' | 'motion-off' | 'hidden' | 'unmount'
-/** About four entries a card, so about 5,000 cards. Past it the oldest entry goes and is counted. */
+/** About two entries a card, so about 10,000 cards. Past it the oldest entry goes and is counted. */
 export const DEALER_LOG_MAX = 20_000
+
+export function createDealerLog() {
+  const entries: DealerEntry[] = []
+  let dropped = 0
+  return {
+    record(event: DealerEntry['event'], detail?: string): void {
+      if (entries.length >= DEALER_LOG_MAX) {
+        entries.shift()
+        dropped += 1
+      }
+      entries.push({ t: performance.now(), at: Date.now(), event, ...(detail === undefined ? {} : { detail }) })
+    },
+    read: (): DealerLog => ({ entries, dropped }),
+  }
+}
+// One for the page load: leaving Capture unmounts its dealer, and the log must outlive it.
+const pageLog = createDealerLog()
 
 // The chosen device lives in module memory, so a second Connect in the same page load skips the chooser.
 let remembered: BtDevice | null = null
@@ -94,22 +111,20 @@ let remembered: BtDevice | null = null
 /** A timing event the dealer reports: the owner's trace carries it (`MotionTrace.mark`). */
 export type DealerMark = 'photo-taken' | 'save-answered' | 'start-sent' | 'complete' | 'photo-refused'
 
-export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: number) => void } = {}) {
+export function createDealer({
+  onMark,
+  log = createDealerLog(),
+}: {
+  onMark?: (name: DealerMark, card: number) => void
+  log?: ReturnType<typeof createDealerLog>
+} = {}) {
   let state: DealerState = 'idle'
   let cards = 0
   let note: string | null = null // a said line that outlives later replies, until the next Start
   let ended = false // the hopper ran out
   let snap: DealerSnapshot = { state, cards, said: 'Not connected' }
   const subs = new Set<() => void>()
-  const entries: DealerEntry[] = []
-  let droppedEntries = 0
-  const record = (event: DealerEntry['event'], detail?: string) => {
-    if (entries.length >= DEALER_LOG_MAX) {
-      entries.shift()
-      droppedEntries += 1
-    }
-    entries.push({ t: performance.now(), at: Date.now(), event, ...(detail === undefined ? {} : { detail }) })
-  }
+  const { record } = log
   let command: BtCharacteristic | null = null
   let teardown: (() => void) | null = null
   let queue: Promise<void> = Promise.resolve()
@@ -153,7 +168,10 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
   const write = (text: Command): Promise<void> => {
     if (!ALLOWED.includes(text)) return Promise.reject(new Error(`payload off the allow list: ${text}`))
     const run = queue.then(() => {
-      if (command === null) throw new Error('no link')
+      if (command === null) {
+        record('send-failed', text)
+        throw new Error('no link')
+      }
       record('sent', text)
       return command.writeValue(new TextEncoder().encode(text)).catch((e: unknown) => {
         record('send-failed', text)
@@ -357,7 +375,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     start,
     stop,
     getSnapshot: () => snap,
-    log: (): DealerLog => ({ entries, dropped: droppedEntries }),
+    log: log.read,
     subscribe(fn: () => void) {
       subs.add(fn)
       return () => void subs.delete(fn)
@@ -441,7 +459,7 @@ export function useDealer({
   readonly armed: boolean
 }) {
   const ref = useRef<Dealer | null>(null)
-  ref.current ??= createDealer({ onMark })
+  ref.current ??= createDealer({ onMark, log: pageLog })
   const dealer = ref.current
   const snap = useSyncExternalStore(dealer.subscribe, dealer.getSnapshot)
   const droppedAtStart = useRef(dropped)

@@ -149,7 +149,8 @@ export class MotionTrace {
       kind: 'banchi-motion-trace',
       /* SINCE D144. Absent in every trace recorded before it, which the scorer reads as
          `motion` — the only machine there was. */
-      trigger: this.trigger,
+      // a dispenser-only file had no motion run, so it names no machine
+      trigger: this.frames.length === 0 && dispenser !== undefined ? undefined : this.trigger,
       recorded_at: new Date().toISOString(),
       params: this.params,
       grid: { w: GRID_W, h: GRID_H, roi: [ROI_X0, ROI_Y0, ROI_X1, ROI_Y1] },

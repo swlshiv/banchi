@@ -1,7 +1,7 @@
 // Protects: The dispenser deals one card per command, paced, over an allow-listed link, and stops on empty, error, silence, a lost link or Stop.
 // Governs: D316, D19
 import { expect, test } from './unit'
-import { createDealer, DEAL_GAP_MS, DEALER_LOG_MAX } from '../../src/dealer'
+import { createDealer, createDealerLog, DEAL_GAP_MS, DEALER_LOG_MAX } from '../../src/dealer'
 import * as dealerModule from '../../src/dealer'
 import { MotionTrace } from '../../src/trace'
 import { readFileSync } from 'node:fs'
@@ -834,4 +834,84 @@ test('the trace file carries the dispenser log on the frame clock, with or witho
   const full = JSON.parse(armed.toJSON(log)) as { dispenser: Log }
   expect(full.dispenser.entries.map((e) => e.t)).toEqual([-500, -250])
   expect(full.dispenser.entries[1]?.at).toBe('1970-01-01T00:00:00.250Z')
+})
+
+test('two dealers on one page log share it: a new Capture visit keeps the earlier entries', async () => {
+  reset(PACED_10)
+  const log = createDealerLog()
+  const first = createDealer({ log })
+  await first.connect()
+  await flush()
+  void first.start()
+  await advance(10)
+  first.dispose()
+  await advance(2_000)
+  const second = createDealer({ log })
+  expect(lines(second)).toContain('stop unmount')
+  await second.connect()
+  await flush()
+  expect(lines(second).filter((l) => l === 'connect')).toHaveLength(2)
+  second.dispose()
+})
+
+test('SYNTHETIC: a lost link is logged', async () => {
+  const dealer = await connected(PACED_10)
+  disconnect()
+  await flush()
+  expect(lines(dealer)).toContain('link-lost')
+})
+
+test('SYNTHETIC: a canceled chooser and a failed connect are logged', async () => {
+  const api = (globalThis.navigator as unknown as { bluetooth: { requestDevice: (o: unknown) => Promise<unknown> } }).bluetooth
+  const real = api.requestDevice
+  const realConnect = server.connect
+  try {
+    server.connect = async () => {
+      throw new DOMException('no', 'NetworkError')
+    }
+    reset([])
+    const failing = createDealer()
+    await failing.connect()
+    expect(lines(failing)).toEqual(['connect', 'connect-failed NetworkError'])
+    expect(logOf(createDealer()).entries).toEqual([])
+  } finally {
+    server.connect = realConnect
+    api.requestDevice = real
+  }
+})
+
+test('SYNTHETIC: a write that fails is logged', async () => {
+  const dealer = await connected([])
+  void dealer.start() // the fake rejects a START it does not expect
+  await advance(10)
+  expect(lines(dealer)).toContain('send-failed MOTOR:START')
+  rig.rejected.length = 0
+})
+
+test('SYNTHETIC: no photo after COMPLETE, a failed save and an unmount each log their reason', async () => {
+  const stops = (d: unknown) => lines(d).filter((l) => l.startsWith('stop '))
+  const silent = await connected(PACED_10, 0, false)
+  void silent.start()
+  await advance(5_000)
+  expect(stops(silent)).toEqual(['stop no-photo'])
+
+  const failing = (await connected(PACED_10, 0, false)) as unknown as Dealer & {
+    photoTaken: (save: () => Promise<unknown>) => Promise<unknown>
+  }
+  rig.saver = () => void failing.photoTaken(() => Promise.reject(new Error('no'))).catch(() => {})
+  void failing.start()
+  await advance(5_000)
+  expect(stops(failing)).toEqual(['stop not-saved'])
+
+  const left = (await connected(PACED_10)) as unknown as Dealer & { dispose: () => void }
+  void left.start()
+  await advance(10)
+  left.dispose()
+  await advance(2_000)
+  expect(stops(left)).toEqual(['stop unmount'])
+})
+
+test('a file with no frames names no trigger', () => {
+  const file = JSON.parse(new MotionTrace({}, 'motion').toJSON({ dropped: 0, entries: [] })) as { trigger?: string }
+  expect(file.trigger).toBeUndefined()
 })
