@@ -101,6 +101,11 @@ const SECTION_FRONT_KEY = ']'
 /** Two caps, drawn side by side by `KeyCaps` — never one cap holding the joined string `"[ ]"`,
  *  which wraps inside a one-letter cap's fixed width and reads as a stray bracket. */
 const SECTION_STEP_KEYS: readonly [string, string] = [SECTION_BACK_KEY, SECTION_FRONT_KEY]
+/** Why a stored pick was dropped. Each must fit the Section row's second line whole. */
+const STALE_PICK_NOTE: Record<'expired' | 'gone', string> = {
+  expired: 'Pick expired. Now the last section.',
+  gone: 'That section is gone. Now the last.',
+}
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -2138,11 +2143,7 @@ export function CaptureScreen() {
     // good. Neither is a certainty about the other, so the sentence never claims one for both.
     forgetSectionPick(key)
     setSelectedDiv(null)
-    setSectionPickNote(
-      verdict === 'expired'
-        ? 'Your pick expired — that sitting ended. Back to the last section.'
-        : 'That section is gone. Back to the last section.',
-    )
+    setSectionPickNote(STALE_PICK_NOTE[verdict])
   }, [box, boxBid, boxesSeen, layoutToken, pickVerdict, sectionPickKey, sectionsDetail])
 
   /** WHICH SECTION THE PICK NAMES, RIGHT NOW — `null` (the default) resolves to the last
@@ -2177,6 +2178,9 @@ export function CaptureScreen() {
     pickedSection !== null && !pickedIsLast
       ? (sectionsDetail.find((span) => span.section === pickedSection.section + 1)?.section ?? null)
       : null
+
+  /** A dropped pick's sentence, drawn as the Section row's second line while it is set. */
+  const sectionWarn = sectionPickNote === null ? null : <span className="capture-refused">{sectionPickNote}</span>
 
   const pickSection = useCallback(
     (div: string | null, token?: string | null) => {
@@ -3236,11 +3240,7 @@ export function CaptureScreen() {
       if (verdict !== 'fresh') {
         forgetSectionPick(sectionPickKey(box, boxBid))
         setSelectedDiv(null)
-        setSectionPickNote(
-          verdict === 'expired'
-            ? 'Your pick expired — that sitting ended. Back to the last section.'
-            : 'That section is gone. Back to the last section.',
-        )
+        setSectionPickNote(STALE_PICK_NOTE[verdict])
         return
       }
     }
@@ -5464,7 +5464,7 @@ export function CaptureScreen() {
               ) : pickedSection === null ? (
                 <span className="capture-section-val is-default">
                   <strong>Section 1</strong>
-                  <span />
+                  {sectionWarn ?? <span />}
                 </span>
               ) : (
                 <span className="capture-section-val">
@@ -5476,15 +5476,17 @@ export function CaptureScreen() {
                       <span className="capture-list-part">{pickedSection.name}</span>
                     )}
                   </strong>
-                  <span>
-                    <span className="capture-list-part">{`next card ${nextCardInSection ?? '?'}`}</span>
-                    {behindSection === null ? null : (
-                      // WHERE THE CARD PHYSICALLY GOES, when the pick is not the last section —
-                      // cut from "behind the section N divider" (owner: "over verbiage"), which
-                      // truncated at 390 and under a narrow Stack column. Same fact, fewer words.
-                      <span className="capture-list-part">{`before section ${behindSection}`}</span>
-                    )}
-                  </span>
+                  {sectionWarn ?? (
+                    <span>
+                      <span className="capture-list-part">{`next card ${nextCardInSection ?? '?'}`}</span>
+                      {behindSection === null ? null : (
+                        // WHERE THE CARD PHYSICALLY GOES, when the pick is not the last section —
+                        // cut from "behind the section N divider" (owner: "over verbiage"), which
+                        // truncated at 390 and under a narrow Stack column. Same fact, fewer words.
+                        <span className="capture-list-part">{`before section ${behindSection}`}</span>
+                      )}
+                    </span>
+                  )}
                 </span>
               )
             }
@@ -5531,13 +5533,6 @@ export function CaptureScreen() {
                 ) : null}
               </div>
             </OpenField>
-          )}
-          {sectionPickNote === null ? null : (
-            // FINDING 7 (D118): OUT OF FLOW, like the OpenField above it — this note must not
-            // push `.capture-controls` down when it appears, or pull it back up when it clears.
-            <p className="capture-refused capture-section-note">
-              <Icon name="alert" size={13} /> {sectionPickNote}
-            </p>
           )}
           </div>
 
