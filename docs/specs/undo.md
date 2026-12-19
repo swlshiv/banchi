@@ -78,7 +78,7 @@ read time.
 ## 6. The capture strip has per-card granularity
 
 `POST /inventory/<box>/<index>/remove` deletes one capture mid-box and slides every higher card down one
-index (D10 ruling 1, the one sanctioned renumber). It takes the target's own capture id as an aim check. It
+index (D10 ruling 1, the one sanctioned renumber). It takes the target's `cid` as its aim, as every card write does (D-card-writes-aim-by-cid). It
 refuses `renumber_blocked` if any higher card in the drawer has sold, retired or picked up a listing hold.
 `app/src/server.ts`'s `removeCardInPlace` is the client half. The capture strip's rows carry the same press
 that `BoxBrowse.tsx`'s `CardOps` has. The slide is wanted, because the cards are still in the hand.
@@ -186,6 +186,8 @@ an ordinary action.
   line, `_state_before_sale` and `_state_before_retirement` refuse to guess. Every undo on the demo would refuse.
 - `do_retire` touches no queue entry. Every open-entry read skips a departed card (`Queue.owed_entries`, UN-8).
   A card retired from Review therefore stays out of Review. The retire undo brings it back with no second write.
+- An undo, like every write that names a card by its position, carries that card's `cid` and writes nothing when
+  another card sits there (D-card-writes-aim-by-cid). A move's tombstone counts as naming the card that left it.
 
 ### 11.3 The rules, by id
 

@@ -67,7 +67,7 @@ A tombstone would be a third thing the store has to explain: not captured, not s
 
 **A walk refused partway stops and says how far it got.** The next delete is legal only because the one before it succeeded. Carrying on would aim at a card that is no longer the newest. The count is the only thing that says where the operator is. The cards that went and the cards that did not both leave the list either way.
 
-**The stack is this session's captures. Where the server is ahead, it collapses to one row.** A capture that committed and lost its response leaves the store holding cards this session never took. So does a capture the other device made into the same box (D13 permits both). Those cards have no label, no photograph and no count. Offering to undo back to a row underneath them would delete somebody else's captures sight unseen. So the depth is exactly one until the two agree. One ordinary undo restores agreement.
+**The stack is this session's captures. Where the server is ahead, it collapses to one row.** A capture that committed and lost its response leaves the store holding cards this session never took. So does a capture the other device made into the same box (D5 puts two people on two devices). Those cards have no label, no photograph and no count. Offering to undo back to a row underneath them would delete somebody else's captures sight unseen. So the depth is exactly one until the two agree. One ordinary undo restores agreement.
 
 A sale is the opposite case. `sold` is a state. The record stays, and the gap is permanent.
 
