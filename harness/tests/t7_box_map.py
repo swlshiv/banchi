@@ -292,12 +292,41 @@ def _drawn(body: dict) -> dict:
     return dict(body, layout_token=Store().read().inventory.layout_token(int(to_box)))
 
 
+def _with_range_cids(box: int, body: dict) -> dict:
+    """A Map range drag names the cid of each card it moves, in the order given, and its gap as
+    `{index, cid}` in the destination box (`do_move_range`'s `cid` and `before_card`). A body that
+    names its own cids keeps them; a bare gap index is read as the Map would send it."""
+    out = dict(body)
+    indices = body.get("indices")
+    if isinstance(indices, list) and "cid" not in body:
+        out["cid"] = [cid_at(box, int(at)) for at in indices]
+    gap = body.get("before_card")
+    if gap is not None and not isinstance(gap, dict):
+        to_box = int(body.get("to_box", box))
+        out["before_card"] = {"index": int(gap), "cid": cid_at(to_box, int(gap))}
+    return out
+
+
 def _drag_range(box: int, body: dict) -> dict:
-    return capture_server.do_move_range(box, _drawn(body))
+    return capture_server.do_move_range(box, _with_range_cids(box, _drawn(body)))
+
+
+def _with_section_cids(box: int, body: dict) -> dict:
+    """A Map drag names the cid of every on-hand card in the sections it moves, in the order they
+    stand (`do_move_sections`' `cid`). A body that names its own list keeps it, and a body with no
+    `first` is left for the route to refuse."""
+    if "cid" in body or body.get("first") is None:
+        return body
+    inventory = Store().read().inventory
+    sections = inventory.layout_of(box)
+    first = int(body["first"])
+    last = int(body.get("last", first))
+    slots = [at for j in range(first, last + 1) if 1 <= j <= len(sections) for at in sections[j - 1]["slots"]]
+    return dict(body, cid=[cid_at(box, at) for at in slots if inventory._on_hand(box, at)])
 
 
 def _drag_sections(box: int, body: dict) -> dict:
-    return capture_server.do_move_sections(box, _drawn(body))
+    return capture_server.do_move_sections(box, _with_section_cids(box, _drawn(body)))
 
 
 def _digests(boxes: List[int]) -> dict:
@@ -484,9 +513,7 @@ def check_section_moves(checks: Checks) -> None:
         _shelf()
         refusal(
             checks,
-            lambda: _drag_sections(
-                1, {"first": 2, "to_box": 3, "aim": {"count": 4, "first": "x", "last": "y"}}
-            ),
+            lambda: _drag_sections(1, {"first": 2, "to_box": 3, "cid": []}),
             "section_changed", "a stale aim refuses, and nothing moves",
         )
         from store import submissions as claims
@@ -692,10 +719,9 @@ def check_card_moves(checks: Checks) -> None:
         refusal(
             checks,
             lambda: _drag_range(
-                1, {"indices": [3], "to_box": 1, "section_end": 3,
-                    "aim": {"count": 1, "first": "x", "last": "x"}},
+                1, {"indices": [3], "to_box": 1, "section_end": 3, "cid": ["stale-cid"]},
             ),
-            "section_changed", "a stale aim refuses a card move",
+            "card_changed", "a stale aim refuses a card move",
         )
 
     with isolated_home():
@@ -2030,20 +2056,21 @@ def check_capture_into_section(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_move_range(
-                2, {"indices": [1], "to_box": 1, "section_end": 3, "layout_token": drawn}),
+                2, _with_range_cids(2, {"indices": [1], "to_box": 1, "section_end": 3, "layout_token": drawn})),
             "section_gone",
             "a Map drag read before a mid-box S is refused, not dropped into the new section",
         )
         refusal(
             checks,
             lambda: capture_server.do_move_sections(
-                2, {"first": 1, "to_box": 1, "before": 3, "layout_token": drawn}),
+                2, _with_section_cids(2, {"first": 1, "to_box": 1, "before": 3, "layout_token": drawn})),
             "section_gone",
             "and so is a Map section move read before it",
         )
         refusal(
             checks,
-            lambda: capture_server.do_move_range(2, {"indices": [1], "to_box": 1, "section_end": 3}),
+            lambda: capture_server.do_move_range(
+                2, _with_range_cids(2, {"indices": [1], "to_box": 1, "section_end": 3})),
             "layout_token_required",
             "a Map drag into a box with sections that sends no token is refused",
         )
@@ -2352,7 +2379,11 @@ def check_layout_batch(checks: Checks) -> None:
         body = capture_server.do_move_sections_batch({
             "digests": digests,
             "moves": [
-                {"kind": "range", "box": 1, "indices": [5, 6], "to_box": 2, "before_card": 2},
+                {
+                    "kind": "range", "box": 1, "indices": [5, 6],
+                    "cid": [cid_at(1, 5), cid_at(1, 6)],
+                    "to_box": 2, "before_card": {"index": 2, "cid": cid_at(2, 2)},
+                },
                 {"kind": "section", "box": 1, "first": 3, "last": 3, "to_box": 1, "before": 1},
             ],
         })
@@ -2384,12 +2415,20 @@ def check_layout_batch(checks: Checks) -> None:
             lambda: capture_server.do_move_sections_batch({
                 "digests": digests,
                 "moves": [
-                    {"kind": "range", "box": 1, "indices": [5, 6], "to_box": 2, "before_card": 2},
-                    {"kind": "range", "box": 1, "indices": [99], "to_box": 2, "before_card": 1},
+                    {
+                        "kind": "range", "box": 1, "indices": [5, 6],
+                        "cid": [cid_at(1, 5), cid_at(1, 6)],
+                        "to_box": 2, "before_card": {"index": 2, "cid": cid_at(2, 2)},
+                    },
+                    {
+                        "kind": "range", "box": 1, "indices": [99],
+                        "cid": [cid_at(1, 99)],
+                        "to_box": 2, "before_card": {"index": 1, "cid": cid_at(2, 1)},
+                    },
                 ],
             }),
-            "range_invalid",
-            "a mixed draft whose second range names a card not on hand refuses whole",
+            "card_not_found",
+            "a mixed draft whose second range names an empty place refuses whole, the aim answering first",
         )
         checks.equal(
             {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)},
