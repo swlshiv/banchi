@@ -183,6 +183,7 @@ from harness.tests.t7 import (  # noqa: E402
     send_markdown,
     store_core,
     undo_queues,
+    card_aim,
     history_sidecar,
     inventory_routes,
     server_hardening,
@@ -259,6 +260,7 @@ CHECK_ORDER = (
     *send_markdown.CHECKS,
     *store_core.CHECKS,
     *undo_queues.CHECKS,
+    *card_aim.CHECKS,
     *history_sidecar.CHECKS,
     *inventory_routes.CHECKS,
     *server_hardening.CHECKS,
@@ -347,3 +349,24 @@ def run(order=None) -> Result:
     return checks.result(
         "store/, server/ and cli/ — the packages no harness test reached before this one."
     )
+
+
+if __name__ == "__main__":
+    # `python3 -m harness.tests.t7_store_and_seams <name> ...` runs the checks named, and nothing else. A
+    # name that is a whole check's function name picks that check alone; a text that is none picks the
+    # checks whose name holds it. A red run names one check this way.
+    wanted = tuple(sys.argv[1:])
+
+    def pick(todo):
+        if not wanted:
+            return list(todo)
+        exact = [check for check in todo if check.__name__ in wanted]
+        if exact:
+            return exact
+        return [check for check in todo if any(w in check.__name__ for w in wanted)]
+
+    outcome = run(order=pick)
+    for line in outcome.detail.splitlines():
+        stripped = line.strip()
+        print(stripped if stripped.startswith("FAIL") else line)
+    sys.exit(0 if outcome.passed else 1)
