@@ -1,6 +1,6 @@
 # D313 — Nothing on screen moves unless the person moved it
 
-**Nothing on screen moves or is covered unless the person did it.** This holds for every
+**Nothing on screen moves or covers a control unless the person did it.** This holds for every
 screen and control. No element changes place or size unless the person moved it. A late read, a
 re-read and a changed string are not the person. Nor is a press, except one that asks to see more. A
 press changes what is on screen, never where the rest of it is, except as that press is allowed
@@ -9,15 +9,14 @@ below. The order of rows is part of where they are (D181, order is taken once).
 Kind: process
 Home: app/tests/stability.spec.ts
 
-**Nothing covers a control unless the person opened it.** A message the person did not ask for gets
-reserved space, or sits inside the thing it is about. The owner approved both of these clauses
-(2026-12-19 12:31 CST).
+**Nothing covers a control unless the person opened it.** A warning gets its own reserved line, or
+goes inside the thing it is about. A toast that covers no control is fine.
 
 **A press that asks to see more opens under what was pressed, and may push down what is below it.**
 The pressed control, and everything above or beside it, stay still. The next button of a repeated
 task never moves; if opening would move it, the content covers instead, or its room is kept ready.
-A press that writes, and any change the person did not ask for, moves and covers
-nothing.
+A press that writes, and any change the person did not ask for, moves nothing and covers no
+control.
 
 **One exception: the Review band sheet's title count.** The sheet titled "N Waiting for a Paid
 Look" (and its three siblings) shows the band's live count in its title, so the count updates when a
@@ -124,15 +123,17 @@ takes the common variant. The budget bounds the rest.
   the sold row in its own place", "and the re-rank is what moves it — the same sale, with the order
   taken again", "a new search takes a new order, so the staleness never carries across answers" and
   "the control that re-ranks appearing moves no copy row".
-- A drawer in flight, in `app/tests/inventory.spec.ts`: "the copies list holds while a new answer
-  moves the walk to another drawer" and "a press to another drawer dims its predecessor’s rows
-  rather than drawing them as the new box’s, or drawing nothing". Both are skipped (DEBT30), so
-  nothing guards a drawer in flight or the copies column now.
+- A drawer in flight. `app/tests/stability.spec.ts` guards the held box and the held copies: "held
+  frame: switching the box holds the old box until its read lands" and "held frame: stepping to the
+  next card holds the copies until their read lands". The dimmed, `inert` and empty-sentence half is
+  unguarded. Its two cases in `app/tests/inventory.spec.ts` are skipped (DEBT30): "the copies list
+  holds while a new answer moves the walk to another drawer" and "a press to another drawer dims its
+  predecessor’s rows rather than drawing them as the new box’s, or drawing nothing".
 
 **NOT MECHANIZED:** the rule that a fix leaves the loaded screen unchanged. A machine cannot tell
 a loaded frame that changed from one that only loads differently.
 
-**NOT MECHANIZED:** that nothing covers a control, and where an unasked message
+**NOT MECHANIZED:** that nothing covers a control, and where a warning
 sits. A machine would need every screen state drawn and each control hit-tested in it.
 
 **NOT MECHANIZED:** that the next button of a repeated task stays still when a press opens content.
