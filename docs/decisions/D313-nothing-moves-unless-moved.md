@@ -1,6 +1,6 @@
 # D313 — Nothing on screen moves unless the person moved it
 
-**Nothing on screen moves, is hidden or is blocked unless the person did it.** This holds for every
+**Nothing on screen moves or is covered unless the person did it.** This holds for every
 screen and control. No element changes place or size unless the person moved it. A late read, a
 re-read and a changed string are not the person. Nor is a press, except one that asks to see more. A
 press changes what is on screen, never where the rest of it is, except as that press is allowed
@@ -10,12 +10,13 @@ Kind: process
 Home: app/tests/stability.spec.ts
 
 **Nothing covers a control unless the person opened it.** A message the person did not ask for gets
-reserved space, or sits inside the thing it is about.
+reserved space, or sits inside the thing it is about. The owner approved both of these clauses
+(2026-12-19 12:31 CST).
 
 **A press that asks to see more opens under what was pressed, and may push down what is below it.**
-The pressed control, and everything above or beside it, stay still. In a task you repeat, the next
-thing you press never moves; if opening would move it, the content covers instead, or its room is
-kept ready. A press that writes, and any change the person did not ask for, moves and covers
+The pressed control, and everything above or beside it, stay still. The next button of a repeated
+task never moves; if opening would move it, the content covers instead, or its room is kept ready.
+A press that writes, and any change the person did not ask for, moves and covers
 nothing.
 
 **One exception: the Review band sheet's title count.** The sheet titled "N Waiting for a Paid
@@ -68,9 +69,16 @@ because Chrome judges it against the page viewport plus a margin of several scre
   cards is a repeated task, so the band keeps its room ready.
 - **A departed copy keeps its lens** (amends D68, a departed label names its record, and D41, an
   address is a rank and not a list). `PositionBar` keeps the mark mounted with `data-gone` and eases it out.
-- **The slot column is reserved before the sale.** `.browse-row-slotghost` holds the width of the
-  store key the sale writes, as `content: var(--bn-slot-key)`. It is not a text node, so no row's
-  text or accessible name changes.
+  Its caption is past tense, such as `was card 4` (`app/src/position.ts` `sentencePartsOf`), and the
+  copy's row is named `Was at …` (`app/src/CardLocations.tsx` `RowIdentity`). Under the section
+  ruler the strip draws no caption.
+- **D58's and D41's refusals stand for a departed card.** It takes no live number (D58, a card's
+  number counts cards), and the cards behind it count past it. It shows the number it left, struck
+  through (D259, a box is shown only by its name). Where its label has no number, `PositionLabel`
+  holds D41's void (`.position-void`).
+- **The slot column is reserved before the sale.** `.browse-row-slotghost` holds the width of what
+  the slot draws once the copy departs (`app/src/BoxBrowse.tsx` `departedSlot`), as
+  `content: var(--bn-slot-key)`. It is not a text node, so no row's text or accessible name changes.
 - **The copies column is never torn down and rebuilt.** `.browse-card` carries no `key` of the
   selected row. While a fresh search answer moves the walk to another drawer, the walk keeps the row
   it stands on.
@@ -112,13 +120,20 @@ takes the common variant. The budget bounds the rest.
   that sells a copy causes no layout shift in the half second after it", "the slot column is already
   as wide as the key the sale will write into it" and "the card panel holds one height for the whole
   walk".
-- The two frame-watch cases for the copies column are skipped (DEBT30), so nothing holds that rule now.
+- Order (D181), in `app/tests/inventory.spec.ts`: "a sale leaves every other row where it was, and
+  the sold row in its own place", "and the re-rank is what moves it — the same sale, with the order
+  taken again", "a new search takes a new order, so the staleness never carries across answers" and
+  "the control that re-ranks appearing moves no copy row".
+- A drawer in flight, in `app/tests/inventory.spec.ts`: "the copies list holds while a new answer
+  moves the walk to another drawer" and "a press to another drawer dims its predecessor’s rows
+  rather than drawing them as the new box’s, or drawing nothing". Both are skipped (DEBT30), so
+  nothing guards a drawer in flight or the copies column now.
 
 **NOT MECHANIZED:** the rule that a fix leaves the loaded screen unchanged. A machine cannot tell
 a loaded frame that changed from one that only loads differently.
 
-**NOT MECHANIZED:** that nothing covers, hides or blocks a control, and where an unasked message
+**NOT MECHANIZED:** that nothing covers a control, and where an unasked message
 sits. A machine would need every screen state drawn and each control hit-tested in it.
 
-**NOT MECHANIZED:** that the next control of a repeated task stays still when a press opens content.
+**NOT MECHANIZED:** that the next button of a repeated task stays still when a press opens content.
 `docs/notes/next-press-still-unchecked.md` holds the gap.
