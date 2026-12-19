@@ -104,7 +104,7 @@ const SECTION_STEP_KEYS: readonly [string, string] = [SECTION_BACK_KEY, SECTION_
 /** Why a stored pick was dropped. Each must fit the Section row's second line whole. */
 const STALE_PICK_NOTE: Record<'expired' | 'gone', string> = {
   expired: 'Your pick expired.',
-  gone: 'That section is gone.',
+  gone: 'Your pick is gone.',
 }
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
@@ -3158,6 +3158,7 @@ export function CaptureScreen() {
       // entry must not survive to mislead the NEXT restore.
       forgetSectionPick(sectionPickKey(staleBox, staleBid))
       setSelectedDiv(null)
+      setSectionPickNote(null)
       let keepDiv: string | null = null
       try {
         const answer = await getBoxes()
@@ -3399,6 +3400,7 @@ export function CaptureScreen() {
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
         setUndoNote(null)
+        setSectionPickNote(null)
         // UN-15: a card behind the divider is "built on" (undo.md 11.1) — this capture is in
         // the SAME box as the pending divider, so its own undo takes over.
         if (pendingDividerRef.current !== null && pendingDividerRef.current.box === card.box) {
@@ -3659,6 +3661,7 @@ export function CaptureScreen() {
           const stillThere = target.priorDiv === null || spans.some((span) => span.div === target.priorDiv)
           const restored = stillThere ? target.priorDiv : null
           setSelectedDiv(restored)
+          setSectionPickNote(null)
           if (restored === null) forgetSectionPick(sectionPickKey(target.box, boxBid))
           else rememberSectionPick(sectionPickKey(target.box, boxBid), { div: restored, at: Date.now(), token: record.layout_token ?? null })
         }

@@ -285,9 +285,10 @@ reused box number cannot inherit a stale pick this way. The key lives in
 against `GAP_MINUTES` (`storeHistory.ts`'s own 30-minute sitting gap, D164). It checks the div
 and the token too, against the box's current `sections_detail` and `layout_token`. Fresh and
 known: the pick restores. Stale, or naming a divider the box no longer has: the entry is
-forgotten. The pick falls back to the last section, and one plain sentence says so. **The
-server keeps no pick at all.** Every request carries its own aim, so two devices (D13) cannot
-disagree.
+forgotten. The pick falls back to the last section, and one plain sentence says so. While
+that warning stands, the row's second line shows it in place of the next card number. A new
+pick, an undo that restores a section, or a saved capture clears it. **The server keeps no
+pick at all.** Every request carries its own aim, so two devices (D13) cannot disagree.
 
 A stored pick's `token` is read at pick time. It is checked again at restore and on every
 capture into the pick. A `div` that is still a real key in `sections_detail` can name a
