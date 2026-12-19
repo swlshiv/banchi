@@ -24,10 +24,17 @@ from pathlib import Path
 
 from harness.tests import Checks
 from harness.tests.t7.common import (
+    CANDIDATES,
     QuietHandler,
     _spawn_server,
+    answers,
     back_of,
     capture_payload,
+    _seed_sku_table,
+    entry,
+    refusal,
+    NO_CARD_CID,
+    cid_at,
     error_code,
     fake_cid,
     isolated_home,
@@ -62,6 +69,10 @@ POSITION_WRITE_ROUTES = {
 # listed here with the reason they write nothing. The list only shrinks.
 FIELD_EXEMPT = {
     "ORDER_PULL_REFRESH_FIELDS": "a re-read of a pull's targets: it writes nothing",
+    "ORDER_PULL_FIELDS": "the position rides inside each entry of `targets` (ORDER_PULL_TARGET_FIELDS "
+                         "holds cid), and check_aim_pull refuses a stale entry",
+    "ORDER_PULL_UNDO_FIELDS": "an undo names its targets, and each entry carries its cid "
+                              "(ORDER_PULL_TARGET_FIELDS); t7/orders.py aims them",
 }
 
 # Rows the slice has not written yet. Each is a visible skip, never a silent drop.
@@ -72,8 +83,6 @@ UNBUILT_ROWS = {
     "card-aim-confirm": "needs an identified card with its SKU bound",
     "card-aim-take-off": "needs a listed card on the send path (server/send_routes.py)",
     "card-aim-claims": "needs the PUT claims body and its fields (PUT_FIELDS)",
-    "card-aim-group-answer": "needs two queue entries answered as one group",
-    "card-aim-pull": "needs an order and its picked targets (ORDER_PULL_TARGET_FIELDS)",
     "card-aim-map-before-card": "the wire shape of the before-card aim is not decided yet",
     "card-aim-null-cid": "no stable way to plant a NULL cid that the route reads (store/db.py repairs it on open)",
 }
@@ -85,11 +94,6 @@ UNBUILT_ROWS = {
 def _stale() -> str:
     """A cid no card in these fixtures holds."""
     return fake_cid("card-aim-stale")
-
-
-def _cid_at(box: int, index: int):
-    card = Store().read().inventory.cards.get(master.position_key(box, index))
-    return None if card is None else card.cid
 
 
 def _state_at(box: int, index: int):
@@ -106,7 +110,7 @@ def _capture(checks: Checks, box: int, count: int) -> None:
     for _ in range(count):
         capture_server.do_capture(capture_payload(box))
     checks.ok(
-        all(_cid_at(box, index) is not None for index in range(1, count + 1)),
+        all(cid_at(box, index) != NO_CARD_CID for index in range(1, count + 1)),
         f"the fixture captures {count} card(s) into box {box}, each holding a cid",
     )
 
@@ -277,10 +281,10 @@ def check_aim_reshoot(checks: Checks) -> None:
 def _recaptured(checks: Checks, port: int):
     """Box 3 holds card A at 3/2, which is undone, then card B recaptured into 3/2. Returns (A, B)."""
     _capture(checks, 3, 2)
-    old_cid = _cid_at(3, 2)
+    old_cid = cid_at(3, 2)
     _accepted(checks, port, "DELETE", f"/inventory/3/2?cid={old_cid}", None, "the undo of 3/2, aimed by its own cid,")
     capture_server.do_capture(capture_payload(3))
-    new_cid = _cid_at(3, 2)
+    new_cid = cid_at(3, 2)
     checks.ok(
         new_cid is not None and new_cid != old_cid,
         "the recapture takes index 2 with a different card, so the old cid names another card",
@@ -302,7 +306,7 @@ def check_aim_undo(checks: Checks) -> None:
             checks, home, port, "DELETE", f"/inventory/3/2?cid={old_cid}", None,
             (409, "card_changed"), "an undo of 3/2 aimed at the card the undo removed",
         )
-        checks.equal(_cid_at(3, 2), new_cid, "and the recaptured card still sits at 3/2")
+        checks.equal(cid_at(3, 2), new_cid, "and the recaptured card still sits at 3/2")
     with _home_and_server() as (home, port):
         _recaptured(checks, port)
         _refused(
@@ -341,12 +345,12 @@ def check_aim_box_number_reuse(checks: Checks) -> None:
     with _home_and_server() as (home, port):
         capture_server.do_create_box({"box": 7})
         _capture(checks, 7, 1)
-        old_cid = _cid_at(7, 1)
+        old_cid = cid_at(7, 1)
         _accepted(checks, port, "DELETE", f"/inventory/7/1?cid={old_cid}", None, "the undo of 7/1, aimed by its cid,")
         _accepted(checks, port, "DELETE", "/boxes/7", None, "the delete of the empty box 7,")
         capture_server.do_create_box({"box": 7})
         _capture(checks, 7, 1)
-        new_cid = _cid_at(7, 1)
+        new_cid = cid_at(7, 1)
         checks.ok(
             new_cid is not None and new_cid != old_cid,
             "box 7 is captured again, and its first card is a different card",
@@ -359,7 +363,7 @@ def check_aim_box_number_reuse(checks: Checks) -> None:
             checks, home, port, "POST", "/inventory/7/1/sold", {},
             (400, "cid_required"), "a sale of 7/1 with no cid",
         )
-        checks.equal(_cid_at(7, 1), new_cid, "and the card captured into the reused box is still there")
+        checks.equal(cid_at(7, 1), new_cid, "and the card captured into the reused box is still there")
 
 
 def check_aim_answers_before_state(checks: Checks) -> None:
@@ -368,7 +372,7 @@ def check_aim_answers_before_state(checks: Checks) -> None:
     checks.note("THE AIM ANSWERS FIRST — a stale cid on a sold card")
     with _home_and_server() as (home, port):
         _capture(checks, 3, 1)
-        right = _cid_at(3, 1)
+        right = cid_at(3, 1)
         _accepted(checks, port, "POST", "/inventory/3/1/sold", {"cid": right}, "the sale of 3/1 aimed by its own cid")
         checks.equal(_state_at(3, 1), master.SOLD, "and 3/1 is now sold")
         _refused(
@@ -383,13 +387,13 @@ def check_aim_reshoot_keeps_cid(checks: Checks) -> None:
     checks.note("RE-SHOOT KEEPS THE AIM — a re-shot card answers to its cid")
     with _home_and_server() as (home, port):
         _capture(checks, 3, 1)
-        cid = _cid_at(3, 1)
+        cid = cid_at(3, 1)
         _accepted(
             checks, port, "POST", "/inventory/3/1/photo",
             {"image": _jpeg_b64(9), "capture_id": "re-right", "cid": cid},
             "the re-shoot of 3/1 aimed by its own cid",
         )
-        checks.equal(_cid_at(3, 1), cid, "and the re-shot card keeps its cid")
+        checks.equal(cid_at(3, 1), cid, "and the re-shot card keeps its cid")
         _accepted(checks, port, "POST", "/inventory/3/1/sold", {"cid": cid}, "the sale of the re-shot 3/1 aimed by the same cid")
 
 
@@ -403,7 +407,7 @@ def check_aim_move_undo(checks: Checks) -> None:
     with _home_and_server() as (home, port):
         _capture(checks, 3, 2)
         capture_server.do_create_box({"box": 9})
-        moved = _cid_at(3, 2)
+        moved = cid_at(3, 2)
         answer = _accepted(
             checks, port, "POST", "/inventory/3/2/move", {"cid": moved, "to_box": 9, **back_of(9)},
             "the move of 3/2 aimed by its own cid",
@@ -419,7 +423,7 @@ def check_aim_move_undo(checks: Checks) -> None:
             (400, "cid_required"), "the undo of that move with no cid",
         )
         _accepted(checks, port, "POST", "/inventory/3/2/move", {"undo": True, "cid": moved}, "the undo of that move aimed by its cid,")
-        checks.equal(_cid_at(3, 2), moved, "and the moved card is back at 3/2")
+        checks.equal(cid_at(3, 2), moved, "and the moved card is back at 3/2")
 
 
 def check_aim_map_move(checks: Checks) -> None:
@@ -476,9 +480,102 @@ def check_aim_fixture_control(checks: Checks) -> None:
     checks.note("CONTROL — the fixture plants distinct cids, and the stale aim names neither")
     with isolated_home():
         _capture(checks, 3, 2)
-        first, second = _cid_at(3, 1), _cid_at(3, 2)
+        first, second = cid_at(3, 1), cid_at(3, 2)
         checks.ok(first != second, "two captures take two cids, so an aim can tell them apart")
         checks.ok(_stale() not in (first, second), "the stale aim is a cid no card holds")
+
+
+def _identified(checks: Checks, box: int, count: int, sku: str) -> None:
+    """`count` captured, identified copies of `sku` in `box`, each with its own photograph and capture id.
+
+    A pull refuses a copy with no capture id (`copy_not_identifiable`), so each one carries its own.
+    """
+    for index in range(1, count + 1):
+        capture_server.do_capture(capture_payload(box, capture_id=f"aim-{box}-{index}"))
+    with Store().write() as snapshot:
+        for index in range(1, count + 1):
+            snapshot.inventory.record_identification(
+                f"{box}/{index}", name="Moonfall", number="198/219",
+                printed_total="219", confidence="high",
+            )
+            snapshot.inventory.cards[f"{box}/{index}"].sku = sku
+
+
+def check_aim_pull(checks: Checks) -> None:
+    """A pull aims each target at its card by cid. One stale target refuses the whole press, and writes nothing."""
+    checks.note("")
+    checks.note("THE PULL — every target names its card by cid, and one stale target refuses the press")
+    with isolated_home():
+        _identified(checks, 3, 2, "9191486")
+        capture_server.do_order_ingest({"orders": [{
+            "source": "TCGplayer", "number": "A-1", "placed_at": "2026-08-27T10:00:00.000+00:00",
+            "lines": [{"sku": "9191486", "quantity": 2}],
+        }]})
+        right = [cid_at(3, 1), cid_at(3, 2)]
+        refusal(
+            checks,
+            lambda: capture_server.do_order_pull({
+                "source": "TCGplayer", "number": "A-1", "sku": "9191486",
+                "targets": [{"box": 3, "index": 1, "cid": right[0]},
+                            {"box": 3, "index": 2, "cid": _stale()}],
+            }),
+            "card_changed",
+            "a pull with one stale target refuses the whole press, not just that copy",
+        )
+        checks.equal(
+            [_state_at(3, 1), _state_at(3, 2)], [master.IDENTIFIED, master.IDENTIFIED],
+            "and it wrote nothing: both cards are still identified",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_order_pull({
+                "source": "TCGplayer", "number": "A-1", "sku": "9191486",
+                "targets": [{"box": 3, "index": 1, "cid": right[0]},
+                            {"box": 3, "index": 2, "cid": right[1]}],
+            }),
+            "the pull aimed by the cids the screen read is taken",
+        )
+        checks.equal(
+            Store().read().ledger.recorded("tcgplayer:a-1", "9191486").fulfilled, 2,
+            "and both copies are recorded against the line",
+        )
+
+
+def check_aim_group_answer(checks: Checks) -> None:
+    """A group answer aims each element at its card by cid. One stale element refuses the group, and writes nothing."""
+    checks.note("")
+    checks.note("THE GROUP ANSWER — every element names its card by cid, and one stale element refuses the group")
+    condition = CANDIDATES[0]["condition"]
+
+    def element(index: int, sku: str) -> dict:
+        return {"box": 4, "index": index, "sku": sku, "condition": condition, "cid": cid_at(4, index)}
+
+    with isolated_home():
+        _capture(checks, 4, 2)
+        with Store().write() as snapshot:
+            _seed_sku_table(snapshot, [dict(CANDIDATES[0], sku=sku) for sku in ("9101", "9102")])
+            for index, sku in ((1, "9101"), (2, "9102")):
+                snapshot.inventory.set_state(f"4/{index}", master.IDENTIFIED)
+                snapshot.review.upsert(entry(4, index, candidates=[dict(CANDIDATES[0], sku=sku)]))
+        refusal(
+            checks,
+            lambda: capture_server.do_review_group_answer({
+                "answers": [element(1, "9101"), dict(element(2, "9102"), cid=_stale())],
+            }),
+            "card_changed",
+            "a group whose second element names another card refuses the whole group",
+        )
+        checks.equal(
+            [_state_at(4, 1), _state_at(4, 2)], [master.IDENTIFIED, master.IDENTIFIED],
+            "and it wrote nothing: both cards are still identified",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_review_group_answer({
+                "answers": [element(1, "9101"), element(2, "9102")],
+            }),
+            "the group aimed by the cids the screen read is taken",
+        )
 
 
 CHECKS = (
@@ -494,6 +591,8 @@ CHECKS = (
     check_aim_reshoot_keeps_cid,
     check_aim_move_undo,
     check_aim_map_move,
+    check_aim_pull,
+    check_aim_group_answer,
     check_aim_field_constants,
     check_aim_fixture_control,
 )

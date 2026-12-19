@@ -27,6 +27,7 @@ from server import capture_server, ports
 from store import photos
 from store.session import Store
 from harness.tests.t7.common import (
+    cid_at,
     QuietHandler,
     _spawn_server,
     capture_payload,
@@ -342,7 +343,7 @@ def check_origin_gate(checks: Checks) -> None:
             )
 
             # --- the same verb from the capture app ------------------------------------
-            status, _, _ = request(port, "DELETE", "/inventory/3/3", origin=allowed)
+            status, _, _ = request(port, "DELETE", f"/inventory/3/3?cid={cid_at(3, 3)}", origin=allowed)
             checks.equal(
                 status, 200, "the SAME DELETE from an allowed origin is served"
             )
@@ -451,7 +452,7 @@ def check_origin_gate(checks: Checks) -> None:
                     "a trailing slash are folded, because that is what a human types",
                 )
                 status, _, _ = request(
-                    port, "DELETE", "/inventory/3/4", origin=lan.upper() + "/"
+                    port, "DELETE", f"/inventory/3/4?cid={cid_at(3, 4)}", origin=lan.upper() + "/"
                 )
                 checks.equal(
                     status,
@@ -597,7 +598,7 @@ def check_photo_cache(checks: Checks) -> None:
             # ------------------------------------------------------ the renumber itself
             # D10 ruling 1: deleting card 1 slides card 2 down into slot 1. The URL does not
             # change and its bytes do, which is the whole case.
-            capture_server.do_remove_card(3, 1, {"capture_id": "p1"})
+            capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
 
             status, body, headers = request(
                 port, "GET", "/photo/3/1", extra_headers={"If-None-Match": first}
@@ -668,7 +669,7 @@ def check_photo_cache(checks: Checks) -> None:
                 )
                 reshot = b"\xff\xd8\xff" + bytes([77]) * 64
                 capture_server.do_reshoot(
-                    3, 1, {"capture_id": "q2", "image": base64.b64encode(reshot).decode("ascii")}
+                    3, 1, {"cid": cid_at(3, 1), "capture_id": "q2", "image": base64.b64encode(reshot).decode("ascii")}
                 )
                 status, body, headers = request(
                     port, "GET", f"{url}?v=q2", extra_headers={"If-None-Match": old_tag}
@@ -696,8 +697,7 @@ def check_photo_cache(checks: Checks) -> None:
                     lambda: capture_server.do_reshoot(
                         3,
                         1,
-                        {
-                            "capture_id": "q2",
+                        {"cid": cid_at(3, 1), "capture_id": "q2",
                             "image": base64.b64encode(b"\xff\xd8\xff" + bytes([88]) * 64).decode(
                                 "ascii"
                             ),
@@ -710,7 +710,7 @@ def check_photo_cache(checks: Checks) -> None:
                         getattr(caught, "code", None), "capture_id_in_use", "in its own code"
                     )
                 capture_server.do_reshoot(
-                    3, 1, {"capture_id": "q2", "image": base64.b64encode(reshot).decode("ascii")}
+                    3, 1, {"cid": cid_at(3, 1), "capture_id": "q2", "image": base64.b64encode(reshot).decode("ascii")}
                 )
                 checks.equal(
                     request(port, "GET", f"{url}?v=q2")[1],
