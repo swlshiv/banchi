@@ -187,7 +187,7 @@ an ordinary action.
 - `do_retire` touches no queue entry. Every open-entry read skips a departed card (`Queue.owed_entries`, UN-8).
   A card retired from Review therefore stays out of Review. The retire undo brings it back with no second write.
 - An undo, like every write that names a card by its position, carries that card's `cid` and writes nothing when
-  another card sits there (D-card-writes-aim-by-cid). A move's tombstone counts as naming the card that left it.
+  another card sits there (D-card-writes-aim-by-cid). For the move undo, a move's tombstone counts as naming the card that left it.
 
 ### 11.3 The rules, by id
 

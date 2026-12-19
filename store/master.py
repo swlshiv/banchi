@@ -2042,14 +2042,16 @@ class Inventory:
         out.sort(key=lambda row: (row[2].order_key, row[0]))
         return out
 
-    def aimed_card(self, box, index, cid) -> Card:
+    def aimed_card(self, box, index, cid, *, or_left: bool = False) -> Card:
         """The card at `box`/`index`, only if it is the card `cid` names.
 
         THE ONE AIM CHECK for every write that names a card by its position: a position can
         come to hold another card (a mid-box delete, an undo then a capture, a reused box
         number), and `cid` is the one id that follows the card (D172). Call it inside the
         write's own lock, before the state refusals, so a stale screen is told the card
-        changed. A move's tombstone (`moved:<cid>`) names the card that left it.
+        changed. `or_left` is the move undo's alone: there a move's tombstone (`moved:<cid>`)
+        also names the card that left it. Every other write wants the `cid` on record, so a
+        screen that drew the card before it moved is told the card changed.
 
         Raises `CidRequired`, `NoCardThere`, `CardUnnamed` or `CardChanged`.
         """
@@ -2061,7 +2063,8 @@ class Inventory:
         if not card.cid:
             raise CardUnnamed(box, index)
         if card.cid != cid and not (
-            card.cid.startswith(MOVED_CID_PREFIX)
+            or_left
+            and card.cid.startswith(MOVED_CID_PREFIX)
             and card.cid[len(MOVED_CID_PREFIX):].split("@", 1)[0] == cid
         ):
             raise CardChanged(box, index)

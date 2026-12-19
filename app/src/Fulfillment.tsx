@@ -104,6 +104,8 @@ const PULL_STALE = new Set([
   'sku_not_on_order',
   'over_fulfilled',
   'copy_not_identifiable',
+  'card_changed',
+  'card_not_found',
 ])
 /** This screen's line in `writeLine` (D329). */
 const LINE = 'fulfillment'

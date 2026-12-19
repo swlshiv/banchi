@@ -5392,7 +5392,7 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
         _reject_unknown(payload, MOVE_UNDO_FIELDS)
         store = Store()
         with store.write() as snapshot:
-            snapshot.inventory.aimed_card(box, index, payload.get("cid"))
+            snapshot.inventory.aimed_card(box, index, payload.get("cid"), or_left=True)
             return _unmove_one(snapshot, store, box, index)
     _reject_unknown(payload, MOVE_FIELDS)
     to_box = require_box(payload, "to_box", "Send a destination box number.")
@@ -10098,7 +10098,7 @@ def _require_group_answers(payload: dict) -> List[Tuple[int, int, str, str, str,
                 f"element per card — remove the duplicate and send the group again.",
             )
         seen.add(key)
-        parsed.append((box, index, sku.strip(), condition.strip(), key))
+        parsed.append((box, index, sku.strip(), condition.strip(), key, element.get("cid")))
     return parsed
 
 

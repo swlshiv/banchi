@@ -4648,9 +4648,9 @@ export async function reconcileBacklog(cutoff?: string): Promise<ReconcileBacklo
  * box's occupancy (D58), so by the time the answer is composed the card is departed and its
  * own label reads `Box 3 · departed`.
  *
- * Refusals worth branching on: `pull_entry_refused` aggregates the per-target ones
- * (`duplicate_target`, `card_changed` — the row on screen is aimed at a card that is
- * no longer at that slot, so re-read before retrying — `card_not_found`, `sku_mismatch`),
+ * Refusals worth branching on: `card_changed` and `card_not_found` answer first, when a row on
+ * screen is aimed at a card that is no longer at that slot, so re-read before retrying;
+ * `pull_entry_refused` aggregates the per-target ones (`duplicate_target`, `sku_mismatch`);
  * and `order_not_ingested`, `sku_not_on_order`, `copy_already_pulled` and `over_fulfilled`
  * are the ledger's. A refusal anywhere leaves `orders.json` AND `inventory.json` unmoved.
  */
