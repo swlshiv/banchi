@@ -849,7 +849,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
     const request = route.request()
     const sent = request.postDataJSON() as {
       undo?: unknown
-      targets?: { box: number; index: number; capture_id: string }[]
+      targets?: { box: number; index: number; cid: string }[]
     } | null
     const undo = sent?.undo === true
     const target = sent?.targets?.[0]

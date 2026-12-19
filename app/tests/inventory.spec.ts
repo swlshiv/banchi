@@ -9168,7 +9168,7 @@ function withCaptureIds(answer: ReturnType<typeof searchAnswer>, cards: Cards): 
     ...answer,
     groups: answer.groups.map((group) => ({
       ...group,
-      copies: group.copies.map((copy) => ({ ...copy, capture_id: cards[copy.key]?.capture_id ?? null })),
+      copies: group.copies.map((copy) => ({ ...copy, capture_id: cards[copy.key]?.capture_id ?? null, cid: cards[copy.key]?.cid ?? null })),
     })),
   }
 }
@@ -9664,10 +9664,10 @@ test('a retire the server fails with a 5xx says the retirement is unconfirmed, w
   )
 })
 
-/** THE MOCK'S ANSWER TO A SECOND MOVE OF A COMMITTED COPY, worded as `do_move_card` words its `capture_id_mismatch` refusal. The place
+/** THE MOCK'S ANSWER TO A SECOND MOVE OF A COMMITTED COPY, worded as the aim refusal words its `card_changed` answer. The place
  *  is a sample: the real one is `pipeline/join.py`'s `said_place`, and `harness/tests/t7/undo_built_on.py` pins the whole sentence. */
 const MOVED_AIM_REFUSAL =
-  'The card at ME01 spares, Section 1, Card 39 is not the one this request was aimed at. The box has probably shifted since it was loaded. Reload the box and try again; nothing was moved.'
+  'ME01 spares, Section 1, Card 39 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
 
 /** THE MOVE THE STACKED 5XX CASES START FROM: a copy leaves Box 7 for Box 2, and the server fails after the commit. Returns the
  *  wire and the order the search took before the press. */
@@ -9693,7 +9693,7 @@ async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: stri
     hideSold: true,
     move: (box, index) => {
       presses += 1
-      if (presses > 1) return { status: 409, body: { error: { code: 'capture_id_mismatch', message: MOVED_AIM_REFUSAL } } }
+      if (presses > 1) return { status: 409, body: { error: { code: 'card_changed', message: MOVED_AIM_REFUSAL } } }
       moveOut(`${box}/${index}`)
       const tombstone = store.cards[`${box}/${index}`]
       if (tombstone !== undefined) tombstone.capture_id = null
