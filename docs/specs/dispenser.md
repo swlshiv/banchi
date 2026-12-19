@@ -59,6 +59,13 @@ card's photo is taken.
 - `createDealer({ onMark })` reports `photo-taken`, `save-answered`, `start-sent`, `complete` and `photo-refused` with the card number.
   Capture feeds them to `MotionTrace.mark`, so a downloaded trace carries `marks` and the photo-to-START
   gap reads off the file.
+- **The dispenser log.** The dealer records connect, chooser canceled, connect failed (the error name),
+  connected, link lost, every command sent or failed, every reply as received (awaited or not) and every
+  stop of a dealing run with its reason code (`StopReason`). It starts at the first Connect of the page
+  and needs no armed motion. **Save trace** puts it in the trace file as `dispenser`, on the frame clock;
+  an entry from before arming has a negative `t`. With no frames the button reads "dispenser log".
+  Cost: memory only, about four entries a card, at most `DEALER_LOG_MAX`, no request and no storage.
+  A reload loses it.
 - `MOTOR:END`: the hopper is empty. Stop, not an error.
 - `MOTOR:ERROR`, `MOTOR:CLEARED`, `MOTOR:CARDLEN_SET`, any other reply, 5 s with no reply, or a lost
   link: stop. One `finish(reason)` ends every path.

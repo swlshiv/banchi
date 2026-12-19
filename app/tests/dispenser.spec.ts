@@ -1,6 +1,7 @@
 // Protects: The dispenser control sits under the shutter, gives its reason when it cannot deal, and stops dealing the moment a fire is dropped.
 // Governs: D316, D19, D313
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
@@ -579,4 +580,20 @@ test('after the stop, a Re-baseline from the tuning panel does not bring the war
   await expect(empty).toHaveText(`empty ${before + 1}`, { timeout: 5_000 }) // the arm-time verdict
   await page.waitForTimeout(500) // keep: a few diagnostics reports after that verdict
   await expect(warn).toHaveCount(0)
+})
+
+test('a connect with motion never armed can be saved: Save trace downloads the dispenser log', async ({ page }) => {
+  await fakeBluetooth(page)
+  await page.goto('/#/capture')
+  await control(page, 'Connect Dispenser').click()
+  await expect(control(page, 'Start dispenser')).toBeVisible()
+  await page.locator('.capture-tuning > summary').click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: /Save trace/ }).click()
+  const file = JSON.parse(readFileSync(await (await download).path(), 'utf8')) as {
+    frames: unknown[]
+    dispenser: { entries: Array<{ event: string }> }
+  }
+  expect(file.frames).toEqual([])
+  expect(file.dispenser.entries.map((e) => e.event)).toEqual(['connect', 'connected'])
 })

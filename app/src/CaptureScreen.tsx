@@ -5156,10 +5156,16 @@ export function CaptureScreen() {
                       <span className="capture-list-part">stand must be empty</span>
                     </Button>
                   ) : null}
-                  {traceFrames > 0 ? (
-                    <Button size="sm" icon="download" onClick={() => traceRef.current?.download()}>
+                  {traceFrames > 0 || dealer.log().entries.length > 0 ? (
+                    <Button
+                      size="sm"
+                      icon="download"
+                      onClick={() => (traceRef.current ?? new MotionTrace(DEFAULT_PARAMS)).download(dealer.log())}
+                    >
                       <span className="capture-list-part">Save trace</span>
-                      <span className="capture-list-part">{traceFrames} frames</span>
+                      <span className="capture-list-part">
+                        {traceFrames > 0 ? `${traceFrames} frames` : 'dispenser log'}
+                      </span>
                     </Button>
                   ) : null}
                 </div>
