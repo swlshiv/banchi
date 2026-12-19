@@ -22,6 +22,9 @@
  *   keyframes  the watch region roughly once a second, so background drift and a
  *              mis-aimed region are visible offline too.
  *
+ * A `dispenser` block, when the dealer has one, carries its link log on the same clock
+ * (docs/specs/dispenser.md).
+ *
  * NOT recorded: continuous frames. That is Tier-2 video territory, and D19 keeps it a
  * rig-day debugging instrument at most. This file is a signal, not a tape.
  *
@@ -30,6 +33,7 @@
  * and everything here is what the SCREEN chooses to do with it.
  */
 
+import type { DealerLog } from './dealer'
 import { GRID_H, GRID_W, ROI_X0, ROI_X1, ROI_Y0, ROI_Y1 } from './motion'
 
 /* A forgotten armed session must not eat the tab. 200k frames is ~110 minutes at 30fps
@@ -131,7 +135,11 @@ export class MotionTrace {
 
   /** The file, self-describing: the thresholds that produced these events travel with
    *  the evidence, so a trace can never be scored against the wrong parameters. */
-  toJSON(): string {
+  toJSON(dispenser?: DealerLog): string {
+    /* One zero for marks and dispenser entries: the first frame, else the first of either. A
+       dispenser entry from before this recording was armed has a negative `t`. */
+    const zero = this.firstAt ?? this.marks[0]?.t ?? dispenser?.entries[0]?.t ?? 0
+    const since = (t: number) => Math.round((t - zero) * 10) / 10
     return JSON.stringify({
       /* 2 SINCE 2026-08-31 (D81), AND THE BUMP IS LOAD-BEARING: a v1 row is
          [t, d, luma] and a v2 row is [t, d, dBase, luma], so a scorer that read the third
@@ -141,7 +149,8 @@ export class MotionTrace {
       kind: 'banchi-motion-trace',
       /* SINCE D144. Absent in every trace recorded before it, which the scorer reads as
          `motion` — the only machine there was. */
-      trigger: this.trigger,
+      // a dispenser-only file had no motion run, so it names no machine
+      trigger: this.frames.length === 0 && dispenser !== undefined ? undefined : this.trigger,
       recorded_at: new Date().toISOString(),
       params: this.params,
       grid: { w: GRID_W, h: GRID_H, roi: [ROI_X0, ROI_Y0, ROI_X1, ROI_Y1] },
@@ -149,18 +158,23 @@ export class MotionTrace {
       frames: this.frames,
       events: this.events,
       keyframes: this.keyframes,
-      marks: this.marks.map((m) => ({
-        ...m,
-        t: Math.round((m.t - (this.firstAt ?? this.marks[0]?.t ?? 0)) * 10) / 10,
-      })),
+      marks: this.marks.map((m) => ({ ...m, t: since(m.t) })),
+      ...(dispenser === undefined
+        ? {}
+        : {
+            dispenser: {
+              dropped: dispenser.dropped,
+              entries: dispenser.entries.map((e) => ({ ...e, t: since(e.t), at: new Date(e.at).toISOString() })),
+            },
+          }),
     })
   }
 
   /** Hand the operator the file. A plain <a download> in the owner's own browser —
    *  nothing goes near the capture server, because the trace is a tuning artifact and
    *  the store holds inventory, not diagnostics. */
-  download(): void {
-    const blob = new Blob([this.toJSON()], { type: 'application/json' })
+  download(dispenser?: DealerLog): void {
+    const blob = new Blob([this.toJSON(dispenser)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url

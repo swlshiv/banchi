@@ -947,6 +947,7 @@
 .capture-stage-warn .capture-refused { flex: 1 1 auto; color: var(--vf-ink); }
 
 .capture-stage-foot {
+  position: relative; /* the tuning panel measures against the whole foot, so it never leaves the stage */
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1313,7 +1314,7 @@
 .capture-carried { animation: capture-drop var(--bn-t-slow) var(--bn-ease-spring) both; }
 
 /* ---- tuning drawer: a pill in the stage foot, a panel floating above it ------------------------------------------ */
-.capture-tuning { position: relative; flex: 0 1 auto; min-width: 0; }
+.capture-tuning { flex: 0 1 auto; min-width: 0; }
 .capture-tuning > summary {
   display: flex;
   align-items: center;
@@ -1347,10 +1348,10 @@
 .capture-tuning-sum:empty { display: none; }
 .capture-tuning-body {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + var(--bn-3));
+  right: var(--bn-2);
+  bottom: calc(100% + var(--bn-1));
   z-index: 5;
-  width: min(360px, calc(100vw - 48px));
+  width: min(360px, calc(100% - 2 * var(--bn-2)));
   display: flex;
   flex-direction: column;
   gap: var(--bn-2);

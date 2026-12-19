@@ -206,7 +206,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D87`, `D33`, `D61`, `D69`
 - `app/src/dates.ts` — A DATE, SAID ONE OF TWO WAYS — `relativeDate` (`5 minutes ago`, `yesterday`, then the absolute form past a week) and `absoluteDate` (`Sep 4, 2026`, no leading zero).
   - Decisions: `D298`
-- `app/src/dealer.ts` — The dispenser's one home: the Web Bluetooth link to the tcg-dealer dispenser, its two-payload allow list and the paced deal loop (createDealer), and the Capture screen's hook over it (useDealer). docs/specs/dispenser.md.
+- `app/src/dealer.ts` — The dispenser's one home: the Web Bluetooth link to the tcg-dealer dispenser, its two-payload allow list and the paced deal loop (createDealer), the Capture screen's hook over it (useDealer), and the log of every message on the link that **Save trace** carries. docs/specs/dispenser.md.
   - Decisions: `D316`, `D19`
 - `app/src/demoBundle.stub.ts` — The SHAPE of `make demo-record`'s recording, for a checkout that has not made one.
   - Decisions: `D18`
@@ -344,7 +344,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D100`, `D196`, `D269`
 - `app/src/tokens.css` — BANCHI'S TOKENS, and the only file in app/ allowed to write a color.
   - Decisions: `D110`, `D50`, `D197`, `D309`, `D272`, `D313`, `D5`, `D13`, `D18`, `D32`, `D94`
-- `app/src/trace.ts` — D19's Tier-`1` tuning instrument: records every frame's (t, d, dBase, luma) plus the watch-region pixels at each gate verdict and once a second, and downloads the armed session as one self-describing JSON from the HUD.
+- `app/src/trace.ts` — D19's Tier-`1` tuning instrument: records every frame's (t, d, dBase, luma) plus the watch-region pixels at each gate verdict and once a second, and downloads the armed session, with the dispenser's link log, as one self-describing JSON from the HUD.
   - Decisions: `D19`, `D81`, `D144`
 - `app/src/trigger.ts` — The trigger seam: whatever fires a capture, behind one interface.
   - Decisions: `D13`
