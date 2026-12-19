@@ -1,9 +1,5 @@
-# A floating warning can cover a control, and no check sees it
+# Loose ends around the dropped-pick warning on Capture
 
-On `#/capture`, `.capture-section-note` in `app/src/CaptureScreen.css` is absolute over the space below the Section row. That space holds the Capture button. The owner saw the expired-pick sentence cover it.
-
-D118 (a press never moves other content) and D313 (nothing moves unless the person moved it) ban movement and say nothing about covering.
-
-No spec draws the expired state. `app/tests/capture-section.spec.ts` draws the "section is gone" sibling and reads only its text.
-
-Guard to build: show each floating warning and fail when it covers a control.
+- `applyAnswer` in `app/src/CaptureScreen.tsx` clears the warning without checking which box is on screen. A box switch while a save is out can clear the new box's warning.
+- The halt title "Captures stopped — that section is gone." in the same file can read as the section shown near it.
+- No check fails when a floating warning covers a control, except on the Section row.
