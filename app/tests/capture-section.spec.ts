@@ -321,6 +321,53 @@ async function place(page: Page, selector: string): Promise<{ top: number; heigh
   })
 }
 
+/** The sizes a dropped-pick warning must fit at: 1280 and 1440, the desktop widths, and 820, the
+ *  tablet width the Section row is cut for. */
+const WARNING_SIZES = [
+  { width: 1280, height: 800 },
+  { width: 1440, height: 900 },
+  { width: 820, height: 1180 },
+] as const
+
+/** A dropped-pick warning takes the Section row's second line, so it may cover nothing the
+ *  operator presses and may not run past its own box. The points are a grid over the Capture
+ *  button's middle three columns and its top, middle and bottom rows, inset 3px: the corners
+ *  stay out, because a rounded border can hand a corner hit to the parent. */
+async function expectWarningClearOfCapture(page: Page, sentence: string): Promise<void> {
+  const at = `at ${page.viewportSize()?.width}px`
+  const warning = page.locator('.capture-refused').filter({ hasText: sentence })
+  await expect(warning, `"${sentence}" is not shown ${at}`).toBeVisible()
+  const capture = page.getByRole('button', { name: 'Capture', exact: true })
+  await expect(capture).toBeVisible()
+  await capture.scrollIntoViewIfNeeded()
+
+  const hits = await capture.evaluate((btn) => {
+    const r = btn.getBoundingClientRect()
+    const out: string[] = []
+    for (const y of [r.top + 3, r.top + r.height / 2, r.bottom - 3]) {
+      for (const f of [0.25, 0.5, 0.75]) {
+        const hit = document.elementFromPoint(r.left + r.width * f, y)
+        out.push(
+          hit === null
+            ? 'nothing'
+            : btn.contains(hit)
+              ? 'Capture'
+              : `${hit.tagName.toLowerCase()}.${hit.getAttribute('class') ?? ''}`,
+        )
+      }
+    }
+    return out
+  })
+  expect(
+    hits.filter((hit) => hit !== 'Capture'),
+    `a point on the Capture button hits something else ${at}`,
+  ).toEqual([])
+
+  const fit = await warning.evaluate((el) => ({ box: el.clientWidth, text: el.scrollWidth }))
+  expect(fit.box, `the warning has no box to measure ${at}`).toBeGreaterThan(0)
+  expect(fit.text, `the warning runs past its own box ${at}`).toBeLessThanOrEqual(fit.box)
+}
+
 sealEveryTest()
 
 test('the Section row names the pick, its count and where it physically goes', async ({ page }) => {
@@ -531,7 +578,11 @@ test('a stale pick falls back to the last section, with one plain sentence', asy
   await page.keyboard.press('Enter')
 
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('the last section')
+  for (const { width, height } of WARNING_SIZES) {
+    await setViewport(page, { width, height })
+    await expectWarningClearOfCapture(page, 'Your pick expired')
+  }
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
 })
 
 test('the row does not move the shutter below it, on a pick or an S (D118)', async ({ page }) => {
@@ -845,6 +896,10 @@ test('a restore after a re-space requires the stored token to still match (findi
   // THE TOKEN MISMATCH IS TREATED LIKE A GONE KEY, never silently adopted — the box's own
   // token is "tok1" (the fixture's default), not "tok-old".
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
+  for (const { width, height } of WARNING_SIZES) {
+    await setViewport(page, { width, height })
+    await expectWarningClearOfCapture(page, 'That section is gone')
+  }
   await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('That section is gone')
 })
 
