@@ -855,7 +855,7 @@ test('S then a capture sends the new section and the new token, and never says t
   await page.getByRole('button', { name: 'Capture', exact: true }).click()
   await expect.poll(() => posts.length).toBe(1)
   expect(posts[0]).toMatchObject({ section: '11-3', layout_token: 'tok2' })
-  await expect(page.locator('.capture-refused').filter({ hasText: 'That section is gone' })).toHaveCount(0)
+  await expect(page.locator('.capture-refused').filter({ hasText: 'Your pick is gone' })).toHaveCount(0)
   await expect(sectionRow(page)).toContainText('Section 4 of 4')
 })
 
@@ -867,8 +867,8 @@ test('S twice in a row while the new section is empty stays quiet', async ({ pag
   await page.keyboard.press('s')
   await expect.poll(() => wire.opens.length).toBe(2)
   await expect(sectionRow(page)).toContainText('Section 5 of 5')
-  await expect(page.locator('.capture-refused').filter({ hasText: 'That section is gone' })).toHaveCount(0)
-  await expect(page.getByText('That section is gone')).toHaveCount(0)
+  await expect(page.locator('.capture-refused').filter({ hasText: 'Your pick is gone' })).toHaveCount(0)
+  await expect(page.getByText('Your pick is gone')).toHaveCount(0)
 })
 
 test('a restore after a re-space requires the stored token to still match (finding 1)', async ({ page }) => {
@@ -898,9 +898,9 @@ test('a restore after a re-space requires the stored token to still match (findi
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
   for (const { width, height } of WARNING_SIZES) {
     await setViewport(page, { width, height })
-    await expectWarningClearOfCapture(page, 'That section is gone')
+    await expectWarningClearOfCapture(page, 'Your pick is gone')
   }
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('That section is gone')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick is gone')
 })
 
 test('a capture refreshes the pick\'s clock, so 30+ minutes since the PICK does not expire it (finding 5)', async ({
