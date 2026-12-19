@@ -715,6 +715,73 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
   expect(wire.deletes).toEqual(['/inventory/3/2'])
 })
 
+/* THE BLIND ARM, A MOVED CARD. After a reload the newest card is read from its box and the undo
+ * aims by the cid that read gave (`CaptureScreen.tsx`'s `head`). A card that moved after the read
+ * answers `card_changed`: the screen says so, the card stays in the strip, and the undo sent
+ * carried that read cid in its query, never a blank one. */
+test('a blind U after a reload aims by the cid the box read gave, and a moved card is refused', async ({
+  page,
+}) => {
+  const sent: string[] = []
+  const blindCard = {
+    box: 3,
+    index: 1,
+    key: '3/1',
+    label: 'Box 3, Section 1, Card 1',
+    section: 1,
+    card: 1,
+    new_box: true,
+    created: true,
+    photo: '/tmp/3-1.jpg',
+    capture_id: null,
+    place: { box_total: 1 },
+    captured_at: '2026-09-25T12:00:00+00:00',
+    set_hint: null,
+    metadata_finish: null,
+    game: 'pokemon',
+    state: 'captured',
+    cid: 'read-cid-1',
+  }
+  // The reload's own read: the card the box holds at the high-water index, with its cid. Set
+  // before `open`, because the screen starts that read while it mounts. The shared DELETE mock
+  // ends in digits, so it does not take the undo, which carries its cid in the query.
+  await page.route(/\/inventory\/3(\/1)?(\?.*)?$/, (route) => {
+    const url = new URL(route.request().url())
+    if (route.request().method() === 'GET' && url.pathname === '/inventory/3') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ version: 2, cards: { '3/1': blindCard } }),
+      })
+    }
+    if (route.request().method() === 'DELETE' && url.pathname === '/inventory/3/1') {
+      sent.push(url.search)
+      return route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: {
+            code: 'card_changed',
+            message:
+              'Box 3, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.',
+          },
+        }),
+      })
+    }
+    return route.fallback()
+  })
+  await open(page, { nextIndex: { '3': 2 } })
+
+  await expect(rows(page)).toHaveCount(1)
+  await page.keyboard.press('u')
+
+  await expect.poll(() => sent).toEqual(['?cid=read-cid-1'])
+  await expect(
+    page.getByText('holds a different card than the one on your screen'),
+  ).toBeVisible()
+  await expect(rows(page), 'the refused card stays in the strip').toHaveCount(1)
+})
+
 /* UN-2's fix-after: once the sitting has ended, the ordinary
  * undo route refuses `capture_built_on` (undo.md 11.1's own table row for Capture), and the
  * strip offers the route that DOES still reach the card — Manage box. */
