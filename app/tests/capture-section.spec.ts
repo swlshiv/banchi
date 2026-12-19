@@ -585,6 +585,53 @@ test('a stale pick falls back to the last section, with one plain sentence', asy
   await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
 })
 
+test('a saved capture clears the dropped-pick warning from the Section row', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+  await expect(sectionRow(page)).toContainText('Rares')
+
+  // PAST THE SITTING, THE PAGE STILL OPEN — the first press drops the pick, names it and is
+  // refused, so the warning is on the row before the capture this case is about.
+  await page.clock.runFor(31 * 60_000)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+
+  // THE SECOND PRESS IS A SAVED CAPTURE into the last section, which is the only thing that
+  // clears the warning here. The label proves the write landed, so the clear is not vacuous.
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
+    'aria-label',
+    /Box 5, Section 3, Card 11$/,
+  )
+  await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
+})
+
+test('a divider undo clears the dropped-pick warning from the Section row', async ({ page }) => {
+  await page.clock.install()
+  const wire = await open(page)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+
+  // S OPENS A DIVIDER AFTER THE PICKED SECTION AND MOVES THE PICK ONTO IT. Wait for the round
+  // trip before the clock moves, so the new pick is the one that goes stale.
+  await page.keyboard.press('s')
+  await expect.poll(() => wire.opens).toHaveLength(1)
+  await expect(sectionRow(page)).toContainText('Section 3 of 4')
+
+  // PAST THE SITTING: the press drops the pick S just made, names it and is refused.
+  await page.clock.runFor(31 * 60_000)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+
+  // U CLOSES THE DIVIDER S OPENED and restores the pick the owner had before it. The
+  // restore is what clears the note; the row's own pick proves the undo landed.
+  await page.keyboard.press('u')
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
+})
+
 test('the row does not move the shutter below it, on a pick or an S (D118)', async ({ page }) => {
   await open(page)
   const atRest = await place(page, '.capture-shutter')
