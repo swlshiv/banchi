@@ -42,7 +42,7 @@ from harness.tests.t7.common import (
     tree_digest,
 )
 from server import capture_server
-from store import master
+from store import master, queues
 from store.session import Store
 
 # ---------------------------------------------------------------- the table
@@ -77,14 +77,9 @@ FIELD_EXEMPT = {
 
 # Rows the slice has not written yet. Each is a visible skip, never a silent drop.
 UNBUILT_ROWS = {
-    "card-aim-answer": "needs a review queue entry with its candidates seeded (common.entry)",
-    "card-aim-stand-down": "needs a review queue entry (common.entry)",
-    "card-aim-correct": "needs an answered card and the export row it re-reads (D252, D77)",
-    "card-aim-confirm": "needs an identified card with its SKU bound",
-    "card-aim-take-off": "needs a listed card on the send path (server/send_routes.py)",
-    "card-aim-claims": "needs the PUT claims body and its fields (PUT_FIELDS)",
-    "card-aim-map-before-card": "the wire shape of the before-card aim is not decided yet",
-    "card-aim-null-cid": "no stable way to plant a NULL cid that the route reads (store/db.py repairs it on open)",
+    "card-aim-null-cid": "a stored NULL cid is repaired on open from the photograph (store/db.py), so a "
+                         "card_unnamed refusal is not reachable through the store: a cleared cid "
+                         "comes back the same on the next open, and a sale aimed at it answers 200",
 }
 
 
@@ -578,6 +573,142 @@ def check_aim_group_answer(checks: Checks) -> None:
         )
 
 
+# ---------------------------------------------------------------- the rows that had no case
+
+
+def check_aim_answer(checks: Checks) -> None:
+    """POST /review/<box>/<index>/answer, aimed by the card's cid (D4's one-tap answer)."""
+    checks.note("")
+    checks.note("ANSWER — POST /review/<box>/<index>/answer, aimed by cid")
+    with _home_and_server() as (home, port):
+        _capture(checks, 3, 1)
+        _refused(
+            checks, home, port, "POST", "/review/3/1/answer",
+            {"sku": "1", "condition": "Near Mint", "cid": _stale()},
+            (409, "card_changed"), "an answer to 3/1 with another card's cid",
+        )
+        _refused(
+            checks, home, port, "POST", "/review/3/1/answer",
+            {"sku": "1", "condition": "Near Mint"},
+            (400, "cid_required"), "an answer to 3/1 with no cid",
+        )
+
+
+def check_aim_stand_down(checks: Checks) -> None:
+    """POST /review/<box>/<index>/stand-down, aimed by the card's cid (D37's defer)."""
+    checks.note("")
+    checks.note("STAND-DOWN — POST /review/<box>/<index>/stand-down, aimed by cid")
+    reason = queues.STAND_DOWN_REASONS[0]
+    with _home_and_server() as (home, port):
+        _capture(checks, 3, 1)
+        _refused(
+            checks, home, port, "POST", "/review/3/1/stand-down",
+            {"reason": reason, "cid": _stale()},
+            (409, "card_changed"), "a stand-down of 3/1 with another card's cid",
+        )
+        _refused(
+            checks, home, port, "POST", "/review/3/1/stand-down",
+            {"reason": reason},
+            (400, "cid_required"), "a stand-down of 3/1 with no cid",
+        )
+
+
+def check_aim_correct(checks: Checks) -> None:
+    """POST /inventory/<box>/<index>/correct, aimed by the card's cid (D252's correction)."""
+    checks.note("")
+    checks.note("CORRECT — POST /inventory/<box>/<index>/correct, aimed by cid")
+    with _home_and_server() as (home, port):
+        _capture(checks, 3, 1)
+        _refused(
+            checks, home, port, "POST", "/inventory/3/1/correct",
+            {"sku": "1", "cid": _stale()},
+            (409, "card_changed"), "a correction of 3/1 with another card's cid",
+        )
+        _refused(
+            checks, home, port, "POST", "/inventory/3/1/correct",
+            {"sku": "1"},
+            (400, "cid_required"), "a correction of 3/1 with no cid",
+        )
+
+
+def check_aim_confirm(checks: Checks) -> None:
+    """POST /inventory/<box>/<index>/confirm, aimed by the card's cid (identity-follows-sku §8.1)."""
+    checks.note("")
+    checks.note("CONFIRM — POST /inventory/<box>/<index>/confirm, aimed by cid")
+    with _home_and_server() as (home, port):
+        _capture(checks, 3, 1)
+        _refused(
+            checks, home, port, "POST", "/inventory/3/1/confirm",
+            {"cid": _stale()},
+            (409, "card_changed"), "a confirm of 3/1 with another card's cid",
+        )
+        _refused(
+            checks, home, port, "POST", "/inventory/3/1/confirm",
+            {},
+            (400, "cid_required"), "a confirm of 3/1 with no cid",
+        )
+
+
+def check_aim_take_off(checks: Checks) -> None:
+    """POST /inventory/<box>/<index>/take-off, aimed by the card's cid before any live read or push."""
+    checks.note("")
+    checks.note("TAKE-OFF — POST /inventory/<box>/<index>/take-off, aimed by cid")
+    with _home_and_server() as (home, port):
+        _capture(checks, 3, 1)
+        _refused(
+            checks, home, port, "POST", "/inventory/3/1/take-off",
+            {"confirm": True, "cid": _stale()},
+            (409, "card_changed"), "a take-off of 3/1 with another card's cid",
+        )
+        _refused(
+            checks, home, port, "POST", "/inventory/3/1/take-off",
+            {"confirm": True},
+            (400, "cid_required"), "a take-off of 3/1 with no cid",
+        )
+
+
+def check_aim_claims(checks: Checks) -> None:
+    """PUT /inventory/<box>/<index>, the card's claim fields, aimed by the card's cid."""
+    checks.note("")
+    checks.note("CLAIMS — PUT /inventory/<box>/<index>, aimed by cid")
+    with _home_and_server() as (home, port):
+        _capture(checks, 3, 1)
+        _refused(
+            checks, home, port, "PUT", "/inventory/3/1",
+            {"set_hint": "a claim", "cid": _stale()},
+            (409, "card_changed"), "a claim on 3/1 with another card's cid",
+        )
+        _refused(
+            checks, home, port, "PUT", "/inventory/3/1",
+            {"set_hint": "a claim"},
+            (400, "cid_required"), "a claim on 3/1 with no cid",
+        )
+
+
+def check_aim_map_before_card(checks: Checks) -> None:
+    """POST /boxes/<box>/cards/move, with the gap's card named by `{index, cid}`.
+
+    The card that moves is aimed first. The gap card is aimed second, once the move has passed its
+    own range checks, so a stale gap cid refuses the whole move and writes nothing.
+    """
+    checks.note("")
+    checks.note("MAP BEFORE-CARD — POST /boxes/<box>/cards/move, the gap card aimed by its cid")
+    with _home_and_server() as (home, port):
+        _capture(checks, 3, 1)
+        _capture(checks, 4, 1)
+        moved = cid_at(3, 1)
+        _refused(
+            checks, home, port, "POST", "/boxes/3/cards/move",
+            {"indices": [1], "to_box": 4, "cid": [moved], "before_card": {"index": 1, "cid": _stale()}},
+            (409, "card_changed"), "a Map move of 3/1 in front of 4/1 with another card's cid for the gap",
+        )
+        _refused(
+            checks, home, port, "POST", "/boxes/3/cards/move",
+            {"indices": [1], "to_box": 4, "cid": [moved], "before_card": {"index": 1}},
+            (400, "cid_required"), "a Map move of 3/1 in front of 4/1 with no cid for the gap",
+        )
+
+
 CHECKS = (
     check_aim_table_lists_every_write,
     check_aim_sold,
@@ -593,6 +724,13 @@ CHECKS = (
     check_aim_map_move,
     check_aim_pull,
     check_aim_group_answer,
+    check_aim_answer,
+    check_aim_stand_down,
+    check_aim_correct,
+    check_aim_confirm,
+    check_aim_take_off,
+    check_aim_claims,
+    check_aim_map_before_card,
     check_aim_field_constants,
     check_aim_fixture_control,
 )
