@@ -32,7 +32,6 @@ from typing import List, Optional, Tuple
 from codes import ledger, lots, products, qr
 from codes import scan as codescan
 from server.refusal import require_box
-from store import master
 from store.session import Store
 
 # The two lanes C11 settles. A lane is not a channel — it is which of the two POPULATIONS a
@@ -58,10 +57,7 @@ def _refuse(status: HTTPStatus, code: str, message: str):
     raise CodesRefusal(status, code, message)
 
 
-def _entry_row(entry: ledger.Entry, cards) -> dict:
-    card = None
-    if entry.box is not None and entry.index is not None:
-        card = cards.get(master.position_key(entry.box, entry.index))
+def _entry_row(entry: ledger.Entry) -> dict:
     return {
         "code": entry.code,
         "state": entry.state,
@@ -71,8 +67,6 @@ def _entry_row(entry: ledger.Entry, cards) -> dict:
         "set_hint": entry.set_hint,
         "box": entry.box,
         "index": entry.index,
-        # A claim written from this row aims at this card (`Inventory.aimed_card`).
-        "cid": card.cid if card is not None else None,
         "photo": entry.photo,
         "source": entry.source,
         "scanned_at": entry.scanned_at,
@@ -97,7 +91,6 @@ def do_codes() -> dict:
     """
     entries = ledger.read()
     held = [e for e in entries if e.sellable]
-    cards = Store().read().inventory.cards
     return {
         "counts": ledger.counts(entries),
         "total": len(entries),
@@ -113,8 +106,8 @@ def do_codes() -> dict:
         # A non-empty list here is a real finding, not bookkeeping: either one card was
         # photographed twice or two cards carry one code, and in the second case one of
         # them is worth nothing.
-        "duplicates": [_entry_row(e, cards) for e in entries if e.duplicate_positions],
-        "entries": [_entry_row(e, cards) for e in entries],
+        "duplicates": [_entry_row(e) for e in entries if e.duplicate_positions],
+        "entries": [_entry_row(e) for e in entries],
         "products": [
             {
                 "key": p["key"],

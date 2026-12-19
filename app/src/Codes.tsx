@@ -9,6 +9,7 @@ import {
   exportCodes,
   getBoxes,
   getCodes,
+  getInventoryBox,
   getLots,
   photoUrl,
   scanCodes,
@@ -296,10 +297,25 @@ function ProductTable({ rows }: { readonly rows: readonly { product: string; dis
   )
 }
 
+/* A CLAIM IS AIMED AT THE CARD, AND A LEDGER LINE CARRIES NO `cid`. So each box holding an unclaimed code is read with the
+ * ledger: `GET /codes` stays a ledger read, and its budget is no store read. One box at a time, so this is never a burst.
+ * A box that will not read leaves its codes with no `cid`, and the server refuses their claim. */
+async function unclaimedCids(ledger: CodeLedger): Promise<ReadonlyMap<string, string>> {
+  const boxes = new Set(ledger.entries.flatMap((e) => (e.state === 'held' && !e.product && e.box !== null ? [e.box] : [])))
+  const cids = new Map<string, string>()
+  for (const box of boxes) {
+    const read = await getInventoryBox(box).catch(() => null)
+    for (const [key, card] of Object.entries(read?.cards ?? {})) if (card.cid) cids.set(key, card.cid)
+  }
+  return cids
+}
+
 /* ==================================================================================================== */
 
 export function Codes() {
   const [ledger, setLedger] = useState<CodeLedger | null>(null)
+  /** The card at each `box/index` of a box with unclaimed codes, read with the ledger. */
+  const [cids, setCids] = useState<ReadonlyMap<string, string>>(() => new Map())
   const [failure, setFailure] = useState<Failure | null>(null)
   /* A failure to READ the ledger is the page's, not a sheet's: it is drawn as an empty state
      with the way back in it, and never inside a task sheet. */
@@ -360,6 +376,7 @@ export function Codes() {
       .catch(() => setBoxes((held) => held ?? []))
     try {
       const [ledgerNext, lotsNext] = await Promise.all([getCodes(), getLots()])
+      setCids(await unclaimedCids(ledgerNext))
       setLedger(ledgerNext)
       setLots(lotsNext.lots)
       setLoadFailure(null)
@@ -682,7 +699,7 @@ export function Codes() {
         continue
       }
       const held = byBox.get(e.box) ?? new Map<number, CardAim>()
-      held.set(e.index, cardAim({ box: e.box, index: e.index, cid: e.cid }))
+      held.set(e.index, cardAim({ box: e.box, index: e.index, cid: cids.get(`${e.box}/${e.index}`) }))
       byBox.set(e.box, held)
     }
     const boxes = [...byBox.entries()]
@@ -702,7 +719,7 @@ export function Codes() {
          stable across a reload rather than the map's insertion order. */
       .sort((a, b) => b.cards.length - a.cards.length || a.box - b.box)
     return { boxes, adrift }
-  }, [ledger])
+  }, [cids, ledger])
 
   /* The route button aims at the box when there is exactly one to aim at — `#/inventory?box=`
      is the deep link the home screen and the review queue already use. Bare `#/inventory`
@@ -932,9 +949,13 @@ export function Codes() {
                             ) : (
                               <a
                                 key={i}
-                                /* THE SLOT ROUTE: a duplicate's other positions carry no `cid`
-                                   (`codes/ledger.py` `Entry`'s `duplicate_positions` holds `box`,
-                                   `index` and `photo`). */
+                                /* THE SLOT ROUTE: a code-card ledger line carries no `cid`
+                                   (D172). `codes/ledger.py` `Entry` is its own record — the
+                                   code, its state, `box`, `index`, `photo` and
+                                   `photo_sha256` — and it has never held the card record's
+                                   name. NOR IS ITS `photo_sha256` ONE: that is the digest of
+                                   the file as it stands, which a re-shoot moves, where a
+                                   `cid` is frozen at issue and does not. */
                                 href={photoUrl(p.box, p.index) ?? undefined}
                                 target="_blank"
                                 rel="noreferrer"

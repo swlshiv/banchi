@@ -3625,8 +3625,6 @@ export type CodeEntry = {
    *  surviving evidence of what was printed — which is C8's whole dispute flow. */
   box: number | null
   index: number | null
-  /** The card now at `box`/`index`: what a write from this row aims at. Null with no such card. */
-  cid?: string | null
   photo: string | null
   source: string | null
   scanned_at: string | null
