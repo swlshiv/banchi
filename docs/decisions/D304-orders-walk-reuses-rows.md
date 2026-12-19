@@ -56,7 +56,7 @@ and the guard carves out no exception for a review mockup.
 **Hide picked, lane E's own ruling, folded in here because lane A builds on top of it.** The owner ruled it. A press folds every row picked so far. It is a press, never a live filter. A sale that
 lands while Hide picked is on leaves that row in place. It folds only at the next press or
 the next load. This is D263's ruling 2 (a sold row folds on the next load, never at once),
-read onto the Hide picked control and not only onto Mark sold. D118 (a press changes what is
+read onto the Hide picked control and not only onto Mark sold. D313 (a press changes what is
 on the screen, never where the rest of it is) is why a fold may not run off a write it did
 not cause.
 

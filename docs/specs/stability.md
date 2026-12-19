@@ -4,16 +4,19 @@ This spec holds the screen-stability rule and the mechanisms that break it. It g
 reusable fix pattern per mechanism, the audit's findings, and how a check enforces each class.
 The fix lanes are built. §7 lists what was fixed and the rows still open.
 
-Governing decisions: D118 (a press changes what is on screen), D50 (feedback is the product's),
-D195 (same-role buttons share a width), D197 (a page is anchored to the shell inset). The
-`load-stability` lane's decision, D313 (nothing on screen moves unless the person moved it; a
-loading area holds its loaded size), owns class A.
+Governing decisions: D313 (nothing on screen moves unless the person moved it; a press changes
+what is on screen; a loading area holds its loaded size, class A), D50 (feedback is the product's),
+D195 (same-role buttons share a width), D197 (a page is anchored to the shell inset).
 
 ## 1. The rule
 
 **Nothing on screen moves unless the person moved it, or it is the direct, intended result of
 their own action at that spot.** A read, a timer, a font, an image, a scrollbar, a banner or a
 toast never moves content the person did not touch.
+
+D313, the screen stability record, agrees that a read moves nothing. It disagrees on a press that
+changes its own spot, such as a disclosure under its own header. The owner has not ruled on that.
+`docs/notes/d118-d313-narrowing-draft.md` names the conflict.
 
 - "At that spot" is the pressed control and the region it owns: a disclosure opening under its
   own header, a list re-sorting under its own sort control, a marker sliding along its own

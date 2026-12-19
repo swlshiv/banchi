@@ -24,9 +24,9 @@ The section scale over box 2's 85-card section 2 is 6.8px a card. Over its 7-car
 
 **The one thing the trapezoid reached for goes to the ruler's two ends.** It tried to say how much of the box this slice IS. The caret says only which. The edge labels say how much. They read `86` and `170` against the box caption's `#54 of 400`. They state it **in the box's own unit, as a number a person can check**, at zero height cost. A drawing you had to trust is replaced by a figure you can confirm.
 
-### The height reserve moves off `.position-bar-zoom`, and that is the repair D118 was owed
+### The height reserve moves off `.position-bar-zoom`, and that is the repair D313 was owed
 
-**D118 kept the second scale mounted through a sale, so the row would not change height. It covered only ONE of the three ways the depth can fail to resolve.** `sectionDepthOf` also returns null on `place.section === null` and on `box_total <= 0`. The whole block was gated on `depth !== null`. So a copy in either state drew a 29px bar in a list of 73px ones, the exact shape D118 forbids.
+**D313 kept the second scale mounted through a sale, so the row would not change height. It covered only ONE of the three ways the depth can fail to resolve.** `sectionDepthOf` also returns null on `place.section === null` and on `box_total <= 0`. The whole block was gated on `depth !== null`. So a copy in either state drew a 29px bar in a list of 73px ones, the exact shape D313 forbids.
 
 **So the prop decides the shape, and the card's state decides only the paint.** The zoom block mounts whenever `sectionDepth` is on. No branch is left to take. That is a stronger guarantee than the arithmetic one, and a later fixture cannot break it. In the two states the arithmetic cannot answer, the ruler draws its ground alone. The sentence under it is `sectionBlankSentence`: *which part of the box this sits in is not known yet*. It says "part of the box", not "section", so it does not presuppose the thing it reports as unknown. This stays on the right side of D68. That entry deleted an object drawing a FAILED MEASUREMENT as if it were a position. This one claims nothing.
 
@@ -38,7 +38,7 @@ The section scale over box 2's 85-card section 2 is 6.8px a card. Over its 7-car
 
 ### The assertion that encoded the old priority is reversed in place
 
-**`app/tests/inventory.spec.ts` asserted `boxTrackH > sectTrackH`, the literal encoding of the priority the owner asked to flip.** It is amended in place, with the argument, not deleted. D118's own precedent applies. It still refuses a flattened bar, and now refuses a box-dominant one too. **Its figures were already stale when it was reversed.** Its comment said "the box track is 16px and the section track 8px", while the tree shipped `--pb-track: 12px`. `docs/DESIGN.md` carried the same stale 16. Two documents agreed on a number neither of them had read.
+**`app/tests/inventory.spec.ts` asserted `boxTrackH > sectTrackH`, the literal encoding of the priority the owner asked to flip.** It is amended in place, with the argument, not deleted. It still refuses a flattened bar, and now refuses a box-dominant one too. **Its figures were already stale when it was reversed.** Its comment said "the box track is 16px and the section track 8px", while the tree shipped `--pb-track: 12px`. `docs/DESIGN.md` carried the same stale 16. Two documents agreed on a number neither of them had read.
 
 **Its comment records a hazard the design is saved from only by discipline.** `el.querySelector('.position-bar-track')` also matches the section ruler, which carries both classes. DOM order is the only thing that makes it return the box strip. **The inversion is done entirely with CSS `order`, never by reordering the JSX.** A later session that inverts the other way silently measures the wrong element, and that assertion goes green over nothing.
 
@@ -96,7 +96,7 @@ It does not call `Element.scrollIntoView`. That method walks every scrollable an
 
 **A one-line replacement for `PositionLabel`, scoped to the owner's row alone.** `RowIdentity` renders three facts. The box is the only one allowed to shrink. The section shows its name if the owner gave one, and the bare number if not. The card shows as `Card N of M`. When the copy has departed, the card figure strikes through, and the group's `aria-label` reads `Was at ...`. The exact `aria-label` `PositionLabel` produced still holds. Every existing accessible-name assertion passed without change.
 
-**Two D118 regressions turned up, and both are fixed at the cause.** First: the ruler's caption rendered only when `head` or `tail` held content. The departed case still carried a tail fact (`was card N`). The live case's tail went empty for that same section. So the caption appeared and disappeared across a sale, changing the row's own height. The fix retires the caption outright, for every state, rather than patching one state at a time.
+**Two D313 regressions turned up, and both are fixed at the cause.** First: the ruler's caption rendered only when `head` or `tail` held content. The departed case still carried a tail fact (`was card N`). The live case's tail went empty for that same section. So the caption appeared and disappeared across a sale, changing the row's own height. The fix retires the caption outright, for every state, rather than patching one state at a time.
 
 **Second: the Undo button kept the old, smaller size while its siblings grew.** Every other action icon on the row rose to `size="xl"`. Undo stayed `size="sm"` inside the sale receipt. That shrank the action cell the moment a sale fired. Undo now reads `size="xl"` unconditionally, matching its siblings rather than branching on `primary`.
 

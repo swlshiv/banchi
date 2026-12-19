@@ -53,7 +53,7 @@ The legacy aliases at the foot of tokens.css are dead. A new rule may not read o
   all in `app/tests/text-checks.spec.ts`, one sweep. Each reads
   a shrinking allow list in `app/tests/`, keyed to the finding.
 - **The mark is generated** (D102, the mark has its own palette). `scripts/build-mark.mjs` writes it. Never put a `border-radius` on it.
-- **`base.css` sets four floors** (D50, feedback is the product's; D118, a press changes what is on screen):
+- **`base.css` sets four floors** (D50, feedback is the product's; D313, a press changes what is on screen):
   cursor, response, press and stability. `app/tests/cursor.spec.ts` and `app/tests/inventory.spec.ts` assert them.
 - **Nothing on screen moves unless the person moved it** (D313 (Nothing on screen moves unless the person moved it)). A loading area holds its
   loaded size from the first paint, by construction and never by a tuned pixel. `app/tests/stability.spec.ts`

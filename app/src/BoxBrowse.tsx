@@ -1327,7 +1327,7 @@ export function BoxBrowse({
      D263): a row that was on hand when this box was opened stays drawn, in its place and
      marked sold, until the next box load. D132 folded it "the moment the walk steps off it", and
      that moment is a press: the owner sold #1, pressed #2, and every row under #2 came up 32px
-     at that click, so #2 slid from under the pointer. D118 wins over D132's timing. The fold
+     at that click, so #2 slid from under the pointer. D313 wins over D132's timing. The fold
      still happens, on the next box load or reload, when no row is under the pointer.
      Three rows are kept besides:
      - the row the walk stands on, whatever its state (D119's receipt, D45's walk-to onto a sold
@@ -1348,7 +1348,7 @@ export function BoxBrowse({
 
   /* THE PILL COUNTS WHAT THE FOLD ACTUALLY HIDES, NEVER EVERY DEPARTED ROW ON THE SHELF.
      `visible`'s own exceptions above keep some departed rows drawn — the row the walk stands
-     on (D119), and under a search a row `ranksAsShown` in the frozen rank (D118/D181) — so a
+     on (D119), and under a search a row `ranksAsShown` in the frozen rank (D313/D181) — so a
      count of every departed row overstates what pressing the chip removed. A LIVE ROW IS NEVER
      REMOVED BY THIS FILTER, so the shrink from `onShelf` to `visible` is exactly the departed
      rows the fold took out, in both states of the toggle: zero while it is off, since nothing
@@ -1591,7 +1591,7 @@ export function BoxBrowse({
      which is what lets the late-arriving box win the shelf it was asked for; once closed the
      rule is the old one and a stale hash can never yank a walk somebody has moved. */
   const shelfAnswered = useRef<string | null>(null)
-  /* WHY THE SHELF LAST CHANGED, so the row-hold below (D118's fourth floor) can tell a
+  /* WHY THE SHELF LAST CHANGED, so the row-hold below (D313) can tell a
    * fresh SEARCH ANSWER re-ranking the walk apart from a PRESS choosing a different
    * drawer on purpose (2026-09-19, the review that caught PR #404's regression).
    *
@@ -1650,7 +1650,7 @@ export function BoxBrowse({
       if (honorable) return askedFor
       if (!fresh && prev !== null && pool.includes(prev)) return prev
       /* THE ONE BRANCH THAT IS A SEARCH RE-RANK: a fresh answer moves the walk to the
-       * fullest box on its own, with no press behind it (D132). This is the case D118's
+       * fullest box on its own, with no press behind it (D132). This is the case D313's
        * row-hold below exists for. */
       shelfSource.current = 'search'
       /* NEVER THE DELETED SHELF BY DEFAULT: it can reach `shelves` before the box registry does,
@@ -1735,7 +1735,7 @@ export function BoxBrowse({
   }, [selected, visible])
 
   /* And the selected box, in a box list long enough to scroll — UNLESS a direct press put it
-     there (N3, D118): the operator can already see a row they just pressed, so scrolling the
+     there (N3, D313): the operator can already see a row they just pressed, so scrolling the
      rail in answer to their own click moves it under the hand that pressed it. */
   useEffect(() => {
     if (skipRailScroll.current) {
@@ -1788,8 +1788,8 @@ export function BoxBrowse({
    * what lets the row highlight and the copies list update the instant the press lands,
    * without waiting for that fetch first. */
   const selectShelf = (next: Shelf) => {
-    /* A PRESS NAMES THE DRAWER; IT IS NEVER A RE-RANK (D118, the review that caught PR
-     * #404's regression). Marked before `setShelf` so the row-hold below never stands on
+    /* A PRESS NAMES THE DRAWER; IT IS NEVER A RE-RANK (D313).
+     * Marked before `setShelf` so the row-hold below never stands on
      * the box the operator just left. */
     shelfSource.current = 'manual'
     /* N3: the row named here is a row the operator is already looking at (they just pressed
@@ -1834,8 +1834,7 @@ export function BoxBrowse({
 
   /* THE ROW THE WALK STANDS ON — AND IT DOES NOT BLINK OUT WHILE A SEARCH RE-RANK IS
    * FETCHING THE BOX IT MOVED TO (2026-09-19, the owner's "fix the product" ruling;
-   * amended the same day by the review that caught PR #404's regression; D118's fourth
-   * floor).
+   * D313).
    *
    * `visible` is `rows` — ONE BOX'S cards since D192 — narrowed to `shelf`. A fresh
    * search answer can move `shelf` to another box on its own (D132), with no press
@@ -1844,7 +1843,7 @@ export function BoxBrowse({
    * `onSelect(null)` reached `Inventory.tsx`, and its `detail` — the whole copies column
    * — was UNMOUNTED and then mounted again when the rows arrived. Measured on the rig
    * with that box read delayed 400ms at 6x CPU throttle: the column was gone for 679ms
-   * and came back as the skeleton (see D118's amendment).
+   * and came back as the skeleton (D313).
    *
    * THE FIRST FIX HELD THE ROW ACROSS EVERY SHELF CHANGE, AND THAT WAS THE REGRESSION. A
    * PRESS to another drawer, or a walk-to a specific copy elsewhere, produces the exact
@@ -2075,7 +2074,7 @@ export function BoxBrowse({
     if (row === undefined) {
       const box = wantedCard.box
       if (box !== null && box !== shelf && shelves.includes(box)) {
-        /* A NAMED CARD, NEVER A RE-RANK — `selectShelf`'s own reason (D118). */
+        /* A NAMED CARD, NEVER A RE-RANK — `selectShelf`'s own reason (D313). */
         shelfSource.current = 'manual'
         setShelf(box)
       }
@@ -2143,7 +2142,7 @@ export function BoxBrowse({
       const landing = jumpBox.current
       if (typeof landing === 'number' && landing !== shelf) {
         /* A WALK-TO NAMES ONE CARD, NEVER A RE-RANK — same reasoning as `selectShelf`
-         * (D118, the review that caught PR #404's regression). */
+         * (D313). */
         shelfSource.current = 'manual'
         setShelf(landing)
         return
@@ -2667,7 +2666,7 @@ export function BoxBrowse({
                                 onClick={() => pickRow(row.key)}
                               >
                                 {/* THE WIDTH A DEPARTURE WILL NEED, RESERVED BEFORE IT IS
-                                    SPENT (D118). `departedSlot` (S5) is what the slot cell
+                                    SPENT (D313). `departedSlot` (S5) is what the slot cell
                                     ITSELF draws once this row departs — its own struck `#N`
                                     in the ordinary case, the store key only for the rare
                                     pre-ruling record with no label to read a number off. The
@@ -2927,9 +2926,9 @@ export function BoxBrowse({
                       every change of selection. A rebuilt `CopiesPanel` has no search answer
                       and no memory of one, so it drew its skeleton for a debounce plus a
                       fetch: the copies list went from six rows to none and back, under the
-                      hand, with no press (D118). Measured on the rig at 6x CPU throttle with
+                      hand, with no press (D313). Measured on the rig at 6x CPU throttle with
                       the box read delayed: 400ms of skeleton per selection change.
-                      `CopiesPanel`'s own D118 guard — keep the group found in the still-old
+                      `CopiesPanel`'s own D313 guard — keep the group found in the still-old
                       `results` while the re-read runs — assumes it survives a row change, and
                       this key is why it had never once run. The entrance now plays when the panel appears,
                       which is what an entrance is for. `CardOps` below keeps its own key:

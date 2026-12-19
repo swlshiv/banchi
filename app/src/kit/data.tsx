@@ -183,7 +183,7 @@ export function FilterCount({
       data-ask={card === undefined && onAsk !== undefined ? 'true' : undefined}
     >
       {/* THE SENTENCE IS ONE LINE: a long filter list ellipsizes rather than wrapping, so a pick
-          never pushes what is under the line (D118). The "Which Card?" press (`data-ask`) takes a
+          never pushes what is under the line (D313). The "Which Card?" press (`data-ask`) takes a
           line of its own below it, so the sentence keeps its full width. The whole sentence stays in the DOM, so a screen
           reader hears all of it, and the title shows it on hover. */}
       {card === undefined ? (
@@ -592,7 +592,7 @@ export function Location({
  * its top. The panel is the kit's own and never the native OS menu (the owner's ruling).
  *
  * FIXED, IN A PORTAL, so no scrolling or clipping parent can cut it, and it covers the page
- * rather than pushing it: opening a list never moves what is under it (D118).
+ * rather than pushing it: opening a list never moves what is under it (D313).
  * ============================================================================================ */
 
 /** One choice in a pick list. */
@@ -919,7 +919,7 @@ function PickTrigger({
   readonly value: ReactNode
   /** EVERY VALUE THE TRIGGER CAN SHOW, drawn invisibly in the same cell as `value`, so the
    *  slot is as wide as the widest of them from the first paint and a pick never widens the
-   *  trigger or moves the control beside it (D118). */
+   *  trigger or moves the control beside it (D313). */
   readonly sizer: readonly ReactNode[]
   readonly icon?: IconName
   readonly active: boolean
@@ -1111,14 +1111,14 @@ function FacetChip({
         onToggle={pick.toggle}
         onKeyDown={openOnArrow(pick.open, pick.toggle)}
       />
-      {/* Drawn over the chevron's own slot, so the trigger is one width picked or not (D118). */}
+      {/* Drawn over the chevron's own slot, so the trigger is one width picked or not (D313). */}
       {active ? (
         <IconButton
           icon="x"
           label="Clear"
           name={`Clear ${facet.label}`}
           /* `size="sm"` keeps its own WIDTH narrow, inside the chevron slot it is drawn over
-             (D118, the comment above). The `style` prop sets its HEIGHT to match `.bn-pick`
+             (D313, the comment above). The `style` prop sets its HEIGHT to match `.bn-pick`
              beside it (FLT-24) — through the SAME inline `style`, never a CSS override, so a
              real pointer's hit-test never races a stylesheet rule fighting an inline one. */
           size="sm"
@@ -1186,7 +1186,7 @@ export function FilterChips({
           onChange={(next) => onChange({ ...value, [facet.key]: next })}
         />
       ))}
-      {/* Always drawn, so its arrival never wraps the bar (D118); hidden, and out of the tab
+      {/* Always drawn, so its arrival never wraps the bar (D313); hidden, and out of the tab
           order, until two facets are on. The press hides itself, so focus goes back to the
           first facet's trigger before it does. */}
       {clear === false ? null : (
@@ -1204,7 +1204,7 @@ export function FilterChips({
 
 /** The filter bar's "Clear all", for a screen that draws it elsewhere (`FilterChips` with
  *  `clear={false}`, then this in its own heading). Always drawn: hidden and out of the tab order
- *  while `on` is false, so its arrival moves nothing (D118). */
+ *  while `on` is false, so its arrival moves nothing (D313). */
 export function ClearAll({ on, onClick }: { readonly on: boolean; readonly onClick: () => void }) {
   return (
     <button

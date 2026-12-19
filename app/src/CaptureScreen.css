@@ -54,7 +54,7 @@
      screen already did for `--cap-head-h` stays exact). */
   padding: var(--bn-page-top) var(--bn-7) var(--bn-4);
   /* The halt overlay below positions against THIS box, never the viewport, so it lines up
-     under the rail regardless of width and needs no z-index fight with the shell (D118). */
+     under the rail regardless of width and needs no z-index fight with the shell (D313). */
   position: relative;
 }
 
@@ -71,7 +71,7 @@
 .capture-odo-rule { width: 1px; height: 24px; background: var(--bn-line); }
 .capture-odo-verdict { margin-left: var(--bn-1); }
 .capture-odo-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-0-5); }
-/* WHERE THE SITTING WENT, AND IT HOLDS ITS HEIGHT EMPTY (D118). `min-height` is the line box
+/* WHERE THE SITTING WENT, AND IT HOLDS ITS HEIGHT EMPTY (D313). `min-height` is the line box
    this text would occupy, so the first drawer switch adds a figure to a line that was already
    there — nothing below it moves. Without the floor, the line appears on the first capture and
    pushes the viewfinder down while the operator is feeding. */
@@ -150,7 +150,7 @@
 .capture-stage { grid-area: stage; align-self: start; height: var(--cap-stage-h); }
 .capture-last { grid-area: last; align-self: start; max-height: calc(100dvh - var(--cap-chrome)); height: 100%; }
 /* The halt is an absolute overlay (below), so it no longer takes room from the flow here —
-   the stage and the last frame keep their own height whether or not a halt is showing (D118). */
+   the stage and the last frame keep their own height whether or not a halt is showing (D313). */
 .capture-film { grid-area: film; }
 
 /* ---- cards ------------------------------------------------------------------------------- */
@@ -382,16 +382,16 @@
 .capture-open > .capture-row .capture-k { color: var(--bn-accent); border-color: var(--bn-accent); }
 .capture-open > .capture-row .capture-lab { color: var(--bn-ink); }
 
-/* UX-069 (D118): the Box field's own slot. `min-height` is a fallback floor only — the real
+/* UX-069 (D313): the Box field's own slot. `min-height` is a fallback floor only — the real
    height comes from the closed Row, which is ALWAYS rendered inside it (see
    `.capture-row-covered`), so the slot is exactly as tall as the row's own content needs,
    whether that is one line (empty) or two (a box picked). */
 .capture-box-slot { position: relative; min-height: 54px; }
-/* THE SECTION ROW'S OWN SLOT (D118), the same trick one row down: the closed Row stays in
+/* THE SECTION ROW'S OWN SLOT (D313), the same trick one row down: the closed Row stays in
    flow and sizes it, and its own open field overlays it without moving the shutter or the
    blocker list below (docs/specs/subbox-capture.md §5). */
 .capture-section-slot { position: relative; min-height: 40px; }
-/* FINDING 7 (D118): the stale-pick fallback sentence overlays the space below the row rather
+/* FINDING 7 (D313): the stale-pick fallback sentence overlays the space below the row rather
    than adding to the slot's own flow height — matching `.capture-open-pinned`'s own trick just
    above, an appearing/clearing note must never move `.capture-controls` under the operator's
    hand. Opaque for the same reason that class is: it sits OVER what would otherwise show
@@ -440,7 +440,7 @@
 /* OWNER'S RULING, 2026-09-28: the open list goes in FRONT and scrolls. The overlay's own
    z-index is scoped to `.capture-card`'s stacking context (its animation makes one), so the
    later RECENT footer and the sibling cards painted over the list's lower rows. While a
-   field is open its card outranks them; the overlay stays out of flow, so nothing moves (D118). */
+   field is open its card outranks them; the overlay stays out of flow, so nothing moves (D313). */
 .capture-card:has(.capture-open-pinned) { position: relative; z-index: 5; }
 .capture-open-body { display: flex; flex-direction: column; gap: var(--bn-1-5); padding: var(--bn-2) var(--bn-2) var(--bn-3); }
 .capture-open-lg > .capture-row { min-height: 40px; }
@@ -549,7 +549,7 @@
    fires, and `transform` is one property — whichever rule wins the cascade replaces the
    other's value outright — so a real press showed scale(0.99) with no translateY, not a
    cancellation, but losing the emphasis was still the wrong fix for the wrong reason. The
-   real rule (D118, base.css): a screen's own emphasis is `transform: scale()`, never
+   real rule (D313, base.css): a screen's own emphasis is `transform: scale()`, never
    `translateY`. The `:active` squeeze is `.bn-btn:active`'s own and needs no copy here. */
 .capture-shutter:not(:disabled):hover { transform: scale(1.01); }
 /* Everything standing in the way, as ONE block: a sunken well under the shutter holding one
@@ -1233,7 +1233,7 @@
 
 /* THE CELL WRAPS THE ROW BUTTON AND THE PER-CARD REMOVE BUTTON AS SIBLINGS (section 6) —
    two controls, not one nested in the other. Ghost cells share `.capture-undo-thumb`'s own
-   aspect-ratio so a reserved row costs the same height as a real one (D118, see `stripFloor`
+   aspect-ratio so a reserved row costs the same height as a real one (D313, see `stripFloor`
    on the component). */
 .capture-undo-cell { position: relative; }
 .capture-undo-ghost { aspect-ratio: 9 / 16; visibility: hidden; pointer-events: none; }
@@ -1277,7 +1277,7 @@
 }
 
 /* ---- the halt (spec 5.5): two lines and one button; the figures sit behind the disclosure ----
-   AN OVERLAY, NOT A ROW (D118, UX-025): `position: absolute` against `.capture.bn-page` (set
+   AN OVERLAY, NOT A ROW (D313, UX-025): `position: absolute` against `.capture.bn-page` (set
    `position: relative` above) takes it out of flow entirely, so the header and the shell under
    it never move when a halt lands or clears — measured at 123px of drift before this. It covers
    the top of the page instead, which is the correct read here: everything below is paused
@@ -1567,7 +1567,7 @@
      34px safe-area inset) — the 356px this budget used to hard-code already carried a few
      pixels nobody had measured to the pixel. 298 is that gap closed plus a 1px margin for
      subpixel rounding, confirmed clear at 667, 740 and 844. The halt is an absolute overlay
-     (D118) now, not a row, so it no longer takes its own height out of this budget — a
+     (D313) now, not a row, so it no longer takes its own height out of this budget — a
      stopped run covers the stage rather than resizing it. */
   .capture-stage {
     order: 1;
@@ -1599,7 +1599,7 @@
 
        +42px, 2026-09-26 (the sub-box capture merge, this integration branch): "Sub-box
        capture, Lane B" added the Section row to the run card, ALWAYS drawn beside the Box row
-       (D118 — pinned open, never a fold that could move the shutter). `.capture-section-slot`
+       (D313 — pinned open, never a fold that could move the shutter). `.capture-section-slot`
        is 40px plus the card's own 2px row gap, 42px the budget above never re-measured for —
        confirmed against the CI failure this constant fixes: shutter bottom 610.765625 at
        390x667 with the 34px inset, 41.77px into a tab bar starting at 569. 412px (370 + 42)

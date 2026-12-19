@@ -43,7 +43,7 @@
   margin: 0;
 }
 
-/* THE ROW RESERVES THE TALLEST OF ITS STATES (D118). The action slot holds either one Pill or
+/* THE ROW RESERVES THE TALLEST OF ITS STATES (D313). The action slot holds either one Pill or
    a Pill AND a Button, and a claim's holder dying under a poll swaps the first for the second
    — so an unreserved row would grow and shove every row below it down at the moment the
    operator is reading them. `min-height` floors it at the button's own height rather than at

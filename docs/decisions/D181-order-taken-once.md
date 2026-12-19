@@ -2,7 +2,7 @@
 
 **Ruling: `#/inventory` holds the order still under a search. A sale does not re-rank the list. A press retakes the order.** The ranking is right. Only its timing is wrong. The list is recomputed from the copies still on hand. Marking one copy sold re-ranks the list the operator is working down.
 
-This is an amendment to D118, not a new floor. D118's ruling: "a press changes WHAT IS ON THE SCREEN and never where the rest of it is." The same ruling applies to an axis that D118's guards could not see. Those guards measure pixels. A reshuffle moves no pixels. It changes which row is drawn at which pixel. See "Why D118's guards were blind" below.
+This extends D313, the screen stability record. It adds no floor of its own. Its press rule: "a press changes WHAT IS ON THE SCREEN and never where the rest of it is." The same ruling applies to an axis that the pixel guards could not see. Those guards measure pixels. A reshuffle moves no pixels. It changes which row is drawn at which pixel. See "Why the pixel guards were blind" below.
 
 ### The problem
 
@@ -48,7 +48,7 @@ The departed row's text is the product's existing one. `pipeline/join.py:Positio
 
 **Two places take a new order without a press.** A new search is a new order. So `BoxBrowse` releases the freeze when the search text changes. An undo releases that copy's hold. A staleness figure that survived an undo would offer to re-rank a store that never moved.
 
-### Why D118's guards were blind
+### Why the pixel guards were blind
 
 - `cursor.spec.ts`'s two cases read the stylesheets for a pointer state that re-lays out a control. A reshuffle is not a CSS rule.
 - `inventory.spec.ts`'s sweep records every element outside `.browse-card` by a stable id and box, and asserts document height and scroll. The copies list is inside `.browse-card`. Its rows are identically shaped boxes. Swap two, and every recorded rectangle is where it was.
@@ -81,7 +81,7 @@ Each reader of the freeze was deleted in turn, and the suite re-ran. Nine arms g
 
 ### What the control costs
 
-The header's title row reserves `--bn-control-h-sm` whether or not the chip is shown. The copies panel header is about eight pixels taller on every card at desktop. That is D118's trade, taken on purpose. The chip appears on a press. The list scrolls inside `.browse-band`'s fixed height. An unreserved slot would push every copy row down by the chip's height at the moment of the sale. That is the movement this entry exists to stop. The cost is paid once at render, not on the press. It is the same bargain `.browse-row-slotghost` makes in D118's amendment.
+The header's title row reserves `--bn-control-h-sm` whether or not the chip is shown. The copies panel header is about eight pixels taller on every card at desktop. That is D313's trade, taken on purpose. The chip appears on a press. The list scrolls inside `.browse-band`'s fixed height. An unreserved slot would push every copy row down by the chip's height at the moment of the sale. That is the movement this entry exists to stop. The cost is paid once at render, not on the press. It is the same bargain `.browse-row-slotghost` makes in D313.
 
 The chip's height comes from the kit, not from a number in `CardLocations.css`. `.bn-chip` reads `--bn-control-h-sm`. The token file raises that to 40px under 767px and on any coarse pointer. D117's thumb floor is met by the system. A case asserts it at 390 anyway, because a floor with no reader is not a floor.
 

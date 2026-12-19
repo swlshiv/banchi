@@ -900,7 +900,7 @@ function OpenField({
   onClose: () => void
   children: ReactNode
   size?: 'lg'
-  /** UX-069 (D118): opens as an overlay, out of flow, instead of pushing what is below it
+  /** UX-069 (D313): opens as an overlay, out of flow, instead of pushing what is below it
    *  down. Only the Box field asks for this — see `.capture-open-pinned` in the stylesheet
    *  for why nothing else in this file needs it. */
   pin?: boolean
@@ -1084,7 +1084,7 @@ const UndoFace = memo(
         {/* THE DRAWER GOES IN THE CAPTION, WHICH IS ALREADY ABSOLUTE — `left: 0;
             right: 0; bottom: 0` over the bottom of the thumbnail, so a second
             line grows UPWARD over the photograph and moves no layout at all
-            (D118). The cell's height is the thumbnail's `aspect-ratio`, which
+            (D313). The cell's height is the thumbnail's `aspect-ratio`, which
             this cannot reach.
             THE BOX'S NAME, never its number or a store key (D259, owner 2026-09-28):
             `boxTitle` over the record's stored name, and the card's own number
@@ -1494,7 +1494,7 @@ export function CaptureScreen() {
   const haltRef = useRef<HTMLElement>(null)
   /* Display only. When a halt lands the keyboard goes to Resume — `role="alert"` already
    * speaks it; this is for the hands. The halt is an absolute overlay (CaptureScreen.css,
-   * D118), so it no longer needs to hand its height to the page for the stage to shrink
+   * D313), so it no longer needs to hand its height to the page for the stage to shrink
    * around — it just needs to be scrolled into view, at any width, since nothing else moves
    * to bring it there any more. */
   useEffect(() => {
@@ -3112,11 +3112,11 @@ export function CaptureScreen() {
     [undoStack],
   )
 
-  /* THE STRIP'S OWN ROW COUNT NEVER SHRINKS DURING A SITTING (D118). The desktop layout wraps
+  /* THE STRIP'S OWN ROW COUNT NEVER SHRINKS DURING A SITTING (D313). The desktop layout wraps
    * the strip onto a second grid row past five cards; a granular remove (section 6) can drop
    * the count back under that line while the operator is still mid-shoot, and the footer
    * losing a row would move the Stack card that sits under it — exactly the "moves where the
-   * REST of it is" D118 forbids. `stripFloor` is the highest row count this sitting has shown,
+   * REST of it is" D313 forbids. `stripFloor` is the highest row count this sitting has shown,
    * and ghost cells below pad the grid back up to it; it resets only when the strip goes
    * empty, which is the one case nothing is reserving space for. */
   const [stripFloor, setStripFloor] = useState(0)
@@ -3191,7 +3191,7 @@ export function CaptureScreen() {
   const mayPhotographRef = useRef<() => boolean>(() => true)
   /* A press of Capture while the dispenser deals that the dealer refuses says why, under the
    * dispenser button, for a few seconds. The line replaces the dealer's own in a slot that already
-   * holds two lines, so nothing moves (D118, D313). */
+   * holds two lines, so nothing moves (D313). */
   const [shutterNote, setShutterNote] = useState<string | null>(null)
   useEffect(() => {
     if (shutterNote === null) return
@@ -3540,7 +3540,7 @@ export function CaptureScreen() {
             // this same section's count on the way in; an undo removes exactly
             // that card, so it decrements it back on the way out. Left undone, the Section
             // row's own "next card N" stayed one too high until the next `GET /boxes` — the
-            // number every other "next card" on this screen now also reads (D118's one number).
+            // number every other "next card" on this screen now also reads (D313's one number).
             if (target.sectionDiv !== null) patchSectionCount(target.box, target.sectionDiv, -1)
           } catch (err) {
             // STOP, do not carry on down the plan. The next card is only undoable because
@@ -4600,7 +4600,7 @@ export function CaptureScreen() {
 
   /** WHETHER THERE IS ANYTHING TO CLEAR, which is what disables the control rather than hiding
    *  it (D142). A control that appears and disappears with the state it acts
-   *  on makes the rail's height move under the operator's hand, and D118 forbids exactly that.
+   *  on makes the rail's height move under the operator's hand, and D313 forbids exactly that.
    *
    *  THE GAME IS COMPARED AGAINST THE REGISTRY'S DEFAULT, not against null, because that is
    *  what the clear writes — so a screen sitting on the default with no other claim reads as
@@ -4686,7 +4686,7 @@ export function CaptureScreen() {
       </div>
       {/* ALWAYS RENDERED, EVEN AT ONE DRAWER AND EVEN EMPTY — the line holds its own
           height from a `min-height` in the sheet, so opening a second drawer adds a
-          figure and moves nothing (D118). A line that appeared on the first switch would
+          figure and moves nothing (D313). A line that appeared on the first switch would
           push the whole screen down at the exact moment the operator's hands are full. */}
       <p className="capture-odo-split">
         <span className="bn-sr">Where this sitting went: </span>
@@ -4715,7 +4715,7 @@ export function CaptureScreen() {
         {last === undefined ? '' : `Recorded ${last.card.label}`}
       </div>
 
-      {/* THE HALT (spec 5.5): an overlay pinned over the top of the page (D118) — a stopped
+      {/* THE HALT (spec 5.5): an overlay pinned over the top of the page (D313) — a stopped
           run never moves the header or the shell under the operator's hand, it covers them
           until Resume is pressed. The server's own sentence and its code are kept verbatim
           behind a disclosure. */}
@@ -5288,7 +5288,7 @@ export function CaptureScreen() {
         <section className="capture-card capture-card-run" aria-label="Shooting">
           <p className="bn-label capture-card-label">Shooting</p>
 
-          {/* UX-069 (D118): the closed Row is now ALWAYS rendered, open or shut — only
+          {/* UX-069 (D313): the closed Row is now ALWAYS rendered, open or shut — only
               hidden visually (`visibility`, not removed) when the field opens. Its natural
               height is what reserves the slot, whatever the row's own content shape (one
               line empty, two lines picked) — a fixed number here was tried first and was
@@ -5445,7 +5445,7 @@ export function CaptureScreen() {
           </div>
 
           {/* THE SECTION ROW — a picked section fills like a sub-box
-              (docs/specs/subbox-capture.md). ALWAYS DRAWN (D118), the same reason the Box row
+              (docs/specs/subbox-capture.md). ALWAYS DRAWN (D313), the same reason the Box row
               above it is: a pick, an S or the list opening must never move the shutter below
               it. `capture-section-slot` mirrors `capture-box-slot`'s own trick — the closed
               Row stays in flow and sizes the slot, the open field overlays it. */}
@@ -5533,7 +5533,7 @@ export function CaptureScreen() {
             </OpenField>
           )}
           {sectionPickNote === null ? null : (
-            // FINDING 7 (D118): OUT OF FLOW, like the OpenField above it — this note must not
+            // FINDING 7 (D313): OUT OF FLOW, like the OpenField above it — this note must not
             // push `.capture-controls` down when it appears, or pull it back up when it clears.
             <p className="capture-refused capture-section-note">
               <Icon name="alert" size={13} /> {sectionPickNote}

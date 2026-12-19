@@ -551,7 +551,7 @@ export type InventoryCard = {
    *  instead. There is no third value. `POST /inventory/<box>/<index>/confirm`
    *  (`server.ts:confirmIdentity`) is the press that turns a held card's `"read"` into
    *  `"sku"` with no new SKU; `CardHero.tsx:ListingCorrection` is where it lives, beside the
-   *  D252 correction and inside the same reserved slot (D118).
+   *  D252 correction and inside the same reserved slot (D313).
    *
    *  `bound_by` is one of `join`, `answer`, `group_answer`, `correction`, `confirm`,
    *  `migration` — the act that last wrote the binding. `bound_at` is when.

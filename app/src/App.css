@@ -626,7 +626,7 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 
 /* ---- the skip link (UX-092) ----------------------------------------------------------------
    The first Tab stop on every screen. Off the page until it has focus; fixed, so showing it moves
-   nothing (D118). */
+   nothing (D313). */
 .bn-skip {
   position: fixed;
   z-index: 90;
@@ -747,7 +747,7 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
     transition: color var(--bn-t-fast) var(--bn-ease);
   }
   .bn-tab-link .bn-icon { transition: transform var(--bn-t) var(--bn-ease-spring); }
-  /* THE SQUEEZE LANDS ON THE FRAME THE FINGER DOES (D118), and the spring above still carries
+  /* THE SQUEEZE LANDS ON THE FRAME THE FINGER DOES (D313), and the spring above still carries
      the release and the current-page lift. Without this line the tab dipped 1px instantly under
      `base.css`'s press floor while its icon sprang into the squeeze over 200ms — one gesture on
      two clocks, which is what a press reads as janky. */

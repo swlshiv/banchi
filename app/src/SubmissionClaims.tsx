@@ -52,7 +52,7 @@ export function SubmissionClaims() {
   const [claims, setClaims] = useState<readonly SubmissionClaim[] | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [releasing, setReleasing] = useState<string | null>(null)
-  /** Receipts this session has released, whose ROW IS STILL DRAWN (D118).
+  /** Receipts this session has released, whose ROW IS STILL DRAWN (D313).
    *
    *  A PRESS CHANGES WHAT IS ON THE SCREEN AND NEVER WHERE THE REST OF IT IS. Adopting the
    *  server's post-release list straight away removes the row, the panel shrinks, and
@@ -173,7 +173,7 @@ export function SubmissionClaims() {
   const stale = standing.filter((claim) => !claim.holder_alive)
   const held = standing.reduce((sum, claim) => sum + claim.cards, 0)
   /* THE NOTICE IS DRAWN OFF THE ROWS ON SCREEN, NOT OFF THE FIGURES, and that is the same
-     rule as the row's own receipt one register up (D118). Basing it on `stale` unmounted it
+     rule as the row's own receipt one register up (D313). Basing it on `stale` unmounted it
      the instant the press landed and moved everything below the panel 75px — the notice is
      about 75px tall. Its sentence stays TRUE of a just-released row, because that row's
      holder is still gone; what has changed is that its cards are no longer held, which is

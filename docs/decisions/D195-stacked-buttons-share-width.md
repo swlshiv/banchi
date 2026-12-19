@@ -1,6 +1,6 @@
 # D195 — Stacked same-role buttons share a width
 
-**Ruling: buttons of the same role in the same sector share a width. Make it a guard, and correct every instance in the app.** Read beside D50, this is a fourth thing `base.css` cannot supply. It has the same shape as D118's stability floor. It is a rule about the relationship between controls, not about one control's paint. So a stylesheet cannot carry it. A guard has to look at the rendered page.
+**Ruling: buttons of the same role in the same sector share a width. Make it a guard, and correct every instance in the app.** Read beside D50, this is a fourth thing `base.css` cannot supply. It has the same shape as D313's stability floor. It is a rule about the relationship between controls, not about one control's paint. So a stylesheet cannot carry it. A guard has to look at the rendered page.
 
 **A SECTOR is a panel, not the page.** The rule binds only buttons of the SAME ROLE: identical `Button` variant and size, stacked vertically inside the sector. A primary beside a ghost Cancel is two roles, so it is exempt. A horizontal row is exempt. `.bn-btn-block` is already full-width, so it is already equal. Every member takes the WIDEST sibling's intrinsic width (label plus padding). It is never the sector's full width, and never a hard-coded pixel. It is left-aligned within the sector. Apple HIG, SwiftUI's equal-width button stacks and Firefox's Acorn design system follow the same convention.
 
@@ -24,4 +24,4 @@ It keeps groups of two or more whose members are vertically stacked with left ed
 
 ### What this does not reach
 
-**NOT MECHANIZED, the gap D50 and D118 also leave open:** the guard compares only buttons that render together in the fixture state `app/tests/shell.ts` sets. A sector reachable only behind another store shape goes unchecked. Examples are a populated run, an answered queue, or a box with claims. `cursor.spec.ts`'s header names the same gap. Closing it needs the per-screen fixtures that entry asks for.
+**NOT MECHANIZED, the gap D50 and D313 also leave open:** the guard compares only buttons that render together in the fixture state `app/tests/shell.ts` sets. A sector reachable only behind another store shape goes unchecked. Examples are a populated run, an answered queue, or a box with claims. `cursor.spec.ts`'s header names the same gap. Closing it needs the per-screen fixtures that entry asks for.

@@ -21,7 +21,7 @@ A search that returns more than one group draws a chooser (`VariantChooser` in
 the store holds. It also carries the name, `number_display`, the set hint where there is one,
 and the count on hand. A press narrows to that printing and drops into the existing copies
 walk. A search that returns one group behaves as before, with no extra press. These do not
-change: which copies a group holds, their order, the frozen ranking under a search (D181, D118)
+change: which copies a group holds, their order, the frozen ranking under a search (D181, D313)
 and the wire.
 
 ## 2. Inventory facets need a stored set
@@ -60,7 +60,7 @@ set, so the real choice is a third as wide as the list that was drawn.
   - `MAX_KEYED_CANDIDATES` in `app/src/ReviewQueue.tsx` is 9. `CatalogPanel` reveals
     `CATALOG_REVEAL_STEP` (10) more rows per press of "Show N more". Those rows are already on
     the wire, so no press fetches again. A press adds rows below and moves nothing above it
-    (D118).
+    (D313).
 - **The rarity claim ranks its rows first.** A bare name query finds every printing. The card's
   claimed rarity is on the capture record and not in the query. Without the ranking, the rows
   that agree with the claim could sit in the tail past the cutoff. Now they rank first and keep

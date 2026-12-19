@@ -495,7 +495,7 @@ function Ghost({ children, className, quiet = false }: { readonly children: Reac
   )
 }
 
-/** THE LEAD COLUMN WHILE THE COPIES SEARCH IS STILL ASKING (D118, a press changes what is on
+/** THE LEAD COLUMN WHILE THE COPIES SEARCH IS STILL ASKING (D313, a press changes what is on
  *  screen). The real column adds itself when the answer lands, and Actions, which rides the
  *  identity column's end, used to jump ~380px left under a press. This holds the column at its
  *  final size by drawing THE SAME ELEMENTS as `HeroLead`, with stand-in text the browser sets in
@@ -591,7 +591,7 @@ export function CardHeroHead({
         <div className="browse-hero-titlerow">
           <h2 className={name === null ? 'browse-hero-name is-unnamed' : 'browse-hero-name'}>{name ?? 'Not Identified Yet'}</h2>
           {/* THE RE-SORT BUTTON sits beside Actions, the same IconButton at the same size, so the row's
-              height is the same with it or without it (D118). Shown only while the order is stale;
+              height is the same with it or without it (D313). Shown only while the order is stale;
               the staleness sentence is its tooltip and accessible name. */}
           {/* ITS ROOM IS KEPT WHILE IT IS ABSENT (D313): the button mounts after a sale, and on a wide
               face the name wrapped to a second line to make room, growing the hero. */}
@@ -633,7 +633,7 @@ export function CardHeroHead({
           {postChips}
         </p>
         {/* THE SIDE FACTS: history, quieter than the lead figures and equal to each other. Hidden
-            is drawn at 0 too, so a sale that folds a copy away adds no line (D118). */}
+            is drawn at 0 too, so a sale that folds a copy away adds no line (D313). */}
         {figures == null ? (
           figuresPending || figuresEmpty ? (
             <div className="browse-hero-side" aria-hidden="true" data-pending={figuresPending ? 'true' : undefined} data-empty={figuresPending ? undefined : 'true'}>
@@ -934,7 +934,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
  *  its one call site (the smallest edit that ruling reaches into a fenced file for);
  *  `OrdersWalkPane.tsx` needs no flag at all now — omitting one IS "no control", the same
  *  answer `false` gave before. `false`/omitted renders NOTHING for the control, not an empty
- *  reserved slot — D118 protects a control's OWN state change, and a screen that never draws
+ *  reserved slot — D313 protects a control's OWN state change, and a screen that never draws
  *  the control has no such change to protect against. */
 export function CardDetailsSection({
   card,
@@ -1006,7 +1006,7 @@ export function CardDetailsSection({
  *  only the camera's. `#/inventory`-only exactly as the correction is, on the owner's own
  *  ruling (D252, "Inventory only"): both controls live behind `CardDetailsSection`'s
  *  `correctable` prop, so `#/orders` never renders this component's confirm press either. It
- *  shares this component's SLOT rather than getting a second one (D118) and its own eligible
+ *  shares this component's SLOT rather than getting a second one (D313) and its own eligible
  *  check is a NARROWING of `eligible` below — a card that cannot be corrected cannot be
  *  confirmed either, and the reverse is not true.
  *
@@ -1026,10 +1026,10 @@ export function CardDetailsSection({
  *  before the caller's own next read, that a card it just confirmed is no longer eligible for
  *  a second confirm.
  *
- *  `via` IS WHY THE NOTE BELOW ONLY EVER DRAWS FOR A CORRECTION (D118). A correction's own
+ *  `via` IS WHY THE NOTE BELOW ONLY EVER DRAWS FOR A CORRECTION (D313). A correction's own
  *  note is D252's shipped behaviour, unchanged. A confirm's own receipt is the toast alone —
  *  `runConfirm` below already puts the same sentence there — because the note's own height
- *  is exactly the "control becomes its own result" case D118 names, and unlike a correction
+ *  is exactly the "control becomes its own result" case D313 names, and unlike a correction
  *  (which also opens a whole new catalog-search panel on `Wrong card?`, already the taller of
  *  this component's states) a confirm has no other draw that would ever need more room than
  *  the button it replaces. Drawing the note for it too would grow `.card-correction` on
@@ -1057,7 +1057,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
   const eligible = sku !== null && card.state === 'identified'
 
   // WHETHER THE CONFIRM PRESS EXISTS AT ALL FOR THIS CARD, read off `card` — the prop this
-  // component was HANDED — and NEVER off `written` (D118). A card that arrived held
+  // component was HANDED — and NEVER off `written` (D313). A card that arrived held
   // (`identity_source: 'read'`) keeps this press in the `.bn-actions-stack` for this
   // component's whole lifetime, so a successful confirm cannot shrink the stack by removing
   // its own button: the slot's height is set once, by the card `BoxBrowse.tsx` handed this
@@ -1199,7 +1199,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
       .finally(() => setConfirmBusy(false))
   }
 
-  // THE SLOT KEEPS ITS HEIGHT WHEN THE CONTROL BECOMES ITS OWN RESULT (D118),
+  // THE SLOT KEEPS ITS HEIGHT WHEN THE CONTROL BECOMES ITS OWN RESULT (D313),
   // `.card-locations-action`'s own rule (app/src/CardLocations.css), reused rather than
   // invented: `.card-correction`'s CSS reserves `Wrong card?`'s own height always, so a press
   // ELSEWHERE ON THIS CARD (Mark sold — `card.state` turns `sold`/`retired`, `eligible` turns
@@ -1214,7 +1214,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
             // this component was handed until the caller's own next read; this line is the
             // one place on the pane that already knows what actually happened.
             //
-            // CORRECTION ONLY (D118). A confirm's own receipt is the toast alone — see
+            // CORRECTION ONLY (D313). A confirm's own receipt is the toast alone — see
             // `Written.via`'s own comment above for why drawing this note for a confirm too
             // would grow this reserved slot for no card panel ever needs.
             <p className="card-correction-note">

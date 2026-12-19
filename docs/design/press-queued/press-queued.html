@@ -142,7 +142,7 @@ body[data-l='0'] .mk-today, body[data-l='0'] .mk-new { outline: none; }
    data-busy='queued' is its own value, so the ring rules above ([data-busy='true']) never match it.
    The face keeps its label (words or glyph) at full strength and its own paint: it is not busy and
    not disabled. A press on it is refused (pointer-events) so a second press queues nothing.
-   The mark is a corner badge, absolute, outside the flow: it moves nothing (D118), and it arrives
+   The mark is a corner badge, absolute, outside the flow: it moves nothing (D313), and it arrives
    on the press's own frame with no transition (D50). */
 .bn-btn[data-busy='queued'] { pointer-events: none; }
 /* A frameless face (ghost, a bare IconButton) takes its hover ground while queued, so the badge has a frame to sit on. */

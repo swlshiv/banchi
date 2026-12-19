@@ -412,7 +412,7 @@ On `#/review`, `do_review_answer` routes a `listing_disputed` answer. The card's
 other SKU goes to the correction. The server routes it, so no screen can pick the wrong one.
 
 On `#/inventory`, the D252 pane (`ListingCorrection` in `app/src/CardHero.tsx`) has a second press, "The listing is
-right". It appears only on a held card. It sits in the slot that D252 already reserves (D118).
+right". It appears only on a held card. It sits in the slot that D252 already reserves (D313).
 
 ### 8.2 `sku_unchanged` stays
 

@@ -902,7 +902,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               <div className="runs-detail-side">
                 {/* D145's repair, offered ONLY where the store can no longer join this run —
                     a drawer reused since (`detail.box_former`). It is a press, not a route
-                    change (D118): the sheet opens over this same header. */}
+                    change (D313): the sheet opens over this same header. */}
                 {detail.box_former === true ? (
                   <Button size="sm" variant="default" onClick={() => setRescueOpen(true)}>
                     Rebind

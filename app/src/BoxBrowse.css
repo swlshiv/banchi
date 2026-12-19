@@ -318,7 +318,7 @@
 .browse-row {
   display: grid;
   grid-template-columns: minmax(34px, max-content) minmax(0, 1fr) auto;
-  /* THREE COLUMNS AND UP TO FOUR CHILDREN, SO THE OVERFLOW HAS TO GO SIDEWAYS (D118). A row
+  /* THREE COLUMNS AND UP TO FOUR CHILDREN, SO THE OVERFLOW HAS TO GO SIDEWAYS (D313). A row
      draws the slot, the name, and then a badge for a departed copy and another for a queued one
      — four items into three declared tracks, and by default the fourth is auto-placed onto a
      second grid ROW. Measured: a walk row is 32px until the copy is sold and 50px after, so
@@ -344,7 +344,7 @@
 }
 .browse-rowline:hover .browse-row { background: var(--bn-hover); color: var(--bn-ink); }
 /* THE SLOT CELL IS AS WIDE AS THE STRING A DEPARTURE WILL PUT IN IT, NOT AS WIDE AS THE ONE IN
-   IT NOW (D118). This column is `max-content`, and `departedSlot` (S5) is what BoxBrowse.tsx's
+   IT NOW (D313). This column is `max-content`, and `departedSlot` (S5) is what BoxBrowse.tsx's
    ghost reserves — the row's OWN struck `#N`, unchanged in width by its own departure since
    D259 (2026-09-23) stopped drawing the store key there at all, except
    as that function's own fallback for a pre-ruling record with no label to read a number off:
@@ -523,7 +523,7 @@
 .browse-hero-fig-value .bn-datalink { display: inline-flex; align-items: center; min-width: var(--bn-control-h-lg); min-height: var(--bn-control-h-lg); color: inherit; text-decoration: none; }
 .browse-hero-age { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; }
 .browse-hero-fig .bn-meter { margin-top: var(--bn-1-5); }
-/* THE LIVE FIGURE IS ONE WIDTH FOR EVERY CAP (D118). Its meter drew one 14px cell per unit of cap
+/* THE LIVE FIGURE IS ONE WIDTH FOR EVERY CAP (D313). Its meter drew one 14px cell per unit of cap
    and set the figure's width, so the lead column, and with it the identity column and Actions,
    changed width from card to card; a walk with a held key reflowed the band on every landing.
    Now the figure is a fixed track, the cells share it (a cap of 40 is a finer strip, not a longer
@@ -648,7 +648,7 @@
   padding: 0 var(--bn-5) var(--bn-5);
   min-width: 0;
 }
-/* ONE HEIGHT FOR THE WHOLE WALK (D118), AND IT IS THE ONE THING ON THIS SCREEN THAT MAY NOT
+/* ONE HEIGHT FOR THE WHOLE WALK (D313), AND IT IS THE ONE THING ON THIS SCREEN THAT MAY NOT
    COME FROM THE CARD. Everything in this band is data-sized — the location card is 275px or
    341px depending on whether an order is waiting on the copy, the copies list is as long as the
    card has copies — so the panel was a different height for every card in the box and the
@@ -674,7 +674,7 @@
 .browse-shot { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--bn-2); }
 .browse-under { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--bn-4); }
 /* THE PHOTOGRAPH COLUMN IS CONTENT-SIZED AND DOES NOT STRETCH TO THE BAND, WHICH IS D38's OWN
-   RULING HELD ACROSS D118's FIXED HEIGHT. D38 deleted a `.browse-frame` wrapper for exactly this
+   RULING HELD ACROSS D313's FIXED HEIGHT. D38 deleted a `.browse-frame` wrapper for exactly this
    — a reservation on a wrapper is given to everything else that wrapper can hold, and a card
    with a missing file got a card-shaped box around a paragraph. A grid cell stretching to a
    fixed band is the same reservation by another name: `align-self: start` is what keeps it off.

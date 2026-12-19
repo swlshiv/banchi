@@ -620,7 +620,7 @@ Kept so nobody re-proposes them. A rejected mechanism usually fires on honest wo
   floor of rank 39.
 - **A `debts citations` row asserting every `§N` reference names a section that exists.** 55 citations,
   0 unresolvable, and it would not have caught the defect. Canonicalize the spelling instead.
-- **A coverage table that requires every server write to have a rect-diff press case (D118).** The
+- **A coverage table that requires every server write to have a rect-diff press case (D313).** The
   largest cost in the audit against its smallest harm unit. Build the one press the entry names as
   ungated.
 - **Branding `Slot` and `Index` as nominal types.** Forty call sites, and D92 declined it. Take rank 34's
