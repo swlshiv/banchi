@@ -6,7 +6,7 @@ The owner's answers to the plan's three questions:
 
 - S after a picked section goes right after that section. This was the recommended option.
 - The pick lasts until the sitting ends.
-- When the pick expires, Capture stops until the operator chooses a section, on a press and on a page load. Not built.
+- When the pick expires, Capture stops until the operator chooses a section, on a press and on a page load. Built: `app/src/CaptureScreen.tsx` `haltIfPickExpired` raises the section halt for a capture and for S alike, and Keep or Use waits for a new press. A gone pick keeps its note.
 - Move to box has no default destination. The operator names the destination each time.
 
 `docs/specs/subbox-capture.md` holds the wire contract and the screen's rules.
