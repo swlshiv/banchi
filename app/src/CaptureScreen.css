@@ -1683,10 +1683,10 @@
 .capture-onward-end { flex: none; }
 .capture-onward-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-/* THE TOAST STACK ON CAPTURE covers no camera, shutter, Recent tile or control, however many toasts stand.
+/* THE TOAST STACK ON CAPTURE covers no camera, shutter, Recent tile or control while the page is at rest.
    Wide, it grows up from the foot of the last-capture photo, which nothing presses. Narrower, it is one slot
-   in the page's head, which holds counts alone: it is part of the page (`absolute`), so a scroll carries it
-   away with the head and never over the run card, and a newer toast stands over an older one until it goes. */
+   fixed at the top right, over the head's counts, so it stays in sight; a scrolled page passes under it
+   (`docs/design/changed-elsewhere/capture-rail-notes.md`), and a newer toast stands over an older one until it goes. */
 @media (min-width: 1280px) {
   /* Without anchor positioning: the top of the last-capture column, never narrower than 250px (`--cap-last-w`). */
   body:has(.capture-shell) .bn-toasts { position: absolute; top: var(--bn-2); right: var(--bn-6); bottom: auto; width: 250px; flex-direction: column; }
@@ -1705,13 +1705,9 @@
   }
 }
 @media (max-width: 1279px) {
-  body:has(.capture-shell) .bn-toasts { position: absolute; top: calc(var(--bn-topbar-h) + var(--bn-1) + env(safe-area-inset-top)); bottom: auto; display: grid; }
+  body:has(.capture-shell) .bn-toasts { top: calc(var(--bn-topbar-h) + var(--bn-1) + env(safe-area-inset-top)); bottom: auto; display: grid; }
   /* One cell, so no second toast reaches down, and no taller than the head: longer words scroll inside. */
   body:has(.capture-shell) .bn-toast { grid-area: 1 / 1; max-height: 92px; overflow-y: auto; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
   body:has(.capture-shell) .bn-toast-line { margin-top: var(--bn-1); }
   body:has(.capture-shell) .bn-toast-line-state { flex-direction: row; align-items: center; }
-}
-/* The phone's top bar is pressable, so the page's toast scrolls behind it. */
-@media (max-width: 639px) {
-  body:has(.capture-shell) .bn-toasts { z-index: 25; }
 }
