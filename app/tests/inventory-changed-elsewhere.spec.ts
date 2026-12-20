@@ -1,0 +1,364 @@
+// Protects: A window that changed under the Inventory screen says so in a toast when the person comes back to it, and nothing on screen moves until they press "Show it again". A return that reads the same answer, or fails to read, shows nothing, and a later toast does not push the changed toast out.
+// Governs: D313
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { card as inventoryCard } from './cardFixtures'
+import { sealEveryTest, settleAnimations } from './shell'
+import { afterPaint } from './motionSettled'
+import { markNow, watchShifts } from './layoutShift'
+import { changedToast, gate, rectOf, returnToWindow, shiftsSince, showAgain } from './changedElsewhere'
+import { POUNCING, RENGAR_BOXES, RENGAR_CARDS, UNSEEN_ALT, UNSEEN_PLAIN, openInventory, searchFor, type InventoryStore } from './inventoryWire'
+
+sealEveryTest({ store: true })
+
+/** The store where another window has changed the search answer: "rengar" now finds two cards, not three. */
+function rengarStore(): InventoryStore {
+  return {
+    boxes: RENGAR_BOXES,
+    cards: { ...RENGAR_CARDS },
+    search: (query) => ({ query, groups: [UNSEEN_PLAIN, UNSEEN_ALT, POUNCING] }),
+  }
+}
+const withoutPouncing = (query: string) => ({ query, groups: [UNSEEN_PLAIN, UNSEEN_ALT] })
+
+/* INVENTORY SEARCH RESULTS. The screen shows the answer it had; the return reads `/search?q=rengar` again,
+ * and the answer now names two cards. The toast shows, and all three rows stay drawn until the press. */
+for (const width of [1440, 820]) {
+  test.describe(`a return that changes the search answer at ${width}`, () => {
+    test.use({ viewport: { width, height: 900 } })
+
+    test('shows the toast and leaves the old rows drawn', async ({ page }) => {
+      const store = rengarStore()
+      await watchShifts(page)
+      await openInventory(page, store)
+      await searchFor(page, 'rengar')
+      await expect(page.locator('.browse-row', { hasText: 'Rengar, Pouncing' }), 'the search shows Rengar, Pouncing before the return').toHaveCount(1)
+
+      store.search = withoutPouncing
+      const mark = await markNow(page)
+      await returnToWindow(page)
+
+      await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
+      await expect(showAgain(page), 'the toast offers "Show it again"').toBeVisible()
+      await expect(page.locator('.browse-row', { hasText: 'Rengar, Pouncing' }), 'the rows stay as they were until the press').toHaveCount(1)
+      await shiftsSince(page, mark)
+    })
+  })
+}
+
+/* BOX BROWSE WITH THE MANAGE SHEET OPEN. Another window added a card to box 1. The toast sits left of the
+ * sheet, and the box stays as it was until the press. */
+for (const width of [1440, 820]) {
+  test.describe(`a return that changes the box under an open Manage sheet at ${width}`, () => {
+    test.use({ viewport: { width, height: 900 } })
+
+    test('shows the toast left of the sheet and moves nothing', async ({ page }) => {
+      const store = rengarStore()
+      await watchShifts(page)
+      await openInventory(page, store)
+      await expect(page.getByRole('list', { name: 'Captured cards, in box-walk order' }), 'the box lists its captured cards before the return').toBeVisible()
+
+      await page.getByRole('button', { name: 'Manage', exact: true }).click()
+      const sheet: Locator = page.locator('.bn-sheet.inv-sheet')
+      await expect(sheet, 'Manage opens the box sheet').toBeVisible()
+      await settleAnimations(page)
+
+      store.cards = {
+        ...RENGAR_CARDS,
+        '1/4': { ...inventoryCard({ box: 1, index: 4, section: 2, name: 'Rengar, Pouncing', number: '025', sku: '9300004', condition: 'Near Mint' }), printed_total: '221' },
+      }
+      const mark = await markNow(page)
+      await returnToWindow(page)
+
+      await expect(changedToast(page), 'a return that reads a different box shows the toast').toBeVisible()
+      const t = await rectOf(changedToast(page), 'the toast')
+      const s = await rectOf(sheet, 'the Manage sheet')
+      expect(t.right <= s.left + 1, `the toast sits left of the sheet: toast right ${t.right}, sheet left ${s.left}`).toBe(true)
+      await expect(page.getByRole('button', { name: 'Box 1, 3 captured', exact: true }), 'the box rail still reads three captured until the press').toBeVisible()
+      await shiftsSince(page, mark)
+    })
+  })
+}
+
+test.describe('the toast at 1440, against a control and a full stack', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  /* THE CONTROL. A return that reads the same answer, or whose read fails, shows nothing. The changed answer is
+   * set before the failing read, so a toast from a read that did land would show here. */
+  test('a return that matches, or whose read fails, shows no toast', async ({ page }) => {
+    const store = rengarStore()
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+
+    // A return reads the search, then the box on the walk and the box roster, in that order, each after the last.
+    // The reads land after the 300ms debounce, so the case waits for each one and not for a clock.
+    const matched = Promise.all([
+      page.waitForResponse(/\/search\?q=rengar/),
+      page.waitForResponse(/\/inventory\/1$/),
+      page.waitForResponse(/\/boxes$/),
+    ])
+    await returnToWindow(page)
+    await matched
+    await afterPaint(page)
+    await expect(changedToast(page), 'a return that reads the same answer shows no toast').toHaveCount(0)
+
+    let failing = false
+    await page.route(/\/search\?/, (route) =>
+      failing
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"read failed"}' })
+        : route.fallback(),
+    )
+    store.search = withoutPouncing
+    failing = true
+    const failed = page.waitForResponse(/\/search\?/)
+    await returnToWindow(page)
+    await failed
+    await afterPaint(page)
+    await expect(changedToast(page), 'a return whose read fails shows no toast').toHaveCount(0)
+    await expect(page.locator('.browse-row', { hasText: 'Rengar, Pouncing' }), 'the rows stay as they were').toHaveCount(1)
+  })
+
+  /* A SIXTH TOAST DOES NOT PUSH THIS ONE OUT. The changed toast stands; five other toasts follow it. The kit
+   * fades its oldest toast once more than five stand (`kit/toast.tsx`, `toast`), so the changed toast must be
+   * kept out of that fade. */
+  test('a later toast does not push the changed toast out', async ({ page }) => {
+    const store = rengarStore()
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+
+    store.search = withoutPouncing
+    await returnToWindow(page)
+    await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
+
+    await page.evaluate(async () => {
+      const kit = (await import('/src/kit/toast.tsx' as string)) as {
+        toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
+      }
+      for (let n = 1; n <= 5; n += 1) kit.toast({ kind: 'status', title: `Another toast ${n}`, ttlMs: 0 })
+    })
+    await expect(page.locator('.bn-toast', { hasText: 'Another toast 5' }), 'the five later toasts are drawn').toBeVisible()
+
+    await expect(changedToast(page), 'a later toast pushed the changed toast out of the stack').not.toHaveAttribute('data-leaving', 'true')
+    await expect(showAgain(page), 'the changed toast still offers "Show it again"').toBeVisible()
+  })
+})
+
+/* THE PRESS, AT 1440. "Show it again" reads the answer again and draws it only when that read lands. While the
+ * read is out, the press is busy and the old rows stay. A read that fails says so in the toast and draws nothing. */
+const pouncingRows = (page: Page) => page.locator('.browse-row', { hasText: 'Rengar, Pouncing' })
+
+/** Records what the changed toast's press does, in the page, so a case waits for the press to end with no clock:
+ *  `pressFinished` turns true once the press has gone busy and come back. */
+async function recordPress(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const press = { wentBusy: false, finished: false }
+    ;(window as unknown as { __press: typeof press }).__press = press
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('.bn-toast-action[data-busy="true"]') !== null) press.wentBusy = true
+      else if (press.wentBusy) press.finished = true
+    })
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-busy'] })
+  })
+}
+const pressFinished = (page: Page) => page.evaluate(() => (window as unknown as { __press?: { finished: boolean } }).__press?.finished === true)
+
+/** A standing status toast that stays until it is dismissed, added by the case as the other toasts are. */
+async function addStatusToast(page: Page, title: string): Promise<void> {
+  await page.evaluate(async (words) => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as {
+      toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
+    }
+    kit.toast({ kind: 'status', title: words, ttlMs: 0 })
+  }, title)
+}
+const dismissStatusToast = (page: Page, title: string) =>
+  page.locator('.bn-toast', { hasText: title }).getByRole('button', { name: 'Dismiss', exact: true }).click()
+
+/** The server's answer to marking Box 1 Card 1 sold. The store takes the sale when the request comes, and the answer
+ *  goes out when `hold` opens, or at once when no hold is given. */
+async function answerSale(page: Page, store: InventoryStore, hold: ReturnType<typeof gate> | null): Promise<void> {
+  await page.route(/\/inventory\/1\/1\/sold$/, async (route) => {
+    store.cards = { ...store.cards, '1/1': { ...store.cards['1/1']!, state: 'sold' } }
+    store.search = (query) => ({ query, groups: [UNSEEN_ALT, POUNCING] })
+    if (hold !== null) await hold.promise
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ position: '1/1', box: 1, index: 1, undone: false, state: 'sold', previous_state: 'identified', restores_to: 'identified', listing: null, card: null }),
+    })
+  })
+}
+
+/* A SALE IN THIS WINDOW. The person marks a copy sold on this screen, which draws its own answer. A return that
+ * then reads the same answer shows no toast: the only thing that changed is this window's own write. */
+test.describe('a sale in this window, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('a sale in this window, then a return, shows no toast', async ({ page }) => {
+    const store = rengarStore()
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+
+    await answerSale(page, store, null)
+    const sold = page.waitForResponse(/\/inventory\/1\/1\/sold$/)
+    await page.getByRole('button', { name: 'Mark Sold: Box 1, Section 1, Card 1', exact: true }).click()
+    await sold
+    await expect(page.getByRole('button', { name: 'Mark Sold: Box 1, Section 1, Card 1', exact: true }), 'the screen shows the copy sold').toHaveCount(0)
+
+    const matched = Promise.all([
+      page.waitForResponse(/\/search\?q=rengar/),
+      page.waitForResponse(/\/inventory\/1$/),
+      page.waitForResponse(/\/boxes$/),
+    ])
+    await returnToWindow(page)
+    await matched
+    await afterPaint(page)
+    await expect(changedToast(page), 'a return after this window\'s own sale shows no toast').toHaveCount(0)
+  })
+})
+
+/* NO LEFTOVER BOXES. The changed toast stands, so the stack never empties on its own. Two other toasts are dismissed
+ * while it stands; each keeps its box until the stack empties, so once they have faded they must take their boxes
+ * away, or they hold the rail's space for as long as the changed toast stands. */
+test.describe('dismissing other toasts while the changed toast stands, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('dismissing other toasts while the changed toast stands leaves no leftover boxes', async ({ page }) => {
+    const store = rengarStore()
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+    store.search = withoutPouncing
+    await returnToWindow(page)
+    await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
+
+    await addStatusToast(page, 'Another toast 1')
+    await addStatusToast(page, 'Another toast 2')
+    for (const n of [1, 2]) await dismissStatusToast(page, `Another toast ${n}`)
+    await expect(page.locator('.bn-toast'), 'the dismissed toasts leave their boxes behind while the changed toast stands').toHaveCount(1)
+    await expect(changedToast(page), 'the changed toast still stands').toBeVisible()
+  })
+
+  /* A DISMISSED TOAST BENEATH THE CHANGED ONE. The stack grows up from the bottom, so a toast made before the
+   * changed one stands below it. When that toast fades it keeps its box, so the changed toast does not move. */
+  test('a dismissed toast beneath the changed toast leaves the changed toast where it stands', async ({ page }) => {
+    const store = rengarStore()
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+    await addStatusToast(page, 'Earlier toast')
+    store.search = withoutPouncing
+    await returnToWindow(page)
+    await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
+    await addStatusToast(page, 'Later toast')
+    await expect(page.locator('.bn-toast', { hasText: 'Later toast' }), 'the later toast is drawn').toBeVisible()
+    await settleAnimations(page)
+    const before = await rectOf(changedToast(page), 'the changed toast')
+
+    await dismissStatusToast(page, 'Earlier toast')
+    await dismissStatusToast(page, 'Later toast')
+    // The earlier toast's fade runs first, so once the later toast's box has gone, both fades have run. The wait is
+    // on that box, not on a count, because a count can pass through a state that holds only for a moment.
+    await expect(page.locator('.bn-toast', { hasText: 'Later toast' }), 'the later toast fades away').toHaveCount(0)
+    const after = await rectOf(changedToast(page), 'the changed toast')
+    const moved = Math.max(Math.abs(after.top - before.top), Math.abs(after.bottom - before.bottom))
+    expect(moved, `the changed toast moved by ${moved}px when a dismissed toast faded beneath it: before ${before.top}-${before.bottom}, after ${after.top}-${after.bottom}`).toBeLessThan(0.5)
+  })
+})
+
+test.describe('the press on the changed search toast, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  /** Opens the search, then changes the answer under it and returns: the toast stands, the rows are unchanged. */
+  async function openChangedSearch(page: Page, store: InventoryStore): Promise<void> {
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+    store.search = withoutPouncing
+    await returnToWindow(page)
+    await expect(showAgain(page), 'a return that reads a different search answer shows the toast').toBeVisible()
+  }
+
+  test('a press is busy until its read lands, then draws the new answer', async ({ page }) => {
+    const store = rengarStore()
+    await openChangedSearch(page, store)
+
+    const release = gate()
+    let holding = false
+    await page.route(/\/search\?/, async (route) => {
+      if (holding) await release.promise
+      return route.fallback()
+    })
+    holding = true
+    const answered = page.waitForResponse(/\/search\?/)
+    // A failed assertion below ends the case before this read is awaited; the handler keeps its timeout out of the report.
+    answered.catch(() => undefined)
+    await showAgain(page).click()
+
+    await expect(showAgain(page), 'the press is busy while its read is out').toHaveAttribute('data-busy', 'true')
+    await expect(showAgain(page), 'the busy press says it is busy to assistive tech').toHaveAttribute('aria-busy', 'true')
+    await expect(pouncingRows(page), 'the old rows stay drawn while the press reads').toHaveCount(1)
+
+    release.open()
+    await answered
+    await expect(pouncingRows(page), 'the press draws the new answer: Rengar, Pouncing is gone').toHaveCount(0)
+    await expect(changedToast(page), 'a press that drew the answer dismisses the toast').toHaveCount(0)
+  })
+
+  test('a press whose read fails says it did not load, and "Try again" draws the new answer', async ({ page }) => {
+    const store = rengarStore()
+    await openChangedSearch(page, store)
+
+    let failing = false
+    await page.route(/\/search\?/, (route) =>
+      failing
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"read failed"}' })
+        : route.fallback(),
+    )
+    failing = true
+    const failed = page.waitForResponse(/\/search\?/)
+    await showAgain(page).click()
+    await failed
+
+    await expect(changedToast(page).getByText('It did not load.', { exact: true }), 'a failed press says it did not load').toBeVisible()
+    await expect(pouncingRows(page), 'the old rows stay drawn after a failed press').toHaveCount(1)
+
+    failing = false
+    await changedToast(page).getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(pouncingRows(page), '"Try again" draws the new answer').toHaveCount(0)
+    await expect(changedToast(page), 'a try that drew the answer dismisses the toast').toHaveCount(0)
+  })
+
+  /* A PRESS DURING THIS WINDOW'S OWN WRITE. While a write of this window's is out, the press reads nothing: it is
+   * refused and stays a press, so "Show it again" stays and nothing says it did not load. */
+  test('a press during this window\'s own write keeps "Show it again"', async ({ page }) => {
+    const store = rengarStore()
+    await openChangedSearch(page, store)
+
+    const hold = gate()
+    await answerSale(page, store, hold)
+    const sent = page.waitForRequest(/\/inventory\/1\/1\/sold$/)
+    const answered = page.waitForResponse(/\/inventory\/1\/1\/sold$/)
+    answered.catch(() => undefined)
+    await page.getByRole('button', { name: 'Mark Sold: Box 1, Section 1, Card 1', exact: true }).click()
+    await sent
+    await recordPress(page)
+
+    await showAgain(page).click()
+    await expect.poll(() => pressFinished(page), 'the press runs to its end while the write is out').toBe(true)
+    await expect(showAgain(page), 'a press during a write keeps "Show it again"').toBeVisible()
+    await expect(changedToast(page).getByText('It did not load.', { exact: true }), 'a press during a write does not say it did not load').toBeHidden()
+
+    hold.open()
+    await answered
+  })
+
+  test('dismissing the toast with x, then a later return with the same change, shows it again', async ({ page }) => {
+    const store = rengarStore()
+    await openChangedSearch(page, store)
+
+    await changedToast(page).getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await expect(changedToast(page), 'x dismisses the toast').toHaveCount(0)
+    await expect(pouncingRows(page), 'dismissing keeps the old rows').toHaveCount(1)
+
+    // A presence check polls until the toast draws, so it needs no read to wait on.
+    await returnToWindow(page)
+    await expect(changedToast(page), 'a later return that reads the change shows the toast again').toBeVisible()
+  })
+})

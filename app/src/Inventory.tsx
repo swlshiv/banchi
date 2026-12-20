@@ -48,6 +48,7 @@ import { PositionLabel } from './PositionLabel'
 import { sayPlace } from './position'
 import { RETIRE_REASONS, reasonWord } from './cardState'
 import { useSearch } from './useSearch'
+import { useChangedElsewhere } from './changedElsewhere'
 import {
   Button,
   Icon,
@@ -1034,7 +1035,8 @@ function CopiesPanel({
   hideSold: boolean
   frozen: FrozenRank
 }) {
-  const { query, setQuery, results, loading, failure, reload } = useSearch()
+  const { query, setQuery, results, loading, failure, reload, reread } = useSearch()
+  useChangedElsewhere(reread)
   /* THE GLINT GATE: this card is in the top tenth of the store by market price. The cutoff is the
      server's (`held_market_cutoff` on the pricing read), so nothing here ranks anything. */
   const glint = inTopTenth(useMarketRead(row.card))

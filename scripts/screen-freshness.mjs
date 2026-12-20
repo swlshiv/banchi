@@ -335,6 +335,8 @@ const RECORDED = {
     'onServerReachable',
     // Read scoping (lane E1): who owns a read, and the client's kept price tables. State in this module, no request.
     'enterReadScope', 'leaveReadScope', 'setSheetOpen', 'forgetPricing',
+    // The count of this window's writes, for the return read (`changedElsewhere.tsx`). No request.
+    'writeMark',
     // LOC-28: the words for one side of a card's neighbours ("an unread card"), a pure
     // string helper beside `placeParts`, which makes no request.
     'neighborWords',
