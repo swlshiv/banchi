@@ -96,6 +96,7 @@
     "132-env-parse-strict-decode.md",
     "133-export-redirect-plain-http.md",
     "134-login-page-sample.md",
-    "135-session-no-screen-control.md"
+    "135-session-no-screen-control.md",
+    "136-warning-covers-control.md"
   ]
 }
