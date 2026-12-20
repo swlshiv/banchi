@@ -20,10 +20,14 @@ the last save replaced, so it is written to no file, works once, and goes with a
 
 from __future__ import annotations
 
+import ctypes
+import ipaddress
+import socket
+import sys
 import threading
 from datetime import datetime, timezone
 from http import HTTPStatus
-from typing import Optional
+from typing import Optional, Sequence, Tuple
 from urllib.parse import urlsplit
 
 import envfile
@@ -58,19 +62,95 @@ def _name_of(url: str) -> Optional[str]:
         return None
 
 
-def on_mac(peer: str, headers) -> bool:
-    """Is this request from the Mac itself? Its address is loopback, nothing forwarded it, and it
-    was both addressed to and sent from a loopback name."""
-    if peer not in _LOOPBACK_PEERS or any(headers.get(name) is not None for name in _FORWARDED):
+class _Interface(ctypes.Structure):
+    """The head of `struct ifaddrs`, the same on macOS and Linux up to the address."""
+
+
+_Interface._fields_ = [
+    ("next", ctypes.POINTER(_Interface)),
+    ("name", ctypes.c_char_p),
+    ("flags", ctypes.c_uint),
+    ("address", ctypes.c_void_p),
+]
+
+
+def _plain(address: str):
+    """An address as one comparable value: no interface suffix, and an IPv4 address the dual-stack
+    socket mapped into IPv6 read as IPv4. None when it is not an address."""
+    try:
+        parsed = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return None
+    return getattr(parsed, "ipv4_mapped", None) or parsed
+
+
+def own_addresses() -> Tuple[str, ...]:
+    """This Mac's addresses that are not loopback, as its interfaces hold them now.
+
+    `getifaddrs(3)`: one system call, with no name lookup and no child process. Read at each ask,
+    because the network gives the Mac a new address whenever it likes. A read that fails answers
+    nothing, so the caller refuses."""
+    try:
+        libc = ctypes.CDLL(None)
+        head = ctypes.POINTER(_Interface)()
+        if libc.getifaddrs(ctypes.byref(head)) != 0:
+            return ()
+    except (OSError, AttributeError):
+        return ()
+    found = []
+    try:
+        entry = head
+        while entry:
+            pointer = entry.contents.address
+            entry = entry.contents.next
+            if not pointer:
+                continue
+            # `struct sockaddr` starts with a length byte and a family byte on macOS, and with a
+            # two-byte family on Linux.
+            start = ctypes.string_at(pointer, 2)
+            family = start[1] if sys.platform == "darwin" else int.from_bytes(start, sys.byteorder)
+            if family == socket.AF_INET:
+                raw = ctypes.string_at(pointer + 4, 4)
+            elif family == socket.AF_INET6:
+                raw = bytearray(ctypes.string_at(pointer + 8, 16))
+                if raw[0] == 0xFE and raw[1] & 0xC0 == 0x80:
+                    raw[2:4] = b"\0\0"  # macOS keeps a link-local address's interface number in these bytes
+                raw = bytes(raw)
+            else:
+                continue
+            address = ipaddress.ip_address(raw)
+            if not address.is_loopback:
+                found.append(str(address))
+    finally:
+        libc.freeifaddrs(head)
+    return tuple(found)
+
+
+def on_mac(peer: str, headers, origins: Sequence[str] = ()) -> bool:
+    """Is this request from the Mac itself? Nothing forwarded it, and either:
+
+    - its address is loopback, and it was addressed to and sent from a loopback name; or
+    - its address is one of this Mac's own (`own_addresses`), and it was addressed to and sent from
+      one of the Mac's names on the network. Those names are the hosts of `origins`, the write
+      gate's list, so another name that resolves here is refused."""
+    if any(headers.get(name) is not None for name in _FORWARDED):
         return False
-    if _name_of("//" + (headers.get("Host") or "")) not in _LOOPBACK_NAMES:
-        return False
+    host = _name_of("//" + (headers.get("Host") or ""))
     origin = headers.get("Origin")
-    return origin is None or _name_of(origin) in _LOOPBACK_NAMES
+    sent_from = None if origin is None else _name_of(origin)
+    if peer in _LOOPBACK_PEERS:
+        return host in _LOOPBACK_NAMES and (origin is None or sent_from in _LOOPBACK_NAMES)
+    if host in _LOOPBACK_NAMES or host not in {_name_of(one) for one in origins}:
+        return False
+    if origin is not None and sent_from != host:
+        return False
+    # Last, and only for a request that passed every other check: the one that reads the interfaces.
+    caller = _plain(peer)
+    return caller is not None and caller in {_plain(one) for one in own_addresses()}
 
 
-def _require_mac(peer: str, headers) -> None:
-    if not on_mac(peer, headers):
+def _require_mac(peer: str, headers, origins: Sequence[str]) -> None:
+    if not on_mac(peer, headers, origins):
         raise BadRequest(
             HTTPStatus.FORBIDDEN,
             "not_the_mac",
@@ -90,19 +170,19 @@ def _when() -> dict:
     }
 
 
-def do_status(peer: str, headers) -> dict:
+def do_status(peer: str, headers, origins: Sequence[str]) -> dict:
     """`GET /session`: whether this caller can press, and when the sign-in was last saved."""
-    return {"on_mac": on_mac(peer, headers), **_when()}
+    return {"on_mac": on_mac(peer, headers, origins), **_when()}
 
 
 def _refused(code: str, message: str, state: str, **data) -> BadRequest:
     return BadRequest(HTTPStatus.CONFLICT, code, message, data={"state": state, **data})
 
 
-def do_save(server, peer: str, headers, payload: dict) -> dict:
+def do_save(server, peer: str, headers, payload: dict, origins: Sequence[str]) -> dict:
     """`POST /session/save` `{source?, profile?}`. 200 `saved` or `unverified`, else a refusal that
     names its state and has written nothing."""
-    _require_mac(peer, headers)
+    _require_mac(peer, headers, origins)
     source = payload.get("source") or "chrome"
     wanted = payload.get("profile") or ""
     if source not in SOURCES or not isinstance(wanted, str):
@@ -178,10 +258,10 @@ def _save(server, source: str, wanted: str) -> dict:
     }
 
 
-def do_undo(server, peer: str, headers) -> dict:
+def do_undo(server, peer: str, headers, origins: Sequence[str]) -> dict:
     """`POST /session/undo`: put back the `.env` the last save replaced, once, and only while the
     file is still as that save left it."""
-    _require_mac(peer, headers)
+    _require_mac(peer, headers, origins)
     with _press:
         slot = server.session_undo
         if slot is None:

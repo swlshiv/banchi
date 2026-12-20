@@ -332,10 +332,11 @@ the Add Orders sheet, which shows how many days ago the sign-in was saved.
   `POST /session/save` and `POST /session/undo`. The check is `server/tcg_session.py` `verify`, for
   the command and the route alike. A save answers `saved`, or `unverified` when a host did not
   confirm. A refusal writes nothing and names its state in `error.data.state`.
-- **Save and undo answer on the Mac only** (`server/session_routes.py` `on_mac`): a loopback
-  address, no forwarding header, and a loopback `Host` and `Origin`. A browser on the Mac that
-  opens the app by its network name is refused too. No press has run against the real Chrome and
-  Keychain yet (DEBT135).
+- **Save and undo answer on the Mac only** (`server/session_routes.py` `on_mac`), with no
+  forwarding header. The caller is either a loopback address with a loopback `Host` and `Origin`,
+  or one of the Mac's own addresses with a `Host` and `Origin` that name the Mac on the network
+  (the hosts the write gate allows). So a browser on the Mac may open the app by its network name.
+  Another device is refused. No press has run against the real Chrome and Keychain yet (DEBT135).
 - **The press never falls back to the clipboard**, unlike the command: a clipboard can hold another
   account's sign-in. The screen offers the copied header as its own press.
 - **Undo puts back the `.env` bytes the last save replaced**, once, and only while the file is as

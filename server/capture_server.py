@@ -16539,7 +16539,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, do_status())
             if path == "/session":
                 return self._json(
-                    HTTPStatus.OK, session_routes.do_status(self.client_address[0], self.headers)
+                    HTTPStatus.OK, session_routes.do_status(self.client_address[0], self.headers, allowed_origins())
                 )
             if path == "/inventory":
                 return self._json(HTTPStatus.OK, do_inventory())
@@ -17119,7 +17119,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return self._json(
                     HTTPStatus.OK,
                     session_routes.do_save(
-                        self.server, self.client_address[0], self.headers, self._body()
+                        self.server, self.client_address[0], self.headers, self._body(), allowed_origins()
                     ),
                 )
             if path == "/session/undo":
@@ -17127,7 +17127,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     self._body()  # read and ignored, so the socket closes clean
                 return self._json(
                     HTTPStatus.OK,
-                    session_routes.do_undo(self.server, self.client_address[0], self.headers),
+                    session_routes.do_undo(self.server, self.client_address[0], self.headers, allowed_origins()),
                 )
             # An exact string, matched before the position regex it shares a prefix with —
             # for the reader, not for correctness: `_REVIEW_ANSWER_RE` admits digits only,
