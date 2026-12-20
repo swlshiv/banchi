@@ -90,12 +90,65 @@ const BOX = {
   layout_token: 'tok1',
 }
 
+/** Box 6, the second drawer the leave-box cases move to. `undeclared`: three cards and no
+ *  dividers, so one implicit section. `empty-last`: a divider at card 4 that no card is behind,
+ *  the state S leaves. */
+function sixRow(state: 'undeclared' | 'empty-last') {
+  const detail: Span[] =
+    state === 'undeclared'
+      ? [{ section: 1, start: 1, end: null, count: 3, name: null, div: '1' }]
+      : [
+          { section: 1, start: 1, end: 3, count: 3, name: null, div: '1' },
+          { section: 2, start: 4, end: null, count: 0, name: null, div: '4' },
+        ]
+  return {
+    box: 6,
+    bid: 16,
+    name: 'Second drawer',
+    sections: state === 'undeclared' ? [] : [1, 4],
+    state: 'open',
+    capacity: null,
+    fill: 3,
+    next_index: 4,
+    cards: 3,
+    sold: 0,
+    retired: 0,
+    listed: 0,
+    on_hand: 3,
+    sections_detail: detail,
+    layout_token: state === 'undeclared' ? 'six1' : 'six2',
+  }
+}
+
+/** Box 5's three sections with the last one named: a named empty section is the operator's own. */
+function lastNamed(name: string): Span[] {
+  return threeSections().map((s) => (s.section === 3 ? { ...s, name } : s))
+}
+
+/** The bracket-free way to change box on this screen: `b`, the number, Enter. */
+async function pickBox(page: Page, box: number): Promise<void> {
+  await page.keyboard.press('b')
+  await page.keyboard.type(String(box))
+  await page.keyboard.press('Enter')
+}
+
 async function open(
   page: Page,
-  options: { spans?: Span[]; boxes?: readonly unknown[]; holdSweep?: boolean; bare?: boolean; sectionBumpsToken?: boolean } = {},
+  options: {
+    spans?: Span[]
+    boxes?: readonly unknown[]
+    holdSweep?: boolean
+    bare?: boolean
+    sectionBumpsToken?: boolean
+    /** Lists box 6 in `GET /boxes`, in this state, for the leave-box cases. */
+    six?: 'undeclared' | 'empty-last'
+    /** Answers every divider DELETE with 409 `divider_built_on`, as the store does for a divider
+     *  a card was ever behind. */
+    closeRefusal?: boolean
+  } = {},
 ): Promise<{
   opens: { box: string; after?: string }[]
-  closes: { box: string; div?: string }[]
+  closes: { box: string; div?: string; leaving?: string }[]
   /** The background reader's switch: the bodies `PUT /pipeline/match/sweep` carried, and the
    *  release for its `GET`, which is held from the first request when `holdSweep` is set. */
   sweepPuts: unknown[]
@@ -110,7 +163,7 @@ async function open(
   let sweepOn = false
   const wire: {
     opens: { box: string; after?: string }[]
-    closes: { box: string; div?: string }[]
+    closes: { box: string; div?: string; leaving?: string }[]
     sweepPuts: unknown[]
     releaseSweep: () => void
     bumpToken: () => void
@@ -126,6 +179,7 @@ async function open(
   let spans = options.spans ?? threeSections()
   let tokenGen = 1
   let token = 'tok1'
+  let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
   await page.addInitScript(() => {
     const canvas = document.createElement('canvas')
@@ -162,7 +216,7 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ boxes: options.boxes ?? [boxRow()] }),
+      body: JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] }),
     }),
   )
   await page.route(/\/pipeline\/match\/sweep$/, async (route) => {
@@ -233,11 +287,25 @@ async function open(
     })
   })
 
-  await page.route(/\/boxes\/5\/sections/, (route) => {
+  await page.route(/\/boxes\/\d+\/sections/, (route) => {
     const method = route.request().method()
+    const url = new URL(route.request().url())
+    const boxNo = Number(url.pathname.split('/')[2])
     if (method === 'DELETE') {
-      const div = new URL(route.request().url()).searchParams.get('div') ?? undefined
-      wire.closes.push({ box: '5', div })
+      const div = url.searchParams.get('div') ?? undefined
+      wire.closes.push({ box: String(boxNo), div, leaving: url.searchParams.get('leaving') ?? undefined })
+      // THE SERVER'S REFUSAL: it keeps the divider and says why. The screen keeps its section
+      // and shows nothing.
+      if (options.closeRefusal === true)
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'divider_built_on', message: 'The divider stays. Edit the dividers instead.' } }),
+        })
+      if (boxNo === 6) {
+        six = 'undeclared'
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sixRow('undeclared')) })
+      }
       spans = spans.filter((s) => s.div !== div)
       return route.fulfill({
         status: 200,
@@ -247,7 +315,12 @@ async function open(
     }
     if (method !== 'POST') return route.fallback()
     const body = route.request().postDataJSON() as { after?: string; layout_token?: string }
-    wire.opens.push({ box: '5', after: body.after })
+    wire.opens.push({ box: String(boxNo), after: body.after })
+    if (boxNo === 6) {
+      // S on the undeclared box writes its one divider at card 4.
+      six = 'empty-last'
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sixRow('empty-last')) })
+    }
     // A real server refuses an S aimed with a token the box has moved past.
     if (options.sectionBumpsToken === true && body.after !== undefined && body.layout_token !== token)
       return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'section_gone', message: 'That section is gone. Read the box again.' } }) })
@@ -367,6 +440,77 @@ async function expectWarningClearOfCapture(page: Page, sentence: string): Promis
   expect(fit.box, `the warning has no box to measure ${at}`).toBeGreaterThan(0)
   expect(fit.text, `the warning runs past its own box ${at}`).toBeLessThanOrEqual(fit.box)
 }
+
+/* LEAVING A BOX (D010, "Leaving a box drops an empty last section no card was ever in"). The
+ * drop fires only when Capture changes box, through the DELETE that U uses, with `leaving=1`.
+ * Each case reads `wire.closes` as a whole array: a DELETE that fired early would sit in front
+ * of the expected one, so an exact array also proves that nothing else fired. The server is the
+ * one that decides whether a divider goes (a card ever behind it keeps it); the screen only asks.
+ */
+
+test('leaving a box drops an empty last section no card was ever in, and says S there puts it back', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  // A DIVIDER FROM AN EARLIER SITTING: the empty section is in the store, not in this screen's
+  // memory, so the drop cannot come from something this sitting did.
+  await page.reload()
+  await pickBox(page, 6)
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  await expect(page.locator('.capture-section-slot')).toContainText('Box 5')
+  await expect(page.locator('.capture-section-slot')).toContainText('S there puts it back')
+})
+
+test('leaving a box keeps a named last section, and drops an unnamed one', async ({ page }) => {
+  const wire = await open(page, { spans: lastNamed('Overflow'), six: 'empty-last' })
+  // Box 5's last section is named, so leaving it sends nothing. Box 6's is not, so leaving
+  // it sends one DELETE, and that is the only one in the array.
+  await pickBox(page, 6)
+  await pickBox(page, 5)
+  await expect.poll(() => wire.closes).toEqual([{ box: '6', div: '4', leaving: '1' }])
+})
+
+test('leaving a box keeps the section when the server answers 409, and shows no error', async ({ page }) => {
+  const wire = await open(page, { closeRefusal: true, six: 'undeclared' })
+  await pickBox(page, 6)
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  await expect(page.locator('.capture-refused')).toHaveCount(0)
+  // The section is still there when the operator returns to box 5.
+  await pickBox(page, 5)
+  await sectionRow(page).click()
+  await expect(page.locator('.capture-opt').filter({ hasText: /Section 3 of 3/ })).toBeVisible()
+})
+
+test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change after Undo does', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  const clear = page.getByRole('button', { name: 'Clear' })
+  await expect(clear).toBeEnabled()
+  await clear.click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
+  const receipt = page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })
+  await expect(receipt).toBeVisible()
+  await receipt.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
+  await pickBox(page, 6)
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+})
+
+test('leaving a box after S on an undeclared box takes the S divider back, and the box holds no declared section', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  const posts: { section?: string }[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/capture$/.test(r.url())) posts.push(r.postDataJSON() as { section?: string })
+  })
+  await pickBox(page, 6)
+  await page.keyboard.press('s')
+  await expect.poll(() => wire.opens).toEqual([{ box: '6' }])
+  await expect(sectionRow(page)).toContainText('Section 2 of 2')
+  await pickBox(page, 5)
+  await expect.poll(() => wire.closes).toEqual([{ box: '6', div: '4', leaving: '1' }])
+  // Back on box 6, nothing is declared any more, so a capture names no section.
+  await pickBox(page, 6)
+  await page.getByRole('button', { name: 'Capture', exact: true }).click()
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0]?.section).toBeUndefined()
+})
 
 sealEveryTest()
 
