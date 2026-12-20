@@ -313,7 +313,7 @@ listings live).
 ### No cap (ruled)
 
 A one-card price change has no cap. The owner reads the exact price on the button, so the change shows
-as a percent there, with a plain warning line past the owner's limit. The cap still holds for a batch
+as a percent there. The cap still holds for a batch
 Post and for suggestions. The floor, the live-price guard and the one-press lock still apply.
 
 ### Reused and new
