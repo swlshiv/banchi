@@ -139,7 +139,7 @@ const PATHS = {
   /* An hourglass: a press taken and waiting its turn. Static, so it never reads as a spinner. */
   queued: 'M6 3h12 M6 21h12 M7.5 3v2.5a4.5 4.5 0 0 0 9 0V3 M7.5 21v-2.5a4.5 4.5 0 0 1 9 0V21',
   /* A key: the sign-in Chrome holds. Not `refresh` (read again) and not `lock`/`unlock` (a price hold). */
-  key: 'M7 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M12 12h9 M17.5 12v3.5 M21 12v2.5 M7 11.2v1.6',
+  key: 'M8 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M13 12h9 M18.5 12v3.5 M22 12v2.5 M8 11.2v1.6',
 } as const
 
 /** WHAT AN ICON MEANS, where a meaning was ever in doubt (UX-118). A screen that draws one of
