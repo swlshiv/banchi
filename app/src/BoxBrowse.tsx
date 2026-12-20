@@ -8,7 +8,9 @@ import { placePartsOf, sectionCountOf, sectionCountWords, sectionTitleText, type
 import { SectionTitle } from './SectionTitle'
 import type {
   BoxRecord,
+  BoxSummary,
   FacetCell,
+  Inventory,
   InventoryCard,
   Listing,
   QueueEntryWire,
@@ -62,6 +64,8 @@ import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
 import { stateLabel } from './cardState'
 import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
+import { useChangedElsewhere } from './changedElsewhere'
+import { writeOut } from './writeLine'
 import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, overlayOpen, useHeld, type PickGroup, type SortValue } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
 import type { FilterFacet, FilterValue, PickOption } from './kit/data'
@@ -827,6 +831,9 @@ function VariantChooser({
   )
 }
 
+const rosterOf = (summary: BoxSummary) => (Array.isArray(summary.boxes) ? summary.boxes : [])
+const cellsOf = (summary: BoxSummary) => (Array.isArray(summary.facet_cells) ? summary.facet_cells : NO_CELLS)
+
 export function BoxBrowse({
   detail,
   figures,
@@ -962,7 +969,8 @@ export function BoxBrowse({
 
   /* The search is the server's matcher filtering this screen's own list: the answer is read
    * for its copy KEYS and nothing else. No autoFocus: this screen is opened to WALK. */
-  const { query, setQuery, results, loading, failure: searchFailure, reload: reloadSearch } = useSearch()
+  const { query, setQuery, results, loading, failure: searchFailure, reload: reloadSearch, reread: rereadSearch } = useSearch()
+  useChangedElsewhere(rereadSearch)
   /* EVERY WRITE'S RE-READ (`afterWrite`, D73): a card write made here, in the box sheet or on the screen above re-reads
      this walk, its pricing and its box counts, whatever the write came to. A SALE re-reads less, to keep the request
      budget: the screen above bumps `reloadToken` for it, which re-reads this box, the box counts, the review queues
@@ -1455,35 +1463,42 @@ export function BoxBrowse({
    * a retire, a re-shoot or a box op re-fetch exactly this box, which is the right box
    * every one of those writes just changed. Waits for the first shelf to resolve (below)
    * so it never fetches box 0 / NaN on first paint. */
+  /* One home for drawing a box read: this effect and the return read below both call it. */
+  const takeBox = useCallback(
+    (box: number, inventory: Inventory) => {
+      const next = rowsOf(inventory.cards)
+      setRows(next)
+      setEnteredLive((held) =>
+        held !== null && held.shelf === box
+          ? held
+          : { shelf: box, keys: new Set(next.filter((row) => !hasDeparted(row.card)).map((row) => row.key)) },
+      )
+      /* WHICH SHELF `rows` NOW ANSWERS FOR, so the cross-box jump effect below can tell
+       * "this box's own rows just landed and truly lack the target" from "the fetch for a
+       * NEW shelf has not landed yet, so `rows` is still the OLD box's stale data" —
+       * without this, a jump that just switched shelves reads the stale `rows` on the very
+       * next render (`shelf` alone changing re-runs that effect too) and gives up before
+       * the new box's cards ever arrive. */
+      setRowsShelf(box)
+      const held = inventory.listings ?? NO_LISTINGS
+      setListings(held)
+      onListings?.(held)
+      setFailure(null)
+      setPhotoAbsent(null)
+      /* Keep the selection across a reload when the card is still there. */
+      setSelected((prev) =>
+        prev !== null && next.some((row) => row.key === prev) ? prev : (landingOf(next)?.key ?? null),
+      )
+    },
+    [onListings],
+  )
+
   useEffect(() => {
     if (typeof shelf !== 'number') return
     let live = true
     getInventoryBox(shelf)
       .then((inventory) => {
-        if (!live) return
-        const next = rowsOf(inventory.cards)
-        setRows(next)
-        setEnteredLive((held) =>
-          held !== null && held.shelf === shelf
-            ? held
-            : { shelf, keys: new Set(next.filter((row) => !hasDeparted(row.card)).map((row) => row.key)) },
-        )
-        /* WHICH SHELF `rows` NOW ANSWERS FOR, so the cross-box jump effect below can tell
-         * "this box's own rows just landed and truly lack the target" from "the fetch for a
-         * NEW shelf has not landed yet, so `rows` is still the OLD box's stale data" —
-         * without this, a jump that just switched shelves reads the stale `rows` on the very
-         * next render (`shelf` alone changing re-runs that effect too) and gives up before
-         * the new box's cards ever arrive. */
-        setRowsShelf(shelf)
-        const held = inventory.listings ?? NO_LISTINGS
-        setListings(held)
-        onListings?.(held)
-        setFailure(null)
-        setPhotoAbsent(null)
-        /* Keep the selection across a reload when the card is still there. */
-        setSelected((prev) =>
-          prev !== null && next.some((row) => row.key === prev) ? prev : (landingOf(next)?.key ?? null),
-        )
+        if (live) takeBox(shelf, inventory)
       })
       .catch((err: unknown) => {
         if (!live) return
@@ -1493,7 +1508,7 @@ export function BoxBrowse({
     return () => {
       live = false
     }
-  }, [shelf, reloads, reloadToken, onListings])
+  }, [shelf, reloads, reloadToken, takeBox])
 
   /* B2: A ROW THE WALK STANDS ON IS "DRAWN DURING THIS BOX LOAD" EVEN WHEN IT ARRIVED SOLD.
    *
@@ -1518,15 +1533,21 @@ export function BoxBrowse({
 
   /* The box registry, on the same counter and allowed to fail without anybody hearing. The
    * facet cells ride on the same answer, so a filter pick needs no second read (FLT-09). */
+  const takeBoxes = useCallback(
+    (summary: BoxSummary) => {
+      const records = rosterOf(summary)
+      setBoxRecords(records)
+      onBoxes?.(records)
+      setCells(cellsOf(summary))
+    },
+    [onBoxes],
+  )
+
   useEffect(() => {
     let live = true
     getBoxes()
       .then((summary) => {
-        if (!live) return
-        const records = Array.isArray(summary.boxes) ? summary.boxes : []
-        setBoxRecords(records)
-        onBoxes?.(records)
-        setCells(Array.isArray(summary.facet_cells) ? summary.facet_cells : NO_CELLS)
+        if (live) takeBoxes(summary)
       })
       .catch(() => {
         // Deliberately nothing: the walk is whole without this.
@@ -1541,7 +1562,38 @@ export function BoxBrowse({
     return () => {
       live = false
     }
-  }, [reloads, reloadToken, onBoxes])
+  }, [reloads, reloadToken, takeBoxes])
+
+  /* THE RETURN READ of the walk and the box roster (`changedElsewhere.tsx`): the box on screen and `GET /boxes`
+   * are read again, and drawn only on the person's press. A read the screen has moved past is dropped. */
+  const drawn = useRef({ shelf, rows, rowsShelf, listings, boxRecords, facetCells, boxesAnswered, reshootBusy })
+  drawn.current = { shelf, rows, rowsShelf, listings, boxRecords, facetCells, boxesAnswered, reshootBusy }
+  useChangedElsewhere(async () => {
+    const held = drawn.current
+    /* A write of this window's own is out: the store is ahead of the screen for a moment, by no other window. */
+    if (writeOut('inventory') !== null || held.reshootBusy !== null) throw new Error('a write is out')
+    const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
+    const inventory = box === null ? null : await getInventoryBox(box)
+    const summary = held.boxesAnswered ? await getBoxes() : null
+    const unmoved = () =>
+      drawn.current.shelf === held.shelf && drawn.current.rows === held.rows && drawn.current.boxRecords === held.boxRecords
+    if (!unmoved()) return null
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+    const boxChanged =
+      inventory !== null && !(same(rowsOf(inventory.cards), held.rows) && same(inventory.listings ?? NO_LISTINGS, held.listings))
+    const rosterChanged =
+      summary !== null && !(same(rosterOf(summary), held.boxRecords) && same(cellsOf(summary), held.facetCells))
+    if (!boxChanged && !rosterChanged) return null
+    return () => {
+      if (!unmoved()) return
+      if (box !== null && inventory !== null) {
+        /* A press is a new load of this box, so the rows that left elsewhere stop being held (FLT-22). */
+        setEnteredLive(null)
+        takeBox(box, inventory)
+      }
+      if (summary !== null) takeBoxes(summary)
+    }
+  })
 
   useEffect(() => {
     let live = true

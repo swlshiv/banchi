@@ -26,6 +26,13 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D213`
 - `app/tests/cardFixtures.ts` — The inventory card and search-group builders, one home for the two inventory-search specs: `card()` is one `InventoryCard` row as `GET /inventory/<box>` sends it, `group()` one `SearchGroup` as `/search` sends it.
   - Decisions: `D213`
+- `app/tests/inventoryWire.ts` — The stubbed reads and the Rengar fixture for the specs that open `#/inventory`, with `openInventory` and `searchFor`.
+- `app/tests/changedElsewhere.ts` — The changed-in-another-window toast for its two specs: its locator and press, a return to the window, and the rect and layout-shift helpers.
+  - Decisions: `D313`
+- `app/tests/inventory-changed-elsewhere.spec.ts` — A return after another window changed the Inventory search or the box under the Manage sheet shows the toast and moves nothing, a same or failed read shows none, and a later toast does not push it out.
+  - Decisions: `D313`
+- `app/tests/capture-changed-elsewhere.spec.ts` — A return after another window shortened the sitting shows the toast on the Capture rail, clear of the camera, the shutter and the Recent tiles.
+  - Decisions: `D313`
 - `app/tests/search-card-pick.spec.ts` — The Which Card? pick on the Inventory walk search: Enter on a name that matches two cards opens a listbox of one option per card and Show All, a choice narrows the box to that card, and Esc, Show All and a one-card query keep or open nothing.
   - Decisions: `D213`
 - `app/tests/confirm-identity.spec.ts` — The confirm press `identity-follows-sku.md` §`8.1` adds beside `ListingCorrection`'s existing correction — `correct-answer.spec.ts`'s own sibling and its own minimal boot, on a HELD card fixture (`identity_source: 'read'`, `read_disputes: true`, a `Rell, Noxus` read under a `Rell, Magnetic` SKU, echoing §`5.5`'s own worked example).

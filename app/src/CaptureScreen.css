@@ -1682,3 +1682,15 @@
 .capture-onward-label { display: flex; gap: var(--bn-1); min-width: 0; }
 .capture-onward-end { flex: none; }
 .capture-onward-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* THE TOAST STACK ON CAPTURE covers no camera, shutter or Recent tile. Wide, it fills the last-capture
+   column; narrower, it stands at the top right, oldest first, so a new toast moves none. */
+@supports (anchor-name: --a) {
+  @media (min-width: 1280px) {
+    body:has(.capture-shell) .capture-last { anchor-name: --capture-last; }
+    body:has(.capture-shell) .bn-toasts { position-anchor: --capture-last; left: anchor(left); right: anchor(right); width: auto; }
+  }
+}
+@media (max-width: 1279px) {
+  body:has(.capture-shell) .bn-toasts { top: calc(var(--bn-3) + env(safe-area-inset-top)); bottom: auto; flex-direction: column; }
+}

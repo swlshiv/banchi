@@ -25,6 +25,9 @@ export type Toast = {
   readonly extra?: ReactNode
   /** A press inside `extra` is running: the fade waits (`holdToast`). */
   readonly held?: boolean
+  /** The fade of the oldest past five never takes it, and it is not counted in the five: it stays until
+   *  it is pressed or dismissed. */
+  readonly keep?: boolean
   /** Counts the clock's restarts, so the drain bar starts over with it. */
   readonly run?: number
 }
@@ -73,10 +76,15 @@ export function toast(input: ToastInput): number {
   toasts = [...toasts, next]
   emit()
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
-  const standing = toasts.filter((t) => !t.leaving)
+  const standing = toasts.filter((t) => !t.leaving && t.keep !== true)
   if (standing.length > 5 && standing[0] !== undefined) dismissToast(standing[0].id)
   startClock(id, ttlMs)
   return id
+}
+
+/** Whether a toast still stands: not dismissed, and not faded. */
+export function toastStands(id: number): boolean {
+  return toasts.some((t) => t.id === id && !t.leaving)
 }
 
 /** A press inside the toast is running: its fade waits, and starts over in full once the press

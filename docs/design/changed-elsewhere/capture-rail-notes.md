@@ -45,6 +45,6 @@ Sample. The rail shows 18 tiles, #226 to #243. The other window undid #243 and #
 3. **The dealing note is unchanged.** The toast floats, so the line kept for "Showing the newest 15 while the dispenser
    deals." (D316) keeps its own place. Nothing shares a line.
 
-4. **What the press redraws.** The press takes the sitting again (`app/src/CaptureScreen.tsx` `getCaptureSitting`):
+4. **What the press redraws.** The press takes the sitting again (`app/src/server.ts` `getCaptureSitting`):
    #243 and #242 go, the newest tile and the last capture are #241, and U names #241. In the mockup, dotted outlines
    mark what the other window changed; they are not product.

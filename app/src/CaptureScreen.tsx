@@ -64,6 +64,7 @@ import { captureBoxLabel } from './runScope'
 // The one thing this screen takes from the library drawing: how long a pause has to be
 // before it is a different sitting. Imported rather than restated — see `sitting` below.
 import { GAP_MINUTES } from './storeHistory'
+import { useChangedElsewhere } from './changedElsewhere'
 import { Button, ConfirmSheet, Icon, IconButton, Kbd, Notice, Page, Pill, Slot, Stat } from './kit'
 import { DEALING_RAIL_TILES, SAID_NO_PHOTO, dealerSupported, useDealer } from './dealer'
 import { matchQuery } from './kit/match'
@@ -256,6 +257,32 @@ type Shot = {
    * to the stretch of work still going on. See `sitting` below. */
   at: number
 }
+
+/** The sitting's rows a capture can still undo. */
+const undoable = (sitting: CaptureSitting) =>
+  sitting.cards.filter((card) => card.state === 'captured' || card.state === 'identified')
+
+/** A shot rebuilt from the store's own row (UN-2). */
+function shotOf(card: CaptureSitting['cards'][number], registry: GameRegistry): Shot {
+  return {
+    card,
+    setHint: card.set_hint,
+    finish: (Array.isArray(card.metadata_finish)
+      ? card.metadata_finish
+      : card.metadata_finish === null
+        ? []
+        : [card.metadata_finish]) as unknown as FinishClaim,
+    /* A GAME REMOVED FROM THE REGISTRY SINCE THIS CARD WAS SHOT IS THE ONE CASE
+     * THIS FALLS BACK ON: `registry.games[0]` rather than a crash, because the
+     * card and its own undo belong on the strip even where its exact game entry
+     * no longer resolves. */
+    game: registry.games.find((entry) => entry.key === card.game) ?? registry.games[0]!,
+    at: card.captured_at === null ? Date.now() : Date.parse(card.captured_at),
+  }
+}
+
+/** Which card stands where: a shot and the store's row agree only when both do. */
+const standingAs = (card: CardSummary) => `${card.key}|${card.capture_id}`
 
 /** A message the app shows verbatim. `code` is the server's own error code, or null when
  *  the failure never reached the server. */
@@ -1854,29 +1881,9 @@ export function CaptureScreen() {
        * and its photograph, and a card this screen never captured into its CURRENT box is
        * not that, whatever a future server answer says. An identified card stays a row
        * (D10 ruling 2): undo reaches it until its SKU has a listing hold. */
-      const captured = sitting.cards.filter(
-        (card) => card.state === 'captured' || card.state === 'identified',
-      )
+      const captured = undoable(sitting)
       if (captured.length === 0) return
-      setShots((prev) =>
-        prev.length > 0
-          ? prev
-          : captured.map((card) => ({
-              card,
-              setHint: card.set_hint,
-              finish: (Array.isArray(card.metadata_finish)
-                ? card.metadata_finish
-                : card.metadata_finish === null
-                  ? []
-                  : [card.metadata_finish]) as unknown as FinishClaim,
-              /* A GAME REMOVED FROM THE REGISTRY SINCE THIS CARD WAS SHOT IS THE ONE CASE
-               * THIS FALLS BACK ON: `registry.games[0]` rather than a crash, because the
-               * card and its own undo belong on the strip even where its exact game entry
-               * no longer resolves. */
-              game: registry.games.find((entry) => entry.key === card.game) ?? registry.games[0]!,
-              at: card.captured_at === null ? Date.now() : Date.parse(card.captured_at),
-            })),
-      )
+      setShots((prev) => (prev.length > 0 ? prev : captured.map((card) => shotOf(card, registry))))
     })()
   }, [registry])
 
@@ -2947,6 +2954,44 @@ export function CaptureScreen() {
     }
     return shots.slice(from)
   }, [shots])
+
+  /* THE RETURN READ of the rail (`changedElsewhere.tsx`): the sitting is read again, and drawn only on the
+     person's press. A sitting that aged out was not changed by another window, so it says nothing. */
+  const drawnShots = useRef({ shots, sitting })
+  drawnShots.current = { shots, sitting }
+  useChangedElsewhere(async () => {
+    if (registry === null) return null
+    const saving = () => busyRef.current || savesOut.current > 0
+    if (saving()) throw new Error('a write is out')
+    const held = drawnShots.current
+    const fresh = await getCaptureSitting()
+    const unmoved = () => !saving() && drawnShots.current.shots === held.shots
+    if (!unmoved()) return null
+    const newest = held.sitting[held.sitting.length - 1]
+    if (!fresh.open && newest !== undefined && Date.now() - newest.at > GAP_MINUTES * 60_000) return null
+    const cards = undoable(fresh)
+    const theirs = cards.map(standingAs).sort().join()
+    if (theirs === held.sitting.map((shot) => standingAs(shot.card)).sort().join()) return null
+    const boxes = (await getBoxes()).boxes
+    return () => {
+      if (!unmoved()) return
+      const byId = new Map(held.shots.map((shot) => [shot.card.capture_id, shot]))
+      setShots(
+        cards.map((card) => {
+          const known = byId.get(card.capture_id)
+          if (known === undefined || known.card.key !== card.key) stampSlot(card.box, card.index)
+          /* A kept card keeps its claims and takes the store's place words. */
+          return known === undefined
+            ? shotOf(card, registry)
+            : { ...known, cardNo: null, card: { ...known.card, ...card } }
+        }),
+      )
+      setBoxRecords(boxes)
+      setNextIndex((prev) => ({ ...prev, ...Object.fromEntries(boxes.map((row) => [String(row.box), row.next_index])) }))
+      setUndoNote(null)
+      setReplayed(null)
+    }
+  })
 
   /* THE HEAD'S THIRD COUNTER: `matched_here` for this sitting's keys, polled only while the switch is on
      and a card exists, about 3 s while the reader works and 20 s otherwise. The server never probes the

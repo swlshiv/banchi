@@ -194,6 +194,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D73`, `D86`, `D313`
 - `app/src/autoMatch.ts` — MATCHING RUNS BY ITSELF WHEN A READING FINISHES (the owner's Q4 ruling).
   - Decisions: `D65`, `D273`
+- `app/src/changedElsewhere.tsx` — The return read and its one toast: on focus or a visible tab each screen reads what it shows again, and a difference raises "This changed in another window.", whose press reads once more and only then draws.
+  - Decisions: `D313`
 - `app/src/base.css` — Reset and the page ground, and the six app-wide floors: the `:focus-visible` ring, the cursor floor after `39` of `142` interactive elements were measured with no cursor rule any selector could reach, tabular figures on every table, `output` and `time`, and the reduced-motion floor.
   - Decisions: `D50`, `D28`, `D5`, `D41`, `D45`, `D94`
 - `app/src/cardCrop.ts` — THE FETCHING POLICY BEHIND THE CARD CROP, FOR EVERY SCREEN THAT DRAWS A STORED PHOTOGRAPH (D125). kit/index.tsx holds the GEOMETRY and says in its own comment that the fetching is not there because `the hero asks once for one card, the worklist asks for the rows a scroll brings into view, and those are policies, not geometry`.
