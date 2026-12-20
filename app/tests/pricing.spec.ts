@@ -1,5 +1,5 @@
 // Protects: Pricing shows every unsent copy, writes only what the owner sets, and sends only what the Send bar says.
-// Governs: D86, D59, D278, D277, D118, D218
+// Governs: D86, D59, D278, D277, D313, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
@@ -321,7 +321,7 @@ async function open(
      *  refusal envelope with `code`. Default: a send that went live. */
     send?: (body: Record<string, unknown>) => { status: number; body?: unknown; code?: string; data?: unknown }
     /** HOLD `POST /pipeline/send` OPEN THIS LONG, so a case can measure the card WHILE the press
-     *  runs (round 9, D118). */
+     *  runs (D313). */
     sendDelayMs?: number
     /** What `GET /pipeline/sends` answers, as a function of what the page has already sent (the
      *  wire so far). A function and not a queue: the page may read the status more than once on
@@ -2135,7 +2135,7 @@ test('r8: a refused count of live copies is offered back at TCGplayer count', as
   expect(sendPosts(wire)[1]?.body).toMatchObject({ moves: [{ sku: '8608859', price: '19.99', copies: 2 }] })
 })
 
-/* ROUND 9, D118: A PRESS CHANGES WHAT IS ON THE SCREEN, NEVER WHERE THE REST OF IT IS. The press
+/* D313: A PRESS CHANGES WHAT IS ON THE SCREEN, NEVER WHERE THE REST OF IT IS. The press
    named its live copies on two lines at 390 and became the one-line "Checking TCGplayer, then
    sending…" under the finger, so the sticky bar shrank and the press moved. Measured before and
    during a press held open, at a phone and a tablet width: the press, and the door beside it,
@@ -4798,7 +4798,7 @@ test('a clear empties the fields it cleared, and offers the way back', async ({ 
   await page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true }).getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ }).click()
 
   /* THE FIELD GOES BACK TO THE SUGGESTION. The row is not removed and nothing else moves —
-     a press changes what is on the screen, never where the rest of it is (D118). */
+     a press changes what is on the screen, never where the rest of it is (D313). */
   await expect(field).toHaveValue('')
   await expect(page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true })).toHaveCount(0)
 
@@ -5436,7 +5436,7 @@ test('a price typed far from market gives the row its flag, and the row does not
   await second.focus()
   await page.keyboard.type('9.00')
   await second.blur()
-  /* THE CHIP APPEARS ON THE ROW; THE ORDER WAS TAKEN ON ARRIVAL (D118, D181). */
+  /* THE CHIP APPEARS ON THE ROW; THE ORDER WAS TAKEN ON ARRIVAL (D313, D181). */
   await expect(page.locator('.pricing-row').nth(1).locator('.pricing-flag')).toHaveText('350% over market')
   await expect(page.locator('.pricing-name')).toHaveText(['First', 'Second'])
   /* THE ORDER IS UNCHANGED AND THE ONE LIST STILL DRAWS ITS THREE GROUPS. */

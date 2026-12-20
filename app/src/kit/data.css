@@ -43,7 +43,7 @@
 /* ---- FilterCount: "12 of 40 cards, filtered by …" and a Clear press ---------------------------- */
 /* CENTERED IN A LINE HELD AT THE CONTROL FLOOR, never on the Clear press's baseline: on a phone
    the press is 40px, and a baseline row put the words where the press put them, so they moved
-   when the last filter cleared and the press went (D118). */
+   when the last filter cleared and the press went (D313). */
 .bn-filtercount {
   display: flex;
   align-items: center;
@@ -189,7 +189,7 @@
 .bn-pick-label { flex: none; font-weight: 500; color: var(--bn-ink-3); }
 /* THE VALUE SLOT IS AS WIDE AS THE WIDEST VALUE IT CAN SHOW. Every possible value sits in the
    one grid cell, all but the current one invisible, so a pick changes the words and never the
-   width (D118). The cap above still holds: past it, the current value ellipsizes. */
+   width (D313). The cap above still holds: past it, the current value ellipsizes. */
 .bn-pick-slot {
   flex: 1 1 auto;
   display: grid;
@@ -236,7 +236,7 @@
 .bn-fchip-more { font-weight: 500; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 /* It is an IconButton now (D288): its own box, colour and hover paint are
    `.bn-icon-btn` in kit.css. This rule only places it — centred over the trigger's own
-   chevron slot, so revealing it changes no width (D118), the reason it was absolute here
+   chevron slot, so revealing it changes no width (D313), the reason it was absolute here
    before IconButton existed. */
 .bn-fchip-clear { position: absolute; top: 0; bottom: 0; right: var(--bn-2); margin: auto 0; }
 /* `.bn-fchip-clear` and `.bn-sort-dir` match `.bn-pick`/`Select`'s own height beside them
@@ -253,7 +253,7 @@
    the button's own reported centre missed it every time, landing on `.bn-pick` instead, and
    the same margin-based centring below fixed it outright. `top: 0; bottom: 0; margin: auto 0`
    centres the same way with no `transform`, so there is no separate compositor layer to
-   mis-hit. `.bn-fchip-clear` is drawn OVER the pick trigger's own chevron slot (D118, the
+   mis-hit. `.bn-fchip-clear` is drawn OVER the pick trigger's own chevron slot (D313, the
    comment above); only its height changes there, never its width, so it never overlaps the
    label. */
 

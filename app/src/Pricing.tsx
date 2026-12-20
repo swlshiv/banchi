@@ -637,7 +637,7 @@ function byValue(a: PricingSku, b: PricingSku): number {
   return vb - va || a.name.localeCompare(b.name)
 }
 
-/** THE ORDER IS TAKEN ONCE, ON ARRIVAL (D118, D181). A price typed on a row may give it a flag,
+/** THE ORDER IS TAKEN ONCE, ON ARRIVAL (D313, D181). A price typed on a row may give it a flag,
  *  and the chip appears on the row; the row does not move under the hand. The next load re-ranks. */
 type Arrival = { key: object; needs: ReadonlySet<string>; order: ReadonlyMap<string, number> }
 
@@ -897,7 +897,7 @@ export function Pricing() {
   const [applied, setApplied] = useState<MarkdownAnswer | null>(null)
   const [wroteUpload, setWroteUpload] = useState(false)
   /* WHETHER THE FILE'S LINK WAS ON SCREEN WHEN THE PRESS BEGAN (round 9, R9-1): nothing appears
-     or vanishes beside the press while it runs (D118). */
+     or vanishes beside the press while it runs (D313). */
   const [linkHeld, setLinkHeld] = useState(false)
   const [loading, setLoading] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -3352,7 +3352,7 @@ export function Pricing() {
             <span className="bn-sr" role="status">
               {push === 'sending' ? 'Checking TCGplayer, then sending…' : push === 'writing' ? 'Writing the file…' : ''}
             </span>
-            {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D118, b-runs round 9): the spinner says it
+            {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): the spinner says it
                 is busy, and the status line says what it is doing. */}
             <IconButton
               icon="download"
@@ -3386,7 +3386,7 @@ export function Pricing() {
       </aside>
     ) : null
 
-  /* THE STATUS SLOT: what a press or a read answered, in one place (D118: it never moves rows). */
+  /* THE STATUS SLOT: what a press or a read answered, in one place (D313: it never moves rows). */
   const status = (
     <>
       {failure === null || table === null ? null : (

@@ -3268,7 +3268,7 @@ class Inventory:
 
         UN-14 (`docs/specs/undo.md` section 11.3). Returns `(card, transplant key)`. The
         card at `key` becomes the transplant's record again, at its own index, so nothing
-        else in either box moves (D58, D118). What changed on the transplant since the move
+        else in either box moves (D58, D313). What changed on the transplant since the move
         comes back with it.
 
         THE TRANSPLANT MUST STILL BE THE NEWEST CARD IN ITS BOX. Deleting it then releases

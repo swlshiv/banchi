@@ -1162,7 +1162,7 @@ const BUYER_PARAM = 'buyer'
 /** WALK MODE (the owner's ruling, 2026-09-24: "look at how much space is wasted by stuff i dont
  *  need to see when im in the order walk"). `?walk=1` while a buyer is walked. Under 1000px of
  *  column, everything the walk does not need folds into one line and a thin card row. It is
- *  in the URL, so entering and leaving it is a navigation (D118), and Back leaves it. */
+ *  in the URL, so entering and leaving it is a navigation (D313), and Back leaves it. */
 const WALK_PARAM = 'walk'
 /** A square the filter bar's own height, so the bar stays one line of one height (UX-217). */
 const BAR_SQUARE: CSSProperties = { width: 'var(--bn-control-h)', height: 'var(--bn-control-h)' }
@@ -3354,7 +3354,7 @@ function PullStage({
   const groupPullable = (group: BuyerGroup) =>
     walkableOf(group).length === 0 ||
     walkableOf(group).some((order) => (answers.get(order.key)?.lines ?? []).some((line) => pickOf(line) > 0))
-  /* MEMBERSHIP IS FROZEN WHEN TAKEN (D181, D118): a sale that takes a buyer's last on-hand card
+  /* MEMBERSHIP IS FROZEN WHEN TAKEN (D181, D313): a sale that takes a buyer's last on-hand card
      must not drop the buyer from the list under the hand. `pinned` is who was pullable when the
      view was last set by an explicit input (the same moment `take` below is retaken), and stays
      shown until the next one. A buyer who BECOMES pullable still shows at once. */
@@ -3442,7 +3442,7 @@ function PullStage({
     sortInputs,
   )
 
-  /* THE POSITION FREEZE (D181, D118): "Dollar value", "Card count" and "Fewest drawers" all
+  /* THE POSITION FREEZE (D181, D313): "Dollar value", "Card count" and "Fewest drawers" all
    *  read fields a Mark Sold or an Undo changes mid-view, so sorting `payload`'s live numbers
    *  on every render would re-rank the list under the operator's hand the moment a write
    *  lands. `take` is `freshShownGroups`' own order the last time an EXPLICIT input changed
@@ -5129,7 +5129,7 @@ function LineFigureView({ figure }: { readonly figure: LineFigure }) {
  *  store holds, `map.stops` is how many drawers hold them — and this line answers all three in
  *  one place, once, above the boxes it describes rather than on every button beneath them.
  *
- *  NEVER RETURNS NULL (D118). The element this fills stays mounted whether the line is still
+ *  NEVER RETURNS NULL (D313). The element this fills stays mounted whether the line is still
  *  owed or already satisfied — dropping it the instant the last copy is pulled is exactly the
  *  press that would move every box row beneath it up the page. A satisfied line says so, plainly,
  *  rather than "Pull 0". */

@@ -43,7 +43,7 @@ The panel has two parts.
 
 ### A copy row
 
-The copies list has no heading (owner's ruling). The re-sort chip shows only while the order is stale. It is an icon button in the band's title row, beside Actions, at the same size. The row keeps its height, so no copy row moves when it appears (D118). The staleness sentence is its tooltip and accessible name.
+The copies list has no heading (owner's ruling). The re-sort chip shows only while the order is stale. It is an icon button in the band's title row, beside Actions, at the same size. The row keeps its height, so no copy row moves when it appears (D313). The staleness sentence is its tooltip and accessible name.
 
 The card panel draws its known copy as a real row while the card's search loads, and the answer then replaces it. If the search returns no row for the card, that row stays and the warning sits in the figures slot.
 
@@ -120,7 +120,7 @@ PNGs.
    - Center `.position-bar-chip` on the pin, and clamp it inside the ruler.
    - Delete `data-flip`.
    - Do not draw the tick number within 2 cards of the pin.
-   - Keep the height of the block the same in every state (D118, a press moves nothing).
+   - Keep the height of the block the same in every state (D313, a press moves nothing).
 6. `app/src/PlaceNeighbors.tsx`:
    - Draw "← back-name [N] front-name →": CSS arrows in ink-4, and the copy's number in the ruler's chip style.
    - No words on screen. Keep the spoken `aria-label` as it is.

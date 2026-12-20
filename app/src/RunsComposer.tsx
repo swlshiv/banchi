@@ -1005,7 +1005,7 @@ export function RunsComposer({
               />
 
               {/* ONE PANEL, WHICHEVER START IS CHOSEN, so pressing a segment changes what is in
-                  the slot and never where the rest of the sheet is (D118). */}
+                  the slot and never where the rest of the sheet is (D313). */}
               <div className="runs-pick">
                 {draft.start === 'needed' ? (
                   <div className="runs-pick-said">

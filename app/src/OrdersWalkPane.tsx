@@ -1418,7 +1418,7 @@ export function WalkList({
   readonly onPick?: () => void
 }) {
   /* THE OWNER'S RULING, 2026-09-27: THE PRESS FOLDS, NOT THE SALE. Turning Hide picked ON is
-   * itself allowed to fold every row picked SO FAR, right then — D118 permits this, because
+   * itself allowed to fold every row picked SO FAR, right then — D313 permits this, because
    * the fold is the PRESS's own result, not a side effect of some other action. A sale made
    * while it is already on stays drawn, marked sold, until the NEXT press (off then on again
    * re-snapshots) or the walk's own next load (a fresh plan) — D263 ruling 2, unchanged from

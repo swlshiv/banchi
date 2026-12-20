@@ -201,7 +201,7 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 | UN-3 | "Remove just this card?" keeps its confirm. Its words say the removal is permanent and deletes the photo. | Confirm | `app/src/CaptureScreen.tsx`, `app/tests/capture-undo.spec.ts` | The dialog's text names both facts. | Q2 |
 | UN-4 | The demo seed logs the state lines that a real capture, answer and sale log. | Both | `scripts/demo-seed.py`, a demo self-test | Every seeded card has an origin. | no |
 | UN-5 | The newest sale keeps Undo in its row and on the page. Rank replaces the clock. | Fast | `app/src/Inventory.tsx`, `Orders.tsx`, `Fulfillment.tsx`, their specs | Undo still works after a faked 60 s. A newer sale moves it. | Q1 |
-| UN-6 | A sold copy keeps its place, and its control becomes Undo (D57). The walk never advances itself. | Fast | `app/src/OrdersWalkPane.tsx`, `Fulfillment.tsx`, their specs | A rect-diff after a pull: no other row moves (D118). | no |
+| UN-6 | A sold copy keeps its place, and its control becomes Undo (D57). The walk never advances itself. | Fast | `app/src/OrdersWalkPane.tsx`, `Fulfillment.tsx`, their specs | A rect-diff after a pull: no other row moves (D313). | no |
 | UN-7 | A sale refuses its undo once built on: its order ships after the sale. "This card is still here" puts the card back. A shipped order's line re-points to a hand-fill (§11.8). A cancel is no shipment: a canceled order's sale undoes when the store knows the order never shipped (§11.1). | Slow | `server/capture_server.py`, `store/orders.py`, `app/src/BoxBrowse.tsx`, `server.ts` | Ship an order after the sale, then undo: a refusal. An order shipped before the sale undoes. A sale on an order that shipped, was hand-filled, closed as shipped elsewhere, labeled, or read at an unknown status, then canceled, refuses. "Still here" restores the card, and the order keeps its count. | no |
 | UN-8 | A departed card owes no answer. Open-entry reads skip it. | Both | `server/capture_server.py`, `app/src/ReviewQueue.tsx` (copy) | Retire from Review, then reload. The card is gone, and undo brings it back. | no |
 | UN-9 | On a phone the Review receipt is in view, and its arrow meets the 40 px floor (D117). | Fast | `app/src/ReviewQueue.tsx`, its spec | At 390, Undo is in view and 40 px or more. | no |
@@ -320,7 +320,7 @@ sentence. It is a reason to give, not an outcome to name. Never borrow "undone" 
 unreserved receipt in the page header pushed `.review-filters` and everything below it down 56px on the first
 answer of a session. Reserving that header row would cost `#/review`'s no-scrolling floor 54px it has no slack for. So
 `ReviewQueue.tsx` draws only the in-body Tray, inside `.review-body`, on screen with the card at every width the
-product ships. That keeps D118 and the no-scrolling floor intact together.
+product ships. That keeps D313 and the no-scrolling floor intact together.
 
 An overlay `.bn-page-undo` never moves layout. So a screen that needs both a header door and zero reserved space
 can build one from `PageUndo`.

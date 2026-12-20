@@ -68,19 +68,63 @@ export interface DealerSnapshot {
 }
 
 
+/** The dispenser's own log: every act and message on the link, from the first Connect of the page. It is
+ *  held in memory only and leaves the tab inside **Save trace** (`MotionTrace.toJSON`). `t` is
+ *  `performance.now()`, the frame clock; `at` is the wall clock. */
+export interface DealerEntry {
+  readonly t: number
+  readonly at: number
+  readonly event: 'connect' | 'chooser-canceled' | 'connect-failed' | 'connected' | 'link-lost' | 'sent' | 'send-failed' | 'reply' | 'stop'
+  readonly detail?: string
+}
+export interface DealerLog {
+  readonly entries: readonly DealerEntry[]
+  readonly dropped: number
+}
+/** Why dealing stopped, as the log names it. The said line is copy and may change; these may not. */
+export type StopReason =
+  | 'owner' | 'end' | 'fault' | 'silence' | 'lost' | 'no-photo' | 'not-saved' | 'dropped'
+  | 'halted' | 'not-ready' | 'motion-off' | 'hidden' | 'unmount'
+/** About two entries a card, so about 10,000 cards. Past it the oldest entry goes and is counted. */
+export const DEALER_LOG_MAX = 20_000
+
+export function createDealerLog() {
+  const entries: DealerEntry[] = []
+  let dropped = 0
+  return {
+    record(event: DealerEntry['event'], detail?: string): void {
+      if (entries.length >= DEALER_LOG_MAX) {
+        entries.shift()
+        dropped += 1
+      }
+      entries.push({ t: performance.now(), at: Date.now(), event, ...(detail === undefined ? {} : { detail }) })
+    },
+    read: (): DealerLog => ({ entries, dropped }),
+  }
+}
+// One for the page load: leaving Capture unmounts its dealer, and the log must outlive it.
+const pageLog = createDealerLog()
+
 // The chosen device lives in module memory, so a second Connect in the same page load skips the chooser.
 let remembered: BtDevice | null = null
 
 /** A timing event the dealer reports: the owner's trace carries it (`MotionTrace.mark`). */
 export type DealerMark = 'photo-taken' | 'save-answered' | 'start-sent' | 'complete' | 'photo-refused'
 
-export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: number) => void } = {}) {
+export function createDealer({
+  onMark,
+  log = createDealerLog(),
+}: {
+  onMark?: (name: DealerMark, card: number) => void
+  log?: ReturnType<typeof createDealerLog>
+} = {}) {
   let state: DealerState = 'idle'
   let cards = 0
   let note: string | null = null // a said line that outlives later replies, until the next Start
   let ended = false // the hopper ran out
   let snap: DealerSnapshot = { state, cards, said: 'Not connected' }
   const subs = new Set<() => void>()
+  const { record } = log
   let command: BtCharacteristic | null = null
   let teardown: (() => void) | null = null
   let queue: Promise<void> = Promise.resolve()
@@ -124,14 +168,22 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
   const write = (text: Command): Promise<void> => {
     if (!ALLOWED.includes(text)) return Promise.reject(new Error(`payload off the allow list: ${text}`))
     const run = queue.then(() => {
-      if (command === null) throw new Error('no link')
-      return command.writeValue(new TextEncoder().encode(text))
+      if (command === null) {
+        record('send-failed', text)
+        throw new Error('no link')
+      }
+      record('sent', text)
+      return command.writeValue(new TextEncoder().encode(text)).catch((e: unknown) => {
+        record('send-failed', text)
+        throw e
+      })
     })
     queue = run.catch(() => {})
     return run
   }
   /* ONE end for every dealing path. */
-  const finish = (to: DealerState, why: string | null, sendStop: boolean) => {
+  const finish = (to: DealerState, why: string | null, sendStop: boolean, reason: StopReason) => {
+    if (state === 'dealing') record('stop', reason)
     clearTimers()
     state = to
     note = why
@@ -139,11 +191,12 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     publish()
   }
   const lost = () => {
+    record('link-lost')
     command = null
     teardown?.()
     teardown = null
     awaiting = false
-    finish('error', SAID_LOST, false)
+    finish('error', SAID_LOST, false, 'lost')
   }
   const deal = () => {
     if (state !== 'dealing') return
@@ -159,7 +212,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
         clearTimeout(silence)
         silence = setTimeout(() => {
           awaiting = false
-          finish('error', SAID_SILENT, true)
+          finish('error', SAID_SILENT, true, 'silence')
         }, SILENCE_MS)
       })
       .catch(() => {
@@ -176,6 +229,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     gap = setTimeout(deal, DEAL_GAP_MS)
   }
   const onReply = (text: string) => {
+    record('reply', text) // before the guard: a reply nothing awaits is the one worth reading
     if (!awaiting) return
     if (text === 'MOTOR:COMPLETE') {
       awaiting = false
@@ -194,7 +248,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
       if (state === 'dealing') {
         completed = true
         if (taken) next()
-        else saveWait = setTimeout(() => finish('stopped', SAID_NO_PHOTO, true), SAVE_WAIT_MS)
+        else saveWait = setTimeout(() => finish('stopped', SAID_NO_PHOTO, true, 'no-photo'), SAVE_WAIT_MS)
       }
       publish() // a card already moving when Stop was pressed still counts
       release()
@@ -204,9 +258,9 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     awaiting = false
     if (text === 'MOTOR:END') {
       ended = true
-      finish('stopped', null, false) // the hopper is empty: no STOP needed
+      finish('stopped', null, false, 'end') // the hopper is empty: no STOP needed
     } else {
-      finish('error', SAID_FAULT, false)
+      finish('error', SAID_FAULT, false, 'fault')
     }
   }
 
@@ -216,6 +270,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     if (api === undefined) return
     teardown?.() // a reconnect drops the old link's listeners first
     teardown = null
+    record('connect')
     state = 'connecting'
     note = null
     publish()
@@ -228,8 +283,10 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     } catch (e) {
       const { name = '', message = '' } = e as { name?: string; message?: string }
       if (name === 'AbortError' || (name === 'NotFoundError' && /cancel/i.test(message))) {
+        record('chooser-canceled')
         state = 'idle' // the owner closed the chooser: nothing to say
       } else {
+        record('connect-failed', name)
         state = 'error'
         note = name === 'NotFoundError' ? SAID_OFF : SAID_FAILED
       }
@@ -255,9 +312,11 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
         device.removeEventListener('gattserverdisconnected', lost)
       }
       command = cmd
+      record('connected')
       state = 'connected'
       publish()
-    } catch {
+    } catch (e) {
+      record('connect-failed', (e as { name?: string }).name)
       state = 'error'
       note = SAID_FAILED
       publish()
@@ -289,9 +348,10 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
   }
 
   /** Stop sends STOP after any write in flight. A card already moving still lands. */
-  async function stop(why?: string): Promise<void> {
+  async function stop(why?: string, reason: StopReason = 'owner'): Promise<void> {
     pending = false // every stop cancels a Start that is waiting for the old card
     if (state !== 'dealing') return
+    record('stop', reason)
     if (!taken) {
       owed = true
       owedLanded = completed
@@ -315,6 +375,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     start,
     stop,
     getSnapshot: () => snap,
+    log: log.read,
     subscribe(fn: () => void) {
       subs.add(fn)
       return () => void subs.delete(fn)
@@ -356,7 +417,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
           onMark?.('save-answered', ticket.card)
           return v
         } catch (e) {
-          void stop(SAID_NOT_SAVED)
+          void stop(SAID_NOT_SAVED, 'not-saved')
           throw e
         } finally {
           out.delete(ticket)
@@ -369,7 +430,7 @@ export function createDealer({ onMark }: { onMark?: (name: DealerMark, card: num
     },
     /** Stop dealing and drop the listeners. For unmount. */
     dispose() {
-      void stop()
+      void stop(undefined, 'unmount')
       clearTimeout(settle)
       pending = false
       clearTimeout(owedTimer)
@@ -398,7 +459,7 @@ export function useDealer({
   readonly armed: boolean
 }) {
   const ref = useRef<Dealer | null>(null)
-  ref.current ??= createDealer({ onMark })
+  ref.current ??= createDealer({ onMark, log: pageLog })
   const dealer = ref.current
   const snap = useSyncExternalStore(dealer.subscribe, dealer.getSnapshot)
   const droppedAtStart = useRef(dropped)
@@ -410,17 +471,17 @@ export function useDealer({
   useEffect(() => () => dealer.dispose(), [dealer])
   useEffect(() => {
     const hide = () => {
-      if (document.hidden) void dealer.stop()
+      if (document.hidden) void dealer.stop(undefined, 'hidden')
     }
     document.addEventListener('visibilitychange', hide)
     return () => document.removeEventListener('visibilitychange', hide)
   }, [dealer])
   useEffect(() => {
-    if (halted || !ready || !armed) void dealer.stop()
+    if (halted || !ready || !armed) void dealer.stop(undefined, halted ? 'halted' : !ready ? 'not-ready' : 'motion-off')
   }, [dealer, halted, ready, armed])
   useEffect(() => {
-    if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED)
+    if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED, 'dropped')
   }, [dealer, dropped])
 
-  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, mayPhotograph: dealer.mayPhotograph, start, stop: () => dealer.stop() }
+  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, mayPhotograph: dealer.mayPhotograph, start, stop: () => dealer.stop(), log: dealer.log }
 }

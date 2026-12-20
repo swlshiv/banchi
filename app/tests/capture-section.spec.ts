@@ -1,5 +1,5 @@
 // Protects: The Capture section picker fills its row, steps with the bracket keys, sends S with the right section, falls back plainly on a stale pick, and never moves the shutter.
-// Governs: D118, D128, D164, D260, D264
+// Governs: D313, D128, D164, D260, D264
 import { expect, test, type Locator } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { stubMatched } from './routeFixtures'
@@ -13,7 +13,7 @@ import { afterPaint, settleMotion } from './motionSettled'
  * (docs/specs/subbox-capture.md §5). Lane A (the store, the server, the harness) is proved by
  * `harness/tests/t7_box_map.py:check_capture_into_section`; this file proves the SCREEN: the
  * picked section fills the Section row, `[`/`]` step it, S sends `after` and moves the pick,
- * a stale pick falls back with a plain sentence, and D118 holds (a pick or an S never moves
+ * a stale pick falls back with a plain sentence, and D313 holds (a pick or an S never moves
  * the shutter below it).
  *
  * THE CAMERA IS A CANVAS, exactly as `capture-undo.spec.ts` does it — `useCamera` needs to
@@ -311,7 +311,7 @@ function sectionRow(page: Page) {
   return page.locator('.capture-section-slot .capture-row').first()
 }
 
-/** Document-relative, never `boundingBox()` — D118's own measure (`capture-undo.spec.ts`
+/** Document-relative, never `boundingBox()` — D313's own measure (`capture-undo.spec.ts`
  *  carries the argument: viewport coordinates move with the scroll a field's opening causes,
  *  document coordinates do not). */
 async function place(page: Page, selector: string): Promise<{ top: number; height: number }> {
@@ -319,6 +319,53 @@ async function place(page: Page, selector: string): Promise<{ top: number; heigh
     const rect = el.getBoundingClientRect()
     return { top: Math.round(rect.top + window.scrollY), height: Math.round(rect.height) }
   })
+}
+
+/** The sizes a dropped-pick warning must fit at: 1280 and 1440, the desktop widths, and 820, the
+ *  tablet width the Section row is cut for. */
+const WARNING_SIZES = [
+  { width: 1280, height: 800 },
+  { width: 1440, height: 900 },
+  { width: 820, height: 1180 },
+] as const
+
+/** A dropped-pick warning takes the Section row's second line, so it may cover nothing the
+ *  operator presses and may not run past its own box. The points are a grid over the Capture
+ *  button's middle three columns and its top, middle and bottom rows, inset 3px: the corners
+ *  stay out, because a rounded border can hand a corner hit to the parent. */
+async function expectWarningClearOfCapture(page: Page, sentence: string): Promise<void> {
+  const at = `at ${page.viewportSize()?.width}px`
+  const warning = page.locator('.capture-refused').filter({ hasText: sentence })
+  await expect(warning, `"${sentence}" is not shown ${at}`).toBeVisible()
+  const capture = page.getByRole('button', { name: 'Capture', exact: true })
+  await expect(capture).toBeVisible()
+  await capture.scrollIntoViewIfNeeded()
+
+  const hits = await capture.evaluate((btn) => {
+    const r = btn.getBoundingClientRect()
+    const out: string[] = []
+    for (const y of [r.top + 3, r.top + r.height / 2, r.bottom - 3]) {
+      for (const f of [0.25, 0.5, 0.75]) {
+        const hit = document.elementFromPoint(r.left + r.width * f, y)
+        out.push(
+          hit === null
+            ? 'nothing'
+            : btn.contains(hit)
+              ? 'Capture'
+              : `${hit.tagName.toLowerCase()}.${hit.getAttribute('class') ?? ''}`,
+        )
+      }
+    }
+    return out
+  })
+  expect(
+    hits.filter((hit) => hit !== 'Capture'),
+    `a point on the Capture button hits something else ${at}`,
+  ).toEqual([])
+
+  const fit = await warning.evaluate((el) => ({ box: el.clientWidth, text: el.scrollWidth }))
+  expect(fit.box, `the warning has no box to measure ${at}`).toBeGreaterThan(0)
+  expect(fit.text, `the warning runs past its own box ${at}`).toBeLessThanOrEqual(fit.box)
 }
 
 sealEveryTest()
@@ -361,7 +408,7 @@ test('every capture sends the picked section, and the placed label reads it back
 /* REVIEWER'S FINDING (Lane J, item 2 follow-up): `patchSectionCount` moved the Section row's
  * own count up on every capture (the test above) but nothing ever moved it back down on an
  * undo — `undoBack` called `patchOnHand` alone. The Section row stayed at the count from a
- * card that no longer existed until the next `GET /boxes`, and D118's own "one number
+ * card that no longer existed until the next `GET /boxes`, and D313's own "one number
  * everywhere" ruling (item 2 of this same batch) then fanned that stale number out to the
  * header stat, the Box row and the stage foot too. Fixed by decrementing `patchSectionCount`
  * from the `UndoTarget`'s own `sectionDiv`, the same field the capture handler reads to
@@ -531,10 +578,61 @@ test('a stale pick falls back to the last section, with one plain sentence', asy
   await page.keyboard.press('Enter')
 
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('the last section')
+  for (const { width, height } of WARNING_SIZES) {
+    await setViewport(page, { width, height })
+    await expectWarningClearOfCapture(page, 'Your pick expired')
+  }
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
 })
 
-test('the row does not move the shutter below it, on a pick or an S (D118)', async ({ page }) => {
+test('a saved capture clears the dropped-pick warning from the Section row', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+  await expect(sectionRow(page)).toContainText('Rares')
+
+  // PAST THE SITTING, THE PAGE STILL OPEN — the first press drops the pick, names it and is
+  // refused, so the warning is on the row before the capture this case is about.
+  await page.clock.runFor(31 * 60_000)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+
+  // THE SECOND PRESS IS A SAVED CAPTURE into the last section, which is the only thing that
+  // clears the warning here. The label proves the write landed, so the clear is not vacuous.
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
+    'aria-label',
+    /Box 5, Section 3, Card 11$/,
+  )
+  await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
+})
+
+test('a divider undo clears the dropped-pick warning from the Section row', async ({ page }) => {
+  await page.clock.install()
+  const wire = await open(page)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+
+  // S OPENS A DIVIDER AFTER THE PICKED SECTION AND MOVES THE PICK ONTO IT. Wait for the round
+  // trip before the clock moves, so the new pick is the one that goes stale.
+  await page.keyboard.press('s')
+  await expect.poll(() => wire.opens).toHaveLength(1)
+  await expect(sectionRow(page)).toContainText('Section 3 of 4')
+
+  // PAST THE SITTING: the press drops the pick S just made, names it and is refused.
+  await page.clock.runFor(31 * 60_000)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+
+  // U CLOSES THE DIVIDER S OPENED and restores the pick the owner had before it. The
+  // restore is what clears the note; the row's own pick proves the undo landed.
+  await page.keyboard.press('u')
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
+})
+
+test('the row does not move the shutter below it, on a pick or an S (D313)', async ({ page }) => {
   await open(page)
   const atRest = await place(page, '.capture-shutter')
 
@@ -542,7 +640,7 @@ test('the row does not move the shutter below it, on a pick or an S (D118)', asy
   const withListOpen = await place(page, '.capture-shutter')
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
   const afterPick = await place(page, '.capture-shutter')
-  // THE POSITION IS D118'S OWN CONCERN, never the shutter's own rendered height — a longer
+  // THE POSITION IS D313'S OWN CONCERN, never the shutter's own rendered height — a longer
   // label on the row above it (a section's name, or "before section N") can shift Chromium's
   // own sub-pixel text rounding by a hair without moving anything at all.
   expect(afterPick.top).toBe(withListOpen.top)
@@ -804,7 +902,7 @@ test('S then a capture sends the new section and the new token, and never says t
   await page.getByRole('button', { name: 'Capture', exact: true }).click()
   await expect.poll(() => posts.length).toBe(1)
   expect(posts[0]).toMatchObject({ section: '11-3', layout_token: 'tok2' })
-  await expect(page.locator('.capture-refused').filter({ hasText: 'That section is gone' })).toHaveCount(0)
+  await expect(page.locator('.capture-refused').filter({ hasText: 'Your pick is gone' })).toHaveCount(0)
   await expect(sectionRow(page)).toContainText('Section 4 of 4')
 })
 
@@ -816,8 +914,8 @@ test('S twice in a row while the new section is empty stays quiet', async ({ pag
   await page.keyboard.press('s')
   await expect.poll(() => wire.opens.length).toBe(2)
   await expect(sectionRow(page)).toContainText('Section 5 of 5')
-  await expect(page.locator('.capture-refused').filter({ hasText: 'That section is gone' })).toHaveCount(0)
-  await expect(page.getByText('That section is gone')).toHaveCount(0)
+  await expect(page.locator('.capture-refused').filter({ hasText: 'Your pick is gone' })).toHaveCount(0)
+  await expect(page.getByText('Your pick is gone')).toHaveCount(0)
 })
 
 test('a restore after a re-space requires the stored token to still match (finding 1)', async ({ page }) => {
@@ -845,7 +943,11 @@ test('a restore after a re-space requires the stored token to still match (findi
   // THE TOKEN MISMATCH IS TREATED LIKE A GONE KEY, never silently adopted — the box's own
   // token is "tok1" (the fixture's default), not "tok-old".
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('That section is gone')
+  for (const { width, height } of WARNING_SIZES) {
+    await setViewport(page, { width, height })
+    await expectWarningClearOfCapture(page, 'Your pick is gone')
+  }
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick is gone')
 })
 
 test('a capture refreshes the pick\'s clock, so 30+ minutes since the PICK does not expire it (finding 5)', async ({

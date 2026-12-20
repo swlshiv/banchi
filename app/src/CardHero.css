@@ -4,7 +4,7 @@
  * `.review-candidate*`, both reused rather than restyled. `--bn-*` tokens only (D94).
  */
 
-/* THE SLOT KEEPS ITS HEIGHT WHEN THE CONTROL BECOMES ITS OWN RESULT (D118) —
+/* THE SLOT KEEPS ITS HEIGHT WHEN THE CONTROL BECOMES ITS OWN RESULT (D313) —
  * `CardLocations.css`'s `.card-locations-action` rule, reused rather than invented.
  * `Wrong card?` is a 28px `sm` button (40px in the touch-target block, D117); a press
  * elsewhere on this card (Mark sold) empties this slot, and the reservation is what stops
@@ -26,7 +26,7 @@
 
 /* THE ONE MISSING-PHOTOGRAPH PANEL (`AbsentPhotoNote`): an icon, a sentence, at most one action.
  * The host frame sets `--absent-ink` where its ground is not a light surface (Review's dark
- * well). Nothing here moves on press (D118): the action is the kit's own button. */
+ * well). Nothing here moves on press (D313): the action is the kit's own button. */
 .absent-photo {
   display: flex;
   flex-direction: column;

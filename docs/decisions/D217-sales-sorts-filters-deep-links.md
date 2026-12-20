@@ -24,7 +24,7 @@ A stale bucket cannot filter the wrong thing. Switching the period or the custom
 
 `Sale.order` carries the order's identity, `OrderRow.key`. A new field, `Sale.orderNumber`, carries its label, `OrderRow.number`. D56 and D145 already split an identity from what a person reads. A disclosure `<button>` in a new leading column expands a product row into a nested table: date, order number, copies, unit price. The order number draws in mono, as `Orders.tsx` does. The nested rows come from the same scoped sales the product totals use. Under an active month filter, an expanded row shows only that month's orders.
 
-Expansion state is a `Set`, not one value. Opening a second row never closes the first. That is D118's argument, applied to a control whose result is new content. Nothing already on screen moves when another row opens.
+Expansion state is a `Set`, not one value. Opening a second row never closes the first. That is D313's argument, applied to a control whose result is new content. Nothing already on screen moves when another row opens.
 
 ### Custom range, and granularity from its width
 
@@ -52,4 +52,4 @@ The bucket containing `now`, when the selection reaches today, carries `inProgre
 - A fifth `Segmented` option, "Custom", pushed `.bn-head-actions` 11px past a 390px width. It showed only once "Custom" was selected. The fix is narrow: `.revenue-period .bn-seg` wraps at 767px and below. It applies to this screen's instance of the shared `Segmented` control only.
 - At 390px a numeric column's sort icon shrank under 1px. A bare SVG's flex `min-width` is 0, and the header's `nowrap` text left the icon nowhere to shrink. The fix protects the icon's width and gives the table's cells less padding at that width.
 
-See also. D214 is the counting rules this entry does not touch. D103 and D277 are the `?…=` lens mechanism this entry reuses. D201 is the query-stripped `path` this URL mechanism depends on. D50 and D118 are the interaction floors. The sort buttons and the drill-down inherit them, as real `<button>` elements. `docs/specs/sales-findings.md`, section "Constraints on the per-product view", constraint 3, says a delta is a sign and a word. `compareLine` never colors "up" or "down". D193, D56 and D145 say an identity is not a label. This entry applies that to an order's key against its number.
+See also. D214 is the counting rules this entry does not touch. D103 and D277 are the `?…=` lens mechanism this entry reuses. D201 is the query-stripped `path` this URL mechanism depends on. D50 and D313 are the interaction floors. The sort buttons and the drill-down inherit them, as real `<button>` elements. `docs/specs/sales-findings.md`, section "Constraints on the per-product view", constraint 3, says a delta is a sign and a word. `compareLine` never colors "up" or "down". D193, D56 and D145 say an identity is not a label. This entry applies that to an order's key against its number.

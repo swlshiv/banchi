@@ -1,5 +1,5 @@
 // Protects: The ten-deep undo stack on Capture walks back the right card each time, so an undo never deletes the record of a different physical card.
-// Governs: D10, D41, D58, D101, D117, D118, D164, D196
+// Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { expect, test } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
@@ -1215,14 +1215,14 @@ test('a departed card in the box and several live captures in the same sitting (
   expect(await nextCardEverywhere(page)).toBe(8)
 })
 
-test('the strip does not change height when the drawer label appears (D118)', async ({
+test('the strip does not change height when the drawer label appears (D313)', async ({
   page,
 }) => {
   await open(page)
 
   /* DOCUMENT-RELATIVE, NEVER `boundingBox()`. That returns VIEWPORT coordinates, and opening
      the Box field scrolls the page — so the naive version of this test compared a `y` of -151
-     against one of 56 and reported a 207px move that was entirely the scrollbar. What D118
+     against one of 56 and reported a 207px move that was entirely the scrollbar. What D313
      forbids is a change in the DOCUMENT's layout, so that is what is measured: `rect.top +
      scrollY`, which no scroll can move. */
 
@@ -1265,7 +1265,7 @@ test('the strip does not change height when the drawer label appears (D118)', as
 
 /** Where an element sits in the DOCUMENT and how big it is — scroll-independent, which
  *  `boundingBox()` is not. Rounded, because a fractional layout that differs in the sixth
- *  decimal is not a thing a person can see and not what D118 is about. */
+ *  decimal is not a thing a person can see and not what D313 is about. */
 async function place(page: Page, selector: string): Promise<{ top: number; height: number }> {
   return page.locator(selector).evaluate((el) => {
     const rect = el.getBoundingClientRect()
@@ -1470,7 +1470,7 @@ test('Space is the same toggle, and does nothing while typing', async ({ page })
   await page.keyboard.press('Escape')
 })
 
-test('pressing the pause button moves nothing else on the screen (D118)', async ({ page }) => {
+test('pressing the pause button moves nothing else on the screen (D313)', async ({ page }) => {
   /* THE FLAKE'S REAL CAUSE, measured: the fixture's camera is one frame that never changes,
    * so armed motion reads it as a settled empty stand — motion.ts's own settle math runs
    * off `performance.now()`, on the video's real decode clock, not this test's. Given enough

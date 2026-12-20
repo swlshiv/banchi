@@ -47,7 +47,7 @@ export function clamp(value: number, low: number, high: number): number {
  *  already draws by (`BoxShelf.tsx`'s `data-empty`) — except the section the card being drawn
  *  stands in, or left from, which is never hidden even at zero on hand: a departed card's own
  *  ruler still needs a section to stand on, and selling the walk's own current card must not
- *  make its section vanish out from under the person looking at it (D118, D181).
+ *  make its section vanish out from under the person looking at it (D313, D181).
  *
  *  A SECTION EMPTIED BY A SALE READS THE SAME AS ONE NEVER CAPTURED INTO, EXCEPT WHERE THIS
  *  FUNCTION'S OWN `current` NAMES IT. `count` only ever counts cards ON HAND (D58), so a
@@ -83,7 +83,7 @@ export function spansOf(place: Place, sections?: readonly SectionDetail[]): Span
   const at = place.slot
   const holds = (start: number, end: number) => at !== null && at >= start && at <= end
 
-  /* A DEPARTED CARD STILL HAS A SECTION, AND THE DRAWING KEEPS IT (D118). `slot` is null the
+  /* A DEPARTED CARD STILL HAS A SECTION, AND THE DRAWING KEEPS IT (D313). `slot` is null the
      moment a copy leaves, so `holds` is false for every span and the old picture had no subject
      at all — which is why the whole lens was skipped, and why the panel collapsed 85px on the
      press that sold the card. `section` survives on the wire (measured on a sold copy: `slot`
@@ -414,7 +414,7 @@ export function sectionDepthOf(place: Place): SectionDepth | null {
      says it), so `head` carries the name alone when the owner gave one, and nothing at all
      when he did not — never the bare `Section N` this was pinned to before. */
   const head: readonly string[] = place.section_name ? [place.section_name] : []
-  /* A DEPARTED COPY KEEPS THE SECOND SCALE AND LOSES ONLY ITS MARK (D118). `card` is null the
+  /* A DEPARTED COPY KEEPS THE SECOND SCALE AND LOSES ONLY ITS MARK (D313). `card` is null the
      moment it leaves, and returning null here used to take the whole zoom block with it — 40 of
      the 85px the lens was worth, and the reason the panel changed size on the press that sold
      the card. The section it was in is still a real run of slots and is still worth drawing;
@@ -449,7 +449,7 @@ export function sectionDepthOf(place: Place): SectionDepth | null {
        `was card 4` — a fact `CardLocations.tsx`'s `RowIdentity` now carries on the header, struck
        through, with `Was at ...` as its own accessible name. Left populated, this caption
        appeared on a sale that it had been ABSENT for the instant before (no section name, live)
-       — the exact D118 violation this file's own `PositionBar.tsx` exists to forbid: a press
+       — the exact D313 violation this file's own `PositionBar.tsx` exists to forbid: a press
        resizing the row it lands in, caught by `inventory.spec.ts`'s "the press that sells a copy
        moves nothing outside the panel it lands in". The caption's presence now depends only on
        `head` (a section name), which a sale does not change. */

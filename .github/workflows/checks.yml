@@ -22,15 +22,15 @@
 # re-measurement, which needs both an explicit flag and a key, and has neither.
 #
 # THE BROWSER ASSERTIONS RUN HERE NOW, AND THIS PARAGRAPH SAID THEY DID NOT UNTIL 2026-09-07
-# (D118, amended). It said "every browser assertion still comes from a person at the Mac", which
+# (D313). It said "every browser assertion still comes from a person at the Mac", which
 # was true and was also the gap: `make design-check` holds the Fulfiller's contractual floors —
 # 20px body, 44px targets, 320px photograph, 7:1 contrast — plus D50's cursor, response and press
-# floors, D118's stability floor, D117's thumb floor and D123's wide-viewport caps, and NONE of
+# floors, D313's stability floor, D117's thumb floor and D123's wide-viewport caps, and NONE of
 # it had a re-checker. It fired when somebody typed it, on one Mac. That is the same shape as the
 # defect at the top of this file: a mechanism that is thorough, correct and never re-evaluated.
 #
 # AND THE ONE MAC WAS ANSWERING FOR THE FLOOR. The first run of the job below went red on arrival
-# over `inventory.spec.ts`'s D118 stability case, which passes on the rig every time: a departed
+# over `inventory.spec.ts`'s D313 stability case, which passes on the rig every time: a departed
 # card's store key sets at 33.0px in macOS's monospace fallback and over 34px in Linux's, either
 # side of the slot column's 34px floor, so a real movement on the press was invisible on the only
 # platform that ever looked. That is not a platform bug and it was not fixed with a tolerance —

@@ -1,5 +1,5 @@
 // Protects: Every claim control on the Capture screen (box, game, set hint, finish, rarity) works in a real browser.
-// Governs: D3, D10, D27, D65, D118, D142, D145, D218
+// Governs: D3, D10, D27, D65, D313, D142, D145, D218
 import { expect, test } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
@@ -1452,7 +1452,7 @@ test('the clear is disabled while there is nothing to clear, rather than absent'
 }) => {
   await open(page, undefined, GAMES, HAND_BOXES)
 
-  /* DISABLED, NOT HIDDEN (D118). A control that appears and disappears with the state it acts
+  /* DISABLED, NOT HIDDEN (D313). A control that appears and disappears with the state it acts
      on moves the rail's height under the operator's hand — and this one sits at the foot of
      the column, so everything above it would move too. */
   const clear = page.getByRole('button', { name: 'Clear' })
@@ -1700,7 +1700,7 @@ test('no typed middle dot or bullet reaches the capture screen', async ({ page }
    fires while paused means pressing it. See capture-undo.spec.ts's "pause/play" block. */
 
 /* ------------------------------------------------------------------------------------------
- * UX-069 (D118): "PIN THE SHUTTER, so it keeps one fixed position whatever opens above it."
+ * UX-069 (D313): "PIN THE SHUTTER, so it keeps one fixed position whatever opens above it."
  * Every setup field, opened in turn, against the shutter's own rect before and after.
  * ------------------------------------------------------------------------------------------ */
 
@@ -1708,7 +1708,7 @@ function shutter(page: Page) {
   return page.getByRole('button', { name: 'Capture', exact: true })
 }
 
-test('the shutter keeps one fixed position whatever field opens above it (D118)', async ({
+test('the shutter keeps one fixed position whatever field opens above it (D313)', async ({
   page,
 }) => {
   // Set hint fetches the game's export sets the moment it opens; unstubbed, that reaches
@@ -1732,7 +1732,7 @@ test('the shutter keeps one fixed position whatever field opens above it (D118)'
   // DOCUMENT-relative, not viewport-relative: opening a field low on the page (Set hint,
   // Rarity, ... on a phone, order 5-6 behind the shutter's own order 2) can scroll it into
   // view, and a scroll moves every element's VIEWPORT rect without moving anything in the
-  // page's own layout — the opposite of what D118 is about. `getBoundingClientRect().top +
+  // page's own layout — the opposite of what D313 is about. `getBoundingClientRect().top +
   // scrollY` is stable across a scroll; `boundingBox()` alone is not.
   const docRect = () =>
     shutter(page).evaluate((el) => {

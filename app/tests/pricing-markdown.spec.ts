@@ -1,5 +1,5 @@
 // Protects: The one list on Pricing reprices live TCGplayer listings and leaves the new-copy flow untouched.
-// Governs: D28, D278, D103, D107, D118, D218, D273, D277
+// Governs: D28, D278, D103, D107, D313, D218, D273, D277
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
@@ -104,7 +104,7 @@ async function open(
      *  live, or a refusal code. Nothing here reaches TCGplayer. */
     send?: () => { status: number; code?: string }
     /** HOLD THE SEND OPEN THIS LONG, so a case can measure the bar while the press runs
-     *  (round 9, D118). */
+     *  (D313). */
     sendDelayMs?: number
     /** When the read was taken. Default: a minute ago, a fresh read (the owner's ruling,
      *  2026-09-26: "require a fresh read"). */
@@ -868,7 +868,7 @@ function expectStill(
   }
 }
 
-/* ROUND 9, D118: A PRESS CHANGES WHAT IS ON THE SCREEN, NEVER WHERE THE REST OF IT IS. The lens's
+/* D313: A PRESS CHANGES WHAT IS ON THE SCREEN, NEVER WHERE THE REST OF IT IS. The lens's
    press read "Send 1 Price to TCGplayer" and became "Checking TCGplayer, then sending…" while it
    ran, so it changed its size under the finger and moved the door beside it. Measured before and
    during a press held open. */

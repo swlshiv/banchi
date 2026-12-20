@@ -1,5 +1,5 @@
 // Protects: The store-wide reconcile against a live export is reachable from a screen, previews without writing, and settles only after the preview answers.
-// Governs: D33, D87, D118, D174, D218
+// Governs: D33, D87, D313, D174, D218
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
@@ -376,7 +376,7 @@ test('the reconcile sheet dims the Runs sheet it was opened from, and a press th
   await expect(page.locator('.review-runs-sheet')).toBeVisible()
 })
 
-/* THE FETCH PRESS KEEPS ITS WORDS AND ITS BOX WHILE IT RUNS (D118, the busy-press list from
+/* THE FETCH PRESS KEEPS ITS WORDS AND ITS BOX WHILE IT RUNS (D313, the busy-press list from
    b-runs round 9). It read "Asking TCGplayer…" while busy, so it changed size under the finger.
    Held open by a delayed stub and measured before and during. Nothing reaches TCGplayer. */
 test('the fetch press keeps its place and size while it runs', async ({ page }) => {

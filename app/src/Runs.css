@@ -762,7 +762,7 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
 .runs-starts .bn-seg-item { white-space: nowrap; }
 
 /* The panel under the start. ONE SLOT WHICHEVER START IS SHOWING, so pressing a segment changes
-   what is IN it and never where the rest of the sheet is (D118). The floor is the drawer grid's
+   what is IN it and never where the rest of the sheet is (D313). The floor is the drawer grid's
    own two rows, which is the tallest thing that lands here. */
 .runs-pick {
   display: flex;

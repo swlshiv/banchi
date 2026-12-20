@@ -10,7 +10,7 @@
  * seen is an option the day it arrives rather than a string this file would need to learn.
  *
  * THE FREEZE IS `frozenRank.ts`'s RULING APPLIED TO A TOTAL ORDER RATHER THAN TO A SET OF
- * BOOLEANS (D181, D118). That module's own argument is against snapshotting a RENDERED ARRAY
+ * BOOLEANS (D181, D313). That module's own argument is against snapshotting a RENDERED ARRAY
  * OF KEYS where three call sites already compute the same ordering from a single per-row
  * predicate (departed or not) — a fourth copy of that arithmetic drifts the day one call site
  * gains a term the snapshot cannot see. Neither premise holds here: the buyer list has exactly
@@ -77,7 +77,7 @@ function placedAtMs(placedAt: string | null): number {
  * `value` AND `cards` READ MUTABLE FIELDS (`OrderLineWire.quantity`/`unit_price` MINUS what a
  * pull has recorded), so a Mark Sold or an Undo changes them mid-view. `drawers` reads a
  * network answer that can also change under a pull. All three would re-rank the list under the
- * operator's hand the moment a write lands (D181, D118) if this file sorted `payload`'s live
+ * operator's hand the moment a write lands (D181, D313) if this file sorted `payload`'s live
  * numbers on every render — which is why `Orders.tsx` takes a POSITION SNAPSHOT
  * (`GroupTake`/`takeOrder`/`applyTake` below) at every EXPLICIT input (a sort press, a filter, a
  * search keystroke) and holds it across a write's own re-render. `placed` and `buyer` need no
@@ -226,7 +226,7 @@ export function sortGroups(
   return [...groups].sort(compareGroups(sort, ready, inputs))
 }
 
-/* ---- the position freeze (D181, D118): a press may reorder, nothing else may -----------------
+/* ---- the position freeze (D181, D313): a press may reorder, nothing else may -----------------
  *
  * `GroupTake` is a snapshot of WHERE each group stood the last time an explicit input (a sort
  * press, a filter, a search keystroke) was taken. `applyTake` renders every known group in that

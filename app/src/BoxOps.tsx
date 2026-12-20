@@ -195,7 +195,7 @@ export function BoxIdentity({
   /** Where the selected card sits in this box, 0..1 — the server's own `fraction`. */
   at?: number | null
   /** The section the walk's selected card stands in — or stood in, sold, retired or moved out
-   *  from under it (D118, D181). F9 (the owner's report, 2026-09-27): an empty section drops
+   *  from under it (D313, D181). An empty section drops
    *  off this header the same way it drops off the ruler, except this one, which the walk is
    *  standing on right now. `BoxBrowse.tsx` reads it off `selectedRow.card.place.section`,
    *  never off `at`'s own fraction — a departed card's `fraction` goes null the moment it

@@ -11,7 +11,7 @@
 - One top gap: `--bn-page-top` (UX-133). It is 24 px, and 16 px below 768, the phone's own page inset.
 - The page is the query container `bn-page`. A tier follows the column that the shell gave, not the window. At 720 px the owner's half-width Chrome window draws the desktop rail, and the column is not the phone's column.
 - One place for the verdict (UX-068). One toolbar that folds as one unit.
-- One status slot that holds its space (D118). One loading shape (UX-098). One empty state.
+- One status slot that holds its space (D313). One loading shape (UX-098). One empty state.
 - `Section` draws an h2 (UX-095).
 
 **A new screen is one `ROUTES` entry plus a view that returns `<Page>`.** A `Page` with no title and no route around it prints a console error in dev, because a page with no h1 looks correct.
