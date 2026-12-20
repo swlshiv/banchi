@@ -94,6 +94,11 @@ const SETTLE_MS = Math.round((DEFAULT_PARAMS.stillWindow * 1000) / 30)
 const CAPTURE_KEY_LABEL = 'C'
 const UNDO_KEY_LABEL = 'U'
 const SECTION_KEY_LABEL = 'S'
+/** THE NEW-SECTION ASK (D010, Capture asks about a new section after a pause): more than this many
+ *  cards in the section the next card goes to, then this long with no capture, and Capture asks.
+ *  "Not Now" hides the ask until the section holds this many more. */
+const SECTION_ASK_CARDS = 10
+const SECTION_ASK_PAUSE_MS = 10_000
 
 /** THE SECTION PICK'S OWN KEYS — sub-box capture (docs/specs/subbox-capture.md §5). Brackets
  *  are not letters, so they need no place in `RESERVED_KEYS`/`OPTION_KEYS`: they never
@@ -1602,6 +1607,12 @@ export function CaptureScreen() {
     }) | null
   >(null)
   const [sectionBusy, setSectionBusy] = useState(false)
+  /** Captures saved since this box was chosen, and whether 10 seconds have passed since the last one.
+   *  A capture sets the first and clears the second, so the ask comes back at the next pause. */
+  const [captureTick, setCaptureTick] = useState(0)
+  const [askPaused, setAskPaused] = useState(false)
+  /** Where Not Now was pressed: the box, the section and the count then. */
+  const [askSnooze, setAskSnooze] = useState<{ box: number; section: number; count: number } | null>(null)
 
   /* UN-15: A DIVIDER'S OWN UNDO, "WHILE NO CARD IS BEHIND IT". `closeSection` takes that one
    * divider back out BY ITS OWN KEY (`div`, `ux/divider-fix`'s keyed route, now required —
@@ -3593,6 +3604,7 @@ export function CaptureScreen() {
         }
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
+        setCaptureTick((prev) => prev + 1)
         setUndoNote(null)
         setSectionPickNote(null)
         // UN-15: a card behind the divider is "built on" (undo.md 11.1) — this capture is in
@@ -4502,6 +4514,34 @@ export function CaptureScreen() {
   dealingRef.current = dealer.state === 'dealing'
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
+  useEffect(() => {
+    setCaptureTick(0)
+    setAskSnooze(null)
+  }, [box, boxBid])
+  useEffect(() => {
+    setAskPaused(false)
+    if (captureTick === 0) return
+    const timer = setTimeout(() => setAskPaused(true), SECTION_ASK_PAUSE_MS)
+    return () => clearTimeout(timer)
+  }, [captureTick])
+  /* The ask only asks: it never presses S. It waits out a halt, a photo still saving and a busy S. */
+  const askCards = pickedSection?.count ?? 0
+  const askSnoozed =
+    askSnooze !== null &&
+    askSnooze.box === box &&
+    askSnooze.section === pickedSection?.section &&
+    askCards < askSnooze.count + SECTION_ASK_CARDS
+  const askShown =
+    askPaused &&
+    captureTick > 0 &&
+    box !== null &&
+    pickedSection !== null &&
+    askCards > SECTION_ASK_CARDS &&
+    !askSnoozed &&
+    halt === null &&
+    !busy &&
+    !sectionBusy &&
+    !held
   if (held) {
     blockers.push({
       key: 'unsaved',
@@ -5872,6 +5912,7 @@ export function CaptureScreen() {
             {held ? <p className="capture-quiet">{blockerWord.unsaved}</p> : null}
             {/* ALWAYS DRAWN, two lines tall (D313): a note that lands after a box change must not
                 push Review down. */}
+            <div className={askShown ? 'capture-section-cell is-asking' : 'capture-section-cell'}>
             <div className="capture-section-note" role="status" aria-live="polite">
               {sectionNote === null ? null : (
                 <p className={sectionNote.done ? 'capture-quiet capture-note-ok' : sectionNote.quiet ? 'capture-quiet' : 'capture-refused'}>
@@ -5906,6 +5947,32 @@ export function CaptureScreen() {
                   )}
                 </p>
               )}
+            </div>
+            {/* THE ASK, in the note line's own cell (D313): both layers keep their size, so the ask
+                coming or going moves nothing. Its sentence has a live region of its own with no
+                buttons in it, and the sentence is put in only while the ask shows. */}
+            <div className="capture-section-ask">
+              <p className="capture-section-say" role="status" aria-live="polite">
+                {askShown && pickedSection !== null ? (
+                  <>
+                    <strong>Start a new section?</strong> Section {pickedSection.section} has {askCards} cards.
+                  </>
+                ) : null}
+              </p>
+              <div className="capture-section-answers">
+                <Button size="sm" variant="tint" icon="divider" kbd={SECTION_KEY_LABEL} onClick={() => void doSection()} disabled={sectionBusy}>
+                  New Section
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    if (box !== null && pickedSection !== null) setAskSnooze({ box, section: pickedSection.section, count: askCards })
+                  }}
+                >
+                  Not Now
+                </Button>
+              </div>
+            </div>
             </div>
             {/* THE OWNER'S HAND WAS ON A MIDDLE SECTION (Q1) — every later section moved up
                 one ordinal, and no card number in any of them changed. Told once, here, since
