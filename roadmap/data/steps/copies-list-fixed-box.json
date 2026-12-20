@@ -1,0 +1,10 @@
+{
+  "title": "Inventory copies list: keep the fixed-size box or let it grow",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "A session reports that the copies list on Inventory sits in a fixed-size box, so not every copy shows at once, and letting it grow would make Mark sold move between cards.",
+  "note": "Waiting page item 279 asks the owner whether the box stays with a press that shows all copies, or the list grows by itself. Also asked in the asking session's chat.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-19T18:31:00-06:00"
+}
