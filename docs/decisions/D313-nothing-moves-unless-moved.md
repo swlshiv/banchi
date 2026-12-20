@@ -24,7 +24,7 @@ run ends. The sheet's rows stay a snapshot, and the held line "The count has mov
 again" stays for them. The exception covers the title's number and nothing else on that sheet.
 `docs/specs/identify-engine-pick.md`, section 10.1, holds the behavior.
 
-**An item's details open under the row that was pressed, not in a side panel.** This covers a panel that shows one item's details. It does not cover a form, a tool, a filter or a confirm. It does not cover a standing pane that stays beside a list, such as the card detail. The panel opens under that row and may push down what is below it. Product gets only its own page, with no sheet. It is not yet built.
+**An item's details open under the row that was pressed, not in a side panel.** This covers a panel that shows one item's details. It does not cover a form, a tool, a filter or a confirm. It does not cover a standing pane that stays beside a list, such as the card detail. It does not cover the floating history card (`docs/specs/pricing-suggest.md`, section 9c). The panel opens under that row and may push down what is below it. The next button of a repeated task never moves; if opening would move it, the content covers instead, or its room is kept ready. Product gets only its own page, with no sheet. It is not yet built.
 
 ## The cases
 
