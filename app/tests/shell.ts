@@ -342,6 +342,14 @@ async function stubShell(page: Page, cards: number): Promise<void> {
       next_index: {},
     }),
   )
+  /* THE SESSION BUTTON'S READ (`GET /session`, `app/src/SignIn.tsx`): a screen that draws the sign-in button asks on
+   *  arrival whether this device may press it. The answer is the Mac with no save on record, so the button is drawn
+   *  and nothing was saved. A spec about the sign-in registers its own handler after this one. */
+  await page.route(/\/session(\?.*)?$/, (route) =>
+    route.request().method() === 'GET'
+      ? json(route, { on_mac: true, saved_at: null, saved_days_ago: null })
+      : route.fallback(),
+  )
   /* THE SEND STATUS, BESIDE `/status` AND FOR ITS REASON (`D273`,
      Q3). Every visit to Home and to Pricing reads it to learn whether the live check after a
      send is due, so it is as much a shell read as `/status` is. The answer is the empty one —
