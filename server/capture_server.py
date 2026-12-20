@@ -9291,8 +9291,8 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
     IT UNDOES EXACTLY WHAT THE ANSWER DID AND NOTHING ELSE: every identity and binding
     bookkeeping field `bind_sku` can touch, through `Inventory.restore_identity` (D28: undo
     must be exact), `cleared_by_human` on every queue entry the answer cleared, and the sent
-    copy the answer released from the old SKU, up to the copies on hand: a sale does not draw
-    `pushed` down (D59), so a card sold since gets no copy back. `do_review_answer` does not
+    copy the answer released from the old SKU, up to the copies not sold (D59): a retired copy
+    still counts as sent, and a card sold since gets no copy back. `do_review_answer` does not
     touch `store/cache.py`, so there is nothing else here to put back. A reversal that reached
     further than the write it reverses would be a second opinion about what an answer is.
 
@@ -9422,13 +9422,14 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
         snapshot.inventory.restore_identity(key, previous, event=IDENTITY_RESTORED)
 
         # The sent copy the answer released goes back onto the old SKU's listing, never past
-        # the copies on hand. AFTER THE RESTORE, so this card counts where it is still here.
+        # the copies not sold: a retired copy still counts as sent (D59). AFTER THE RESTORE, so
+        # this card counts unless it has sold.
         released, old_sku = answered.get("released"), answered.get("old_sku")
         stamps = answered.get("stamps")
         if isinstance(released, dict) and old_sku:
             entry = snapshot.inventory.listings.get(old_sku)
             out = 0 if entry is None else entry.held + entry.live
-            room = len(snapshot.inventory.copies_on_hand(old_sku)) - out
+            room = len(snapshot.inventory.copies_not_sold(old_sku)) - out
             released = {stage: min(count, room) for stage, count in released.items() if room > 0}
             _give_back_listing(
                 snapshot.inventory,

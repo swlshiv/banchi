@@ -1,1 +1,1 @@
-- correction-undo-over-on-hand: `server/capture_server.py` `_reverse_correction` gives the released copy back with no bound on the copies on hand. A card sold since the correction leaves the old SKU with `pushed` 1 and no copy here.
+- correction-undo-over-on-hand: `server/capture_server.py` `_reverse_correction` gives the released copy back with no bound on the copies not sold (D59). A card sold since the correction leaves the old SKU with `pushed` 1 and no copy here.
