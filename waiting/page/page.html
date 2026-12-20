@@ -3779,8 +3779,8 @@ function renderBar() {
 // SKILL.md forbids a session to reply in a comment thread, so neither line sends the owner there.
 const TOLD = "A wake was sent.";
 const NOT_TOLD = (code) => withCode("No session was told. It waits for " + askWriter() + "'s next wake or turn start.", code);
-// An answer is read by each item's owner, not by the writer, so its unsent line names no writer.
-const ANSWER_NOT_TOLD = (code) => withCode("No session was told. Each owner reads its answer at its next wake or turn start.", code);
+// The page writer reads an answer at its wake, and the answer's receiver is the item's roadmap step, so no session is told.
+const ANSWER_NOT_TOLD = (code) => withCode("No session was told. " + askWriter() + " reads its answer at its next wake or turn start.", code);
 // notifyClaude gives true, a failing error code, or false when no send was tried. A code goes into the status line in words.
 function withCode(line, code) { return typeof code === "string" ? line.replace("No session was told.", "No session was told (" + code + ")." ) : line; }
 const MAX_BYTES = 4096, MAX_NOTE = 500, MAX_OWNER = 80, CAN_WAIT_MS = 3000, UNDO_S = 8;
