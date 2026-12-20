@@ -9286,10 +9286,9 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
 
     IT UNDOES EXACTLY WHAT THE ANSWER DID AND NOTHING ELSE: every identity and binding
     bookkeeping field `bind_sku` can touch, through `Inventory.restore_identity` (D28: undo
-    must be exact, review round — no field-by-field code left here), `cleared_by_human`
-    on every queue entry the answer cleared, and the sent copy the answer released from the
-    old SKU, if it released one. `do_review_answer` does not touch `store/cache.py`, so there
-    is nothing else here to put back. A reversal that reached
+    must be exact), `cleared_by_human` on every queue entry the answer cleared, and the sent
+    copy the answer released from the old SKU, if it released one. `do_review_answer` does not
+    touch `store/cache.py`, so there is nothing else here to put back. A reversal that reached
     further than the write it reverses would be a second opinion about what an answer is.
 
     THE WINDOW IS THE SCREEN'S AND THERE IS NO CLOCK HERE. That is the owner's ruling, taken on
