@@ -93,6 +93,14 @@ def _label(profile: Profile) -> str:
     return names[-1] if len(names) == 1 else f"{names[-1]} ({names[0]})"
 
 
+def _chrome_unreadable() -> SessionProblem:
+    return SessionProblem(
+        "chrome_unreadable",
+        "This terminal is not allowed to read Chrome's folder. Allow this terminal under System Settings, "
+        "Privacy & Security, Full Disk Access, or run this from a terminal that can read the folder.",
+    )
+
+
 def profiles(chrome_dir: Path) -> List[Profile]:
     """Every profile folder under `chrome_dir` that holds a cookie database, sorted by folder."""
     display = {}
@@ -104,21 +112,16 @@ def profiles(chrome_dir: Path) -> List[Profile]:
         pass
     found = []
     try:
-        folders = sorted(path for path in chrome_dir.iterdir() if path.is_dir())
+        for folder in sorted(path for path in chrome_dir.iterdir() if path.is_dir()):
+            for relative in ("Network/Cookies", "Cookies"):
+                database = folder / relative
+                if database.is_file():
+                    found.append(Profile(folder.name, display.get(folder.name, ""), database))
+                    break
     except PermissionError:
-        raise SessionProblem(
-            "chrome_unreadable",
-            "This terminal is not allowed to read Chrome's folder. Run from the app's Terminal panel, or allow "
-            "this terminal under System Settings, Privacy & Security, Full Disk Access.",
-        ) from None
+        raise _chrome_unreadable() from None
     except OSError:
         return []
-    for folder in folders:
-        for relative in ("Network/Cookies", "Cookies"):
-            database = folder / relative
-            if database.is_file():
-                found.append(Profile(folder.name, display.get(folder.name, ""), database))
-                break
     return found
 
 
@@ -141,6 +144,8 @@ def _rows(database: Path):
                 ).fetchall()
             finally:
                 connection.close()
+        except PermissionError:
+            raise _chrome_unreadable() from None
         except (OSError, sqlite3.Error):
             raise SessionProblem(
                 "chrome_db_unreadable",
