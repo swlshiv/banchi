@@ -4951,7 +4951,7 @@ def check_store_backed_join(checks: Checks) -> None:
         checks.equal(
             payload["cards"][blank_key]["box"], 5, "and it still carries its real position"
         )
-        # THE PRINTED SET CODE on the store payload (D332): an identified card's
+        # THE PRINTED SET CODE on the store payload (D-printed-set-code): an identified card's
         # identification carries the code the store kept, which is the copy the screen's join
         # reads. Passed only where the store takes it, as in check_queue_refresh_reading.
         code_kw = (
@@ -5395,7 +5395,7 @@ def check_printed_code_profiles(checks: Checks) -> None:
         "has_number is False, which is the honest answer to the question it asks: no "
         "number/total key CAN be built for a printed_code game",
     )
-    # THE PRINTED SET CODE (D332) is read as its own field, never as the set. A
+    # THE PRINTED SET CODE (D-printed-set-code) is read as its own field, never as the set. A
     # missing one parses as "", which settles nothing. `getattr` keeps a build without the field
     # to a named assert, not an AttributeError.
     checks.equal(
