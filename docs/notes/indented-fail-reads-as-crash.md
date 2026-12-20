@@ -1,0 +1,1 @@
+- indented-fail-reads-as-crash: several selftests under `scripts/` print an indented `FAIL`, so `red-run` reads a red run as `crash`, which does not count as proof.
