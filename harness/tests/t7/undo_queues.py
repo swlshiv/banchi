@@ -1954,9 +1954,10 @@ def check_listing_release(checks: Checks) -> None:
     day. The first build zeroed each SKU outright; a release reached from box 1 could therefore
     give up commitments only box 3's copies could ever have backed. Each SKU now gives up at
     most the UNSOLD copies the calling box holds, which makes that impossible structurally
-    rather than by care — and leaves a remainder wherever a SKU is shared, so the box stays
-    refused. **That remainder is the intended behaviour**, confirmed by the owner, and it is
-    asserted here in both directions: what is given up, and what is deliberately kept.
+    rather than by care. Copies of one SKU are one pool, so a SKU whose copies out fit within
+    the copies other boxes hold is given up no further, and is no longer held by this box.
+    The box stays refused only while some SKU's copies out exceed what other boxes hold. Both
+    directions are asserted here: what is given up, and what is deliberately kept.
 
     ITS OWN `isolated_home`, and this file has now recorded that lesson three times — the
     mass-select cases, then the starvation tier. This block writes LISTINGS, which
@@ -2013,10 +2014,11 @@ def check_listing_release(checks: Checks) -> None:
                 "owner's ruling: a release reached from box 4 may never give up box 6's three",
             )
             checks.ok(
-                rows["SHARED"]["still_held"]
+                not rows["SHARED"]["still_held"]
                 and rows["SHARED"]["also_in_boxes"] == [{"box": 6, "copies": 3}],
-                "and it says so before the press, naming the other box and its copies — the "
-                "blast radius the first build reported only in the receipt",
+                "and SHARED is NOT still held: box 6's three copies back the three that remain, "
+                "and the preview names that box and its copies before the press — the blast "
+                "radius the first build reported only in the receipt",
                 f"row was: {rows['SHARED']!r}",
             )
             checks.equal(
@@ -2031,7 +2033,7 @@ def check_listing_release(checks: Checks) -> None:
                 "is not one of the copies a remaining commitment could be backed by",
             )
             checks.ok(
-                plan["frees_box"] is False and plan["still_held"] == ["SHARED", "SOLDCOPY"],
+                plan["frees_box"] is False and plan["still_held"] == ["SOLDCOPY"],
                 "and `frees_box` states up front that the box will STILL be refused — the "
                 "one outcome a person would otherwise read as a bug",
                 f"summary was: {plan!r}",
@@ -2100,11 +2102,11 @@ def check_listing_release(checks: Checks) -> None:
             "never the whole count",
         )
         checks.ok(
-            body["frees_box"] is False and body["still_held"] == ["SHARED", "SOLDCOPY"],
+            body["frees_box"] is False and body["still_held"] == ["SOLDCOPY"],
             "and the receipt repeats that the box is still held rather than implying success",
             f"body was: {body}",
         )
-        checks.equal(body["also_in_boxes"], [6], "naming the box whose copies remain")
+        checks.equal(body["also_in_boxes"], [6], "naming the box whose copies back SHARED")
 
         after = Store().read().inventory
         checks.equal(
@@ -2132,7 +2134,7 @@ def check_listing_release(checks: Checks) -> None:
                 and e.get("box") == 4
                 and e.get("skus") == 3
                 and e.get("copies") == {"staged": 5}
-                and e.get("still_held") == ["SHARED", "SOLDCOPY"]
+                and e.get("still_held") == ["SOLDCOPY"]
                 and "position" not in e
                 for e in Store().history()
             ),
@@ -2150,22 +2152,23 @@ def check_listing_release(checks: Checks) -> None:
         caught = checks.raises(
             capture_server.BadRequest,
             lambda: capture_server.do_delete_box(4),
-            "THE BOX IS STILL REFUSED, exactly as the plan said — a shared SKU keeps copies "
-            "this box could not account for, and the owner ruled that remainder in",
+            "THE BOX IS STILL REFUSED, exactly as the plan said — SOLDCOPY keeps a copy that "
+            "no other box backs, so the box stays held until that SKU clears",
         )
         if caught is not None:
             checks.equal(
                 getattr(caught, "code", None), "box_not_empty_of_commitments", "in its own code"
             )
 
-        # A second release gives up the rest of what box 4's copies can account for. The
-        # SOLDCOPY remainder is beyond it: one unsold copy already spent its budget.
+        # A second press gives up nothing for SHARED: box 6's three copies back the three
+        # staged, so the shortfall is zero. The budget is per press, not a memory of the first.
         capture_server.do_release_box_listings(4, {"confirm": True})
         checks.equal(
             Store().read().inventory.listings["SHARED"].staged,
-            1,
-            "a second release spends the budget again — each press is its own assertion, and "
-            "the cap is per press rather than a memory of what box 4 has ever released",
+            3,
+            "a second press gives up nothing for a SKU the other box's copies already back — "
+            "each press is its own assertion, and the cap is per press rather than a memory "
+            "of what box 4 has ever released",
         )
 
         # ----------------------------------------- the boundary: it frees listings ONLY
