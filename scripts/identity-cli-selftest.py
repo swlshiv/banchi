@@ -41,8 +41,11 @@ WHAT THIS PROVES, the lane's own "done when" line (§11's table):
   9. A card identified before reads were stored (identity and confidence, no `read_*`) keeps
      its match through a join bind: a second `join --keys` still matches it and queues no
      `identification_failed`. The bind keeps the read that the identity would otherwise lose.
-  10. A join from an older run does not bind a card whose newer read disagrees with the
-     run's read on name or finish, and that card is routed to Review. An agreeing newer read
+  10. A join from an older run binds its SKU only when the card's newer read name equals the
+     run's read name or the matched row's name, both folded for case and spacing. Any other
+     non-blank newer name, and a newer finish that disagrees with the run's, routes the card
+     to Review. A containment match is no match: `Dunsparce ex` and `Dunsparc` against the row
+     `Dunsparce` go to Review. A newer read that corrects the run's slip to the row's name
      still binds.
   11. A card deleted mid-box during a join does not hand its SKU to the card that slides into
      its place. The top card's delete, where nothing slides, still binds the card that stays.
@@ -607,15 +610,15 @@ def _case_9_legacy_identity_keeps_its_match_through_a_bind() -> None:
 # -------------------------------------------------------------------------------- case 10
 
 
-def _join_older_run_after_reads(reads) -> tuple:
-    """One card, identified by an older run, read again in the store, then joined from that
-    older run. `reads` is each store read in order, `(name, number, printed_total, finish)`.
-    Returns `(card, review entry, join output)`."""
+def _join_older_run_after_reads(reads, run_name: str = DUNSPARCE_NAME) -> tuple:
+    """One card, identified by an older run as `run_name`, read again in the store, then joined
+    from that older run. `reads` is each store read in order, `(name, number, printed_total,
+    finish)`. Returns `(card, review entry, join output)`."""
     with _isolated_home():
         _capture(1)
         key = master.position_key(BOX, 1)
         run = runs.create("identity-cli-older-read")
-        run.write_identifications(_identifications(1, DUNSPARCE_NAME, DUNSPARCE_NUMBER))
+        run.write_identifications(_identifications(1, run_name, DUNSPARCE_NUMBER))
         export_path = run.path("export.csv")
         export = tcgcsv.read_export(SOURCE_FIXTURE)
         tcgcsv.write_csv(export_path, export.header, export.rows)
@@ -637,6 +640,10 @@ def _case_10_an_older_run_does_not_bind_over_a_newer_read() -> None:
         ("a new name in the second read", [first, ("Charizard", "4", "102", "normal")]),
         ("a new finish in the second read",
          [first, (DUNSPARCE_NAME, DUNSPARCE_NUMBER, "159", "reverse_holo")]),
+        ("a newer name that extends the row's name (`Dunsparce ex`)",
+         [first, ("Dunsparce ex", DUNSPARCE_NUMBER, "159", "normal")]),
+        ("a newer name that cuts the row's name short (`Dunsparc`)",
+         [first, ("Dunsparc", DUNSPARCE_NUMBER, "159", "normal")]),
     )
     for label, reads in rows:
         card, entry, output = _join_older_run_after_reads(reads)
@@ -651,6 +658,13 @@ def _case_10_an_older_run_does_not_bind_over_a_newer_read() -> None:
     card, _, output = _join_older_run_after_reads([first, first])
     ok(card.sku == DUNSPARCE_SKU and card.bound_by == "join",
        "control: an agreeing second read still binds from the older run",
+       (card.sku, card.bound_by, output))
+
+    # GREEN CONTROL: the older run read a slip, `Dunsprace`, and the newer read corrects it to the
+    # row's exact name. The newer name equals the row's, so the bind must still land.
+    card, _, output = _join_older_run_after_reads([first], run_name="Dunsprace")
+    ok(card.sku == DUNSPARCE_SKU and card.bound_by == "join",
+       "control: a newer read that corrects the run's slip to the row's name still binds",
        (card.sku, card.bound_by, output))
 
 
