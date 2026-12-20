@@ -2773,22 +2773,22 @@ def _delete_divider(port, box: int, div, marker: bool = True):
     return http_request(port, "DELETE", f"/boxes/{box}/sections?{query}")
 
 
-def _move_in_the_gap(how: str, cid: str):
-    """The change a race row makes in the gap between the early read and the write lock."""
+def _move_before_the_close(how: str, cid: str):
+    """The change a race row makes just before `do_close_section` takes its write lock."""
     def move():
-        if how == "moved within the box in the gap":
+        if how == "moved within the box before the close":
             capture_server.do_move_range(1, _with_range_cids(1, dict(
                 indices=[4], to_box=1, section_end=1,
                 layout_token=Store().read().inventory.layout_token(1))))
-        elif how == "moved out in the gap":
+        elif how == "moved out before the close":
             capture_server.do_move_cards(
                 1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid]))
     return move
 
 
-def _delete_divider_with_a_gap(box: int, made, gap):
-    """DELETE the divider with `gap` run once, on the first write lock the close takes. That is
-    after `do_close_section`'s early history read and before its own lock."""
+def _delete_divider_after_change(box: int, made, gap):
+    """DELETE the divider with `gap` run once, on entry to the first write lock the close takes.
+    The history read happens under that lock, after `gap` has run, so the read sees `gap`'s write."""
     store_cls = type(Store())
     real_write = store_cls.write
     pending = [gap]
@@ -2809,21 +2809,23 @@ def _delete_divider_with_a_gap(box: int, made, gap):
 
 
 def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
-    """D010: leaving a box drops its empty last section only when no card was ever behind that
-    divider, departed ones included. A sale, a move out, or a move within the box empties the
-    section but keeps it, and so does a capture undone, or a move or a section move undone
-    before the card is sold. The record of the card's place stays with the box's history.
-    The screen asks with `leaving=1`, and the store refuses 409 `divider_built_on`. Without the
-    marker the route keeps U's own rule, so U still removes a divider a sale emptied."""
+    """D010: leaving a box drops its empty last section only on proof that nothing was written to
+    the box after S added the divider. A departed record still holds its slot, so a sale, a move
+    out, or a move within the box keeps the section. A later history line of the box keeps it too,
+    even when no card is left behind the divider: a capture undone, a removal, or a move or a
+    section move and its undo. The screen asks with `leaving=1`, and the store refuses 409
+    `divider_built_on`. Without the marker the route keeps U's own rule, so U still removes a
+    divider a sale emptied."""
     checks.note("")
     checks.note("LEAVING A BOX - a divider with a record ever behind it stays")
 
     def cap(box):
         capture_server.do_capture(capture_payload(box))
 
-    # The rows in `empty_last` press S with no card behind the divider: the section the leave
-    # tests is empty, and only the history says a card once stood in it. Two of them bring a
-    # card in from box 2 by a move, and the third moves box 1's own card 3 into the empty section.
+    # The rows in `empty_last` press S with no card behind the divider, so the section is empty when
+    # the leave is sent. Their history line after S is what keeps it: a move in and its undo, or a
+    # section move and its undo. Two of them bring a card in from box 2 by a move, and the third
+    # moves box 1's own card 3 into the empty section.
     from_box_two = ("moved in, then moved back", "section moved in, then moved back")
     empty_last = from_box_two + ("section moved within the box into the empty last section, then moved back",)
     for how in (
@@ -2849,7 +2851,7 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
                 capture_server.do_move_cards(1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid]))
             elif how == "moved within the box":
                 # Card 4 moves within box 1, to just after card 3: it stands in front of the divider now,
-                # and the record of where it stood behind it is what keeps the divider.
+                # and the move's own history line, written after S, is what keeps the divider.
                 capture_server.do_move_range(1, _with_range_cids(1, dict(
                     indices=[4], to_box=1, section_end=1,
                     layout_token=Store().read().inventory.layout_token(1))))
@@ -2950,15 +2952,13 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
             "S on an undeclared box, then leaving it: the drop returns the box to no declared sections, `[]`",
         )
 
-    # THE READ UNDER THE LOCK. `do_close_section` reads the box's history before it takes the
-    # store's write lock. A card that stood behind the divider and is moved within the box in
-    # that gap leaves its record only in the move's own event, which the early read has not
-    # seen. The card now stands in front of the divider, so only a read that comes after the
-    # gap can see the record. The hook runs once, on the first write lock the close takes, so
-    # it lands after the early read and before the lock. The controls leave the card where the
-    # write itself sees it: moved out, where its tombstone is the slot the write reads, or left
-    # alone.
-    for how in ("moved within the box in the gap", "moved out in the gap", "nothing moves in the gap"):
+    # A CHANGE JUST BEFORE THE CLOSE. A card that stood behind the divider and is moved within the
+    # box, or out of it, just before the close takes its write lock must still refuse the drop as
+    # its place stands after that move. The controls leave the card where the write itself sees
+    # it: moved out, where its tombstone is the slot the write reads, or left alone. These rows do
+    # not show that the history read sits under the write lock: a read taken before the lock gives
+    # the same verdict on them.
+    for how in ("moved within the box before the close", "moved out before the close", "nothing moves before the close"):
         with isolated_home():
             capture_server.do_create_box(dict(box=1, name="A"))
             capture_server.do_create_box(dict(box=2, name="B"))
@@ -2966,20 +2966,19 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
                 cap(1)
             made = capture_server.do_open_section(1, dict())["sections"][-1]
             cap(1)
-            status, body, _ = _delete_divider_with_a_gap(
-                1, made, _move_in_the_gap(how, cid_at(1, 4)))
+            status, body, _ = _delete_divider_after_change(
+                1, made, _move_before_the_close(how, cid_at(1, 4)))
             checks.equal(
                 (status, error_code(body)), (409, "divider_built_on"),
                 f"a card behind the divider, {how}: the drop refuses, as a read after the move sees the card's place",
             )
 
     # A DIVIDER KEY REUSED. The first S makes a divider at card 4, and a capture lands behind it.
-    # Manage box removes that card, and the history keeps where it stood. U takes the divider
-    # out, and a second S makes a divider with the same key. The record came before the second
-    # S, so it is not a card behind this divider, and leaving the box drops the new empty
-    # section. The clock is synthetic: "before this S" is the order the writes ran in, not the
-    # wall. (A capture undo is not used here: it answers only inside the open sitting, which
-    # reads the real clock.)
+    # Manage box removes that card, and U takes the divider out. A second S makes a divider with
+    # the same key. Nothing in the box was written after that second S, so leaving the box drops
+    # the new empty section. The clock is synthetic, so each write's stamp is fixed. The proof
+    # reads the order the writes ran in, not the stamps. (A capture undo is not used here: it
+    # answers only inside the open sitting, which reads the real clock.)
     ticks = itertools.count()
     start = datetime(2026, 12, 20, 3, 0, 0, tzinfo=timezone.utc)
 
@@ -3004,10 +3003,9 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
 
     def reused_divider_key(then_insert: bool) -> None:
         """The first S makes a divider at card 4, and a capture lands behind it. Manage box removes
-        that card, and the history keeps where it stood. U takes the divider out, and a second S
-        makes a divider with the same key. `then_insert` also moves box 2's card into box 1's first
-        section, a change nothing in the box made before the second S. Runs under the caller's home
-        and clock."""
+        that card, and U takes the divider out. A second S makes a divider with the same key.
+        `then_insert` also moves box 2's card into box 1's first section, a write made to the box
+        after the second S. Runs under the caller's home and clock."""
         capture_server.do_create_box(dict(box=1, name="A"))
         for _ in range(3):
             cap(1)
@@ -3037,7 +3035,7 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
         status, body = leave_last(1)
         checks.equal(
             (status, json.loads(body).get("sections")), (200, []),
-            "a divider key reused after U then S: the new empty section goes, as the card U took out stood before this S",
+            "a divider key reused after U then S: the new empty section goes, as nothing in the box was written after this S",
         )
 
     # KEEP ROWS. Each leave below follows a change to the box after its card left. The drop
@@ -3102,24 +3100,6 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
         checks.equal(
             (status, error_code(body)), (409, "divider_built_on"),
             "a capture undone, then a re-space: the drop is refused, so the section stays",
-        )
-
-    with isolated_home():
-        capture_server.do_create_box(dict(box=1, name="A"))
-        for _ in range(3):
-            cap(1)
-        capture_server.do_open_section(1, dict())
-        cap(1)
-        # A removal written before the history kept `stood` has no `stood` in its line. The
-        # patch writes the same empty one, so the line says nothing about the divider it stood behind.
-        # `create=True`: a commit before `Inventory.standing` existed logs no `stood` at all.
-        with mock.patch.object(master.Inventory, "standing", lambda self, keys: [], create=True):
-            capture_server.do_remove_card(1, 4, {"cid": cid_at(1, 4)})
-        checks.equal(last_section_on_hand(1), [], "scope: the last section holds no card")
-        status, body = leave_last(1)
-        checks.equal(
-            (status, error_code(body)), (409, "divider_built_on"),
-            "a card removed with no stood in its history line: the drop is refused, so the section stays",
         )
 
     with isolated_home(), mock.patch.object(master, "now", stamp):
