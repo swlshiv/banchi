@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-19T21:44:00-06:00",
+  "context": "Goal: Ship the match-time ID fix without any copy being listed twice.\nProblem (money): a matched but never-sent older copy can now count as already listed, so re-sending an old batch can offer copies.\nBased on (notes): the asking session reports that the reviewer wants your acceptance before the merge; this session did not read the code.\nDeparts from: an unsent matched copy has no ID and never counts as already sent \u2014 it has an ID from match time and can count.\nWaiting on: the merge of PR 1222 waits on your answer; you also have the question in that session's chat.",
+  "holds": "The merge of the match-time ID fix, PR 1222, waits on your answer.",
+  "home": "step sku-at-match-time",
+  "kind": "decision",
+  "n": 289,
+  "options": [
+    {
+      "gain": "Copies show together once it merges.",
+      "how": "The fix merges as it is.",
+      "id": "accept-and-merge",
+      "key": "a",
+      "label": "Accept and merge",
+      "lose": "Re-sending an old batch can offer another batch's copies, though never more than you hold."
+    },
+    {
+      "gain": "Each batch keeps its own copies.",
+      "how": "The way sent copies are tracked changes before the merge.",
+      "id": "fix-the-count-first",
+      "key": "b",
+      "label": "Fix the count first",
+      "lose": "The merge waits for that change."
+    }
+  ],
+  "owner": "local_b339e489-8ea3-472d-bf67-809b4e7ca8ef",
+  "port": false,
+  "rank": 5,
+  "rankWhy": "A pull request waits on it before it merges.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Merge ID fix now",
+  "shown": [
+    {
+      "id": "accept-and-merge",
+      "key": "a",
+      "label": "Accept and merge"
+    },
+    {
+      "id": "fix-the-count-first",
+      "key": "b",
+      "label": "Fix the count first"
+    }
+  ],
+  "status": "open",
+  "title": "Merge the match-time ID fix now, or fix the sent-copy count first?",
+  "why": "It never offers more copies than you hold."
+}
