@@ -4647,7 +4647,7 @@ export type ValueCopy = {
   answer: string | number | WithheldRecord | null
   /** How many copies of this SKU TCGplayer is holding, NEVER whether this copy is one of
    *  them. `live` is per-SKU and the store does not record which physical copy a push spent
-   *  (D147 settles that ordering at the write), so a row claiming "this one is listed" would
+   *  (copies of one SKU are one pool, D147), so a row claiming "this one is listed" would
    *  be inventing a fact. The operator ruled these are shown with no distinction — 70% of the
    *  copies under their cut-off are live — so it is context on the row and never a filter. */
   live: number

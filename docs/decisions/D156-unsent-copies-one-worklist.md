@@ -2,6 +2,9 @@
 
 **`#/pricing`'s default landing is every copy in every joined run that TCGplayer does not hold.** That covers every run and every box. The copies are priced where prices are decided, and one press that already writes one file across runs sends them.
 
+Kind: build
+Plan: D147#the-rule (web)
+
 The operator reported that the only intuitive way to push supply was when pricing a run. Pushing older inventory from a capped run had no clear path. The operator then chose the shape: runs should be more unified, so unsent copies go on one worklist.
 
 ### What was structural about it
@@ -45,9 +48,9 @@ A run waiting at phase join is on no worklist until it joins. The price refresh 
 
 ### How the figure is live, and why it is not a third implementation
 
-`server/pipeline_routes.py:_unsent_ledger` runs `cli/resolve.py`'s own functions over the store as it stands. It uses `_live_by_sku` for each run's recorded export, newest reading per SKU (D87's rule). It uses `_copies_out` for what TCGplayer holds. It uses `_committed_keys` to spend that on positions, oldest capture first (D147). It applies the same set subtraction that `SkuMatch.uncommitted_positions` applies. A copy in a terminal state is committed by the arm that `load` uses for one.
+`server/pipeline_routes.py:_unsent_ledger` runs `cli/resolve.py`'s own functions over the store as it stands. It uses `_live_by_sku` for each run's recorded export, newest reading per SKU (D87's rule). It uses `_copies_out` for what TCGplayer holds. It takes that off the copies on hand with `pipeline/sendguard.py` `on_hand_keys` and `room`, as `SkuMatch.unsent` does (D147). A copy in a terminal state is off the pool by the arm that `load` uses for one. A per-run figure means copies that could go from that run, so two runs' figures can overlap and are never summed.
 
-**This entry is built on top of D147, not beside it.** The ledger reads the same `_committed_keys`. Its numbers were wrong until that ordering landed, and they are right by the same fix.
+**This entry is built on top of D147, not beside it.** The ledger counts the pool the press counts.
 
 **A copy stamped after the join is counted, because the send counts it.** A review answer writes `sku` onto a record after `pricing.json` was written. `load` adopts that identity on the next resolve. The ledger unions each SKU's table positions with every copy on hand that carries the SKU and whose `run` is on screen. The merged row draws those positions, labelled from the live store. Measured: **74 copies** across the ten joinable runs were in no table and in the press.
 
@@ -63,7 +66,7 @@ A run waiting at phase join is on no worklist until it joins. The price refresh 
 
 ### What would reopen this
 
-A marker that a copy reached an import file (D59, D147). The committed set would then be READ, and the ledger would stop inferring it. A `sku` index on `store/rows.py:Rows` for the 2.8s. A seventeenth open run. Realigning on the route, if the one-copy residual ever becomes a sentence somebody reads.
+A `sku` index on `store/rows.py:Rows` for the 2.8s. A seventeenth open run. Realigning on the route, if the one-copy residual ever becomes a sentence somebody reads.
 
 ### Amendment, `D277`
 

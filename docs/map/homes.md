@@ -15,6 +15,7 @@ A capability has one home. Read this page before you build a helper, and extend 
 - the grammar that names which cards a run holds — `pipeline/selection.py`
 - the join key of a card, for each game — `pipeline/join.py:number_index_key`
 - the copies of a SKU that an import file adds — `pipeline/join.py:SkuMatch`
+- how many of a SKU's copies are unsent — `cli/resolve.py:unsent_counts`
 - the label of a card that left its box — `pipeline/join.py:departed_label`
 - the price answer for the store, keyed by SKU — `pipeline/corpus.py`
 - the default price threshold — `pipeline/corpus.py:DEFAULT_CUTOFF`
