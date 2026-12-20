@@ -2273,16 +2273,19 @@ class Inventory:
         return sections
 
     def standing(self, keys: Sequence[str]) -> List[dict]:
-        """Where the records at `keys` stand now, one `{box, sections, keys}` state per record:
+        """Where the records at `keys` stand now, one `{box, sections, keys}` state per box:
         the shape `_stood_behind` reads. A write that takes a record out of its place logs
         this as `stood` first, or nothing says afterwards which divider it was behind."""
-        out = []
+        states: Dict[int, dict] = {}
         for key in keys:
             card = self.cards[key]
-            entry = self.box(card.box)
-            sections = list(entry.layout()) if entry is not None else []
-            out.append({"box": int(card.box), "sections": sections, "keys": {key: card.order_key}})
-        return out
+            number = int(card.box)
+            if number not in states:
+                entry = self.box(number)
+                sections = list(entry.layout()) if entry is not None else []
+                states[number] = {"box": number, "sections": sections, "keys": {}}
+            states[number]["keys"][key] = card.order_key
+        return list(states.values())
 
     def _key_of(self, box, index) -> float:
         return float(self.cards[position_key(box, index)].order_key)

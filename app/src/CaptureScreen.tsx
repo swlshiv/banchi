@@ -2426,11 +2426,14 @@ export function CaptureScreen() {
     boxNowRef.current = box
   }, [box])
 
+  /** Counts the operator's box changes, so a late answer knows that another one came after. */
+  const boxChangesRef = useRef(0)
+
   /** D10, "Leaving a box drops an empty last section no card was ever in". The screen sees
    *  only that the last section holds nothing; whether a card EVER stood there is the store's
    *  answer, so every refusal is silent and the section stays. */
   const dropEmptyLastSection = useCallback(
-    async (left: BoxRecord, to: number) => {
+    async (left: BoxRecord, change: number) => {
       const spans = left.sections_detail ?? []
       const last = spans[spans.length - 1]
       if (spans.length < 2 || last === undefined || last.count !== 0 || last.name !== null) return
@@ -2455,7 +2458,7 @@ export function CaptureScreen() {
       // Back on that box before the answer: the pick on screen may still name what went.
       if (boxNowRef.current === left.box) setSelectedDiv((pick) => (pick === div ? null : pick))
       // A later box change took the operator elsewhere: this note is not about that box.
-      if (boxNowRef.current !== to && boxNowRef.current !== left.box) return
+      if (boxChangesRef.current !== change) return
       // `S` on a return goes after the restored pick, so it puts the section back only when
       // that pick is the last one, and it refuses while that one holds nothing.
       const now = record.sections_detail ?? []
@@ -2490,10 +2493,11 @@ export function CaptureScreen() {
     (value: number, bid: number | null) => {
       if (refuseWhileSaving(false)) return
       // A note about the box being left is not a fact about the next one.
+      boxChangesRef.current += 1
       setSectionNote(null)
       // Not with a photo still saving: its card may be bound for that last section.
       const left = value === box || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
-      if (left !== undefined) void dropEmptyLastSection(left, value)
+      if (left !== undefined) void dropEmptyLastSection(left, boxChangesRef.current)
       setBox(value)
       setBoxBid(bid)
       setRecency(touchBox(value))
@@ -2696,6 +2700,7 @@ export function CaptureScreen() {
   const [clearOpen, setClearOpen] = useState(false)
   const clearSetup = useCallback(() => {
     const before: CaptureSetup = { box, bid: boxBid, game, setHint, finish, rarityClaim, product }
+    boxChangesRef.current += 1
     setBox(null)
     // The id goes with the number it belongs to. A cleared box holding an id would be a claim
     // about a drawer nobody has chosen, and the undo below puts both back together.
