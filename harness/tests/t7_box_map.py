@@ -2436,6 +2436,68 @@ def check_layout_batch(checks: Checks) -> None:
             "ALL OR NOTHING over a range too: the first queued range's own effect did not survive",
         )
 
+    with isolated_home():
+        _shelf()
+        # A card no longer on hand keeps its cid, so the aim answers it as the card it is, and
+        # the range then refuses it as not on hand (range_invalid). Retired before the snapshot,
+        # so the refusal is the only thing that moved.
+        with Store().write() as snapshot:
+            snapshot.inventory.retire("1/7", "damaged")
+        before = {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)}
+        digests = _digests([1, 2])
+        refusal(
+            checks,
+            lambda: capture_server.do_move_sections_batch({
+                "digests": digests,
+                "moves": [
+                    {
+                        "kind": "range", "box": 1, "indices": [5, 6],
+                        "cid": [cid_at(1, 5), cid_at(1, 6)],
+                        "to_box": 2, "before_card": {"index": 2, "cid": cid_at(2, 2)},
+                    },
+                    {
+                        "kind": "range", "box": 1, "indices": [7],
+                        "cid": [cid_at(1, 7)],
+                        "to_box": 2, "before_card": {"index": 1, "cid": cid_at(2, 1)},
+                    },
+                ],
+            }),
+            "range_invalid",
+            "a mixed draft whose second range names a card that is not on hand refuses whole",
+        )
+        checks.equal(
+            {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)},
+            before,
+            "ALL OR NOTHING when the refused card is sold or retired: the first range did not survive",
+        )
+
+    with isolated_home():
+        _shelf()
+        before = {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)}
+        # The draft drew box 1 only. A section step in box 2 has no digest to check against, so the
+        # draft refuses whole, naming the box as one the map never drew (not a cards-changed refusal).
+        digests = _digests([1])
+        caught = checks.raises(
+            capture_server.BadRequest,
+            lambda: capture_server.do_move_sections_batch({
+                "digests": digests,
+                "moves": [{"kind": "section", "box": 2, "first": 1, "last": 1, "to_box": 2, "before": 2}],
+            }),
+            "a section step from a box the draft never drew refuses the whole draft",
+        )
+        checks.ok(
+            caught is not None
+            and getattr(caught, "code", None) == "draft_stale"
+            and "was not on the map as drawn" in str(caught),
+            "as `draft_stale`, and the sentence says the box was not on the map as drawn",
+            f"got {caught!r}",
+        )
+        checks.equal(
+            {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)},
+            before,
+            "and nothing was moved: the step in the box the map never drew did not run",
+        )
+
 
 def check_move_receipt_lines(checks: Checks) -> None:
     """a section move's receipt says what the move owes (5.4).
