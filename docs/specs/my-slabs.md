@@ -151,7 +151,7 @@ PSA 10, Raw NM, Slab vs Raw, ×, Do.
   opens in a side sheet from the right, and the ledger behind it never moves. The sheet's sections, in
   order: Worth, Sales at the grade (the last five, each with its platform when it has one,
   linked to its listing), Sales speed per window, Population at the grade, the grade ladder
-  with this grade marked, and Snapshots. Remove sits in the sheet's footer, never on a row.
+  with this grade marked, and Snapshots. Remove sits in the sheet's footer, never on a row. Product gets only its own page, with no sheet (D313).
 
 ### 4.2 The buyer export: through a check step
 
