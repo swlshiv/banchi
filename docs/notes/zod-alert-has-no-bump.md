@@ -1,1 +1,1 @@
-- zod-alert-has-no-bump: Dependabot alert 19 (zod) has no update path, because `agentation-mcp` requires zod 3 and the fix is in zod 4. Dev-only notes server.
+- zod-alert-has-no-bump: Dependabot alert 19 (zod, high, first patched in 4.6.6) has no update path. `scripts/notes-mcp/package-lock.json` pins zod 3.25.76 through `agentation-mcp` 1.3.2, which requires zod ^3.25.76, and the fix is in zod 4. Whether a newer `agentation-mcp` accepts zod 4 is unmeasured. Dev-only notes server: its `package.json` says so, though the alert's scope field reads runtime.
