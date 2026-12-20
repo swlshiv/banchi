@@ -215,7 +215,7 @@ def check_emit_identity_stamp(checks: Checks) -> None:
             copies,
             "so the SKU -> positions map D7 promises is COMPLETE. `copies_on_hand` selects on "
             "`card.sku`, so an unstamped copy was missing from the count the screen draws and "
-            "from the set `cli/resolve.py:_committed_keys` slices to size the next join",
+            "from the copies `cli/resolve.py` counts as held when it sizes the next join",
         )
 
         listing = Store().read().inventory.listings[ARTICUNO_SKU]
@@ -266,7 +266,8 @@ def check_emit_identity_stamp(checks: Checks) -> None:
             join.LIVE_QUANTITY_CAP,
             "and the re-emit adds nothing (D54). The copies it already sent are `committed` "
             "now, so they are not in `uncommitted_positions` at all — the idempotence lives "
-            "in `_committed_keys`, which reads the `Listing` and never `card.sku`",
+            "in `cli/resolve.py`, which reads the `Listing` counts and each copy's state, never "
+            "`card.sku`",
         )
 
 

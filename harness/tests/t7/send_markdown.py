@@ -8649,9 +8649,9 @@ def check_withholding(checks: Checks) -> None:
             inventory.listings.get(ARTICUNO_SKU),
             None,
             "AND NO COUNT MOVED — not even an empty record. `pushed` means a CSV was written "
-            "and none was; `cli/resolve.py:_committed_keys` reads `pushed + staged` back as "
-            "`committed`, so a count moved here would make the next run treat a card it never "
-            "listed as already spoken for",
+            "and none was; `cli/resolve.py` counts `pushed + staged` back as copies out, so a "
+            "count moved here would make the next run treat copies it never listed as already "
+            "out",
         )
         checks.ok(
             "withheld" in said and ARTICUNO_SKU in said,
