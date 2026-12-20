@@ -275,3 +275,65 @@ than this work. `pricing-one-list` gives it the held pill's shape: no icon, `--b
 Tests that pin the two tabs (`pricing-markdown.spec.ts`, parts of `pricing.spec.ts` and
 `copy-checks.spec.ts`) are re-pointed in `pricing-one-list`, never deleted.
 
+
+## 11. Reprice one card (plan, not built)
+
+**STATUS: PLAN.** The owner asked for a way to reprice one listed card on his yes, with a receipt and a
+way back. The first use is a meta-shift message from a standing agent. He asked for a plan before more code.
+
+### What exists today
+
+- **The route is already there.** `POST /pipeline/send` with `runs: []` and one row in `prices` is a
+  one-card press (`send_routes.do_send`, client `sendCopies([], {prices})`). It takes the owner's confirm,
+  refuses a second press at once, reads TCGplayer's live price first (`live_moved`), holds the floor
+  (`below_floor`) and writes a receipt under `inventory/sends/<stamp>/`.
+- **No screen presses it for one card.** The Pricing send card sends the whole batch. The product view
+  (`ProductHistoryView`, opened by a Pricing row's history door) has no control.
+- **The receipt keeps the old price** (`record["prices"]`: `{sku: {price, was}}`) but the summary the screen
+  reads shows only a count.
+- **A typed price with no run is refused past the owner's cap** (`suggestion_past_cap`, queue item 112). A
+  meta shift is often far past 25% ($0.40 to $0.89 is +122%), so the press as it stands would refuse.
+- **`take-back` is not an undo.** It returns unsent copies to the list and never touches a price.
+
+### What is missing
+
+1. **A control** in the product view: Reprice, then an inline confirm that names the card, the live price,
+   the new price and the change, then the receipt. One home for both doors (D278, one product view).
+2. **The cap question** for a typed one-card press (below).
+3. **Receipt detail on the wire**: the summary carries `price_rows` and `card`, so a reload can still offer the way back.
+4. **A way back** (below).
+
+### Undo (ruled)
+
+A one-card price change has an Undo. It is a second one-card press at the receipt's old price. The owner
+confirms it, so the live-price guard and a new receipt apply. If TCGplayer moved the price since, the
+press refuses. A mark-down or a batch Post still has no put-back control (D273, one press sends
+listings live).
+
+### The cap question
+
+The cap exists so a suggestion nobody looked at cannot move a price far. A one-card press is the opposite:
+the owner reads the exact price on the button. Recommendation: no cap on a one-card press, with the change
+shown as a percent on the button and a plain warning line past the owner's limit. Departs from: queue item
+112 (a typed live price meets the cap). The floor, the live-price guard and the one-press lock still apply.
+
+### Reused and new
+
+Reused: the send route, its confirm, lock, floor, live read and receipt. New: a `card` flag on the press (one
+price, no run, no download, no suggestion), `price_rows` and `card` in the receipt summary, one product-view
+control, and the undo press.
+
+### Where the standing agent would call it
+
+Step 5 (a scheduled task that messages on a real meta shift) would ask the owner, then call this same one-card
+press only after his yes on that card and price. It never presses alone.
+
+### Parked work
+
+None of this is on main. A local branch, `worktree-elegant-noether-50270d`, holds the server flag, the
+receipt fields, the `repriceCard` client call and their checks, which passed there. No screen is built.
+A mockup of the control is on the local branch `worktree-agent-a32c7a2e087be4e7e`. It puts the Reprice
+button in `PriceFactsBlock` (`app/src/PriceFacts.tsx`), which both the product page and the sheet draw.
+
+Still open: the cap question above, and a sending state with no Stop button, since a send stopped partway
+leaves TCGplayer unknown.

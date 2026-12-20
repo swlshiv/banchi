@@ -19,7 +19,7 @@ Prompt, Batch API transport, sidecars, image prep.
 - `identify/matchconst.py` — The few constants the background reader's watcher needs (served games, the model pin, the store's home), standard library only, because the watcher cannot import the `store` package (about `17` MB).
   - Decisions: `D2`, `D43`
 - `identify/prompt.py` — The identification prompt and its fingerprint.
-  - Decisions: `D23`, `D3`, `D22`, `D2`
+  - Decisions: `D23`, `D3`, `D22`, `D2`, `D333`
   - Tested by: `harness/tests/t1_id_eval.py`
 - `identify/sidecar.py` — Reading a capture directory: photos, JSON sidecars, position.
   - Decisions: `D3`, `D21`, `D23`, `D22`, `D2`, `D10`, `D183`
