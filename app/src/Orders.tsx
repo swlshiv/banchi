@@ -2473,6 +2473,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         onRereadStore={() => void rereadStore()}
         failure={failure}
         fetchTrouble={fetchTrouble}
+        signInRefused={expired !== null}
         busy={busy}
         emptyWell={wellOf(false)}
         /* The empty state draws its own primary Fetch, so it needs the narrowing beside it —
@@ -2525,8 +2526,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
       <Sheet open={storeOpen} onClose={() => setStoreOpen(false)} title="Add Orders" icon="plus" className="orders-store-sheet">
         {wellOf(true)}
-        <SignInRow signIn={signIn} />
-        <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
+        <div className="orders-signin">
+          <SignInRow signIn={signIn} />
+          <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
+        </div>
         {receipt === null ? null : (
           <FetchReceipt
             receipt={{ ...receipt, continuingInS }}
@@ -3046,7 +3049,10 @@ function PullStage({
   onReread,
   storeControls,
   fetchTrouble,
+  signInRefused,
 }: {
+  /** The last failure is an expired TCGplayer sign-in. */
+  readonly signInRefused: boolean
   /** What the last press's failure draws, under the filter bar and on the empty path. */
   readonly fetchTrouble: ReactNode
   readonly payload: OrdersPayload | null
@@ -3905,6 +3911,8 @@ function PullStage({
         {/* Same child position as the full stage, so the search box never remounts (focus survives a key). */}
         <WalkLinePublisher words={null} />
         {filterBar}
+        {/* An expired sign-in stops the fetch whatever the filter shows, so its press is drawn here too. */}
+        {signInRefused ? fetchTrouble : null}
         <div className="bn-panel">
           {searched ? (
             <EmptyState

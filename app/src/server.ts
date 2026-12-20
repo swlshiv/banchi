@@ -3195,12 +3195,19 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
     /* A RUN THAT WAS SKIPPED (another refresh held the lock) OR FAILED NEVER HANDS BACK THE PREVIOUS RUN'S FILE. */
-    if (now.state !== 'done') throw new Error(now.note?.skipped?.message || now.note?.message || 'The live listings could not be read.')
-    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; message?: string } | undefined
+    if (now.state !== 'done') throw liveReadFailure(now.note?.skipped === undefined ? now.note?.code : undefined, now.note?.skipped?.message || now.note?.message)
+    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; code?: string; message?: string } | undefined
     if (listings?.ok === true && typeof listings.fetched === 'string') return { ok: true, fetched: listings.fetched } as LiveExportFetched
-    throw new Error(listings?.message || 'The live listings could not be read.')
+    throw liveReadFailure(listings?.code, listings?.message)
   }
   throw new Error('The live listings are still being read. Try again in a minute.')
+}
+
+/* A refused read keeps the server's own code, so a screen can answer an expired sign-in with its press.
+ * The status is 200: the refusal came inside an answer. */
+function liveReadFailure(code: string | undefined, message: string | undefined): Error {
+  const said = message || 'The live listings could not be read.'
+  return code === undefined ? new Error(said) : new ServerError(code, said, 200)
 }
 
 const LIVE_READ_POLL_MS = 1000
