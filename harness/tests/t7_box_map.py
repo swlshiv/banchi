@@ -2754,6 +2754,123 @@ def check_s_refuses_empty_last_section(checks: Checks) -> None:
             checks.equal(sections(), before, "and writes no second divider")
 
 
+def _serve_divider_routes():
+    """A `CaptureServer` on a thread, for the divider DELETE over the wire: `(httpd, thread, port)`."""
+    httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    return httpd, thread, httpd.server_address[1]
+
+
+def _delete_divider(port, box: int, div, marker: bool = True):
+    """`DELETE /boxes/<box>/sections?div=<div>`, with `&leaving=1` when `marker` is set: the
+    query the Capture screen sends when it leaves a box (D010, "Leaving a box drops an empty
+    last section no card was ever in"). `(status, body, headers)`."""
+    query = f"div={div}" + ("&leaving=1" if marker else "")
+    return http_request(port, "DELETE", f"/boxes/{box}/sections?{query}")
+
+
+def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
+    """D010: leaving a box drops its empty last section only when no card was ever behind that
+    divider, departed ones included. A sale or a move-out empties the section but keeps it.
+    The screen asks with `leaving=1`, and the store refuses 409 `divider_built_on`. Without the
+    marker the route keeps U's own rule, so U still removes a divider a sale emptied."""
+    checks.note("")
+    checks.note("LEAVING A BOX - a divider with a record ever behind it stays")
+
+    def cap(box):
+        capture_server.do_capture(capture_payload(box))
+
+    for how in ("sold", "moved out"):
+        with isolated_home():
+            capture_server.do_create_box(dict(box=1, name="A"))
+            capture_server.do_create_box(dict(box=2, name="B"))
+            for _ in range(3):
+                cap(1)
+            made = capture_server.do_open_section(1, dict())["sections"][-1]
+            cap(1)
+            if how == "sold":
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid_at(1, 4)))
+            else:
+                capture_server.do_move_cards(
+                    1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid_at(1, 4)]))
+            stored = list(Store().read().inventory.box(1).sections)
+            httpd, thread, port = _serve_divider_routes()
+            try:
+                status, body, _ = _delete_divider(port, 1, made)
+            finally:
+                httpd.shutdown()
+                thread.join(timeout=5)
+            checks.equal(
+                (status, error_code(body)), (409, "divider_built_on"),
+                f"leaving a box after S, with its one card {how}: the drop is refused, so the section stays",
+            )
+            checks.equal(
+                list(Store().read().inventory.box(1).sections), stored,
+                f"and the divider stays, the card {how}",
+            )
+
+    with isolated_home():
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            cap(1)
+        made = capture_server.do_open_section(1, dict())["sections"][-1]
+        cap(1)
+        capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid_at(1, 4)))
+        httpd, thread, port = _serve_divider_routes()
+        try:
+            status, _, _ = _delete_divider(port, 1, made, marker=False)
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        checks.equal(
+            status, 200,
+            "control: U without the leaving marker keeps its own rule, so a sale behind S's divider does not stop it",
+        )
+
+    with isolated_home():
+        # The pin of U's undeclared case through the leaving route: S on an undeclared box, then
+        # leaving it, returns the box to `[]`, not to the `[1]` a bare S layout would leave.
+        capture_server.do_create_box(dict(box=2, name="B"))
+        cap(2)
+        made = capture_server.do_open_section(2, dict())["sections"][-1]
+        httpd, thread, port = _serve_divider_routes()
+        try:
+            status, body, _ = _delete_divider(port, 2, made)
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        checks.equal(
+            (status, json.loads(body).get("sections")), (200, []),
+            "S on an undeclared box, then leaving it: the drop returns the box to no declared sections, `[]`",
+        )
+
+
+def check_leaving_box_drops_typed_ahead(checks: Checks) -> None:
+    """D010: "A divider typed ahead in Manage box also goes." A divider past the card count,
+    with no card ever behind it, is an empty last section that S never made. Leaving the box
+    takes it out, as the S-made one goes."""
+    checks.note("")
+    checks.note("LEAVING A BOX - a divider typed ahead in Manage box, with no card behind it, goes")
+    with isolated_home():
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(1))
+        capture_server.do_put_box(1, dict(sections=[1, 6]))
+        httpd, thread, port = _serve_divider_routes()
+        try:
+            status, body, _ = _delete_divider(port, 1, 6)
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        # `[]` and `[1]` are both one section (D010: the front divider is every box's own), and
+        # the store writes `[]`. The typed divider at 6 is what the drop must take out.
+        checks.equal(
+            (status, json.loads(body).get("sections")), (200, []),
+            "a divider at card 6 on a three-card box, no card behind it: leaving the box takes it out",
+        )
+
+
 CHECKS = (
     check_box_map_safety, check_run_follows_cards_out_of_deleted_box, check_unfollowable_run_promises_nothing, check_section_moves, check_order_key_migration,
     check_per_card_order, check_card_moves, check_delete_after_placement,
@@ -2762,5 +2879,22 @@ CHECKS = (
     check_delete_keeps_dividers, check_merge_speed,
     check_r5_links_and_empty_sections, check_divider_anchor, check_capture_into_section,
     check_layout_batch, check_move_receipt_lines, check_empty_section_starts,
-    check_s_refuses_empty_last_section,
+    check_s_refuses_empty_last_section, check_leaving_box_keeps_a_card_behind,
+    check_leaving_box_drops_typed_ahead,
 )
+
+
+if __name__ == "__main__":
+    # One check by name, for a red run: `python3 -m harness.tests.t7_box_map <check_name>`.
+    # The harness runs every check in CHECKS; this runs the named one under a throwaway home,
+    # and exits 1 when one of its assertions fails.
+    import sys
+
+    _checks = Checks()
+    with isolated_home():
+        globals()[sys.argv[1]](_checks)
+    for line in _checks.lines:
+        # A FAIL line starts at column 0, where a red run's classifier reads it as an assertion.
+        print(line.lstrip() if line.lstrip().startswith("FAIL") else line)
+    print(f"{_checks.failures} failed")
+    sys.exit(1 if _checks.failures else 0)
