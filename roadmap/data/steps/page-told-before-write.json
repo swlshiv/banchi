@@ -1,0 +1,10 @@
+{
+  "title": "Stop a session telling an asker a question is on the page before the write succeeded",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "On 2026-12-19 the page writer sent an asking session the message that item 291 was on the page in the same batch of calls as the item write, and the write had been refused. It happened before with item 278.",
+  "note": "A guard idea for claude-settings: refuse a send_message that names a waiting page item until the page holds that item. Until then the writer sends the message in its own later call.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-19T22:56:00-06:00"
+}
