@@ -48,7 +48,7 @@ from harness.tests.t7.common import (
     refusal,
     sent_image,
     stored_label,
-    stored_payloads,
+    stored_payloads, cid_at,
 )
 
 # --------------------------------------------------------------------------- the allocator
@@ -1707,13 +1707,13 @@ def check_server_routes(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_put_card(9, 9, {"set_hint": "sv9"}),
+            lambda: capture_server.do_put_card(9, 9, {"set_hint": "sv9", "cid": cid_at(9, 9)}),
             "card_not_found",
             "a PUT naming an absent position refuses — this route corrects, never creates",
         )
         refusal(
             checks,
-            lambda: capture_server.do_put_card(3, 1, {"state": "sold"}),
+            lambda: capture_server.do_put_card(3, 1, {"state": "sold", "cid": cid_at(3, 1)}),
             "field_not_settable",
             "a PUT naming `state` is refused: listing transitions are not settable here",
         )

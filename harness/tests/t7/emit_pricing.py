@@ -47,6 +47,7 @@ from harness.tests.t7.common import (
     _live_export_bytes,
     _spawn_server,
     capture_payload,
+    cid_at,
     command,
     error_code,
     error_message,
@@ -239,7 +240,7 @@ def check_emit_identity_stamp(checks: Checks) -> None:
         )
 
         # --------------------------------------------------------- and a departed copy stays gone
-        capture_server.do_mark_sold(3, 1, {})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
         checks.equal(
             Store().read().inventory.get(master.position_key(3, 1)).state,
             master.SOLD,
@@ -2116,8 +2117,8 @@ def check_worklist_on_hand(checks: Checks) -> None:
         book.sub_threshold = "floor"
         book.write()
         command(checks, "emit", str(run_dir.directory), "--cap", "1")
-        capture_server.do_mark_sold(3, 4, {})
-        capture_server.do_mark_sold(3, 5, {})
+        capture_server.do_mark_sold(3, 4, {"cid": cid_at(3, 4)})
+        capture_server.do_mark_sold(3, 5, {"cid": cid_at(3, 5)})
 
         row = next(r for r in pipeline_routes.do_pipeline_worklist([])["skus"] if r["sku"] == ARTICUNO_SKU)
         checks.equal(
@@ -2144,7 +2145,7 @@ def check_worklist_on_hand_unstamped(checks: Checks) -> None:
         book.sub_threshold = "floor"
         book.write()
 
-        capture_server.do_mark_sold(3, 3, {})
+        capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
         with Store().write() as snap:
             for card in snap.inventory.cards.values():
                 if (card.box, card.index) == (3, 4):
@@ -5003,7 +5004,7 @@ def check_hold_takes_live_off(checks: Checks) -> None:
         run_dir = sent_run()
         hold(ARTICUNO_SKU)
         guard = live_file(run_dir, {ARTICUNO_SKU: 3}, age_s=50 * 60)
-        capture_server.do_mark_sold(3, 3, {})
+        capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
         code, said, rows = emit(run_dir, guard=guard)
         checks.equal(
             rows.get(ARTICUNO_SKU),

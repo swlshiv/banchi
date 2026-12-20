@@ -19,6 +19,8 @@ from server import capture_server
 from store import db, files, master
 from store.session import Store
 from harness.tests.t7.common import (
+    _as_http,
+    cid_at,
     QuietHandler,
     _spawn_server,
     capture_payload,
@@ -484,7 +486,7 @@ def check_box_routes_and_search(checks: Checks) -> None:
         for _ in range(3):
             capture_server.do_capture(capture_payload(8, set_hint="me01"))
         capture_server.do_capture(capture_payload(8, game="misc"))
-        capture_server.do_put_card(8, 4, {"note": "blue-eyes, japanese"})
+        capture_server.do_put_card(8, 4, {"note": "blue-eyes, japanese", "cid": cid_at(8, 4)})
         with Store().write() as snapshot:
             for key in ("8/1", "8/2", "8/3"):
                 card = snapshot.inventory.cards[key]
@@ -1225,7 +1227,7 @@ def check_inventory_recent_route(checks: Checks) -> None:
         )
 
         # A sold card is skipped even though it is otherwise the newest named candidate.
-        capture_server.do_mark_sold(1, 3, {})
+        capture_server.do_mark_sold(1, 3, {"cid": cid_at(1, 3)})
         after_sale = capture_server.do_inventory_recent(2)
         checks.equal(
             sorted(after_sale["cards"].keys()), ["1/1", "1/2"],
@@ -1627,9 +1629,9 @@ def check_box_claims(checks: Checks) -> None:
         before = hints()
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_put_box_claims(
-                8, {"indices": [1, 99], "set_hint": "swept"}
-            ),
+            _as_http(lambda: capture_server.do_put_box_claims(
+                8, {"indices": [1, 99], "set_hint": "swept", "cid": [cid_at(8, 1), cid_at(8, 99)]}
+            )),
             "a selection naming a card the box does not hold refuses the WHOLE call — a "
             "selection is a statement about a set, and an operator wrong about one member "
             "may be wrong about which box they are looking at",
@@ -1651,10 +1653,10 @@ def check_box_claims(checks: Checks) -> None:
             )
             checks.ok(
                 # The PR 2 integration review: `place_within_box` fell back to "card 99" for
-                # an index the box does not hold, the raw store index again. A card that is
-                # not here has no place to name, so the count is said instead.
-                "1 of the cards you named is not in" in str(caught) and "99" not in str(caught),
-                "and a card the box does not hold is counted plainly, with no raw index",
+                # an index the box does not hold, the raw store index again. The aim answers
+                # first, so the refusal is `card_not_found` and names the box, never the index.
+                "99" not in str(caught),
+                "and a card the box does not hold is refused with no raw index in the message",
                 f"message was: {caught}",
             )
         checks.equal(
@@ -1665,7 +1667,7 @@ def check_box_claims(checks: Checks) -> None:
         )
 
         narrowed = capture_server.do_put_box_claims(
-            8, {"indices": [1, 3], "set_hint": "picked"}
+            8, {"indices": [1, 3], "set_hint": "picked", "cid": [cid_at(8, 1), cid_at(8, 3)]}
         )
         narrowed = narrowed[-1] if isinstance(narrowed, tuple) else narrowed
         checks.equal(
@@ -1738,8 +1740,8 @@ def check_place_neighbors(checks: Checks) -> None:
             capture_server.do_capture(capture_payload(4))
         with Store().write() as snapshot:
             snapshot.inventory.cards["4/1"].name = "Mantine"
-        capture_server.do_mark_sold(4, 2, {})
-        capture_server.do_retire(4, 4, {"reason": "damaged"})
+        capture_server.do_mark_sold(4, 2, {"cid": cid_at(4, 2)})
+        capture_server.do_retire(4, 4, {"cid": cid_at(4, 4), "reason": "damaged"})
 
         rows = capture_server.do_inventory()["cards"]
         checks.equal(
@@ -1814,7 +1816,7 @@ def check_place_neighbors(checks: Checks) -> None:
             "with every card on hand, card 3's `prev` is the card next to it — the "
             "landmark this case is about to sell",
         )
-        capture_server.do_mark_sold(6, 2, {})
+        capture_server.do_mark_sold(6, 2, {"cid": cid_at(6, 2)})
         checks.equal(
             capture_server.do_inventory()["cards"]["6/3"]["place"]["neighbors"]["prev"],
             {"index": 1, "slot": 1, "name": "Mantine", "unread": 0},
@@ -1860,7 +1862,7 @@ def check_place_neighbors(checks: Checks) -> None:
         capture_server.do_create_box({"box": 5, "sections": [1, 51]})
         for _ in range(5):
             capture_server.do_capture(capture_payload(5))
-        capture_server.do_mark_sold(5, 2, {})
+        capture_server.do_mark_sold(5, 2, {"cid": cid_at(5, 2)})
         place = capture_server.do_inventory()["cards"]["5/3"]["place"]
         checks.equal(
             (place["section"], place["slot"]),
@@ -1894,7 +1896,7 @@ def check_place_neighbors(checks: Checks) -> None:
         for _ in range(5):
             capture_server.do_capture(capture_payload(9))
         capture_server.do_put_box(9, {"sections": [1, 51]})
-        capture_server.do_mark_sold(9, 2, {})
+        capture_server.do_mark_sold(9, 2, {"cid": cid_at(9, 2)})
         place = capture_server.do_inventory()["cards"]["9/3"]["place"]
         # 49, ONE DEPARTED CARD AND NOT A LOST PLAN. The divider is declared at index 51 and
         # the box has sold one card, so it stands in front of the FIFTIETH card rather than
@@ -1940,7 +1942,7 @@ def check_place_neighbors(checks: Checks) -> None:
         )
         # Retired, so that being skipped by RULING is distinguishable from being skipped
         # by state: a terminal pooled record is what a state-only walk would count.
-        capture_server.do_retire(4, 6, {"reason": "given_away"})
+        capture_server.do_retire(4, 6, {"cid": cid_at(4, 6), "reason": "given_away"})
         rows = capture_server.do_inventory()["cards"]
         checks.equal(
             rows["4/5"]["place"]["neighbors"]["next"],
@@ -2343,9 +2345,9 @@ def check_box_names_and_place_labels(checks: Checks) -> None:
         # typed ahead of the fill takes the next captures, so a layout is declared
         # over cards that are already in the box.
         capture_server.do_put_box(7, {"sections": [1, 3]})
-        capture_server.do_mark_sold(7, 4, {})
+        capture_server.do_mark_sold(7, 4, {"cid": cid_at(7, 4)})
         try:
-            capture_server.do_mark_sold(7, 4, {})
+            capture_server.do_mark_sold(7, 4, {"cid": cid_at(7, 4)})
             said_sold = None
         except capture_server.BadRequest as caught:
             said_sold = caught
@@ -2458,7 +2460,7 @@ def check_consolidated_numbering(checks: Checks) -> None:
         )
 
         # --- a departure in section 1 -----------------------------------------------------
-        capture_server.do_mark_sold(3, 3, {})
+        capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
         checks.equal(
             label(4),
             f"{box_title}, Section 1, Card 3",
@@ -2500,7 +2502,7 @@ def check_consolidated_numbering(checks: Checks) -> None:
         )
 
         # --- a departure in the SAME section, in front ------------------------------------
-        capture_server.do_mark_sold(3, 8, {})
+        capture_server.do_mark_sold(3, 8, {"cid": cid_at(3, 8)})
         checks.equal(
             label(9),
             f"{box_title}, Section 2, Card 2",
@@ -2545,7 +2547,7 @@ def check_consolidated_numbering(checks: Checks) -> None:
         )
 
         # --- retired counts the same as sold ----------------------------------------------
-        capture_server.do_retire(3, 5, {"reason": "damaged"})
+        capture_server.do_retire(3, 5, {"cid": cid_at(3, 5), "reason": "damaged"})
         checks.equal(
             label(6),
             f"{box_title}, Section 1, Card 4",
@@ -2604,7 +2606,7 @@ def check_consolidated_numbering(checks: Checks) -> None:
         # --- an emptied section keeps its number ------------------------------------------
         for index in (7, 9, 10, 11, 12):
             if Store().read().inventory.get(f"3/{index}").state == master.CAPTURED:
-                capture_server.do_mark_sold(3, index, {})
+                capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
         row = capture_server.do_boxes()["boxes"][0]
         checks.equal(
             [(d["section"], d["count"]) for d in row["sections_detail"]],

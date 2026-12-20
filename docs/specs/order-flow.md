@@ -384,8 +384,8 @@ is offered, because it would reverse the other device's real sale.
 There are two sale paths. One is the owner's sale on `#/inventory`. The other is an order's
 pass through the drawers, `POST /orders/pull` from `#/orders`, a card at a time. The walk
 stands the operator under the copy's own photograph before anything is pressed, so the photo
-half is answered as D57 answers it. Every copy carries its own `capture_id`. A slot whose
-occupant changed refuses `capture_id_mismatch` and never sells whoever sits there now.
+half is answered as D57 answers it. Every copy carries its own `cid`. A slot whose
+occupant changed refuses `card_changed` and never sells whoever sits there now.
 
 ### 8.2 — Box management
 

@@ -112,7 +112,7 @@ from harness.tests.t7.common import (
     isolated_home,
     photograph,
     request,
-    seam_run,
+    seam_run, cid_at,
 )
 from cli import cmd_reprice, runs
 from identify import sidecar
@@ -887,7 +887,7 @@ def _detail_read(checks: Checks, size: int) -> tuple:
         inv = Store().read().inventory
         keys = [master.position_key(4, n) for n in (1, 2, 3)]  # the fixed scope: three paid cards, whatever the store holds
         for n in (1, 2, 3):
-            capture_server.do_put_card(4, n, {"set_hint": "sv9"})
+            capture_server.do_put_card(4, n, {"set_hint": "sv9", "cid": cid_at(4, n)})
         inv = Store().read().inventory
         sweep.remember_tried({key: inv.cards[key].capture_id or "" for key in keys})
         httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)

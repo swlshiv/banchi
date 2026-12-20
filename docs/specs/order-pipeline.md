@@ -532,7 +532,7 @@ outlive their counts.
   through `project_order` outside a fixture.
 - **Two devices pulling at once.** The write is safe. Phase one re-validates every target
   against the store inside the same `Store.write()` that phase two writes in (D88). A copy that
-  the other device already took refuses `copy_already_pulled` or `capture_id_mismatch`. What
+  the other device already took refuses `copy_already_pulled` or `card_changed`. What
   the loser should then see is undecided. The plain sale settled its own version:
   `docs/specs/order-flow.md` §8.1 rules that a second device's `already_sold` is a receipt for
   a card that leaves your list, and not an error. Nothing reopens until two people actually pull

@@ -32,7 +32,7 @@ import type { ReactNode } from 'react'
 import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry } from './kit'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { UNCONFIRMED_SAVE_CODE, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
+import { UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
 import type { Failure } from './server'
 import type { EmptySend, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
@@ -308,7 +308,7 @@ function OwedTakeOffsLine({
     /* THE OWED LIST IS READ AGAIN WHATEVER THE PRESS CAME TO (`afterWrite`, D73): `pressTakeOff` turns a refusal or a 5xx into an outcome, and a take-off that got no answer may still have gone. */
     const outcome = await afterWrite(async () => {
       try {
-        return await pressTakeOff(entry.box, entry.index)
+        return await pressTakeOff(cardAim(entry))
       } finally {
         markPressRead()
       }

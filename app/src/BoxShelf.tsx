@@ -3,7 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as Reac
 import { Button, FailureNotice, Icon, IconButton, Segmented, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { Page } from './kit/Page'
-import { describeFailure, getBoxes, getInventoryBox, moveSectionsBatch, undoSectionMove } from './server'
+import { cardAim, describeFailure, getBoxes, getInventoryBox, moveSectionsBatch, undoSectionMove } from './server'
 import type { Failure } from './server'
 import { isEditableTarget } from './keys'
 import type {
@@ -204,7 +204,7 @@ function applyDraft(base: readonly WorkingBox[], moves: readonly QueuedMove[]): 
       const srcIdx = boxes.findIndex((b) => b.box === move.box)
       const dstIdx = boxes.findIndex((b) => b.box === move.toBox)
       if (srcIdx === -1 || dstIdx === -1) continue
-      const count = move.indices.length
+      const count = move.cards.length
       boxes = boxes.map((b, i) => {
         if (i === srcIdx && i === dstIdx) {
           const secs = b.sections_detail.map((d, idx) => {
@@ -407,15 +407,17 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         /* DEFENSE IN DEPTH: the disabled destination buttons are the real gate (the
            re-review's finding); this refuses even a stray call the UI never offered. */
         if (chosen.length === 0 || dest === 'new' || dirtied.has(dest) || dirtied.has(source.box)) return
-        const beforeCard = gap.startsWith('c:') ? Number(gap.slice(2)) : null
+        const beforeIndex = gap.startsWith('c:') ? Number(gap.slice(2)) : null
+        const before = (destCards ?? []).find((c) => c.index === beforeIndex)
+        if (beforeIndex !== null && before === undefined) return
         const sectionEnd = gap.startsWith('e:') ? Number(gap.slice(2)) : null
-        const dstSection = sectionEnd ?? (destCards ?? []).find((c) => c.index === beforeCard)?.place?.section ?? 1
+        const dstSection = sectionEnd ?? before?.place?.section ?? 1
         queue({
           kind: 'range',
           box: source.box,
-          indices: chosen.map((c) => c.index),
+          cards: chosen.map((c) => cardAim({ box: source.box, index: c.index, cid: c.cid })),
           toBox: dest,
-          beforeCard,
+          beforeCard: before === undefined ? null : cardAim({ box: dest, index: before.index, cid: before.cid }),
           sectionEnd,
           srcSection: lifted?.section ?? 1,
           dstSection,

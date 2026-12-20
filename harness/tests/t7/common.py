@@ -476,6 +476,23 @@ def fake_cid(seed) -> str:
     return hashlib.sha256(str(seed).encode()).hexdigest()
 
 
+# What `cid_at` answers for an empty slot. No card carries it (a cid is a sha256 hex digest),
+# so the aim answers `card_not_found` — what a write to an empty position always answered.
+NO_CARD_CID = "no-card-here"
+
+
+def cid_at(box: int, index: int) -> str:
+    """The `cid` of the card the store holds at `box`/`index` right now, or `NO_CARD_CID`.
+
+    THE ONE READ OF A SLOT'S NAME. A write that names a card by its position carries this cid
+    (`master.Inventory.aimed_card`). A case that is not testing the aim reads it just before its
+    write; a case that IS testing the aim reads it at the point the screen would have read it,
+    before whatever step moves the card, and aims the later write with that value.
+    """
+    card = Store().read().inventory.cards.get(master.position_key(box, index))
+    return NO_CARD_CID if card is None else card.cid
+
+
 def photo_of(box: int, index: int) -> Path:
     """Where the card at this position files its photograph, on disk or not (D172).
 
@@ -683,6 +700,30 @@ def command(checks: Checks, *argv, exits: int = 0):
     return text
 
 
+def _as_http(fn):
+    """`fn`, with the store's aim refusal turned into the `BadRequest` `_dispatch` would send.
+
+    A write that names a card by position raises `master.AimRefused` inside the store, and
+    `_dispatch` maps it once, through `capture_server._aim_refusal`. A helper that calls a
+    handler directly skips `_dispatch`, so it maps the same way here. The `BadRequest` clause
+    comes first, and `AimRefused` is looked up only for any other exception: on a tree that
+    predates the aim, `master` has no such name and the helper must still run.
+    """
+
+    def run():
+        try:
+            return fn()
+        except capture_server.BadRequest:
+            raise
+        except Exception as caught:  # noqa: BLE001 — re-raised unless it is an aim refusal
+            aim = getattr(master, "AimRefused", None)
+            if aim is not None and isinstance(caught, aim):
+                raise capture_server.BadRequest(*capture_server._aim_refusal(caught)) from None
+            raise
+
+    return run
+
+
 def refusal(checks: Checks, fn, code: str, label: str) -> None:
     """Assert a route refuses with one specific code.
 
@@ -692,7 +733,7 @@ def refusal(checks: Checks, fn, code: str, label: str) -> None:
     one code is a message that cannot say what to do next.
     """
     try:
-        fn()
+        _as_http(fn)()
     except capture_server.BadRequest as caught:
         checks.equal(caught.code, code, label)
     except Exception as caught:  # noqa: BLE001 — any other exception is the failure
@@ -759,7 +800,7 @@ def _refusal_text(fn) -> Optional[Tuple[str, str]]:
     next costs a round trip, which is why `docs/DESIGN.md`'s copy rule reaches these strings.
     """
     try:
-        fn()
+        _as_http(fn)()
     except capture_server.BadRequest as caught:
         return (caught.code, str(caught))
     except Exception:  # noqa: BLE001 — the caller asserts on None and reports it
