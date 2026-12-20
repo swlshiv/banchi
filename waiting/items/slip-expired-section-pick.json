@@ -42,6 +42,6 @@
     }
   ],
   "status": "open",
-  "title": "When the section pick has expired, should capture stop until you choose?",
+  "title": "Expired section pick: should the screen stop you?",
   "why": "A stop is the one way that cannot be missed."
 }

@@ -42,6 +42,6 @@
     }
   ],
   "status": "open",
-  "title": "When you mark sold a copy that an order waits for, should it go on that order?",
+  "title": "Should Mark Sold on Inventory count toward a waiting order?",
   "why": "It closes the order without a second step."
 }

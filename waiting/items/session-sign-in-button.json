@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T20:27:00-06:00",
+  "closed": "2026-12-19T23:56:00-06:00",
   "context": "Goal: Refresh the TCGplayer sign-in from the app instead of typing a command.\nProblem (goal): the button is mocked but not built, and its look needs your yes first.\nBased on (notes): the asking session reports the mockup adds the button to the expiry messages and a row in Add Orders, on Mac only; this session did not look at it.\nDeparts from: the sign-in is refreshed only by a typed command \u2014 adds a button in the app.\nWaiting on: the lane's build waits on your answer.",
   "home": "step session-sign-in-button",
   "kind": "decision",
@@ -53,7 +54,7 @@
       "label": "Change something first"
     }
   ],
-  "status": "open",
-  "title": "Build the Use Chrome's Sign-in button as mocked?",
-  "why": "It removes the typed command, and the untested macOS limit shows up only by building."
+  "status": "closed",
+  "title": "Sign-in button: you said build it",
+  "why": "You replied 'Build it' in the asking lane's chat at 23:55 CST Dec 19."
 }
