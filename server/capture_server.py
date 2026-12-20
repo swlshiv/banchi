@@ -9421,22 +9421,12 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
         previous = answered["restores_to"]
         snapshot.inventory.restore_identity(key, previous, event=IDENTITY_RESTORED)
 
-        # The sent copy the answer released goes back onto the old SKU's listing, never past
-        # the copies not sold: a retired copy still counts as sent (D59). AFTER THE RESTORE, so
-        # this card counts unless it has sold.
+        # The sent copy the answer released goes back. AFTER THE RESTORE, so this card counts
+        # unless it has sold.
         released, old_sku = answered.get("released"), answered.get("old_sku")
-        stamps = answered.get("stamps")
         if isinstance(released, dict) and old_sku:
-            entry = snapshot.inventory.listings.get(old_sku)
-            out = 0 if entry is None else entry.held + entry.live
-            room = len(snapshot.inventory.copies_not_sold(old_sku)) - out
-            released = {stage: min(count, room) for stage, count in released.items() if room > 0}
-            _give_back_listing(
-                snapshot.inventory,
-                old_sku,
-                previous.get("condition"),
-                released,
-                stamps=stamps if isinstance(stamps, dict) else None,
+            _give_back_unsold(
+                snapshot.inventory, old_sku, previous.get("condition"), released, answered.get("stamps")
             )
 
         reopened = {queues.MAIN: False, queues.PARKED: False}
@@ -9512,6 +9502,9 @@ def _correction_event(events, key: str) -> Optional[dict]:
     for the identical reason: the mid-box delete slides a DIFFERENT physical card into every
     index above the deleted one, so a `sku_corrected` line older than the shift belongs to
     the position's previous occupant.
+
+    A `sku_correction_undone` LINE IS A HARD STOP TOO: the correction under it is already
+    reversed, and reversing it again would give its released copy back twice.
     """
     try:
         at_box, at_index = (int(part) for part in str(key).split("/"))
@@ -9528,6 +9521,8 @@ def _correction_event(events, key: str) -> Optional[dict]:
             return None
         if event.get("position") != key:
             continue
+        if event.get("event") == SKU_CORRECTION_UNDONE:
+            return None
         if event.get("event") == SKU_CORRECTED:
             return event
     return None
@@ -9572,6 +9567,23 @@ def _give_back_listing(
     if stamps is not None:
         entry.staged_at = stamps.get("staged_at")
         entry.live_as_of = stamps.get("live_as_of")
+
+
+def _give_back_unsold(
+    inventory: master.Inventory,
+    sku: str,
+    condition: Optional[str],
+    released: Dict[str, int],
+    stamps: object,
+) -> Dict[str, int]:
+    """`_give_back_listing`, never past the copies not sold: a retired copy still counts as
+    sent (D59). Both undos use it. Returns what went back."""
+    entry = inventory.listings.get(sku)
+    out = 0 if entry is None else entry.held + entry.live
+    room = len(inventory.copies_not_sold(sku)) - out
+    back = {stage: min(count, room) for stage, count in released.items() if room > 0}
+    _give_back_listing(inventory, sku, condition, back, stamps=stamps if isinstance(stamps, dict) else None)
+    return back
 
 
 def do_correct_answer(box: int, index: int, payload: dict) -> dict:
@@ -9868,14 +9880,6 @@ def _reverse_correction(box: int, index: int, cid) -> dict:
         released = event.get("released")
         old_sku = pair.get("sku")
         stamps = event.get("stamps")
-        if isinstance(released, dict) and old_sku:
-            _give_back_listing(
-                snapshot.inventory,
-                old_sku,
-                pair.get("condition"),
-                released,
-                stamps=stamps if isinstance(stamps, dict) else None,
-            )
 
         # `restore_identity` IS THE FIELD-BY-FIELD RESTORE ITSELF — `pair`'s missing keys
         # (an old-shape line's own `number`/`printed_total`, and now potentially any of
@@ -9885,13 +9889,20 @@ def _reverse_correction(box: int, index: int, cid) -> dict:
         # `sku_correction_undone`, carrying `withdrew`/`restored`/`reclaimed`, lands after.
         snapshot.inventory.restore_identity(key, pair, event=IDENTITY_RESTORED)
 
+        # AFTER THE RESTORE, so this card counts under its old SKU unless it has sold.
+        reclaimed = None
+        if isinstance(released, dict) and old_sku:
+            reclaimed = _give_back_unsold(
+                snapshot.inventory, old_sku, pair.get("condition"), released, stamps
+            )
+
         _history(
             snapshot.inventory,
             SKU_CORRECTION_UNDONE,
             key,
             withdrew=withdrawn,
             restored=pair,
-            reclaimed=released if isinstance(released, dict) else None,
+            reclaimed=reclaimed,
         )
 
         body = {
