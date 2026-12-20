@@ -518,7 +518,7 @@ GAMES = (
         # See `pokemon` for what this is. Riftbound is 89.
         "tcgplayer_category_id": 89,
         # See `pokemon` for what this is. These are Riftbound's community codes.
-        # ALSO THE PRINTED SET CODE TABLE (D-printed-set-code): the paid read reports the code
+        # ALSO THE PRINTED SET CODE TABLE (D333): the paid read reports the code
         # on the card, and the join looks it up here exactly. A set named here prints that
         # code. A candidate set NOT named here is treated as a promo or bundle set, which the
         # code never settles, so never add a typed-only alias for one.

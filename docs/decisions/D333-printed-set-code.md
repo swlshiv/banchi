@@ -1,9 +1,9 @@
 ---
-id:
+id: D333
 title: The paid read reports the printed set code
 ---
 
-# D-printed-set-code — The paid read reports the printed set code
+# D333 — The paid read reports the printed set code
 
 **The paid read may copy a Riftbound card's printed set code, and the join uses it only to break a set tie.**
 

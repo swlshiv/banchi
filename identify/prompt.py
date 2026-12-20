@@ -555,7 +555,7 @@ _CODE_USER_TEXT_WITH_CROPS = (
 # SETS. 174 Riftbound join keys reach rows in more than one set — `247/298` is a $0.29 Origins
 # card AND a $2,739 promo — so neither schema asks the model to NAME a set: that would break
 # the tie by guessing. `RIFTBOUND_SCHEMA` alone asks for `set_code`, the letters printed on
-# the card, which is a transcription (D-printed-set-code). `pipeline/join.py` `Catalog`'s
+# the card, which is a transcription (D333). `pipeline/join.py` `Catalog`'s
 # `candidates` reads it against the exact table in `pipeline/games.py` and never lets it
 # settle a key that a promo or bundle set also answers.
 #
@@ -1259,7 +1259,7 @@ class Identification:
     detected_finish: Optional[str]  # None == the model saw no foil signal (D3 rung 3)
     confidence: str
     raw: Dict[str, Any]
-    set_code: str = ""  # Riftbound only: the printed code (D-printed-set-code)
+    set_code: str = ""  # Riftbound only: the printed code (D333)
 
     @property
     def has_number(self) -> bool:

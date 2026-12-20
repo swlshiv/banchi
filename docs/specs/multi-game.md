@@ -561,7 +561,7 @@ Identification accuracy for either game is unmeasured.
 
 ## 12. The printed set code
 
-D-printed-set-code holds the limits. Build status: built.
+D333 holds the limits. Build status: built.
 
 `identify/prompt.py` `RIFTBOUND_SCHEMA` asks for `set_code`, and `pipeline/join.py` `Catalog`'s `candidates` reads it
 against the Riftbound `set_aliases` rows in `pipeline/games.py`. The store keeps it as `read_set_code`.

@@ -1259,7 +1259,7 @@ def check_queue_refresh_reading(checks: Checks) -> None:
                 )
 
         # ---------------------- the printed set code is part of the card's reading too
-        # (D-printed-set-code). It goes through the store and comes back out of it, so the refresh
+        # (D333). It goes through the store and comes back out of it, so the refresh
         # reads what the store kept. It is passed only where the store takes it, so a build without
         # the field fails these asserts by name, never with a TypeError.
         capture_server.do_capture(capture_payload(1))

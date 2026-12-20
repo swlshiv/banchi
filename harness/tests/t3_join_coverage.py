@@ -3286,7 +3286,7 @@ def run() -> Result:
     return c.result()
 
 
-# --- THE PRINTED SET CODE (D-printed-set-code) -------------------------------------------
+# --- THE PRINTED SET CODE (D333) -------------------------------------------
 #
 # The paid read may copy the letters printed on a Riftbound card. The join reads them only to
 # break a set tie, by an exact hit on the Riftbound `set_aliases` table. The five codes below

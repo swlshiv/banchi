@@ -839,7 +839,7 @@ class IdentifiedCard:
     detected_finish: Optional[str] = None
     photo: Optional[str] = None
     set_hint: Optional[str] = None
-    # THE SET CODE THE PAID READ SAW PRINTED ON THE CARD (D-printed-set-code). A reading, never
+    # THE SET CODE THE PAID READ SAW PRINTED ON THE CARD (D333). A reading, never
     # the operator's claim, so it is not `set_hint`. Read only by `Catalog.candidates`.
     set_code: Optional[str] = None
     confidence: Optional[str] = None
@@ -2108,7 +2108,7 @@ class Catalog:
         # whether it matches: asked row by row, a hint answering to two of the candidate sets
         # narrowed to BOTH of them and returned that as decisive. `setnames.resolve` answers
         # `None` on a tie, so such a card falls through to rung 4 and faces a human (D2, D3).
-        # THE PRINTED CODE IS AN EXACT TABLE HIT OR NOTHING (D-printed-set-code). Never
+        # THE PRINTED CODE IS AN EXACT TABLE HIT OR NOTHING (D333). Never
         # `setnames.resolve`: its prefix and abbreviation rules would read a misprint as a set.
         coded = {
             code: setnames.fold(name)
