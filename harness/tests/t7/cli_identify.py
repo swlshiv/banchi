@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import http.server
+import inspect
 import json
 import hashlib
 import os
@@ -4950,6 +4951,25 @@ def check_store_backed_join(checks: Checks) -> None:
         checks.equal(
             payload["cards"][blank_key]["box"], 5, "and it still carries its real position"
         )
+        # THE PRINTED SET CODE on the store payload (D-printed-set-code): an identified card's
+        # identification carries the code the store kept, which is the copy the screen's join
+        # reads. Passed only where the store takes it, as in check_queue_refresh_reading.
+        code_kw = (
+            {"set_code": "VEN"}
+            if "set_code" in inspect.signature(master.Inventory.record_identification).parameters
+            else {}
+        )
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                blank_key, name="Calm Rune", number="R02a", printed_total=None,
+                confidence="high", **code_kw,
+            )
+        coded_payload = resolve.store_payload([blank_key], Store().read().inventory)
+        checks.equal(
+            (coded_payload["cards"][blank_key]["identification"] or {}).get("set_code", "<absent>"),
+            "VEN",
+            "the store payload's identification carries the printed set code the store kept",
+        )
 
     # -------------------------------------------------------------- the CLI: `join --keys`
     with isolated_home() as home:
@@ -5375,6 +5395,36 @@ def check_printed_code_profiles(checks: Checks) -> None:
         "has_number is False, which is the honest answer to the question it asks: no "
         "number/total key CAN be built for a printed_code game",
     )
+    # THE PRINTED SET CODE (D-printed-set-code) is read as its own field, never as the set. A
+    # missing one parses as "", which settles nothing. `getattr` keeps a build without the field
+    # to a named assert, not an AttributeError.
+    checks.equal(
+        getattr(
+            prompt.parse(
+                {"name": "Calm Rune", "number": "R02a", "finish": "foil", "confidence": "high"},
+                "riftbound_card_v1",
+            ),
+            "set_code",
+            "<absent>",
+        ),
+        "",
+        "a Riftbound answer with no set_code parses its code as empty, which settles nothing",
+    )
+    checks.equal(
+        getattr(
+            prompt.parse(
+                {
+                    "name": "Calm Rune", "number": "R02a", "finish": "foil",
+                    "confidence": "high", "set_code": " VEN ",
+                },
+                "riftbound_card_v1",
+            ),
+            "set_code",
+            "<absent>",
+        ),
+        "VEN",
+        "and a printed code is read with its spaces stripped",
+    )
     checks.equal(
         prompt.parse(
             {
@@ -5528,6 +5578,27 @@ def check_printed_code_profiles(checks: Checks) -> None:
             "silently returned no_catalog_row for the whole run if this field were named "
             "`printed_code`",
         )
+
+    # THE PRINTED SET CODE rides the same seam. `raw` is the model's own answer, so the code
+    # reaches `cli/resolve.py` as `set_code` and the join settles on it. Calm Rune (R02a) prints
+    # in three sets, so this payload's code is the only thing that can name one of them.
+    code_read = prompt.parse(
+        {"name": "Calm Rune", "number": "R02a", "finish": "foil", "confidence": "high", "set_code": "VEN"},
+        "riftbound_card_v1",
+    )
+    with isolated_home() as home:
+        run = runs.Run(directory=home, manifest={})
+        run.write_identifications({"cards": {"7/1": {
+            "box": 7, "index": 1, "game": "riftbound",
+            "photo": "captures/box7/0001.jpg", "identification": dict(code_read.raw),
+        }}})
+        code_report = resolve.load(run, {"riftbound": Path(RIFTBOUND_EXPORT)}).joins["riftbound"].report
+    checks.equal(
+        sorted({match.row[tcgcsv.SET_COLUMN] for match in code_report.matches.values()}),
+        ["Vendetta"],
+        "the code in the raw payload settles Calm Rune (R02a) to the Vendetta printing through "
+        "cli/resolve.py, where the number alone leaves three sets on offer",
+    )
 
     # The negative that gives the round trip its meaning: one character dropped is a
     # different card at a different price, and the pipeline does not smooth it over.
