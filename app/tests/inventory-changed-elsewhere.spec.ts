@@ -1,11 +1,11 @@
 // Protects: A window that changed under the Inventory screen says so in a toast when the person comes back to it, and nothing on screen moves until they press "Show it again". A return that reads the same answer, or fails to read, shows nothing, and a later toast does not push the changed toast out.
 // Governs: D313
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { card as inventoryCard } from './cardFixtures'
 import { sealEveryTest, settleAnimations } from './shell'
 import { afterPaint } from './motionSettled'
 import { markNow, watchShifts } from './layoutShift'
-import { changedToast, rectOf, returnToWindow, shiftsSince, showAgain } from './changedElsewhere'
+import { changedToast, gate, rectOf, returnToWindow, shiftsSince, showAgain } from './changedElsewhere'
 import { POUNCING, RENGAR_BOXES, RENGAR_CARDS, UNSEEN_ALT, UNSEEN_PLAIN, openInventory, searchFor, type InventoryStore } from './inventoryWire'
 
 sealEveryTest({ store: true })
@@ -89,7 +89,10 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
     await openInventory(page, store)
     await searchFor(page, 'rengar')
 
+    // The return's read lands after the 300ms debounce, so the case waits for that read and not for a clock.
+    const matched = page.waitForResponse(/\/search\?/)
     await returnToWindow(page)
+    await matched
     await afterPaint(page)
     await expect(changedToast(page), 'a return that reads the same answer shows no toast').toHaveCount(0)
 
@@ -101,7 +104,9 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
     )
     store.search = withoutPouncing
     failing = true
+    const failed = page.waitForResponse(/\/search\?/)
     await returnToWindow(page)
+    await failed
     await afterPaint(page)
     await expect(changedToast(page), 'a return whose read fails shows no toast').toHaveCount(0)
     await expect(page.locator('.browse-row', { hasText: 'Rengar, Pouncing' }), 'the rows stay as they were').toHaveCount(1)
@@ -129,5 +134,85 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
 
     await expect(changedToast(page), 'a later toast pushed the changed toast out of the stack').not.toHaveAttribute('data-leaving', 'true')
     await expect(showAgain(page), 'the changed toast still offers "Show it again"').toBeVisible()
+  })
+})
+
+/* THE PRESS, AT 1440. "Show it again" reads the answer again and draws it only when that read lands. While the
+ * read is out, the press is busy and the old rows stay. A read that fails says so in the toast and draws nothing. */
+const pouncingRows = (page: Page) => page.locator('.browse-row', { hasText: 'Rengar, Pouncing' })
+
+test.describe('the press on the changed search toast, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  /** Opens the search, then changes the answer under it and returns: the toast stands, the rows are unchanged. */
+  async function openChangedSearch(page: Page, store: InventoryStore): Promise<void> {
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+    store.search = withoutPouncing
+    await returnToWindow(page)
+    await expect(showAgain(page), 'a return that reads a different search answer shows the toast').toBeVisible()
+  }
+
+  test('a press is busy until its read lands, then draws the new answer', async ({ page }) => {
+    const store = rengarStore()
+    await openChangedSearch(page, store)
+
+    const release = gate()
+    let holding = false
+    await page.route(/\/search\?/, async (route) => {
+      if (holding) await release.promise
+      return route.fallback()
+    })
+    holding = true
+    const answered = page.waitForResponse(/\/search\?/)
+    // A failed assertion below ends the case before this read is awaited; the handler keeps its timeout out of the report.
+    answered.catch(() => undefined)
+    await showAgain(page).click()
+
+    await expect(showAgain(page), 'the press is busy while its read is out').toHaveAttribute('data-busy', 'true')
+    await expect(showAgain(page), 'the busy press says it is busy to assistive tech').toHaveAttribute('aria-busy', 'true')
+    await expect(pouncingRows(page), 'the old rows stay drawn while the press reads').toHaveCount(1)
+
+    release.open()
+    await answered
+    await expect(pouncingRows(page), 'the press draws the new answer: Rengar, Pouncing is gone').toHaveCount(0)
+    await expect(changedToast(page), 'a press that drew the answer dismisses the toast').toHaveCount(0)
+  })
+
+  test('a press whose read fails says it did not load, and "Try again" draws the new answer', async ({ page }) => {
+    const store = rengarStore()
+    await openChangedSearch(page, store)
+
+    let failing = false
+    await page.route(/\/search\?/, (route) =>
+      failing
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"read failed"}' })
+        : route.fallback(),
+    )
+    failing = true
+    const failed = page.waitForResponse(/\/search\?/)
+    await showAgain(page).click()
+    await failed
+
+    await expect(changedToast(page).getByText('It did not load.', { exact: true }), 'a failed press says it did not load').toBeVisible()
+    await expect(pouncingRows(page), 'the old rows stay drawn after a failed press').toHaveCount(1)
+
+    failing = false
+    await changedToast(page).getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(pouncingRows(page), '"Try again" draws the new answer').toHaveCount(0)
+    await expect(changedToast(page), 'a try that drew the answer dismisses the toast').toHaveCount(0)
+  })
+
+  test('dismissing the toast with x, then a later return with the same change, shows it again', async ({ page }) => {
+    const store = rengarStore()
+    await openChangedSearch(page, store)
+
+    await changedToast(page).getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await expect(changedToast(page), 'x dismisses the toast').toHaveCount(0)
+    await expect(pouncingRows(page), 'dismissing keeps the old rows').toHaveCount(1)
+
+    // A presence check polls until the toast draws, so it needs no read to wait on.
+    await returnToWindow(page)
+    await expect(changedToast(page), 'a later return that reads the change shows the toast again').toBeVisible()
   })
 })

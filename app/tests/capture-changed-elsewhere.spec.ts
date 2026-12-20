@@ -1,6 +1,6 @@
 // Protects: The Capture rail says a window changed under it in a toast when the person comes back, at the last-capture column's width at 1440 and at the top right at 820, clear of the camera, the shutter and the Recent tiles, and nothing on screen moves until the press.
 // Governs: D313
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { card as sittingCard, sealEveryTest, settleAnimations } from './shell'
 import { setViewport } from './phoneSwitch'
 import { markNow, watchShifts } from './layoutShift'
@@ -12,6 +12,10 @@ sealEveryTest({ store: true })
 /* THE CAPTURE RAIL. The sitting holds three captures; another window undid two of them. At 1440 the toast fills
  * the last-capture column's width. At 820 it stands at the top right. At both widths it covers none of the
  * camera, the shutter or the Recent tiles. */
+/** The Recent rail's tiles: the captures themselves, not the spacer or the ghost tiles that pad the rail. */
+const recentTiles = (page: Page) =>
+  page.locator('footer[aria-label="Recent captures"] ul.capture-undo-list > li:not(.capture-undo-spacer):not(.capture-undo-ghost)')
+
 const sittingOf = (count: number) => ({
   open: true,
   gap_minutes: 30,
@@ -29,8 +33,12 @@ for (const width of [1440, 820]) {
     )
     await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
     await watchShifts(page)
+    // The sitting is drawn when its first read lands and its three Recent tiles are on the rail. Waiting on the
+    // shell alone lets the sitting shrink before that first read, and the case would then start from one tile.
+    const firstRead = page.waitForResponse(/\/capture\/sitting$/)
     await page.goto('/#/capture')
-    await page.locator('.capture-shell').waitFor()
+    await firstRead
+    await expect(recentTiles(page), 'the Recent rail draws the three captures of the sitting').toHaveCount(3)
     await settleAnimations(page)
 
     sitting = sittingOf(1)

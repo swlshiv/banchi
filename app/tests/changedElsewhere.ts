@@ -42,3 +42,12 @@ export async function shiftsSince(page: Page, mark: number): Promise<void> {
   const after = shifts.filter((s) => s.at >= mark)
   expect(sumOf(after), `something on screen moved after the return: ${describeShifts(after)}`).toBe(0)
 }
+
+/** A promise a case opens, to hold one read until the case has looked at what the screen shows meanwhile. */
+export function gate(): { promise: Promise<void>; open: () => void } {
+  let release: () => void = () => undefined
+  const promise = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { promise, open: () => release() }
+}
