@@ -34,6 +34,13 @@ WHAT THIS PROVES, the lane's own "done when" line (§11's table):
      queue under D253's `routing.NAME_DISPUTED` (§4.1's own fallback: Lane 2's own reason,
      if it ever lands on this branch, replaces it). RED on 1b5c90e5 (the position reached
      the CSV and was pushed with no SKU bound); GREEN after `_withhold_disputed`.
+  6. `banchi join` alone binds every matched copy (`bound_by == 'join'`), counts nothing as
+     sent, and a second join re-binds nothing.
+  7. A human's answer survives its own send: the next join still places the card.
+  8. `banchi emit` binds a card its join left unbound.
+  9. A card identified before reads were stored (identity and confidence, no `read_*`) keeps
+     its match through a join bind: a second `join --keys` still matches it and queues no
+     `identification_failed`. The bind keeps the read that the identity would otherwise lose.
 
 NO SQLITE FOR CASE 2 (record_identification/`_read_disputes_for`) — pure `Inventory`/`Skus`
 objects in memory, `scripts/identity-store-selftest.py`'s own style, because that is what is
@@ -81,7 +88,7 @@ def ok(condition: bool, label: str, detail: str = "") -> None:
         print(f"  ok     {label}")
     else:
         FAIL += 1
-        print(f"  FAIL   {label}")
+        print(f"FAIL   {label}")
         if detail:
             for line in str(detail).splitlines()[:8]:
                 print(f"         {line}")
@@ -474,6 +481,117 @@ def _case_5_dispute_withheld_before_write() -> None:
                "carrying the fresh, disputing read", entry.read)
 
 
+# --------------------------------------------------------------------------------- case 6
+
+
+def _case_6_join_binds_without_emit() -> None:
+    print("\n-- 6. `banchi join` binds each matched card, with no emit (§4.2) --")
+    with _isolated_home():
+        _capture(2)
+        run = runs.create("identity-cli-join-binds")
+        run.write_identifications(_identifications(2, DUNSPARCE_NAME, DUNSPARCE_NUMBER))
+        export_path = run.path("export.csv")
+        export = tcgcsv.read_export(SOURCE_FIXTURE)
+        tcgcsv.write_csv(export_path, export.header, export.rows)
+
+        _command("join", str(run.directory), "--export", str(export_path))
+
+        def bound_events() -> int:
+            return sum(1 for e in Store().read().inventory.events if e.get("event") == "sku_bound")
+
+        cards = Store().read().inventory.cards
+        got = [(cards[master.position_key(BOX, i)].sku,
+                cards[master.position_key(BOX, i)].bound_by) for i in (1, 2)]
+        ok(got == [(DUNSPARCE_SKU, "join")] * 2, "both copies carry the SKU after join alone", got)
+        listing = Store().read().inventory.listings.get(DUNSPARCE_SKU)
+        ok(listing is None or listing.pushed == 0, "join counts nothing as sent", listing)
+
+        first = bound_events()
+        _command("join", str(run.directory), "--export", str(export_path))
+        ok(bound_events() == first, "a second join re-binds nothing", (first, bound_events()))
+
+
+def _case_7_a_sent_answer_is_still_an_answer() -> None:
+    print("\n-- 7. a human's answer survives its own send: the next join still places the card --")
+    with _isolated_home():
+        _capture(1)
+        key = master.position_key(BOX, 1)
+        export = tcgcsv.read_export(SOURCE_FIXTURE)
+        export_path = runs.create("identity-cli-answer").path("export.csv")
+        tcgcsv.write_csv(export_path, export.header, export.rows)
+        # No finish read, so the ladder cannot pick between the printings: a human must.
+        with Store().write() as writable:
+            writable.inventory.record_identification(
+                key, name=DUNSPARCE_NAME, number="120", printed_total="159", confidence="high",
+            )
+        _command("join", "--keys", key, "--export", str(export_path))
+        ok(Store().read().review.entries.get(key) is not None, "the ladder sends it to Review")
+        with Store().write() as writable:
+            writable.inventory.bind_sku(
+                key, DUNSPARCE_SKU, bound_by="answer", skus=writable.skus,
+                number_strategy="number_and_printed_total",
+            )
+            writable.review.entries[key].cleared_by_human = True
+        _command("join", "--keys", key, "--export", str(export_path))
+        answered = sorted(runs.files.runs_dir().glob("*-store-*"))[-1]
+        _command("emit", str(answered))
+        output = _command("join", "--keys", key, "--export", str(export_path))
+        ok("SKUs matched: 1" in output, "the join after the send still places it", output)
+
+
+def _case_8_emit_binds_an_unbound_card() -> None:
+    print("\n-- 8. emit binds a card that its join left unbound (a run joined before §4.2's row) --")
+    with _isolated_home():
+        _capture(1)
+        key = master.position_key(BOX, 1)
+        run = runs.create("identity-cli-emit-only")
+        run.write_identifications(_identifications(1, DUNSPARCE_NAME, DUNSPARCE_NUMBER))
+        export_path = run.path("export.csv")
+        export = tcgcsv.read_export(SOURCE_FIXTURE)
+        tcgcsv.write_csv(export_path, export.header, export.rows)
+        _command("join", str(run.directory), "--export", str(export_path))
+        with Store().write() as writable:
+            writable.inventory.unbind_sku(key, sku=None, bound_by=None, skus=writable.skus)
+        _command("emit", str(run.directory))
+        card = Store().read().inventory.cards[key]
+        ok((card.sku, card.bound_by) == (DUNSPARCE_SKU, "join"), "emit bound it",
+           (card.sku, card.bound_by))
+
+
+# --------------------------------------------------------------------------------- case 9
+
+
+def _case_9_legacy_identity_keeps_its_match_through_a_bind() -> None:
+    print("\n-- 9. a card identified before reads were stored keeps its match through a bind --")
+    with _isolated_home():
+        _capture(1)
+        key = master.position_key(BOX, 1)
+        export = tcgcsv.read_export(SOURCE_FIXTURE)
+        export_path = runs.create("identity-cli-legacy").path("export.csv")
+        tcgcsv.write_csv(export_path, export.header, export.rows)
+        # Identity and confidence, no `read_*` fields: the shape a card had before reads were stored.
+        with Store().write() as writable:
+            card = writable.inventory.cards[key]
+            card.name, card.number, card.printed_total = DUNSPARCE_NAME, DUNSPARCE_NUMBER, "159"
+            card.confidence, card.detected_finish = "high", "normal"
+            card.state = master.IDENTIFIED
+        legacy = Store().read().inventory.cards[key]
+        ok(legacy.state == master.IDENTIFIED and legacy.read_name is None,
+           "the fixture is an IDENTIFIED card with no stored read", (legacy.state, legacy.read_name))
+
+        first = _command("join", "--keys", key, "--export", str(export_path))
+        ok("SKUs matched: 1" in first, "the first join matches the legacy card", first)
+        bound = Store().read().inventory.cards[key]
+        ok(bound.sku == DUNSPARCE_SKU, "the first join binds the legacy card's SKU", bound.sku)
+
+        second = _command("join", "--keys", key, "--export", str(export_path))
+        ok("SKUs matched: 1" in second, "a second join still matches the bound legacy card", second)
+        queued = Store().read().review.entries.get(key)
+        ok(queued is None or queued.reason != routing.IDENTIFICATION_FAILED,
+           "a second join queues no identification_failed",
+           None if queued is None else queued.reason)
+
+
 # ------------------------------------------------------------------------------------- main
 
 
@@ -486,6 +604,10 @@ def main() -> int:
     _case_3b_reconcile_live_fills_every_row()
     _case_4_two_game_merged_emit()
     _case_5_dispute_withheld_before_write()
+    _case_6_join_binds_without_emit()
+    _case_7_a_sent_answer_is_still_an_answer()
+    _case_8_emit_binds_an_unbound_card()
+    _case_9_legacy_identity_keeps_its_match_through_a_bind()
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0

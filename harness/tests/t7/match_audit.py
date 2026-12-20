@@ -99,8 +99,12 @@ def check_match_audit(checks: Checks) -> None:
     with isolated_home():
         keys = [fa._shoot(fa.ARTICUNO) for _ in range(6)]
         stock, sold, agree, unread, agree2, nosku = keys
-        fa._seed_export()
-        fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
+        # An export from the day before the sweep's clock: the reader names every card, and none is
+        # priced, so the join binds no SKU (`cli/cmd_match.py` `_write_chunk` joins only with a fresh export).
+        # `nosku` stays identified with no SKU, the state the audit must still list.
+        with fa._pinned_day(fa._central(2026, 10, 22, 0, 5)):
+            fa._seed_export(at=fa._central(2026, 10, 21, 23, 59).timestamp())
+            fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
         sku = ARTICUNO_SKU  # `emit` stamps `card.sku`; the audit reads the filed SKU from the card
         with Store().write() as snap:
             for k in keys[:5]:  # `nosku` is identified but never emitted

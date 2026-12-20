@@ -343,7 +343,7 @@ BUDGET = {
     '_PHOTO_RE': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pricing': {"status": 200},
     '/pipeline/pricing': {"status": 200, 'sql': 40, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
-    '/pipeline/value': {"status": 200, 'sql': 217, 'json_loads': 170, 'store_read': 3},
+    '/pipeline/value': {"status": 200, 'sql': 218, 'json_loads': 170, 'store_read': 3},
     # sql 13: the retired-cards read and the buried-lines read behind `collected` (the master-set spec, section 3).
     '/pipeline/sets': {"status": 200, 'sql': 13, 'store_read': 1},
     '/pipeline/price-now': {"status": 200, 'sql': 23, 'json_loads': 4, 'store_read': 2},
@@ -351,7 +351,7 @@ BUDGET = {
     '/pipeline/movers': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pipeline/price-facts': {"status": 200, 'sql': 12, 'json_loads': 13, 'store_read': 1},
     '/pipeline/prices/refresh': {"status": 200},
-    '/pipeline/holdings-value': {"status": 200, 'sql': 24, 'json_loads': 150, 'store_read': 1},
+    '/pipeline/holdings-value': {"status": 200, 'sql': 25, 'json_loads': 150, 'store_read': 1},
     '/pipeline/submissions': {"status": 200, 'sql': 11, 'store_read': 1},
     '/pipeline/match': {"status": 200, 'sql': 2},
     '/pipeline/match/sweep': {"status": 200, 'sql': 10},
@@ -425,7 +425,9 @@ KNOWN_OVER = {
     ('/search', 'sql'): (175, 325),
     ('/pipeline/pricing', 'sql'): (40, 43),
     ('/pipeline/pricing', 'read_export'): (3, 6),
-    ('/pipeline/value', 'sql'): (217, 370),
+    # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
+    # The growth stays 153.
+    ('/pipeline/value', 'sql'): (218, 371),
     ('POST /inventory/copies', 'sql'): (45, 69),
 }
 
