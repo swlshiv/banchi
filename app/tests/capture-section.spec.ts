@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { afterPaint, settleMotion } from './motionSettled'
+import { connectCanvasCamera } from './canvasCamera'
 
 /* SUB-BOX CAPTURE, LANE B — the Capture screen's own section picker
  * (docs/specs/subbox-capture.md §5). Lane A (the store, the server, the harness) is proved by
@@ -440,16 +441,6 @@ async function open(
   await connectCanvasCamera(page)
 
   return wire
-}
-
-/** Connects the canvas camera on the Rig. `open` does it once on first load; a case that reloads
- *  the page loses the live camera, so it calls this again before it presses Capture. */
-async function connectCanvasCamera(page: Page): Promise<void> {
-  await page.keyboard.press('v')
-  await page.getByLabel('Rig').getByRole('button', { name: 'Connect' }).click()
-  await page.locator('.capture-opt').filter({ hasText: /Canvas Cam Link/ }).click()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
 }
 
 function sectionRow(page: Page) {
