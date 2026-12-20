@@ -749,7 +749,7 @@ body.sheet-open { overflow: hidden; }
 .live summary .thr-unk { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .live h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
 .live ul { list-style: none; margin: 0; padding: 0; }
-.live li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.live li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
 .live li .nm { display: block; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .livenone { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 8px 14px; display: grid; gap: 2px; font-size: 14.5px; }
 .livenone .lh { font-weight: 700; }
@@ -758,7 +758,7 @@ body.sheet-open { overflow: hidden; }
 .livenone pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .live a { color: var(--acc); text-decoration: none; }
 .live a:hover { text-decoration: underline; }
-/* Each open pull request's next act: the list head holds the per-owner counts; a red row has the stalled band's red edge and a red mark. The parent spaces its children. */
+/* Each open pull request's next act: the list head holds the per-owner counts; a red row has a stalled row's red edge and a red mark. The parent spaces its children. */
 .live h4.prh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .live h4.prh .cts { font-weight: 400; }
 .live h4.prh .cts .rd { color: var(--holds); font-weight: 600; }
@@ -768,251 +768,151 @@ body.sheet-open { overflow: hidden; }
 .live li .act .tag { margin-right: 6px; vertical-align: 1px; }
 .live li.red { box-shadow: inset 3px 0 0 var(--holds); }
 .live li .tag.redm { color: var(--holds); }
+.live summary .tag.redm { display: inline-flex; align-items: center; gap: 4px; color: var(--holds); vertical-align: -2px; }
+.live summary .tag.redm svg { width: 12px; height: 12px; }
 @container (max-width: 559px) { .live li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
-/* The stalled band: the same box, head and row grid as Live work, so the two read as one family. Red edge only while something is stalled. */
-.stall { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.stall.hot { box-shadow: inset 4px 0 0 var(--holds); }
-.stall .sth { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 8px 14px; min-height: 44px; font-size: 14.5px; }
-.stall .sth h3 { display: inline-flex; align-items: center; gap: 6px; font: 700 14.5px/1.3 var(--body); }
-.stall .sth .lead { color: var(--muted); font-size: 14px; flex: 1 1 24ch; min-width: 0; }
-.stall .sth.calm h3 { font-weight: 600; color: var(--muted); }
-.stall h4 { margin: 0; padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
-.stall ul { list-style: none; margin: 0; padding: 0; }
-.stall li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 6px 14px; border-top: 1px solid var(--line); font-size: 14px; }
-.stall h4 + ul > li:first-child { border-top: 0; }
-.stall li .k { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-.stall li .tx { min-height: 32px; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
-.stall li .tx:hover { text-decoration: underline; }
-.stall li .fx { display: block; font-size: 13.5px; color: var(--muted); }
-.stall li .fx.land { color: var(--good); font-weight: 600; }
-.stall li .fx.bad { color: var(--due); }
-.stall li .fx.why { color: var(--ink); }
-.stall li .ln { font: 13px var(--mono); overflow-wrap: anywhere; }
-.stall li.unkrow { grid-template-columns: minmax(0, 1fr); }
-.stall li.unkrow details { font-size: 14px; color: var(--muted); }
-.stall li.unkrow summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
-.stall li.unkrow pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.stall .pz { border-top: 1px solid var(--line); }
-.stall .pz > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
-@container (max-width: 559px) { .stall li { grid-template-columns: 40px minmax(0, 1fr); gap: 0 8px; padding-inline: 10px; } .stall li.it, .stall li.unkrow { grid-template-columns: minmax(0, 1fr); } .stall .sth { padding-inline: 10px; } .stall .sth .lead { flex-basis: 100%; } }
-@media (pointer: coarse) { .stall li .tx { min-height: 44px; } }
 .tag { font-size: 12.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; border: 1.5px solid currentColor; line-height: 19px; white-space: nowrap; }
 .tag.st-working { color: var(--acc); }
 .tag.st-blocked, .tag.blk { color: var(--holds); }
 .tag.st-review_ready, .tag.landed { color: var(--good); }
 .tag.st-failed, .tag.st-stopped { color: var(--due); }
 .tag.st-done { color: var(--muted); }
-.tag.next { color: var(--muted); border-style: dashed; }
 .tag.stl { color: var(--holds); }
 .tag.pzd { color: var(--muted); }
 .tag.ic { display: inline-grid; place-items: center; min-width: 26px; padding: 0 4px; }
 .tag.ic svg { width: 12px; height: 12px; }
 
-.now { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.now > div { background: var(--surface); padding: 12px 14px; min-width: 0; display: grid; gap: 6px; align-content: start; }
-.now h3 { font: 600 13.5px/1.3 var(--body); color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-.now .ph { font: 700 19px/1.2 var(--body); }
-.now .lead { padding: 0; font-size: 14px; color: var(--muted); }
-/* The count line breaks only between groups ("2 in progress,"): a group never splits. */
-.now .lead .grp { white-space: nowrap; }
-.now ul, .now ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-.now li { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 14.5px; }
-.now li .id { flex: none; font-size: 13px; color: var(--muted); }
-.now li .tx { min-width: 0; min-height: 32px; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
-.now li .tx:hover, .lnk:hover { text-decoration: underline; }
-.now li.none { color: var(--muted); }
-.now .ix { flex: none; width: 12px; font: 13px var(--mono); color: var(--muted); }
-.now .offt .ic { flex: none; font-size: 12px; font-weight: 700; color: var(--holds); border: 1.5px solid currentColor; border-radius: 4px; padding: 0 5px; }
-@container (min-width: 640px) { .now { grid-template-columns: 1fr 1fr; } }
-@container (min-width: 1000px) { .now { grid-template-columns: 1.1fr 1.4fr 1.6fr 1.6fr; } }
-
-.segbar { height: 6px; display: flex; gap: 2px; border-radius: 3px; overflow: hidden; }
-.segbar i { flex: 1; background: var(--line); }
-.segbar i.done { background: var(--acc); }
-.segbar i.act { background: color-mix(in srgb, var(--acc) 45%, transparent); }
-.segbar i.blk { background: var(--holds); }
-.segbar i.stl { background: repeating-linear-gradient(135deg, var(--holds) 0 2px, transparent 2px 4px); }
-.segbar i.pzd { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
-
-/* The view switch sits right above the view it changes. What every view shares sits above the switch. */
-.views { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 3px; max-width: 520px; background: var(--chip); border-radius: 11px; }
-.views button { min-height: 44px; padding: 4px 2px; font-size: 14.5px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; white-space: nowrap; text-align: center; }
-/* Below 340px four equal columns cut "Reference": each column takes its label's width, and the rest is shared. */
-@container (max-width: 339px) {
-  .views { grid-template-columns: repeat(4, auto); }
-  .views button { padding-inline: 4px; font-size: 14px; }
-}
-.views button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
-.sview { display: grid; gap: 14px; min-width: 0; }
-
-.prail { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.prail button { display: grid; gap: 6px; min-width: 0; min-height: 44px; padding: 8px 10px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); cursor: pointer; }
-.prail button[aria-pressed="true"] { border-color: var(--acc); box-shadow: inset 0 3px 0 var(--acc); }
-.prail .nm { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font: 600 14px/1.25 var(--body); flex-wrap: wrap; white-space: normal; }
-.prail .nm > span:first-child { overflow-wrap: anywhere; }
-.prail .nm .num { font-weight: 400; font-size: 13px; color: var(--muted); white-space: nowrap; }
-.prail .here { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--acc); vertical-align: 2px; }
-@container (max-width: 639px) {
-  .prail { gap: 4px; }
-  .prail button { padding: 6px 5px; }
-  .prail .nm { flex-direction: column; gap: 0; font-size: 12.5px; }
-}
-/* Five chips keep each phase name and the current-phase dot on one line from a 452px box in DejaVu Sans, a wide fallback if the web font fails, and from a 410px box in the web font (Organize current is the widest). Five columns start at 464px, a 12px margin over the wide font. Below that the rail wraps to three columns. A longer name, such as a repo's own phase name, wraps at its spaces. */
-@container (max-width: 463px) { .prail { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-
-.cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-@container (min-width: 1000px) { .cols { grid-template-columns: minmax(0, 1fr) 320px; } }
-.side { display: grid; gap: 12px; min-width: 0; }
 .box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
-.box > header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.box > header h3 { font: 700 15px/1.3 var(--body); }
-.sv .lbl { font-size: 13px; color: var(--muted); }
-.ph-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 14px; }
-.ph-head h3 { font: 700 18px/1.25 var(--body); }
-.ph-head .prog { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
-.ph-head .prog .segbar { width: 110px; }
-@container (max-width: 639px) { .ph-head .prog { margin-left: 0; width: 100%; } .ph-head .prog .segbar { flex: 1; } }
 .asof { font-size: 13px; color: var(--muted); padding: 0 14px 8px; }
-.howto { display: inline-flex; align-items: center; min-height: 32px; margin-left: 4px; font-size: 13px; font-weight: 600; color: var(--acc); }
-.howbody { font-size: 13.5px; color: var(--muted); padding: 0 14px 10px; }
-.foot { font-size: 13px; color: var(--muted); padding: 6px 14px; border-bottom: 1px solid var(--line); }
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border-block: 1px solid var(--line); }
-.tile { background: var(--surface); padding: 10px 14px; display: grid; gap: 4px; min-width: 0; align-content: start; text-align: left; }
-button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
-.tile .tl { font-size: 13.5px; color: var(--muted); }
-.tile .row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-.tile .v { font: 600 20px/1.1 var(--mono); overflow-wrap: anywhere; }
-.tile .v small { font-size: 14px; font-weight: 400; color: var(--muted); }
-.tile .goal { font-size: 13px; color: var(--muted); }
-.tile svg { display: block; width: 100%; height: 30px; overflow: visible; }
-.tile .ft { font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
-.tile .rule { display: none; font-size: 13.5px; color: var(--ink); border-top: 1px dashed var(--line); padding-top: 5px; margin-top: 2px; }
-.tile[aria-expanded="true"] .rule { display: block; }
-.tiles .none { grid-column: 1 / -1; background: var(--surface); padding: 12px 14px; font-size: 14px; color: var(--muted); }
-.dl { font: 500 12px var(--mono); padding: 0 4px; border-radius: 3px; white-space: nowrap; }
-.dl.good { color: var(--good); background: var(--good-soft); }
-.dl.bad { color: var(--holds); background: color-mix(in srgb, var(--holds) 14%, var(--surface)); }
-.dl.flat { color: var(--muted); background: var(--chip); }
-.meter { display: flex; gap: 2px; height: 8px; }
-.meter i { flex: 1; background: var(--line); border-radius: 2px; }
-.meter i.on { background: var(--acc); }
-.one { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; min-height: 30px; }
-.one::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
-.hint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; padding: 8px 14px; font-size: 13.5px; color: var(--muted); border-bottom: 1px solid var(--line); }
-.rsteps { list-style: none; margin: 0; padding: 0; }
-.rsteps > li + li { border-top: 1px solid var(--line); }
-.rrow { display: grid; grid-template-columns: 16px 44px minmax(0, 1fr) auto 12px; gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 8px 14px; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
-.rrow:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); }
-.rrow .ttl { min-width: 0; overflow-wrap: anywhere; }
-.rrow .id { font-size: 13px; color: var(--muted); }
-.rrow .meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-.rrow .chev { font-size: 11px; color: var(--muted); }
-.rsteps li.open .chev, .donefold.open > .fold .chev { transform: rotate(90deg); }
-.rsteps .active > .rrow { background: var(--acc-soft); box-shadow: inset 3px 0 0 var(--acc); }
-.rsteps .active .ttl { font-weight: 700; }
-.rsteps .blocked > .rrow { box-shadow: inset 3px 0 0 var(--holds); }
-.rsteps .stl-row > .rrow { background: color-mix(in srgb, var(--holds) 14%, var(--surface)); box-shadow: inset 3px 0 0 var(--holds); }
-/* A paused step keeps status active: no tint, and a muted edge in the paused band's grey. */
-.rsteps .pzd-row > .rrow { background: none; box-shadow: inset 3px 0 0 var(--muted); }
-.rsteps .pzd-row > .rrow:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); }
-.rsteps .done .ttl { text-decoration: line-through; text-decoration-color: var(--line); color: var(--muted); }
-.rbody { display: none; padding: 2px 14px 12px 70px; font-size: 14px; color: var(--muted); }
-.rsteps li.open .rbody { display: block; }
-.rbody dl { margin: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 6px 10px; }
-.rbody dt { font-size: 13px; padding-top: 2px; }
-.rbody dd { margin: 0; overflow-wrap: anywhere; min-width: 0; color: var(--ink); }
 .ask { display: flex; gap: 8px; align-items: flex-start; background: var(--ground); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 13px var(--mono); color: var(--ink); }
 .ask span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 12em; overflow: auto; }
 .copy { flex: none; min-height: 44px; padding: 0 12px; border-radius: var(--r); background: var(--acc); color: var(--on-acc); font: 600 14px var(--body); }
 .sv .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .more { min-height: 32px; font-size: 13.5px; font-weight: 600; color: var(--acc); }
-.noneyet { padding: 12px 14px; font-size: 14px; color: var(--muted); }
 .rg { width: 16px; height: 16px; display: grid; place-items: center; }
 .rg svg { width: 14px; height: 14px; }
-.fold { display: flex; gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 8px 14px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; text-align: left; }
-.donefold .fb { display: none; border-top: 1px solid var(--line); }
-.donefold.open .fb { display: block; }
-@container (max-width: 639px) {
-  .rrow { grid-template-columns: 16px 40px minmax(0, 1fr) 12px; gap: 4px 8px; padding-inline: 10px; }
-  .rrow .meta { grid-column: 3; grid-row: 2; justify-content: flex-start; }
-  .rrow .chev { grid-column: 4; grid-row: 1; }
-  .rbody { padding: 2px 10px 12px; }
-}
 .pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); background: var(--ground); }
 .pager .pc { font-size: 13.5px; color: var(--muted); text-align: center; }
 .pager button { min-height: 44px; padding: 4px 12px; font-size: 13.5px; font-weight: 600; color: var(--acc); border: 1px solid var(--line); background: var(--surface); border-radius: 8px; white-space: nowrap; }
 .pager button:disabled { color: var(--muted); opacity: .5; }
 .box > .pager:last-child { border-radius: 0 0 12px 12px; }
-
-.feed { list-style: none; margin: 0; padding: 4px 0; }
-.feed li { display: grid; grid-template-columns: 76px 16px minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 14px; font-size: 14px; }
-.feed .when, .ev .when { font: 13px var(--mono); color: var(--muted); padding-top: 1px; }
-.lnk { display: inline; min-height: 32px; color: var(--ink); text-align: left; }
-.lnk .id { color: var(--muted); }
 .morelink { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--acc); }
-.trend { padding: 8px 14px 10px; display: grid; gap: 8px; }
-.trow { display: grid; grid-template-columns: 96px minmax(0, 1fr) 64px; gap: 8px; align-items: center; }
-.trow .k { font-size: 13px; color: var(--muted); line-height: 1.2; }
-.trow svg { width: 100%; height: 30px; display: block; overflow: visible; }
-.trow .r { text-align: right; line-height: 1.15; }
-.trow .r .num { font-size: 13px; font-weight: 600; display: block; }
-.legend { display: flex; gap: 12px; font-size: 13px; color: var(--muted); padding: 0 14px 10px; flex-wrap: wrap; }
-.legend i { display: inline-block; width: 12px; border-top: 1px dashed var(--muted); vertical-align: middle; margin-right: 4px; }
-.burn { padding: 10px 14px 12px; display: grid; gap: 6px; }
-.burn svg { width: 100%; height: 110px; display: block; overflow: visible; }
-.dot { width: 8px; height: 8px; display: inline-block; flex: none; border-radius: 2px; background: var(--acc); }
-
 .day h3 { padding: 10px 14px; font: 700 15px/1.3 var(--body); display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); background: var(--chip); }
 .day:not(:first-child) h3 { border-top: 1px solid var(--line); }
-.day h3 .lbl { font-weight: 400; }
-.ev { display: grid; grid-template-columns: 76px 16px minmax(0, 1fr); gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; }
-.day h3 + .ev { border-top: 0; }
-.ev .rg { margin-top: 3px; }
-.ev .gist { color: var(--muted); font-size: 13.5px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ev.done .t { text-decoration: line-through; text-decoration-color: var(--line); }
-.lead { padding: 10px 14px; font-size: 14px; color: var(--muted); }
-.gcard { margin-bottom: 16px; }
-.gcard ol { margin: 0; padding: 0 0 0 18px; font-size: 14px; }
-.gcard ol li { padding: 2px 0; }
-.tp > button { display: grid; grid-template-columns: 30px minmax(0, 1fr) 14px; gap: 8px; width: 100%; min-height: 44px; padding: 8px 14px; border-top: 1px solid var(--line); align-items: baseline; }
-.tp:first-of-type > button { border-top: 0; }
-.tp > button:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); }
-.tp .id { font-size: 13px; color: var(--muted); }
-.tp .sm { display: block; font-size: 13px; color: var(--muted); }
-.tp .tb { display: none; padding: 0 14px 12px 52px; min-width: 0; }
-.tp.open .tb { display: block; }
-.tp.open .chev { transform: rotate(90deg); }
-.tp .chev { font-size: 11px; color: var(--muted); }
-.tp ul { margin: 0; padding-left: 16px; font-size: 14px; color: var(--ink); }
-.tp ul li { margin: 3px 0; }
-.tp .ask { margin-top: 6px; }
-.tp .ask span { max-height: 16em; }
-.tp .blbl { margin-top: 10px; font-size: 13px; color: var(--muted); }
-.src { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13.5px; margin-top: 8px; }
-.hl, .rc { list-style: none; margin: 0; padding: 0; }
-.hl li, .rc li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; }
-.hl li:first-child, .rc li:first-child { border-top: 0; }
-.hl .k { color: var(--muted); font-weight: 600; }
-.rc li { grid-template-columns: 72px minmax(0, 1fr); }
-.rc .when { font: 13px var(--mono); color: var(--muted); padding-top: 2px; }
-.rc a, .hl a { color: var(--acc); text-decoration: none; }
-.rc a:hover, .hl a:hover { text-decoration: underline; }
-.rc .nm { display: block; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-.count { font: 600 22px var(--mono); padding: 10px 14px 2px; }
-@container (max-width: 559px) { .hl li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+
+/* The Status tab's three lists, in the order the owner reads them: Work in progress, Recently landed, Open items
+   (docs/design/status-tab-three-lists.html). No row has a tint: a stalled row takes the red edge a red pull request row has, a paused
+   row a grey one, and every other row its mark only. The parent spaces its children. */
+.lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@container (min-width: 1000px) { .lists { grid-template-columns: minmax(0, 1fr) 380px; } .lists > .oi { grid-column: 1 / -1; } }
+.sv h2 { font: 700 16px/1.3 var(--body); }
+.unkline { padding: 10px 14px; font-size: 14px; display: grid; gap: 2px; justify-items: start; }
+.unkline details { color: var(--muted); }
+.unkline summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.unkline pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Work in progress: its steps show on load, stalled first. Live work follows in its disclosure, closed on load. */
+.wip .whead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px 4px; }
+.wip .whead .tag.stl { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 5px; }
+.wip .whead .tag.stl svg { width: 12px; height: 12px; }
+.wip > h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
+.wip .whead + h4 { border-top: 0; }
+.wip > h4.prh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.wip > h4.prh .cts { font-weight: 400; }
+.wip .wlead { padding: 0 14px 6px; font-size: 13.5px; color: var(--muted); }
+.wip .wlead b { color: var(--holds); font-weight: 600; }
+.wip > ul { list-style: none; margin: 0; padding: 0; }
+.wip li.ws, .wip li.wi, .wip li.unkrow { display: grid; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.wip li.ws, .wip li.unkrow { grid-template-columns: 16px minmax(0, 1fr); align-items: start; }
+.wip li.wi { grid-template-columns: 130px minmax(0, 1fr); gap: 10px; box-shadow: inset 3px 0 0 var(--holds); }
+.wip li.ws .rg, .wip li.unkrow .rg { margin-top: 3px; }
+.wip li.ws .tx { display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; width: 100%; min-height: 32px; color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.wip li.ws .tx:hover .ttl { text-decoration: underline; }
+.wip li.ws .nm { margin-top: 1px; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.wip li .fx { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.wip li .fx.land { color: var(--good); font-weight: 600; }
+.wip li .fx.bad { color: var(--due); }
+.wip li .fx.why { color: var(--ink); }
+.wip li .ln { font: 13px var(--mono); overflow-wrap: anywhere; }
+.wip li.ws.stl .tx { font-weight: 700; }
+.wip li.ws.stl { box-shadow: inset 3px 0 0 var(--holds); }
+.wip li.ws.pzd { box-shadow: inset 3px 0 0 var(--muted); }
+/* Forced colours drop box-shadow, so the row edges become real borders there (principles.md, ux-forced-colors-hold). */
+@media (forced-colors: active) { .live li.red, .wip li.wi, .wip li.ws.stl, .wip li.ws.pzd { border-inline-start: 3px solid CanvasText; } }
+.wip li.unkrow details { grid-column: 2; font-size: 14px; color: var(--muted); }
+.wip li.unkrow summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.wip li.unkrow pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wip li.more { border-top: 1px solid var(--line); }
+.wip li.more .morelink { border-top: 0; }
+.wip details.live, .wip .livenone { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+@container (max-width: 559px) { .wip li.wi { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+@media (pointer: coarse) { .wip li.ws .tx { min-height: 44px; } }
+
+/* Recently landed: the last 50 merged pull requests, by day. */
+.bx-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.bx-h .ct { font: 600 13px var(--mono); color: var(--muted); }
+.bx-h .asof { margin-left: auto; padding: 0; }
+/* .asof comes after .unk in this sheet, so an unknown stamp would read muted; it keeps --due. */
+.bx-h .asof.unk { color: var(--due); }
+.bx-lead { padding: 8px 14px; font-size: 13.5px; color: var(--muted); }
+.landed .day h3 { font-size: 13.5px; padding: 6px 14px; }
+.landed ul { list-style: none; margin: 0; padding: 0; }
+.lrow { display: grid; grid-template-columns: 48px 52px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 6px 14px; font-size: 14px; }
+.lrow + .lrow { border-top: 1px solid var(--line); }
+.lrow .when, .lrow .pn { font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.lrow a, .lrow .lt { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.lrow a:hover { text-decoration: underline; }
+
+/* Open items: every step not done, newest update first. A row opens to the whole step; a note over 260 characters shows under its row,
+   clamped behind Show all. */
+.oi .bx-h h2 + .ct { font-size: 14px; color: var(--ink); }
+.oi .mix { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+.ofind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.ofind label { font-size: 14px; font-weight: 600; }
+.ofind input { flex: 1 1 16rem; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); }
+.ofind .hits { font-size: 13px; color: var(--muted); }
+.ol { list-style: none; margin: 0; padding: 0; }
+.ol > li + li { border-top: 1px solid var(--line); }
+.orow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 12px; gap: 4px 10px; align-items: start; width: 100%; min-height: 44px; padding: 8px 14px; color: var(--ink); }
+.orow:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); }
+.orow .rg { margin-top: 3px; }
+.orow .ttl { display: block; overflow-wrap: anywhere; }
+.orow .osub { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.orow .meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; padding-top: 2px; }
+.orow .meta .newmark { font-size: 12.5px; line-height: 19px; min-height: 0; }
+.orow .chev { font-size: 11px; color: var(--muted); padding-top: 5px; }
+.ol li.open > .orow .chev { transform: rotate(90deg); }
+/* An open row's head stays in view under the header while its body scrolls, so a long note can be closed from anywhere in it. */
+.ol li.open > .orow { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 44px); z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); }
+.onote, .obody { padding: 0 14px 8px 40px; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.onote > div, .obody .note { max-width: 72ch; white-space: pre-wrap; }
+/* Clamped, a note runs as one paragraph: a kept blank line would leave the ellipsis alone on the last line. */
+.onote > div.clamp { white-space: normal; }
+.ol li.open > .onote { padding-top: 8px; }
+.obody { display: none; padding-block: 8px 14px; color: var(--muted); }
+.ol li.open > .obody { display: block; }
+.obody dl { margin: 0; display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 6px 10px; }
+.obody dt { font-size: 13px; padding-top: 2px; }
+.obody dd { margin: 0; min-width: 0; color: var(--ink); }
+@container (max-width: 639px) {
+  .orow { grid-template-columns: 16px minmax(0, 1fr) 12px; padding-inline: 10px; }
+  .orow .meta { grid-column: 2; grid-row: 2; justify-content: flex-start; }
+  .orow .chev { grid-column: 3; grid-row: 1; }
+  .onote, .obody { padding-inline: 10px; }
+  .obody dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .obody dd + dt { margin-top: 6px; }
+}
+@media (pointer: coarse) { .orow { min-height: 48px; } }
 
 /* No roadmap: unknown, why, and one control that leads on. */
 .nob { padding: 16px; display: grid; gap: 10px; justify-items: start; }
-.nob h3 { font: 700 17px/1.3 var(--body); display: flex; gap: 8px; align-items: center; }
+.nob h2 { font: 700 17px/1.3 var(--body); display: flex; gap: 8px; align-items: center; }
 .nob p { max-width: 62ch; }
 .nob details { font-size: 14px; color: var(--muted); }
 .nob summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
 .nob pre, .nob textarea { margin: 0; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .nob textarea { width: 100%; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
-.sv-tip { position: fixed; z-index: 12; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 13px; padding: 4px 7px; border-radius: 4px; max-width: 240px; opacity: 0; transition: opacity .08s; left: 0; top: 0; }
-.sv-tip.on { opacity: 1; }
 .sv-toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 12; background: var(--ink); color: var(--surface); font-size: 14px; padding: 8px 14px; border-radius: 8px; max-width: calc(100vw - 32px); }
-@media (pointer: coarse) { .now li .tx, .feed .lnk, .ev .lnk { min-height: 44px; } }
 /* Arbiter rulings: a section after the open tiers; each ruling is a quiet card with one Overturn toggle. */
 /* Its own shape: a hollow diamond, unlike the square, triangle, ring, dot and check of the other sections. */
 .g.ruled { width: 10px; height: 10px; margin: 0 1px; border: 2px solid var(--muted); border-radius: 1px; transform: rotate(45deg); }
@@ -1027,7 +927,6 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .rhead[aria-expanded="false"] .chev::before { content: "\25B8"; }
 .rhead[aria-expanded="true"] .chev::before { content: "\25BE"; }
 .rsub { margin: 0; font-size: 14px; color: var(--muted); }
-/* Not .rbody: the Status tab already uses that class. */
 .rlist { display: grid; gap: 10px; }
 /* A ruling card is quieter than an ask: a lighter ground, a smaller title, no tier edge. */
 .card.rcard, .tier.sunk .card { padding: 14px 16px; gap: 8px; }
@@ -1322,15 +1221,9 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .astate .t { color: var(--muted); font-weight: 400; }
 /* The one "new since your baseline" mark: an ask's New answer, a card's New reply, a step's Updated. Green, the answered colour. */
 .newmark { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 12px; border: 1.5px solid var(--good); color: var(--good); font-weight: 600; white-space: nowrap; }
-/* Each later mark on a screen: a filled dot in an outline pill wider than tall, so it never reads as a radio button beside the options.
-   The chart legend's .dot (a filled square, 8px high) shares the class name, so this rule resets its ground, height and corner. */
-.newmark.dot { padding: 0; width: 34px; height: 22px; border-radius: 12px; background: none; justify-content: center; }
-.newmark.dot::before, .newmark.ct::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-/* A count of updated steps, on the phase rail and the done fold: the dot, then the number. */
-.newmark.ct { padding: 0 7px; gap: 5px; font: 600 12px/20px var(--mono); }
-.rrow .meta .newmark { font-size: 12.5px; line-height: 19px; min-height: 0; }
-.prail .nm .newmark, .fold .newmark { min-height: 0; }
-.prail .nmr { display: inline-flex; align-items: center; gap: 6px; }
+/* Each later mark on a screen: a filled dot in an outline pill wider than tall, so it never reads as a radio button beside the options. */
+.newmark.dot { flex: none; padding: 0; width: 34px; height: 22px; border-radius: 12px; background: none; justify-content: center; }
+.newmark.dot::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .askc .thread .lhead { margin: 0; font-size: 14px; color: var(--muted); }
 .askc .thread .reply { margin: 0; white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
 .askc .thread .filed { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
@@ -1569,7 +1462,6 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
   <div class="dsh-foot" id="dFoot" hidden><p id="dHint"></p><button class="btn alt" type="button" id="dWipe"></button><button class="btn alt" type="button" id="dWhole"></button></div>
 </div>
 
-<div class="sv-tip" id="svTip" role="tooltip"></div>
 <div class="sv-toast" id="svToast" role="status" aria-live="polite" hidden></div>
 
 <!-- A session that adds designs republishes this page with {slug: whole mockup HTML}, "<" written as <. -->
@@ -5242,52 +5134,36 @@ render(); renderAsks();
 </script>
 
 <script>
-/* Status tab (read only). It reads window.ROADMAP_DATA and window.ROADMAP_BUILD, the block the roadmap build bakes in
-   (roadmap:data above), and never the artifact database: with no record branch the block holds ROADMAP_DATA = null,
-   and the tab says the plan is unknown. The page draws it the first time the tab opens, so row heights can be measured. */
+/* Status tab (read only): three lists, Work in progress, Recently landed and Open items. It reads window.ROADMAP_DATA and
+   window.ROADMAP_BUILD, the block the roadmap build bakes in (roadmap:data above), and never the artifact database: with no record
+   branch the block holds ROADMAP_DATA = null, and the tab says the plan is unknown. A part that was not read says so and why, and
+   never reads as none, zero or To do. The page draws it the first time the tab opens. */
 (() => {
 const D = window.ROADMAP_DATA, B = window.ROADMAP_BUILD;
 const hasData = !!D && typeof D === "object";
 const root = $("sView");
 
-/* The phases a repo's plan can carry as known names. Steps name their phase in `phase`; the list the tab draws is built
-   from the steps (phaseList), so a repo's own phase ids, and steps with none, are drawn and not left out. */
-const KNOWN_PH = [{ k: "cleanup", n: "Clean up" }, { k: "organize", n: "Organize" }, { k: "design", n: "Design" }, { k: "rollout", n: "Roll out" }];
-const LATER_PH = { k: "later", n: "Later" };
-/* The key of the "No phase" group. It is a character no phase id is written with, so a step's own phase id cannot
-   collide with it, and it survives an HTML attribute (a NUL would not). */
-const NO_PHASE = "\u2400none";
-const ORDER = ["todo", "active", "done", "blocked"];
-const LBL = { todo: "To do", active: "In progress", done: "Done", blocked: "Blocked", stalled: "Stalled", paused: "Paused" };
-const CULL_KEYS = [{ k: "debts", n: "Debt files" }, { k: "decisions", n: "Decision files" }, { k: "hooks", n: "Hook lines" }, { k: "words", n: "CLAUDE.md words" }];
-/* Which step each clean-up warning points to. A link is left out when that step no longer exists. */
-const OFF_TRACK_LINKS = { hooks: "c18", debts: "c10", stop: "c2" };
+const PAGE_ROWS = 50, STALL_SHOWN = 5, LANDED_SHOWN = 10, LANDED_KEPT = 50, NOTE_CLAMP = 260;
+const CLOSED = ["done", "dropped", "done-obsolete"];
+const LBL = { todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
 const THREAD_NAME = { blocked: "asking in its chat", working: "working", review_ready: "ready for review", failed: "failed", stopped: "stopped", done: "done" };
+const RING = '<span class="rg unk" aria-hidden="true"></span>';
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const num = (n) => (typeof n === "number" ? n.toLocaleString("en-US") : n == null || n === "" ? "—" : String(n));
+const n0 = (n) => n.toLocaleString("en-US");
 const isNum = (v) => typeof v === "number" && isFinite(v);
+const isText = (v) => typeof v === "string" && v.trim() !== "";
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d : null; };
 // Days and times are US Central, as the rest of the page (fmt).
 const CT = "America/Chicago";
 const dayKey = (d) => d.toLocaleDateString("en-CA", { timeZone: CT });
 const dayLabel = (d) => d.toLocaleDateString("en-US", { timeZone: CT, weekday: "short", month: "short", day: "numeric" });
-const timeLabel = (d) => fmt(d.toISOString(), false);
-const ago = (iso) => { const d = when(iso); if (!d) return ""; const hrs = (Date.now() - d) / 36e5; if (hrs < 1) return "just now"; if (hrs < 24) return Math.round(hrs) + "h ago"; return Math.round(hrs / 24) + "d ago"; };
-const fresh = (iso) => { const d = when(iso); return !!d && dayKey(d) === dayKey(new Date()); };
-const firstSentence = (t) => { if (!t) return ""; const m = String(t).match(/^.*?[.!?](\s|$)/); return (m ? m[0] : String(t)).trim(); };
-const pct = (a, b) => (a - b) / b * 100;
-const pctS = (v) => (v > 0 ? "+" : "") + v.toFixed(1) + "%";
-const phaseKey = (s) => (typeof s.phase === "string" && s.phase ? s.phase : NO_PHASE);
-const phaseName = (k) => (PH.find((p) => p.k === k) || {}).n || k;
+const hm = (d) => fmt(d.toISOString(), false).replace(/ \S+$/, "");
 const unknownRead = (r) => String(r).startsWith("unknown");
-// "unknown (why)" shows as its why, so the word "unknown" appears once on the screen, at the plan.
+// "unknown (why)" shows as its why, so the word "unknown" appears once on the screen, at the part.
 const reason = (r) => { const m = /^unknown \(([\s\S]*)\)$/.exec(String(r == null ? "" : r)); return m ? m[1] : String(r == null ? "" : r); };
-const segs = (c, n) => ["done", "act", "stl", "pzd", "blk"].map((k) => `<i class="${k}"></i>`.repeat(c[k])).join("") + "<i></i>".repeat(Math.max(0, n - c.done - c.act - c.stl - c.pzd - c.blk)) + (n ? "" : "<i></i>");
-// The bar's cell counts for a phase's steps, one per cell kind. shownState decides in progress, stalled and paused; the tallies read status for done and blocked.
-const tally = (ss) => ({ done: ss.filter((s) => s.status === "done").length, act: ss.filter((s) => shownState(s) === "active").length, stl: ss.filter((s) => shownState(s) === "stalled").length, pzd: ss.filter((s) => shownState(s) === "paused").length, blk: ss.filter((s) => s.status === "blocked").length });
-// ", 2 in progress, 3 stalled, 1 paused, 1 blocked", with a kind left out when it has no steps.
-const stallWords = (c) => (c.act ? ", " + c.act + " in progress" : "") + (c.stl ? ", " + c.stl + " stalled" : "") + (c.pzd ? ", " + c.pzd + " paused" : "") + (c.blk ? ", " + c.blk + " blocked" : "");
+// A line that says what was not read, with the build's own words behind a closed disclosure.
+const notRead = (text, said) => `<div class="unkline"><span class="unk">${RING} ${text}</span>${said ? `<details><summary>What the build said</summary><pre>${esc(said)}</pre></details>` : ""}</div>`;
 
 /* Status marks: shape and colour together, never colour alone. */
 const GLY = {
@@ -5295,147 +5171,78 @@ const GLY = {
   active: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"/><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"/></svg>',
   todo: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/></svg>',
   blocked: '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" rx="2.5" fill="var(--holds)"/><path d="M4 7h6" stroke="var(--surface)" stroke-width="1.8"/></svg>',
-  // Stalled: a ring broken off part way, red. Paused: a ring with two bars, grey. Shape and colour together.
+  // Stalled: a ring broken off part way, red. Paused: a ring with two bars, grey. Folded: a ring with an arrow out, grey.
   stalled: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5a5.5 5.5 0 1 1-5.2 3.7" fill="none" stroke="var(--holds)" stroke-width="1.8" stroke-linecap="round"/><circle cx="7" cy="7" r="1.7" fill="var(--holds)"/></svg>',
   paused: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M5.6 4.7v4.6M8.4 4.7v4.6" stroke="var(--muted)" stroke-width="1.6"/></svg>',
+  folded: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M9.5 2.2A5.5 5.5 0 1 0 12.5 7" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M7 7h6M10.5 4.5L13 7l-2.5 2.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/></svg>',
 };
-const rg = (s) => `<span class="rg">${GLY[s] || GLY.todo}</span>`;
-// Where the mark alone carries the state, it names the state for a screen reader, so the word shows once.
-const rgl = (s) => `<span class="rg" role="img" aria-label="${LBL[s] || LBL.todo}">${GLY[s] || GLY.todo}</span>`;
+// The mark names its state for a screen reader, so the word shows once. A status the page does not know gets the dashed ring.
+const rgl = (s) => (GLY[s] ? `<span class="rg" role="img" aria-label="${LBL[s]}">${GLY[s]}</span>` : '<span class="rg" role="img" aria-label="Status not known"><span class="rg unk"></span></span>');
 
 /* ---------- data: baked, never read from the database ---------- */
 const byOrder = (a, b) => (isNum(a.order) ? a.order : 1e9) - (isNum(b.order) ? b.order : 1e9) || String(a.id).localeCompare(String(b.id));
-const bag = (k) => (hasData && D[k] && typeof D[k] === "object" ? D[k] : {});
-const listOf = (k) => Object.entries(bag(k)).map(([id, v]) => ({ id, ...v })).sort(byOrder);
-// The roadmap writes a step in progress as `doing` or `active`: one state in the data. A step with no live lane keeps it,
-// but stepRow and renderNow draw it Stalled or Paused (stall below), so only a live doing step reads In progress.
-const steps = listOf("steps").map((s) => ({ ...s, status: s.status === "doing" ? "active" : ORDER.includes(s.status) ? s.status : "todo" }));
-const topics = hasData ? listOf("topics") : null;
-const meta = bag("meta");
-const phases = meta.phases && typeof meta.phases === "object" ? meta.phases : null;
-/* A phase id is repo text, so it can spell an Object.prototype member ("constructor", "toString", "__proto__"). Every
-   map keyed by a phase id has no prototype, and meta.phases is read by own key only. */
-const phaseMap = () => Object.create(null);
-const phaseMeta = (k) => (phases && Object.prototype.hasOwnProperty.call(phases, k) ? phases[k] : null);
-
-/* The phases the steps use, in the order the work happens: the known four that hold a step, then each other phase id
-   by its smallest step order (then by id), then Later, then "No phase" for steps with no phase. A name is
-   meta.phases.<id>.name when that is a non-empty string, else the known name, else the id. An empty plan keeps Later,
-   so the tab still has a phase to draw. */
-function phaseList() {
-  const used = new Set(steps.map(phaseKey)), first = phaseMap();
-  for (const s of steps) { const k = phaseKey(s), o = isNum(s.order) ? s.order : 1e9; if (first[k] == null || o < first[k]) first[k] = o; }
-  const name = (k, known) => { const pm = phaseMeta(k), n = pm && pm.name; return typeof n === "string" && n.trim() ? n : known || k; };
-  const fixed = new Set([...KNOWN_PH.map((p) => p.k), LATER_PH.k, NO_PHASE]);
-  const others = [...used].filter((k) => !fixed.has(k)).sort((a, b) => first[a] - first[b] || String(a).localeCompare(String(b)));
-  const out = [...KNOWN_PH.filter((p) => used.has(p.k)), ...others.map((k) => ({ k })), ...(used.has(LATER_PH.k) || !steps.length ? [LATER_PH] : [])]
-    .map((p) => ({ k: p.k, n: name(p.k, p.n) }));
-  if (used.has(NO_PHASE)) out.push({ k: NO_PHASE, n: "No phase", none: true });
-  return out;
-}
-const PH = phaseList();
-const cull = meta.cull && typeof meta.cull === "object" ? meta.cull : null;
-const advisor = meta.advisor && typeof meta.advisor === "object" ? meta.advisor : null;
-
-const ui = { view: "plan", phase: null, page: phaseMap(), donePage: phaseMap(), logPage: 0, open: new Set(), tiles: new Set(), folds: new Set(), notes: new Set(), tps: new Set(), how: false };
-try { const r = JSON.parse(localStorage.getItem("rm-view") || "null"); if (r && typeof r === "object") { if (["plan", "log", "ref", "rec"].includes(r.v)) ui.view = r.v; if (PH.some((p) => p.k === r.p)) ui.phase = r.p; } } catch (e) { /* nothing remembered */ }
-const saveView = () => { try { localStorage.setItem("rm-view", JSON.stringify({ v: ui.view, p: ui.phase })); } catch (e) { /* not kept */ } };
-
-/* Rows per page follow the window: as many collapsed rows as fit in one screen, less room for the header and pager.
-   rowH is measured from the rendered rows, so a phone's two-line rows count right. */
-let rowH = 52;
-const pageSize = () => Math.max(5, Math.min(20, Math.floor((window.innerHeight - 150) / rowH)));
-function measureRows() {
-  const rs = [...document.querySelectorAll("#svPhases > section > .rsteps > li:not(.open)")];
-  if (!rs.length) return false;
-  const hgt = rs.reduce((t, r) => t + r.offsetHeight, 0) / rs.length;
-  if (!hgt || Math.abs(hgt - rowH) < 2) return false;
-  rowH = hgt; return true;
-}
-
-const byPhase = (k) => steps.filter((s) => phaseKey(s) === k);
-/* Work order: active steps first, then everything else by its `order` field. */
-const workOrder = (list) => [...list.filter((s) => s.status === "active").sort(byOrder), ...list.filter((s) => s.status !== "active").sort(byOrder)];
-const openList = (k) => workOrder(byPhase(k).filter((s) => s.status !== "done"));
-const doneList = (k) => byPhase(k).filter((s) => s.status === "done").sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")) || byOrder(a, b));
-/* The current phase is the first numbered phase with a step left, else the last numbered one. "No phase" is current only
-   when it is the only phase there is. */
-const numbered = () => PH.filter((p) => !p.none);
-function curPhase() { const ns = numbered(); for (const p of ns) if (byPhase(p.k).some((s) => s.status !== "done")) return p; return ns.length ? ns[ns.length - 1] : PH[0]; }
-const nextUp = () => workOrder(byPhase(curPhase().k)).filter((s) => s.status === "todo").slice(0, 3);
-const shownPhase = () => (ui.phase && PH.some((p) => p.k === ui.phase) ? ui.phase : curPhase().k);
-
-function cullInfo() {
-  if (!cull) return null;
-  const base = cull.baseline || {}, batches = Array.isArray(cull.batches) ? cull.batches.filter((b) => b && typeof b === "object") : [];
-  const pts = [{ label: "Start" + (base.at ? " (" + base.at + ")" : ""), v: base }, ...batches.map((b, i) => ({ label: b.label || b.at || "Reading " + (i + 2), v: b }))];
-  // The cull's own batches are labelled "Cull ..."; later re-measures on main are not. The last "Cull" batch is where it ended.
-  let closeIx = -1; pts.forEach((p, i) => { if (i > 0 && /^cull\b/i.test(p.label)) closeIx = i; });
-  return { base, batches, pts, closeIx, last: pts[pts.length - 1] };
-}
-const series = (ci, k) => { const out = []; ci.pts.forEach((p, i) => { if (isNum(p.v[k])) out.push({ v: p.v[k], label: p.label, i }); }); return out; };
-
-function offTrack() {
-  const items = [], ci = cullInfo();
-  const link = (key) => { const id = OFF_TRACK_LINKS[key]; return steps.some((s) => s.id === id) ? id : null; };
-  if (ci && ci.batches.length) {
-    const b = ci.base, l = ci.last.v;
-    if (isNum(b.hooks) && isNum(l.hooks) && l.hooks > b.hooks) items.push({ t: `Hook lines ${num(l.hooks)}, ${pctS(pct(l.hooks, b.hooks))} vs start. The rule says they only go down.`, k: "Growing", id: link("hooks") });
-    const c = ci.closeIx > 0 && ci.closeIx < ci.pts.length - 1 ? ci.pts[ci.closeIx].v : null;
-    if (c && isNum(c.debts) && isNum(l.debts) && l.debts > c.debts) items.push({ t: `Debt files back up ${num(c.debts)} → ${num(l.debts)} since the cull ended.`, k: "Back up", id: link("debts") });
-  }
-  if (cull && /time box/i.test(String(cull.closed || ""))) items.push({ t: `The cull's stop rule was not met; it ended on the time box${cull.timebox ? " (" + cull.timebox + ")" : ""}.`, k: "Missed", id: link("stop") });
-  workOrder(steps.filter((s) => s.status === "blocked")).forEach((s) => items.push({ blocked: true, id: s.id }));
-  return items;
-}
-
-/* ---------- small chart helpers ---------- */
-function spark(vals, { w = 200, h = 30, labels = [], markIx = null, fmtv = num } = {}) {
-  const min = Math.min(...vals), max = Math.max(...vals), r = (max - min) || 1;
-  const x = (i) => (vals.length === 1 ? w / 2 : i * (w / (vals.length - 1)));
-  const y = (v) => h - 2 - ((v - min) / r) * (h - 6);
-  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  let s = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Trend: ${esc(vals.map(fmtv).join(", "))}">`;
-  s += `<line x1="0" x2="${w}" y1="${h - 1}" y2="${h - 1}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-  if (markIx != null && markIx >= 0 && markIx < vals.length - 1) { const mx = (x(markIx) + x(markIx + 1)) / 2; s += `<line x1="${mx}" x2="${mx}" y1="0" y2="${h}" stroke="var(--muted)" stroke-dasharray="2 2" stroke-width="1" vector-effect="non-scaling-stroke"/>`; }
-  s += `<polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-  s += `<circle cx="${x(vals.length - 1)}" cy="${y(vals[vals.length - 1])}" r="3" fill="var(--acc)" stroke="var(--surface)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
-  const bw = w / Math.max(vals.length, 1);
-  vals.forEach((v, i) => { s += `<rect x="${Math.max(0, x(i) - bw / 2)}" y="0" width="${bw}" height="${h}" fill="transparent" data-tip="${esc((labels[i] || "") + ": " + fmtv(v))}"/>`; });
-  return s + "</svg>";
-}
-function delta(cur, ref, { downGood = true, pctMode = false, neutral = false } = {}) {
-  if (!isNum(cur) || !isNum(ref)) return "";
-  const d = cur - ref; if (d === 0) return '<span class="dl flat">±0</span>';
-  const cls = neutral ? "flat" : ((downGood ? d < 0 : d > 0) ? "good" : "bad");
-  return `<span class="dl ${cls}">${pctMode ? pctS(pct(cur, ref)) : (d > 0 ? "▲" : "▼") + num(Math.abs(d))}</span>`;
-}
+const steps = hasData && D.steps && typeof D.steps === "object" ? Object.entries(D.steps).map(([id, v]) => ({ id, ...v })).sort(byOrder) : [];
+const byId = new Map(steps.map((s) => [s.id, s]));
 
 /* ---------- the stalled read: window.ROADMAP_BUILD.stalled, written by the build; the page only draws it ---------- */
 const DECIDES = { owner: "Owner", coordinator: "Coordinator", triage: "Triage" };
 const stall = (() => {
   const r = B && B.stalled && typeof B.stalled === "object" ? B.stalled : null;
-  if (!r) return { steps: null, why: "unknown (this page's build holds no stalled read)", plain: "this page holds no stalled read" };
-  if (!Array.isArray(r.steps)) return { steps: null, why: typeof r.why === "string" && r.why ? r.why : "unknown (the build gave no reason)", plain: "the build could not read the steps" };
+  if (!r) return { steps: null, why: "unknown (this page's build holds no stalled read)", plain: "this page's build holds no stalled read" };
+  if (!Array.isArray(r.steps)) return { steps: null, why: typeof r.why === "string" && r.why ? r.why : "unknown (the build gave no reason)", plain: "the live work could not be read" };
   const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
   const rows = r.steps.filter((x) => x && typeof x.id === "string");
   const bad = Object.fromEntries((Array.isArray(r.badPause) ? r.badPause : []).filter((b) => b && typeof b.id === "string").map((b) => [b.id, String(b.why == null ? "" : b.why)]));
   return { steps: rows, paused: ids(r.paused), bad, items: Array.isArray(r.items) ? r.items.filter((x) => x && x.n != null) : null, itemsWhy: typeof r.itemsWhy === "string" ? r.itemsWhy : "" };
 })();
 const stalledIds = new Set(stall.steps ? stall.steps.map((x) => x.id) : []), pausedIds = new Set(stall.paused || []);
-// A stalled or paused step keeps status active, so a count or a mark that reads the status alone calls it In progress.
-const shownState = (s) => (s.status !== "active" ? s.status : stalledIds.has(s.id) ? "stalled" : pausedIds.has(s.id) ? "paused" : s.status);
+const ownPause = (s) => !!s.paused && typeof s.paused === "object" && isText(s.paused.why);
+// The roadmap writes a step in progress as `doing` or `active`. With no live lane it reads Stalled or Paused. With no stalled read the
+// build's paused list is empty, so the step's own paused record says it is paused.
+const shownState = (s) => {
+  const st = s.status;
+  if (st === "doing" || st === "active") return stalledIds.has(s.id) ? "stalled" : pausedIds.has(s.id) || (!stall.steps && ownPause(s)) ? "paused" : "active";
+  if (st === "todo" || st === "ready") return "todo";
+  return st === "blocked" || st === "folded" || st === "done" ? st : "unknown";
+};
+// Newest update first; a step with no usable time sits last.
+const stamp = (s) => { const d = when(s.updatedAt); return d ? d.getTime() : 0; };
+const openItems = steps.filter((s) => !CLOSED.includes(s.status)).sort((a, b) => stamp(b) - stamp(a) || String(a.id).localeCompare(String(b.id)));
+const titleOf = (s) => (s && isText(s.title) ? s.title : "Untitled step");
+const landedMarks = (id) => { const w = B && B.landed && B.landed[id]; return Array.isArray(w) && w.length ? w : null; };
 
-/* ---------- read-at stamps and live work ---------- */
+// A step is new when its updatedAt is later than the owner's last visit (VISIT, read once at load). The words show on the first marked row of a drawing; each later one is the dot.
+const stepNew = (s) => VISIT !== null && Date.parse(s.updatedAt) > VISIT;
+let stepWords = true;
+function stepMark() {
+  const full = "Updated since your last visit", first = stepWords;
+  stepWords = false;
+  return first ? '<span class="newmark" aria-hidden="true">Updated</span>' : `<span class="newmark dot" aria-hidden="true" title="${full}"></span>`;
+}
+const ui = { open: new Set(), notes: new Set(), page: 0, find: "", stallAll: false, landedAll: false };
+// A step updated since the last visit draws open. A press after that wins.
+openItems.filter(stepNew).forEach((s) => ui.open.add(s.id));
+
+/* ---------- read-at stamps, one per list ---------- */
 function readAt() {
   const panels = B && Array.isArray(B.panels) ? B.panels : null;
   if (!panels) return '<details class="readat"><summary>Read at: not known <span class="rg unk" role="img" aria-label="not read"></span></summary><ul><li class="unk">This page holds no roadmap build yet.</li></ul></details>';
-  const at = when(B.builtAt), bad = panels.some((p) => unknownRead(p.read));
-  const rows = panels.map((p) => unknownRead(p.read)
-    ? `<li class="unk"><span class="rg unk" aria-hidden="true"></span> ${esc(p.name)}: ${esc(reason(p.read))}</li>`
-    : `<li>${esc(p.name)}: ${p.home ? esc(p.home) + ", " : ""}read at <span class="num">${esc(p.read)}</span></li>`);
+  const w = B.live || {}, live = w.read || "unknown (the build gave no live read)";
+  const unk = (name, why) => `<li class="unk">${RING} ${name}: ${esc(reason(why))}</li>`;
+  const stepsRead = panels.find((p) => p.name === "Steps"), merges = panels.find((p) => p.name === "Merges");
+  const rows = [
+    unknownRead(live) ? unk("Work in progress", live) : `<li>Work in progress: live file, read at <span class="num">${esc(live)}</span></li>`,
+    Array.isArray(w.landedPulls) && !unknownRead(live) ? `<li>Recently landed: live file, landedPulls, read at <span class="num">${esc(live)}</span></li>`
+      : unk("Recently landed", unknownRead(live) ? live : "unknown (the live file has no landedPulls list)"),
+    !stepsRead || unknownRead(stepsRead.read) ? unk("Open items", stepsRead ? stepsRead.read : "unknown (the build read no steps)")
+      : `<li>Open items: ${stepsRead.home ? esc(stepsRead.home) + ", " : ""}read at <span class="num">${esc(stepsRead.read)}</span></li>`,
+  ];
+  if (merges && unknownRead(merges.read)) rows.push(unk("Landed marks", merges.read));
+  const at = when(B.builtAt), bad = rows.some((r) => r.startsWith('<li class="unk"'));
   return `<details class="readat"><summary>Read ${at ? esc(fmt(at.toISOString())) : "at a time not known"}${bad ? ' <span class="rg unk" role="img" aria-label="one part not read"></span>' : ""}</summary><ul>${rows.join("")}</ul></details>`;
 }
+
+/* ---------- Work in progress ---------- */
 /* Open pull requests with each next act (step status-tab-lists-coord-prs). The build bakes `act`, `owner`, `ageHours` and `red` on each pull from the
    live file's ledger (build.py live_ledger); this only draws them. A pull with no act reads "act unknown", never blank. `span` turns milliseconds into
    "3 hours". The same code is in skills/roadmap/page/index.html: each page is one file with its own script, so the two cannot share it. */
@@ -5487,11 +5294,11 @@ function liveWork() {
   const threads = Array.isArray(w.threads) ? w.threads : null;
   const open = (threads || []).filter((t) => t.state !== "done"), done = threads ? threads.length - open.length : 0;
   const counts = Object.keys(THREAD_NAME).filter((k) => k !== "done").map((k) => [k, open.filter((t) => t.state === k).length]).filter(([, n]) => n);
-  const pulls = w.pulls || [], branches = w.branches || [], pr = prActs(w, pulls, day, span);
+  const pulls = w.pulls || [], branches = w.branches || [], pr = prActs(w, pulls, day, span), nred = pr.rows.filter(pr.red).length;
   return `<details class="live"><summary><span class="lh">Live work</span>${counts.map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")}`
     // A .tag pill would read as a thread state (failed and stopped share --due), so an unknown count takes the panel's not-read ring.
     + (threads ? "" : '<span class="unk thr-unk"><span class="rg unk" aria-hidden="true"></span>threads unknown</span>')
-    + `<span>${pulls.length} open pull request${pulls.length === 1 ? "" : "s"}</span><span class="asof">read <span class="num">${esc(unknownRead(w.read) ? reason(w.read) : day(w.read))}</span>${pr.asof ? "; " + pr.asof : ""}</span></summary>`
+    + `<span>${pulls.length} open pull request${pulls.length === 1 ? "" : "s"}${nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span> red</span>` : ""}</span><span class="asof">read <span class="num">${esc(unknownRead(w.read) ? reason(w.read) : day(w.read))}</span>${pr.asof ? "; " + pr.asof : ""}</span></summary>`
     + `<h4>Threads</h4><ul>${!threads ? `<li><span></span><span class="unk"><span class="rg unk" aria-hidden="true"></span> Thread count: ${esc(w.threadsWhy || "unknown (the live file has no threads list)")}</span></li>` : open.length ? open.map((t) => `<li><span><span class="tag st-${esc(t.state)}">${esc(THREAD_NAME[t.state] || t.state)}</span></span><span>${esc(t.title)}<span class="nm">${[t.step ? "step " + t.step : "", t.pr || "", t.lastActivity ? "active " + day(t.lastActivity) : ""].filter(Boolean).map(esc).join(", ")}</span></span></li>`).join("") : "<li><span></span><span>No thread is open.</span></li>"}</ul>`
     + (done ? `<p class="asof" style="padding:4px 14px">${done} done thread${done === 1 ? "" : "s"} not shown.</p>` : "")
     + `${pr.head}<ul>${pulls.length ? pr.rows.map((p) => `<li${pr.red(p) ? ' class="red"' : ""}><span class="num">#${esc(p.number)}${p.draft ? " draft" : ""}</span><span>${link(p.url, esc(p.title))}<span class="nm">${[p.branch || "", p.checks ? "checks " + p.checks : ""].filter(Boolean).map(esc).join(", ")}</span>${pr.line(p)}</span></li>`).join("") : "<li><span></span><span>No pull request is open.</span></li>"}</ul>`
@@ -5499,283 +5306,131 @@ function liveWork() {
     + (w.skipped && w.skipped.length ? `<p class="asof unk" style="padding:4px 14px">Skipped, wrong shape in the live file: ${esc(w.skipped.join(", "))}</p>` : "") + "</details>";
 }
 
-/* The stalled band: a step marked in progress with no live lane and no open pull request, or a waiting item routed to a lane
-   that is gone. The action is said once, here; a step row carries a mark only (renderNow, stepRow). Unknown is a line, never none. */
-function stalledBand() {
-  if (!stall.steps) {
-    return `<div class="livenone" id="stBand"><p><span class="lh">Stalled steps</span> <span class="unk"><span class="rg unk" aria-hidden="true"></span> not read: ${esc(stall.plain)}</span></p>`
-      + `<details><summary>What the build said</summary><pre>${esc(reason(stall.why))}</pre></details></div>`;
-  }
-  // The band takes a listed step only when shownState says it is that kind. A listed id with no step in the plan stays.
-  const holds = (id, k) => { const s = steps.find((x) => x.id === id); return !s || shownState(s) === k; };
+const stepLine = (cls, state, id, sub, more = "") => `<li class="ws ${cls}">${rgl(state)}<span><button type="button" class="tx" data-go="${esc(id)}"><span class="ttl">${esc(titleOf(byId.get(id)))}</span><span class="nm">${esc(sub)}</span></button>${more}</span></li>`;
+// A step in progress is a doing or active step the stalled read does not list; a live thread that names it gives its lane and pull request.
+const laneOf = (id) => {
+  const threads = B && B.live && Array.isArray(B.live.threads) ? B.live.threads : [];
+  return threads.filter((t) => t.step === id && t.state !== "done").flatMap((t) => [t.title, t.pr || ""]).filter(Boolean);
+};
+/* A stalled step is marked in progress with no live lane and no open pull request; a waiting item is stalled when the lane it was
+   routed to is gone. The action is said once, in the lead line. Unknown is a line, never none. */
+function wipSteps() {
+  const head = (extra = "") => `<h4 class="prh"><span>Steps</span>${extra}</h4>`;
+  if (!hasData) return head() + notRead(D === null && B ? "Steps unknown: this repo has no roadmap yet." : "Steps unknown: this page holds no roadmap build yet.");
+  if (!stall.steps) return head() + notRead(`Steps not read: ${esc(stall.plain)}, so a step in progress cannot be told from a stalled one.`, reason(stall.why));
+  // A list takes a listed step only when shownState says it is that kind. A listed id with no step in the plan stays.
+  const holds = (id, k) => !byId.has(id) || shownState(byId.get(id)) === k;
   const stl = stall.steps.filter((x) => holds(x.id, "stalled")), pzd = stall.paused.filter((id) => holds(id, "paused"));
-  const items = stall.items, n = stl.length + (items ? items.length : 0);
-  const title = (id) => { const s = steps.find((x) => x.id === id); return s && s.title ? s.title : "Untitled step"; };
-  const head = n
-    ? `<div class="sth"><h3>${rg("stalled")}Stalled: <span class="num">${n}</span></h3><span class="lead">No live lane and no open pull request. Triage resumes, pauses or closes each.</span></div>`
-    : items ? `<div class="sth calm"><h3>${rg("done")}No stalled step</h3></div>`
-    : `<div class="sth calm"><h3>No step is stalled</h3></div>`;
+  const act = steps.filter((s) => shownState(s) === "active"), items = stall.items;
   const fix = (x) => {
     const marks = Array.isArray(x.fix) ? x.fix.filter((m) => typeof m === "string" && m) : typeof x.fix === "string" && x.fix !== "todo" ? [x.fix] : [];
     if (marks.length) return `<span class="fx land">done: landed in ${esc(marks.join(", "))}</span>`;
     return Object.prototype.hasOwnProperty.call(stall.bad, x.id) ? `<span class="fx bad">Pause not counted: ${esc(stall.bad[x.id])}.</span>` : "";
   };
-  const stepRows = stl.map((x) => `<li><span class="k"><span class="id">${esc(x.id)}</span></span><span><button type="button" class="tx" data-go="${esc(x.id)}">${esc(title(x.id))}</button>${fix(x)}</span></li>`).join("");
+  const stlRows = (ui.stallAll ? stl : stl.slice(0, STALL_SHOWN)).map((x) => stepLine("stl", "stalled", x.id, x.id, fix(x))).join("");
+  const more = stl.length > STALL_SHOWN ? `<li class="more"><button type="button" class="morelink" data-stall-more>${ui.stallAll ? "Show fewer stalled steps" : `Show ${stl.length - STALL_SHOWN} more stalled steps`}</button></li>` : "";
+  const actRows = act.map((s) => stepLine("act", "active", s.id, [s.id, ...laneOf(s.id)].join(", "))).join("");
+  const pzRows = pzd.map((id) => {
+    const p = (byId.get(id) || {}).paused || {}, at = when(p.at), who = DECIDES[p.decides];
+    const line = [who ? who + " decides" : "", at ? `paused <span class="num">${esc(fmt(at.toISOString()))}</span>` : ""].filter(Boolean).join("; ");
+    return stepLine("pzd", "paused", id, id, (p.why ? `<span class="fx why">${esc(p.why)}</span>` : "") + (line ? `<span class="fx">${line}</span>` : ""));
+  }).join("");
+  const counts = [act.length ? act.length + " in progress" : "", pzd.length ? pzd.length + " paused" : ""].filter(Boolean).join(", ");
+  const lead = stl.length ? `<p class="wlead"><b>${stl.length} stalled</b>: no live lane and no open pull request. Triage resumes, pauses or closes each.</p>`
+    : '<p class="wlead">No step is stalled.</p>';
+  const body = stlRows + more + actRows + pzRows;
+  const itemHead = '<h4>Waiting items whose lane is gone</h4>';
   const itemPart = !items
-    ? `<h4>Waiting items</h4><ul><li class="unkrow"><span class="unk"><span class="rg unk" aria-hidden="true"></span> not read: no item carries its lane yet</span>`
+    ? `${itemHead}<ul><li class="unkrow"><span class="rg">${RING}</span><span class="unk">Not read: no item carries its lane yet</span>`
       + (reason(stall.itemsWhy) ? `<details><summary>What the build said</summary><pre>${esc(reason(stall.itemsWhy))}</pre></details>` : "") + "</li></ul>"
-    : items.length ? `<h4>Waiting items</h4><ul>${items.map((it) => `<li class="it"><span class="k"><span>Item <span class="num">${esc(it.n)}</span></span></span><span>Answer routed to <span class="ln">${esc(it.lane)}</span>; lane gone</span></li>`).join("")}</ul>` : "";
-  const stepPart = stl.length ? (items && !items.length ? `<ul>${stepRows}</ul>` : `<h4>Steps</h4><ul>${stepRows}</ul>`) : "";
-  const pz = pzd.length
-    ? `<details class="pz"${n ? "" : " open"}><summary>${rg("paused")}Paused: <span class="num">${pzd.length}</span></summary><ul>${pzd.map((id) => {
-      const p = (steps.find((x) => x.id === id) || {}).paused || {}, at = when(p.at), who = DECIDES[p.decides];
-      const line = [who ? who + " decides" : "", at ? `paused <span class="num">${esc(fmt(at.toISOString()))}</span>` : ""].filter(Boolean).join("; ");
-      return `<li><span class="k"><span class="id">${esc(id)}</span></span><span><button type="button" class="tx" data-go="${esc(id)}">${esc(title(id))}</button>${p.why ? `<span class="fx why">${esc(p.why)}</span>` : ""}${line ? `<span class="fx">${line}</span>` : ""}</span></li>`;
-    }).join("")}</ul></details>`
-    : "";
-  return `<section class="stall${n ? " hot" : ""}" id="stBand" aria-label="Stalled steps">${head}${stepPart}${n || !items ? itemPart : ""}${pz}</section>`;
+    : items.length ? `${itemHead}<ul>${items.map((it) => `<li class="wi"><span>Item <span class="num">${esc(it.n)}</span></span><span>Answer routed to <span class="ln">${esc(it.lane)}</span>; lane gone</span></li>`).join("")}</ul>` : "";
+  return head(counts ? `<span class="cts">${counts}</span>` : "") + lead + (body ? `<ul>${body}</ul>` : '<p class="wlead">No step is in progress.</p>') + itemPart;
+}
+function renderWip() {
+  const n = stall.steps ? stall.steps.filter((x) => !byId.has(x.id) || shownState(byId.get(x.id)) === "stalled").length : 0;
+  const tag = n ? `<span class="tag stl" role="img" aria-label="${n} stalled steps" title="${n} stalled steps">${GLY.stalled}<span class="num">${n}</span></span>` : "";
+  // A rebuild keeps an open Live work open.
+  const box = $("svWip"), liveOpen = !!box.querySelector("details.live[open]");
+  box.innerHTML = `<div class="whead"><h2>Work in progress</h2>${tag}</div>${wipSteps()}${liveWork()}`;
+  if (liveOpen) box.querySelector("details.live").open = true;
 }
 
-/* ---------- where you are ---------- */
-function renderNow() {
-  const cur = curPhase(), ss = byPhase(cur.k), c = tally(ss), done = c.done, act = c.act;
-  const tot = steps.length, tdone = steps.filter((s) => s.status === "done").length;
-  const active = workOrder(steps.filter((s) => s.status === "active")), nu = nextUp(), off = offTrack();
-  $("svNow").innerHTML = `
-  <div><h3>Phase${cur.none ? "" : ` <span class="num">${numbered().indexOf(cur) + 1}/${numbered().length}</span>`}</h3><div class="ph">${esc(cur.n)}</div>
-    <div class="lead">${[`<span class="num">${done}</span> of <span class="num">${ss.length}</span> done`, ...[[act, "in progress"], [c.stl, "stalled"], [c.pzd, "paused"], [c.blk, "blocked"]].filter((x) => x[0]).map((x) => `<span class="num">${x[0]}</span> ${x[1]}`)].map((g) => `<span class="grp">${g}</span>`).join(", ")}</div>
-    <div class="segbar" aria-hidden="true">${segs(c, ss.length)}</div>
-    <div class="lead">Whole plan <span class="num">${tdone}/${tot}</span> done</div></div>
-  <div><h3>Doing now</h3><ul>${active.map((s) => `<li>${["stalled", "paused"].includes(shownState(s)) ? rgl(shownState(s)) : rg("active")}<span class="id">${esc(s.id)}</span><button class="tx" type="button" data-go="${esc(s.id)}">${esc(s.title)}</button></li>`).join("") || '<li class="none">Nothing in progress. Pick the first step up next.</li>'}</ul></div>
-  <div><h3>Up next <span style="font-weight:400">in work order</span></h3><ol>${nu.map((s, i) => `<li><span class="ix">${i + 1}</span><span class="id">${esc(s.id)}</span><button class="tx" type="button" data-go="${esc(s.id)}">${esc(s.title)}</button></li>`).join("") || '<li class="none">Nothing left to start in this phase.</li>'}</ol></div>
-  <div class="offt"><h3>Off track <span class="num" style="color:${off.length ? "var(--holds)" : "var(--muted)"}">${off.length}</span></h3><ul>${off.map((o) => {
-    const s = steps.find((x) => x.id === o.id);
-    if (o.blocked) return `<li>${rgl("blocked")}<button class="tx" type="button" data-go="${esc(s.id)}">In ${esc(phaseName(phaseKey(s)))}: <span class="id">${esc(s.id)}</span> ${esc(s.title)}</button></li>`;
-    return `<li><span class="ic">${esc(o.k)}</span><span>${esc(o.t)}${s ? ` <button class="tx" type="button" data-go="${esc(s.id)}"><span class="id">${esc(s.id)}</span> ${esc(s.title)}</button>` : ""}</span></li>`;
-  }).join("") || '<li class="none">Nothing off track.</li>'}</ul></div>`;
-}
-
-function renderRail() {
-  const cur = curPhase(), shown = shownPhase();
-  $("svRail").innerHTML = PH.map((p) => {
-    const ss = byPhase(p.k), c = tally(ss), d = c.done;
-    const u = ss.filter(stepNew).length;
-    return `<button type="button" data-phase="${esc(p.k)}" aria-pressed="${p.k === shown}" aria-label="${esc(p.n)}: ${d} of ${ss.length} done${stallWords(c)}${p === cur && !p.none ? ", current phase" : ""}${u ? ", " + u + " updated since your last visit" : ""}"><span class="nm"><span>${esc(p.n)}${p === cur && !p.none ? '<span class="here" title="Current phase: the first with work left"></span>' : ""}</span><span class="nmr">${u ? countMark(u) : ""}<span class="num" aria-hidden="true">${d}/${ss.length}</span></span></span><span class="segbar" aria-hidden="true">${segs(c, ss.length)}</span></button>`;
-  }).join("");
-}
-
-/* ---------- number tiles ---------- */
-const ofCount = (n, t) => `${n}<small aria-hidden="true">/${t}</small><span class="sr"> of ${t}</span>`;
-function cullTiles(ci) {
-  if (!ci) return '<div class="none">No clean-up numbers saved yet.</div>';
-  const stop = cull.stopRule ? "Stop rule: " + cull.stopRule : "";
-  const rules = { debts: stop, decisions: stop, hooks: "Rule: hook lines only go down.", words: "Watched for regrowth." };
-  return CULL_KEYS.map((m, ki) => {
-    const sr = series(ci, m.k); if (!sr.length) return `<div class="tile"><span class="tl">${m.n}</span><span class="v">—</span></div>`;
-    const v = sr.map((x) => x.v), cur = v[v.length - 1], start = ci.base[m.k];
-    const markIx = ci.closeIx > 0 ? sr.findIndex((x) => x.i === ci.closeIx) : -1, key = "cleanup:" + ki;
-    return `<button type="button" class="tile" data-tile="${key}" aria-expanded="${ui.tiles.has(key)}">
-      <span class="tl">${m.n}</span>
-      <span class="row"><span class="v">${num(cur)}</span>${v.length > 1 ? delta(cur, start, { pctMode: true }) + delta(cur, v[v.length - 2]) : ""}</span>
-      ${v.length > 1 ? spark(v, { labels: sr.map((x) => x.label), markIx }) : '<span class="one">1 reading so far. The trend starts at the next measure.</span>'}
-      <span class="ft"><span>start <span class="num">${num(start)}</span></span><span>${v.length} reading${v.length === 1 ? "" : "s"}</span></span>
-      <span class="rule">${esc(rules[m.k] || "")} The % is against the start; ▲▼ is against the reading before.${markIx >= 0 && markIx < v.length - 1 ? " The dashed line is where the cull ended." : ""}</span></button>`;
-  }).join("");
-}
-function metaTiles(k) {
-  const data = phaseMeta(k), list = data && Array.isArray(data.metrics) ? data.metrics.filter((m) => m && typeof m === "object") : [];
-  if (!list.length) return '<div class="none">No numbers saved for this phase yet.</div>';
-  return list.map((m, i) => {
-    const of = typeof m.value === "string" && m.value.match(/^\s*(\d+)\s+of\s+(\d+)\s*$/);
-    const sr = Array.isArray(m.series) ? m.series.filter(isNum) : [];
-    const tNum = m.target != null && /^\s*\d+(\.\d+)?\s*$/.test(String(m.target)) ? +m.target : null;
-    let viz;
-    if (sr.length > 1) {
-      const cur = isNum(m.value) ? m.value : sr[sr.length - 1], downGood = tNum != null ? cur > tNum : true;
-      viz = spark(sr, { labels: sr.map((_, j) => "Reading " + (j + 1)) }) + `<span class="ft"><span>was <span class="num">${num(sr[0])}</span></span>${delta(sr[sr.length - 1], sr[sr.length - 2], { downGood, neutral: tNum == null })}</span>`;
-    } else if (of) {
-      const n = +of[1], t = +of[2];
-      viz = t > 0 && t <= 30 ? `<span class="meter" aria-hidden="true">${Array.from({ length: t }, (_, j) => `<i class="${j < n ? "on" : ""}"></i>`).join("")}</span><span class="ft"><span>${Math.max(t - n, 0)} to go</span><span>1 reading</span></span>` : `<span class="one">${Math.max(t - n, 0)} to go.</span>`;
-    } else if (isNum(m.value)) viz = '<span class="one">1 reading so far. The trend starts at the next measure.</span>';
-    else viz = '<span class="one">No number yet.</span>';
-    const val = of ? ofCount(of[1], of[2]) : esc(num(m.value)), key = k + ":" + i;
-    const body = `<span class="tl">${esc(m.label || "Number")}</span><span class="row"><span class="v">${val}</span>${m.target != null && m.target !== "" ? `<span class="goal">goal ${esc(m.target)}</span>` : ""}</span>${viz}${m.rule ? `<span class="rule">${esc(m.rule)}</span>` : ""}`;
-    // A tile with no rule has nothing to open, so it is not a control.
-    return m.rule ? `<button type="button" class="tile" data-tile="${esc(key)}" aria-expanded="${ui.tiles.has(key)}">${body}</button>` : `<div class="tile">${body}</div>`;
-  }).join("");
-}
-
-/* ---------- steps ---------- */
-// A step is new when its updatedAt is later than the owner's last visit (VISIT, read once at load). The words show on the first marked row of a drawing; each later one is the dot.
-const stepNew = (s) => VISIT !== null && Date.parse(s.updatedAt) > VISIT;
-let stepWords = true;
-function stepMark(s) {
-  const full = "Updated since your last visit", first = stepWords;
-  stepWords = false;
-  return first ? '<span class="newmark" aria-hidden="true">Updated</span>' : `<span class="newmark dot" aria-hidden="true" title="${full}"></span>`;
-}
-// A step updated since the last visit draws open, and the done fold of its phase opens with it (the done list sorts the newest first, so it is at the top).
-// A press after that wins; a marked step in another phase shows when the owner opens that phase, and the phase rail counts it.
-steps.filter(stepNew).forEach((s) => { ui.open.add(s.id); if (s.status === "done") ui.folds.add(phaseKey(s)); });
-const countMark = (n) => `<span class="newmark ct" aria-hidden="true" title="${n} updated since your last visit">${n}</span>`;
-const landed = (id) => { const w = B && B.landed && B.landed[id]; return Array.isArray(w) && w.length ? w : null; };
-function stepRow(s, nextIds) {
-  const ni = nextIds.indexOf(s.id), lw = landed(s.id);
-  const stl = shownState(s) === "stalled", pzd = shownState(s) === "paused", isNew = stepNew(s);
-  const tags = [ni >= 0 ? `Next ${ni + 1}` : "", s.status === "blocked" ? "Blocked" : "", lw ? "Landed in " + lw.join(", ") : "", stl ? "Stalled" : "", pzd ? "Paused" : "", isNew ? "Updated since your last visit" : ""];
-  const d = when(s.updatedAt), open = ui.open.has(s.id), noteOpen = ui.notes.has(s.id), lbl = stl ? LBL.stalled : pzd ? LBL.paused : LBL[s.status] || LBL.todo;
-  return `<li class="${s.status}${stl ? " stl-row" : ""}${pzd ? " pzd-row" : ""}${open ? " open" : ""}" id="s-${esc(s.id)}">
-    <button type="button" class="rrow" data-row="${esc(s.id)}" aria-expanded="${open}" aria-label="${esc(s.id)}, ${lbl}: ${esc(s.title || "Untitled step")}${tags.filter(Boolean).length ? ". " + esc(tags.filter(Boolean).join(". ")) : ""}">${rg(stl ? "stalled" : pzd ? "paused" : s.status)}<span class="id">${esc(s.id)}</span><span class="ttl">${esc(s.title || "Untitled step")}</span>
-      <span class="meta">${tags[0] ? `<span class="tag next">${tags[0]}</span>` : ""}${tags[1] ? '<span class="tag blk">Blocked</span>' : ""}${lw ? `<span class="tag landed" title="Merged; waiting for triage to close the step">${esc(tags[2])}</span>` : ""}${stl ? `<span class="tag stl ic" role="img" aria-label="Stalled" title="Stalled: no live lane and no open pull request">${GLY.stalled}</span>` : ""}${pzd ? `<span class="tag pzd ic" role="img" aria-label="Paused" title="Paused: ${esc((s.paused || {}).why || "")}">${GLY.paused}</span>` : ""}${isNew ? stepMark(s) : ""}</span><span class="chev" aria-hidden="true">▶</span></button>
-    <div class="rbody"><dl>
-      <dt>Status</dt><dd>${lbl}</dd>
-      ${s.why ? `<dt>Why</dt><dd>${esc(s.why)}</dd>` : ""}
-      ${s.note ? `<dt>Note</dt><dd><div class="${noteOpen ? "" : "clamp"}">${esc(s.note)}</div>${String(s.note).length > 260 ? `<button type="button" class="more" data-more="${esc(s.id)}">${noteOpen ? "Show less" : "Show all"}</button>` : ""}</dd>` : ""}
-      ${s.ask ? `<dt>Ask</dt><dd><div class="ask"><span>${esc(s.ask)}</span><button type="button" class="copy" data-copy="${esc(s.ask)}">Copy</button></div></dd>` : ""}
-      ${d ? `<dt>When</dt><dd><span class="num" style="font-size:13px">${esc(fmt(d.toISOString()))}</span></dd>` : ""}
-    </dl></div></li>`;
-}
-function pager(scope, page, pages, total, noun) {
-  if (pages <= 1) return "";
-  return `<div class="pager"><button type="button" data-pg="prev" data-scope="${scope}" ${page <= 0 ? "disabled" : ""}>← Previous</button>
-    <span class="pc">Page <span class="num">${page + 1}</span> of <span class="num">${pages}</span><span> · ${total} ${noun}</span></span>
-    <button type="button" data-pg="next" data-scope="${scope}" ${page >= pages - 1 ? "disabled" : ""}>Next →</button></div>`;
-}
-const clampPage = (p, pages) => Math.max(0, Math.min(p, pages - 1));
-const defaultPage = (list) => { const ix = list.findIndex((s) => s.status !== "done"); return ix < 0 ? 0 : Math.floor(ix / pageSize()); };
-
-function renderPhase() {
-  stepWords = true;
-  const k = shownPhase(), p = PH.find((x) => x.k === k), ss = byPhase(k);
-  const open = openList(k), done = doneList(k), d = done.length, c = tally(ss);
-  const nextIds = nextUp().map((s) => s.id), size = pageSize();
-  const pages = Math.max(1, Math.ceil(open.length / size));
-  if (ui.page[k] == null) ui.page[k] = defaultPage(open);
-  const pg = ui.page[k] = clampPage(ui.page[k], pages);
-  const du = done.filter(stepNew).length, dPages = Math.max(1, Math.ceil(d / size)), dpg = ui.donePage[k] = clampPage(ui.donePage[k] || 0, dPages);
-  let asof = "", foot = "", tiles = "";
-  if (k === "cleanup") {
-    const ci = cullInfo(); tiles = cullTiles(ci);
-    if (ci) asof = ["Clean-up numbers", cull.closed ? "cull ended " + cull.closed : "", ci.batches.length ? "latest reading: " + ci.last.label : "no batch reported yet"].filter(Boolean).map(esc).join(" · ")
-      + (cull.note ? ` <button type="button" class="howto" data-how aria-expanded="${ui.how}">${ui.how ? "Hide how these are counted" : "How these are counted"}</button>` : "");
-  } else {
-    const pd = phaseMeta(k); tiles = metaTiles(k); asof = pd && pd.asOf ? esc(pd.asOf) : ""; foot = pd && pd.foot ? esc(pd.foot) : "";
+/* ---------- Recently landed: the live file's merged landedPulls rows, newest merge first ---------- */
+function renderLanded() {
+  const w = (B && B.live) || {}, rows = w.landedPulls;
+  const head = (extra) => `<div class="bx-h"><h2>Recently landed</h2>${extra}</div>`;
+  if (!Array.isArray(rows)) {
+    // A live file the build could not use has no pulls list here; one it used may still have no landed list.
+    const [plain, why] = !w.read ? ["this page holds no roadmap build yet", "unknown (this page's build holds no live read)"]
+      : Array.isArray(w.pulls) ? ["the live file holds no landed list", "unknown (the live file has no landedPulls list)"]
+      : [/^unknown \(no --live file/.test(w.read) ? "the build had no live file" : "the build could not read the live file", w.read];
+    $("svLanded").innerHTML = head(`<span class="asof unk">${RING} not read</span>`) + notRead(`Not read: ${plain}, so the last merged pull requests are not known.`, reason(why));
+    return;
   }
-  // "Phase 13" for steps with no phase would be false, so that group is headed by its name alone.
-  const n = numbered().indexOf(p) + 1;
-  $("svPhases").innerHTML = `<section class="box phase" id="p-${p.none ? "none" : esc(k)}" aria-label="${p.none ? "No phase" : `Phase ${n}, ${esc(p.n)}`}">
-    <div class="ph-head"><h3>${p.none ? "No phase" : `Phase ${n}<span class="sr">, ${esc(p.n)}</span>`}</h3><div class="prog"><span class="num" aria-hidden="true">${d}/${ss.length}</span><span class="sr">${d} of ${ss.length} steps done${stallWords(c)}</span><div class="segbar" aria-hidden="true">${segs(c, ss.length)}</div></div></div>
-    ${asof ? `<div class="asof">${asof}</div>` : ""}
-    ${k === "cleanup" && ui.how && cull && cull.note ? `<div class="howbody">${esc(cull.note)}</div>` : ""}
-    <div class="tiles">${tiles}</div>
-    ${foot ? `<div class="foot">${foot}</div>` : ""}
-    <div class="hint"><span>${open.length} open step${open.length === 1 ? "" : "s"}, in work order</span><span>Read only</span></div>
-    <ul class="rsteps">${open.slice(pg * size, (pg + 1) * size).map((s) => stepRow(s, nextIds)).join("") || `<li class="noneyet">${ss.length ? "Every step in this phase is done." : "No steps in this phase yet."}</li>`}</ul>
-    ${pager("open", pg, pages, open.length, "open steps")}
-    ${d ? `<div class="donefold${ui.folds.has(k) ? " open" : ""}"><button type="button" class="fold" data-fold="${esc(k)}" aria-expanded="${ui.folds.has(k)}"><span class="chev" aria-hidden="true">▶</span><span><span class="num">${d}</span> done${du ? `<span class="sr">, ${du} updated since your last visit</span>` : ""}</span>${du ? countMark(du) : ""}</button>
-      <div class="fb"><ul class="rsteps">${done.slice(dpg * size, (dpg + 1) * size).map((s) => stepRow(s, nextIds)).join("")}</ul>${pager("done", dpg, dPages, d, "done")}</div></div>` : ""}
-  </section>`;
-}
-
-/* ---------- side cards ---------- */
-function trendCard() {
-  const ci = cullInfo(); if (!ci || ci.pts.length < 2) return "";
-  return `<section class="box"><header><h3>Clean-up numbers over time</h3><span class="lbl">${ci.pts.length} readings</span></header>
-    <div class="trend">${CULL_KEYS.map((m) => { const sr = series(ci, m.k); if (sr.length < 2) return ""; const v = sr.map((x) => x.v), cur = v[v.length - 1];
-      const markIx = ci.closeIx > 0 ? sr.findIndex((x) => x.i === ci.closeIx) : -1;
-      return `<div class="trow"><span class="k">${m.n}</span>${spark(v, { w: 160, labels: sr.map((x) => x.label), markIx })}<span class="r"><span class="num">${num(cur)}</span>${delta(cur, ci.base[m.k], { pctMode: true })}</span></div>`; }).join("")}</div>
-    <div class="legend">${ci.closeIx > 0 && ci.closeIx < ci.pts.length - 1 ? "<span><i></i>cull ended</span>" : ""}<span>% against the start · down is good</span></div></section>`;
-}
-function burnCard() {
-  if (!steps.length) return "";
-  const today = new Date(), days = [];
-  for (let i = 4; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); days.push(d); }
-  const keys = days.map(dayKey);
-  const doneK = steps.filter((s) => s.status === "done").map((s) => { const d = when(s.updatedAt); return d ? dayKey(d) : ""; });
-  const touched = keys.map((k) => steps.filter((s) => { const d = when(s.updatedAt); return d && dayKey(d) === k; }).length);
-  const cum = keys.map((k) => doneK.filter((x) => x <= k).length);
-  const W = 300, H = 110, max = Math.max(steps.length, 1), bw = W / days.length, tmax = Math.max(...touched, 1);
-  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Steps done by day">`;
-  [0, .5, 1].forEach((f) => { const y = H - 16 - (H - 26) * f; s += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/>`; });
-  days.forEach((d, i) => {
-    const x = i * bw + bw / 2, hC = (H - 26) * cum[i] / max, hT = (H - 26) * 0.45 * touched[i] / tmax;
-    s += `<rect x="${x - 14}" y="${H - 16 - hC}" width="12" height="${Math.max(hC, 1)}" rx="2" fill="var(--acc)"/>`;
-    s += `<rect x="${x + 2}" y="${H - 16 - hT}" width="12" height="${Math.max(hT, 1)}" rx="2" fill="var(--faint)"/>`;
-    s += `<text x="${x - 8}" y="${H - 19 - hC}" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="var(--mono)">${cum[i]}</text>`;
-    s += `<text x="${x}" y="${H - 3}" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="var(--mono)">${d.toLocaleDateString("en-US", { timeZone: CT, weekday: "short" })}</text>`;
-    s += `<rect x="${i * bw}" y="0" width="${bw}" height="${H}" fill="transparent" data-tip="${esc(dayLabel(d))}: ${cum[i]} done in total · ${touched[i]} steps changed that day"/>`;
+  // A row with no merged flag is not shown as landed, and is counted. A row with no merge time sits last.
+  const merged = rows.filter((r) => r.merged === true), noFlag = rows.filter((r) => r.merged === undefined).length;
+  const at = (r) => when(r.mergedAt);
+  const ordered = [...merged.filter(at).sort((a, b) => at(b) - at(a) || b.number - a.number), ...merged.filter((r) => !at(r)).sort((a, b) => b.number - a.number)].slice(0, LANDED_KEPT);
+  const view = ui.landedAll ? ordered : ordered.slice(0, LANDED_SHOWN);
+  const title = (r) => (!isText(r.title) ? `<span class="unk">${RING} title not read</span>`
+    : /^https:\/\//.test(r.url || "") ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>` : `<span class="lt">${esc(r.title)}</span>`);
+  const row = (r) => `<li class="lrow"><span class="when">${at(r) ? esc(hm(at(r))) : RING}</span> <span class="pn">#${esc(r.number)}</span> ${title(r)}</li>`;
+  const groups = [];
+  view.filter(at).forEach((r) => {
+    const k = dayKey(at(r)); let g = groups[groups.length - 1];
+    if (!g || g.k !== k) { g = { k, label: dayLabel(at(r)), rows: [] }; groups.push(g); }
+    g.rows.push(r);
   });
-  s += "</svg>";
-  return `<section class="box"><header><h3>Steps done, running total</h3><span class="lbl"><span class="num" aria-hidden="true">${cum[cum.length - 1]}/${steps.length}</span><span class="sr">${cum[cum.length - 1]} of ${steps.length} steps</span></span></header>
-    <div class="burn">${s}</div><div class="legend"><span><span class="dot"></span> done so far</span><span><span class="dot" style="background:var(--faint)"></span> steps changed that day</span></div></section>`;
-}
-function feedCard(n = 8) {
-  const recent = steps.filter((s) => when(s.updatedAt)).sort((a, b) => when(b.updatedAt) - when(a.updatedAt)).slice(0, n);
-  if (!recent.length) return "";
-  return `<section class="box"><header><h3>Latest changes</h3><span class="lbl">${esc(dayLabel(new Date()))}</span></header>
-    <ul class="feed">${recent.map((s) => `<li><span class="when">${esc(fresh(s.updatedAt) ? timeLabel(when(s.updatedAt)) : ago(s.updatedAt))}</span>${rgl(shownState(s))}<span><button type="button" class="lnk" data-go="${esc(s.id)}"><span class="id">${esc(s.id)}</span> ${esc(s.title)}</button></span></li>`).join("")}</ul>
-    <button type="button" class="morelink" data-view-go="log">All changes by day →</button></section>`;
-}
-function renderSide() {
-  $("svSide").innerHTML = (shownPhase() === "cleanup" ? trendCard() : "") + feedCard() + burnCard();
-  $("svSide2").innerHTML = trendCard() + burnCard();
+  const days = groups.map((g) => `<div class="day"><h3>${esc(g.label)}</h3><ul>${g.rows.map(row).join("")}</ul></div>`).join("");
+  const untimed = view.filter((r) => !at(r));
+  const rest = untimed.length ? `<div class="day"><h3><span class="unk">${RING} Merge time not read</span></h3><ul>${untimed.map(row).join("")}</ul></div>` : "";
+  const fold = ordered.length > LANDED_SHOWN ? `<button type="button" class="morelink" data-landed-more>${ui.landedAll ? "Show fewer" : `Show the other ${ordered.length - LANDED_SHOWN}`}</button>` : "";
+  const read = when(w.read), stampAt = read ? `<span class="asof">read <span class="num">${esc(fmt(read.toISOString()))}</span></span>` : "";
+  $("svLanded").innerHTML = head(`<span class="ct">last ${LANDED_KEPT}</span>${stampAt}`)
+    + (ordered.length ? `<p class="bx-lead">Merged pull requests, newest first. An older one drops off as a new one lands.</p>${days}${rest}${fold}` : '<p class="bx-lead">No merged pull request is in the live file.</p>')
+    + (noFlag ? `<p class="bx-lead unk">${RING} Not listed: ${noFlag} closed pull request${noFlag === 1 ? "" : "s"} with no merged flag.</p>` : "");
 }
 
-/* ---------- changes view ---------- */
-function renderLog() {
-  const ev = steps.filter((s) => when(s.updatedAt)).map((s) => ({ d: when(s.updatedAt), s })).sort((a, b) => b.d - a.d);
-  if (!ev.length) { $("svDays").innerHTML = '<section class="box"><p class="lead">No changes recorded yet.</p></section>'; return; }
-  const perDay = {}; ev.forEach((e) => { const k = dayKey(e.d); perDay[k] = (perDay[k] || 0) + 1; });
-  const size = pageSize(), pages = Math.max(1, Math.ceil(ev.length / size)), pg = ui.logPage = clampPage(ui.logPage, pages);
-  const slice = ev.slice(pg * size, (pg + 1) * size), before = pg > 0 ? dayKey(ev[pg * size - 1].d) : null;
-  const groups = []; slice.forEach((e) => { const k = dayKey(e.d); let g = groups[groups.length - 1]; if (!g || g.k !== k) { g = { k, d: e.d, list: [] }; groups.push(g); } g.list.push(e); });
-  $("svDays").innerHTML = `<section class="box">${groups.map((g, gi) => {
-    const all = ev.filter((e) => dayKey(e.d) === g.k), nd = all.filter((e) => e.s.status === "done").length, cont = gi === 0 && before === g.k;
-    return `<div class="day"><h3><span>${esc(dayLabel(g.d))}${cont ? ' <span class="lbl">continued</span>' : ""}</span><span class="lbl">${perDay[g.k]} change${perDay[g.k] === 1 ? "" : "s"}${nd ? ` · <span style="color:var(--good)">${nd} done</span>` : ""}</span></h3>
-    ${g.list.map((e) => { const s = e.s;
-      return `<div class="ev ${s.status}"><span class="when">${esc(timeLabel(e.d))}</span>${rgl(shownState(s))}<div><button type="button" class="lnk" data-go="${esc(s.id)}"><span class="id">${esc(s.id)}</span> <span class="t">${esc(s.title)}</span></button>
-        <div class="gist">${esc(firstSentence(s.note) || firstSentence(s.why))}</div></div></div>`; }).join("")}</div>`;
-  }).join("")}${pager("log", pg, pages, ev.length, "changes")}</section>
-  <p class="lead">Each step shows once, on the day it last changed.</p>`;
+/* ---------- Open items: every step not done, newest update first ---------- */
+function stepRow(s) {
+  const st = shownState(s), lw = landedMarks(s.id), isNew = stepNew(s), open = ui.open.has(s.id), d = when(s.updatedAt);
+  const lbl = LBL[st] || "Status not known", note = s.note ? String(s.note) : "", long = note.length > NOTE_CLAMP, shut = !ui.notes.has(s.id);
+  const tags = [lw ? "Landed in " + lw.join(", ") : "", isNew ? "Updated since your last visit" : ""].filter(Boolean);
+  const waits = (Array.isArray(s.blockedBy) ? s.blockedBy : [s.blockedBy]).filter(isText);
+  const updated = d ? `updated <span class="num">${esc(fmt(d.toISOString()))}</span>` : "update time unknown";
+  return `<li class="${st}${open ? " open" : ""}" id="s-${esc(s.id)}">`
+    + `<button type="button" class="orow" data-row="${esc(s.id)}" aria-expanded="${open}" aria-label="${esc(s.id)}, ${lbl}: ${esc(titleOf(s))}${tags.length ? ". " + esc(tags.join(". ")) : ""}">${rgl(st)}`
+    + `<span><span class="ttl">${esc(titleOf(s))}</span><span class="osub"><span class="id">${esc(s.id)}</span>, ${updated}</span></span>`
+    + `<span class="meta">${lw ? `<span class="tag landed" title="Merged; waiting for triage to close the step">${esc(tags[0])}</span>` : ""}${isNew ? stepMark() : ""}</span><span class="chev" aria-hidden="true">▶</span></button>`
+    + (long ? `<div class="onote"><div class="${shut ? "clamp" : ""}">${esc(note)}</div><button type="button" class="more" data-more="${esc(s.id)}">${shut ? "Show all" : "Show less"}</button></div>` : "")
+    + `<div class="obody"><dl><dt>Status</dt><dd>${GLY[st] ? lbl : `<span class="unk">${RING} not known${s.status ? ": " + esc(s.status) : ""}</span>`}</dd>`
+    + (s.why ? `<dt>Why</dt><dd>${esc(s.why)}</dd>` : "")
+    + (waits.length ? `<dt>Waits on</dt><dd>${waits.map((x) => `<span class="id">${esc(x)}</span>`).join(", ")}</dd>` : "")
+    + (note && !long ? `<dt>Note</dt><dd><div class="note">${esc(note)}</div></dd>` : "")
+    + (s.ask ? `<dt>Ask</dt><dd><div class="ask"><span>${esc(s.ask)}</span><button type="button" class="copy" data-copy="${esc(s.ask)}">Copy</button></div></dd>` : "")
+    + `<dt>When</dt><dd>${d ? `<span class="num">${esc(fmt(d.toISOString()))}</span>` : "unknown"}</dd>`
+    + "</dl></div></li>";
 }
-
-/* ---------- reference view ---------- */
-function renderRef() {
-  const copyBlock = (text) => `<div class="ask"><span>${esc(text)}</span><button type="button" class="copy" data-copy="${esc(text)}">Copy</button></div>`;
-  const tp = (key, id, title, sub, body) => `<div class="tp${ui.tps.has(key) ? " open" : ""}"><button type="button" data-tp="${esc(key)}" aria-expanded="${ui.tps.has(key)}"><span class="id">${esc(id)}</span><span>${esc(title)}<span class="sm">${esc(sub)}</span></span><span class="chev" aria-hidden="true">▶</span></button><div class="tb">${body}</div></div>`;
-  const a = advisor;
-  let guide;
-  if (!a) guide = '<p class="lead">No hand-off guide saved yet.</p>';
-  else {
-    const setup = Array.isArray(a.setup) ? a.setup : [], each = Array.isArray(a.each) ? a.each : [];
-    guide = (setup.length ? tp("g1", "1", "Set up once", `${setup.length} steps`, `<ol>${setup.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`) : "")
-      + (each.length ? tp("g2", "2", "Every time", `${each.length} habits`, `<ol>${each.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`) : "")
-      + (a.prompt ? tp("g3", "3", "Project instructions", "The advisor guide, ready to paste", copyBlock(a.prompt)) : "");
-  }
-  const list = Array.isArray(topics) ? topics : [];
-  const tbody = (t) => `<ul>${(Array.isArray(t.points) ? t.points : []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`
-    + (Array.isArray(t.blocks) ? t.blocks : []).filter((b) => b && b.text).map((b) => `${b.label ? `<div class="blbl">${esc(b.label)}</div>` : ""}${copyBlock(b.text)}`).join("")
-    + (() => { const l = (Array.isArray(t.sources) ? t.sources : []).filter((x) => x && /^https:\/\//.test(x.url || "")); return l.length ? `<div class="src"><span class="lbl">Sources:</span>${l.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label || x.url)}</a>`).join("")}</div>` : ""; })();
-  $("svRef").innerHTML = `<section class="box gcard"><header><h3>Hand-off guide</h3><span class="lbl">for a new advisor chat</span></header>${guide}</section>
-    <section class="box gcard"><header><h3>Reasoning topics</h3><span class="lbl"><span class="num">${list.length}</span> topics</span></header>
-    ${list.length ? list.map((t) => tp("t:" + t.id, t.id, t.title || "Topic", t.summary || "", tbody(t))).join("") : '<p class="lead">No topics saved yet.</p>'}</section>`;
+function pager(page, pages, total) {
+  if (pages <= 1) return "";
+  return `<div class="pager"><button type="button" data-pg="prev" ${page <= 0 ? "disabled" : ""}>← Previous</button>
+    <span class="pc">Page <span class="num">${page + 1}</span> of <span class="num">${pages}</span><span> · ${n0(total)} steps</span></span>
+    <button type="button" data-pg="next" ${page >= pages - 1 ? "disabled" : ""}>Next →</button></div>`;
 }
-
-/* ---------- records view: health, then the count and newest entries of each listed record kind ---------- */
-function renderRec() {
-  const link = (url, text) => (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : text);
-  const day = (iso) => { const d = when(iso); return d ? d.toLocaleDateString("en-US", { timeZone: CT, month: "short", day: "numeric" }) : ""; };
-  const health = B && Array.isArray(B.health) ? B.health : [], recs = B && Array.isArray(B.records) ? B.records : [];
-  $("svRec").innerHTML = `<section class="box gcard"><header><h3>Health</h3><span class="lbl">read when built</span></header>
-    ${health.length ? `<ul class="hl">${health.map((x) => `<li><span class="k">${esc(x.name)}</span><span${unknownRead(x.read) ? ' class="unk"' : ""}>${x.home ? link(x.url, `<span class="id">${esc(x.home)}</span>`) + ", changed at " : ""}<span class="num">${esc(unknownRead(x.read) ? reason(x.read) : x.read)}</span></span></li>`).join("")}</ul>`
-      : '<p class="lead unk">Health: not read. This page holds no roadmap build yet.</p>'}</section>`
-    + (recs.length ? recs.map((r) => `<section class="box gcard"><header><h3>${esc(r.name)}</h3><span class="lbl">${r.home ? `<span class="id">${esc(r.home)}</span>` : ""}</span></header>
-      ${r.count == null ? `<p class="lead unk">${esc(reason(r.why || "not read"))}</p>`
-        : `<div class="count">${r.count}</div>${r.newest.length ? `<div class="asof">Newest ${r.newest.length}</div><ul class="rc">${r.newest.map((n) => `<li><span class="when">${esc(day(n.added))}</span><span>${link(n.url, esc(n.title))}<span class="nm">${esc(n.name)}</span></span></li>`).join("")}</ul>${r.newestWhy ? `<p class="asof">${esc(r.newestWhy)}</p>` : ""}` : (r.newestWhy ? `<p class="lead unk">Newest: ${esc(reason(r.newestWhy))}</p>` : '<p class="lead">No entry has a commit yet.</p>')}`}
-      </section>`).join("")
-      : '<section class="box gcard"><p class="lead unk">Records: not read. This page holds no roadmap build yet.</p></section>');
+const matching = () => {
+  const q = ui.find.trim().toLowerCase();
+  return q ? openItems.filter((s) => [s.id, s.title, s.note].some((v) => typeof v === "string" && v.toLowerCase().includes(q))) : openItems;
+};
+// The list and its pager are drawn apart from the Find field, so a keystroke keeps the field's focus.
+function renderList() {
+  const list = matching(), pages = Math.max(1, Math.ceil(list.length / PAGE_ROWS));
+  ui.page = Math.max(0, Math.min(ui.page, pages - 1));
+  stepWords = true;
+  $("svOL").innerHTML = list.length ? `<ul class="ol">${list.slice(ui.page * PAGE_ROWS, (ui.page + 1) * PAGE_ROWS).map(stepRow).join("")}</ul>${pager(ui.page, pages, list.length)}`
+    : '<div class="unkline"><span>No open item matches.</span><button type="button" class="btn alt" data-find-clear>Clear</button></div>';
+  const all = `in all ${n0(openItems.length)} steps`;
+  $("ohits").textContent = ui.find.trim() ? `${n0(list.length)} match${list.length === 1 ? "" : "es"} ${all}` : all;
 }
-
 /* ---------- no roadmap ---------- */
 // The repo's name is the page's identity name (meta/page); with none, "this repo".
 const askText = () => {
@@ -5787,107 +5442,71 @@ function noRoadmap() {
   const said = steps0 ? reason(steps0.read) : "This page holds no roadmap build yet.";
   const why = B && D === null ? "This repo has no roadmap yet, so the build had no steps to read. Your questions are not affected."
     : "No roadmap has been built into this page yet, so there are no steps to show. Your questions are not affected.";
-  return `<section class="box nob"><h3><span class="rg unk" aria-hidden="true"></span>Plan: unknown</h3>
+  return `<div class="nob"><h2><span class="rg unk" aria-hidden="true"></span>Open items: unknown</h2>
     <p>${why}</p>
     <details><summary>What the build said</summary><pre>${esc(said)}</pre></details>
     <button type="button" class="btn alt" data-ask>Copy the ask to start a roadmap</button>
-    <textarea id="svAsk" rows="4" readonly hidden aria-label="The ask to start a roadmap"></textarea></section>`;
+    <textarea id="svAsk" rows="4" readonly hidden aria-label="The ask to start a roadmap"></textarea></div>`;
+}
+function renderOpen() {
+  const el = $("svOpen");
+  if (!hasData) { el.innerHTML = noRoadmap(); return; }
+  const c = {};
+  openItems.forEach((s) => { const k = shownState(s); c[k] = (c[k] || 0) + 1; });
+  const mix = [[c.todo, "to do"], [c.active, stall.steps ? "in progress" : "in progress or stalled"], [c.stalled, "stalled"], [c.paused, "paused"], [c.blocked, "blocked"], [c.folded, "folded"], [c.unknown, "status not known"]]
+    .filter((x) => x[0]).map((x) => `${n0(x[0])} ${x[1]}`).join(", ");
+  el.innerHTML = `<div class="bx-h"><h2>Open items</h2><span class="ct num">${n0(openItems.length)}</span>${mix ? `<span class="mix">${mix}</span>` : ""}</div>`
+    + (openItems.length ? '<div class="ofind"><label for="ofq">Find</label><input id="ofq" type="search" placeholder="Id, title or note"><span class="hits" id="ohits"></span></div><div id="svOL"></div>'
+      : '<p class="bx-lead">No step is open.</p>');
+  if (openItems.length) renderList();
 }
 
-/* ---------- views ---------- */
-const VIEWS = [["plan", "Plan"], ["log", "Changes"], ["ref", "Reference"], ["rec", "Records"]];
-const NOPLAN = (what) => `<section class="box"><p class="lead">${what} appear here once the plan can be read.</p></section>`;
-function renderPlan() { if (!hasData) return; renderNow(); renderRail(); renderPhase(); renderSide(); renderLog(); }
-function setView(v) {
-  ui.view = v;
-  root.querySelectorAll("[data-view]").forEach((b) => { b.setAttribute("aria-selected", String(b.dataset.view === v)); b.tabIndex = b.dataset.view === v ? 0 : -1; });
-  VIEWS.forEach(([k]) => { $("v-" + k).hidden = k !== v; });
-  saveView();
-}
+/* ---------- build, then actions ---------- */
 function build() {
-  root.innerHTML = `<div class="sv-head">${readAt()}</div>${stalledBand()}${liveWork()}${hasData ? '<section class="now" id="svNow" aria-label="Where the plan stands"></section>' : ""}
-    <div class="views" role="tablist" aria-label="Status views">${VIEWS.map(([k, n]) => `<button type="button" role="tab" id="vt-${k}" data-view="${k}" aria-controls="v-${k}" aria-selected="false">${n}</button>`).join("")}</div>
-    <div class="sview" id="v-plan" role="tabpanel" aria-labelledby="vt-plan">${hasData ? '<nav class="prail" id="svRail" aria-label="Phases"></nav><div class="cols"><div id="svPhases"></div><aside class="side" id="svSide"></aside></div>' : noRoadmap()}</div>
-    <div class="sview" id="v-log" role="tabpanel" aria-labelledby="vt-log" hidden>${hasData ? '<div class="cols"><div id="svDays"></div><aside class="side" id="svSide2"></aside></div>' : NOPLAN("Changes")}</div>
-    <div class="sview" id="v-ref" role="tabpanel" aria-labelledby="vt-ref" hidden>${hasData ? '<div class="cols"><div id="svRef"></div><aside class="side"><section class="box"><header><h3>About this area</h3></header><p class="lead">Reference is not a phase. It holds the hand-off guide for a new advisor thread and the reasoning behind the plan. Steps point here; nothing here is a to-do.</p></section></aside></div>' : NOPLAN("The hand-off guide and topics")}</div>
-    <div class="sview" id="v-rec" role="tabpanel" aria-labelledby="vt-rec" hidden><div class="cols"><div id="svRec"></div><aside class="side"><section class="box"><header><h3>About this area</h3></header><p class="lead">Health and records are read from the repo when the page is built. Each card says the commit it read. A card that could not be read says why.</p></section></aside></div></div>`;
-  if (hasData) { renderPlan(); renderRef(); }
-  renderRec();
-  setView(ui.view);
+  root.innerHTML = `<div class="sv-head">${readAt()}</div><div class="lists">`
+    + '<section class="box wip" id="svWip" aria-label="Work in progress"></section>'
+    + '<section class="box landed" id="svLanded" aria-label="Recently landed"></section>'
+    + '<section class="box oi" id="svOpen" aria-label="Open items"></section></div>';
+  renderWip(); renderLanded(); renderOpen();
 }
-
-/* ---------- actions ---------- */
 function toast(msg) { const t = $("svToast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2800); }
 function copyText(txt, btn, fallback) {
   const label = btn.textContent;
   const ok = () => { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = label; }, 1400); };
   try { navigator.clipboard.writeText(txt).then(ok, fallback); } catch (e) { fallback(); }
 }
+// A work in progress title goes to its open item: the find box clears, the list turns to the step's page and its row opens.
 function goStep(id) {
-  const s = steps.find((x) => x.id === id); if (!s) return;
-  const k = phaseKey(s);
-  if (PH.some((p) => p.k === k)) ui.phase = k;
-  const size = pageSize();
-  if (s.status === "done") { ui.folds.add(k); ui.donePage[k] = Math.floor(doneList(k).findIndex((x) => x.id === id) / size); }
-  else ui.page[k] = Math.floor(openList(k).findIndex((x) => x.id === id) / size);
-  ui.open.add(id);
-  setView("plan"); renderPlan();
+  const ix = openItems.findIndex((s) => s.id === id);
+  if (ix < 0) { toast("That step is not among the open items."); return; }
+  ui.find = ""; ui.page = Math.floor(ix / PAGE_ROWS); ui.open.add(id);
+  $("ofq").value = ""; renderList();
   const li = document.getElementById("s-" + id);
-  if (li) { li.scrollIntoView({ behavior: "smooth", block: "center" }); const b = li.querySelector(".rrow"); if (b) b.focus({ preventScroll: true }); }
+  if (li) { li.scrollIntoView({ behavior: "smooth", block: "center" }); li.querySelector(".orow").focus({ preventScroll: true }); }
 }
 root.addEventListener("click", (e) => {
   const hit = (sel) => e.target.closest(sel);
+  const refocus = (sel) => { const b = root.querySelector(sel); if (b) b.focus({ preventScroll: true }); };
   let n;
   if ((n = hit("[data-ask]"))) { const ask = askText(); copyText(ask, n, () => { const box = $("svAsk"); box.value = ask; box.hidden = false; box.select(); toast("Select the text in the box and copy it."); }); return; }
   if ((n = hit("[data-copy]"))) { copyText(n.dataset.copy, n, () => { const sp = n.previousElementSibling; if (sp) { const r = document.createRange(); r.selectNodeContents(sp); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } toast("Selected. Copy it with your keyboard."); }); return; }
   if ((n = hit("[data-more]"))) { const id = n.dataset.more, c = n.previousElementSibling, shut = c.classList.toggle("clamp"); shut ? ui.notes.delete(id) : ui.notes.add(id); n.textContent = shut ? "Show all" : "Show less"; return; }
   if ((n = hit("[data-go]"))) { goStep(n.dataset.go); return; }
-  if ((n = hit("[data-view-go]"))) { setView(n.dataset.viewGo); window.scrollTo({ top: 0 }); return; }
-  if ((n = hit("[data-view]"))) { setView(n.dataset.view); return; }
-  if ((n = hit("[data-phase]"))) { ui.phase = n.dataset.phase; setView("plan"); renderPlan(); const f = [...root.querySelectorAll("[data-phase]")].find((b) => b.dataset.phase === ui.phase); if (f) f.focus(); return; }
+  if (hit("[data-stall-more]")) { ui.stallAll = !ui.stallAll; renderWip(); refocus("[data-stall-more]"); return; }
+  if (hit("[data-landed-more]")) { ui.landedAll = !ui.landedAll; renderLanded(); refocus("[data-landed-more]"); return; }
+  if (hit("[data-find-clear]")) { ui.find = ""; ui.page = 0; $("ofq").value = ""; renderList(); $("ofq").focus(); return; }
   if ((n = hit("[data-pg]"))) {
-    const sc = n.dataset.scope, dir = n.dataset.pg === "next" ? 1 : -1, k = shownPhase();
-    if (sc === "log") ui.logPage += dir; else if (sc === "done") ui.donePage[k] = (ui.donePage[k] || 0) + dir; else ui.page[k] = (ui.page[k] || 0) + dir;
-    if (sc === "log") renderLog(); else renderPhase();
-    const btn = root.querySelector(`[data-scope="${sc}"][data-pg="${n.dataset.pg}"]:not(:disabled)`) || root.querySelector(`[data-scope="${sc}"][data-pg]:not(:disabled)`);
-    if (btn) btn.focus({ preventScroll: true });
-    const top = sc === "log" ? $("svDays") : root.querySelector("#svPhases .rsteps");
-    if (top && top.getBoundingClientRect().top < 60) top.scrollIntoView({ block: "start" });
+    const dir = n.dataset.pg;
+    ui.page += dir === "next" ? 1 : -1; renderList();
+    refocus(root.querySelector(`[data-pg="${dir}"]:not(:disabled)`) ? `[data-pg="${dir}"]` : "[data-pg]:not(:disabled)");
+    const top = $("svOL"); if (top.getBoundingClientRect().top < 60) top.scrollIntoView({ block: "start" });
     return;
   }
-  if ((n = hit("[data-how]"))) { ui.how = !ui.how; renderPhase(); const x = root.querySelector("[data-how]"); if (x) x.focus(); return; }
-  if ((n = hit("[data-tile]"))) { const k = n.dataset.tile, o = n.getAttribute("aria-expanded") !== "true"; n.setAttribute("aria-expanded", String(o)); o ? ui.tiles.add(k) : ui.tiles.delete(k); return; }
-  const toggle = (btn, set, key) => { const p = btn.closest("li, .tp, .donefold"); const o = !p.classList.contains("open"); p.classList.toggle("open", o); btn.setAttribute("aria-expanded", String(o)); o ? set.add(key) : set.delete(key); };
-  if ((n = hit("[data-row]"))) { toggle(n, ui.open, n.dataset.row); return; }
-  if ((n = hit("[data-tp]"))) { toggle(n, ui.tps, n.dataset.tp); return; }
-  if ((n = hit("[data-fold]"))) { toggle(n, ui.folds, n.dataset.fold); return; }
+  if ((n = hit("[data-row]"))) { const li = n.closest("li"), o = !li.classList.contains("open"); li.classList.toggle("open", o); n.setAttribute("aria-expanded", String(o)); o ? ui.open.add(n.dataset.row) : ui.open.delete(n.dataset.row); }
 });
-// The view switch takes the arrow keys, as a tab row does.
-root.addEventListener("keydown", (e) => {
-  const t = e.target.closest && e.target.closest("[data-view]"); if (!t || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
-  e.preventDefault();
-  const at = VIEWS.findIndex(([k]) => k === t.dataset.view), nx = VIEWS[(at + (e.key === "ArrowRight" ? 1 : VIEWS.length - 1)) % VIEWS.length][0];
-  setView(nx); $("vt-" + nx).focus();
-});
-const tip = $("svTip");
-root.addEventListener("pointerover", (e) => { const el = e.target.closest && e.target.closest("[data-tip]"); if (!el) { tip.classList.remove("on"); return; } tip.textContent = el.dataset.tip; tip.classList.add("on"); });
-root.addEventListener("pointerleave", () => tip.classList.remove("on"));
-root.addEventListener("pointermove", (e) => { if (!tip.classList.contains("on")) return; const x = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8); tip.style.left = Math.max(8, x) + "px"; tip.style.top = (e.clientY + 14) + "px"; });
+root.addEventListener("input", (e) => { if (e.target.id === "ofq") { ui.find = e.target.value; ui.page = 0; renderList(); } });
 
-// Rows are measured once they show, so the first draw may change the page size: draw again then.
 let built = false;
-function shown() {
-  if (!built) { built = true; build(); if (hasData && measureRows()) { ui.page = phaseMap(); renderPlan(); } return; }
-  if (hasData && measureRows()) { ui.page = phaseMap(); renderPlan(); }
-}
-document.addEventListener("statusshown", shown);
-let lastSize = pageSize(), sizeT = null;
-window.addEventListener("resize", () => {
-  clearTimeout(sizeT);
-  sizeT = setTimeout(() => {
-    if (!built || $("sPanel").hidden || !hasData) return;
-    measureRows(); const n = pageSize(); if (n === lastSize) return; lastSize = n; ui.page = phaseMap(); renderPlan();
-  }, 150);
-});
+document.addEventListener("statusshown", () => { if (!built) { built = true; build(); } });
 })();
 </script>

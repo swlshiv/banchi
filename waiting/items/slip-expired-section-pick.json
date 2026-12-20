@@ -1,8 +1,14 @@
 {
   "added": "2026-12-19T20:11:00-06:00",
+  "closed": "2026-12-20T19:02:30Z",
   "context": "Goal: No fed card goes unrecorded.\nProblem (goal): the press takes no photo then and only shows a note, so a card can be fed and never recorded.\nBased on (notes): the asking session read the capture screen code: the press returns before it takes the photo.\nDeparts from: an expired pick shows a note on the Section row \u2014 stops the run until you choose.\nWaiting on: the slip fixes wait on your answer; the asking session builds nothing until then.",
   "home": "step capture-and-sale-slips",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-20T19:01:16.457Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 283,
   "options": [
     {
@@ -41,7 +47,7 @@
       "label": "Keep the note and count the drop"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Expired section pick: should the screen stop you?",
   "why": "A stop is the one way that cannot be missed."
 }
