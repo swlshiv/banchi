@@ -1,0 +1,75 @@
+{
+  "added": "2026-12-19T18:48:00-06:00",
+  "context": "Goal: See an item's details under the row you pressed, without a sheet covering the screen.\nProblem (goal): the screens are mocked but not built, and the look needs your yes first.\nBased on (read): docs/design/details-under-row/slabs-notes.md:4 \u2014 the mockup replaces the slab sheet with a panel under the pressed row.\nBased on (notes): the asking session drew the slab screen and the pricing photo; this session did not look at the pictures.\nDeparts from: the slab screen opens a sheet over the page \u2014 opens a panel under the pressed row.\nWaiting on: the asking session's build waits on your answer; it also asks in its own chat.",
+  "home": "step details-under-row-screens",
+  "kind": "decision",
+  "n": 280,
+  "options": [
+    {
+      "gain": "Details open under the row soon.",
+      "how": "The session builds both screens as the pictures show.",
+      "id": "yes-build-as-mocked",
+      "key": "a",
+      "label": "Yes, build as mocked",
+      "links": [
+        {
+          "label": "Slab row open, wide light",
+          "url": "https://github.com/swlshiv/banchi/blob/details-under-row-mockups/docs/design/details-under-row/slabs-open-1440-light.png"
+        },
+        {
+          "label": "Pricing photo open, wide light",
+          "url": "https://github.com/swlshiv/banchi/blob/details-under-row-mockups/docs/design/details-under-row/pricing-photo-open-1440-light.png"
+        },
+        {
+          "label": "All mockup pictures",
+          "url": "https://github.com/swlshiv/banchi/tree/details-under-row-mockups/docs/design/details-under-row"
+        }
+      ],
+      "lose": "Any change to the look comes after the build."
+    },
+    {
+      "gain": "The first build matches what you want.",
+      "how": "You say what to change, and the session redraws before it builds.",
+      "id": "no-change-the-mockups-first",
+      "key": "b",
+      "label": "No, change the mockups first",
+      "links": [
+        {
+          "label": "Slab row open, wide light",
+          "url": "https://github.com/swlshiv/banchi/blob/details-under-row-mockups/docs/design/details-under-row/slabs-open-1440-light.png"
+        },
+        {
+          "label": "Pricing photo open, wide light",
+          "url": "https://github.com/swlshiv/banchi/blob/details-under-row-mockups/docs/design/details-under-row/pricing-photo-open-1440-light.png"
+        },
+        {
+          "label": "All mockup pictures",
+          "url": "https://github.com/swlshiv/banchi/tree/details-under-row-mockups/docs/design/details-under-row"
+        }
+      ],
+      "lose": "The build waits for another round."
+    }
+  ],
+  "owner": "local_5b6cdeb9-961c-4cbb-ae5d-511e5b86f4c9",
+  "port": false,
+  "rank": 6,
+  "rankWhy": "A running design session waits on it before it builds.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Build the mockups",
+  "shown": [
+    {
+      "id": "yes-build-as-mocked",
+      "key": "a",
+      "label": "Yes, build as mocked"
+    },
+    {
+      "id": "no-change-the-mockups-first",
+      "key": "b",
+      "label": "No, change the mockups first"
+    }
+  ],
+  "status": "open",
+  "title": "Build the details-under-row screens as mocked?",
+  "why": "You already ruled that details open under the row, and the mockups draw that ruling."
+}

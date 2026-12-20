@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T18:31:00-06:00",
+  "closed": "2026-12-19T18:41:00-06:00",
   "context": "Goal: See every copy of a card while Mark sold stays where your hand expects it.\nProblem (goal): the fixed-size box hides some copies, and letting it grow would move the Mark sold button between cards.\nBased on (notes): the asking session reports how the box and the button behave today; this session did not read the screen's code.\nDeparts from: the copies list is a fixed box with no way to open all of it \u2014 adds a press that shows all copies below, or lets the list grow.\nWaiting on: the asking session's Inventory change waits on your answer; it also asks in its own chat.",
   "home": "step copies-list-fixed-box",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "Let the list grow by itself"
     }
   ],
-  "status": "open",
-  "title": "Should the copies list on Inventory keep its fixed-size box?",
-  "why": "It keeps the button you press most in one place, which your rule on things not moving asks for."
+  "status": "closed",
+  "title": "Copies box: the session kept today's fixed box",
+  "why": "Closed without your answer: the asking session kept today's box and changes nothing. Say so in its chat to reopen."
 }
