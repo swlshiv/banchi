@@ -71,7 +71,9 @@
     DELETE /boxes/<box>/sections?div=<k>   take out divider <k>, S's own, while it is the
                                            last and empty, or an empty one S put after a
                                            middle section: the capture screen's `U` after
-                                           `S` (UN-15). Moves no other
+                                           `S` (UN-15). Moves no other. `&leaving=1`: Capture
+                                           leaving the box, only if no card was ever
+                                           behind it
     POST   /pipeline/preflight             what a run would cost. FREE, creates no run
     POST   /pipeline/waiting               the photographed, unclaimed cards a spend over a
                                            selection would buy. FREE, decodes nothing
@@ -13372,7 +13374,24 @@ def do_open_section(box: int, payload: dict) -> dict:
     return body
 
 
-def do_close_section(box: int, div: Optional[str]) -> dict:
+def _states_before_moves(box: int) -> List[dict]:
+    """Box `box`'s saved state from before each move since a box of that number was deleted."""
+    store = Store()
+    since = next(
+        (e.get("at", "") for e in store.named_events(BOX_DELETED) if e.get("box") == box), ""
+    )
+    states = []
+    for event in store.named_events(SECTIONS_MOVED):
+        if event.get("at", "") < since:
+            continue
+        undo = event.get("undo") or {}
+        states.append((undo.get("boxes") or {}).get(str(box)))
+        states.append(undo.get("src") if event.get("box") == box else None)
+        states.append(undo.get("dst") if event.get("to_box") == box else None)
+    return [state for state in states if state]
+
+
+def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dict:
     """`DELETE /boxes/<box>/sections?div=<divider_key>`: take out the divider S made (UN-15).
 
     The capture screen's `U` after `S`. `div` is the key `POST /boxes/<box>/sections`
@@ -13380,7 +13399,10 @@ def do_close_section(box: int, div: Optional[str]) -> dict:
     one divider and moves no other. It refuses as 409 `divider_built_on` when `div` is not the
     last divider any more (a dividers-editor save came between) or a card on hand stands
     behind it. A missing or non-numeric `div` is a 400 `div_required`, and an unknown box a
-    404. Answers with the box row, as `POST` does."""
+    404. Answers with the box row, as `POST` does.
+
+    `&leaving=1` is the Capture screen leaving the box (D10): the divider goes only when it is
+    last, unnamed and no card was ever behind it, else the same 409."""
     try:
         key = master.as_order(div)
     except (TypeError, ValueError, master.BadSections):
@@ -13396,6 +13418,7 @@ def do_close_section(box: int, div: Optional[str]) -> dict:
         made = next(
             (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
         )
+        moved_from = _states_before_moves(box) if leaving else None
     except (files.StoreError, OSError, ValueError, sqlite3.Error):
         raise BadRequest(
             HTTPStatus.SERVICE_UNAVAILABLE, "history_unreadable",
@@ -13406,7 +13429,7 @@ def do_close_section(box: int, div: Optional[str]) -> dict:
         if inventory.box(box) is None:
             raise BadRequest(HTTPStatus.NOT_FOUND, "box_not_found", f"No box {box}.")
         try:
-            inventory.close_section(box, key, made)
+            inventory.close_section(box, key, made, moved_from)
         except master.DividerBuiltOn as exc:
             raise BadRequest(HTTPStatus.CONFLICT, "divider_built_on", str(exc)) from None
         return _box_row(inventory, box)
@@ -17665,8 +17688,11 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # UN-15: the capture screen's divider undo, aimed by `?div=<divider_key>`.
             match = _BOX_SECTIONS_RE.match(path)
             if match:
-                div = parse_qs(urlparse(self.path).query).get("div", [None])[0]
-                return self._json(HTTPStatus.OK, do_close_section(int(match.group(1)), div))
+                query = parse_qs(urlparse(self.path).query)
+                div = query.get("div", [None])[0]
+                leaving = query.get("leaving") == ["1"]
+                body = do_close_section(int(match.group(1)), div, leaving)
+                return self._json(HTTPStatus.OK, body)
             # D61's way back. It drops a held batch — and the buyer addresses in it — now
             # rather than in half an hour, which is what CLAUDE.md's hard rule asks of
             # anything that makes this process hold one. Answers a body rather than a 204,

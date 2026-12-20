@@ -1008,6 +1008,19 @@ def layout_before_s(made: Optional[dict], layout, div) -> Optional[List]:
     return None
 
 
+def _stood_behind(state: dict, div: float) -> bool:
+    """Whether a card stood behind divider `div` in a box's saved `{sections, keys}` state."""
+    dividers = [float(d) for d in state.get("sections") or []]
+    if div not in dividers:
+        return False
+    end = min((d for d in dividers if d > div), default=float("inf"))
+    # A key of None is a card from before the order key: it stands at its index.
+    return any(
+        div <= float(key.rsplit("/", 1)[1] if order is None else order) < end
+        for key, order in (state.get("keys") or {}).items()
+    )
+
+
 def divider_key(value) -> str:
     """The string a section name is keyed by: the divider's order key. An integer-valued key
     reads `31`, as every divider stored before the order key did, so no name is re-keyed."""
@@ -3907,7 +3920,9 @@ class Inventory:
             )
         return self.set_sections(entry.box, layout + [at])
 
-    def close_section(self, number, div, made: Optional[dict] = None) -> Tuple[int, ...]:
+    def close_section(
+        self, number, div, made: Optional[dict] = None, leaving: Optional[Sequence[dict]] = None
+    ) -> Tuple[int, ...]:
         """Take out the divider `div` (its order key) while it is the box's last divider and
         no card stands behind it. The capture screen's `U` after `S` (UN-15).
 
@@ -3929,6 +3944,11 @@ class Inventory:
         "1 section" where it read "not declared". The event is used only when its
         `sections_to` is the current layout and its `sections_from` is that layout less
         `div`, or `[]` where that is `[1]`. Otherwise the layout less `div` is written.
+
+        LEAVING THE BOX (D10, "Leaving a box drops an empty last section no card was ever
+        in") is on when `leaving` is a list, and asks more. The divider must be the last one,
+        unnamed, with no record of any state behind it. `leaving` holds the box's saved state
+        from before each move: a move inside one box leaves no record where the card stood.
         """
         entry = self.ensure_box(number)
         layout = list(entry.layout())
@@ -3937,6 +3957,16 @@ class Inventory:
         # the `resectioned` line). None when it does not.
         want = as_order(div)
         before = layout_before_s(made, layout, want)
+        if leaving is not None:
+            if (
+                len(layout) < 2
+                or float(layout[-1]) != float(want)
+                or entry.section_names.get(divider_key(want))
+                or self.layout_of(entry.box)[-1]["slots"]
+                or any(_stood_behind(state, float(want)) for state in leaving)
+            ):
+                raise DividerBuiltOn(f"The divider stays in {title}.")
+            return self.set_sections(entry.box, before if before is not None else layout[:-1])
         # U AFTER A MID-BOX S (D300, I9): S with `after` puts its divider
         # in front of a later one, so S's own divider may not be the last. It goes when
         # `made` proves that S added it, it is a stored divider past the first, and no card

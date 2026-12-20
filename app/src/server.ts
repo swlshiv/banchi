@@ -2183,9 +2183,12 @@ export async function openSection(box: number, after?: string, layoutToken?: str
  * A STRING, NOT A NUMBER — §1's own rule: "Compare keys as strings. Never parse one and
  * never compose one." A fractional key reads as Python's `repr` (`"5.0009765625"`), and
  * `String(numberValue)` on that value is JavaScript's OWN formatting, not Python's — the one
- * way this call could silently name a divider the store does not have. */
-export async function closeSection(box: number, div: string): Promise<BoxRecord> {
-  return (await request(`/boxes/${box}/sections?div=${encodeURIComponent(div)}`, {
+ * way this call could silently name a divider the store does not have.
+ *
+ * `leaving` is Capture leaving the box (D10): the store then also refuses, with the same 409,
+ * a divider that any card was ever behind and a named section. */
+export async function closeSection(box: number, div: string, leaving = false): Promise<BoxRecord> {
+  return (await request(`/boxes/${box}/sections?div=${encodeURIComponent(div)}${leaving ? '&leaving=1' : ''}`, {
     method: 'DELETE',
   })) as BoxRecord
 }
