@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-17T13:54:12-06:00",
+  "context": "Goal: Every gap found in pricing has a tracked home.\nProblem (rule): the pricing lane's brief said to commit nothing, so its three gaps sit only in its handoff and may be lost at the next compaction.\nBased on (notes): the lane reports three gaps, namely 195 held Riftbound cards of 6 names with no SKU, Switcheroo at 14 copies live against 2 held, and the tree guard's list of folders it allows outside a checkout missing two folders (the Banchi home folder and the Claude side-session notes folder); this session did not read them.\nDeparts from: the lane's brief says commit nothing \u2014 it adds one note file to the notes folder in a pull request.\nWaiting on: nothing is stopped; the lane keeps the gaps in its handoff until your answer, then commits the note on a yes.",
+  "home": "step pricing-gaps-note",
+  "kind": "decision",
+  "n": 278,
+  "options": [
+    {
+      "gain": "The gaps are tracked in the repo.",
+      "how": "The lane adds one note file of the three gaps to the notes folder in a pull request.",
+      "id": "yes-commit-the-note",
+      "key": "a",
+      "label": "Yes, commit the note",
+      "lose": "It costs one small pull request."
+    },
+    {
+      "gain": "No change to the repo.",
+      "how": "The lane commits nothing, as its brief says.",
+      "id": "no-leave-the-gaps-in-the-handoff",
+      "key": "b",
+      "label": "No, leave the gaps in the handoff",
+      "lose": "The gaps may be lost at the next compaction."
+    }
+  ],
+  "owner": "local_275c0c0a-180f-44af-b796-9e6c278f2cc9",
+  "port": false,
+  "rank": 9,
+  "rankWhy": "It blocks nothing and costs one small pull request, so it sits after the questions that stop work.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Pricing gaps note",
+  "shown": [
+    {
+      "id": "yes-commit-the-note",
+      "key": "a",
+      "label": "Yes, commit the note"
+    },
+    {
+      "id": "no-leave-the-gaps-in-the-handoff",
+      "key": "b",
+      "label": "No, leave the gaps in the handoff"
+    }
+  ],
+  "status": "open",
+  "title": "May the pricing lane commit a note of its three pricing gaps?",
+  "why": "A note file is the cheapest way to keep three real gaps from being lost."
+}

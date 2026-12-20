@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-16T23:31:52-06:00",
+  "context": "Goal: After a rig mistake, undo the whole bad run in one press, even after the ML has already matched some of the cards.\nProblem (rule): your ruling on box positions and deletes stops capture undo at the first identified card, so a 20-card undo stops partway, and changing that changes your ruling.\nBased on (read): server/capture_server.py:1259 \u2014 UNDOABLE_STATES holds only the captured state, so a matched card cannot be undone.\nBased on (notes): the asking session reports that the same ruling lets a mid-box delete remove identified cards when no card after it has a listing hold; this session did not read that ruling's lines.\nDeparts from: capture undo reaches only captured cards \u2014 it also reaches identified cards.\nWaiting on: the asking session's undo change waits on your answer; it keeps working on what does not depend on it.",
+  "home": "step capture-undo-identified-cards",
+  "kind": "decision",
+  "n": 277,
+  "options": [
+    {
+      "gain": "A bad run of 20 undoes in one press.",
+      "how": "Undo goes back through identified cards until it meets a card with a listing hold, the same bound as the mid-box delete.",
+      "id": "bound-undo-at-the-listing-hold",
+      "key": "a",
+      "label": "Bound undo at the listing hold",
+      "lose": "An identified card you meant to keep can go too, with only the row count to warn you, and a paid answer on it is lost."
+    },
+    {
+      "gain": "Older identified cards stay safe.",
+      "how": "Undo reaches identified cards only within a few minutes of their capture.",
+      "id": "bound-undo-by-a-time-window",
+      "key": "b",
+      "label": "Bound undo by a time window",
+      "lose": "A clock decides, and a slow cleanup still gets stuck partway."
+    },
+    {
+      "gain": "Your ruling stays as it is.",
+      "how": "Identification waits until shooting stops, so every card in a run is still only captured.",
+      "id": "keep-the-ruling-and-pause-matching-during-capture",
+      "key": "c",
+      "label": "Keep the ruling and pause matching during capture",
+      "lose": "Matching waits until shooting stops."
+    }
+  ],
+  "owner": "local_18bc8b1b-d30b-4f6f-92c9-06e5c5905c84",
+  "port": false,
+  "rank": 8,
+  "rankWhy": "A running capture session waits on it, and it changes one of your rulings.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Undo after matching",
+  "shown": [
+    {
+      "id": "bound-undo-at-the-listing-hold",
+      "key": "a",
+      "label": "Bound undo at the listing hold"
+    },
+    {
+      "id": "bound-undo-by-a-time-window",
+      "key": "b",
+      "label": "Bound undo by a time window"
+    },
+    {
+      "id": "keep-the-ruling-and-pause-matching-during-capture",
+      "key": "c",
+      "label": "Keep the ruling and pause matching during capture"
+    }
+  ],
+  "status": "open",
+  "title": "Capture undo: how far should it reach once cards are matched?",
+  "why": "It undoes a whole bad run in one press with a bound you already ruled for the mid-box delete."
+}

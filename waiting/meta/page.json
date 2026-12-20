@@ -1,5 +1,5 @@
 {
-  "checked": "Rebuilt from origin/roadmap 766ce9983 into the gmail-account page ApZGF9TF4wJb86b5fEqZBj, 2026-12-10T11:51:48-06:00.",
+  "checked": "Moved back to this account's page DCs2UMoFfYKWR4rxKLqv9N on 2026-12-19, merged with origin/roadmap ce8c02712 and items 277 and 278.",
   "identity": {
     "brand": "#3d5af1",
     "face": "sans",
@@ -7,8 +7,7 @@
     "name": "banchi"
   },
   "parked": [],
-  "placed": "2026-12-10T11:51:48-06:00",
   "repo": "swlshiv/banchi",
-  "woke": "2026-12-10T11:51:48-06:00",
+  "woke": "2026-12-19T18:23:15-06:00",
   "writer": "local_1c34a229-213f-4fcf-a5cc-d06af8a4bca1"
 }
