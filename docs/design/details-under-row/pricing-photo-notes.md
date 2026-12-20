@@ -26,8 +26,9 @@ Every figure, name and date in the mockup is a sample. The Pricing rows are a st
    Departs from: `PhotoSheet` shows one photo at a time.
 
 3. **The photo box has its full size from the first paint.**
-   It is the 9 by 16 box the sheet holds today (`app/src/Pricing.css` `.pricing-photo-frame img`), 216px wide at 1440 and 168px at 820, with a skeleton while the photo loads. Measured from the renders: open, loading and history are all 1316px tall at 1440 and 1475px at 820.
-   Gain: D313 (nothing moves unless the person moved it). Loss: the photo is smaller than in the 380px sheet.
+   It is a fixed 9 by 16 box, 216px wide at 1440 and 168px at 820, with a skeleton while the photo loads. A photo with another ratio fits inside it whole (`object-fit: contain`) on the stage ground. Measured from the renders: open, loading and history are all 1316px tall at 1440 and 1475px at 820.
+   Gain: D313 (nothing moves unless the person moved it). Loss: the photo is smaller than in the 380px sheet, and a photo of another ratio has bands beside it.
+   Departs from: `app/src/Pricing.css` `.pricing-photo-frame img` (`aspect-ratio: auto 9 / 16`), where 9 by 16 holds only until the photo loads and then the frame takes the photo's own ratio.
 
 4. **A press on the photo enlarges it in the kit lightbox (option `enlarge`).**
    Inventory and Orders already use it (`app/src/kit/overlay.tsx`, kind `lightbox`). Gain: the full size is one press away. Loss: one more press than the sheet.
@@ -46,7 +47,7 @@ Every figure, name and date in the mockup is a sample. The Pricing rows are a st
    Pick: the card anchors to the row plus its open panel. That is a builder change in `HistoryFloat`. Owner grant: yes, because it changes a ruled float.
 
 8. **Product has only its own page.**
-   The Product link on a Pricing row (`ProductLink`, `app/src/kit/data.tsx`) and the T key now go to `#/product` and leave Pricing. Unsaved typed prices are guarded by today's leave confirm (`app/src/useLeaveWarning.ts` `confirmLeave`).
+   With the product sheet unregistered, `app/src/kit/sheets.ts` `openSheet` sets the hash to the product page. So the Product link on a Pricing row (`ProductLink`, `app/src/kit/data.tsx`), the T key (`app/src/Pricing.tsx` `openProduct`) and the command palette's card results (`app/src/App.tsx`) all go to `#/product` and leave Pricing, with no change to their code. Unsaved typed prices are guarded on that hash change by today's leave confirm (`app/src/useLeaveWarning.ts` `confirmLeave`, called from `app/src/App.tsx`).
    Gain: one home for a product. Loss: a step away from the pricing pass, where the sheet kept the person on the list.
    Owner grant: yes.
 
