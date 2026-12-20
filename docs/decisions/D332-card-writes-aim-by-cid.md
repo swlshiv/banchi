@@ -1,8 +1,8 @@
 ---
-id:
+id: D332
 title: A card write names its card by cid
 ---
-# D-card-writes-aim-by-cid — A card write names its card by cid
+# D332 — A card write names its card by cid
 
 A write that names a card by its position also carries that card's `cid`, and the server writes nothing when the position holds another card.
 
