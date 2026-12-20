@@ -105,6 +105,12 @@ def profiles(chrome_dir: Path) -> List[Profile]:
     found = []
     try:
         folders = sorted(path for path in chrome_dir.iterdir() if path.is_dir())
+    except PermissionError:
+        raise SessionProblem(
+            "chrome_unreadable",
+            "This terminal is not allowed to read Chrome's folder. Run from the app's Terminal panel, or allow "
+            "this terminal under System Settings, Privacy & Security, Full Disk Access.",
+        ) from None
     except OSError:
         return []
     for folder in folders:
