@@ -1799,10 +1799,16 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
         )
 
 
-def _disputed_card(box: int, disputed_sku: str, other_sku: str, **counts: int) -> str:
-    """One held card bound to `disputed_sku`, with an open `listing_disputed` review entry that
-    offers `other_sku`, and `disputed_sku`'s listing holding `counts`. Runs inside the caller's
-    `isolated_home()`. Returns the card's position key.
+def _disputed_card(
+    box: int, disputed_sku: str, other_sku: str, *,
+    reason: str = routing.LISTING_DISPUTED, offers_disputed: bool = True, **counts: int,
+) -> str:
+    """One held card bound to `disputed_sku`, with an open review entry of `reason` that offers
+    `other_sku` (and `disputed_sku` too, unless `offers_disputed` is False), and `disputed_sku`'s
+    listing holding `counts`. The reason defaults to `listing_disputed`. The plain-path cases
+    pass `free_reader_disagrees` or `cleared_answer_unreadable`, and a one-candidate group passes
+    `offers_disputed=False`. Runs inside the caller's `isolated_home()`. Returns the card's
+    position key.
     """
     rows = {
         disputed_sku: ("Jax, Icathia", "1/14"),
@@ -1830,83 +1836,276 @@ def _disputed_card(box: int, disputed_sku: str, other_sku: str, **counts: int) -
             listing.set(stage, count)
         snapshot.review.upsert(
             entry(
-                box, 1, reason=routing.LISTING_DISPUTED,
+                box, 1, reason=reason,
                 candidates=[
                     {
                         "sku": sku, "name": name, "set": "Origins", "number": number,
                         "condition": "Near Mint", "market": "1.00", "rarity": "Epic",
                     }
                     for sku, (name, number) in rows.items()
+                    if offers_disputed or sku == other_sku
                 ],
             )
         )
     return key
 
 
-def check_review_answer_disputed_waits_for_live(checks: Checks) -> None:
-    """POST /review/<box>/<index>/answer on a `listing_disputed` entry — the same owner's word
-    as `check_correct_answer_waits_for_live`, through the second door. identity-follows-sku.md
-    §8.1 calls answering such an entry with another SKU "the D252 correction, unchanged in
-    meaning", so one physical copy must not stand under two SKUs here either.
+PLAIN_ENTRY_REASONS = (routing.FREE_READER_DISAGREES, routing.CLEARED_ANSWER_UNREADABLE)
 
-    TWO STORES. The old SKU live >= 1 refuses `old_sku_still_live` and writes nothing: the
-    card, the three counts and `live_as_of` as they were, the entry still open, no
-    `sku_corrected` line. The control, pushed but not live, answers.
+
+def check_review_answer_sent_copy(checks: Checks) -> None:
+    """POST /review/<box>/<index>/answer with another SKU, on a card whose old copy is sent — the
+    owner's word that one physical copy never stands under two SKUs, through both review doors.
+
+    THE TWO DOORS. A `listing_disputed` entry takes `_answer_listing_disputed`'s branch
+    (identity-follows-sku.md §8.1: "the D252 correction, unchanged in meaning"), which already
+    releases the old copy. Every other entry takes the plain path, which used to bind the new SKU
+    and leave the old copy counted, so one card was listed twice. Each reason runs the same rows,
+    each on a fresh store.
+
+    THE ROWS, per reason:
+      sent, live >= 1       refuses `old_sku_still_live`. The card, the three counts, `live_as_of`
+                            and every identity field stay as they were, the entry stays open, and
+                            no listing record or answer line appears for the other SKU.
+      sent, not live        answers. The old SKU gives up its copy (pushed 1 -> 0), and the card
+                            carries the other SKU.
+      same SKU, live >= 1   answers and changes nothing. A wait keyed on "any live copy" would
+                            refuse here, so this row is the control against that over-reach.
+      not sent              answers, and no count moves: an unsent copy backs no listing (D147).
+
+    THE UNDO, plain path only. `{"undo": true}` gives the released copy back (pushed rises by one)
+    and puts the old SKU on the card again.
     """
     checks.note("")
-    checks.note("ANSWER A DISPUTED LISTING — it waits while the old sku is live")
+    checks.note("ANSWER A SENT CARD WITH ANOTHER SKU — the old copy is released, or the answer waits")
 
     disputed_sku, other_sku = "7100001", "7100002"
     answer = {"sku": other_sku, "condition": "Near Mint"}
 
+    for reason in (routing.LISTING_DISPUTED,) + PLAIN_ENTRY_REASONS:
+        tag = f"[{reason}]"
+
+        with isolated_home():
+            key = _disputed_card(65, disputed_sku, other_sku, reason=reason, pushed=1, live=1)
+            before = _listing_and_card(key, disputed_sku)
+            identity_before = Store().read().inventory.identity_snapshot(key)
+            refusal(
+                checks,
+                lambda: capture_server.do_review_answer(65, 1, dict(answer, cid=cid_at(65, 1))),
+                "old_sku_still_live",
+                f"{tag} an answer with another sku refuses while the old sku has a live copy",
+            )
+            checks.equal(
+                _listing_and_card(key, disputed_sku),
+                before,
+                f"{tag} and it wrote nothing to the card, the three counts or `live_as_of`",
+            )
+            checks.equal(
+                Store().read().inventory.identity_snapshot(key),
+                identity_before,
+                f"{tag} and every identity field is as it was",
+            )
+            checks.ok(
+                not Store().read().review.entries[key].cleared_by_human,
+                f"{tag} and the entry stays open, so the question is asked again",
+            )
+            checks.ok(
+                other_sku not in Store().read().inventory.listings
+                and last_event(key).get("event") not in ("sku_corrected", "answered"),
+                f"{tag} no listing record for the other sku, and no correction or answer line",
+            )
+
+        with isolated_home():
+            key = _disputed_card(66, disputed_sku, other_sku, reason=reason, pushed=1, live=0)
+            setup = _listing_and_card(key, disputed_sku)
+            checks.equal(
+                setup[1][:3],
+                (1, 0, 0),
+                f"{tag} setup: the old sku has one copy pushed and none staged or live",
+            )
+            answered = answers(
+                checks,
+                lambda: capture_server.do_review_answer(66, 1, dict(answer, cid=cid_at(66, 1))),
+                f"{tag} control: with the old sku pushed but not live the answer succeeds",
+            )
+            if answered is not None and reason == routing.LISTING_DISPUTED:
+                checks.equal(
+                    (answered.get("corrected"), answered.get("previous_sku")),
+                    (True, disputed_sku),
+                    f"{tag} and it is the correction, replacing the disputed sku",
+                )
+            checks.equal(
+                Store().read().inventory.cards[key].sku,
+                other_sku,
+                f"{tag} the card carries the other sku",
+            )
+            checks.equal(
+                Store().read().inventory.listings[disputed_sku].pushed,
+                0,
+                f"{tag} and the old sku gives up its sent copy: pushed falls from one to none",
+            )
+
+        with isolated_home():
+            key = _disputed_card(67, disputed_sku, other_sku, reason=reason, pushed=1, live=1)
+            before = _listing_and_card(key, disputed_sku)
+            answers(
+                checks,
+                lambda: capture_server.do_review_answer(
+                    67, 1, {"sku": disputed_sku, "condition": "Near Mint", "cid": cid_at(67, 1)}
+                ),
+                f"{tag} control: the card's own sku, answered again while live, answers",
+            )
+            checks.equal(
+                _listing_and_card(key, disputed_sku),
+                before,
+                f"{tag} and nothing changes: the sku, the three counts and `live_as_of`",
+            )
+
+        with isolated_home():
+            key = _disputed_card(68, disputed_sku, other_sku, reason=reason)
+            before = _listing_and_card(key, disputed_sku)
+            answers(
+                checks,
+                lambda: capture_server.do_review_answer(68, 1, dict(answer, cid=cid_at(68, 1))),
+                f"{tag} control: a card whose old copy is not sent answers with another sku",
+            )
+            checks.equal(
+                _listing_and_card(key, disputed_sku)[1],
+                before[1],
+                f"{tag} and the old sku's counts do not move: an unsent copy backs no listing",
+            )
+
+        if reason != routing.LISTING_DISPUTED:
+            with isolated_home():
+                key = _disputed_card(69, disputed_sku, other_sku, reason=reason, pushed=1, live=0)
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(69, 1, dict(answer, cid=cid_at(69, 1))),
+                    f"{tag} the sent copy is answered away, so there is a release to undo",
+                )
+                pushed_answered = Store().read().inventory.listings[disputed_sku].pushed
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(69, 1, {"undo": True, "cid": cid_at(69, 1)}),
+                    f"{tag} the answer's own undo goes through",
+                )
+                pushed_undone = Store().read().inventory.listings[disputed_sku].pushed
+                checks.equal(
+                    pushed_undone - pushed_answered,
+                    1,
+                    f"{tag} the undo gives the released copy back: pushed rises by one",
+                )
+                checks.equal(
+                    Store().read().inventory.cards[key].sku,
+                    disputed_sku,
+                    f"{tag} and the old sku is on the card again",
+                )
+
+
+def _group_answer_sent_copies(checks: Checks) -> None:
+    """POST /review/group-answer over cards whose old copies are sent — the same owner's word as
+    `check_review_answer_sent_copy`, through the group door. It is the second block of
+    `check_identity_binding`'s group-answer case, and that case's own fixtures never carry a SKU.
+
+    Each member binds through the single route's own write, so each sent old copy is released
+    with it, and one member's own undo gives its copy back. A group with one sent copy still live
+    refuses as a whole and writes nothing: the passing member keeps its copy, its SKU and its
+    queue entry, and gets no answer line.
+    """
+    checks.note("")
+    checks.note("GROUP ANSWER OVER SENT COPIES — each old copy is released, or the group waits")
+
+    cond = "Near Mint"
+
+    def member(box: int, sku: str) -> dict:
+        return {"box": box, "index": 1, "sku": sku, "condition": cond, "cid": cid_at(box, 1)}
+
     with isolated_home():
-        key = _disputed_card(65, disputed_sku, other_sku, pushed=1, live=1)
-        before = _listing_and_card(key, disputed_sku)
-        identity_before = Store().read().inventory.identity_snapshot(key)
-        refusal(
+        _disputed_card(
+            73, "7300001", "7300011", reason=routing.FREE_READER_DISAGREES,
+            offers_disputed=False, pushed=1,
+        )
+        _disputed_card(
+            74, "7300002", "7300012", reason=routing.FREE_READER_DISAGREES,
+            offers_disputed=False, pushed=1,
+        )
+        answers(
             checks,
-            lambda: capture_server.do_review_answer(65, 1, dict(answer, cid=cid_at(65, 1))),
-            "old_sku_still_live",
-            "a disputed listing answered with another sku refuses while the old sku has a "
-            "live copy",
+            lambda: capture_server.do_review_group_answer(
+                {"answers": [member(73, "7300011"), member(74, "7300012")]}
+            ),
+            "a homogeneous group of sent cards answers",
+        )
+        inventory = Store().read().inventory
+        checks.equal(
+            (inventory.listings["7300001"].pushed, inventory.listings["7300002"].pushed),
+            (0, 0),
+            "each member's old copy is released: pushed falls from one to none on both",
         )
         checks.equal(
-            _listing_and_card(key, disputed_sku),
-            before,
-            "and it wrote nothing to the card, the three counts or `live_as_of`",
+            (inventory.cards["73/1"].sku, inventory.cards["74/1"].sku),
+            ("7300011", "7300012"),
+            "and each card carries its new sku",
         )
+
+        pushed_answered = inventory.listings["7300001"].pushed
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(73, 1, {"undo": True, "cid": cid_at(73, 1)}),
+            "one member's own undo goes through",
+        )
+        pushed_undone = Store().read().inventory.listings["7300001"].pushed
         checks.equal(
-            Store().read().inventory.identity_snapshot(key),
-            identity_before,
-            "and every identity field is as it was",
-        )
-        checks.ok(
-            not Store().read().review.entries[key].cleared_by_human,
-            "and the entry stays open, so the question is asked again",
-        )
-        checks.ok(
-            other_sku not in Store().read().inventory.listings
-            and last_event(key).get("event") != "sku_corrected",
-            "no listing record for the other sku and no correction line in the history",
+            pushed_undone - pushed_answered,
+            1,
+            "and it gives that member's released copy back: pushed rises by one",
         )
 
     with isolated_home():
-        key = _disputed_card(66, disputed_sku, other_sku, pushed=1, live=0)
-        corrected = answers(
-            checks,
-            lambda: capture_server.do_review_answer(66, 1, dict(answer, cid=cid_at(66, 1))),
-            "control: with the old sku pushed but not live the same answer succeeds",
+        _disputed_card(
+            75, "7400001", "7400011", reason=routing.FREE_READER_DISAGREES,
+            offers_disputed=False, pushed=1, live=0,
         )
-        if corrected is not None:
-            checks.equal(
-                (corrected.get("corrected"), corrected.get("previous_sku")),
-                (True, disputed_sku),
-                "and it is the correction, replacing the disputed sku",
+        _disputed_card(
+            76, "7400002", "7400012", reason=routing.FREE_READER_DISAGREES,
+            offers_disputed=False, pushed=1, live=1,
+        )
+        passing_before = _listing_and_card("75/1", "7400001")
+        holding_before = _listing_and_card("76/1", "7400002")
+        caught = _refusal_text(
+            lambda: capture_server.do_review_group_answer(
+                {"answers": [member(75, "7400011"), member(76, "7400012")]}
             )
+        )
+        checks.ok(
+            caught is not None,
+            "a group with one sent copy still live refuses",
+            "the group was written",
+        )
+        code, said = caught or ("", "")
         checks.equal(
-            Store().read().inventory.cards[key].sku,
-            other_sku,
-            "the card carries the other sku",
+            code,
+            "group_entry_refused",
+            "as a whole, under the group route's own per-position code",
+        )
+        checks.ok(
+            "TCGplayer" in said,
+            "and the message says why: TCGplayer still shows that copy live",
+            said,
+        )
+        checks.equal(
+            _listing_and_card("75/1", "7400001"),
+            passing_before,
+            "the passing member is not written: its card, counts and `live_as_of` stay as they were",
+        )
+        checks.equal(
+            _listing_and_card("76/1", "7400002"),
+            holding_before,
+            "and the refused member is not written either",
+        )
+        checks.ok(
+            last_event("75/1").get("event") != "answered",
+            "and the passing member has no answer line",
         )
 
 
@@ -2063,6 +2262,9 @@ def check_identity_binding(checks: Checks) -> None:
             Store().read().inventory.identity_snapshot("61/1"),
             "do_review_group_answer's per-card undo",
         )
+
+    # ------------------------------------------------ do_review_group_answer: sent copies
+    _group_answer_sent_copies(checks)
 
     # ------------------------------------------------ do_correct_answer: bound_by=correction
     with isolated_home() as home:
@@ -8127,7 +8329,7 @@ CHECKS = (
     check_correct_answer,
     check_correct_answer_live_release,
     check_correct_answer_waits_for_live,
-    check_review_answer_disputed_waits_for_live,
+    check_review_answer_sent_copy,
     check_identity_binding,
     check_catalog_number_fields_round_trip,
     check_catalog_set_rarity_match,
