@@ -1765,6 +1765,54 @@ test.describe('Capture asks about a new section after a pause', () => {
     await expect(askFor(page, 15), 'a box change clears Not Now, so 15 cards asks again').toBeVisible()
   })
 
+  /** Presses Capture `n` times, each awaited to its saved answer by the count of capture POSTs. */
+  async function captureMany(page: Page, posts: unknown[], n: number): Promise<void> {
+    const target = posts.length + n
+    for (let i = posts.length; i < target; i += 1) {
+      await page.keyboard.press('c')
+      await expect.poll(() => posts.length, { message: `capture ${i + 1} reaches the server` }).toBe(i + 1)
+      await expect(page.locator('.capture-undo-row').first()).toBeVisible()
+    }
+  }
+
+  test('a new section after Not Now is a fresh count: the ask comes back at 11 cards in it', async ({ page }) => {
+    await page.clock.install()
+    const wire = await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    const posts = capturePosts(page)
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+    await notNow(page).click()
+
+    // Pick section 2 and start a section after it: the new divider reuses ordinal 3.
+    await page.keyboard.press('[')
+    await expect(sectionRow(page)).toContainText('Rares')
+    const answered = startsSection(page)
+    await page.keyboard.press('s')
+    await answered
+    expect(wire.opens).toHaveLength(1)
+    await captureMany(page, posts, 11)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 11), 'the new section 3 holds 11 cards, and Not Now was for the old one').toBeVisible()
+  })
+
+  test('Not Now leaves the note line empty, and the old receipt does not come back', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    const posts = capturePosts(page)
+    const answered = startsSection(page)
+    await page.keyboard.press('s')
+    await answered
+    await expect(page.locator('.capture-section-note')).toContainText('from card')
+    await captureMany(page, posts, 11)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 11, 4)).toBeVisible()
+
+    await notNow(page).click()
+    await expect(ask(page)).not.toBeVisible()
+    await expect(page.locator('.capture-section-note'), 'the line stays empty').not.toContainText('from card')
+  })
+
   test('at 10 cards the section does not ask, and the 11th card does', async ({ page }) => {
     await page.clock.install()
     await open(page, { spans: sectionsHolding([5, 5, 9]) })

@@ -1610,7 +1610,7 @@ export function CaptureScreen() {
   /** Captures saved since this box was chosen, and whether 10 seconds have passed since the last one.
    *  A capture sets the first and clears the second, so the ask comes back at the next pause. */
   const [captureTick, setCaptureTick] = useState(0)
-  const [askPaused, setAskPaused] = useState(false)
+  const [askPauseRan, setAskPauseRan] = useState(false)
   /** Where Not Now was pressed: the box, the section and the count then. */
   const [askSnooze, setAskSnooze] = useState<{ box: number; section: number; count: number } | null>(null)
 
@@ -3605,7 +3605,7 @@ export function CaptureScreen() {
         }
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
-        setCaptureTick((prev) => prev + 1)
+        if (card.created) setCaptureTick((prev) => prev + 1)
         setUndoNote(null)
         setSectionPickNote(null)
         // UN-15: a card behind the divider is "built on" (undo.md 11.1) — this capture is in
@@ -4077,6 +4077,8 @@ export function CaptureScreen() {
           priorPicked !== null && priorLast !== null && priorPicked.section < priorLast.section
             ? { from: priorPicked.section + 1, to: priorLast.section }
             : null
+        // A new section is a fresh count: the old section's Not Now no longer applies.
+        setAskSnooze(null)
         setSectionNote({
           done: true,
           // The act's own name, kept through the flow (docs/DESIGN.md's copy rule), with what
@@ -4521,9 +4523,9 @@ export function CaptureScreen() {
     setAskSnooze(null)
   }, [box, boxBid])
   useEffect(() => {
-    setAskPaused(false)
+    setAskPauseRan(false)
     if (captureTick === 0) return
-    const timer = setTimeout(() => setAskPaused(true), SECTION_ASK_PAUSE_MS)
+    const timer = setTimeout(() => setAskPauseRan(true), SECTION_ASK_PAUSE_MS)
     return () => clearTimeout(timer)
   }, [captureTick])
   /* The ask only asks: it never presses S. It waits out a halt, a photo still saving and a busy S. */
@@ -4534,7 +4536,7 @@ export function CaptureScreen() {
     askSnooze.section === pickedSection?.section &&
     askCards < askSnooze.count + SECTION_ASK_CARDS
   const askShown =
-    askPaused &&
+    askPauseRan &&
     captureTick > 0 &&
     box !== null &&
     pickedSection !== null &&
@@ -5969,6 +5971,8 @@ export function CaptureScreen() {
                   size="sm"
                   onClick={() => {
                     if (box !== null && pickedSection !== null) setAskSnooze({ box, section: pickedSection.section, count: askCards })
+                    // The line stays empty: the old receipt does not come back (notes item 5).
+                    setSectionNote(null)
                   }}
                 >
                   Not Now
