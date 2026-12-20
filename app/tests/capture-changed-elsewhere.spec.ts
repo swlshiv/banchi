@@ -1,4 +1,4 @@
-// Protects: The Capture rail says a window changed under it in a toast when the person comes back, at the last-capture column's width at 1440 and at the top right at 820, clear of the camera, the Capture button, the Recent tiles and the note field, with a second toast up or the page scrolled, and a label-only change on the rail shows it too. Nothing on screen moves until the press.
+// Protects: The Capture rail says a window changed under it in a toast when the person comes back, at the last-capture column's width at 1440 and at the top right at 820, clear of the camera, the Capture button, the Recent tiles and the note field, with a second toast up, and a label-only change on the rail shows it too. Below 1280 the toast is fixed top right, so with the page scrolled it must stay in the window, though rail content may pass under it. Nothing on screen moves until the press.
 // Governs: D313
 import { expect, test, type Page } from '@playwright/test'
 import { card as sittingCard, sealEveryTest, settleAnimations } from './shell'
@@ -55,8 +55,19 @@ async function openRail(page: Page, width: number): Promise<{ setSitting: (next:
   return { setSitting: (next) => { sitting = next } }
 }
 
+/** The toast is drawn inside the window, where the person can see and press it. A toast that scrolls off the top
+ *  or the bottom covers nothing, so the overlap checks below would pass for it. This comes first. */
+async function expectOnScreen(page: Page, t: Rect): Promise<void> {
+  const view = page.viewportSize()
+  expect(
+    view !== null && t.left >= 0 && t.top >= 0 && t.right <= view.width && t.bottom <= view.height,
+    `the toast is drawn off the window: toast ${JSON.stringify(t)}, window ${JSON.stringify(view)}`,
+  ).toBe(true)
+}
+
 /** The rail's parts the toast must never cover: the camera, the Capture button, every Recent tile and the note field. */
 async function expectClearOfRail(page: Page, t: Rect): Promise<void> {
+  await expectOnScreen(page, t)
   const parts: [string, import('@playwright/test').Locator][] = [
     ['the camera', page.locator('.capture-viewfinder').first()],
     ['the Capture button', page.locator('.capture-shutter').first()],
@@ -117,7 +128,9 @@ test('a second toast up at 820 does not put the changed toast over the rail', as
   await shiftsSince(page, mark)
 })
 
-test('a changed toast at 820 covers none of the rail with the page scrolled 200px', async ({ page }) => {
+/* Below 1280 the toast is fixed to the top right of the window, as the owner-approved mockup draws it, so when the
+ * page scrolls the rail's content may pass under it. What must hold is that the toast stays in the window. */
+test('a changed toast at 820 stays in the window with the page scrolled 200px', async ({ page }) => {
   const rail = await openRail(page, 820)
   rail.setSitting(sittingOf(1))
   await page.evaluate(() => window.scrollTo(0, 200))
@@ -127,7 +140,7 @@ test('a changed toast at 820 covers none of the rail with the page scrolled 200p
   await returnToWindow(page)
 
   await expect(changedToast(page), 'a return that reads a shorter sitting shows the toast on the scrolled page').toBeVisible()
-  await expectClearOfRail(page, await rectOf(changedToast(page), 'the toast'))
+  await expectOnScreen(page, await rectOf(changedToast(page), 'the toast'))
   await shiftsSince(page, mark)
 })
 
