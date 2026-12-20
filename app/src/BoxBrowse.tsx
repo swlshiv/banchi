@@ -1580,7 +1580,8 @@ export function BoxBrowse({
   drawn.current = { shelf, rows, rowsShelf, listings, boxRecords, facetCells, boxesAnswered, reshootBusy }
   useChangedElsewhere(async () => {
     const held = drawn.current
-    /* A write of this window's own waits on the line or re-shoots a photo (`changedElsewhere.tsx` reads the rest). */
+    /* A write of this window's own waits on the line or re-shoots a photo (`changedElsewhere.tsx` reads the rest).
+       The line also covers the demo build, where `request` counts no write and the demo server holds each one. */
     if (writeOut('inventory') !== null || held.reshootBusy !== null || loadsOut.current > 0) throw new WriteOut()
     const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
     const inventory = box === null ? null : await getInventoryBox(box)
