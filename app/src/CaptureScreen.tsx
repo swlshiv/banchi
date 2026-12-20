@@ -14,6 +14,7 @@ import type {
   MatchSweep,
   RemoveResult,
   SectionDetail,
+  InventoryCard,
 } from './types'
 import {
   getTcgSets,
@@ -35,6 +36,8 @@ import {
   undoCapture,
   closeSection,
   updateCard,
+  cardAim,
+  getInventoryBox,
 } from './server'
 import { Dialog as Overlay } from './kit/overlay'
 import { resolveSetHint } from './setHint'
@@ -293,13 +296,9 @@ type Halt =
  *  the one built from the server's high-water mark carries nothing, because there is no
  *  response behind it to carry anything. `photoSrc` addresses the first by name and falls
  *  back to the slot — with its nonce — for the second. */
-/* `captureId` RIDES ALONG FOR A THIRD ROLE, BESIDE `label` AND `cid`: it is the aim check
- * `POST /inventory/<box>/<index>/remove` takes (D10 ruling 1), sent exactly as the record
- * holds it — including null, for the same two reasons `label` and `cid` can be null: a
- * record written before capture ids existed, or the synthetic high-water-mark row that has
- * no capture response behind it at all. The route refuses `capture_id_mismatch` rather than
- * remove whatever now sits at that index, which is what makes a stale aim (a shift the
- * operator has not seen yet) fail loud instead of quiet. */
+/* `captureId` RIDES ALONG BESIDE `label` AND `cid` as the photograph's own version, which the strip
+ * draws it by. The writes aim with `cid` (`cardAim`): a shift the operator has not seen yet refuses
+ * `card_changed` rather than remove whatever now sits at that index. */
 type UndoTarget = {
   box: number
   index: number
@@ -3069,18 +3068,32 @@ export function CaptureScreen() {
     (number: number) => boxRecords.find((record) => record.box === number)?.name ?? null,
     [boxRecords],
   )
+  /* THE BLIND ARM'S CARD IS READ BEFORE IT IS OFFERED: an undo aims by `cid`, and `GET /status`'s
+   * high-water mark (minus one, zero for an empty or unknown box) is only a number. A read that
+   * fails, or a box with no card there, offers nothing. */
+  const serverNewest = sitting.length === 0 && box !== null && nextForBox !== undefined ? nextForBox - 1 : 0
+  const [head, setHead] = useState<{ box: number; card: InventoryCard } | null>(null)
+  useEffect(() => {
+    if (box === null || serverNewest < 1) return
+    let live = true
+    getInventoryBox(box)
+      .then((read) => {
+        const card = read.cards[`${box}/${serverNewest}`]
+        if (live) setHead(card === undefined ? null : { box, card })
+      })
+      .catch(() => {
+        if (live) setHead(null)
+      })
+    return () => {
+      live = false
+    }
+  }, [box, serverNewest])
   const undoStack = useMemo<UndoTarget[]>(() => {
     if (sitting.length === 0) {
-      if (box === null) return []
-      // The server's own newest for this box: the high-water mark, minus one. Zero for a box
-      // it has never heard of, which is the same thing as empty.
-      const serverNewest = nextForBox === undefined ? 0 : nextForBox - 1
-      // NO NAME EITHER, FOR THE REASON THERE IS NO LABEL: this row is arithmetic over
-      // `GET /status`'s high-water mark, and no capture response stands behind it, so there
-      // is no `cid` to address its photograph by. `photoSrc` draws it off the slot.
-      return serverNewest < 1
-        ? []
-        : [{ box, index: serverNewest, label: null, cid: null, captureId: null, sectionDiv: null, boxName: boxNameOf(box), cardNo: null }]
+      if (box === null || head === null || head.box !== box || head.card.index !== serverNewest) return []
+      // NO LABEL: no capture response stands behind this row.
+      const { cid, capture_id: captureId } = head.card
+      return [{ box, index: serverNewest, label: null, cid: cid ?? null, captureId: captureId ?? null, sectionDiv: null, boxName: boxNameOf(box), cardNo: null }]
     }
 
     /* THE WHOLE SITTING, NEWEST FIRST — UN-1, the owner's own example: from capture 36, the
@@ -3100,7 +3113,7 @@ export function CaptureScreen() {
         boxName: boxNameOf(shot.card.box),
         cardNo: shot.cardNo ?? null,
       }))
-  }, [box, boxNameOf, nextForBox, sitting])
+  }, [box, boxNameOf, head, serverNewest, sitting])
 
   /* WHETHER THE STRIP NAMES A DRAWER ON EVERY ROW — it does the moment what is IN VIEW spans
    * more than one, and then on every row rather than only the rows that differ from the Box
@@ -3536,7 +3549,7 @@ export function CaptureScreen() {
              * which is the same string the server sent when the card was captured.
              * `on_hand`, unlike `deleted`, is NOT discarded (D58, R1d): it is the box's
              * counted number after this undo, off the same response. */
-            const undone = await undoCapture(target.box, target.index)
+            const undone = await undoCapture(cardAim(target))
             patchOnHand(target.box, undone.on_hand)
             // THE CAUSE, NOT THE SYMPTOM (reviewer's finding): the capture handler increments
             // this same section's count on the way in; an undo removes exactly
@@ -3705,7 +3718,7 @@ export function CaptureScreen() {
   }, [undoBack, undoDivider, sitting])
 
   /** Section 6's one card, at any row the strip shows — `removeCardInPlace`, D10 ruling 1's
-   *  other route, aimed by the row's own capture id. Shares `busyRef`/`busy` with every other
+   *  other route, aimed by the row's own card id. Shares `busyRef`/`busy` with every other
    *  write this screen makes, because a shift mid-shot is exactly the state the shutter guard
    *  exists for. */
   const doRemoveOne = useCallback(
@@ -3716,7 +3729,7 @@ export function CaptureScreen() {
       setRemoveBusy(true)
       setUndoNote(null)
       try {
-        const result: RemoveResult = await removeCardInPlace(target.box, target.index, target.captureId)
+        const result: RemoveResult = await removeCardInPlace(cardAim(target))
         setShots((prev) =>
           prev
             // The removed shot itself leaves the sitting, the same filter `undoBack` uses.
@@ -4052,7 +4065,7 @@ export function CaptureScreen() {
       setNoteSaved(null)
       const trimmed = text.trim()
       try {
-        await updateCard(target.card.box, target.card.index, {
+        await updateCard(cardAim(target.card), {
           note: trimmed === '' ? null : trimmed,
         })
         setNoteSaved({

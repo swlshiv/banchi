@@ -1,11 +1,24 @@
-# D147 — Committed copies are the oldest captures
+# D147 — Copies of one SKU are one pool
 
-**When the store says TCGplayer holds N copies of a SKU, the N positions that stand for them are the N oldest captures. They are never in box-walk order.** `cli/resolve.py:_committed_keys` turns a per-SKU quantity into a set of positions. It picked with `copies_on_hand(sku)[:out]`, which is box-walk order. The docstring said any N would do. That is true of `len()` and false of the set subtraction. `SkuMatch.uncommitted_positions` subtracts those keys from one run's positions, so which copies are chosen decides which run may list. D7's fungibility is about physical cardboard. It says nothing about which run may send one.
+**Copies of one SKU are a fungible pool (D212). No slot and no copy is ever marked, picked or inferred as the listed one.** The store records how many copies of a SKU are out, never which. The owner's pool ruling covers this rule and each rule below that follows from it.
 
-- **Causality is the ordering.** A copy captured after the last emit cannot be among the copies that emit sent, because `cli/cmd_emit.py` walks the run's own positions. A run covers one sitting. The store cannot name the copy that backs a listing, so this is an inference, and the only one causality permits. A copy with no `captured_at` sorts oldest, which is the conservative direction (withheld, not sent). On a store with no stamps the function equals the old box-walk slice, since `(box, index)` breaks the tie.
-- **Box-walk order stranded real cards.** With backstock in box 3 and tonight's capture in box 1, the copies photographed an hour ago were marked as already live. The older backstock, which no run joins, was reachable by nobody. On a 322-card run, rows written went from 196 to 241, and SKUs adding nothing from 52 to 7 (59 stranded cards).
-- **`Inventory.copies_on_hand` keeps box-walk order.** `pipeline/orders.py` hands that list to the fulfiller, and the box walk is the order a hand moves through a drawer. The ordering is local to the one caller that needs the other question. `Listing.at` is a touch stamp written by every writer, so it cannot stand in for a push time.
-- **Refused: preferring copies outside the run being emitted.** It makes the committed set depend on which run is emitting, so two runs holding one SKU each exclude themselves. That is a global quantity answered by a run-scoped view, D59's defect exactly (83 copies across 61 SKUs offered past what exists).
-- **It is not D7's send quantity.** With no quantity typed, `SkuMatch.asked` is `None` and `add_to_quantity` returns `room` unchanged. The defect was which positions `uncommitted_positions` had left. A stuck claim that no ordering reaches is D150's.
+Kind: build
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 
-Reopen for a marker that a copy actually reached an import file (D59). The marker is one field on `Card`, written by `cmd_emit`'s push loop beside the `sku` stamp. Then the committed set is read and this ordering is a fallback. Also reopen for a run over more than one box (D180), whose guarding fixture would need one run spanning two sittings.
+## The rule
+
+- **Unsent is copies on hand less copies out, counted once per SKU across every run and box.** `pipeline/sendguard.py` `unsent` is the home. Copies out is D59's figure, `cli/resolve.py` `_copies_out`. `pipeline/sendguard.py` `on_hand_keys` says which copies are on hand: every unsold card carrying the SKU, plus an act's matched copies that carry no SKU yet. A copy counts under the SKU its store card carries.
+- **Never list more copies of a SKU than are on hand.** A press adds at most its own copies, and never more than the unsent count (`pipeline/join.py` `SkuMatch`'s `sendable`). A re-send adds only unsent copies. An unreadable count refuses.
+- **The screen's figure is the press's figure.** Each worklist figure counts the copies carrying the SKU plus the matched copies of the runs that press would send.
+- **The leave rule.** An act that takes k copies of a SKU needs no release only while k fits in its unsent count, summed over the whole act. Undo, the mid-box remove, a box delete, a correction and the undo offers ask it (`server/capture_server.py` `_would_go_short`). A correction is refused only when no other copy can back the listing: the old SKU has no unsent copy and TCGplayer shows it live (D252). It releases one copy of the old SKU only where none is unsent. A box release gives up only the shortfall (D34).
+- **A send leaves a stamped copy alone.** A card already carrying the SKU is never rebound, so who named it stays on the record. One that also carries a run gets no write at all, so the press does not choose which copy to stamp again.
+
+## Why
+
+Which copy went to TCGplayer cannot be known: an import file holds a SKU and a quantity. Reading the oldest captures as the sent ones offered a run nothing while an unsent copy sat on its shelf, and refused to remove a copy nobody had sent.
+
+## What it costs
+
+Two runs of one SKU can each say a copy could go from them, so per-run figures are never summed. A copy that carries no SKU and that the act did not match is not counted, so a press and the guards then err low.
+
+Reopen if the owner wants one copy named as the listed one.

@@ -1,0 +1,1 @@
+- delete-guard-trusts-copies-out: `server/capture_server.py` `_unsent_of_held` trusts the copies-out figure from `cli/resolve.py`, so a delete or undo can pass when a listed copy is not counted in `pushed` (a hand-listed copy) and leave fewer copies than TCGplayer holds.

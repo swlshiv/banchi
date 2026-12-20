@@ -1022,8 +1022,8 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
     return PipelineRefusal(
         HTTPStatus.CONFLICT,
         "send_in_progress",
-        f"Another send moved {len(said.get('stale') or [])} of these cards while this one was "
-        f"deciding. Nothing was {step}; press again to send what is left.",
+        f"The listing counts of {len(said.get('stale') or [])} of these cards moved while this one "
+        f"was deciding. Nothing was {step}; press again to send what is left.",
     )
 
 
@@ -3287,13 +3287,17 @@ def _master_card(box: int, index: int):
         raise PipelineRefusal(
             HTTPStatus.NOT_FOUND, "card_not_found", "No card at that place. A take-off is pressed on a card that exists."
         )
+    _require_master_set(card)
+    return snapshot, card
+
+
+def _require_master_set(card) -> None:
     if card.state != master.RETIRED or card.retire_reason != master.MASTER_SET:
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "not_master_set",
             "Only a card retired for the master set can be taken off TCGplayer from here. Nothing was sent.",
         )
-    return snapshot, card
 
 
 def _has_session() -> bool:
@@ -3369,6 +3373,8 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     """`POST /inventory/<box>/<index>/take-off` — take the excess live copies of a master_set card's
     SKU off TCGplayer, on the owner's yes (`confirm`).
 
+    `cid` aims the press at the card the screen showed.
+
     D100's phantom take-off, exactly: a fresh live read; the size is live minus on hand, less the
     copies sold since that read, never above live; at 0 or below nothing is sent and the answer is
     `matches`. Else ONE row, `Add to Quantity` minus the size, price unchanged, pushed with
@@ -3376,7 +3382,8 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     made live. The store waits for the live check, as the hold take-off's does. A failed push leaves
     the retirement standing, and the card is never touched.
     """
-    _, card = _master_card(box, index)
+    card = Store().read().inventory.aimed_card(box, index, payload.get("cid"))
+    _require_master_set(card)
     if not card.sku:
         raise PipelineRefusal(
             HTTPStatus.CONFLICT, "sku_unknown",
@@ -3475,6 +3482,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
         # on disk and before the push, the gate `emit` keeps for a send. A failed store write
         # removes the file, so no file goes out without its posting.
         with Store().write() as writable:
+            # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.
+            writable.inventory.aimed_card(box, index, card.cid)
             writable.postings.record(
                 sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price
             )
@@ -3524,7 +3533,7 @@ def _owed_entries() -> List[dict]:
         state = _master_state(inventory, card, receipts, session, outstanding)
         if state["state"] in OWED_STATES:
             owed.append(
-                dict(state, name=card.name or "", set_name=card.set_name or "", box=int(card.box), index=int(card.index))
+                dict(state, name=card.name or "", set_name=card.set_name or "", box=int(card.box), index=int(card.index), cid=card.cid)
             )
     return owed
 

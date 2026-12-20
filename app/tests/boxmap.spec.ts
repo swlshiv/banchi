@@ -580,7 +580,7 @@ test('a lifted section shows its cards, and a range queues into the draft (no wr
   await page.getByRole('button', { name: 'Confirm' }).click()
   expect(sent).toHaveLength(1)
   expect(sent[0]?.body).toMatchObject({
-    moves: [{ kind: 'range', box: 1, indices: [13, 14], to_box: 2, before_card: 2, section_end: null }],
+    moves: [{ kind: 'range', box: 1, indices: [13, 14], to_box: 2, before_card: { index: 2, cid: '2-2' }, section_end: null }],
   })
 })
 

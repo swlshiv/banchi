@@ -38,6 +38,7 @@ from store import db, files, master
 from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
+    cid_at,
     ARTICUNO_SKU,
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
@@ -122,44 +123,40 @@ def _stages(inventory) -> str:
 
 
 def check_committed_copies_are_the_oldest(checks: Checks) -> None:
-    """The copies held back as already-at-TCGplayer are the OLDEST CAPTURES, not the first box.
+    """Tonight's copy is one unsent copy of the SKU, and the backstock run must offer it.
 
-    THE OPERATOR'S OWN SHAPE, 2026-09-11, and the reason this case exists rather than a
-    tidier one: their backstock is box 3 and tonight's capture is box 1. `_committed_keys`
-    picked out of `copies_on_hand`, which answers in BOX-WALK order, so box 1 sorted first
-    and the copies photographed an hour ago were marked as the ones TCGplayer already holds.
-    The older backstock stayed uncommitted — and no run is joining box 3, so nobody could
-    list it either. **52 of run `2026-09-11-box1-01`'s 119 matched SKUs offered zero copies
-    and 59 real cards were stranded**, under the sentence *"Every copy in this run is already
-    listed or has left the box."* The operator's words were that this is *"just not
-    true/possible"*.
+    Copies of one SKU are a fungible pool (D212, D147). Three copies on hand and two out leave
+    one unsent, and that one unsent copy is the offer, whichever box holds the oldest capture.
+    The old rule spent the two sent copies on the two OLDEST captures, so with the backstock
+    captured first the backstock run had nothing left to offer, and the copy photographed tonight
+    stood in for a copy sent last week.
 
-    SO THE FIXTURE INVERTS THE TWO ORDERS DELIBERATELY: the LOWER-numbered box is the NEWER
-    capture. A case where box order and capture order agree passes under either rule and
-    proves nothing — which is how the old order survived every emit case in this file.
+    THE TWO ORDERS. `check_committed_copies_are_the_oldest` runs the same history twice. With the
+    backstock older, the offer is the case that was wrong. With tonight's copy older, the offer
+    was already right and is the control. The offer has to be one copy in both.
 
-    AND TONIGHT'S COPY IS STAMPED BY A REVIEW ANSWER, WHICH IS NOT DECORATION. `copies_on_hand`
-    selects on `card.sku`, so a copy the store has not stamped is invisible to it, can never be
-    committed, and is offerable whatever the order — a fixture that stamps the new copy by
-    EMITTING it is therefore blind to this defect, and the first draft of this case was, passing
-    under the old order. The operator's box 1 has never been emitted: its manifest carries no
-    `emitted` key, and **158 `answered` events** stamped those SKUs. D59 names the mechanism in
-    passing — *"a review answer stamps a SKU without sending anything"* — and that is precisely
-    the copy this defect strands.
+    TONIGHT'S COPY IS STAMPED BY A REVIEW ANSWER, WHICH IS NOT DECORATION. Its SKU comes from the
+    answer, and it is never sent, so it is the copy a fixture must not leave unstamped.
 
-    THE STAMPS ARE WRITTEN, NOT WAITED FOR. `master.now()` is millisecond-resolution and
-    captures in a loop can share a millisecond, which would leave the tie broken by
-    `(box, index)` — the very order under test — and the case would go green for the wrong
-    reason on a fast machine and red on a slow one. Writing them states the premise instead.
+    THE STAMPS ARE WRITTEN, NOT WAITED FOR. `master.now()` is millisecond-resolution and captures
+    in a loop can share a millisecond, which would leave the order to a tie-break. Writing the
+    stamps states the order under test instead.
 
-    Its own isolated home, this file's own lesson yet again: it emits, which writes `pushed`
-    counts that `check_listing_commands` and `check_cli_seams` assert over their own fixtures.
+    Its own isolated home for each order, since it emits and writes `pushed` counts.
     """
     checks.note("")
-    checks.note("COMMITTED COPIES — the oldest captures back the claim, not the lowest box")
+    checks.note("UNSENT POOL — the backstock run offers the unsent copy, whichever capture is older")
+    for tonight_older in (False, True):
+        _backstock_then_tonight(checks, tonight_older=tonight_older)
 
+
+def _backstock_then_tonight(checks: Checks, *, tonight_older: bool) -> None:
+    """One history: backstock in box 3 sent, tonight's copy in box 1 answered and not sent."""
     backstock = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")]
     tonight = [(1, 1, "Dunsparce", "120", "normal")]
+    older = ("2026-09-01T10:00:00.000+00:00", "2026-09-01T10:00:01.000+00:00")
+    newer = ("2026-09-11T22:38:00.000+00:00", "2026-09-11T22:38:01.000+00:00")
+    backstock_at, tonight_at = (newer, older[0]) if tonight_older else (older, newer[0])
 
     with isolated_home():
         # Captured in real order too — box 3 first — so the fixture is not relying on the
@@ -170,9 +167,9 @@ def check_committed_copies_are_the_oldest(checks: Checks) -> None:
 
         with Store().write() as writable:
             for key, stamp in (
-                (master.position_key(3, 1), "2026-09-01T10:00:00.000+00:00"),
-                (master.position_key(3, 2), "2026-09-01T10:00:01.000+00:00"),
-                (master.position_key(1, 1), "2026-09-11T22:38:00.000+00:00"),
+                (master.position_key(3, 1), backstock_at[0]),
+                (master.position_key(3, 2), backstock_at[1]),
+                (master.position_key(1, 1), tonight_at),
             ):
                 writable.inventory.cards[key].captured_at = stamp
 
@@ -221,7 +218,7 @@ def check_committed_copies_are_the_oldest(checks: Checks) -> None:
                     ],
                 )
             )
-        capture_server.do_review_answer(1, 1, {"sku": DUNSPARCE_SKU, "condition": "Near Mint"})
+        capture_server.do_review_answer(1, 1, {"sku": DUNSPARCE_SKU, "condition": "Near Mint", "cid": cid_at(1, 1)})
         checks.equal(
             Store().read().inventory.get(master.position_key(1, 1)).sku,
             DUNSPARCE_SKU,
@@ -230,29 +227,20 @@ def check_committed_copies_are_the_oldest(checks: Checks) -> None:
             "could not be wrongly committed and the defect would be unreachable from here",
         )
 
-        # --- the claim is spent on the OLDER copies --------------------------------------
-        inventory = Store().read().inventory
+        # --- the backstock run offers the pool's unsent copy ---------------------------------
+        # Joined again, not emitted: the join writes the offer a press on box 3 would send.
+        # Three on hand and two out leave one copy unsent, and it is the same copy whichever
+        # capture is older, so the offer does not move with the stamps.
+        command(checks, "join", str(first.directory), "--export", str(export))
+        table = json.loads(first.path(runs.PRICING).read_text())
+        offer = {row["sku"]: row["add_to_quantity"] for row in table["skus"]}.get(DUNSPARCE_SKU, 0)
         checks.equal(
-            [c.key for c in inventory.copies_on_hand(DUNSPARCE_SKU)],
-            ["1/1", "3/1", "3/2"],
-            "and all three copies are on hand in BOX-WALK order, tonight's first — which is "
-            "the list the claim used to be spent down",
-        )
-        copies_out, _ = resolve._copies_out(inventory, {})
-        committed = resolve._committed_keys(inventory, copies_out)
-        checks.equal(
-            sorted(committed),
-            ["3/1", "3/2"],
-            "THE TWO COPIES THAT BACK THE CLAIM ARE THE TWO OLDEST CAPTURES. Box-walk order "
-            "spent it on `1/1` and `3/1` — a copy photographed tonight standing in for one "
-            "sent last week, which is a thing causality forbids: an emit walks the run's "
-            "own positions, so a card captured after that emit was in no file it wrote",
-        )
-        checks.ok(
-            master.position_key(1, 1) not in committed,
-            "and TONIGHT'S copy is NOT among them, which is the whole defect: committed is "
-            "subtracted per-run by `SkuMatch.uncommitted_positions`, so marking the new "
-            "copy as held is what left the run in front of the operator with nothing to send",
+            offer,
+            1,
+            "THE BACKSTOCK RUN OFFERS THE ONE UNSENT COPY. Three on hand, two out: the offer "
+            "is the pool's unsent count, not the copies left after the oldest captures were "
+            f"marked sent. Tonight's copy is {'older' if tonight_older else 'newer'} than "
+            "the backstock here",
         )
 
         # --- and the run in front of the operator can list it -----------------------------
@@ -351,7 +339,7 @@ def check_copies_out_one_pass_matches_reference(checks: Checks) -> None:
         with Store().write() as writable:
             writable.inventory.get(master.position_key(1, 1)).sku = "SKU-A"
             writable.inventory.get(master.position_key(1, 2)).sku = "SKU-A"
-        capture_server.do_mark_sold(1, 1, {})
+        capture_server.do_mark_sold(1, 1, {"cid": cid_at(1, 1)})
 
         # SKU B: read <= 0, one sale before `read_at`, one after — exercises both arms of
         # the `read <= 0` branch. `state_at` ordering is what `sales_before` reads.
@@ -361,9 +349,9 @@ def check_copies_out_one_pass_matches_reference(checks: Checks) -> None:
         with Store().write() as writable:
             writable.inventory.get(master.position_key(2, 1)).sku = "SKU-B"
             writable.inventory.get(master.position_key(2, 2)).sku = "SKU-B"
-        capture_server.do_mark_sold(2, 1, {})  # before
+        capture_server.do_mark_sold(2, 1, {"cid": cid_at(2, 1)})  # before
         read_at = master.now()
-        capture_server.do_mark_sold(2, 2, {})  # after
+        capture_server.do_mark_sold(2, 2, {"cid": cid_at(2, 2)})  # after
 
         # SKU D: read > 0, one SOLD and one RETIRED — the mutation arm's own case (a
         # naive "how many of this SKU's copies have left the box" would count both).
@@ -373,8 +361,8 @@ def check_copies_out_one_pass_matches_reference(checks: Checks) -> None:
         with Store().write() as writable:
             writable.inventory.get(master.position_key(4, 1)).sku = "SKU-D"
             writable.inventory.get(master.position_key(4, 2)).sku = "SKU-D"
-        capture_server.do_mark_sold(4, 1, {})
-        capture_server.do_retire(4, 2, {"reason": "pulled"})
+        capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1)})
+        capture_server.do_retire(4, 2, {"cid": cid_at(4, 2), "reason": "pulled"})
         # A large `held` claim so `claim - sold` (99 correct, 98 under the mutation) is what
         # `max(live, claim - sold)` actually returns rather than `live` masking the difference.
         with Store().write() as writable:
@@ -886,7 +874,7 @@ def check_listing_commands(checks: Checks) -> None:
         # in the product does. Hand-setting the number here would assert the refill against a
         # figure this test had written rather than against one a sale produced.
         for index in (1, 2):
-            capture_server.do_mark_sold(3, index, {})
+            capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
         after_sales = Store().read().inventory.listing_for(DUNSPARCE_SKU)
         checks.equal(
             after_sales.live_estimate,
@@ -1092,7 +1080,7 @@ def check_listing_commands(checks: Checks) -> None:
         # copy as gone lowers the ceiling and frees a slot under the cap that is not free,
         # and the six unstamped copies behind it are exactly what would pour through.
         for index in (1, 2):
-            capture_server.do_retire(3, index, {"reason": "damaged"})
+            capture_server.do_retire(3, index, {"cid": cid_at(3, index), "reason": "damaged"})
         command(checks, "join", str(run_dir.directory), "--export", str(partial))
         after = json.loads(run_dir.path(runs.PRICING).read_text())
         row = next(r for r in after["skus"] if r["sku"] == DUNSPARCE_SKU)
@@ -1134,7 +1122,7 @@ def check_listing_commands(checks: Checks) -> None:
             1,
             "one copy sent, one behind it: the claim is one and the second copy is backstock",
         )
-        capture_server.do_mark_sold(3, 1, {})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
         # THE READING IS TAKEN AFTER THE SALE, AND THAT IS THE WHOLE DISCRIMINATOR. The file
         # is dated an hour from now so the ordering is ASSERTED rather than relied on — the
         # sale's `state_at` is `now()`, and a fixture that let the two land in the same second
@@ -1167,7 +1155,7 @@ def check_listing_commands(checks: Checks) -> None:
         stale = write_export(run_dir.path("stale.csv"), live={DUNSPARCE_SKU: 0})
         earlier = time.time() - 3600
         os.utime(stale, (earlier, earlier))
-        capture_server.do_mark_sold(3, 1, {})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
         match = resolve.load(runs.open_run(run_dir.directory), stale).matches[DUNSPARCE_SKU]
         checks.equal(
             (match.live_out, match.copies_out, match.add_to_quantity),
@@ -2029,7 +2017,7 @@ def check_order_ledger(checks: Checks) -> None:
             ("3/2", "3/3"),
             "the two pulled copies sit at 3/2 and 3/3 before the shift",
         )
-        body = capture_server.do_remove_card(3, 1, {"capture_id": "o1"})
+        body = capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
         checks.equal(body["shifted"], 4, "the mid-box delete slides four records down one")
 
         moved = store.read()
@@ -2191,7 +2179,7 @@ def check_order_ledger(checks: Checks) -> None:
             "the state tuple is still the five (D83 added `moved`, deliberately, at "
             "the store layer) — the ledger adds none",
         )
-        capture_server.do_mark_sold(3, 2, {})
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
         sold_at = store.read()
         with store.write() as snapshot:
             snapshot.ledger.ingest([record("D-4", line("9191486", 1),
@@ -3004,8 +2992,13 @@ def check_order_screen(checks: Checks) -> None:
         order.update(extra)
         return {"orders": [order]}
 
-    def target(box: int, index: int, capture_id: str) -> dict:
-        return {"box": box, "index": index, "capture_id": capture_id}
+    def target(box: int, index: int, cid: str | None = None) -> dict:
+        """A pull's target: the card at `box`/`index` and the `cid` a screen read for it (D172).
+
+        Without a `cid` the slot's own is aimed, which is what a screen that drew the card holds.
+        A case that aims a stale card passes the wrong value itself.
+        """
+        return {"box": box, "index": index, "cid": cid_at(box, index) if cid is None else cid}
 
     def stock(box: int, count: int, sku: str, prefix: str = "o") -> None:
         """`count` identified copies of one SKU in `box`, each with its own capture id."""
@@ -3460,7 +3453,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "DONE-1", "sku": "9191486",
-                    "targets": [target(3, 1, "full1")],
+                    "targets": [target(3, 1)],
                 }
             ),
             "and it is fully pulled",
@@ -3527,7 +3520,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "A-1", "sku": "9191486",
-                    "targets": [target(3, 1, "p1")],
+                    "targets": [target(3, 1)],
                     # `docs/specs/order-walk-plan.md` §8's ruling of 2026-09-19: the cards
                     # the caller is STILL DRAWING and is not pulling. 3/2 and 3/3 stay in
                     # the drawer and are renumbered by this write (D58); box 9 is a drawer
@@ -3645,7 +3638,7 @@ def check_order_screen(checks: Checks) -> None:
                 lambda: capture_server.do_order_pull(
                     {
                         "source": "TCGplayer", "number": "A-1", "sku": "9191486",
-                        "targets": [target(3, 2, "p2")],
+                        "targets": [target(3, 2)],
                         "refresh": [{"box": 3, "index": 3, "capture_id": "p3"}],
                     }
                 )
@@ -3703,7 +3696,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "A-1", "sku": "9191486",
-                    "targets": [target(3, 1, "p1")],
+                    "targets": [target(3, 1)],
                 }
             ),
             "already_sold",
@@ -3716,8 +3709,8 @@ def check_order_screen(checks: Checks) -> None:
             "and the ledger still reads one, so the refusal cost the line nothing",
         )
 
-        # THE PLACE THIS REFUSAL NAMES, computed the same way `capture_id_mismatch`'s own
-        # message computes it — before the call, since the target is not sold by a refusal.
+        # THE PLACE THIS REFUSAL NAMES, computed the same way the aim refusal's own message
+        # computes it — before the call, since the target is not sold by a refusal.
         where_3_2 = join.said_place(Store().read().inventory, 3, 2)
         refused_aim = _refusal_text(
             lambda: capture_server.do_order_pull(
@@ -3729,17 +3722,16 @@ def check_order_screen(checks: Checks) -> None:
         )
         checks.ok(
             refused_aim is not None
-            and refused_aim[0] == "pull_entry_refused"
-            and "not the card the screen showed" in refused_aim[1],
-            "a target whose `capture_id` is not the card at that position is refused as "
-            "`capture_id_mismatch`, reported through the whole-pull `pull_entry_refused`. A "
-            "mid-box delete, a capture undo releasing an index or a re-shoot all change a "
-            "slot's occupant, so a screen drawn a minute ago may aim at a different card",
+            and refused_aim[0] == "card_changed",
+            "a target whose `cid` is not the card at that position is refused as "
+            "`card_changed`. A mid-box delete, a capture undo releasing an index or a "
+            "re-shoot all change a slot's occupant, so a screen drawn a minute ago may aim "
+            "at a different card",
             f"got {refused_aim!r}",
         )
         checks.ok(
             refused_aim is not None
-            and f"The card at {where_3_2} is not the card the screen showed" in refused_aim[1]
+            and f"{where_3_2} holds a different card than the one on your screen" in refused_aim[1]
             and "3/2" not in refused_aim[1]
             and "box 3" not in refused_aim[1].lower(),
             "and the message NAMES THE PLACE, not the store position — the section and "
@@ -3761,7 +3753,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "A-1", "sku": "9191486",
-                    "targets": [target(3, 2, "p2"), target(3, 2, "p2")],
+                    "targets": [target(3, 2), target(3, 2)],
                 }
             ),
             "pull_entry_refused",
@@ -3777,7 +3769,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "A-1", "sku": "9191486",
-                    "targets": [target(3, 4, "p4")],
+                    "targets": [target(3, 4)],
                 }
             ),
             "pull_entry_refused",
@@ -3789,7 +3781,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "A-1", "sku": "555999",
-                    "targets": [target(3, 2, "p2")],
+                    "targets": [target(3, 2)],
                 }
             ),
             "pull_entry_refused",
@@ -3797,12 +3789,44 @@ def check_order_screen(checks: Checks) -> None:
             "— a copy fills a line by CARRYING its SKU, and nothing here recategorises a "
             "card to make it fit",
         )
+        # Several positions refused at once: each refusal is COLLECTED in phase one, not raised, so
+        # the one answer names every refused place with its own cause, and says how many of how
+        # many were refused. Naming only the first would send the operator back to find the rest.
+        where_3_4 = join.said_place(Store().read().inventory, 3, 4)
+        refused_two = _refusal_text(
+            lambda: capture_server.do_order_pull(
+                {
+                    "source": "TCGplayer", "number": "A-1", "sku": "555999",
+                    "targets": [target(3, 4), target(3, 2)],
+                }
+            )
+        )
+        checks.ok(
+            refused_two is not None
+            and refused_two[0] == "pull_entry_refused"
+            and "2 of 2 positions were refused" in refused_two[1]
+            and where_3_4 in refused_two[1]
+            and "has no stored identity" in refused_two[1]
+            and where_3_2 in refused_two[1]
+            and "carries SKU" in refused_two[1],
+            "a pull refusing TWO positions at once answers one `pull_entry_refused` that counts "
+            "both, and names each place with its own cause (the copy with no identity, and the "
+            "copy carrying another SKU)",
+            f"got {refused_two!r}",
+        )
+        checks.equal(
+            (Store().read().inventory.cards["3/2"].state,
+             Store().read().ledger.recorded(key, "9191486").fulfilled),
+            ("identified", 1),
+            "and neither position was written, so the refusal cost the line nothing",
+        )
+
         refusal(
             checks,
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "NOT-INGESTED", "sku": "9191486",
-                    "targets": [target(3, 2, "p2")],
+                    "targets": [target(3, 2)],
                 }
             ),
             "order_not_ingested",
@@ -3816,7 +3840,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "A-1", "sku": "555999",
-                    "targets": [target(3, 2, "p2")],
+                    "targets": [target(3, 2)],
                 }
             ),
             "sku_not_on_order",
@@ -3837,7 +3861,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "A-1", "sku": "9191486",
-                    "targets": [target(3, 2, "p2"), target(3, 3, "p3")],
+                    "targets": [target(3, 2), target(3, 3)],
                 }
             ),
             "the line's other two copies are pulled in one press",
@@ -3857,7 +3881,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "A-1", "sku": "9191486",
-                    "targets": [target(3, 6, "p6")],
+                    "targets": [target(3, 6)],
                 }
             ),
             "over_fulfilled",
@@ -3883,7 +3907,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "B-2", "sku": "9191486",
-                    "targets": [target(3, 1, "p1")],
+                    "targets": [target(3, 1)],
                 }
             )
         )
@@ -3902,7 +3926,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "B-2", "sku": "9191486",
-                    "targets": [target(3, 6, "p6")],
+                    "targets": [target(3, 6)],
                 }
             ),
             "the second order takes the sixth copy",
@@ -3910,38 +3934,37 @@ def check_order_screen(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_order_pull(
-                {"undo": True, "targets": [target(3, 1, "p1"), target(3, 6, "p6")]}
+                {"undo": True, "targets": [target(3, 1), target(3, 6)]}
             ),
             "pull_spans_lines",
             "an undo whose copies are held by two different lines refuses — one press "
             "pulled one line and one press reverses one",
         )
 
-        # THE AGGREGATE. Two good targets and one stale one, so the case can distinguish
-        # 'the whole pull refused' from 'every target was bad anyway'.
+        # THE STALE ONE IN A SET. Two good targets and one stale one, so the case can tell
+        # 'the whole pull refused' from 'every target was bad anyway'. Every aim is checked
+        # before any state, so the stale one refuses the press at its own place, and the good
+        # target after it is never looked at.
         before_agg = Store().read().inventory
         where_3_3 = join.said_place(before_agg, 3, 3)
-        where_3_4 = join.said_place(before_agg, 3, 4)
         aggregate = _refusal_text(
             lambda: capture_server.do_order_pull(
                 {
                     "source": "TCGplayer", "number": "B-2", "sku": "9191486",
-                    "targets": [target(3, 2, "p2"), target(3, 3, "stale-id"),
-                                target(3, 4, "p4")],
+                    "targets": [target(3, 2), target(3, 3, "stale-id"),
+                                target(3, 4)],
                 }
             )
         )
         checks.ok(
             aggregate is not None
-            and aggregate[0] == "pull_entry_refused"
-            and f"{where_3_3}: The card at" in aggregate[1]
-            and f"{where_3_4}: The card at" in aggregate[1]
-            and "3/3:" not in aggregate[1] and "3/4:" not in aggregate[1],
-            "THREE TARGETS, TWO REFUSALS, AND EACH IS NAMED BY ITS PLACE, WITH ITS OWN "
-            "CODE — never the store position `3/3` or `3/4` (D259). "
-            "A per-position refusal is collected rather than raised and the whole set is "
-            "answered at once — `group_entry_refused`'s shape — because a pull half-refused "
-            "is an operator holding cards with no record of which ones went",
+            and aggregate[0] == "card_changed"
+            and f"{where_3_3} holds a different card" in aggregate[1]
+            and not any(f"3/{at}" in aggregate[1] for at in (2, 3, 4)),
+            "THE STALE TARGET NAMES ITS OWN PLACE, and no store position of any target "
+            "(D259). The aims run before any state check, so a stale one refuses the press "
+            "before a later target is read. This box's places 3/1 to 3/4 read the same text "
+            "(said_place), so the check cannot tell the good targets' places apart here",
             f"got {aggregate!r}",
         )
         checks.equal(
@@ -3955,7 +3978,7 @@ def check_order_screen(checks: Checks) -> None:
         undone = answers(
             checks,
             lambda: capture_server.do_order_pull(
-                {"undo": True, "targets": [target(3, 1, "p1")]}
+                {"undo": True, "targets": [target(3, 1)]}
             ),
             "THE UNDO NAMES NO ORDER AND NO SKU AND STILL FINDS THE LINE",
         )
@@ -3986,7 +4009,7 @@ def check_order_screen(checks: Checks) -> None:
             lambda: capture_server.do_order_pull(
                 {
                     "undo": True, "source": "TCGplayer", "number": "A-1",
-                    "sku": "9191486", "targets": [target(3, 2, "p2")],
+                    "sku": "9191486", "targets": [target(3, 2)],
                 }
             ),
             "field_not_settable",
@@ -3999,7 +4022,7 @@ def check_order_screen(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_order_pull(
-                {"undo": True, "targets": [target(3, 1, "p1")]}
+                {"undo": True, "targets": [target(3, 1)]}
             ),
             "pull_not_recorded",
             "and an undo of a copy no pull recorded refuses — this route did not do what is "
@@ -4105,12 +4128,12 @@ def check_order_screen(checks: Checks) -> None:
                 )
         checks.equal(state(), before, f"AND NOTHING IS WRITTEN ({subject})")
 
-    def refused_pull_and_unchanged(number: str, capture_id: str, words: tuple, cause: str, wording: str) -> None:
+    def refused_pull_and_unchanged(number: str, words: tuple, cause: str, wording: str) -> None:
         """One pull of card 3/1 against `number` refuses as a 4xx that names `cause`, and writes nothing."""
         refused_and_unchanged(
             lambda: capture_server.do_order_pull({
                 "source": "TCGplayer", "number": number, "sku": "9191486",
-                "targets": [target(3, 1, capture_id)],
+                "targets": [target(3, 1)],
             }),
             lambda: pull_state(number),
             words,
@@ -4161,13 +4184,13 @@ def check_order_screen(checks: Checks) -> None:
     with isolated_home():
         stock(3, 2, "9191486", prefix="c")
         canceled_order("C-1")
-        refused_pull_and_unchanged("C-1", "c1", ("cancel",), "a canceled order", CANCELED_WORDS)
+        refused_pull_and_unchanged("C-1", ("cancel",), "a canceled order", CANCELED_WORDS)
 
     with isolated_home():
         stock(3, 2, "9191486", prefix="s")
         stood_down_line("S-1")
         refused_pull_and_unchanged(
-            "S-1", "s1", STOOD_DOWN_CAUSE, "a stood-down line", STOOD_DOWN_WORDS,
+            "S-1", STOOD_DOWN_CAUSE, "a stood-down line", STOOD_DOWN_WORDS,
         )
 
     # ------------- 9b. a hand-fill or a line kind on a canceled order or a stood-down line
@@ -4771,7 +4794,7 @@ def check_inventory_copies_route(checks: Checks) -> None:
             snapshot.inventory.listing("9191486").set(master.LIVE, 4)
             snapshot.inventory.listing("9191999").set(master.LIVE, 9)
         # box 1's second copy is now sold — a GONE copy, requested-SKU or not.
-        capture_server.do_mark_sold(1, 2, {})
+        capture_server.do_mark_sold(1, 2, {"cid": cid_at(1, 2)})
 
         # ------------------------------------------------------------- Assertion 1 and 2
         answer = answers(

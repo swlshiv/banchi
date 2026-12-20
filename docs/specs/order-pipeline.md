@@ -291,6 +291,7 @@ by default and has no preview step. `--dry-run` writes nothing. The app rereads 
   locks its cookie file, so the file is copied to a private folder, read there and removed.
   Two profiles that both hold a ticket stop the command, which lists their names and asks for
   `--profile NAME`. It never picks one.
+- **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003
   rounds, 16 bytes. A newer Chrome puts SHA-256 of the cookie's host in front of the text, and
@@ -532,7 +533,7 @@ outlive their counts.
   through `project_order` outside a fixture.
 - **Two devices pulling at once.** The write is safe. Phase one re-validates every target
   against the store inside the same `Store.write()` that phase two writes in (D88). A copy that
-  the other device already took refuses `copy_already_pulled` or `capture_id_mismatch`. What
+  the other device already took refuses `copy_already_pulled` or `card_changed`. What
   the loser should then see is undecided. The plain sale settled its own version:
   `docs/specs/order-flow.md` §8.1 rules that a second device's `already_sold` is a receipt for
   a card that leaves your list, and not an error. Nothing reopens until two people actually pull

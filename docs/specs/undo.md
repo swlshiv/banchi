@@ -78,8 +78,9 @@ read time.
 ## 6. The capture strip has per-card granularity
 
 `POST /inventory/<box>/<index>/remove` deletes one capture mid-box and slides every higher card down one
-index (D10 ruling 1, the one sanctioned renumber). It takes the target's own capture id as an aim check. It
-refuses `renumber_blocked` if any higher card in the drawer has sold, retired or picked up a listing hold.
+index (D10 ruling 1, the one sanctioned renumber). It takes the target's `cid` as its aim, as every card write does (D332). It
+refuses `renumber_blocked` if any higher card in the drawer has sold, retired or moved. A listed copy above does not
+block (D10 ruling 1).
 `app/src/server.ts`'s `removeCardInPlace` is the client half. The capture strip's rows carry the same press
 that `BoxBrowse.tsx`'s `CardOps` has. The slide is wanted, because the cards are still in the hand.
 
@@ -149,6 +150,8 @@ The owner's rulings, in plain words:
 
 - Undo lasts from the history, with no time limit.
 - A press that cannot be undone gets no confirm, with one exception (Q2).
+- A one-card price change asks first and also offers Undo, because it changes what buyers pay (D273,
+  one press sends listings live).
 - An undo lasts until the next step is built on it. The owner chose the recommended option.
 - Capture mistakes are the largest source of pain, at 50%. Marking the wrong card sold is 30%. A wrong
   review answer is 20%.
@@ -161,17 +164,18 @@ an ordinary action.
 - A clock limits nothing. A toast fades, and the undo does not.
 - "Built on" limits both paths.
 - "Never ask" holds everywhere except one press. A press that cannot be undone gets an undo instead. The one
-  exception is "undo just N" on the capture strip (Q2). It keeps its confirm and stays permanent.
+  exception is "undo just N" on the capture strip (Q2). It keeps its confirm and stays permanent. A one-card
+  price change is outside this rule: it asks first and has an Undo.
 
 | Action | Built on when | The fix after that |
 |---|---|---|
-| Capture | Its sitting ends, or its SKU gets a listing hold (D10 ruling 2). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Manage box removes the card (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
+| Capture | Its sitting ends, or its SKU has a listing and no copy unsent (D10 ruling 2, D147). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Manage box removes the card (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
 | Sale on Inventory | Its photograph is reclaimed (D89), or its box is buried (D134). | "This card is still here" puts the card back. A shipped order re-points (§11.8). |
 | Sale on Orders | Its order ships or closes after the sale (`is_terminal_status` in `store/orders.py`, and the order's `changed_at` later than the sale), or as for Inventory. An order whose shipment Banchi observed before the sale does not build on the sale. A cancel alone does not build on it. A canceled order's sale undoes when the store knows the order never shipped (`Ledger.never_shipped`), and builds on it otherwise. The store knows that when `OrderRecord.seen_shipped` is false (`Ledger.ingest` sets it false only on a known pre-ship status (`PRE_SHIP_STATUSES`, `Ready to Ship`), and true on any other status except a cancel; true is never cleared; an order held before the flag existed, or first seen at a cancel, stays unknown until a pre-ship read), the order's number has no label row (a claim with no answer counts), no line is hand-filled, and no line is closed as shipped elsewhere. | The same "still here" press. The order keeps its count, and its line becomes a hand-fill (§11.8). |
 | Sale on Cards to pull | The same as Orders. The Fulfiller keeps the fast path only (D5, D31). | The owner's press on Inventory. |
 | Retire | Its box is buried (D134). | None needed. Nothing downstream reads a retirement. |
 | Move | Either box changes: a capture, a sale, a retire or a move in either box. | A new move. |
-| Review answer | Its SKU is in a written listing file, or holds a listing hold (`undo_too_late`). | The card's own correction route (D252). |
+| Review answer | Its SKU has a listing and no copy unsent (`undo_too_late`, D147). | The card's own correction route (D252). |
 | Review close, stand-down | The card is identified by another route. | The next run asks again. |
 | Review close, retire | As for Retire. | As for Retire. |
 | Typed price | The next send carries it. | Type the price again and send. |
@@ -186,6 +190,8 @@ an ordinary action.
   line, `_state_before_sale` and `_state_before_retirement` refuse to guess. Every undo on the demo would refuse.
 - `do_retire` touches no queue entry. Every open-entry read skips a departed card (`Queue.owed_entries`, UN-8).
   A card retired from Review therefore stays out of Review. The retire undo brings it back with no second write.
+- An undo, like every write that names a card by its position, carries that card's `cid` and writes nothing when
+  another card sits there (D332). For the move undo, a move's tombstone counts as naming the card that left it.
 
 ### 11.3 The rules, by id
 

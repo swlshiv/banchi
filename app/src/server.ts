@@ -33,6 +33,7 @@ import type {
   RetireResult,
   CatalogLookup,
   ReviewAnswer,
+  CardAim,
   SaleResult,
   SearchResult,
   ServerStatus,
@@ -596,18 +597,16 @@ export function refusalToast(err: unknown, title?: string) {
  * THE SLOT ROUTE IS THE FALLBACK AND IT IS NOT DEPRECATION THEATRE. `runs/<n>/pricing.json`
  * holds 3,629 position records across 12 immutable files, 0 of which carry a cid, and
  * `#/pricing?run=<n>` is the screen that draws them — so a row whose cid the wire did not
- * carry (a run's frozen positions, a queue entry, a code-card ledger line, an order pick, a
- * deck built from box records alone) addresses the slot, exactly as it always did. The call
+ * carry (a run's frozen positions, a code-card ledger line, a deck built from box records
+ * alone) addresses the slot, exactly as it always did. The call
  * sites that do that say so in a comment beside the call; none of them is an oversight.
  *
  * A `cid` THE ROUTE CANNOT SERVE FALLS BACK RATHER THAN 404ING, and the test is the route's
  * own pattern rather than a second copy of `store/photos.py:is_photo_cid`. A cid comes in four
  * shapes and only two name a photograph: `<64 hex>` and `<64 hex>-<n>` do, `moved:<…>` (a D83
- * tombstone) and `nophoto:<box>/<index>@<stamp>` do not. `_copy_row` applies that predicate
- * server-side before it puts a cid on a `SearchCopy`; `_card_row` does NOT, because it ships
- * `asdict(card)` raw — so an `InventoryCard` really can arrive carrying `moved:…`, which
- * `_PHOTO_BY_CARD_RE` refuses at the router. Both populations are 0 today, which is exactly
- * why the guard is written down instead of discovered. One place, so no caller has to know the
+ * tombstone) and `nophoto:<box>/<index>@<stamp>` do not. The wire sends a row's cid raw, because
+ * a write aims with it (`CardAim`), so any of the four can arrive here, and
+ * `_PHOTO_BY_CARD_RE` refuses the last two at the router. One place, so no caller has to know the
  * four shapes.
  */
 const PHOTO_CID = /^[0-9a-f]{64}(?:-[1-9][0-9]*)?$/
@@ -1337,6 +1336,44 @@ export async function capture(input: {
   })) as CardSummary
 }
 
+// ------------------------------------------------------------------------- the card aim
+
+/** The aim a card write sends, off any row that carries the card. A row with no `cid` sends
+ *  an empty one, and the server refuses it (`cid_required`) in its own words. */
+export function cardAim(card: { box: number; index: number; cid?: string | null }): CardAim {
+  return { box: card.box, index: card.index, cid: card.cid ?? '' }
+}
+
+/** A list of cards on the wire: the indices, and one `cid` per index in the same order. */
+function aimedList(cards: readonly CardAim[]): { indices: number[]; cid: string[] } {
+  return { indices: cards.map((c) => c.index), cid: cards.map((c) => c.cid) }
+}
+
+/** The card a Map gap names, as `before_card` carries it. */
+function gapCard(card: CardAim | null): { index: number; cid: string } | null {
+  return card === null ? null : { index: card.index, cid: card.cid }
+}
+
+/** A route under one card's position. Reads use it bare; a write goes through `cardWrite`. */
+function cardPath(root: 'inventory' | 'review', box: number, index: number, tail: string): string {
+  return `/${root}/${box}/${index}${tail}`
+}
+
+/** One write to one card's position. THE ONE PLACE the path and the aim are put together,
+ *  so no write can leave the `cid` out. */
+async function cardWrite(
+  root: 'inventory' | 'review',
+  at: CardAim,
+  action: string,
+  body: Record<string, unknown>,
+  method: 'POST' | 'PUT' = 'POST',
+): Promise<unknown> {
+  const path = cardPath(root, at.box, at.index, action)
+  const init = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, cid: at.cid }) }
+  /* The verb is a literal in each call: `scripts/screen-freshness.mjs` reads it to know a write. */
+  return method === 'PUT' ? request(path, { method: 'PUT', ...init }) : request(path, { method: 'POST', ...init })
+}
+
 /**
  * Correct a capture claim on one card that already exists.
  *
@@ -1360,8 +1397,7 @@ export async function capture(input: {
  * `inventory.json`.
  */
 export async function updateCard(
-  box: number,
-  index: number,
+  at: CardAim,
   fields: {
     setHint?: string | null
     /** D3's finish claim, a list since 2026-08-23. `null` CLEARS it, which is why the union
@@ -1399,11 +1435,7 @@ export async function updateCard(
   if ('product' in fields) payload.product = fields.product ?? null
   if ('note' in fields) payload.note = fields.note ?? null
 
-  return (await request(`/inventory/${box}/${index}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  })) as CardSummary
+  return (await cardWrite('inventory', at, '', payload, 'PUT')) as CardSummary
 }
 
 /**
@@ -1422,11 +1454,9 @@ export async function updateCard(
  * the grounds that the card is still physically in your hand — the remedy for a wrong undo
  * is to photograph it again.
  */
-export async function undoCapture(
-  box: number,
-  index: number,
-): Promise<{ deleted: string; on_hand: number }> {
-  return (await request(`/inventory/${box}/${index}`, { method: 'DELETE' })) as {
+export async function undoCapture(at: CardAim): Promise<{ deleted: string; on_hand: number }> {
+  const aim = `?cid=${encodeURIComponent(at.cid)}`
+  return (await request(cardPath('inventory', at.box, at.index, aim), { method: 'DELETE' })) as {
     deleted: string
     // D58's counted number for the box, after this undo — see `RemoveResult.on_hand`'s own
     // note (R1c/R1d).
@@ -1463,17 +1493,8 @@ export async function undoCapture(
  * behaviour is a refusal. `capture_id_in_use` means the id names another card's photograph;
  * mint a new one rather than retrying with it.
  */
-export async function reshootPhoto(
-  box: number,
-  index: number,
-  imageBase64: string,
-  captureId: string,
-): Promise<CardSummary> {
-  return (await request(`/inventory/${box}/${index}/photo`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: imageBase64, capture_id: captureId }),
-  })) as CardSummary
+export async function reshootPhoto(at: CardAim, imageBase64: string, captureId: string): Promise<CardSummary> {
+  return (await cardWrite('inventory', at, '/photo', { image: imageBase64, capture_id: captureId })) as CardSummary
 }
 
 // --------------------------------------------------------- the standing queues, and D4's answer
@@ -1523,15 +1544,11 @@ export async function getQueues(): Promise<QueueSnapshot> {
  * so it is read as present-or-null and never for its contents.
  */
 export async function answerReview(answer: ReviewAnswer): Promise<AnswerResult> {
-  const { box, index, sku, condition, fromCatalog } = answer
+  const { sku, condition, fromCatalog } = answer
   // `from_catalog` is sent only when it is true. The route allowlists the field either way,
   // but an ordinary answer that carried `from_catalog: false` would put a flag about D77 on
   // every one of the thousands of answers that have nothing to do with it.
-  return answerCall(
-    box,
-    index,
-    fromCatalog ? { sku, condition, from_catalog: true } : { sku, condition },
-  )
+  return answerCall(answer, fromCatalog ? { sku, condition, from_catalog: true } : { sku, condition })
 }
 
 /**
@@ -1554,7 +1571,7 @@ export async function reviewCatalog(
   index: number,
   query: string,
 ): Promise<CatalogLookup> {
-  const at = `/review/${box}/${index}/catalog?q=${encodeURIComponent(query)}`
+  const at = cardPath('review', box, index, `/catalog?q=${encodeURIComponent(query)}`)
   return (await request(at, NO_CACHE)) as CatalogLookup
 }
 
@@ -1576,16 +1593,8 @@ export async function reviewCatalog(
  * all — see `AnswerResult` in types.ts. It was `{ answered: string }` until the undo existed,
  * which is `SaleResult`'s own history repeating: a route computing a field deliberately, and a
  * cast on this side quietly discarding it. */
-async function answerCall(
-  box: number,
-  index: number,
-  body: Record<string, unknown>,
-): Promise<AnswerResult> {
-  return (await request(`/review/${box}/${index}/answer`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })) as AnswerResult
+async function answerCall(at: CardAim, body: Record<string, unknown>): Promise<AnswerResult> {
+  return (await cardWrite('review', at, '/answer', body)) as AnswerResult
 }
 
 /* One route in both directions — `POST /review/<box>/<index>/stand-down`, with
@@ -1602,16 +1611,8 @@ async function answerCall(
  * sense `not_sold` is — or the question was closed by an ANSWER rather than a stand-down, and
  * this control may not reach it: taking back a real identification through the un-dismiss
  * button is the one thing this route refuses on principle. The message says which. */
-async function standDownCall(
-  box: number,
-  index: number,
-  body: Record<string, unknown>,
-): Promise<StandDownResult> {
-  return (await request(`/review/${box}/${index}/stand-down`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })) as StandDownResult
+async function standDownCall(at: CardAim, body: Record<string, unknown>): Promise<StandDownResult> {
+  return (await cardWrite('review', at, '/stand-down', body)) as StandDownResult
 }
 
 /**
@@ -1626,12 +1627,8 @@ async function standDownCall(
  * defer that RECORDS A REASON". It is also the instrument that file says has never been read:
  * without it, nothing can ever say which questions get waved off or why.
  */
-export async function standDown(
-  box: number,
-  index: number,
-  reason: StandDownReason,
-): Promise<StandDownResult> {
-  return standDownCall(box, index, { reason })
+export async function standDown(at: CardAim, reason: StandDownReason): Promise<StandDownResult> {
+  return standDownCall(at, { reason })
 }
 
 /**
@@ -1640,11 +1637,8 @@ export async function standDown(
  * It puts back nothing but the flag, because the flag is all the stand-down wrote — no SKU,
  * no state, no count. Refuses `not_stood_down` when the question was closed by an answer.
  */
-export async function undoStandDown(
-  box: number,
-  index: number,
-): Promise<StandDownResult> {
-  return standDownCall(box, index, { undo: true })
+export async function undoStandDown(at: CardAim): Promise<StandDownResult> {
+  return standDownCall(at, { undo: true })
 }
 
 /**
@@ -1667,8 +1661,8 @@ export async function undoStandDown(
  * refusals worth branching on are `not_answered` — the reversal already happened, here or on
  * the other device — and `not_in_queue`, where a later run released the entry entirely.
  */
-export function undoAnswer(box: number, index: number): Promise<AnswerResult> {
-  return answerCall(box, index, { undo: true })
+export function undoAnswer(at: CardAim): Promise<AnswerResult> {
+  return answerCall(at, { undo: true })
 }
 
 /**
@@ -1685,8 +1679,8 @@ export function undoAnswer(box: number, index: number): Promise<AnswerResult> {
  * touches TCGplayer — the next live reconcile is what tells the operator what to go and
  * lower.
  */
-export function correctAnswer(box: number, index: number, sku: string): Promise<CorrectResult> {
-  return correctCall(box, index, { sku })
+export function correctAnswer(at: CardAim, sku: string): Promise<CorrectResult> {
+  return correctCall(at, { sku })
 }
 
 /**
@@ -1694,20 +1688,12 @@ export function correctAnswer(box: number, index: number, sku: string): Promise<
  * the SKU the card carries NOW — and `not_corrected` once the card has moved on: a second
  * correction, or a fresh answer, since this one.
  */
-export function undoCorrectAnswer(box: number, index: number): Promise<CorrectResult> {
-  return correctCall(box, index, { undo: true })
+export function undoCorrectAnswer(at: CardAim): Promise<CorrectResult> {
+  return correctCall(at, { undo: true })
 }
 
-async function correctCall(
-  box: number,
-  index: number,
-  body: Record<string, unknown>,
-): Promise<CorrectResult> {
-  return (await request(`/inventory/${box}/${index}/correct`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })) as CorrectResult
+async function correctCall(at: CardAim, body: Record<string, unknown>): Promise<CorrectResult> {
+  return (await cardWrite('inventory', at, '/correct', body)) as CorrectResult
 }
 
 /**
@@ -1725,8 +1711,8 @@ async function correctCall(
  * conflicts would fire, the same discipline `ListingCorrection`'s `eligible` already keeps for
  * `correctAnswer`.
  */
-export function confirmIdentity(box: number, index: number): Promise<ConfirmResult> {
-  return confirmCall(box, index, {})
+export function confirmIdentity(at: CardAim): Promise<ConfirmResult> {
+  return confirmCall(at, {})
 }
 
 /**
@@ -1734,20 +1720,12 @@ export function confirmIdentity(box: number, index: number): Promise<ConfirmResu
  * `not_confirmed` once the card has moved on: a second confirm, a correction, or a fresh
  * answer, since this one.
  */
-export function undoConfirmIdentity(box: number, index: number): Promise<ConfirmResult> {
-  return confirmCall(box, index, { undo: true })
+export function undoConfirmIdentity(at: CardAim): Promise<ConfirmResult> {
+  return confirmCall(at, { undo: true })
 }
 
-async function confirmCall(
-  box: number,
-  index: number,
-  body: Record<string, unknown>,
-): Promise<ConfirmResult> {
-  return (await request(`/inventory/${box}/${index}/confirm`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })) as ConfirmResult
+async function confirmCall(at: CardAim, body: Record<string, unknown>): Promise<ConfirmResult> {
+  return (await cardWrite('inventory', at, '/confirm', body)) as ConfirmResult
 }
 
 /**
@@ -1785,7 +1763,7 @@ export async function answerReviewGroup(
       /* Rebuilt field by field rather than passed through, so a caller's wider object —
        * a row with its label, say — cannot leak extra keys onto the wire, where the route
        * refuses them as `answer_invalid` and the whole group with them. */
-      answers: answers.map(({ box, index, sku, condition }) => ({ box, index, sku, condition })),
+      answers: answers.map(({ box, index, cid, sku, condition }) => ({ box, index, cid, sku, condition })),
     }),
   })) as GroupAnswerResult
 }
@@ -1815,12 +1793,9 @@ export async function answerReviewGroup(
  * `restores_to` COMES BACK WITH THE ANSWER AND IS THE CALLER'S TO ACT ON. See `SaleResult` in
  * types.ts for what it means and for the two casts that used to discard it.
  */
-async function sale(box: number, index: number, undo: boolean, stillHere = false): Promise<SaleResult> {
-  return (await request(`/inventory/${box}/${index}/sold`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(stillHere ? { still_here: true } : undo ? { undo: true } : {}),
-  })) as SaleResult
+async function sale(at: CardAim, undo: boolean, stillHere = false): Promise<SaleResult> {
+  const body = stillHere ? { still_here: true } : undo ? { undo: true } : {}
+  return (await cardWrite('inventory', at, '/sold', body)) as SaleResult
 }
 
 /**
@@ -1835,8 +1810,8 @@ async function sale(box: number, index: number, undo: boolean, stillHere = false
  * cannot say what state this card was in before the sale, and a null there is the server
  * telling the caller in advance that the reversal below will refuse.
  */
-export function markSold(box: number, index: number): Promise<SaleResult> {
-  return sale(box, index, false)
+export function markSold(at: CardAim): Promise<SaleResult> {
+  return sale(at, false)
 }
 
 /**
@@ -1855,8 +1830,8 @@ export function markSold(box: number, index: number): Promise<SaleResult> {
  * `restores_to` on THIS answer is always null, and means nothing beyond "there is nothing left
  * to reverse". Do not read it as a second undo being available.
  */
-export function undoSale(box: number, index: number): Promise<SaleResult> {
-  return sale(box, index, true)
+export function undoSale(at: CardAim): Promise<SaleResult> {
+  return sale(at, true)
 }
 
 /**
@@ -1865,8 +1840,8 @@ export function undoSale(box: number, index: number): Promise<SaleResult> {
  * shipped or closed, and this puts the card back anyway. A shipped order keeps its count:
  * the card's id comes off the line as a hand-fill, so `order_released` stays null.
  */
-export function saleStillHere(box: number, index: number): Promise<SaleResult> {
-  return sale(box, index, true, true)
+export function saleStillHere(at: CardAim): Promise<SaleResult> {
+  return sale(at, true, true)
 }
 
 // ---------------------------------------------------------------------------- retire, both ways
@@ -1892,16 +1867,8 @@ export function saleStillHere(box: number, index: number): Promise<SaleResult> {
  * `already_sold` on a retirement means the copy left by the other door, and the remedy the
  * message names is the sale route's own undo. Each caller applies its reading where the
  * reason for it is written down. */
-async function retirement(
-  box: number,
-  index: number,
-  body: Record<string, unknown>,
-): Promise<RetireResult> {
-  return (await request(`/inventory/${box}/${index}/retire`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })) as RetireResult
+async function retirement(at: CardAim, body: Record<string, unknown>): Promise<RetireResult> {
+  return (await cardWrite('inventory', at, '/retire', body)) as RetireResult
 }
 
 /**
@@ -1922,12 +1889,8 @@ async function retirement(
  * SKU's `live` estimate is honestly unchanged. Pulling a live listing down is a TCGplayer
  * action the next join then observes — the route's own docstring carries the argument.
  */
-export function retireCard(
-  box: number,
-  index: number,
-  reason: RetireReason,
-): Promise<RetireResult> {
-  return retirement(box, index, { reason })
+export function retireCard(at: CardAim, reason: RetireReason): Promise<RetireResult> {
+  return retirement(at, { reason })
 }
 
 /**
@@ -1941,25 +1904,21 @@ export function retireCard(
  *
  * `restores_to` on THIS answer is always null and means only "nothing left to reverse".
  */
-export function undoRetire(box: number, index: number): Promise<RetireResult> {
-  return retirement(box, index, { undo: true })
+export function undoRetire(at: CardAim): Promise<RetireResult> {
+  return retirement(at, { undo: true })
 }
 
 /** Where a `master_set` pull's TCGplayer take-off stands (`GET /inventory/<box>/<index>/take-off`).
  *  Opens no socket on the server. Refused as `not_master_set` for any other card. */
 export async function masterTakeOffState(box: number, index: number): Promise<MasterTakeOff> {
-  return (await request(`/inventory/${box}/${index}/take-off`)) as MasterTakeOff
+  return (await request(cardPath('inventory', box, index, '/take-off'))) as MasterTakeOff
 }
 
 /** Take a `master_set` pull's excess live copies off TCGplayer (`POST /inventory/<box>/<index>/take-off`).
  *  The press is the owner's yes. It reads what is live first and sends nothing when the listing
  *  already matches (`take_off.state` is then `matches`). A failed push leaves the retirement standing. */
-export async function masterTakeOff(box: number, index: number): Promise<MasterTakeOffAnswer> {
-  return (await request(`/inventory/${box}/${index}/take-off`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
-  })) as MasterTakeOffAnswer
+export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
+  return (await cardWrite('inventory', at, '/take-off', { confirm: true })) as MasterTakeOffAnswer
 }
 
 /** Every master_set take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`).
@@ -2304,16 +2263,16 @@ export async function applyBoxClaims(
     product?: string | null
     note?: string | null
   },
-  indices?: number[],
+  cards?: readonly CardAim[],
 ): Promise<BoxClaimResult> {
-  const payload: Record<string, string | readonly string[] | number[] | null> = {}
+  const payload: Record<string, string | readonly string[] | readonly number[] | null> = {}
   if ('setHint' in fields) payload.set_hint = fields.setHint ?? null
   if ('variant' in fields) payload.variant = fields.variant ?? null
   if ('game' in fields && fields.game !== undefined) payload.game = fields.game
   if ('rarityClaim' in fields) payload.rarity_claim = fields.rarityClaim ?? null
   if ('product' in fields) payload.product = fields.product ?? null
   if ('note' in fields) payload.note = fields.note ?? null
-  if (indices !== undefined) payload.indices = indices
+  if (cards !== undefined) Object.assign(payload, aimedList(cards))
 
   return (await request(`/inventory/${box}`, {
     method: 'PUT',
@@ -2331,26 +2290,16 @@ export async function applyBoxClaims(
  * outright. It is permitted here because it is the physical truth: pull a card out of a
  * contiguous stack and the ones behind it really do slide forward.
  *
- * `captureId` IS THE AIM, and it is required rather than optional. The operation is not
- * idempotent — after the shift a DIFFERENT physical card sits at that index — so a replayed
- * or stale request must refuse (`capture_id_mismatch`) instead of deleting the neighbour
- * that slid in. Pass the target's own `capture_id`, or `null` for a record written before
- * capture ids existed.
+ * THE AIM MATTERS HERE: after the shift a different physical card sits at that index, so a
+ * replayed or stale request refuses (`card_changed`) instead of deleting the neighbour that
+ * slid in.
  *
- * It refuses `renumber_blocked` when any higher card in the box is sold, retired or
- * listing-held: shifting across a permanent gap would close a gap that means something, and
- * a listed card's position is already written into a file somebody will read.
+ * It refuses `renumber_blocked` when any higher card in the box is sold, retired or moved:
+ * shifting across a permanent gap would close a gap that means something. A listed copy above
+ * does not block, because no file holds its position (D10 ruling 1).
  */
-export async function removeCardInPlace(
-  box: number,
-  index: number,
-  captureId: string | null,
-): Promise<RemoveResult> {
-  return (await request(`/inventory/${box}/${index}/remove`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ capture_id: captureId }),
-  })) as RemoveResult
+export async function removeCardInPlace(at: CardAim): Promise<RemoveResult> {
+  return (await cardWrite('inventory', at, '/remove', {})) as RemoveResult
 }
 
 /**
@@ -2358,12 +2307,6 @@ export async function removeCardInPlace(
  * not a shift: unlike `removeCardInPlace`, nothing else in either box renumbers. The
  * source position becomes a permanent tombstone, the same shape a sale or a retirement
  * leaves, and the card is recorded fresh at the answer's `new_box`/`new_index`.
- *
- * `captureId` IS THE AIM, exactly as `removeCardInPlace` takes it and for the identical
- * reason: a replayed or stale request must refuse (`capture_id_mismatch`) rather than
- * move whatever card now happens to sit at this position — which, after a first
- * successful move, is nothing at all. Pass the target's own `capture_id`, or `null` for
- * a record written before capture ids existed.
  *
  * No listing-hold guard: a card carrying an active listing stage is free to move (D7 —
  * which physical copy backs a stage is deliberately unrecorded, so a box change cannot
@@ -2384,21 +2327,10 @@ export type MoveSection = { readonly div: string; readonly layoutToken: string }
  * optional here only so an older caller (and a Map drag, which names an exact gap through
  * a different route entirely) keeps compiling.
  */
-export async function moveCard(
-  box: number,
-  index: number,
-  captureId: string | null,
-  toBox: number,
-  section?: MoveSection,
-): Promise<MoveResult> {
-  return (await request(`/inventory/${box}/${index}/move`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      capture_id: captureId,
-      to_box: toBox,
-      ...(section === undefined ? {} : { section: section.div, layout_token: section.layoutToken }),
-    }),
+export async function moveCard(at: CardAim, toBox: number, section?: MoveSection): Promise<MoveResult> {
+  return (await cardWrite('inventory', at, '/move', {
+    to_box: toBox,
+    ...(section === undefined ? {} : { section: section.div, layout_token: section.layoutToken }),
   })) as MoveResult
 }
 
@@ -2416,12 +2348,8 @@ export async function getCaptureSitting(): Promise<CaptureSitting> {
  * box changes. After that it refuses `move_built_on`, and the fix is an ordinary `moveCard`
  * back. `not_moved` means it was already undone.
  */
-export async function undoMove(box: number, index: number): Promise<MoveUndoResult> {
-  return (await request(`/inventory/${box}/${index}/move`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ undo: true }),
-  })) as MoveUndoResult
+export async function undoMove(at: CardAim): Promise<MoveUndoResult> {
+  return (await cardWrite('inventory', at, '/move', { undo: true })) as MoveUndoResult
 }
 
 /**
@@ -2440,7 +2368,7 @@ export async function undoMove(box: number, index: number): Promise<MoveUndoResu
  *  no auto default. */
 export async function moveCards(
   box: number,
-  indices: number[] | null,
+  cards: readonly CardAim[] | null,
   toBox: number,
   section?: MoveSection,
 ): Promise<MoveCardsResult> {
@@ -2448,7 +2376,7 @@ export async function moveCards(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      indices,
+      ...(cards === null ? { indices: null } : aimedList(cards)),
       to_box: toBox,
       ...(section === undefined ? {} : { section: section.div, layout_token: section.layoutToken }),
     }),
@@ -2458,15 +2386,16 @@ export async function moveCards(
 /**
  * Move touching sections of one box as objects (D264): dividers, names and cards together.
  * `first`..`last` are the source sections; the target is a gap in front of a section of a box
- * (the same box reorders it), its near end, or a new box. `aim` is what the screen saw, so a
- * box changed on another device refuses `section_changed` and nothing moves.
+ * (the same box reorders it), its near end, or a new box. `cids` names every on-hand card the
+ * screen saw in those sections, in order, so a box changed on another device refuses and
+ * nothing moves.
  */
 export async function moveSections(
   box: number,
   first: number,
   last: number,
   target: SectionMoveTarget,
-  aim: { count: number; first: string | null; last: string | null } | null,
+  cids: readonly string[],
 ): Promise<SectionMoveResult> {
   const where =
     target.toBox === 'new'
@@ -2475,7 +2404,7 @@ export async function moveSections(
   return (await request(`/boxes/${box}/sections/move`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ first, last, ...where, aim }),
+    body: JSON.stringify({ first, last, ...where, cid: cids }),
   })) as SectionMoveResult
 }
 
@@ -2486,20 +2415,18 @@ export async function moveSections(
  */
 export async function moveRange(
   box: number,
-  indices: number[],
+  cards: readonly CardAim[],
   target: CardMoveTarget,
-  aim: { count: number; first: string | null; last: string | null } | null,
 ): Promise<SectionMoveResult> {
   return (await request(`/boxes/${box}/cards/move`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      indices,
+      ...aimedList(cards),
       to_box: target.toBox,
-      before_card: target.beforeCard,
+      before_card: gapCard(target.beforeCard),
       section_end: target.sectionEnd,
       layout_token: target.layoutToken,
-      aim,
     }),
   })) as SectionMoveResult
 }
@@ -2531,9 +2458,9 @@ export async function moveSectionsBatch(input: SectionMoveBatchInput): Promise<S
           : {
               kind: 'range',
               box: m.box,
-              indices: m.indices,
+              ...aimedList(m.cards),
               to_box: m.toBox,
-              before_card: m.beforeCard,
+              before_card: gapCard(m.beforeCard),
               section_end: m.sectionEnd,
             },
       ),
@@ -2559,8 +2486,8 @@ export async function undoSectionMove(move: string): Promise<SectionUndoResult> 
  * "genuinely destructive actions may still gate" clause is meant to bite. There is no undo:
  * unlike capture-undo, the cards are not in your hand.
  *
- * It refuses `box_not_empty_of_commitments` only while the box holds an on-hand card with an
- * active listing hold, naming up to eight. A sold, retired or moved record no longer blocks
+ * It refuses `box_not_empty_of_commitments` only while removing the box would leave a SKU with
+ * fewer copies on hand than are out (D147), naming up to eight. A sold, retired or moved record no longer blocks
  * this (D134) — it is buried instead, readable afterward from `graveyard()`, so a screen
  * should show the refusal as naming only what still stands in the way.
  *
@@ -2601,9 +2528,9 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The budget is per box, so a shared SKU leaves
- * a remainder and the box stays refused afterwards. That is the intended behaviour and it is
- * the one thing a person would otherwise assume had gone wrong.
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies, so
+ * more can stay out than the other boxes hold, and the box stays refused afterwards. That is
+ * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.
  */
@@ -4720,9 +4647,9 @@ export async function reconcileBacklog(cutoff?: string): Promise<ReconcileBacklo
  * box's occupancy (D58), so by the time the answer is composed the card is departed and its
  * own label reads `Box 3 · departed`.
  *
- * Refusals worth branching on: `pull_entry_refused` aggregates the per-target ones
- * (`duplicate_target`, `capture_id_mismatch` — the row on screen is aimed at a card that is
- * no longer at that slot, so re-read before retrying — `card_not_found`, `sku_mismatch`),
+ * Refusals worth branching on: `card_changed` and `card_not_found` answer first, when a row on
+ * screen is aimed at a card that is no longer at that slot, so re-read before retrying;
+ * `pull_entry_refused` aggregates the per-target ones (`duplicate_target`, `sku_mismatch`);
  * and `order_not_ingested`, `sku_not_on_order`, `copy_already_pulled` and `over_fulfilled`
  * are the ledger's. A refusal anywhere leaves `orders.json` AND `inventory.json` unmoved.
  */
@@ -4738,7 +4665,7 @@ export async function pullCopy(
     source: line.source,
     number: line.number,
     sku: line.sku,
-    targets: targets.map(({ box, index, capture_id }) => ({ box, index, capture_id })),
+    targets: targets.map(({ box, index, cid }) => ({ box, index, cid })),
     /* THE CARDS THE CALLER IS STILL DRAWING AND IS NOT PULLING. Omitted entirely when empty,
      * so every caller but the walk sends the body it always sent. `refreshed` on the answer
      * is what comes back, POST-write — never `places`, which is the pre-write receipt. */
@@ -4765,7 +4692,7 @@ export async function undoPull(
 ): Promise<PullResult> {
   return pull({
     undo: true,
-    targets: targets.map(({ box, index, capture_id }) => ({ box, index, capture_id })),
+    targets: targets.map(({ box, index, cid }) => ({ box, index, cid })),
     /* AN UNDO PUTS THE DESCRIPTION BACK TOO. The copy returns to the drawer, so every card
      * behind it takes its old number again (D58) — the same list, the same answer, the
      * other way round. */

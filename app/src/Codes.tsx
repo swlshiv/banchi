@@ -9,12 +9,15 @@ import {
   exportCodes,
   getBoxes,
   getCodes,
+  getInventoryBox,
   getLots,
   photoUrl,
   scanCodes,
   type Failure,
   failureTone,
+  cardAim,
 } from './server'
+import type { CardAim } from './types'
 import type {
   BoxRecord,
   CodeEntry,
@@ -294,10 +297,34 @@ function ProductTable({ rows }: { readonly rows: readonly { product: string; dis
   )
 }
 
+/* A CLAIM IS AIMED AT THE CARD, AND A LEDGER LINE CARRIES NO `cid`. So each box holding an unclaimed code is read with the
+ * ledger: `GET /codes` stays a ledger read, and its budget is no store read. One box at a time, so this is never a burst.
+ * A box that will not read is named in `unread`, with why: the screen says so and offers no claim for it. */
+type UnreadBoxes = { failure: Failure; boxes: readonly number[] }
+async function unclaimedCids(ledger: CodeLedger): Promise<{ cids: ReadonlyMap<string, string>; unread: UnreadBoxes | null }> {
+  const boxes = new Set(ledger.entries.flatMap((e) => (e.state === 'held' && !e.product && e.box !== null ? [e.box] : [])))
+  const cids = new Map<string, string>()
+  const failed: number[] = []
+  let failure: Failure | null = null
+  for (const box of boxes) {
+    try {
+      const read = await getInventoryBox(box)
+      for (const [key, card] of Object.entries(read.cards)) if (card.cid) cids.set(key, card.cid)
+    } catch (err) {
+      failure = describeFailure(err)
+      failed.push(box)
+    }
+  }
+  return { cids, unread: failure === null ? null : { failure, boxes: failed } }
+}
+
 /* ==================================================================================================== */
 
 export function Codes() {
   const [ledger, setLedger] = useState<CodeLedger | null>(null)
+  /** The card at each `box/index` of a box with unclaimed codes, read with the ledger. */
+  const [cids, setCids] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const [unread, setUnread] = useState<UnreadBoxes | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
   /* A failure to READ the ledger is the page's, not a sheet's: it is drawn as an empty state
      with the way back in it, and never inside a task sheet. */
@@ -358,6 +385,9 @@ export function Codes() {
       .catch(() => setBoxes((held) => held ?? []))
     try {
       const [ledgerNext, lotsNext] = await Promise.all([getCodes(), getLots()])
+      const aims = await unclaimedCids(ledgerNext)
+      setCids(aims.cids)
+      setUnread(aims.unread)
       setLedger(ledgerNext)
       setLots(lotsNext.lots)
       setLoadFailure(null)
@@ -429,12 +459,12 @@ export function Codes() {
    * and steps over sold and retired records, naming them — both land in the receipt below.
    */
   const fixProduct = useCallback(
-    async (box: number, indices: readonly number[], product: string, named: string) => {
+    async (box: number, cards: readonly CardAim[], product: string, named: string) => {
       if (product === '') return
       setBusy(true)
       setPending(`fix-${box}`)
       try {
-        const claimed = await applyBoxClaims(box, { product }, [...indices])
+        const claimed = await applyBoxClaims(box, { product }, cards)
         const reread = await scanCodes({ box, preview: false })
         setFailure(null)
         const stepped =
@@ -663,7 +693,7 @@ export function Codes() {
    * refused by both lanes over a plausible wrong one, and a pre-filled picker is exactly the
    * thoughtless press that ruling exists to prevent. */
   const unclaimedFix = useMemo(() => {
-    const byBox = new Map<number, number[]>()
+    const byBox = new Map<number, Map<number, CardAim>>()
     const claimedIn = new Map<number, Map<string, number>>()
     let adrift = 0
     for (const e of ledger?.entries ?? []) {
@@ -679,12 +709,12 @@ export function Codes() {
         adrift += 1
         continue
       }
-      const held = byBox.get(e.box)
-      if (held === undefined) byBox.set(e.box, [e.index])
-      else held.push(e.index)
+      const held = byBox.get(e.box) ?? new Map<number, CardAim>()
+      held.set(e.index, cardAim({ box: e.box, index: e.index, cid: cids.get(`${e.box}/${e.index}`) }))
+      byBox.set(e.box, held)
     }
     const boxes = [...byBox.entries()]
-      .map(([box, indices]) => {
+      .map(([box, held]) => {
         const ranked = [...(claimedIn.get(box) ?? new Map<string, number>()).entries()].sort(
           (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
         )
@@ -692,15 +722,15 @@ export function Codes() {
         const display = top === undefined ? null : ledger?.products.find((p) => p.key === top[0])?.display
         return {
           box,
-          indices: [...new Set(indices)].sort((a, b) => a - b),
+          cards: [...held.values()].sort((a, b) => a.index - b.index),
           company: top === undefined || !display ? null : { display, count: top[1] },
         }
       })
       /* Biggest first: one press clears the most codes. Ties by box number, so the order is
          stable across a reload rather than the map's insertion order. */
-      .sort((a, b) => b.indices.length - a.indices.length || a.box - b.box)
+      .sort((a, b) => b.cards.length - a.cards.length || a.box - b.box)
     return { boxes, adrift }
-  }, [ledger])
+  }, [cids, ledger])
 
   /* The route button aims at the box when there is exactly one to aim at — `#/inventory?box=`
      is the deep link the home screen and the review queue already use. Bare `#/inventory`
@@ -805,6 +835,18 @@ export function Codes() {
         <div className="codes-failure bn-anim-pop">
           <Notice tone={failureTone(loadFailure)} title={loadFailure.message} code={loadFailure.code || undefined}>
             The screen is showing codes as they were last read.
+          </Notice>
+          <Button variant="ghost" size="sm" icon="refresh" busy={retrying} disabled={retrying} onClick={() => void retry()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
+
+      {unread !== null && ledger !== null ? (
+        <div className="codes-failure bn-anim-pop">
+          <Notice tone={failureTone(unread.failure)} title={unread.failure.message} code={unread.failure.code || undefined}>
+            Not read: <span data-typed>{unread.boxes.map((number) => boxName(number, boxes)).join(', ')}</span>. Unclaimed codes there
+            cannot be claimed yet.
           </Notice>
           <Button variant="ghost" size="sm" icon="refresh" busy={retrying} disabled={retrying} onClick={() => void retry()}>
             Try again
@@ -931,7 +973,7 @@ export function Codes() {
                               <a
                                 key={i}
                                 /* THE SLOT ROUTE: a code-card ledger line carries no `cid`
-                                   (D172). `codes/ledger.py:Entry` is its own record — the
+                                   (D172). `codes/ledger.py` `Entry` is its own record — the
                                    code, its state, `box`, `index`, `photo` and
                                    `photo_sha256` — and it has never held the card record's
                                    name. NOR IS ITS `photo_sha256` ONE: that is the digest of
@@ -1002,7 +1044,7 @@ export function Codes() {
                           <li key={row.box} className="codes-fix-row">
                             <div className="codes-fix-where">
                               <span className="codes-fix-box" data-typed>{boxName(row.box, boxes)}</span>
-                              <span className="codes-fix-n">{count(row.indices.length, 'unclaimed code')}</span>
+                              <span className="codes-fix-n">{count(row.cards.length, 'unclaimed code')}</span>
                               {row.company === null ? null : (
                                 <span className="codes-fix-company">
                                   the other {count(row.company.count, 'code')} in this box say {row.company.display}
@@ -1037,10 +1079,10 @@ export function Codes() {
                                 variant="primary"
                                 icon="check"
                                 busy={working}
-                                disabled={busy || chosen === ''}
-                                onClick={() => void fixProduct(row.box, row.indices, chosen, entry?.display ?? chosen)}
+                                disabled={busy || chosen === '' || unread?.boxes.includes(row.box) === true}
+                                onClick={() => void fixProduct(row.box, row.cards, chosen, entry?.display ?? chosen)}
                               >
-                                Apply to {count(row.indices.length, 'code')}
+                                Apply to {count(row.cards.length, 'code')}
                               </Button>
                             </div>
                           </li>

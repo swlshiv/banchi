@@ -1050,11 +1050,10 @@ export type ListingStages = Partial<Record<'pushed' | 'staged' | 'live', number>
 
 /** One SKU on `GET /boxes/<box>/listings`, and the same row echoed back by the release.
  *
- *  THE BUDGET IS THE BOX'S UNSOLD COPIES (D34, owner's ruling 2026-08-24). Each SKU gives up
- *  at most `copies_here`, so a release reached from box 1 can never give up a commitment only
- *  box 3's copies could account for. Where the SKU is shared that leaves a remainder — and a
- *  remainder keeps the card listing-held, so the box stays refused. That is the intended
- *  outcome, not a failure, and `still_held` is what says so BEFORE the press. */
+ *  THE BUDGET IS THE SHORTFALL (D34, D147). Each SKU gives up only what the copies in other
+ *  boxes cannot cover, and at most `copies_here`. Where more stays out than those boxes hold,
+ *  the box stays refused. That is the intended outcome, not a failure, and `still_held` is
+ *  what says so BEFORE the press. */
 export type BoxListingRow = {
   sku: string
   condition: string | null
@@ -1230,6 +1229,8 @@ export type OwedTakeOff = MasterTakeOff & {
   set_name: string
   box: number
   index: number
+  /** The card at that position, which a press aims at. */
+  cid?: string | null
 }
 
 /** What `POST /inventory/<box>/<index>/take-off` answers: the card's state, and the receipt when a row went. */
@@ -1250,6 +1251,7 @@ export type MasterTakeOffAnswer = { take_off: MasterTakeOff; send?: SendSummary 
 export type ReviewAnswer = {
   box: number
   index: number
+  cid: string
   sku: string
   condition: string
   /** D77 — this SKU came out of the catalog lookup, not out of the entry's offered rows.
@@ -1685,26 +1687,13 @@ export type SearchCopy = {
    *  the load failing. */
   has_photo: boolean
 
-  /** THE ID EVERY WRITE AIMS BY, and the reason a copy can be picked off this list at all (D93).
-   *
-   *  `POST /orders/pull` checks it against the card actually at the slot and refuses
-   *  `capture_id_mismatch` rather than selling whatever slid into the index after a mid-box
-   *  delete (D10 ruling 1, D58) — so an id, and not a `(box, index)`, is what a copy is chosen
-   *  BY. Null for a record written before ids were kept and for one `emit` created rather than
-   *  the camera; a copy carrying null cannot be taken, and the screen says so rather than
-   *  sending a target the server would refuse. */
+  /** The photograph's id. The order ledger is keyed by it, so a copy carrying null cannot
+   *  be taken for an order, and the screen says so. No write aims by it. */
   capture_id: string | null
 
-  /** THE NAME, FOR THE SAME ONE READER `capture_id` IS HERE FOR, one layer along (D172).
-   *  `CardLocations.tsx` and `Inventory.tsx` draw a copy's photograph off this row, and the
-   *  carve-out D93 argued for `capture_id` applies unchanged: what this type refuses is a
-   *  SECOND INVENTORY VIEW growing inside a search result, and a name is not a view.
-   *
-   *  ALREADY FILTERED, unlike `InventoryCard.cid`. `_copy_row` applies
-   *  `store/photos.py:is_photo_cid` before it puts the field here, so a `moved:` tombstone
-   *  and a `nophoto:` card arrive as null — the same answer `has_photo` gives, for the same
-   *  reason. `photoUrl` applies the predicate again anyway; one side filtering is not a
-   *  reason for the other to stop. */
+  /** THE AIM EVERY WRITE FROM THIS ROW SENDS (`CardAim`), and why a copy can be picked off
+   *  this list at all (D93). The server refuses `card_changed` when another card sits at the
+   *  position. Sent raw: `photoUrl` refuses the shapes that name no photograph. */
   cid?: string | null
 
   place: Place
@@ -1920,14 +1909,14 @@ export type SectionMoveBatchStep = {
 }
 
 /** One queued CARD RANGE move of the same draft (owner's ruling, 2026-09-27: card ranges
- *  rejoin edit mode) — the same shape a single range move sends, minus `aim` and
- *  `layoutToken` for the same reason. */
+ *  rejoin edit mode) — the same shape a single range move sends, minus `layoutToken`
+ *  for the same reason. */
 export type RangeMoveBatchStep = {
   kind: 'range'
   box: number
-  indices: readonly number[]
+  cards: readonly CardAim[]
   toBox: number
-  beforeCard: number | null
+  beforeCard: CardAim | null
   sectionEnd: number | null
 }
 
@@ -1955,7 +1944,7 @@ export type SectionMoveTarget = {
  *  or after the last card of one of its sections. */
 export type CardMoveTarget = {
   toBox: number
-  beforeCard: number | null
+  beforeCard: CardAim | null
   sectionEnd: number | null
   /** `toBox`'s `layout_token` as the map drew it (see `SectionMoveTarget`). */
   layoutToken?: string
@@ -2048,8 +2037,8 @@ export type BoxRecord = {
   on_hand: number | null
   sold: number
 
-  /** Cards in this box that are `retired` (D26), and cards whose SKU holds a listing stage
-   *  (D7 amended). Added with D34 so the delete panel can name WHICH of
+  /** Cards in this box that are `retired` (D26). `listed` below counts the cards whose SKU
+   *  the box may not take away (D147). Added with D34 so the delete panel can name WHICH of
    *  `box_not_empty_of_commitments`'s three grounds is holding the box open before anything
    *  is pressed — the three have different remedies, and `sold` alone could not tell them
    *  apart. `listed` counts CARDS, not SKUs and not copies: it is the number the refusal
@@ -3882,6 +3871,8 @@ export type OrderRow = {
 export type PickRow = {
   box: number
   index: number
+  /** The aim a pull sends (`CardAim`). Null where the snapshot holds no card. */
+  cid?: string | null
   capture_id: string | null
   source: 'card' | 'run'
   run: string | null
@@ -4262,17 +4253,16 @@ export type OrdersFetched = {
   names: OrderName[]
 }
 
-/** One copy coming out of a box. All three are required in both directions.
- *
- *  `index` IS THE STORED INDEX (D58) — the `/inventory/<box>/<index>` path and the
- *  `<index>.jpg` the photograph is named after — and never the slot a person counts to.
- *  `capture_id` is the aim check on the way in (a mid-box delete or a re-shoot changes which
- *  physical card sits at a slot) and the WHOLE of the lookup on the way back. */
-export type PullTarget = { box: number; index: number; capture_id: string }
+/** The card a write names: its position, and the `cid` the screen saw there (D172). The
+ *  server refuses the write when that position holds another card now (`card_changed`).
+ *  `index` is the stored index (D58), never the slot a person counts to. */
+export type CardAim = { readonly box: number; readonly index: number; readonly cid: string }
+
+/** One copy coming out of a box, in both directions. */
+export type PullTarget = CardAim
 
 /** A position the caller is still DRAWING and is not pulling — `POST /orders/pull`'s own
- *  `refresh` list. No `capture_id`: nothing is aimed at and nothing is written, so an aim
- *  check on a card nobody is touching would only refuse a re-description over a re-shoot. */
+ *  `refresh` list. No `cid`: nothing is aimed at and nothing is written. */
 export type PullRefresh = { box: number; index: number }
 
 /** What a pull or its undo did.
@@ -4656,7 +4646,7 @@ export type ValueCopy = {
   answer: string | number | WithheldRecord | null
   /** How many copies of this SKU TCGplayer is holding, NEVER whether this copy is one of
    *  them. `live` is per-SKU and the store does not record which physical copy a push spent
-   *  (D147 settles that ordering at the write), so a row claiming "this one is listed" would
+   *  (copies of one SKU are one pool, D147), so a row claiming "this one is listed" would
    *  be inventing a fact. The operator ruled these are shown with no distinction — 70% of the
    *  copies under their cut-off are live — so it is context on the row and never a filter. */
   live: number

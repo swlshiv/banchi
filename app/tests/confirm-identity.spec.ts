@@ -278,8 +278,9 @@ test('the confirm control is reachable on #/inventory for a held card, and its u
   await rightCard.click()
 
   await expect.poll(() => confirmed).not.toBeNull()
-  // NEVER TAKES A `sku` — the listing already on the card is what gets confirmed (§8.1).
-  expect((confirmed as unknown as { body: Record<string, unknown> }).body).toEqual({})
+  // NEVER TAKES A `sku` — the listing already on the card is what gets confirmed (§8.1). The card
+  // carries no cid in this fixture, so the aim is the empty one `cardAim` sends for it.
+  expect((confirmed as unknown as { body: Record<string, unknown> }).body).toEqual({ cid: '' })
 
   const toast = page.locator('.bn-toast', { hasText: 'Listing confirmed' })
   await expect(toast).toBeVisible()

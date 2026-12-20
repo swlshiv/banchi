@@ -432,7 +432,7 @@ test('an undo into a picked, non-last section decrements that section too, not o
 
   // `undoCapture`'s own route — this file's fixture never captures a real photo, so the DELETE
   // it sends is stubbed here rather than in `open()`, which no other case in this file needs.
-  await page.route(/\/inventory\/\d+\/\d+$/, (route) => {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, (route) => {
     if (route.request().method() !== 'DELETE') return route.fallback()
     return route.fulfill({
       status: 200,

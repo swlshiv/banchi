@@ -323,6 +323,13 @@ async function stubShell(page: Page, cards: number): Promise<void> {
   /* THE REVIEW BAND'S OTHER READ, `GET /pipeline/match` (the free reader's state, for its health line), is the same on every
    *  screen that draws Review, so the shell answers it quietly too. */
   await stubMatchState(page)
+  /* THE BLIND U'S HEAD READ (`CaptureScreen`, after a reload): an undo aims by the cid of the card at
+   *  the box's newest index, so the screen reads `GET /inventory/<box>` before it offers one. A box
+   *  with no card there answers empty, which offers nothing — the same as a box no capture reached.
+   *  A spec about the blind arm, or `store: true`, registers its own box after this one. */
+  await page.route(/\/inventory\/\d+$/, (route) =>
+    route.request().method() === 'GET' ? json(route, { version: 2, cards: {}, listings: {} }) : route.fallback(),
+  )
 
   await page.route(/\/status$/, (route) =>
     json(route, {

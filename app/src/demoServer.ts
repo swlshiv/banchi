@@ -341,11 +341,22 @@ const standDowns = new Map<string, Dict>()
 
 // -------------------------------------------------------------------------------- writes
 
-/** `POST /inventory/<box>/<index>/sold` — D57's one press, and `{"undo": true}` reverses it. */
-function sold(box: string, index: string, undo: boolean): unknown {
-  const position = `${box}/${index}`
+/** THE AIM, a named copy of `store/master.py` `Inventory`'s `aimed_card`: a write that names a card
+ *  by its position carries the card's `cid`, and another card there refuses. */
+function aimed(box: string, index: string, body: Dict): Dict {
+  if (typeof body.cid !== 'string' || body.cid === '') refuse('cid_required', NOT_IN_DEMO, 400)
   const record = card(box, index)
   if (record === null) refuse('card_not_found', NOT_IN_DEMO, 404)
+  if (!record.cid) refuse('card_unnamed', NOT_IN_DEMO)
+  if (record.cid !== body.cid) refuse('card_changed', NOT_IN_DEMO)
+  return record
+}
+
+/** `POST /inventory/<box>/<index>/sold` — D57's one press, and `{"undo": true}` reverses it. */
+function sold(box: string, index: string, body: Dict): unknown {
+  const position = `${box}/${index}`
+  const record = aimed(box, index, body)
+  const undo = body.undo === true
   const was = String(record.state ?? 'captured')
   const stamp = new Date().toISOString()
   if (undo) {
@@ -367,8 +378,7 @@ function sold(box: string, index: string, undo: boolean): unknown {
 /** `POST /inventory/<box>/<index>/retire` — D26's departure, with its reason, both ways. */
 function retire(box: string, index: string, body: Dict): unknown {
   const position = `${box}/${index}`
-  const record = card(box, index)
-  if (record === null) refuse('card_not_found', NOT_IN_DEMO, 404)
+  const record = aimed(box, index, body)
   const was = String(record.state ?? 'captured')
   const stamp = new Date().toISOString()
   if (body.undo === true) {
@@ -399,10 +409,10 @@ function answer(box: string, index: string, body: Dict): unknown {
   const position = `${box}/${index}`
   const queues = doc('/queues')
   const review = ((queues?.review as Dict[]) ?? [])
-  const record = card(box, index)
+  const record = aimed(box, index, body)
   if (body.undo === true) {
     const origin = answerOrigins.get(position)
-    if (origin === undefined || record === null) refuse('not_answered', NOT_IN_DEMO)
+    if (origin === undefined) refuse('not_answered', NOT_IN_DEMO)
     answerOrigins.delete(position)
     moveCard(position, { ...origin.card, state_at: new Date().toISOString() })
     if (queues !== null && origin.entry !== null) queues.review = [...review, origin.entry]
@@ -415,36 +425,33 @@ function answer(box: string, index: string, body: Dict): unknown {
   const chosen = ((entry.candidates as Dict[]) ?? []).find((row) => String(row.sku) === sku)
   if (chosen === undefined) refuse('not_a_candidate', NOT_IN_DEMO)
   if (queues !== null) queues.review = review.filter((row) => row.position !== position)
-  if (record !== null) {
-    const prior: Dict = {}
-    for (const field of ['state', 'sku', 'name', 'number', 'condition', 'confidence', 'rarity']) {
-      prior[field] = record[field] ?? null
-    }
-    answerOrigins.set(position, { card: prior, entry })
-    moveCard(position, {
-      sku,
-      name: chosen.name ?? null,
-      number: chosen.number ?? null,
-      condition: body.condition ?? chosen.condition ?? null,
-      rarity: chosen.rarity ?? null,
-      confidence: 'high',
-      state: 'identified',
-      state_at: new Date().toISOString(),
-    })
-    return {
-      position,
-      undone: false,
-      restores_to: { sku: (prior.sku as string | null) ?? null, condition: (prior.condition as string | null) ?? null },
-    }
+  const prior: Dict = {}
+  for (const field of ['state', 'sku', 'name', 'number', 'condition', 'confidence', 'rarity']) {
+    prior[field] = record[field] ?? null
   }
-  restat()
-  return { position, undone: false, restores_to: null }
+  answerOrigins.set(position, { card: prior, entry })
+  moveCard(position, {
+    sku,
+    name: chosen.name ?? null,
+    number: chosen.number ?? null,
+    condition: body.condition ?? chosen.condition ?? null,
+    rarity: chosen.rarity ?? null,
+    confidence: 'high',
+    state: 'identified',
+    state_at: new Date().toISOString(),
+  })
+  return {
+    position,
+    undone: false,
+    restores_to: { sku: (prior.sku as string | null) ?? null, condition: (prior.condition as string | null) ?? null },
+  }
 }
 
 /** `POST /review/<box>/<index>/stand-down` — D37: closed without answering, card untouched,
  *  and `{"undo": true}` puts the question back. */
 function standDown(box: string, index: string, body: Dict): unknown {
   const position = `${box}/${index}`
+  aimed(box, index, body)
   const queues = doc('/queues')
   if (queues === null) notRecorded()
   const review = (queues.review as Dict[]) ?? []
@@ -908,7 +915,7 @@ export async function demoRequest(path: string, init?: RequestInit): Promise<unk
   let match: RegExpExecArray | null
   if ((match = SOLD.exec(path)) !== null) {
     const [box, index] = pair(match)
-    return sold(box, index, body.undo === true)
+    return sold(box, index, body)
   }
   if ((match = RETIRE.exec(path)) !== null) {
     const [box, index] = pair(match)

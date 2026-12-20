@@ -138,8 +138,8 @@ deleted to lower a price, and the quantity is not a variable.
   releases the claim.
 - **The check past the wait** compares TCGplayer's price with the file's price, per row, the
   mark-down's own test. A price it does not find is named. A card with no copy live at the check
-  sold out: it is named and settles. Nothing is offered back: the way a live price changes again
-  is another price change.
+  sold out: it is named and settles. The check offers nothing back. A live price changes again
+  only by another price change. A one-card receipt's Undo is such a change (below).
 - **A rollback is not proof (round 6).** `rollbackexportcsv` has never run on the real account.
   So a press that Banchi rolled back refuses with its own code, and it never offers a retry.
   It keeps "check the Staged list" until the owner dismisses it. A mark-down's rollback
@@ -155,7 +155,13 @@ deleted to lower a price, and the quantity is not a variable.
 
 - **Unpriced rows.** Send takes every ready copy. A row with no price stays on the list.
 - **Mark-downs.** One press sends a mark-down and makes it live, as for listings. There is no
-  "Put the old prices back" control. The Live tab on Pricing replaces the Mark-down sheet.
+  "Put the old prices back" control for a mark-down or a batch Post. The Live tab on Pricing
+  replaces the Mark-down sheet.
+- **One-card undo.** The owner ruled that a one-card price change has an Undo. It is a second
+  one-card press at the receipt's old price. The owner confirms it, and the press refuses if
+  TCGplayer moved the price since (`docs/specs/pricing-suggest.md`, section 11).
+- **One-card price change: no cap.** The owner ruled that the price cap does not hold for a
+  one-card press. A batch Post and suggestions keep it.
 - **Nothing beside Send.** The caps (at most N per card, only above the cut-off) are removed
   from beside Send. "Split in two files" moves under "Download the file instead". Where the caps
   live now is not ruled.

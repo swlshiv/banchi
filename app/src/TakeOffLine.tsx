@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { count } from './kit/dataRules'
 import { holdToast, ToastLine, ToastPress } from './kit/toast'
 import { pressTakeOff, viewOf, type TakeOffView } from './takeOff'
-import type { MasterTakeOff } from './types'
+import type { CardAim, MasterTakeOff } from './types'
 
 /* THE TAKE-OFF LINE ON A MASTER-SET RETIRE RECEIPT (`docs/specs/master-set.md`, section 5): "Take
  * It Off TCGplayer" at the pull, and the answer in the same place. Whatever is left undone waits
@@ -12,14 +12,12 @@ import type { MasterTakeOff } from './types'
 
 /** The card the receipt is for, and where its take-off stood when the card was retired. */
 export function TakeOffLine({
-  box,
-  index,
+  at,
   name,
   start,
   toastId,
 }: {
-  readonly box: number
-  readonly index: number
+  readonly at: CardAim
   readonly name: string
   readonly start: MasterTakeOff
   /** The receipt's toast id, set once the toast exists: a press happens later than the toast. */
@@ -35,7 +33,7 @@ export function TakeOffLine({
   const press = async () => {
     setBusy(true)
     holdToast(toastId.current, true)
-    const outcome = await pressTakeOff(box, index)
+    const outcome = await pressTakeOff(at)
     setView(outcome.view)
     setTaken(outcome.taken)
     setBusy(false)

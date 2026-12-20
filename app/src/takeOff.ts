@@ -1,5 +1,5 @@
 import { describeFailure, masterTakeOff, type Failure } from './server'
-import type { MasterTakeOff } from './types'
+import type { CardAim, MasterTakeOff } from './types'
 
 /* THE MASTER-SET TAKE-OFF'S ONE VOCABULARY (`docs/specs/master-set.md`, section 5), read by the
  * retire receipt (`TakeOffLine.tsx`) and the owed list on the send card (`SendCard.tsx`). A
@@ -47,9 +47,9 @@ export function refused(failure: Failure): TakeOffOutcome {
 }
 
 /** One card's press: `POST /inventory/<box>/<index>/take-off`, whatever it answers or refuses. */
-export async function pressTakeOff(box: number, index: number): Promise<TakeOffOutcome> {
+export async function pressTakeOff(at: CardAim): Promise<TakeOffOutcome> {
   try {
-    const answer = await masterTakeOff(box, index)
+    const answer = await masterTakeOff(at)
     return afterPress(answer.take_off, answer.send?.check_after ?? null)
   } catch (err) {
     return refused(describeFailure(err))

@@ -21,7 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from harness.tests import Checks
-from harness.tests.t7.common import REPO_ROOT, attempt, card_photo, isolated_home, quiet, scripted_wire
+from harness.tests.t7.common import REPO_ROOT, attempt, card_photo, isolated_home, quiet, scripted_wire, cid_at
 from identify import batch, images as identify_images, match, prompt
 from pipeline import join, routing, tcgcsv
 from store import cache as cache_mod
@@ -1292,7 +1292,7 @@ def check_cache_position_key(checks: Checks) -> None:
                 identification=said("Human"), photo_sha256="sha-A", prompt_fingerprint="fp",
                 at="t", cleared_by_human=True,
             )
-        capture_server.do_delete_card(5, 1)
+        capture_server.do_delete_card(5, 1, cid_at(5, 1))
         checks.equal(Store().read().cache.get("5/1"), None, "(c, undo) undoing the newest capture drops its cache entry with it")
         capture_server.do_capture(capture_payload(5))
         checks.ok("5/1" in Store().read().inventory.cards, "(c, undo) the released index is reused by the next capture")

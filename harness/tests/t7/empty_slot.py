@@ -34,7 +34,7 @@ from PIL import Image
 
 from harness.tests import Checks
 from harness.tests.home import isolated_home, run_folder
-from harness.tests.t7.common import answers, card_photo, entry, events_for, photo_of, quiet, refusal, tree_digest, write_export
+from harness.tests.t7.common import answers, card_photo, entry, events_for, photo_of, quiet, refusal, tree_digest, write_export, cid_at
 from identify import match
 
 CODE = "empty_slot"
@@ -579,7 +579,7 @@ def check_identified_or_sold_card_is_not_retired(checks: Checks) -> None:
                     key, name="Dunsparce", number="120/159", printed_total="159",
                     confidence="high", detected_finish=None, run="an-earlier-run",
                 )
-        capture_server.do_mark_sold(7, 2, {})
+        capture_server.do_mark_sold(7, 2, {"cid": cid_at(7, 2)})
         caps = _caps(Path(home) / "caps", 7, {1: DARK, 2: DARK})
         seen: list = []
         code, _lines = _press(caps, reader=_reader({"7-001.jpg": 0.2, "7-002.jpg": 0.2}, seen))
@@ -715,7 +715,7 @@ def check_manual_retire_refuses_empty_slot_reason(checks: Checks) -> None:
     checks.note("MANUAL RETIRE — the route refuses the automatic reason")
     with isolated_home():
         _store_captures(7, 1)
-        refusal(checks, lambda: capture_server.do_retire(7, 1, {"reason": CODE}),
+        refusal(checks, lambda: capture_server.do_retire(7, 1, {"cid": cid_at(7, 1), "reason": CODE}),
                 "retire_reason_invalid", "the retire route refuses reason empty_slot")
         checks.equal(_state("7/1"), master.CAPTURED, "and the card is not retired")
 
@@ -964,7 +964,7 @@ def _scene(box: int, kinds: dict) -> None:
             snapshot.cache.entries[key] = saved
     for position, kind in kinds.items():
         if kind == "stood-down":
-            capture_server.do_review_stand_down(box, position, {"reason": "cannot_settle"})
+            capture_server.do_review_stand_down(box, position, {"reason": "cannot_settle", "cid": cid_at(box, position)})
 
 
 def _keys(box: int, kinds: dict) -> list:
@@ -1129,7 +1129,7 @@ def check_retired_empty_slot_owes_no_review_answer_until_undone(checks: Checks) 
         checks.equal(sorted(read.review.entries), ["8/1", "8/2"], "both questions stay in the review file")
         checks.equal(owed(), ["8/2"], "Review owes the card still on hand and not the retired empty slot")
 
-        back = answers(checks, lambda: capture_server.do_retire(8, 1, {"undo": True}), "the retire undo answers")
+        back = answers(checks, lambda: capture_server.do_retire(8, 1, {"cid": cid_at(8, 1), "undo": True}), "the retire undo answers")
         checks.equal((back or {}).get("state"), master.CAPTURED, "the undo puts the card back to captured")
         checks.equal(owed(), ["8/1", "8/2"], "and Review owes the card's question again")
 

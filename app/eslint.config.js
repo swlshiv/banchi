@@ -186,6 +186,18 @@ const LOCAL_STORAGE_RULES = [
   { selector: 'Literal[value="localStorage"]', message: LOCAL_STORAGE },
 ]
 
+/* A CARD'S PATH HAS ONE BUILDER. A write that names a card by position must carry its `cid`, and
+ * `cardWrite` in server.ts is what sends it. A template that spells `/inventory/<box>/<index>` or
+ * `/review/<box>/<index>` by hand goes round it. */
+const CARD_PATH_RULES = [
+  {
+    selector: 'TemplateLiteral[quasis.0.value.raw=/^\\/(inventory|review)\\/$/][quasis.1.value.raw="/"]',
+    message:
+      "A card write goes through `cardWrite` in server.ts, which sends the card's `cid`. " +
+      'A card read builds its path with `cardPath`.',
+  },
+]
+
 const HAND_SEARCH =
   'D271: every search field uses `matchQuery`/`filterByQuery` from app/src/kit/match.ts, ' +
   'never a hand-rolled case-folded comparison (`.includes`/`.startsWith`/`.endsWith`/' +
@@ -264,6 +276,7 @@ export default tseslint.config(
         ...TWO_ARG_THEN_RULES,
         ...LOCAL_STORAGE_RULES,
         ...HAND_SEARCH_RULES,
+        ...CARD_PATH_RULES,
       ],
     },
   },

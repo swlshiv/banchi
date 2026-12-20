@@ -16,8 +16,8 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
   - Decisions: `D88`, `D219`, `D325`
 - `pipeline/decisions.py` — The pricing decision, parsed — the corpus's parser (D86): pipeline/corpus.py projects inventory/prices.json into one `Decisions` per run, this module owns what an answer MEANS, and it reads and writes no file.
   - Decisions: `D86`, `D7`, `D26`, `D22`, `D9`, `D16`, `D37`, `D39`, `D277`
-- `pipeline/games.py` — The per-game taxonomy: Product Line cell, ordered Rarity cells in STACK order, finish enum, finish -> Condition map, and the rarity -> finish matrix, plus join-key/prompt/crop-band/located facts per game.
-  - Decisions: `D76`, `D65`, `D21`, `D3`, `D11`, `D23`, `D22`, `D24`, `D14`, `D25`, `D12`, `D2`, `D10`, `D8`, `D16`, `D18`, `D137`, `D170`
+- `pipeline/games.py` — The per-game taxonomy: Product Line cell, ordered Rarity cells in STACK order, finish enum, finish -> Condition map, and the rarity -> finish matrix, plus join-key/prompt/crop-band/located facts and set codes per game.
+  - Decisions: `D76`, `D65`, `D21`, `D3`, `D11`, `D23`, `D22`, `D24`, `D14`, `D25`, `D12`, `D2`, `D10`, `D8`, `D16`, `D18`, `D137`, `D170`, `D333`
 - `pipeline/holdings.py` — `on_hand_quantities`/`on_hand_names` walk the `cards` table once for every SKU not in `TERMINAL_STATES`.
   - Decisions: `D236`, `D278`, `D277`, `D189`, `D212`, `D219`, `D225`, `D247`, `D224`
 - `pipeline/identity_binding.py` — §`7.2`'s ladder — T3 (a human act chose this SKU), T5 (the read disputes the row, or is blank, no human act), T4s (number disagrees, name names more than one product), T4u (the same, but exactly one — D162), T1 (name equal after the fold), T2 (a near miss, not disputed), T6 (no SKU), `sku_unknown`.
@@ -25,13 +25,13 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
 - `pipeline/identity_checks.py` — Four review-signal checks over already-stored card fields, no catalog, no network: a name too long to be a name, a denominator or digit count that disagrees with its set's own dominant reading, and a name one edit from a different name this store holds in the same set.
   - Decisions: `D239`, `D23`, `D173`, `D234`, `D247`
 - `pipeline/join.py` — Catalog join by SKU, aggregation, bidirectional unmatched reporting.
-  - Decisions: `D63`, `D7`, `D259`, `D294`, `D10`, `D58`, `D3`, `D23`, `D21`, `D77`, `D35`, `D29`, `D253`, `D22`, `D16`, `D25`, `D137`, `D162`, `D12`, `D65`, `D76`, `D2`, `D9`, `D54`, `D59`, `D87`, `D196`, `D213`, `D4`, `D86`, `D277`, `D11`, `D20`, `D24`, `D36`, `D41`, `D55`, `D56`, `D67`, `D68`, `D218`, `D260`
+  - Decisions: `D63`, `D7`, `D259`, `D294`, `D10`, `D58`, `D3`, `D23`, `D21`, `D77`, `D35`, `D29`, `D253`, `D22`, `D16`, `D25`, `D137`, `D162`, `D12`, `D65`, `D76`, `D2`, `D9`, `D54`, `D59`, `D87`, `D196`, `D213`, `D4`, `D86`, `D277`, `D11`, `D20`, `D24`, `D36`, `D41`, `D55`, `D56`, `D67`, `D68`, `D218`, `D260`, `D333`, `D147`
   - Tested by: `harness/tests/t3_join_coverage.py`
 - `pipeline/livecheck.py` — The whole store against one live TCGplayer export (My Pricing), both directions.
   - Decisions: `D109`, `D7`, `D8`, `D11`, `D86`, `D54`, `D59`, `D87`
   - Tested by: `harness/tests/t7/cli_identify.py`
 - `pipeline/merge.py` — One import file over several runs: the copies union, deduped on (box, index), and any cap the send asked for spent ONCE over that union.
-  - Decisions: `D7`, `D277`, `D180`, `D86`, `D54`, `D59`, `D87`, `D99`
+  - Decisions: `D7`, `D277`, `D180`, `D86`, `D54`, `D59`, `D87`, `D99`, `D147`
   - Tested by: `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/send_markdown.py`
 - `pipeline/movers.py` — Which listed SKUs moved more than ten percent in the market since they were listed.
   - Decisions: `D189`, `D219`
@@ -74,7 +74,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
 - `pipeline/selection.py` — WHICH CARDS A PRESS IS OVER — one object, read by thewire and the CLI alike, and the drawer is a TERM in it rather than the unit of work.
   - Decisions: `D145`, `D180`, `D10`, `D58`, `D294`, `D21`, `D22`, `D33`, `D36`, `D39`, `D43`, `D56`, `D65`, `D76`, `D172`, `D174`
   - Tested by: `harness/tests/t7/cli_identify.py`, `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/read_budget.py`
-- `pipeline/sendguard.py` — THE DOUBLE-SEND GUARD. After a send, live at TCGplayer plus Add to Quantity may never pass the copies on hand, per SKU.
+- `pipeline/sendguard.py` — THE DOUBLE-SEND GUARD. After a send, live at TCGplayer plus Add to Quantity may never pass the copies on hand, per SKU. It also says which of a SKU's copies are on hand (D147).
   - Decisions: `D7`, `D59`, `D87`, `D100`, `D273`
   - Tested by: `harness/tests/t7/send_markdown.py`
 - `pipeline/setnames.py` — Does this hint name this set — the one ladder the export fetch and the join both read.
@@ -107,5 +107,5 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
   - Decisions: `D294`, `D10`, `D21`, `D24`, `D26`, `D36`, `D58`, `D63`, `D93`, `D97`, `D172`, `D183`, `D212`, `D220`, `D259`
   - Tested by: `harness/tests/t11_walk_plan.py`
 - `pipeline/worklist.py` — ONE SKU as `#/pricing` draws it — the twenty-field row `pricing.json` carries, declared in one place.
-  - Decisions: `D86`, `D87`, `D59`, `D7`, `D9`, `D99`, `D115`, `D156`
+  - Decisions: `D86`, `D87`, `D59`, `D7`, `D9`, `D99`, `D115`, `D156`, `D147`
   - Tested by: `harness/tests/t7/one_list_wire.py`

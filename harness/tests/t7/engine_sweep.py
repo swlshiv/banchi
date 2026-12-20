@@ -28,7 +28,7 @@ from harness.tests.t7.common import (
     isolated_home,
     photograph,
     quiet,
-    request,
+    request, cid_at,
 )
 from identify import match, matchconst, sweep
 from server import capture_server, pipeline_routes
@@ -53,7 +53,7 @@ def _reshoot(key: str) -> None:
     box, index = key.split("/")
     capture_server.do_reshoot(
         int(box), int(index),
-        {"capture_id": f"sweep-r{next(_SHOTS)}", "image": base64.b64encode(photograph()).decode("ascii")},
+        {"capture_id": f"sweep-r{next(_SHOTS)}", "image": base64.b64encode(photograph()).decode("ascii"), "cid": cid_at(int(box), int(index))},
     )
 
 
@@ -804,9 +804,9 @@ def check_claims_correction_requeues(checks: Checks) -> None:
         box5({"set_hint": "sv8"})
         checks.ok(not {a, b, d} & set(_queue()), "4. a no-op claims call (same values) resets nothing")
         i = int(e.split("/")[1])
-        capture_server.do_put_card(6, i, {"set_hint": "sv9"})
+        capture_server.do_put_card(6, i, {"set_hint": "sv9", "cid": cid_at(6, i)})
         checks.ok(e not in _queue(), "5. card route: a restated claim resets nothing")
-        capture_server.do_put_card(6, i, {"set_hint": "sv8"})
+        capture_server.do_put_card(6, i, {"set_hint": "sv8", "cid": cid_at(6, i)})
         checks.ok(e in _queue() and e not in sweep.tried(), "6. card route: a changed claim queues the card again")
         checks.ok(f not in _queue() and f in sweep.tried(), "7. and leaves its neighbour in the box tried")
 
@@ -942,11 +942,11 @@ def check_sweep_detail_reads(checks: Checks) -> None:
                 "20. an unhinted row has the box name, the slot and cid, and no reason",
             )
             # 15: a claims write moves a paid card to "not yet looked at". It is the existing requeue, proved over the new read.
-            capture_server.do_put_card(3, int(paid_a.split("/")[1]), {"set_hint": "sv8"})
+            capture_server.do_put_card(3, int(paid_a.split("/")[1]), {"set_hint": "sv8", "cid": cid_at(3, int(paid_a.split("/")[1]))})
             checks.ok("cards" in _sweep_get(port, named, "paid") and paid_a not in _keys_of(_sweep_get(port, named, "paid")), "15. a claims write takes the card out of the paid sheet")
             checks.ok(paid_a in _keys_of(_sweep_get(port, named, "unread")), "15. and puts it in the not-yet-looked-at sheet")
             # 21: a set hint written takes the card out of the set-named sheet.
-            capture_server.do_put_card(3, int(unhinted.split("/")[1]), {"set_hint": "sv9"})
+            capture_server.do_put_card(3, int(unhinted.split("/")[1]), {"set_hint": "sv9", "cid": cid_at(3, int(unhinted.split("/")[1]))})
             now = _sweep_get(port, named, "unhinted")
             checks.ok("cards" in now and unhinted not in _keys_of(now), "21. a written set hint takes the card out of the set-named sheet")
             checks.equal(now.get("unhinted"), 0, "21. and the health count drops on the next read")
