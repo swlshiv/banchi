@@ -1,0 +1,10 @@
+{
+  "title": "Rerun the waiting page's picture check once the machine is less loaded",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "The waiting page's picture check ran out of time on 2026-12-19 at a load average near 40, leaving 25 items unchecked, so a mockup that draws wrong would not be noticed.",
+  "note": "No owner input needed. The page writer reruns `export_page.py --check` at its next wake with low load, and before any republish of the page. Close this step when it prints checks pass.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-19T21:46:00-06:00"
+}
