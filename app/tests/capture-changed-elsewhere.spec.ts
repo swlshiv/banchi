@@ -14,7 +14,7 @@ sealEveryTest({ store: true })
  * the last-capture column's width. At 820 it stands at the top right. At both widths it covers none of the
  * camera, the Capture button, a Recent tile or the note field. */
 type Sitting = ReturnType<typeof sittingOf>
-const sittingOf = (count: number, firstName = 'Test card') => ({
+const sittingOf = (count: number, firstBoxName?: string) => ({
   open: true,
   gap_minutes: 30,
   cards: Array.from({ length: count }, (_, i) =>
@@ -23,7 +23,8 @@ const sittingOf = (count: number, firstName = 'Test card') => ({
       index: i + 1,
       section: 1,
       card: i + 1,
-      name: i === 0 ? firstName : 'Test card',
+      name: 'Test card',
+      boxName: i === 0 ? firstBoxName : undefined,
       boxTotal: 3,
       state: 'captured',
     }),
@@ -130,11 +131,11 @@ test('a changed toast at 820 covers none of the rail with the page scrolled 200p
   await shiftsSince(page, mark)
 })
 
-/* A LABEL-ONLY CHANGE. The first capture keeps its place and its id and another window renames it. The rail's
- * read compares the places and the ids, so a name that moved alone must still say the rail changed. */
+/* A LABEL-ONLY CHANGE. The first capture keeps its id and its place's numbers, and another window renames the box
+ * it sits in. The sitting read sends the place label, so a label that moved alone must still say the rail changed. */
 test('a label-only change on the Capture rail shows the toast at 1440', async ({ page }) => {
   const rail = await openRail(page, 1440)
-  rail.setSitting(sittingOf(3, 'Renamed card'))
+  rail.setSitting(sittingOf(3, 'Renamed box'))
   const mark = await markNow(page)
   await returnToWindow(page)
 
