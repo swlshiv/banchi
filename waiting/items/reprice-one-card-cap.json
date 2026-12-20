@@ -1,5 +1,6 @@
 {
   "added": "2026-12-16T22:18:39-06:00",
+  "closed": "2026-12-19T23:58:00-06:00",
   "context": "Goal: Let you reprice one card to the price you type.\nProblem (rule): a typed price with no run is refused past your 25% cap (the pricing queue's cap rule), so a card going from $0.40 to $0.89 would be refused.\nBased on (notes): the pricing queue's 25% cap rule, read by the reprice session; this session did not read it.\nDeparts from: the pricing queue's cap rule refuses a typed price past 25% \u2014 a one-card press has no cap, and the button shows the percent.\nWaiting on: the one-card route's refusal rule waits on your answer; the reprice session builds the rest.",
   "home": "step one-card-reprice-route",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "Keep the 25% cap"
     }
   ],
-  "status": "open",
-  "title": "One-card reprice: does your 25% price cap apply?",
-  "why": "A single confirmed card is the safest place to allow a big move, since you see the percent first."
+  "status": "closed",
+  "title": "One-card price cap: you said drop it",
+  "why": "You typed 'Drop the cap' in the asking session's chat at 23:53 CST Dec 19. Batch posting and suggestions keep the cap."
 }
