@@ -305,9 +305,9 @@ way back. The first use is a meta-shift message from a standing agent. He asked 
 
 ### Undo (ruled)
 
-A one-card reprice has an Undo. It is a second one-card press at the receipt's old price. The owner
+A one-card price change has an Undo. It is a second one-card press at the receipt's old price. The owner
 confirms it, so the live-price guard and a new receipt apply. If TCGplayer moved the price since, the
-press refuses. A mark-down or a batch send still has no put-back control (D273, one press sends
+press refuses. A mark-down or a batch Post still has no put-back control (D273, one press sends
 listings live).
 
 ### The cap question

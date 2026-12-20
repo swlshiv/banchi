@@ -155,9 +155,9 @@ deleted to lower a price, and the quantity is not a variable.
 
 - **Unpriced rows.** Send takes every ready copy. A row with no price stays on the list.
 - **Mark-downs.** One press sends a mark-down and makes it live, as for listings. There is no
-  "Put the old prices back" control for a mark-down or a batch send. The Live tab on Pricing
+  "Put the old prices back" control for a mark-down or a batch Post. The Live tab on Pricing
   replaces the Mark-down sheet.
-- **One-card undo.** The owner ruled that a one-card reprice has an Undo. It is a second
+- **One-card undo.** The owner ruled that a one-card price change has an Undo. It is a second
   one-card press at the receipt's old price. The owner confirms it, and the press refuses if
   TCGplayer moved the price since (`docs/specs/pricing-suggest.md`, section 11).
 - **Nothing beside Send.** The caps (at most N per card, only above the cut-off) are removed

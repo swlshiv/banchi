@@ -439,7 +439,8 @@ A screen wraps that phrase in `KeyHint` instead.
 
 **Ask first, or undo after** (UX-099). A press that cannot be undone asks first, in a
 `ConfirmSheet` that names the count. A press that can be undone acts at once, and its receipt
-toast carries Undo. No press does both. No destructive press does neither.
+toast carries Undo. No press does both, except a one-card price change, which asks first and then
+offers Undo (D273, one press sends listings live). No destructive press does neither.
 
 **The answer to a press lands where the press was** (D313, UX-058). A screen that answers in
 place passes `status` to `Page`. The status slot is at least one notice high, full or empty, so
