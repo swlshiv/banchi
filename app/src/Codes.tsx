@@ -299,10 +299,12 @@ function ProductTable({ rows }: { readonly rows: readonly { product: string; dis
 
 /* A CLAIM IS AIMED AT THE CARD, AND A LEDGER LINE CARRIES NO `cid`. So each box holding an unclaimed code is read with the
  * ledger: `GET /codes` stays a ledger read, and its budget is no store read. One box at a time, so this is never a burst.
- * A box that will not read leaves its codes with no `cid`, and `failure` is why: the screen says that, and sends no claim. */
-async function unclaimedCids(ledger: CodeLedger): Promise<{ cids: ReadonlyMap<string, string>; failure: Failure | null }> {
+ * A box that will not read is named in `unread`, with why: the screen says so and offers no claim for it. */
+type UnreadBoxes = { failure: Failure; boxes: readonly number[] }
+async function unclaimedCids(ledger: CodeLedger): Promise<{ cids: ReadonlyMap<string, string>; unread: UnreadBoxes | null }> {
   const boxes = new Set(ledger.entries.flatMap((e) => (e.state === 'held' && !e.product && e.box !== null ? [e.box] : [])))
   const cids = new Map<string, string>()
+  const failed: number[] = []
   let failure: Failure | null = null
   for (const box of boxes) {
     try {
@@ -310,9 +312,10 @@ async function unclaimedCids(ledger: CodeLedger): Promise<{ cids: ReadonlyMap<st
       for (const [key, card] of Object.entries(read.cards)) if (card.cid) cids.set(key, card.cid)
     } catch (err) {
       failure = describeFailure(err)
+      failed.push(box)
     }
   }
-  return { cids, failure }
+  return { cids, unread: failure === null ? null : { failure, boxes: failed } }
 }
 
 /* ==================================================================================================== */
@@ -321,7 +324,7 @@ export function Codes() {
   const [ledger, setLedger] = useState<CodeLedger | null>(null)
   /** The card at each `box/index` of a box with unclaimed codes, read with the ledger. */
   const [cids, setCids] = useState<ReadonlyMap<string, string>>(() => new Map())
-  const [boxFailure, setBoxFailure] = useState<Failure | null>(null)
+  const [unread, setUnread] = useState<UnreadBoxes | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
   /* A failure to READ the ledger is the page's, not a sheet's: it is drawn as an empty state
      with the way back in it, and never inside a task sheet. */
@@ -384,7 +387,7 @@ export function Codes() {
       const [ledgerNext, lotsNext] = await Promise.all([getCodes(), getLots()])
       const aims = await unclaimedCids(ledgerNext)
       setCids(aims.cids)
-      setBoxFailure(aims.failure)
+      setUnread(aims.unread)
       setLedger(ledgerNext)
       setLots(lotsNext.lots)
       setLoadFailure(null)
@@ -458,10 +461,6 @@ export function Codes() {
   const fixProduct = useCallback(
     async (box: number, cards: readonly CardAim[], product: string, named: string) => {
       if (product === '') return
-      if (boxFailure !== null && cards.some((card) => card.cid === '')) {
-        setFailure(boxFailure)
-        return
-      }
       setBusy(true)
       setPending(`fix-${box}`)
       try {
@@ -493,7 +492,7 @@ export function Codes() {
         setPending(null)
       }
     },
-    [load, boxes, boxFailure],
+    [load, boxes],
   )
 
   const runPreview = useCallback(async () => {
@@ -843,10 +842,11 @@ export function Codes() {
         </div>
       ) : null}
 
-      {boxFailure !== null && ledger !== null ? (
+      {unread !== null && ledger !== null ? (
         <div className="codes-failure bn-anim-pop">
-          <Notice tone={failureTone(boxFailure)} title={boxFailure.message} code={boxFailure.code || undefined}>
-            A box could not be read, so its unclaimed codes cannot be claimed yet.
+          <Notice tone={failureTone(unread.failure)} title={unread.failure.message} code={unread.failure.code || undefined}>
+            Not read: <span data-typed>{unread.boxes.map((number) => boxName(number, boxes)).join(', ')}</span>. Unclaimed codes there
+            cannot be claimed yet.
           </Notice>
           <Button variant="ghost" size="sm" icon="refresh" busy={retrying} disabled={retrying} onClick={() => void retry()}>
             Try again
@@ -1079,7 +1079,7 @@ export function Codes() {
                                 variant="primary"
                                 icon="check"
                                 busy={working}
-                                disabled={busy || chosen === ''}
+                                disabled={busy || chosen === '' || unread?.boxes.includes(row.box) === true}
                                 onClick={() => void fixProduct(row.box, row.cards, chosen, entry?.display ?? chosen)}
                               >
                                 Apply to {count(row.cards.length, 'code')}

@@ -384,9 +384,11 @@ export function BoxOps({
   })()
   const everyIndex = pool.flatMap((section) => section.cards.map((card) => card.index))
   const onScreen = new Map(pool.flatMap((section) => section.cards.map((card) => [card.index, card.cid ?? ''] as const)))
-  /* A position already ticked keeps the `cid` it was ticked on. */
-  const pick = (next: readonly number[] | null) =>
-    setTicks(next === null ? null : new Map(next.map((index) => [index, ticks?.get(index) ?? onScreen.get(index) ?? ''])))
+  /* A position already ticked keeps the `cid` it was ticked on. A fresh pick ("All", a section) takes the `cid` on screen now. */
+  const pick = (next: readonly number[] | null, fresh = false) => {
+    const held = fresh ? null : ticks
+    setTicks(next === null ? null : new Map(next.map((index) => [index, held?.get(index) ?? onScreen.get(index) ?? ''])))
+  }
   /* Every card picked, and still the card that was picked, is the whole box, so the write sends no list. */
   const whole =
     ticks === null || (ticks.size === onScreen.size && [...onScreen].every(([index, cid]) => ticks.get(index) === cid))
@@ -399,9 +401,9 @@ export function BoxOps({
         whole="Whole Box"
         sections={pool}
         picked={narrowed}
-        onChange={(next) => {
+        onChange={(next, fresh) => {
           if (next === null) setBySection(false)
-          pick(next)
+          pick(next, fresh)
         }}
       />
   /* CLAIMS BY SECTION: one Select over the picker's own selection. Its value is read off
@@ -436,7 +438,7 @@ export function BoxOps({
   const pickSection = (key: string) => {
     const section = sectionPools.find((candidate) => candidate.key === key)
     setBySection(section !== undefined)
-    pick(section === undefined ? null : section.cards.map((card) => card.index))
+    pick(section === undefined ? null : section.cards.map((card) => card.index), true)
     setScrollTo(section === undefined ? null : key)
   }
   const scope =

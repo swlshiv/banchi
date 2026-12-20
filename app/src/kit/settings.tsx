@@ -237,7 +237,8 @@ export function CardPicker({
   whole: string
   sections: readonly PickGroup[]
   picked: readonly number[] | null
-  onChange: (next: readonly number[] | null) => void
+  /** `fresh` is a whole new pick (the switch, "All"), not one box ticked or cleared. */
+  onChange: (next: readonly number[] | null, fresh?: boolean) => void
 }) {
   const all = sections.flatMap((section) => section.cards.map((card) => card.index))
   const held = new Set(picked ?? [])
@@ -259,7 +260,7 @@ export function CardPicker({
           { value: 'all', label: `${whole}, ${count(all.length, 'Card', 'Cards')}` },
           { value: 'some', label: 'Some Cards' },
         ]}
-        onChange={(next) => onChange(next === 'all' ? null : all)}
+        onChange={(next) => onChange(next === 'all' ? null : all, true)}
       />
       {picked === null ? null : (
         <>
@@ -267,7 +268,7 @@ export function CardPicker({
             <span className="bn-set-picker-count" aria-live="polite">
               {picked.length} of {all.length} picked
             </span>
-            <Button size="sm" variant="quiet" onClick={() => onChange(all)}>
+            <Button size="sm" variant="quiet" onClick={() => onChange(all, true)}>
               All
             </Button>
             <Button size="sm" variant="quiet" onClick={() => onChange([])}>
