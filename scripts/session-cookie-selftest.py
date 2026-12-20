@@ -1467,9 +1467,10 @@ def undo_puts_back_the_exact_bytes() -> None:
         before = ctx.env.read_bytes()
         with running(ctx) as port:
             save_status, _ = call(ctx, port, "POST", "/session/save", payload={})
+            after_save = ctx.env.read_bytes()  # read before the undo: after it, .env is back to `before`
             status, body = call(ctx, port, "POST", "/session/undo")
             _, seen = call(ctx, port, "GET", "/session")
-        ok(save_status == 200 and ctx.env.read_bytes() != before, "the save before the undo changed .env", f"save status {save_status}")
+        ok(save_status == 200 and after_save != before, "the save before the undo changed .env", f"save status {save_status}")
         ok(status == 200 and body.get("state") == "undone", "undo answers 200 with state undone", f"status {status}, state {body.get('state')!r}")
         ok(ctx.env.read_bytes() == before, "undo puts back the .env bytes exactly, the old cookie line included", "")
         ok(seen.get("saved_at") is None, "with no earlier save, undo leaves no save time", "")
