@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { Icon, type IconName } from './Icon'
-import { Button, Notice, Segmented } from './index'
+import { Button, Notice, Segmented, useTip } from './index'
 import { describeFailure, failureParts, failureTone, type Failure } from '../server'
 
 /* THE SETTINGS SHEET'S PARTS (D275, every screen inherits the scaffold; the owner: "Kit first").
@@ -121,8 +121,11 @@ export function SettingsOp({
   runningLabel = 'writing…',
   chevron = true,
   disabled = false,
+  why,
   onClick,
 }: {
+  /** Why a `disabled` row is off, shown on hover and on focus. */
+  why?: string
   icon: IconName
   label: string
   detail?: string
@@ -143,7 +146,10 @@ export function SettingsOp({
   expanded?: boolean
   onClick: () => void
 }) {
-  return (
+  const tip = useTip(why ?? '')
+  /* A row that says why it is off stays focusable (`aria-disabled`), so its reason shows on keyboard focus too. */
+  const explained = disabled && why !== undefined
+  const row = (
     <button
       className={danger ? 'bn-set-op bn-set-op-danger' : 'bn-set-op'}
       type="button"
@@ -151,8 +157,7 @@ export function SettingsOp({
       aria-expanded={expanded}
       aria-busy={running ? true : undefined}
       data-running={running ? 'true' : undefined}
-      disabled={busy || disabled}
-      onClick={onClick}
+      {...(explained ? { 'aria-disabled': true, ...tip.on } : { disabled: busy || disabled, onClick })}
     >
       <span className="bn-set-op-icon">
         {running ? <span className="bn-set-op-spin" aria-hidden="true" /> : <Icon name={icon} size={16} />}
@@ -165,6 +170,12 @@ export function SettingsOp({
       )}
       {chevron ? <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={14} className="bn-set-op-chev" /> : null}
     </button>
+  )
+  return (
+    <>
+      {row}
+      {explained ? tip.tip : null}
+    </>
   )
 }
 

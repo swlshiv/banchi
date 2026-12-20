@@ -67,6 +67,7 @@ alike. It reads the live export and the sales. Then it sends only the copies TCG
 already hold. A send that would double a quantity is refused or trimmed, and the screen shows
 what it trimmed. When the live check cannot run, because the owner is signed out or TCGplayer
 is slow, Send refuses. It says why and offers "Try again". It never sends blind.
+A signed-out send also offers "Use Chrome's Sign-in" beside it: the owner approved the mockup of that press.
 
 This amends the two-press design further: its two presses were one margin, and this read is another. It amends
 D87 (the reconcile is store-wide): the reconcile is no longer only a check after the fact. It

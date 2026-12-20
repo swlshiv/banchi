@@ -145,6 +145,8 @@ EXEMPT = {
 # `{run}`, `{cid}` are filled from the fixture.
 ROUTE_URLS = {
     "/status": "/status",
+    # The Session button's read: the save-time file and the Mac check, no card store, so its budget is zero.
+    "/session": "/session",
     "/inventory": "/inventory",
     "_INVENTORY_BOX_RE": "/inventory/1",
     # The take-off's read on a card that is not a master_set pull: the fixture holds none, and a
@@ -311,6 +313,7 @@ STUBS = {
 # at 0 is omitted. A route whose status changes fails, so a hit path never turns into a 404 unseen.
 BUDGET = {
     '/status': {"status": 200, 'sql': 25, 'json_loads': 3, 'store_read': 1},
+    '/session': {"status": 200},
     '/inventory': {"status": 200, 'sql': 23, 'json_loads': 161, 'places': 1, 'store_read': 1},
     '_INVENTORY_BOX_RE': {"status": 200, 'sql': 23, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
     # 409: the card at 4/1 is not a master_set pull, so the miss path. See the ROUTE_URLS row.

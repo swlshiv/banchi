@@ -25,6 +25,7 @@ Capture server: POST /capture, /status, GET /photo/<box>/<position>, GET and PUT
   - Decisions: `D261`, `D13`, `D43`
 - `server/refusal.py` — `BadRequest`, the refusal every route module can raise, and `require_box`, the one parser for a box number in a request body.
   - Decisions: `D20`
+- `server/session_routes.py` — The Session button's routes: saves the TCGplayer sign-in from Chrome or a copied header into `.env` after checking it at both hosts, undoes that save once from memory, and reports how long ago it was saved. Save and undo answer on the Mac only, and no answer carries a cookie value.
 - `server/send_routes.py` — THE ONE PRESS that sends listings to TCGplayer and makes them live, and the checks around it.
   - Decisions: `D273`, `D100`, `D269`, `D7`, `D59`, `D26`, `D33`, `D54`, `D86`, `D87`, `D99`, `D104`, `D105`, `D174`, `D243`
   - Tested by: `harness/tests/t7/cli_identify.py`, `harness/tests/t7/drift_homes_batch2.py`, `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/one_list_wire.py`, `harness/tests/t7/price_fresh.py`, `harness/tests/t7/send_markdown.py`
@@ -36,7 +37,7 @@ Capture server: POST /capture, /status, GET /photo/<box>/<position>, GET and PUT
 - `server/tcg_export.py` — The outbound calls to the seller admin host, and the only place allowed to make them — one of TWO such modules since D69 gave server/order_transport.py the order host.
   - Decisions: `D65`, `D138`, `D76`, `D3`, `D87`, `D8`, `D9`, `D11`, `D16`, `D24`, `D33`, `D69`, `D104`, `D319`
   - Tested by: `harness/tests/t7/drift_homes_batch2.py`, `harness/tests/t7/free_adopt.py`, `harness/tests/t7/pipeline_fetch.py`, `harness/tests/t7/send_markdown.py`
-- `server/tcg_session.py` — The TCGplayer session cookie for `banchi session`: reads the unexpired `tcgplayer.com` cookies from a Chrome profile's cookie file (copied first, since Chrome locks it) and decrypts them with the Keychain key, or parses a pasted Cookie header, and builds the one-line header value. A message from it never carries a cookie value.
+- `server/tcg_session.py` — The TCGplayer session cookie for `banchi session`: reads the unexpired `tcgplayer.com` cookies from a Chrome profile's cookie file (copied first, since Chrome locks it) and decrypts them with the Keychain key, or parses a pasted Cookie header, and builds the one-line header value. It also holds the check of a header at both hosts and the time of the last save, for the command and the screen's press. A message from it never carries a cookie value.
 - `server/tcg_import.py` — THE OUTBOUND WRITE to the seller admin, and the only place in this repo that can change a price a buyer sees (D273).
   - Decisions: `D319`, `D100`, `D13`, `D16`, `D65`, `D87`, `D103`, `D104`, `D273`
   - Tested by: `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/send_markdown.py`

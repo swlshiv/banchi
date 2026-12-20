@@ -131,6 +131,8 @@ import type {
   PricesRefreshState,
   SavedTrendsPayload,
   RunMatchAnswer,
+  SessionSaved,
+  SessionStatus,
 } from './types'
 
 /* The only module in this app that talks to the capture server.
@@ -3193,12 +3195,19 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
     /* A RUN THAT WAS SKIPPED (another refresh held the lock) OR FAILED NEVER HANDS BACK THE PREVIOUS RUN'S FILE. */
-    if (now.state !== 'done') throw new Error(now.note?.skipped?.message || now.note?.message || 'The live listings could not be read.')
-    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; message?: string } | undefined
+    if (now.state !== 'done') throw liveReadFailure(now.note?.skipped === undefined ? now.note?.code : undefined, now.note?.skipped?.message || now.note?.message)
+    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; code?: string; message?: string } | undefined
     if (listings?.ok === true && typeof listings.fetched === 'string') return { ok: true, fetched: listings.fetched } as LiveExportFetched
-    throw new Error(listings?.message || 'The live listings could not be read.')
+    throw liveReadFailure(listings?.code, listings?.message)
   }
   throw new Error('The live listings are still being read. Try again in a minute.')
+}
+
+/* A refused read keeps the server's own code, so a screen can answer an expired sign-in with its press.
+ * The status is 200: the refusal came inside an answer. */
+function liveReadFailure(code: string | undefined, message: string | undefined): Error {
+  const said = message || 'The live listings could not be read.'
+  return code === undefined ? new Error(said) : new ServerError(code, said, 200)
 }
 
 const LIVE_READ_POLL_MS = 1000
@@ -4816,4 +4825,32 @@ export async function removeSlab(grader: string, cert: string): Promise<SlabRemo
   return (await request(`/slabs/${encodeURIComponent(grader)}/${encodeURIComponent(cert)}`, {
     method: 'DELETE',
   })) as SlabRemoved
+}
+
+/** When the TCGplayer sign-in was saved, and whether this device may save it. */
+export async function getSession(): Promise<SessionStatus> {
+  return (await request('/session')) as SessionStatus
+}
+
+/**
+ * Take the TCGplayer sign-in from Chrome on the Mac, or from a header copied on the Mac, and save it.
+ * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; two signed-in
+ * profiles list their names in `data.profiles`. No client timeout: the Mac's Keychain may be waiting
+ * for a person.
+ */
+export async function saveSession(source: 'chrome' | 'clipboard', profile?: string): Promise<SessionSaved> {
+  return (await request('/session/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, ...(profile === undefined ? {} : { profile }) }),
+  })) as SessionSaved
+}
+
+/** Put back what the last save replaced. Once, and only while the settings file is as that save left it. */
+export async function undoSession(): Promise<{ state: 'undone'; saved_at: string | null; saved_days_ago: number | null }> {
+  return (await request('/session/undo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })) as { state: 'undone'; saved_at: string | null; saved_days_ago: number | null }
 }

@@ -198,6 +198,7 @@ const RECORDED = {
     'getBoxPhotos', 'getMarkdowns',
     // The graveyard's one read (D134). Its own line, for the reason the writes below give.
     'getGraveyard',
+    'getSession',                             // when the TCGplayer sign-in was saved, and whether this device may save it
     'getStockMix',                            // Sales' Mix lens: one read of the stock's card rows
     'getProductRealized',                    // the product page's realized-price read
     'getPriceMovers', 'getSavedTrends',       // #/pricing's movers and the saved overnight trends
@@ -249,6 +250,7 @@ const RECORDED = {
   ],
   writes: [
     'prepareMatch',                           // the free reader's one-time setup press
+    'saveSession', 'undoSession',             // the TCGplayer sign-in from a press, and the way back
     'setMatchSweep',                          // the background reader's on/off switch
     'capture', 'updateCard', 'undoCapture', 'reshootPhoto', 'answerReview', 'standDown',
     'undoStandDown', 'undoAnswer', 'answerReviewGroup', 'markSold', 'undoSale', 'retireCard',

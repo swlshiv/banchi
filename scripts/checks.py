@@ -1683,7 +1683,7 @@ CHECKS = (
         "target": "session-cookie-selftest",
         "shard": "guards-2",
         "runs": "$(PYTHON) scripts/session-cookie-selftest.py",
-        "asserts": 'The session command puts the TCGplayer cookie in .env from a signed-in Chrome profile or the clipboard, asks for --profile when two profiles are signed in, decrypts both shapes of a v10 value, replaces the one line in place and keeps every other byte, never writes the key twice, refuses a pasted header with no TCGAuthTicket_Production, writes nothing when a host refuses the session, and prints no cookie value or full header, against a synthetic Chrome cookie database and a throwaway settings file.',
+        "asserts": 'The session command puts the TCGplayer cookie in .env from a signed-in Chrome profile or the clipboard, asks for --profile when two profiles are signed in, decrypts both shapes of a v10 value, replaces the one line in place and keeps every other byte, never writes the key twice, refuses a pasted header with no TCGAuthTicket_Production, writes nothing when a host refuses the session, and prints no cookie value or full header, against a synthetic Chrome cookie database and a throwaway settings file. The sign-in routes save, refuse and undo the same way over real HTTP: the Mac only, never falling back to the clipboard, and no cookie value in an answer or a log line.',
         "needs": ("venv",),
         "writes": 'a synthetic Chrome folder and a settings file under a temporary directory it creates and removes.',
         "commit_path": False,

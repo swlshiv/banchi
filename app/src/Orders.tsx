@@ -115,6 +115,7 @@ import {
 import type { Failure } from './server'
 import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
+import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, stepPickAndReveal, takeBuyers, useOrderWalk, useWalkKeys, inWalkLine, newestWalkSale, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
@@ -1447,6 +1448,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const [receipt, setReceipt] = useState<FetchReceiptData | null>(null)
   /** The store's own sheet: fetch, paste and both stand-downs (UX-165, UX-193). */
   const [storeOpen, setStoreOpen] = useState(false)
+  /* The fetch refusal an expired TCGplayer sign-in causes, and the one press that answers it, on the page and in the sheet. */
+  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
+  const signIn = useSignIn(failure, expired !== null || storeOpen)
 
   /* ---------------------------------------------------------- the fetch filter (D91) ---- */
 
@@ -1837,6 +1841,24 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   /** The narrowed picker's own confirm and "fetch the next batch" both still call this with no
    *  range — the backfill's `range` argument is for the two-years control alone. */
   const onFetch = (range?: string) => runFetch(range)
+  const expiredTitle = 'The TCGplayer sign-in has expired, so no orders were read.'
+  const fetchTrouble =
+    expired === null ? (
+      <SettingsTrouble failure={failure} />
+    ) : (
+      <SignInNotice
+        signIn={signIn}
+        title={expiredTitle}
+        code={expired.code}
+        detail={expired.message}
+        compact={false}
+        again={
+          <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch()}>
+            Fetch from TCGplayer
+          </Button>
+        }
+      />
+    )
 
   /* ------------------------------------------------------- the filter's own free read ---- */
 
@@ -2450,6 +2472,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         storeFailed={storeFailed}
         onRereadStore={() => void rereadStore()}
         failure={failure}
+        fetchTrouble={fetchTrouble}
+        signInRefused={expired !== null}
         busy={busy}
         emptyWell={wellOf(false)}
         /* The empty state draws its own primary Fetch, so it needs the narrowing beside it —
@@ -2502,6 +2526,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
       <Sheet open={storeOpen} onClose={() => setStoreOpen(false)} title="Add Orders" icon="plus" className="orders-store-sheet">
         {wellOf(true)}
+        <div className="orders-signin">
+          <SignInRow signIn={signIn} />
+          <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
+        </div>
         {receipt === null ? null : (
           <FetchReceipt
             receipt={{ ...receipt, continuingInS }}
@@ -3020,7 +3048,13 @@ function PullStage({
   statusPanel,
   onReread,
   storeControls,
+  fetchTrouble,
+  signInRefused,
 }: {
+  /** The last failure is an expired TCGplayer sign-in. */
+  readonly signInRefused: boolean
+  /** What the last press's failure draws, under the filter bar and on the empty path. */
+  readonly fetchTrouble: ReactNode
   readonly payload: OrdersPayload | null
   /** Every on-hand copy the store holds, keyed by sku. Null while the first read is in flight and
    *  null again when one fails — the maps then draw the resolver's picks alone. */
@@ -3790,7 +3824,7 @@ function PullStage({
   if (open.length + done.length === 0) {
     return (
       <div className="orders-stage">
-        <SettingsTrouble failure={failure} />
+        {fetchTrouble}
         <EmptyFrame className="bn-panel orders-empty">
           <EmptyState
             icon="cart"
@@ -3877,6 +3911,8 @@ function PullStage({
         {/* Same child position as the full stage, so the search box never remounts (focus survives a key). */}
         <WalkLinePublisher words={null} />
         {filterBar}
+        {/* An expired sign-in stops the fetch whatever the filter shows, so its press is drawn here too. */}
+        {signInRefused ? fetchTrouble : null}
         <div className="bn-panel">
           {searched ? (
             <EmptyState
@@ -4073,7 +4109,7 @@ function PullStage({
     <div className={shownWalking ? 'orders-stage is-walking' : 'orders-stage'}>
       <WalkLinePublisher words={shownWalking && shownGroup !== null ? chipWords : null} />
       {filterBar}
-      <SettingsTrouble failure={failure} />
+      {fetchTrouble}
       {sharedNumber ? (
         <Notice tone="warn" title={`More than one buyer has order ${orderQ}`}>
           The link names only the number, so no buyer is opened. Pick the buyer from the list.

@@ -2203,7 +2203,8 @@ for (const refusal of [
        re-use the previous export and look exactly like the fetch had worked. */
     expect(wire.filter((row) => row.path.endsWith('/join'))).toHaveLength(0)
 
-    await expect(page.locator('.run-result-refused button')).toHaveCount(0)
+    /* An expired sign-in draws Use Chrome's Sign-in beside the refusal (`app/src/SignIn.tsx`); no other refusal does. */
+    await expect(page.locator('.run-result-refused button')).toHaveCount(refusal.code === 'tcg_session_expired' ? 1 : 0)
     await expect(page.getByRole('button', { name: /Fetch anyway/ })).toHaveCount(0)
   })
 }

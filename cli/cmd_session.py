@@ -32,12 +32,6 @@ from typing import Callable, List, Sequence, Tuple
 import envfile
 from server import portal_http, tcg_session
 
-# `search`'s and `filters`'s refusal codes that mean the session itself is dead. Any other code
-# (a 403 that is usually the seller key, an unreachable host) proves nothing either way and
-# reports as "not verified live".
-_DEAD = ("order_session_expired", "tcg_session_expired")
-
-
 class _Quiet:
     """`say`, with every cookie value that reaches it replaced. A second line of defence: no code
     path here prints a value."""
@@ -53,35 +47,6 @@ class _Quiet:
         for secret in self._secrets:
             message = message.replace(secret, "[hidden]")
         self._say(message)
-
-
-def _verify(header: str) -> List[Tuple[str, str, str]]:
-    """`(host, verdict, code)` for each host: verdict is `ok`, `rejected` (definitely dead), `page`
-    (a 200 web page: unclear) or `unknown`."""
-    from pipeline import games
-    from server import order_transport, tcg_export
-
-    category = int(games.get(games.DEFAULT_GAME)["tcgplayer_category_id"])
-    calls = (
-        ("export host", tcg_export.FetchRefusal, lambda: tcg_export.filters(category, cookie=header)),
-        ("order host", order_transport.FetchRefusal, lambda: order_transport.search(page_size=1, cookie=header)),
-    )
-    results = []
-    for label, refusal, call in calls:
-        try:
-            call()
-            results.append((label, "ok", ""))
-        except refusal as caught:
-            code = str(getattr(caught, "code", "refused"))
-            if code in _DEAD and not getattr(caught, "web_page", False):
-                results.append((label, "rejected", code))
-            elif getattr(caught, "web_page", False):
-                results.append((label, "page", code))
-            else:
-                results.append((label, "unknown", code))
-        except Exception as caught:  # a verdict is never worth a traceback that may carry a value
-            results.append((label, "unknown", type(caught).__name__))
-    return results
 
 
 def _source(args, say) -> Tuple[List[tcg_session.Cookie], str]:
@@ -134,7 +99,7 @@ def _run(args, say: _Quiet) -> int:
     for name, length in tcg_session.describe(cookies):
         say(f"    {name}  {length} characters")
 
-    verdicts = _verify(header)
+    verdicts = tcg_session.verify(header)
     for host, verdict, code in verdicts:
         detail = {
             "ok": "the session was accepted",
@@ -152,6 +117,7 @@ def _run(args, say: _Quiet) -> int:
         return 0
 
     outcome = envfile.set_value(portal_http.COOKIE_ENV, header)
+    tcg_session.record_saved()
     say("")
     say(f"  WROTE {portal_http.COOKIE_ENV} ({outcome}) in .env. The running app reads it on its next call; no restart.")
     stray = envfile.holders(portal_http.COOKIE_ENV) - 1

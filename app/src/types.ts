@@ -5000,7 +5000,7 @@ export type PricesRefreshState = {
   step: 'listings' | 'catalog' | 'join' | 'history' | null
   done: number
   total: number
-  note: { at?: number; ok?: boolean; message?: string; skipped?: { at: number; message: string }; steps?: Record<string, RefreshStep | undefined> } | null
+  note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string }; steps?: Record<string, RefreshStep | undefined> } | null
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and
@@ -5117,4 +5117,25 @@ export type SlabDetail = {
   sales: Array<{ id: string; date: string; price: string | null; url?: string; [field: string]: unknown }>
   ladder: Array<{ grade: string; label: string; cl_value: string | null; cl_confidence: number | null }>
   note: 'no sales' | null
+}
+
+/** `GET /session`: whether this device may press Use Chrome's Sign-in (the Mac only), and when the
+ *  TCGplayer sign-in was last saved. Both times are null when no save is recorded. */
+export type SessionStatus = {
+  on_mac: boolean
+  saved_at: string | null
+  saved_days_ago: number | null
+}
+
+/** `POST /session/save`, when it wrote. `unverified`: a host did not confirm the sign-in. */
+export type SessionSaved = {
+  state: 'saved' | 'unverified'
+  source: 'chrome' | 'clipboard'
+  /** The Chrome profile it came from, or null for a copied header. */
+  profile: string | null
+  checks: { host: string; verdict: string; code: string }[]
+  /** A variable of the same name in the server's own environment wins over the saved value. */
+  shadowed: boolean
+  saved_at: string | null
+  saved_days_ago: number | null
 }

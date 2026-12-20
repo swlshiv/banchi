@@ -1470,8 +1470,8 @@ def check_send_press(checks: Checks) -> None:
         portal["signed_out"] = True
         checks.equal(
             _route_refusal(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True})),
-            "live_check_failed",
-            "SIGNED OUT, THE SEND REFUSES by name, and the screen offers Try again",
+            "tcg_session_expired",
+            "SIGNED OUT, THE SEND REFUSES as `tcg_session_expired`, so the card offers Use Chrome's Sign-in",
         )
         checks.equal(
             [name for kind, name in portal["calls"] if kind == "POST"],
@@ -1650,6 +1650,47 @@ def check_send_press(checks: Checks) -> None:
         "tcg_import_moves_quantity",
         "and a price file still refuses any quantity at all (D100)",
     )
+
+
+def check_live_refresh_expired_sign_in(checks: Checks) -> None:
+    """A LIVE REFRESH ("Check what is live") past a sign-in that has expired answers
+    `tcg_session_expired`, the code the card turns into its Use Chrome's Sign-in press. Any other
+    refusal of the same read keeps `live_check_failed`. Neither writes to TCGplayer."""
+    checks.note("")
+    checks.note("LIVE REFRESH — an expired sign-in is named; any other refusal keeps live_check_failed")
+
+    cards = [(3, i, "Articuno", "161", None) for i in (1, 2, 3)]
+    cards.append((3, 4, "Dunsparce", "120", "normal"))
+
+    with send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        pushed_before = _pushed(ARTICUNO_SKU)
+        portal["calls"].clear()
+        portal["signed_out"] = True
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_live_check({"force": True})),
+            "tcg_session_expired",
+            "A REFRESH PAST AN EXPIRED SIGN-IN answers `tcg_session_expired`, so the card offers Use Chrome's Sign-in",
+        )
+        checks.equal(
+            [name for kind, name in portal["calls"] if kind == "POST"],
+            [],
+            "and the refresh writes nothing to TCGplayer",
+        )
+        checks.equal(_pushed(ARTICUNO_SKU), pushed_before, "and no copy's count moved")
+
+    with send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        portal["live"] = b""
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_live_check({"force": True})),
+            "live_check_failed",
+            "ANY OTHER REFUSAL OF THE SAME READ keeps `live_check_failed`: an empty export is not a sign-in",
+        )
 
 
 def check_send_hold_takes_off(checks: Checks) -> None:
@@ -8862,6 +8903,7 @@ CHECKS = (
     check_markdown_push,
     check_send_guard,
     check_send_press,
+    check_live_refresh_expired_sign_in,
     check_send_hold_takes_off,
     check_send_take_outstanding,
     check_master_take_off,

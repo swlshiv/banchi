@@ -518,7 +518,8 @@
   background: var(--bn-ok-tint);
   animation: bn-page-in var(--bn-t) var(--bn-ease-out) backwards;
 }
-.run-result-refused { background: var(--bn-danger-tint); }
+/* The step's own refused result alone: a fetch refusal below it draws its notice's own tone, never a tint behind a tint. */
+.run-result.run-result-refused { background: var(--bn-danger-tint); }
 .run-fine-link { color: var(--bn-accent); text-decoration: underline; text-underline-offset: 3px; }
 .run-fine-link:hover { color: var(--bn-accent-hover); }
 .runs-detail-files { padding: var(--bn-4) var(--bn-5) var(--bn-5); border-top: 1px solid var(--bn-line); }

@@ -1962,8 +1962,8 @@ img.bn-crop[data-cropped='true'] {
 }
 .bn-set-ops > .bn-set-op:last-child,
 .bn-set-ops > :last-child > .bn-set-op:last-of-type { border-bottom: 0; }
-.bn-set-op:hover:not(:disabled) { background: var(--bn-hover); }
-.bn-set-op:disabled { opacity: var(--bn-disabled); }
+.bn-set-op:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-hover); }
+.bn-set-op:disabled, .bn-set-op[aria-disabled='true'] { opacity: var(--bn-disabled); }
 .bn-set-op-icon {
   display: grid;
   place-items: center;
@@ -1989,7 +1989,7 @@ img.bn-crop[data-cropped='true'] {
 }
 .bn-set-op-danger { color: var(--bn-danger); }
 .bn-set-op-danger .bn-set-op-icon { background: var(--bn-danger-tint); color: var(--bn-danger); }
-.bn-set-op-danger:hover:not(:disabled) { background: var(--bn-danger-tint); }
+.bn-set-op-danger:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-danger-tint); }
 .bn-set-op-danger .bn-set-op-detail { color: var(--bn-danger); opacity: 0.8; }
 
 .bn-set-editor { display: flex; flex-direction: column; gap: var(--bn-4); animation: bn-fade var(--bn-t) var(--bn-ease-out) both; }
