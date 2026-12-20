@@ -72,6 +72,24 @@ function threeSections(): Span[] {
   ]
 }
 
+/** Box 5 with `counts[i]` cards in section i + 1. Each section's divider is keyed as `threeSections` keys it:
+ *  "1" at the front, then the card number that starts the section. Section 2 keeps the name "Rares". */
+function sectionsHolding(counts: readonly number[]): Span[] {
+  let start = 1
+  return counts.map((count, i) => {
+    const span: Span = {
+      section: i + 1,
+      start,
+      end: i === counts.length - 1 ? null : start + count - 1,
+      count,
+      name: i === 1 ? 'Rares' : null,
+      div: i === 0 ? '1' : String(start),
+    }
+    start += count
+    return span
+  })
+}
+
 const BOX = {
   box: 5,
   bid: 15,
@@ -148,6 +166,8 @@ async function open(
     /** Holds the first frame grab of a capture (`createImageBitmap`, the first await of
      *  `doCapture`) until `releaseGrab` is called. `grabHeld` says whether it is holding. */
     holdGrab?: boolean
+    /** Holds the grab of the Nth capture of this page (1-based) instead of the first. */
+    holdGrabAt?: number
   } = {},
 ): Promise<{
   opens: { box: string; after?: string }[]
@@ -189,6 +209,8 @@ async function open(
       page.evaluate(() => (window as unknown as { __grab?: { release: () => void } }).__grab?.release()),
   }
   let spans = options.spans ?? threeSections()
+  // The box's card totals come from its sections, so a fixture with 13 cards in its last section reads as one.
+  const held = spans.reduce((n, s) => n + s.count, 0)
   let tokenGen = 1
   let token = 'tok1'
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
@@ -217,15 +239,16 @@ async function open(
   // counts a save out, and the grab's first await is `createImageBitmap(video)` (useCamera.ts).
   // Wrapping it here holds that await without touching the camera: the first call waits for
   // `releaseGrab`, and every later call passes straight through.
-  if (options.holdGrab === true) {
-    await page.addInitScript(() => {
+  const holdAt = options.holdGrabAt ?? (options.holdGrab === true ? 1 : 0)
+  if (holdAt > 0) {
+    await page.addInitScript((nth: number) => {
       const real = window.createImageBitmap.bind(window)
       const grab: { held: boolean; release: () => void } = { held: false, release: () => undefined }
       ;(window as unknown as { __grab: typeof grab }).__grab = grab
-      let armed = true
+      let calls = 0
       window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
-        if (armed) {
-          armed = false
+        calls += 1
+        if (calls === nth) {
           grab.held = true
           await new Promise<void>((resolve) => {
             grab.release = resolve
@@ -233,7 +256,7 @@ async function open(
         }
         return real(...args)
       }) as typeof window.createImageBitmap
-    })
+    }, holdAt)
   }
 
   await page.route(/\/games$/, (route) =>
@@ -243,10 +266,18 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ cards: 0, next_index: { '5': 11 } }),
+      body: JSON.stringify({ cards: 0, next_index: { '5': held + 1 } }),
     }),
   )
-  const boxRow = () => ({ ...BOX, sections_detail: spans, layout_token: token })
+  const boxRow = () => ({
+    ...BOX,
+    cards: held,
+    fill: held,
+    on_hand: held,
+    next_index: held + 1,
+    sections_detail: spans,
+    layout_token: token,
+  })
   await page.route(/\/boxes$/, (route) =>
     route.fulfill({
       status: 200,
@@ -275,7 +306,7 @@ async function open(
     }),
   )
 
-  let nextIndex = 11
+  let nextIndex = held + 1
   await page.route(/\/capture$/, (route) => {
     const asked = route.request().postDataJSON() as { section?: string; layout_token?: string }
     // Whatever section the request named, or the last one — read here, never composed
@@ -1600,6 +1631,186 @@ for (const [width, height] of [
     expect(header.y + header.height).toBeLessThanOrEqual(list.y + list.height)
   })
 }
+
+/* CAPTURE ASKS ABOUT A NEW SECTION AFTER A PAUSE (D010; the notes and mockup are docs/design/capture-section-ask/).
+ * After more than 10 cards in the section the next card goes to, and 10 seconds with no capture, the note line under
+ * the Section button asks "Start a new section?". It never presses S. Every number below is read off the clock or the
+ * fixture, never off a product constant. */
+test.describe('Capture asks about a new section after a pause', () => {
+  const ask = (page: Page) => page.getByText('Start a new section?')
+  const askFor = (page: Page, cards: number, section = 3) =>
+    page.getByText(`Start a new section? Section ${section} has ${cards} cards.`)
+  const newSection = (page: Page) => page.getByRole('button', { name: 'New Section' })
+  const notNow = (page: Page) => page.getByRole('button', { name: 'Not Now' })
+  const startsSection = (page: Page) =>
+    page.waitForResponse((r) => r.request().method() === 'POST' && /\/boxes\/5\/sections/.test(r.url()))
+
+  /** One Capture press, awaited to the card it lands as: `Card N` is the number the server gave it. */
+  async function captureAs(page: Page, card: number): Promise<void> {
+    await page.keyboard.press('c')
+    await expect(page.locator('.capture-undo-row').first()).toHaveAttribute('aria-label', new RegExp(`Card ${card}$`))
+  }
+
+  test('after 10 seconds with no capture, asks for a new section once the section holds more than 10 cards', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    // No capture yet this sitting: a long pause asks nothing.
+    await page.clock.runFor(60_000)
+    await expect(ask(page), 'no ask before a capture this sitting').not.toBeVisible()
+
+    await captureAs(page, 24)
+    await page.clock.runFor(9_000)
+    await expect(ask(page), 'no ask 9 seconds after the capture').not.toBeVisible()
+    await page.clock.runFor(1_000)
+    await expect(askFor(page, 14), 'the ask 10 seconds after the capture, with section 3 at 14 cards').toBeVisible()
+    await expect(newSection(page), 'the ask offers New Section').toBeVisible()
+    await expect(notNow(page), 'the ask offers Not Now').toBeVisible()
+  })
+
+  test('New Section starts a section as S does, and the ask sends nothing until it is pressed', async ({ page }) => {
+    await page.clock.install()
+    const wire = await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+    expect(wire.opens, 'the ask presses nothing by itself').toEqual([])
+
+    const answered = startsSection(page)
+    await newSection(page).click()
+    await answered
+    expect(wire.opens, 'New Section sends the POST that S sends at the back').toEqual([{ box: '5', after: undefined }])
+    await expect(ask(page), 'the ask goes once the section is started').not.toBeVisible()
+  })
+
+  test('S answers the ask the way New Section does', async ({ page }) => {
+    await page.clock.install()
+    const wire = await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    const answered = startsSection(page)
+    await page.keyboard.press('s')
+    await answered
+    expect(wire.opens, 'S on the ask sends the POST that S sends at the back').toEqual([{ box: '5', after: undefined }])
+    await expect(ask(page), 'the ask goes once the section is started').not.toBeVisible()
+  })
+
+  test('the ask is text in its own polite live region, with the buttons outside it, and takes no focus', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    const region = page.getByRole('status').filter({ hasText: 'Start a new section?' }).last()
+    await expect(region, 'the sentence sits in a live region').toContainText('Start a new section? Section 3 has 14 cards.')
+    await expect(region.getByRole('button'), 'the two buttons are not read out with the sentence').toHaveCount(0)
+    await expect(newSection(page), 'the ask takes no focus').not.toBeFocused()
+    await expect(notNow(page), 'the ask takes no focus').not.toBeFocused()
+  })
+
+  test('a capture while the ask shows removes it, and it returns at the next 10-second pause', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    await captureAs(page, 25)
+    await expect(ask(page), 'a capture takes the ask off the line').not.toBeVisible()
+    await page.clock.runFor(9_000)
+    await expect(ask(page), 'the ask does not return before the next 10-second pause').not.toBeVisible()
+    await page.clock.runFor(1_000)
+    await expect(askFor(page, 15), 'the ask returns at the next pause, with the count moved on').toBeVisible()
+  })
+
+  test('Not Now hides the ask until 10 more cards are in the section', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    await notNow(page).click()
+    await expect(ask(page), 'Not Now takes the ask off the line').not.toBeVisible()
+    for (let card = 25; card <= 33; card += 1) await captureAs(page, card)
+    await page.clock.runFor(10_000)
+    await expect(ask(page), 'nine cards after Not Now, 23 in the section, keep the ask hidden').not.toBeVisible()
+    await captureAs(page, 34)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 24), 'the tenth card after Not Now brings the ask back at the next pause').toBeVisible()
+  })
+
+  test('a box change clears Not Now, so the ask comes back at the next pause', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]), six: 'undeclared' })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    await notNow(page).click()
+    await expect(ask(page), 'Not Now takes the ask off the line').not.toBeVisible()
+    await pickBox(page, 6)
+    await pickBox(page, 5)
+    await captureAs(page, 25)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 15), 'a box change clears Not Now, so 15 cards asks again').toBeVisible()
+  })
+
+  test('at 10 cards the section does not ask, and the 11th card does', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 9]) })
+    await captureAs(page, 20)
+    await page.clock.runFor(10_000)
+    await expect(ask(page), 'ten cards is not more than 10').not.toBeVisible()
+
+    await captureAs(page, 21)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 11), 'the 11th card asks at the pause').toBeVisible()
+  })
+
+  test('no ask while the section halt is up, and the capture after Keep asks at its own pause', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 13, 0]) })
+    await sectionRow(page).click()
+    await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+    await expect(sectionRow(page)).toContainText('Rares')
+    await captureAs(page, 19)
+
+    // The pick expires, and a press under the halt takes no photo.
+    await page.clock.runFor(31 * 60_000)
+    await page.keyboard.press('c')
+    await expect(page.locator('.capture-halt')).toBeVisible()
+    await page.clock.runFor(10_000)
+    await expect(ask(page), 'no ask while the section halt is up').not.toBeVisible()
+
+    await page.getByRole('button', { name: 'Keep Rares' }).click()
+    await expect(page.locator('.capture-halt')).toHaveCount(0)
+    await captureAs(page, 20)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 15, 2), 'the capture after Keep asks at its own pause, for section 2').toBeVisible()
+  })
+
+  test('no ask while a photo is still saving, and the ask waits for that capture to land', async ({ page }) => {
+    await page.clock.install()
+    const wire = await open(page, { spans: sectionsHolding([5, 5, 13]), holdGrabAt: 2 })
+    await captureAs(page, 24)
+    await page.clock.runFor(5_000)
+    // The second capture's photo is held mid-save, so the Section button is off.
+    await page.keyboard.press('c')
+    await expect.poll(() => wire.grabHeld(), 'the second photo is held mid-save').toBe(true)
+    await page.clock.runFor(5_000)
+    await expect(ask(page), 'no ask while the photo is still saving').not.toBeVisible()
+
+    await wire.releaseGrab()
+    await expect(page.locator('.capture-undo-row').first()).toHaveAttribute('aria-label', /Card 25$/)
+    await page.clock.runFor(9_000)
+    await expect(ask(page), 'no ask 9 seconds after the photo landed').not.toBeVisible()
+    await page.clock.runFor(1_000)
+    await expect(askFor(page, 15), 'the ask 10 seconds after the photo landed').toBeVisible()
+  })
+})
 
 /* THE BACKGROUND READER'S SWITCH (docs/specs/identify-engine-pick.md, section 8), a row on the Rig
  * panel. No box is open, so the panel is shown on arrival. */
