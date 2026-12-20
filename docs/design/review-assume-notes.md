@@ -77,6 +77,8 @@ Undo are the way back.
    cheaper card, so look at the photographs first." It replaces nothing: today's group sentence
    stays the model (`GroupConfirm`, `.review-sentence`).
    Gain: the one way this goes wrong is said once, where the press is.
+   Loss: one more sentence above the press on a screen that counts its words (D284, three
+   checks replace one ceiling).
    Pick: keep.
 
 9. **The receipt names the assumption: "Answered all 18 together", "18 cards, assumed not a
@@ -88,11 +90,15 @@ Undo are the way back.
 
 10. **Refusal: today's `RefusalNotice` in the tray, with Reload the Queue.** Nothing is written
     when the group is refused (D29, identical entries answer as a group).
+    Gain: one refusal pattern on the screen, with its own fix beside it.
+    Loss: the notice sits in the tray under the press, below the grid, so on a short window it
+    is under the fold until the page scrolls to it.
     Pick: today's.
 
 11. **Key A toggles the assumption.** No key in `ReviewQueue` uses A today (`SKIP_KEY` through
     `GROUP_KEY`). The builder checks `SHORTCUTS` in `app/src/App.tsx` before taking it.
     Gain: the owner works this queue from the keyboard.
+    Loss: one more key to learn, and a new line in the keyboard sheet.
     Pick: A.
 
 12. **Split by kind of promo: "Not a judge promo" (7) and "Not an organized play promo" (11).**
@@ -115,10 +121,14 @@ Undo are the way back.
     `server/capture_server.py` `do_review_group_answer` requires exactly one candidate row per
     entry. The check table and the photograph grid are the comparison this design offers in
     place of one card at a time.
+    Gain: one press answers 18 copies, after one look at what each becomes and what it gives up.
+    Loss: the server's one-row test is relaxed, so the group route must take the row the
+    assumption kept for each card, and D29 is rewritten to allow it.
+    Pick: allow it, behind the check.
 
 ## Seen, outside this mockup
 
 - `ReviewQueue` draws the progress lede as answered "of" still-waiting (`everyone.length`), so
   after the group answer it reads "Progress 18 of 11". The mockup draws it as the code does.
 - After the group answer the filter bar goes (one reason left), and the content below it moves
-  up (D313, nothing moves unless moved). Today's behaviour; the mockup draws it.
+  up (D313, nothing moves unless moved). Today's behavior; the mockup draws it.

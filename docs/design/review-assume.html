@@ -5285,7 +5285,7 @@ body { background: var(--bn-surface-2); }
 .review-group-cell[data-out] .mk-art { opacity: 0.35; }
 /* The copy whose promo set aside is dearest carries its own mark, so the eye finds it in the grid. */
 .review-group-cell[data-dear] .mk-art { box-shadow: 0 0 0 2px var(--bn-warn); }
-.assume-dear { display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-1); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-warn); }
+.assume-dear { min-height: 16px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-1); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-warn); }
 .assume-dear .bn-money { color: inherit; }
 .assume-leave {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-1);
@@ -5298,7 +5298,7 @@ body { background: var(--bn-surface-2); }
 </style>
 </head>
 <body>
-<p class="mk-sample" role="note">Sample. No figure on this page is real: the names, prices and places only take the shape of the live queue.</p>
+<p class="mk-sample" role="note">Sample. No figure on this page is a real reading: the places and photographs are drawn, and the card names and prices are copied from the open queue to give it its shape.</p>
 <main class="mk-stage" id="mk-stage"></main>
 <script>
 /* Mockup chrome: the hash holds the state (s), the theme (t), the width (w) and the hidden options (h). */
@@ -5447,7 +5447,7 @@ function tieCard(s) {
       ${actions()}<div class="review-tray"></div></div></section>`
 }
 function receipt() {
-  return `<div class="bn-receipt review-note review-receipt" role="status" data-mk-today="Today: receipt and Undo">${icon('check', 16).replace('bn-icon', 'bn-icon review-receipt-icon')}
+  return `<div class="bn-receipt review-note review-receipt" role="status" id="assume-receipt" data-mk-today="Today: receipt and Undo">${icon('check', 16).replace('bn-icon', 'bn-icon review-receipt-icon')}
     <span class="review-receipt-text"><span class="review-receipt-said">Answered all 18 together</span><span class="review-receipt-label">18 cards, assumed not a promo</span></span>
     ${iconBtn('undo', 'Undo (U)')}</div>`
 }
@@ -5493,9 +5493,9 @@ function grid(out) {
     const o = out.has(cp.key)
     const dear = dearest(cp.card) >= 1000
     return `<li class="review-group-cell"${o ? ' data-out' : ''}${dear ? ' data-dear' : ''} style="--i:${at}"><div class="mk-art mk-art-sm"><b>${cp.card.name}</b><span>${cp.card.num}</span></div>
-      ${dear ? `<span class="assume-dear" title="The dearest promo listing set aside for this copy">${icon('alert', 12)}Promo ${money(dearest(cp.card))}</span>` : ''}
+      <span class="assume-dear"${dear ? ' title="The dearest promo listing set aside for this copy"' : ' aria-hidden="true"'}>${dear ? `${icon('alert', 12)}Promo ${money(dearest(cp.card))}` : ''}</span>
       <span class="review-group-pos">${cp.place.join(', ')}</span>
-      <button type="button" class="assume-leave" aria-pressed="${o}" data-mk-new="${at === 0 ? 'New: leave out' : ''}">${o ? 'Left out' : 'Leave out'}</button></li>`
+      <button type="button" class="assume-leave" aria-pressed="${o}" ${at === 1 ? 'data-mk-new="New: leave out"' : ''}>${o ? 'Left out' : 'Leave out'}</button></li>`
   }).join('')}</ul></div>`
 }
 function confirm(s) {
@@ -5551,7 +5551,7 @@ const STATES = [
   ['confirm', 'The check before the write', 'G opens today\'s group answer. New: what each card is answered as, and the dearest promo set aside, dearest first. The photographs follow. Nothing is written until Answer all 18 together.', 'assume-check'],
   ['left-out', 'Two cards left out', 'The owner left out the copy with a $10,000.00 promo and one Blue Sentinel. The count, the sums and the button follow. The two keep every row they had.', 'assume-check'],
   ['refused', 'The write was refused', 'Nothing was written. Today\'s refusal notice says so and offers Reload the Queue.', 'assume-confirm'],
-  ['done', 'Answered, with Undo', 'Today\'s receipt names the assumption. U puts all 18 back as they were. The queue moves on to the 11 other cards.', 'assume-confirm'],
+  ['done', 'Answered, with Undo', 'Today\'s receipt names the assumption. U puts all 18 back as they were. The queue moves on to the 11 other cards.', 'assume-receipt'],
   ['later', 'The way back, later in the sitting', 'After a newer answer, the group stays in This session with its own Undo.', 'assume-undo'],
 ]
 
