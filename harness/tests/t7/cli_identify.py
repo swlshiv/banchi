@@ -1568,6 +1568,58 @@ def check_correct_answer_live_release(checks: Checks) -> None:
             "`release()` would have restamped to now) are exactly as they were",
         )
 
+    # The undo gives the released copy back up to the copies not sold (D59), and only once.
+    def undo():
+        return capture_server.do_correct_answer(7, 1, {"undo": True, "cid": cid_at(7, 1)})
+
+    def correct():
+        return capture_server.do_correct_answer(7, 1, {"sku": new_sku, "cid": cid_at(7, 1)})
+
+    with isolated_home() as home:
+        _sent_wrong_card(home, 7, old_sku, pushed=1)
+        correct()
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("7/1", master.SOLD)
+        undo()
+        checks.equal(
+            Store().read().inventory.listings[old_sku].pushed,
+            0,
+            "a card sold after the correction: the undo leaves nothing pushed with no copy here",
+        )
+
+    with isolated_home() as home:
+        _sent_wrong_card(home, 7, old_sku, twin=True, pushed=2)
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("7/2", master.RETIRED)
+        correct()
+        undo()
+        checks.equal(
+            Store().read().inventory.listings[old_sku].pushed,
+            2,
+            "a retired copy still counts as sent: the undo gives the released copy back",
+        )
+
+    # An unsent copy of the old SKU turns up after the first undo, so the card test and the
+    # bound both let a repeat undo through: only the log stops it.
+    with isolated_home() as home:
+        _sent_wrong_card(home, 7, old_sku, twin=True, pushed=1)
+        with Store().write() as snapshot:
+            _bind(snapshot, "7/2", "8925000", game="riftbound", bound_by="answer")
+        correct()
+        condition = Store().read().inventory.cards["7/1"].condition
+        undo()
+        with Store().write() as snapshot:
+            _bind(snapshot, "7/2", old_sku, game="riftbound", bound_by="answer")
+            # The card lands on the corrected SKU again with no new correction line.
+            _bind(snapshot, "7/1", new_sku, condition=condition, game="riftbound", bound_by="answer")
+        with suppress(capture_server.BadRequest):
+            undo()
+        checks.equal(
+            Store().read().inventory.listings[old_sku].pushed,
+            1,
+            "one correction is undone once: the second undo gives nothing back",
+        )
+
 
 def check_correct_answer_waits_for_live(checks: Checks) -> None:
     """POST /inventory/<box>/<index>/correct — the owner's word: a sent card's SKU is not
