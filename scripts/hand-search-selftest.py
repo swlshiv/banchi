@@ -2,7 +2,7 @@
 """`make hand-search-selftest` — proves `app/eslint.config.js`'s `HAND_SEARCH_RULES` sees the
 shape it is for, red on a hand-rolled search and green everywhere else.
 
-Protects: The lint rule against hand-rolled search goes red on each hand-rolled shape and stays green elsewhere.
+Protects: The lint rule against hand-rolled search goes red on each hand-rolled shape and stays green elsewhere. The card-path rule (`CARD_PATH_RULES`) goes red on a hand-spelled card write or review path, and stays green on `cardPath` and on other paths.
 Governs: D247, D271
 
 WHY THIS EXISTS (F11c, the reviewer's own finding on lane F11b). The round-one rule matched
@@ -126,6 +126,31 @@ CASES: Tuple[Case, ...] = (
         "the same finding, under tests/, is not a finding (the tests/ exemption block)",
         "tests/fixture.spec.ts",
         "export const r = a.toLowerCase().includes(b)\n",
+        False,
+    ),
+    # ---- CARD_PATH_RULES: a card write's path is built by `cardWrite`, never by hand ---------
+    (
+        "a card write path spelled by hand, /inventory/<box>/<index>, is a finding",
+        "src/fixture.ts",
+        "export const p = `/inventory/${box}/${index}`\n",
+        True,
+    ),
+    (
+        "a review path spelled by hand, /review/<box>/<index>, is a finding",
+        "src/fixture.ts",
+        "export const p = `/review/${box}/${index}/answer`\n",
+        True,
+    ),
+    (
+        "a card read through cardPath is not a finding",
+        "src/fixture.ts",
+        "export const p = cardPath(box, index)\n",
+        False,
+    ),
+    (
+        "a non-card path spelled by hand is not a finding",
+        "src/fixture.ts",
+        "export const p = `/orders/${id}`\n",
         False,
     ),
 )

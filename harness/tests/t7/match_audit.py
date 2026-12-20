@@ -18,7 +18,7 @@ from unittest import mock
 
 from harness.tests import Checks
 from harness.tests.t7 import free_adopt as fa
-from harness.tests.t7.common import ARTICUNO_SKU, isolated_home, quiet
+from harness.tests.t7.common import ARTICUNO_SKU, cid_at, isolated_home, quiet
 from identify import match, sweep
 from store.queues import QueueEntry
 from store import files, master
@@ -105,7 +105,8 @@ def check_match_audit(checks: Checks) -> None:
         with Store().write() as snap:
             for k in keys[:5]:  # `nosku` is identified but never emitted
                 snap.inventory.cards[k].sku = sku
-        capture_server.do_mark_sold(*map(int, sold.split("/")), {})
+        sold_box, sold_index = map(int, sold.split("/"))
+        capture_server.do_mark_sold(sold_box, sold_index, {"cid": cid_at(sold_box, sold_index)})
         states = {Store().read().inventory.cards[k].state for k in keys}
         checks.ok(bool(sku) and states == {master.IDENTIFIED, master.SOLD} and Store().read().inventory.cards[nosku].sku is None, "(precondition) five cards are filed with a SKU (one sold), one has none")
         pick = {stock: DEATH, nosku: DEATH, sold: DEATH, agree: fa.ARTICUNO, agree2: fa.ARTICUNO}  # `unread` is passed on

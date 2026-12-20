@@ -110,6 +110,7 @@ import {
   unconfirmedSale,
   unconfirmedSaleUndo,
   unconfirmedStandDown,
+  cardAim,
 } from './server'
 import type { Failure } from './server'
 import { ShipStage } from './OrdersShipStage'
@@ -146,7 +147,7 @@ import './Orders.css'
  * D274).
  *
  *   ORDERS   the buyers, the walk through the boxes for the buyers walked, and the card to pick,
- *            with every copy of it and Mark sold. One press per copy, aimed by `capture_id`.
+ *            with every copy of it and Mark sold. One press per copy, aimed by `cid`.
  *   SHIPPING TCGplayer's Export Shipping file sorted into three lanes, and the Pirate Ship import.
  *
  * `#/orders` and `#/shipping` each draw the kit `Page`. No tab strip joins them. What each knows
@@ -155,9 +156,9 @@ import './Orders.css'
  * ONE READ ANSWERS BOTH HALVES OF THE LEDGER. `GET /orders` computes the order list and the
  * resolution out of ONE store snapshot, and this screen makes exactly one call for the pair.
  *
- * THE PULL IS ONE CARD AND ONE PRESS, AIMED BY `capture_id`. A mid-box delete, a capture undo or
- * a re-shoot all change which physical card sits at a slot (D10, D58), and the server refuses
- * `capture_id_mismatch` rather than selling whatever is there now — so the button sends the id
+ * THE PULL IS ONE CARD AND ONE PRESS, AIMED BY `cid`. A mid-box delete, a capture undo or a
+ * reused box number all change which physical card sits at a slot (D10, D58), and the server
+ * refuses `card_changed` rather than selling whatever is there now — so the button sends the id
  * the row was DRAWN from, never a re-read of the position.
  *
  * THE RECEIPT READS `places[0]`, NEVER `sales[0].card.place.label`. The places come back AS THEY
@@ -671,7 +672,7 @@ function StatusPicker({
 function aimOf(line: ResolvedLine, pick: PickRow): PullTarget | null {
   if (pick.capture_id === null || pick.capture_id.trim() === '') return null
   if (line.reason !== 'resolved' && line.reason !== 'short') return null
-  return { box: pick.box, index: pick.index, capture_id: pick.capture_id }
+  return cardAim(pick)
 }
 
 /* ---- every copy the store holds, not only the ones the resolver offered ------------------- */
@@ -690,7 +691,7 @@ function aimOf(line: ResolvedLine, pick: PickRow): PullTarget | null {
  * a copy found in the snapshot are the same copy.
  *
  * A COPY FOUND THIS WAY IS A LEGAL PULL TARGET AND IS AIMED IDENTICALLY. `do_order_pull`
- * validates that a card exists at the position and that its `capture_id` matches what was sent;
+ * validates that the card at the position is the one whose `cid` was sent;
  * it never asks whether the resolver mentioned it. So the press carries the id the row was drawn
  * from, exactly as an offered copy's does.
  *
@@ -717,6 +718,7 @@ function pickOfCard(card: InventoryCard, place: Place): PickRow {
     box: card.box,
     index: card.index,
     capture_id: card.capture_id,
+    cid: card.cid,
     source: 'card',
     run: card.run,
     card_name: card.name,
@@ -1049,7 +1051,7 @@ const standDownLabel = (n: number, noun: string): string => `Stand down ${countO
 function notePull(note: PullNote): void {
   /* Every receipt before this one stops offering Undo: a toast's Undo reaches only the newest reversible write. */
   for (const older of hubState().pulls) if (older.receipt !== undefined) clearToastAction(older.receipt)
-  setHub((current) => ({ pulls: [...current.pulls.filter((one) => one.target.capture_id !== note.target.capture_id), note] }))
+  setHub((current) => ({ pulls: [...current.pulls.filter((one) => one.target.cid !== note.target.cid), note] }))
 }
 
 /** Pulls whose reversal this screen has queued or sent from a toast or `U`, until it answers. The walk's own reversals
@@ -1057,21 +1059,21 @@ function notePull(note: PullNote): void {
 const reversalsHeld = new Set<string>()
 
 /** Is a reversal of this copy already queued or out, by any route? */
-const reversalHeld = (captureId: string): boolean => reversalsHeld.has(captureId) || walkReversalHeld(captureId)
+const reversalHeld = (cid: string): boolean => reversalsHeld.has(cid) || walkReversalHeld(cid)
 
 /** A pull is no longer standing, undone by any route: the pull before it takes the rank back, and its own receipt
  *  keeps no Undo. */
-function forgetPull(captureId: string): void {
-  const gone = hubState().pulls.find((one) => one.target.capture_id === captureId)
+function forgetPull(cid: string): void {
+  const gone = hubState().pulls.find((one) => one.target.cid === cid)
   if (gone?.receipt !== undefined) clearToastAction(gone.receipt)
-  setHub((current) => ({ pulls: current.pulls.filter((one) => one.target.capture_id !== captureId) }))
+  setHub((current) => ({ pulls: current.pulls.filter((one) => one.target.cid !== cid) }))
 }
 
 /** The newest pull that still stands, unless its reversal is already queued or out. While it is held `U` waits, so it
  *  never queues a second reversal of one copy and never reaches past the held pull to an older one. */
 function newestUndoablePull(): PullNote | null {
   const newest = hubState().pulls.at(-1)
-  if (newest === undefined || reversalHeld(newest.target.capture_id)) return null
+  if (newest === undefined || reversalHeld(newest.target.cid)) return null
   return newest
 }
 
@@ -1081,12 +1083,12 @@ function newestUndoablePull(): PullNote | null {
  *  that write. */
 function undoFromReceipt(target: PullTarget, place: string, name: string): void {
   const newest = hubState().pulls.at(-1)
-  if (newest?.target.capture_id !== target.capture_id || reversalHeld(target.capture_id)) return
+  if (newest?.target.cid !== target.cid || reversalHeld(target.cid)) return
   void undoFromToast(target, place, name)
 }
 
 /** The undo, pressed on a toast after the hub may have unmounted. It sends the target and
- *  nothing else — the server finds whoever holds the `capture_id` — and bumps the hub so any
+ *  nothing else — the server finds whoever holds that card — and bumps the hub so any
  *  mounted screen re-reads. */
 function undoFromToast(target: PullTarget, place: string, name: string): Promise<void> {
   /* A WALK THAT HOLDS THIS SALE REVERSES IT THROUGH ITS LINE, as its own Undo does: with its refresh list, and its row
@@ -1095,8 +1097,8 @@ function undoFromToast(target: PullTarget, place: string, name: string): Promise
   /* The lock lives on the HUB, not in a component: the toast outlives the list, and whichever hub
      is mounted by the time the undo answers must see every Pull disabled until it does. It is taken now, while
      the undo waits for its turn in the walk's line, so nothing else starts beside it. */
-  setHub({ busy: `undo/${target.capture_id}` })
-  reversalsHeld.add(target.capture_id)
+  setHub({ busy: `undo/${target.cid}` })
+  reversalsHeld.add(target.cid)
   /* THE WALK'S LINE, so this write never runs beside a sale that is still queued or out. */
   return inWalkLine(() => undoPullNow(target, place, name))
 }
@@ -1105,7 +1107,7 @@ async function undoPullNow(target: PullTarget, place: string, name: string): Pro
   try {
     await afterWrite(() => undoPull([target]))
     toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: `${place} holds ${name} again.` })
-    forgetPull(target.capture_id)
+    forgetPull(target.cid)
   } catch (err) {
     /* FINDING #8 (the Opus review round): `pull_not_recorded` means the ledger no longer
      * holds this pull — it was already reversed some other way (the server's own message
@@ -1113,15 +1115,15 @@ async function undoPullNow(target: PullTarget, place: string, name: string): Pro
      * The old "not put back" refusal was actively wrong here: the card WAS already back. */
     if (describeFailure(err).code === PULL_NOT_RECORDED) {
       toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${place} holds it, from somewhere else.` })
-      forgetPull(target.capture_id)
+      forgetPull(target.cid)
     } else {
       const trouble = undoFailure(err, place, name)
       toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
       /* The server refused the undo: a second press gets the same answer, so `U` moves to the pull before it. */
-      if (isFinalUndoRefusal(trouble)) forgetPull(target.capture_id)
+      if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
     }
   } finally {
-    reversalsHeld.delete(target.capture_id)
+    reversalsHeld.delete(target.cid)
     /* A final refusal has already dropped the pull from `pulls` (above), so `U` moves to the pull before it; a refusal that may pass (a 5xx, a network error) keeps it, and it is still the one `U` reverses next. */
     setHub({ busy: null })
   }
@@ -1941,7 +1943,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
   const onPull: PullHandler = (order, line, pick, target) => {
     void (async () => {
-      setBusy(`${line.order_key}/${line.sku}/${target.capture_id}`)
+      setBusy(`${line.order_key}/${line.sku}/${target.cid}`)
       setFailure(null)
       try {
         const done = await afterWrite(() => pullCopy({ source: order.source, number: order.number, sku: line.sku }, [target]))
@@ -1978,7 +1980,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      Returns the outcome rather than throwing, because a walk row needs to know a `gone` copy
      from a real failure to draw `gone, skip` without ending the whole pass over it. */
   const onWalkPull: WalkPullFn = async ({ order, sku, name, target, place, refresh }) => {
-    const busyKey = `walk/${sku}/${target.capture_id}`
+    const busyKey = `walk/${sku}/${target.cid}`
     if (live.current) {
       setBusy(busyKey)
       setFailure(null)
@@ -2023,19 +2025,19 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
    *  `undoFromToast`, because a row needs to know whether it succeeded to put its own copy
    *  back into the pressable state; `undoFromToast` only ever reports through a toast. */
   const onWalkUndo: WalkUndoFn = async (target, place, name, refresh, rowPlace) => {
-    setHub({ busy: `undo/${target.capture_id}` })
+    setHub({ busy: `undo/${target.cid}` })
     try {
       /* The copy goes back in the drawer, so the rows still ahead of it take their old
          numbers back too — the same `refresh` list the pull sent, answered the other way. */
       const done = await afterWrite(() => undoPull([target], refresh))
       toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: `${place} holds ${name} again.` })
-      forgetPull(target.capture_id)
+      forgetPull(target.cid)
       return { ok: true, refreshed: done.refreshed ?? [], owed: done.owed }
     } catch (err) {
       /* FINDING #8: the same "already reversed elsewhere" case `undoFromToast` reads. */
       if (describeFailure(err).code === PULL_NOT_RECORDED) {
         toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${place} holds it, from somewhere else.` })
-        forgetPull(target.capture_id)
+        forgetPull(target.cid)
         /* THE LEDGER NO LONGER HELD THE PULL, so this undo moved nothing: the walk's figure stays what the store said. */
         return { ok: true, refreshed: [], moved: false }
       }
@@ -2043,7 +2045,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
          section since this copy was sold. The success receipt and the refusals keep the place it was sold at. */
       const trouble = undoFailure(err, gotNoAnswer(err) ? rowPlace : place, name)
       toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
-      if (isFinalUndoRefusal(trouble)) forgetPull(target.capture_id)
+      if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
       return { ok: false, failure: trouble }
     } finally {
       setHub({ busy: null })
@@ -5285,7 +5287,7 @@ function PickLine({
   readonly offered?: boolean
 }) {
   const target = aimOf(line, pick)
-  const pressing = target !== null && busy === `${line.order_key}/${line.sku}/${target.capture_id}`
+  const pressing = target !== null && busy === `${line.order_key}/${line.sku}/${target.cid}`
   const full = `${pick.card_name ?? line.line.name ?? line.sku}${pick.condition === null ? '' : ` (${pick.condition})`}`
   return (
     <li
@@ -5355,7 +5357,7 @@ function PickLine({
           label="Mark Sold"
           name={`Mark Sold: ${pick.place.label === null ? `box ${pick.box}` : sayPlace(pick.place.label)}`}
           className="orders-pull"
-          data-capture-id={target.capture_id}
+          data-capture-id={pick.capture_id ?? undefined}
           onClick={() => onPull(order, line, pick, target)}
           busy={pressing}
           disabled={busy !== null && !pressing}

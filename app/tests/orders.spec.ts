@@ -58,8 +58,8 @@ import { setViewport } from './phoneSwitch'
  *   envelopes and the second buyer would get a short envelope. Case 3 asserts the row draws the
  *   holder and offers no Pull.
  *
- *   THE PULL SENDS THE ROW'S OWN `capture_id`. That is the aim check the server refuses on
- *   (`capture_id_mismatch`), and it is what makes the press safe across a mid-box delete or a
+ *   THE PULL SENDS THE ROW'S OWN `cid`. That is the aim check the server refuses on
+ *   (`card_changed`), and it is what makes the press safe across a mid-box delete or a
  *   re-shoot. Case 4 reads the POST body and asserts the id came from the row that was pressed
  *   rather than from the first pick on the line.
  *
@@ -156,7 +156,7 @@ function walkPlanCopy(over: WalkPlanCopyInput = {}): WalkPlanCopy {
     state: over.state ?? 'identified',
     has_photo: over.has_photo ?? false,
     capture_id: over.capture_id === undefined ? 'cap-a' : over.capture_id,
-    cid: over.cid === undefined ? null : over.cid,
+    cid: over.cid === undefined ? (over.capture_id === undefined ? 'cap-a' : over.capture_id) : over.cid,
     place: builtPlace,
     here: over.here ?? true,
   }
@@ -1170,7 +1170,7 @@ test('the pull sends the capture_id of the row that was pressed, and its own pos
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 5, index: 22, capture_id: 'cap-b' }],
+    targets: [{ box: 5, index: 22, cid: 'cap-b' }],
   })
 })
 
@@ -1556,7 +1556,7 @@ test('U undoes the newest pull, on the Pull stage', async ({ page }) => {
     .poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length)
     .toBe(2)
   const pulls = wire.filter((one) => one.path.endsWith('/orders/pull'))
-  expect(pulls[1]?.body).toEqual({ undo: true, targets: [{ box: 3, index: 21, capture_id: 'cap-a' }] })
+  expect(pulls[1]?.body).toEqual({ undo: true, targets: [{ box: 3, index: 21, cid: 'cap-a' }] })
   await expect(page.locator('.bn-toast', { hasText: 'Pull undone' })).toBeVisible()
 })
 
@@ -4510,7 +4510,7 @@ test('a copy the walk sells drops off the On Hand figure at once, with no focus 
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).first().click()
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length, 'the sale was not sent').toBe(1)
   expect(wire.find((one) => one.path.endsWith('/orders/pull'))?.body).toMatchObject({
-    targets: [{ box: 3, index: 21, capture_id: 'cap-a' }],
+    targets: [{ box: 3, index: 21, cid: 'cap-a' }],
   })
 
   await expect(onHand, 'the On Hand figure still counts the copy this walk just sold').toHaveText('1')
@@ -4820,7 +4820,7 @@ test('a take holding a copy elsewhere still records the stop\'s own copy against
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 3, index: 21, capture_id: 'cap-a' }],
+    targets: [{ box: 3, index: 21, cid: 'cap-a' }],
   })
 })
 
@@ -4875,7 +4875,7 @@ test('Mark sold records the copy against the owing order, and the order panel up
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 3, index: 21, capture_id: 'cap-a' }],
+    targets: [{ box: 3, index: 21, cid: 'cap-a' }],
   })
 
   const stats = page.locator('.orders-panel-figures .bn-stat')
@@ -6206,7 +6206,7 @@ test('the key 2 marks the second copy of the current pick sold, and Undo puts it
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 3, index: 22, capture_id: 'cap-b' }],
+    targets: [{ box: 3, index: 22, cid: 'cap-b' }],
   })
   /* The same receipt as the button: the row turns into Undo, and pressing it restores the copy. */
   const undo = page.locator(CURRENT_PICK).getByRole('button', { name: /^Undo/ })
@@ -6396,7 +6396,7 @@ test('a spare copy sells from the opened fold with its digit, and the order coun
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 9, index: 99, capture_id: 'cap-spare' }],
+    targets: [{ box: 9, index: 99, cid: 'cap-spare' }],
   })
   /* The order counts it: the pick reads as done. */
   await expect(page.locator('.orders-walk-line').first()).toHaveClass(/is-done/)
@@ -6426,7 +6426,7 @@ test('a sold spare\'s own row Undo reverses it', async ({ page }) => {
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(2)
   expect(wire.filter((one) => one.path.endsWith('/orders/pull'))[1]?.body).toMatchObject({
     undo: true,
-    targets: [{ box: 9, index: 99, capture_id: 'cap-spare' }],
+    targets: [{ box: 9, index: 99, cid: 'cap-spare' }],
   })
 })
 
@@ -6526,23 +6526,23 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
     held: [] as (() => void)[],
   }
   await page.route(/\/orders\/pull$/, async (route) => {
-    const body = route.request().postDataJSON() as { undo?: boolean; targets: { capture_id: string }[] }
+    const body = route.request().postDataJSON() as { undo?: boolean; targets: { cid: string }[] }
     seen.active += 1
     seen.mostAtOnce = Math.max(seen.mostAtOnce, seen.active)
     if (body.undo === true) {
       seen.undone += 1
-      seen.undoneIds.push(body.targets[0]!.capture_id)
+      seen.undoneIds.push(body.targets[0]!.cid)
       seen.undoneAnswered.push(seen.answered)
-    } else seen.asked.push(body.targets[0]!.capture_id)
+    } else seen.asked.push(body.targets[0]!.cid)
     await new Promise<void>((release) => seen.held.push(release))
     seen.active -= 1
     seen.answered += 1
     /* A 200 whose body is not JSON: the client's own parse throws inside the write, and the write's handling says so. */
-    if (body.undo !== true && body.targets[0]!.capture_id === options.malformed) {
+    if (body.undo !== true && body.targets[0]!.cid === options.malformed) {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{"undone": ' })
       return
     }
-    if (body.undo !== true && body.targets[0]!.capture_id === options.refuse) {
+    if (body.undo !== true && body.targets[0]!.cid === options.refuse) {
       await route.fulfill({
         status: 409,
         contentType: 'application/json',
@@ -6908,7 +6908,7 @@ test('a digit pressed before the walk sets its current pick sells the first pick
     .poll(() =>
       wire
         .filter((one) => one.path.endsWith('/orders/pull'))
-        .map((one) => (one.body as { targets: { capture_id: string }[] }).targets[0]!.capture_id),
+        .map((one) => (one.body as { targets: { cid: string }[] }).targets[0]!.cid),
     )
     .toEqual(['cap-a'])
 })

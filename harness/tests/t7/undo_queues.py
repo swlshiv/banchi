@@ -24,6 +24,7 @@ from store import files, master, photos, queues
 from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
+    _refusal_text,
     CANDIDATES,
     DUNSPARCE_REVERSE_SKU,
     DUNSPARCE_SKU,
@@ -35,6 +36,7 @@ from harness.tests.t7.common import (
     back_of,
     capture_named,
     capture_payload,
+    cid_at,
     command,
     corrupt_history,
     entry,
@@ -116,7 +118,7 @@ def check_undo(checks: Checks) -> None:
                 if card.box == box and card.state not in master.TERMINAL_STATES
             )
 
-        body = capture_server.do_delete_card(3, 3)
+        body = capture_server.do_delete_card(3, 3, cid_at(3, 3))
         checks.equal(body["deleted"], "3/3", "undo answers with the position it removed")
         checks.equal(
             body["on_hand"],
@@ -160,7 +162,7 @@ def check_undo(checks: Checks) -> None:
         )
         checks.equal(body["next_index"], 3, "and the response says so, so the app need not count")
 
-        second = capture_server.do_delete_card(3, 2)
+        second = capture_server.do_delete_card(3, 2, cid_at(3, 2))
         checks.equal(
             second["deleted"], "3/2", "a second undo walks back one more card, with no extra state"
         )
@@ -184,7 +186,7 @@ def check_undo(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(3))  # 3/3 again, so 3/1 is not the newest
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_delete_card(3, 1),
+            lambda: capture_server.do_delete_card(3, 1, cid_at(3, 1)),
             "undo of a card that is NOT the newest refuses — a mid-box gap is permanent",
         )
         if caught is not None:
@@ -213,7 +215,7 @@ def check_undo(checks: Checks) -> None:
         with Store().write() as snapshot:
             snapshot.inventory.set_state("3/3", master.IDENTIFIED)
         identified_photo = photo_of(3, 3)
-        undone = capture_server.do_delete_card(3, 3)
+        undone = capture_server.do_delete_card(3, 3, cid_at(3, 3))
         checks.ok(
             undone["deleted"] == "3/3"
             and Store().read().inventory.get("3/3") is None
@@ -231,14 +233,14 @@ def check_undo(checks: Checks) -> None:
 
         # Remedy one, re-shoot: reaches an identified card, replaces the photo in place.
         reshot = capture_server.do_reshoot(
-            3, 3, {"capture_id": "undo-remedy-reshoot", "image": base64.b64encode(JPEG_RESHOT).decode("ascii")}
+            3, 3, {"cid": cid_at(3, 3), "capture_id": "undo-remedy-reshoot", "image": base64.b64encode(JPEG_RESHOT).decode("ascii")}
         )
         checks.equal(
             reshot["key"], "3/3", "remedy 1, re-shoot: an identified card's photo is replaceable in place"
         )
         # Remedy two, retire and reverse: reaches an identified card both ways.
-        capture_server.do_retire(3, 3, {"reason": "damaged"})
-        put_back = capture_server.do_retire(3, 3, {"undo": True})
+        capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "reason": "damaged"})
+        put_back = capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "undo": True})
         checks.equal(
             put_back["state"],
             master.IDENTIFIED,
@@ -246,7 +248,7 @@ def check_undo(checks: Checks) -> None:
         )
         # Remedy three, the mid-box remove. 3/3 is the top of its box, so the shift is
         # empty — the remove route's floor case.
-        gone = capture_server.do_remove_card(3, 3, {"capture_id": "undo-remedy-reshoot"})
+        gone = capture_server.do_remove_card(3, 3, {"cid": cid_at(3, 3)})
         checks.equal(
             gone["on_hand"],
             on_hand_in(3),
@@ -283,7 +285,7 @@ def check_undo(checks: Checks) -> None:
         )
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_delete_card(3, 2),
+            lambda: capture_server.do_delete_card(3, 2, cid_at(3, 2)),
             "and undo refuses it: its SKU's row is in an import file (D10 ruling 2; D7 amended)",
         )
         if caught is not None:
@@ -302,7 +304,7 @@ def check_undo(checks: Checks) -> None:
         # holding the card costs a round trip.
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_remove_card(3, 2, {"capture_id": None}),
+            lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)}),
             "the mid-box remove refuses a listing-held TARGET in its own code",
         )
         if caught is not None:
@@ -323,13 +325,13 @@ def check_undo(checks: Checks) -> None:
                 entry.set(stage, 1)
             refusal(
                 checks,
-                lambda: capture_server.do_delete_card(3, 2),
+                lambda: capture_server.do_delete_card(3, 2, cid_at(3, 2)),
                 "undo_too_late",
                 f"a SKU sitting at `{stage}` still cannot be undone away",
             )
             refusal(
                 checks,
-                lambda: capture_server.do_remove_card(3, 2, {"capture_id": None}),
+                lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)}),
                 "card_listed",
                 f"and the remove route refuses it too, at `{stage}` — D10's line is "
                 f"`emit`, and every stage past it is further out of reach",
@@ -344,7 +346,7 @@ def check_undo(checks: Checks) -> None:
             snapshot.inventory.set_state("3/1", master.SOLD)
         refusal(
             checks,
-            lambda: capture_server.do_delete_card(3, 1),
+            lambda: capture_server.do_delete_card(3, 1, cid_at(3, 1)),
             "undo_too_late",
             "a sold card refuses as too late rather than as not-newest — state is checked "
             "first, so the answer is the one that cannot change (D10)",
@@ -352,7 +354,7 @@ def check_undo(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_delete_card(9, 9),
+            lambda: capture_server.do_delete_card(9, 9, cid_at(9, 9)),
             "card_not_found",
             "undo of a position that holds no card refuses — there is nothing to delete",
         )
@@ -414,7 +416,7 @@ def check_undo(checks: Checks) -> None:
             )
             snapshot.cache.put(queued_key, {"name": "Rhyhorn", "number": "1", "printed_total": "9", "finish": "normal", "confidence": "high"}, "sha-of-photo", "prompt-1")
 
-        removed = capture_server.do_delete_card(queued["box"], queued["index"])
+        removed = capture_server.do_delete_card(queued["box"], queued["index"], cid_at(queued["box"], queued["index"]))
         after = Store().read()
         checks.ok(
             after.review.entries.get(queued_key) is None,
@@ -1301,30 +1303,32 @@ def check_remove_and_box_delete(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_remove_card(3, 2, {}),
-            "capture_id_required",
-            "a remove without the target's capture_id refuses — the aim check is what "
+            "cid_required",
+            "a remove without the target's cid refuses — the aim check is what "
             "stops a replay from deleting the card that slid in",
         )
         refusal(
             checks,
-            lambda: capture_server.do_remove_card(3, 2, {"capture_id": "r2", "shift": 1}),
+            lambda: capture_server.do_remove_card(3, 2, {"capture_id": "r2", "shift": 1, "cid": cid_at(3, 2)}),
             "field_not_settable",
             "and an unknown field refuses before anything is looked up",
         )
         refusal(
             checks,
-            lambda: capture_server.do_remove_card(3, 9, {"capture_id": "r9"}),
+            lambda: capture_server.do_remove_card(3, 9, {"cid": "r9"}),
             "card_not_found",
             "a position holding no card refuses — there is nothing to shift onto",
         )
-        caught = checks.raises(
-            capture_server.BadRequest,
-            lambda: capture_server.do_remove_card(3, 2, {"capture_id": "r3"}),
-            "a WRONG capture_id refuses — a stale read of the box must not delete the "
+        # The aim names the card by its cid (the photograph's digest, D172). 3/3 holds a
+        # different card, so its cid is a wrong aim for 3/2.
+        wrong_cid = Store().read().inventory.get("3/3").cid
+        refusal(
+            checks,
+            lambda: capture_server.do_remove_card(3, 2, {"cid": wrong_cid}),
+            "card_changed",
+            "a WRONG cid refuses — a stale read of the box must not delete the "
             "card that now sits at this index",
         )
-        if caught is not None:
-            checks.equal(getattr(caught, "code", None), "capture_id_mismatch", "in its own code")
         checks.equal(
             len(Store().read().inventory.cards), 5, "and a refused aim deleted nothing"
         )
@@ -1335,7 +1339,7 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             snapshot.inventory.retire("3/4", "damaged")
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_remove_card(3, 2, {"capture_id": "r2"}),
+            lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)}),
             "a retired gap above the target refuses the shift — closing it would erase "
             "what the gap means (D10, ruling 1)",
         )
@@ -1363,7 +1367,7 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             )
         refusal(
             checks,
-            lambda: capture_server.do_remove_card(3, 4, {"capture_id": "r4"}),
+            lambda: capture_server.do_remove_card(3, 4, {"cid": cid_at(3, 4)}),
             "card_retired",
             "and the retired card itself refuses removal — departures keep their records",
         )
@@ -1380,7 +1384,7 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             snapshot.inventory.listing("8608859").bump(master.PUSHED, 1)
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_remove_card(3, 2, {"capture_id": "r2"}),
+            lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)}),
             "a listed SKU above the target refuses the shift",
         )
         if caught is not None:
@@ -1409,7 +1413,7 @@ def check_remove_and_box_delete(checks: Checks) -> None:
         # photograph has not been anywhere.
         entry_photo_before = Store().read().review.entries["3/5"].photo
 
-        body = capture_server.do_remove_card(3, 2, {"capture_id": "r2"})
+        body = capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
         checks.equal(body["deleted"], "3/2", "the remove answers with the position it deleted")
         checks.equal(body["shifted"], 3, "and how many records slid down one index")
         checks.equal(body["next_index"], 5, "and the released high-water mark")
@@ -1515,8 +1519,8 @@ def check_remove_and_box_delete(checks: Checks) -> None:
         # The regression the first HTTP run of this route caught, asserted so it cannot
         # come back: a departure at a SHIFTED position must restore the card's OWN state,
         # not the previous occupant's.
-        capture_server.do_retire(3, 2, {"reason": "damaged"})
-        put_back = capture_server.do_retire(3, 2, {"undo": True})
+        capture_server.do_retire(3, 2, {"cid": cid_at(3, 2), "reason": "damaged"})
+        put_back = capture_server.do_retire(3, 2, {"cid": cid_at(3, 2), "undo": True})
         checks.equal(
             put_back["state"],
             master.IDENTIFIED,
@@ -1528,8 +1532,8 @@ def check_remove_and_box_delete(checks: Checks) -> None:
         # aim check is what notices.
         refusal(
             checks,
-            lambda: capture_server.do_remove_card(3, 2, {"capture_id": "r2"}),
-            "capture_id_mismatch",
+            lambda: capture_server.do_remove_card(3, 2, {"cid": target_cid}),
+            "card_changed",
             "replaying the remove refuses — the neighbor that slid in is not the card "
             "the request describes",
         )
@@ -1554,7 +1558,7 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             snapshot.inventory.cards["3/2"].sku = None
             snapshot.inventory.set_state("3/2", master.SOLD)
             snapshot.inventory.retire("3/4", "damaged")
-        move_result = capture_server.do_move_card(3, 3, {"capture_id": "r4", "to_box": 9, **back_of(9)})
+        move_result = capture_server.do_move_card(3, 3, {"cid": cid_at(3, 3), "to_box": 9, **back_of(9)})
         moved_to = move_result["to"]
         with Store().write() as snapshot:
             snapshot.inventory.set_state("3/1", master.IDENTIFIED)
@@ -1738,7 +1742,7 @@ def check_graveyard(checks: Checks) -> None:
             snapshot.inventory.record_identification(
                 "1/1", name="Alpha", number="001", printed_total="100", confidence="high",
             )
-        capture_server.do_mark_sold(1, 1, {})
+        capture_server.do_mark_sold(1, 1, {"cid": cid_at(1, 1)})
 
         body = capture_server.do_graveyard()
         checks.equal(
@@ -1763,7 +1767,7 @@ def check_graveyard(checks: Checks) -> None:
             snapshot.inventory.record_identification(
                 "2/1", name="Beta", number="002", printed_total="100", confidence="high",
             )
-        capture_server.do_retire(2, 1, {"reason": "lost"})
+        capture_server.do_retire(2, 1, {"cid": cid_at(2, 1), "reason": "lost"})
 
         rows = capture_server.do_graveyard()["departed"]
         checks.equal(len(rows), 2, "two standing departures, from two different boxes")
@@ -2385,32 +2389,32 @@ def check_review_answer(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 1, dict(good, state="sold")),
+            lambda: capture_server.do_review_answer(3, 1, dict(dict(dict(good, state="sold"), cid=cid_at(3, 1)), cid=cid_at(3, 1))),
             "field_not_settable",
             "an answer naming `state` is refused: listing transitions are not settable here",
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 1, {"condition": reverse["condition"]}),
+            lambda: capture_server.do_review_answer(3, 1, {"condition": reverse["condition"], "cid": cid_at(3, 1)}),
             "sku_required",
             "an answer with no sku refuses as sku_required",
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 1, {"sku": reverse["sku"]}),
+            lambda: capture_server.do_review_answer(3, 1, {"sku": reverse["sku"], "cid": cid_at(3, 1)}),
             "condition_required",
             "and one with no condition refuses as condition_required",
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(9, 9, good),
+            lambda: capture_server.do_review_answer(9, 9, dict(dict(good, cid=cid_at(9, 9)), cid=cid_at(9, 9))),
             "card_not_found",
             "an answer for a position that holds no card refuses — this route answers a "
             "card that exists and never creates one",
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 2, good),
+            lambda: capture_server.do_review_answer(3, 2, dict(dict(good, cid=cid_at(3, 2)), cid=cid_at(3, 2))),
             "not_in_queue",
             "a card that is not waiting in either queue refuses in its OWN code, not as "
             "card_not_found — the position is real and the client is asking about the "
@@ -2418,7 +2422,7 @@ def check_review_answer(checks: Checks) -> None:
         )
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_review_answer(3, 3, good),
+            lambda: capture_server.do_review_answer(3, 3, dict(dict(good, cid=cid_at(3, 3)), cid=cid_at(3, 3))),
             "an entry recording no candidate rows refuses rather than accepting a free "
             "answer into the one field the hard rule protects",
         )
@@ -2439,7 +2443,7 @@ def check_review_answer(checks: Checks) -> None:
         caught = checks.raises(
             capture_server.BadRequest,
             lambda: capture_server.do_review_answer(
-                3, 1, {"sku": "9999999", "condition": holo["condition"]}
+                3, 1, {"sku": "9999999", "condition": holo["condition"], "cid": cid_at(3, 1)}
             ),
             "a sku the pipeline never offered is REFUSED — never guess an identification "
             "(CLAUDE.md), and a screen that could write one is that rule broken by hand",
@@ -2460,7 +2464,7 @@ def check_review_answer(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_review_answer(
-                3, 1, {"sku": reverse["sku"], "condition": holo["condition"]}
+                3, 1, {"sku": reverse["sku"], "condition": holo["condition"], "cid": cid_at(3, 1)}
             ),
             "condition_mismatch",
             "a real sku with the WRONG condition refuses: the pair is redundant on the "
@@ -2474,7 +2478,7 @@ def check_review_answer(checks: Checks) -> None:
         )
 
         # ------------------------------------------------------------------ the answer
-        body = capture_server.do_review_answer(3, 1, good)
+        body = capture_server.do_review_answer(3, 1, dict(dict(good, cid=cid_at(3, 1)), cid=cid_at(3, 1)))
         checks.equal(body["answered"], "3/1", "an answer reports the position it answered")
         checks.equal(body["sku"], reverse["sku"], "and the sku it wrote")
         checks.equal(
@@ -2559,7 +2563,7 @@ def check_review_answer(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 1, good),
+            lambda: capture_server.do_review_answer(3, 1, dict(dict(good, cid=cid_at(3, 1)), cid=cid_at(3, 1))),
             "already_answered",
             "answering it twice refuses in its own code — the two-device case (D5, D13), "
             "where the remedy is to reload rather than to retry",
@@ -2579,7 +2583,7 @@ def check_review_answer(checks: Checks) -> None:
                 4,
                 {
                     "sku": STALE_CANDIDATE["sku"],
-                    "condition": STALE_CANDIDATE["condition"],
+                    "condition": STALE_CANDIDATE["condition"], "cid": cid_at(3, 4),
                 },
             ),
             "a sku only the PARKED entry offered is refused for a card sitting in both — "
@@ -2616,7 +2620,7 @@ def check_review_answer(checks: Checks) -> None:
         # about the case above, not a crash that hides the rest of the section.
         both = answers(
             checks,
-            lambda: capture_server.do_review_answer(3, 4, good),
+            lambda: capture_server.do_review_answer(3, 4, dict(dict(good, cid=cid_at(3, 4)), cid=cid_at(3, 4))),
             "and the row the governing entry DID offer is still accepted — one entry decides "
             "what may be answered, it does not make the card unanswerable",
         )
@@ -2637,7 +2641,7 @@ def check_review_answer(checks: Checks) -> None:
         # accepted, which is precisely the laundering above wearing a different shape.
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_review_answer(3, 6, good),
+            lambda: capture_server.do_review_answer(3, 6, dict(dict(good, cid=cid_at(3, 6)), cid=cid_at(3, 6))),
             "an EMPTY offer in the governing queue is not an opening for the other file's "
             "rows — it refuses",
         )
@@ -2654,7 +2658,7 @@ def check_review_answer(checks: Checks) -> None:
                 f"message was: {caught}",
             )
 
-        parked_only = capture_server.do_review_answer(3, 5, good)
+        parked_only = capture_server.do_review_answer(3, 5, dict(dict(good, cid=cid_at(3, 5)), cid=cid_at(3, 5)))
         checks.ok(
             parked_only["parked_cleared"] and not parked_only["review_cleared"],
             "and a parked-only card is answerable on its own",
@@ -2745,7 +2749,7 @@ def check_review_answer(checks: Checks) -> None:
         # The refusals that need no answer standing, first.
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 1, {"undo": True, "sku": "123"}),
+            lambda: capture_server.do_review_answer(3, 1, {"undo": True, "sku": "123", "cid": cid_at(3, 1)}),
             "field_not_settable",
             "an undo CARRYING A SKU is refused rather than obeyed with the sku silently "
             "ignored — the two directions accept different fields, and a body claiming "
@@ -2753,7 +2757,7 @@ def check_review_answer(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 1, {"undo": "true"}),
+            lambda: capture_server.do_review_answer(3, 1, {"undo": "true", "cid": cid_at(3, 1)}),
             "undo_invalid",
             "and `undo` must be a JSON boolean — the string \"true\" refuses, the same "
             "rule the sale's flag was shaped by, because a string is not a boolean and "
@@ -2761,21 +2765,21 @@ def check_review_answer(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(9, 9, {"undo": True}),
+            lambda: capture_server.do_review_answer(9, 9, {"undo": True, "cid": cid_at(9, 9)}),
             "card_not_found",
             "an undo against a position holding no card refuses as card_not_found — a "
             "position with no record has nothing to reverse ONTO",
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 3, {"undo": True}),
+            lambda: capture_server.do_review_answer(3, 3, {"undo": True, "cid": cid_at(3, 3)}),
             "not_in_queue",
             "a card in NEITHER queue file refuses in its own code: the question is gone "
             "entirely, and the remedy is another card, not a retry",
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 4, {"undo": True}),
+            lambda: capture_server.do_review_answer(3, 4, {"undo": True, "cid": cid_at(3, 4)}),
             "not_answered",
             "and an OPEN entry refuses in a third — nothing cleared it, so there is no "
             "answer standing to take back",
@@ -2783,7 +2787,7 @@ def check_review_answer(checks: Checks) -> None:
 
         # ------------------------------------------------ the pair the answer overwrote
         before_overwrite = Store().read().inventory.identity_snapshot("3/1")
-        overwrote = capture_server.do_review_answer(3, 1, good)
+        overwrote = capture_server.do_review_answer(3, 1, dict(dict(good, cid=cid_at(3, 1)), cid=cid_at(3, 1)))
         checks.equal(
             overwrote["restores_to"],
             dict(prior),
@@ -2830,7 +2834,7 @@ def check_review_answer(checks: Checks) -> None:
         # escaping would hide the store-side assertions below it.
         undone = answers(
             checks,
-            lambda: capture_server.do_review_answer(3, 1, {"undo": True}),
+            lambda: capture_server.do_review_answer(3, 1, {"undo": True, "cid": cid_at(3, 1)}),
             "an undo inside the window goes through — the window is the screen's, so the "
             "server's only question is whether an answer is standing",
         )
@@ -2914,7 +2918,7 @@ def check_review_answer(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 1, {"undo": True}),
+            lambda: capture_server.do_review_answer(3, 1, {"undo": True, "cid": cid_at(3, 1)}),
             "not_answered",
             "a SECOND undo of one answer refuses as not_answered — the reopened entry IS "
             "the guard against a double reversal; nothing has to remember the first one "
@@ -2923,7 +2927,7 @@ def check_review_answer(checks: Checks) -> None:
 
         # ------------------------------------------------------------ the listing hold
         capture_server.do_review_answer(
-            3, 5, {"sku": holo["sku"], "condition": holo["condition"]}
+            3, 5, {"sku": holo["sku"], "condition": holo["condition"], "cid": cid_at(3, 5)}
         )
         with Store().write() as snapshot:
             snapshot.inventory.listing(holo["sku"], condition=holo["condition"]).set(
@@ -2931,7 +2935,7 @@ def check_review_answer(checks: Checks) -> None:
             )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 5, {"undo": True}),
+            lambda: capture_server.do_review_answer(3, 5, {"undo": True, "cid": cid_at(3, 5)}),
             "undo_too_late",
             "an undo of a card whose SKU has a non-zero listing stage refuses — undo "
             "stops at emit, or an import file and then TCGplayer would be left holding a "
@@ -2953,7 +2957,7 @@ def check_review_answer(checks: Checks) -> None:
             snapshot.inventory.listing(
                 reverse["sku"], condition=reverse["condition"]
             ).set(master.PUSHED, 1)
-        held_body = capture_server.do_review_answer(3, 6, good)
+        held_body = capture_server.do_review_answer(3, 6, dict(dict(good, cid=cid_at(3, 6)), cid=cid_at(3, 6)))
         checks.equal(
             held_body["restores_to"],
             None,
@@ -2970,7 +2974,7 @@ def check_review_answer(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(3, 6, {"undo": True}),
+            lambda: capture_server.do_review_answer(3, 6, {"undo": True, "cid": cid_at(3, 6)}),
             "undo_too_late",
             "and the null kept its promise: the undo is refused",
         )
@@ -2978,7 +2982,7 @@ def check_review_answer(checks: Checks) -> None:
         # ------------------------------------------------- when history cannot answer
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_review_answer(3, 2, {"undo": True}),
+            lambda: capture_server.do_review_answer(3, 2, {"undo": True, "cid": cid_at(3, 2)}),
             "an answer whose newest `answered` line has no restores_to refuses — a log "
             "written by a server that predates the field cannot say what to put back, "
             "and nothing here guesses",
@@ -3019,7 +3023,7 @@ def check_review_answer(checks: Checks) -> None:
                 1,
                 {
                     "sku": STALE_CANDIDATE["sku"],
-                    "condition": STALE_CANDIDATE["condition"],
+                    "condition": STALE_CANDIDATE["condition"], "cid": cid_at(3, 1),
                 },
             ),
             "the ANSWER direction still writes through a corrupt log",
@@ -3038,7 +3042,7 @@ def check_review_answer(checks: Checks) -> None:
             )
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_review_answer(3, 1, {"undo": True}),
+            lambda: capture_server.do_review_answer(3, 1, {"undo": True, "cid": cid_at(3, 1)}),
             "the REVERSAL is what the corrupt line costs, and it refuses rather than "
             "guessing a pair back",
         )
@@ -3096,7 +3100,8 @@ def check_group_answer(checks: Checks) -> None:
         return dict(CANDIDATES[0], sku=sku)
 
     def member(index: int, sku: str, condition: str = cond) -> dict:
-        return {"box": 4, "index": index, "sku": sku, "condition": condition}
+        # The element's aim is the card at its position, read as the write is built.
+        return {"box": 4, "index": index, "sku": sku, "condition": condition, "cid": cid_at(4, index)}
 
     with isolated_home():
         for _ in range(13):
@@ -3290,21 +3295,22 @@ def check_group_answer(checks: Checks) -> None:
             "everything — a refused group leaves the store as if the call never arrived",
         )
 
-        # A MEMBER THAT IS NOT IN ITS BOX IS COUNTED, NEVER NAMED BY INDEX (the PR 2 integration
-        # review). `place_within_box` fell back to "card 99998" for it: the raw store index.
-        caught = checks.raises(
-            capture_server.BadRequest,
+        # A MEMBER THAT IS NOT IN ITS BOX NEVER LANDS ON ITS STORE INDEX (the PR 2 integration review:
+        # `place_within_box` fell back to "card 99998" for it). The element's aim answers first: a
+        # position with no card is `card_not_found`, and its sentence names the box, not the index.
+        aimed_away = _refusal_text(
             lambda: capture_server.do_review_group_answer(
                 {"answers": [member(1, "9101"), member(99998, "9199")]}
-            ),
-            "a group naming a card its box does not hold refuses whole",
-        )
-        if caught is not None:
-            checks.ok(
-                "1 of the cards you named is not in" in str(caught) and "99998" not in str(caught),
-                "and that card is counted plainly, with no raw index in the message",
-                f"message was: {caught}",
             )
+        )
+        checks.ok(
+            aimed_away is not None
+            and aimed_away[0] == "card_not_found"
+            and "99998" not in aimed_away[1],
+            "a group naming a card its box does not hold refuses whole, as card_not_found, and "
+            "its message names no raw store index",
+            f"got {aimed_away!r}",
+        )
 
         refusal(
             checks,
@@ -3490,7 +3496,7 @@ def check_group_answer(checks: Checks) -> None:
         # -------------------------------------------- one member undone, per D29's shape
         undone = answers(
             checks,
-            lambda: capture_server.do_review_answer(4, 2, {"undo": True}),
+            lambda: capture_server.do_review_answer(4, 2, {"undo": True, "cid": cid_at(4, 2)}),
             "ONE group member reverses through the single route, as if it had been "
             "answered alone — the write is all-or-nothing, the reversal is per card",
         )
@@ -3581,7 +3587,7 @@ def check_group_answer(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(4, 10, {"undo": True}),
+            lambda: capture_server.do_review_answer(4, 10, {"undo": True, "cid": cid_at(4, 10)}),
             "undo_too_late",
             "and the null kept its promise: that member's undo is refused",
         )
@@ -3628,26 +3634,26 @@ def check_mark_sold(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(9, 9, {}),
+            lambda: capture_server.do_mark_sold(9, 9, {"cid": cid_at(9, 9)}),
             "card_not_found",
             "a sale against a position that holds no card refuses",
         )
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(3, 1, {"state": "sold"}),
+            lambda: capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1), "state": "sold"}),
             "field_not_settable",
             "and a body naming a field this route does not set refuses before anything else",
         )
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(3, 1, {"undo": "yes"}),
+            lambda: capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1), "undo": "yes"}),
             "undo_invalid",
             "`undo` must be a JSON boolean: the string \"false\" is truthy in Python, and a "
             "flag whose two values are do-it and undo-it is the last place to guess",
         )
 
         # ----------------------------------------------------------------- the sale
-        sold = capture_server.do_mark_sold(3, 1, {})
+        sold = capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
         checks.equal(sold["state"], master.SOLD, "a sale moves the card to `sold`")
         checks.ok(not sold["undone"], "and reports that it was a sale, not a reversal")
         checks.equal(
@@ -3704,13 +3710,13 @@ def check_mark_sold(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(3, 1, {}),
+            lambda: capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)}),
             "already_sold",
             "selling it twice refuses — one physical card, one sale",
         )
 
         # -------------------------------------------------------------- the reversal
-        back = capture_server.do_mark_sold(3, 1, {"undo": True})
+        back = capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1), "undo": True})
         checks.ok(back["undone"], "an undo reports itself as a reversal")
         checks.equal(back["state"], master.IDENTIFIED, "and puts the card back where it was")
         checks.equal(back["previous_state"], master.SOLD, "from sold")
@@ -3740,7 +3746,7 @@ def check_mark_sold(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(3, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1), "undo": True}),
             "not_sold",
             "and reversing a card that is not sold refuses in its own code",
         )
@@ -3751,7 +3757,7 @@ def check_mark_sold(checks: Checks) -> None:
         # the same point is made one state lower down: a card that never left `captured` must
         # come back to `captured`, and the route must not decide from the outside that
         # anything it sold had been listed.
-        unlisted = capture_server.do_mark_sold(3, 2, {})
+        unlisted = capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
         checks.equal(
             unlisted["restores_to"],
             master.CAPTURED,
@@ -3759,7 +3765,7 @@ def check_mark_sold(checks: Checks) -> None:
             "rather than assuming the card was listed",
         )
         checks.equal(
-            capture_server.do_mark_sold(3, 2, {"undo": True})["state"],
+            capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2), "undo": True})["state"],
             master.CAPTURED,
             "and the reversal actually puts that state back",
         )
@@ -3778,14 +3784,14 @@ def check_mark_sold(checks: Checks) -> None:
                 # a card he has genuinely sold with no way to record it. Gate B was supposed to
         # settle it and did not — it passed 2026-08-22 with no order pulled and nothing
         # ever marked sold, so the assumption stands. The first real order pull settles it.
-        never_listed = capture_server.do_mark_sold(3, 3, {})
+        never_listed = capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
         checks.equal(
             never_listed["restores_to"],
             master.CAPTURED,
             "a card that was never listed can still be marked sold, restoring to `captured` "
             "— ASSUMPTION, permissive by choice; see the route's comment",
         )
-        capture_server.do_mark_sold(3, 3, {"undo": True})
+        capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3), "undo": True})
 
         # A record whose history the store does not hold. Reachable for a store whose
         # history.jsonl was truncated or hand-edited, and the point is that it refuses.
@@ -3795,7 +3801,7 @@ def check_mark_sold(checks: Checks) -> None:
             )
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_mark_sold(5, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1), "undo": True}),
             "a sold card with no earlier state in history REFUSES rather than guessing",
         )
         if caught is not None:
@@ -3822,7 +3828,7 @@ def check_mark_sold(checks: Checks) -> None:
         corrupt_history(position="3/3")
         degraded = answers(
             checks,
-            lambda: capture_server.do_mark_sold(3, 3, {}),
+            lambda: capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)}),
             "one malformed row in the history does not stop the sale being recorded",
         )
         if degraded is not None:
@@ -3835,7 +3841,7 @@ def check_mark_sold(checks: Checks) -> None:
             )
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_mark_sold(3, 3, {"undo": True}),
+            lambda: capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3), "undo": True}),
             "the REVERSAL is what loses, and it refuses rather than guessing a state back",
         )
         if caught is not None:
@@ -3872,9 +3878,9 @@ def check_mark_sold(checks: Checks) -> None:
     )
     checks.equal(
         capture_server.SOLD_FIELDS,
-        ("undo", "still_here"),
-        "and mark-sold's whole body is two flags, the undo and its \"still here\" form "
-        "(UN-7): the position is in the path and the state is a constant",
+        ("undo", "still_here", "cid"),
+        "and mark-sold's whole body is the undo and its \"still here\" form (UN-7) plus the "
+        "cid the sale aims by: the position is in the path and the state is a constant",
     )
 
     # ROUTING, and specifically that the sale does not shadow the two verbs already living
@@ -3921,11 +3927,11 @@ def check_sale_undo_counts(checks: Checks) -> None:
         checks.equal(
             (listing.live, listing.sold_here), (1, 0), "the export put one copy live, none sold here"
         )
-        capture_server.do_mark_sold(3, 1, {})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
         checks.equal(
             Store().read().inventory.listing_for(DUNSPARCE_SKU).sold_here, 1, "a sale counts one"
         )
-        capture_server.do_mark_sold(3, 1, {"undo": True})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1), "undo": True})
         listing = Store().read().inventory.listing_for(DUNSPARCE_SKU)
         checks.equal(
             listing.sold_here,
@@ -3983,7 +3989,7 @@ def check_mark_sold_releases_ledger(checks: Checks) -> None:
         )
 
         # ---------------------------------------------------- the sale, from #/inventory
-        sold = capture_server.do_mark_sold(4, 1, {})
+        sold = capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1)})
         checks.equal(sold["state"], master.SOLD, "the card is sold, same as any other")
         checks.equal(
             sold.get("order_released"),
@@ -4004,7 +4010,7 @@ def check_mark_sold_releases_ledger(checks: Checks) -> None:
         )
 
         # ---------------------------------------------------- the reversal, from the same row
-        back = capture_server.do_mark_sold(4, 1, {"undo": True})
+        back = capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True})
         checks.equal(back["state"], master.IDENTIFIED, "the sale reverses as it always did")
         checks.equal(
             back.get("order_released"),
@@ -4037,11 +4043,11 @@ def check_mark_sold_releases_ledger(checks: Checks) -> None:
         )
 
         # ------------------------------------------------- a sale with no holder releases none
-        unheld = capture_server.do_mark_sold(4, 1, {})
+        unheld = capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1)})
         checks.equal(
             unheld.get("order_released"), None, "selling it again has nothing to release"
         )
-        back_again = capture_server.do_mark_sold(4, 1, {"undo": True})
+        back_again = capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True})
         checks.equal(
             back_again.get("order_released"),
             None,
@@ -4088,41 +4094,41 @@ def check_retire(checks: Checks) -> None:
         # ----------------------------------------------------------------- the refusals
         refusal(
             checks,
-            lambda: capture_server.do_retire(9, 9, {"reason": "damaged"}),
+            lambda: capture_server.do_retire(9, 9, {"cid": cid_at(9, 9), "reason": "damaged"}),
             "card_not_found",
             "a retirement against a position that holds no card refuses — this route "
             "never creates one",
         )
         refusal(
             checks,
-            lambda: capture_server.do_retire(3, 1, {}),
+            lambda: capture_server.do_retire(3, 1, {"cid": cid_at(3, 1)}),
             "retire_reason_invalid",
             "a retirement with no reason refuses: the reason is the one fact about the "
             "departure the record cannot re-derive later",
         )
         refusal(
             checks,
-            lambda: capture_server.do_retire(3, 1, {"reason": "ate_it"}),
+            lambda: capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "ate_it"}),
             "retire_reason_invalid",
             "and one outside RETIRE_REASONS refuses in the same code — the vocabulary is "
             "closed so the history stays greppable; free text would be a second `note`",
         )
         refusal(
             checks,
-            lambda: capture_server.do_retire(3, 1, {"state": "retired"}),
+            lambda: capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "state": "retired"}),
             "field_not_settable",
             "a body naming a field this route does not set refuses before anything else",
         )
         refusal(
             checks,
-            lambda: capture_server.do_retire(3, 1, {"undo": True, "reason": "damaged"}),
+            lambda: capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "undo": True, "reason": "damaged"}),
             "field_not_settable",
             "and a body carrying BOTH `undo` and a reason refuses — a client that has "
             "confused the two directions, whose reason would otherwise be silently ignored",
         )
         refusal(
             checks,
-            lambda: capture_server.do_retire(3, 1, {"undo": "yes"}),
+            lambda: capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "undo": "yes"}),
             "undo_invalid",
             "`undo` must be a JSON boolean, exactly as on the sale",
         )
@@ -4135,7 +4141,7 @@ def check_retire(checks: Checks) -> None:
         )
 
         # --------------------------------------------------------------- the retirement
-        gone = capture_server.do_retire(3, 1, {"reason": "damaged"})
+        gone = capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "damaged"})
         checks.equal(gone["state"], master.RETIRED, "a retirement moves the card to `retired`")
         checks.ok(not gone["undone"], "and reports that it was a retirement, not a reversal")
         checks.equal(
@@ -4219,7 +4225,7 @@ def check_retire(checks: Checks) -> None:
 
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_retire(3, 1, {"reason": "lost"}),
+            lambda: capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "lost"}),
             "retiring it twice refuses — one physical card, one departure",
         )
         if caught is not None:
@@ -4238,7 +4244,7 @@ def check_retire(checks: Checks) -> None:
         # -------------------------------------------- the pair, and the capture-undo
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_mark_sold(3, 1, {}),
+            lambda: capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)}),
             "SELLING A RETIRED CARD REFUSES — a sale recorded over a retirement would "
             "replace the record of a departure with a transaction that did not happen",
         )
@@ -4253,7 +4259,7 @@ def check_retire(checks: Checks) -> None:
 
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_delete_card(3, 1),
+            lambda: capture_server.do_delete_card(3, 1, cid_at(3, 1)),
             "capture-undo still refuses a retired card — UNDOABLE_STATES is an allowlist "
             "and `retired` is not on it, so a departure is never erased by deleting the "
             "record of it",
@@ -4272,7 +4278,7 @@ def check_retire(checks: Checks) -> None:
             )
 
         # ------------------------------------------------------------------ the reversal
-        back = capture_server.do_retire(3, 1, {"undo": True})
+        back = capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "undo": True})
         checks.ok(back["undone"], "an undo reports itself as a reversal")
         checks.equal(back["state"], master.IDENTIFIED, "and puts the card back where it was")
         checks.equal(back["previous_state"], master.RETIRED, "from retired")
@@ -4319,16 +4325,16 @@ def check_retire(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_retire(3, 1, {"undo": True}),
+            lambda: capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "undo": True}),
             "not_retired",
             "and reversing a card that is not retired refuses in its own code",
         )
 
         # The pair's other direction: a sold card left by the other door.
-        capture_server.do_mark_sold(3, 2, {})
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_retire(3, 2, {"reason": "lost"}),
+            lambda: capture_server.do_retire(3, 2, {"cid": cid_at(3, 2), "reason": "lost"}),
             "RETIRING A SOLD CARD REFUSES the mirror way — it would overwrite the record "
             "of a real sale",
         )
@@ -4346,11 +4352,11 @@ def check_retire(checks: Checks) -> None:
         # its history, and the sale's reversal must restore the true prior state — never
         # `retired`: leaving `retired` logged the restored state on top, so the backwards
         # scan meets that first.
-        capture_server.do_retire(3, 3, {"reason": "pulled"})
-        capture_server.do_retire(3, 3, {"undo": True})
+        capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "reason": "pulled"})
+        capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "undo": True})
         with Store().write() as snapshot:
             snapshot.inventory.set_state("3/3", master.IDENTIFIED)
-        sold = capture_server.do_mark_sold(3, 3, {})
+        sold = capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
         checks.equal(
             sold["restores_to"],
             master.IDENTIFIED,
@@ -4359,7 +4365,7 @@ def check_retire(checks: Checks) -> None:
             "the scan never reaches the `retired` line",
         )
         checks.equal(
-            capture_server.do_mark_sold(3, 3, {"undo": True})["state"],
+            capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3), "undo": True})["state"],
             master.IDENTIFIED,
             "and the reversal actually puts that state back — never `retired`",
         )
@@ -4383,7 +4389,7 @@ def check_retire(checks: Checks) -> None:
         )
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_mark_sold(7, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(7, 1, {"cid": cid_at(7, 1), "undo": True}),
             "a `retired` line directly under the `sold` line REFUSES the sale's reversal "
             "— neither resurrected nor skipped",
         )
@@ -4412,7 +4418,7 @@ def check_retire(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_retire(7, 2, {"undo": True}),
+            lambda: capture_server.do_retire(7, 2, {"cid": cid_at(7, 2), "undo": True}),
             "retired_origin_unknown",
             "and a `sold` line directly under a `retired` one refuses the retirement's "
             "reversal the mirror way — restoring to it would fabricate a sale",
@@ -4427,7 +4433,7 @@ def check_retire(checks: Checks) -> None:
             snapshot.inventory.cards["8/1"] = master.Card(
                 box=8, index=1, state=master.CAPTURED
             )
-        orphan = capture_server.do_retire(8, 1, {"reason": "given_away"})
+        orphan = capture_server.do_retire(8, 1, {"cid": cid_at(8, 1), "reason": "given_away"})
         checks.equal(
             orphan["restores_to"],
             None,
@@ -4436,7 +4442,7 @@ def check_retire(checks: Checks) -> None:
         )
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_retire(8, 1, {"undo": True}),
+            lambda: capture_server.do_retire(8, 1, {"cid": cid_at(8, 1), "undo": True}),
             "and `restores_to: null` means exactly what it says: the reversal refuses "
             "rather than guessing a state back",
         )
@@ -4455,9 +4461,9 @@ def check_retire(checks: Checks) -> None:
     # Wiring, mirrored from the sale's block for the mirror route.
     checks.equal(
         capture_server.RETIRE_FIELDS,
-        ("reason", "undo"),
-        "the retirement's whole body is the reason and the undo flag — the position is "
-        "in the path and the state is a constant",
+        ("reason", "undo", "cid"),
+        "the retirement's whole body is the reason, the undo flag and the cid it aims by — "
+        "the position is in the path and the state is a constant",
     )
     checks.equal(
         master.RETIRE_REASONS,
@@ -4526,7 +4532,7 @@ def check_reshoot(checks: Checks) -> None:
         # ----------------------------------------------------------------- the refusals
         refusal(
             checks,
-            lambda: capture_server.do_reshoot(9, 9, dict(reshoot_payload)),
+            lambda: capture_server.do_reshoot(9, 9, dict(dict(dict(reshoot_payload, cid=cid_at(9, 9)), cid=cid_at(9, 9)), cid=cid_at(9, 9))),
             "card_not_found",
             "a re-shoot of a position that holds no card refuses — a new card is a "
             "capture, POST /capture",
@@ -4534,7 +4540,7 @@ def check_reshoot(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_reshoot(
-                3, 1, dict(reshoot_payload, variant="normal")
+                3, 1, dict(dict(dict(reshoot_payload, variant="normal"), cid=cid_at(3, 1)), cid=cid_at(3, 1))
             ),
             "field_not_settable",
             "a body smuggling a claim refuses — changing what the operator SAID is the "
@@ -4543,7 +4549,7 @@ def check_reshoot(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_reshoot(
-                3, 1, {"image": base64.b64encode(JPEG_RESHOT).decode("ascii")}
+                3, 1, {"cid": cid_at(3, 1), "image": base64.b64encode(JPEG_RESHOT).decode("ascii")}
             ),
             "capture_id_required",
             "a re-shoot with no capture_id refuses — one id per photograph, exactly as "
@@ -4552,7 +4558,7 @@ def check_reshoot(checks: Checks) -> None:
         caught = checks.raises(
             capture_server.BadRequest,
             lambda: capture_server.do_reshoot(
-                3, 1, dict(reshoot_payload, capture_id="t7-shot-two")
+                3, 1, dict(dict(dict(reshoot_payload, capture_id="t7-shot-two", cid=cid_at(3, 1)), cid=cid_at(3, 1)), cid=cid_at(3, 1))
             ),
             "an id another card already holds refuses — writing it would poison the "
             "replay lookup with a DuplicateCaptureId for every later capture",
@@ -4596,7 +4602,7 @@ def check_reshoot(checks: Checks) -> None:
             photo.read_bytes(), sent_image(shot_one), "and the first photograph is on disk"
         )
 
-        body = capture_server.do_reshoot(3, 1, dict(reshoot_payload))
+        body = capture_server.do_reshoot(3, 1, dict(dict(dict(reshoot_payload, cid=cid_at(3, 1)), cid=cid_at(3, 1)), cid=cid_at(3, 1)))
 
         checks.equal(
             photo.read_bytes(),
@@ -4685,7 +4691,7 @@ def check_reshoot(checks: Checks) -> None:
         # this card and rewrites the same bytes, burning nothing.
         replay = answers(
             checks,
-            lambda: capture_server.do_reshoot(3, 1, dict(reshoot_payload)),
+            lambda: capture_server.do_reshoot(3, 1, dict(dict(dict(reshoot_payload, cid=cid_at(3, 1)), cid=cid_at(3, 1)), cid=cid_at(3, 1))),
             "a replay of the same re-shoot, with its own id, ANSWERS rather than refusing",
         )
         if replay is not None:
@@ -4709,10 +4715,10 @@ def check_reshoot(checks: Checks) -> None:
         )
 
         # ------------------------------------------------------- the two closed doors
-        capture_server.do_mark_sold(3, 2, {})
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_reshoot(3, 2, dict(reshoot_payload, capture_id="t7-shot-four")),
+            lambda: capture_server.do_reshoot(3, 2, dict(dict(dict(reshoot_payload, capture_id="t7-shot-four", cid=cid_at(3, 2)), cid=cid_at(3, 2)), cid=cid_at(3, 2))),
             "a SOLD card refuses — its stored photo is the record of what was sold, and "
             "replacing it would swap the evidence a dispute is answered with",
         )
@@ -4723,11 +4729,11 @@ def check_reshoot(checks: Checks) -> None:
                 "naming the sale's reversal as the way back",
                 f"message was: {caught}",
             )
-        capture_server.do_mark_sold(3, 2, {"undo": True})
-        capture_server.do_retire(3, 2, {"reason": "damaged"})
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2), "undo": True})
+        capture_server.do_retire(3, 2, {"cid": cid_at(3, 2), "reason": "damaged"})
         caught = checks.raises(
             capture_server.BadRequest,
-            lambda: capture_server.do_reshoot(3, 2, dict(reshoot_payload, capture_id="t7-shot-four")),
+            lambda: capture_server.do_reshoot(3, 2, dict(dict(dict(reshoot_payload, capture_id="t7-shot-four", cid=cid_at(3, 2)), cid=cid_at(3, 2)), cid=cid_at(3, 2))),
             "and a RETIRED card refuses — a photo of a card that left is a photo of "
             "nothing",
         )
@@ -4748,7 +4754,7 @@ def check_reshoot(checks: Checks) -> None:
     # Wiring, mirrored from the sale's block.
     checks.equal(
         capture_server.RESHOOT_FIELDS,
-        ("image", "capture_id"),
+        ("image", "capture_id", "cid"),
         "the re-shoot's whole body is the photograph and its id — no claims, so a "
         "re-shoot cannot smuggle in a correction",
     )
@@ -4850,7 +4856,7 @@ def check_departed_card_not_counted(checks: Checks) -> None:
     def leave(key: str, how: str) -> None:
         box, index = (int(part) for part in key.split("/"))
         if how == master.RETIRED:
-            capture_server.do_retire(box, index, {"reason": master.RETIRE_REASONS[0]})
+            capture_server.do_retire(box, index, {"cid": cid_at(box, index), "reason": master.RETIRE_REASONS[0]})
         else:
             with Store().write() as snapshot:
                 snapshot.inventory.set_state(key, how)

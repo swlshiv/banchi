@@ -220,7 +220,7 @@ export function SettingsEditor({
 export type PickGroup = {
   readonly key: string
   readonly title: string
-  readonly cards: readonly { readonly index: number; readonly label: string; readonly departed?: boolean }[]
+  readonly cards: readonly { readonly index: number; readonly label: string; readonly departed?: boolean; readonly cid?: string | null }[]
 }
 
 /* THE ITEMS A SETTING REACHES, PICKED BESIDE THE ACT (D314, picked inside the sheet; the list
@@ -237,18 +237,19 @@ export function CardPicker({
   whole: string
   sections: readonly PickGroup[]
   picked: readonly number[] | null
-  onChange: (next: readonly number[] | null) => void
+  /** `fresh` lists the indices picked anew as a set (the switch, "All", a group's own box). */
+  onChange: (next: readonly number[] | null, fresh?: readonly number[]) => void
 }) {
   const all = sections.flatMap((section) => section.cards.map((card) => card.index))
   const held = new Set(picked ?? [])
-  const set = (next: Set<number>) => onChange(all.filter((index) => next.has(index)))
-  const toggle = (indices: readonly number[], on: boolean) => {
+  const set = (next: Set<number>, fresh?: readonly number[]) => onChange(all.filter((index) => next.has(index)), fresh)
+  const toggle = (indices: readonly number[], on: boolean, fresh?: readonly number[]) => {
     const next = new Set(held)
     for (const index of indices) {
       if (on) next.add(index)
       else next.delete(index)
     }
-    set(next)
+    set(next, fresh)
   }
   return (
     <div className="bn-set-picker">
@@ -259,7 +260,7 @@ export function CardPicker({
           { value: 'all', label: `${whole}, ${count(all.length, 'Card', 'Cards')}` },
           { value: 'some', label: 'Some Cards' },
         ]}
-        onChange={(next) => onChange(next === 'all' ? null : all)}
+        onChange={(next) => onChange(next === 'all' ? null : all, all)}
       />
       {picked === null ? null : (
         <>
@@ -267,7 +268,7 @@ export function CardPicker({
             <span className="bn-set-picker-count" aria-live="polite">
               {picked.length} of {all.length} picked
             </span>
-            <Button size="sm" variant="quiet" onClick={() => onChange(all)}>
+            <Button size="sm" variant="quiet" onClick={() => onChange(all, all)}>
               All
             </Button>
             <Button size="sm" variant="quiet" onClick={() => onChange([])}>
@@ -288,7 +289,7 @@ export function CardPicker({
                         if (node !== null) node.indeterminate = n > 0 && n < indices.length
                       }}
                       aria-label={`All of ${section.title}`}
-                      onChange={(event) => toggle(indices, event.target.checked)}
+                      onChange={(event) => toggle(indices, event.target.checked, event.target.checked ? indices : undefined)}
                     />
                     <span>{section.title}</span>
                   </label>

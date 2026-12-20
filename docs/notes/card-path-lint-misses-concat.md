@@ -1,0 +1,1 @@
+- card-path-lint-misses-concat: `CARD_PATH_RULES` in `app/eslint.config.js` reads template literals only, so a card path built by string concatenation passes lint and could skip the `cid`.

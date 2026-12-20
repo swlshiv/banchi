@@ -14,6 +14,7 @@ import type {
   RetireReason,
   ServerStatus,
   StandDownReason,
+  CardAim,
 } from './types'
 import type { Failure } from './server'
 import {
@@ -40,6 +41,7 @@ import {
   undoStandDown,
   failureTone,
   refusalToast,
+  cardAim,
 } from './server'
 import {
   Button,
@@ -703,6 +705,7 @@ const STALE_CODES: ReadonlySet<string> = new Set([
   'condition_mismatch',
   'group_entry_refused',
   'group_not_uniform',
+  'card_changed',
 ])
 
 function isStale(err: unknown): boolean {
@@ -725,7 +728,7 @@ function isFinalRefusal(err: unknown): boolean {
 /** The screen's write line (`writeLine.ts`). */
 const LINE = 'review'
 
-type UndoTarget = { box: number; index: number; position: string; label: string }
+type UndoTarget = CardAim & { position: string; label: string }
 
 type Receipt = {
   key: string
@@ -740,7 +743,7 @@ type Receipt = {
   outcome?: string
   /** Which session counter this write moved, so an undo can move it back. */
   counts: 'answered' | 'closed'
-  reverse: (box: number, index: number) => Promise<unknown>
+  reverse: (at: CardAim) => Promise<unknown>
   /** UX-205: every write gets a receipt. Not every write is reversible — `canTakeBack`'s
    *  `restores_to` check is real, and a card the server cannot restore keeps its receipt
    *  with the Undo control simply left off it. */
@@ -1095,7 +1098,7 @@ export function ReviewQueue() {
       setRefusal(null)
       setClosing(false)
 
-      const call = how.kind === 'stand_down' ? standDown(row.entry.box, row.entry.index, how.reason) : retireCard(row.entry.box, row.entry.index, how.reason)
+      const call = how.kind === 'stand_down' ? standDown(cardAim(row.entry), how.reason) : retireCard(cardAim(row.entry), how.reason)
 
       void inLine(how.kind === 'stand_down' ? 'answer' : 'retirement', () =>
         call
@@ -1109,7 +1112,7 @@ export function ReviewQueue() {
           remember({
             key: position,
             reverse: how.kind === 'stand_down' ? undoStandDown : undoRetire,
-            targets: [{ box: row.entry.box, index: row.entry.index, position, label: row.entry.label }],
+            targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
             label: row.entry.label,
             dropped,
             at,
@@ -1148,8 +1151,7 @@ export function ReviewQueue() {
 
       void inLine('answer', () =>
         answerReview({
-        box: row.entry.box,
-        index: row.entry.index,
+        ...cardAim(row.entry),
         sku: candidate.sku,
         condition: candidate.condition,
         fromCatalog,
@@ -1167,7 +1169,7 @@ export function ReviewQueue() {
             remember({
               key: position,
               reverse: undoAnswer,
-              targets: [{ box: row.entry.box, index: row.entry.index, position, label: row.entry.label }],
+              targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
               label: row.entry.label,
               dropped,
               at,
@@ -1207,7 +1209,7 @@ export function ReviewQueue() {
         const failures: { label: string; failure: Failure }[] = []
         for (const target of receipt.targets) {
           try {
-            await receipt.reverse(target.box, target.index)
+            await receipt.reverse(cardAim(target))
             reversed.push(target.position)
           } catch (err: unknown) {
             failures.push({ label: target.label, failure: describeFailure(err) })
@@ -1300,6 +1302,7 @@ export function ReviewQueue() {
 
     const positions = new Set(offer.rows.map((row) => row.entry.position))
     const labels = new Map(offer.rows.map((row) => [row.entry.position, row.entry.label]))
+    const aims = new Map(offer.rows.map((row) => [row.entry.position, cardAim(row.entry)]))
 
     busyRef.current = true
     setBusy(true)
@@ -1308,8 +1311,7 @@ export function ReviewQueue() {
     void inLine('answer', () =>
       answerReviewGroup(
       offer.rows.map((row) => ({
-        box: row.entry.box,
-        index: row.entry.index,
+        ...cardAim(row.entry),
         sku: row.entry.candidates[0]?.sku ?? '',
         condition: row.entry.candidates[0]?.condition ?? '',
       })),
@@ -1335,8 +1337,7 @@ export function ReviewQueue() {
             key: result.answered.join('+'),
             reverse: undoAnswer,
             targets: result.results.map((member) => ({
-              box: member.box,
-              index: member.index,
+              ...cardAim({ box: member.box, index: member.index, cid: aims.get(member.position)?.cid }),
               position: member.position,
               label: labels.get(member.position) ?? member.position,
             })),

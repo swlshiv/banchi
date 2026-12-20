@@ -24,6 +24,7 @@ from pipeline import join, pirateship, shipping
 from server import capture_server, order_transport, shipping_routes
 from store.session import Store
 from harness.tests.t7.common import (
+    cid_at,
     REPO_ROOT,
     QuietHandler,
     _spawn_server,
@@ -1115,7 +1116,7 @@ def check_shipping_stamps(checks: Checks) -> None:
                 "source": "TCGplayer",
                 "number": packed,
                 "sku": "9191487",
-                "targets": [{"box": 4, "index": 1, "capture_id": "q1"}],
+                "targets": [{"box": 4, "index": 1, "cid": cid_at(4, 1)}],
             }
         )
 

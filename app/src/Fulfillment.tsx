@@ -6,13 +6,13 @@ import type {
   InventoryCard,
   OrderRow,
   Place,
-  PullTarget,
   SaleResult,
   SearchCopy,
   SearchGroup,
   WalkPlan,
   WalkPlanRef,
   WalkPlanTake,
+  CardAim,
 } from './types'
 import {
   ServerError,
@@ -30,6 +30,7 @@ import {
   walkPlan,
   ALREADY_SOLD,
   gotNoAnswer,
+  cardAim,
 } from './server'
 import { PullConfirm } from './PullConfirm'
 import { shipToOf } from './orderBuyers'
@@ -103,6 +104,8 @@ const PULL_STALE = new Set([
   'sku_not_on_order',
   'over_fulfilled',
   'copy_not_identifiable',
+  'card_changed',
+  'card_not_found',
 ])
 /** This screen's line in `writeLine` (D329). */
 const LINE = 'fulfillment'
@@ -121,9 +124,9 @@ function refusalCode(err: unknown): string {
 }
 
 /** Reverse a sale; a `not_sold` refusal means it already is, which is the outcome he wanted. */
-async function unsell(box: number, index: number): Promise<void> {
+async function unsell(at: CardAim): Promise<void> {
   try {
-    await undoSale(box, index)
+    await undoSale(at)
   } catch (err) {
     if (refusalCode(err) === NOT_SOLD) return
     throw err
@@ -150,7 +153,6 @@ type OrderRef = {
    *  differs from the buyer. */
   ship_to: string | null
   sku: string
-  capture_id: string
 }
 
 type Sellable = {
@@ -352,7 +354,7 @@ function asSellable(group: SearchGroup, copy: SearchCopy): Sellable {
     name: group.names.length === 0 ? NO_NAME : group.names.join(' / '),
     about: null,
     where: copy.place,
-    // `_copy_row` already filtered this one to a name that really is a photograph's.
+    // Raw, as the row above: a write aims with it, and `photoUrl` refuses a `moved:` name.
     cid: copy.cid ?? null,
     capture_id: copy.capture_id ?? null,
     order: null,
@@ -401,10 +403,6 @@ function OrderEyebrow({ buyer, shipTo, number }: { readonly buyer: string | null
       <span className="ff-card-order-id">{label.secondary}</span>
     </ShipTo>
   )
-}
-
-function aimAt(card: Sellable, order: OrderRef): PullTarget {
-  return { box: card.box, index: card.index, capture_id: order.capture_id }
 }
 
 /** A search group with the copies sold on this screen taken out, or null when none is left. */
@@ -826,7 +824,6 @@ export function Fulfillment() {
             buyer: ref.buyer,
             ship_to: row.ship_to ?? null,
             sku: item.sku,
-            capture_id: copy.capture_id,
           },
         })
       }
@@ -887,8 +884,8 @@ export function Fulfillment() {
       setTrouble(null)
       try {
         const reversible = await afterWrite(async () => {
-          if (card.order === null) return canTakeBack(await markSold(card.box, card.index))
-          const pulled = await pullCopy(card.order, [aimAt(card, card.order)])
+          if (card.order === null) return canTakeBack(await markSold(cardAim(card)))
+          const pulled = await pullCopy(card.order, [cardAim(card)])
           return pulled.sales.every(canTakeBack)
         })
         drop(card)
@@ -966,15 +963,15 @@ export function Fulfillment() {
         if (waited && (await backOnHand(card))) return
         await afterWrite(async () => {
           if (card.order === null) {
-            await unsell(card.box, card.index)
+            await unsell(cardAim(card))
             return
           }
           try {
-            await undoPull([aimAt(card, card.order)])
+            await undoPull([cardAim(card)])
           } catch (err) {
             /* The ledger never held this pull, so the sale is put back the plain way. */
             if (refusalCode(err) !== PULL_NOT_RECORDED) throw err
-            await unsell(card.box, card.index)
+            await unsell(cardAim(card))
           }
         })
         setCards((prev) =>

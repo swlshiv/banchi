@@ -886,14 +886,14 @@ PUT_FIELDS = tuple(
 # reversal without ever having been told what it reverses. It is deliberately NOT a second
 # route for the further reason that the app then reads one field to learn which way a call
 # went, rather than comparing a card's SKU against a queue file to work it out.
-ANSWER_FIELDS = ("sku", "condition", "undo", "from_catalog")
+ANSWER_FIELDS = ("sku", "condition", "undo", "from_catalog", "cid")
 
 # ...and what the reversal carries, which is the flag alone. Two tuples rather than one,
 # because a body carrying `undo` AND a SKU is a client that has confused the two directions,
 # and the SKU it sent would be ignored — silently writing nothing where it believed it was
 # writing an answer. `_reject_unknown` names what is settable, so the refusal reads as an
 # instruction rather than as a rejection of a field this route has obviously heard of.
-UNDO_FIELDS = ("undo",)
+UNDO_FIELDS = ("undo", "cid")
 
 # What the group answer carries: the list, alone (docs/decisions/, "A homogeneous queue
 # may be answered as a group" — the entry that reopens D4's one-card-at-a-time, narrowly).
@@ -906,13 +906,13 @@ GROUP_ANSWER_FIELDS = ("answers",)
 # D37's stand-down: the reason alone in one direction, the flag alone in the other. Two
 # tuples for `ANSWER_FIELDS`' reason — a body carrying `undo` AND a reason is a client that
 # has confused the directions, and the reason would be silently ignored.
-STAND_DOWN_FIELDS = ("reason", "undo")
+STAND_DOWN_FIELDS = ("reason", "undo", "cid")
 
 # ...and what each of its elements may carry: the single route's own pair, plus the position
 # it is for. The pair is copied off that entry's ONE offered row and re-validated against it,
 # never trusted — `_answer_target` runs the same checks for both routes, so the group cannot
 # accept a pair the single route would refuse.
-GROUP_ANSWER_ENTRY_FIELDS = ("box", "index", "sku", "condition")
+GROUP_ANSWER_ENTRY_FIELDS = ("box", "index", "sku", "condition", "cid")
 
 # What `POST /inventory/<box>/<index>/correct` carries (D252). Only the
 # new SKU — the row is re-read from the card's own export exactly as `from_catalog` answers
@@ -920,21 +920,21 @@ GROUP_ANSWER_ENTRY_FIELDS = ("box", "index", "sku", "condition")
 # is never accepted there: it comes off the chosen row, not off the wire. `undo` is the same
 # shape `ANSWER_FIELDS` carries it in, and for the identical reason — one control, one window,
 # no second path to the reversal a stale client could find on its own.
-CORRECT_FIELDS = ("sku", "undo")
+CORRECT_FIELDS = ("sku", "undo", "cid")
 
 # What `POST /inventory/<box>/<index>/confirm` carries (identity-follows-sku.md §8.1). No
 # `sku` field: the press confirms the card's OWN current one — "the listing is right" needs
 # no new SKU named, only a yes — so the request carries `undo` and nothing else, `_reject_
 # unknown`'s own way of saying a `sku` here would be answering a question this route never
 # asks.
-CONFIRM_FIELDS = ("undo",)
+CONFIRM_FIELDS = ("undo", "cid")
 
 # Mark-sold's whole body. The sale itself needs nothing: the position is in the path and the
 # state is a constant, so `{}` sells and `{"undo": true}` reverses. One route rather than a
 # second `/unsold` path, because the two are one control on screen with one undo window
 # (docs/DESIGN.md: undo present on every mark-sold, at least 10 seconds), and splitting them
 # would let a client reach the reversal without ever having been told what it reverses.
-SOLD_FIELDS = ("undo", "still_here")
+SOLD_FIELDS = ("undo", "still_here", "cid")
 
 # The retirement's whole body (D26). The recording direction carries `reason` — required,
 # one of `master.RETIRE_REASONS` — and `{"undo": true}` reverses. One route rather than a
@@ -942,38 +942,35 @@ SOLD_FIELDS = ("undo", "still_here")
 # with one undo window. A body carrying `undo` AND a reason is a client that has confused
 # the two directions, and the route refuses it against `UNDO_FIELDS` exactly as the review
 # answer does — the reason it sent would otherwise be silently ignored.
-RETIRE_FIELDS = ("reason", "undo")
+RETIRE_FIELDS = ("reason", "undo", "cid")
 
 # The re-shoot's whole body (D26): the new photograph, and its own capture_id. No claims —
 # the sidecar is rebuilt from the RECORD, so a re-shoot cannot smuggle in a correction that
 # should have gone through the PUT route and its `corrected` history line.
-RESHOOT_FIELDS = ("image", "capture_id")
+RESHOOT_FIELDS = ("image", "capture_id", "cid")
 
-# The mid-box delete's whole body (D10, ruling 1): the TARGET's `capture_id`, required as a
-# key and nullable as a value — send the id the inventory row carries, or null for a record
-# that predates ids. It is an aim check, not an idempotency token like capture's: the shift
-# moves a different physical card INTO the deleted index, so a replay of a lost response, or
-# a screen holding a stale read of the box, would otherwise delete the neighbour that slid
-# in. `capture_id_mismatch` refuses both with the same instruction — re-read, then aim
-# again. The one target this cannot protect is a record with no id at all whose upstairs
-# neighbour also has none; both are pre-server records, and the limit is named at the check.
-REMOVE_FIELDS = ("capture_id",)
+# THE AIM. Every write that names a card by its position carries that card's `cid` too, and
+# `master.Inventory.aimed_card` refuses a position that holds another card. A list of
+# positions carries one `cid` per index, in the same order. A position can come to hold
+# another card: a mid-box delete slides a neighbour in, an undo frees the index for the next
+# capture, a deleted box's number is used again. `cid` follows the card through a re-shoot
+# and a move (D172), and `capture_id` does not.
 
-# One card's move (D83). `capture_id` is the SAME aim check `REMOVE_FIELDS` above takes and
-# for the identical reason: `move_card` is not idempotent — a replayed request after a lost
-# response must not move whatever card now happens to sit at this key, which after a first
-# successful move is nothing at all (the key is a tombstone). `to_box` is the one thing this
-# body adds that a delete does not need: a destination.
-MOVE_FIELDS = ("capture_id", "to_box", "section", "layout_token")
-# A move's undo (UN-14) names only the tombstone in the path. It carries no aim check,
-# because a tombstone's key is never reused, and no destination, because it goes back home.
-MOVE_UNDO_FIELDS = ("undo",)
+# The mid-box delete's whole body (D10, ruling 1): the target's `cid`.
+REMOVE_FIELDS = ("cid",)
+
+# One card's move (D83). `to_box` is the one thing this body adds that a delete does not
+# need: a destination.
+MOVE_FIELDS = ("cid", "to_box", "section", "layout_token")
+# A move's undo (UN-14) names the tombstone in the path and the card that left it. No
+# destination, because it goes back home.
+MOVE_UNDO_FIELDS = ("undo", "cid")
 
 # The batched move (D83): a list of indices IN THIS BOX, or `null` for every on-hand one —
 # the shape that makes a whole-box move (merge, from the caller's side) the same request as
 # a ticked selection, with no second field to mean "everything". `to_box` is required either
 # way; there is no such thing as moving nowhere.
-MOVE_CARDS_FIELDS = ("indices", "to_box", "section", "layout_token")
+MOVE_CARDS_FIELDS = ("indices", "cid", "to_box", "section", "layout_token")
 # `section` ON BOTH MOVES is a divider key of `to_box` (`docs/specs/subbox-capture.md` 1.5):
 # each card goes to the tail of that section. IT IS REQUIRED. The owner's ruling, 2026-09-26:
 # "i need to specify where it goes there no auto default". A body with no `section` used to
@@ -1054,7 +1051,7 @@ RECLAIM_FIELDS = ("confirm",)
 # the seventh refuses on a per-game vocabulary and the first six are already written, which
 # is the partial bulk correction this route's all-or-nothing exists to prevent (D29's shape).
 # One call keeps one validate-everything-then-write-everything block and one lock.
-BOX_CLAIM_FIELDS = PUT_FIELDS + ("indices",)
+BOX_CLAIM_FIELDS = PUT_FIELDS + ("indices", "cid")
 
 # What POST /boxes accepts. Only `box` is required: D20 makes capacity retroactive and a
 # name optional, so the minimum useful creation is a number and nothing else. `sections` is
@@ -1167,7 +1164,7 @@ ORDER_WALK_PLAN_FIELDS = ("keys", "cost")
 # It is optional in both directions, because an undo has to put the same facts back.
 ORDER_PULL_FIELDS = ("source", "number", "sku", "targets", "undo", "refresh")
 ORDER_PULL_UNDO_FIELDS = ("undo", "targets", "refresh")
-ORDER_PULL_TARGET_FIELDS = ("box", "index", "capture_id")
+ORDER_PULL_TARGET_FIELDS = ("box", "index", "cid")
 ORDER_PULL_REFRESH_FIELDS = ("box", "index")
 
 # How many positions one press may ask to have re-described. A stop is one drawer and the
@@ -4042,7 +4039,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
     about whether this belongs in the audit trail.
     """
     key = master.position_key(box, index)
-    _reject_unknown(payload, PUT_FIELDS)
+    _reject_unknown(payload, PUT_FIELDS + ("cid",))
 
     # Decoded before the lock is taken, keyed by RECORD field name so the diff below and the
     # sidecar write share one mapping. Each claim has its own decoder and they are not
@@ -4076,13 +4073,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         incoming["note"] = _optional_text(payload, "note")
 
     with Store().write() as snapshot:
-        card = snapshot.inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(snapshot.inventory, box)}. This route corrects; it never creates.",
-            )
+        card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
 
         # The claim's membership check, now that the game it is judged against is known:
         # the game this same PUT sets, or failing that the game the card already claims.
@@ -4269,6 +4260,9 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 f"registers itself the first time a card lands in it.",
             )
 
+        if selected is not None:
+            inventory.aimed_cards(box, payload["indices"], payload.get("cid"))
+
         # Every record in the box, coerced the way every destructive walk here coerces —
         # an unreadable record refuses (`BadPosition` -> `inventory_conflict`) rather
         # than being skipped, since it cannot be proven to be outside the box.
@@ -4283,28 +4277,6 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             targets.append((at, key, card))
         targets.sort()
         skipped.sort()
-
-        # A SELECTION THAT NAMES A CARD THIS BOX DOES NOT HOLD REFUSES THE WHOLE CALL, with
-        # every missing number listed. Applying to the ones that do exist would be the
-        # partial sweep this route refuses everywhere else, and a selection is a statement
-        # about a set: if the operator is wrong about one member they may be wrong about
-        # which box they are looking at. Terminal cards are NOT counted missing — they are
-        # in the box and they are reported as skipped, which is a different sentence.
-        if selected is not None:
-            present = {at for at, _, _ in targets} | {at for at, _ in skipped}
-            missing = sorted(selected - present)
-            if missing:
-                # D196 (UX-208's carried refusal-leak item, and the PR 2 integration review): a
-                # card that is not in this box has no place to name. `place_within_box` falls
-                # back to "card <index>" for one, which is the raw store index again. So the
-                # refusal says how many named cards are not here, and names no number.
-                count = len(missing)
-                raise BadRequest(
-                    HTTPStatus.NOT_FOUND,
-                    "card_not_found",
-                    f"{count} of the cards you named {'is' if count == 1 else 'are'} not in "
-                    f"{join.said_place(inventory, box)}. Nothing was changed.",
-                )
 
         # PHASE ONE — membership, against the game each card will be read as. A body that
         # sets the game is judged once (one vocabulary, and the validator's own refusal is
@@ -4600,7 +4572,7 @@ def _clear_move_links(pointing: Dict[str, List[master.Card]], key: str) -> None:
         tomb.moved_to = None
 
 
-def do_delete_card(box: int, index: int) -> dict:
+def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
     """Undo one capture: the record, the queue entries and the paid answer, then the files.
 
     IT DELETES AND IT DOES NOT TOMBSTONE (D10). No `undone` state, no deleted flag, nothing
@@ -4689,23 +4661,10 @@ def do_delete_card(box: int, index: int) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        card = inventory.cards.get(key)
-        # The high-water mark minus one: the newest card in this box, or 0 if it is empty.
-        # Read inside the lock like everything else here — a value read before it would be
-        # a stale claim about which position is undoable.
+        card = inventory.aimed_card(box, index, cid)
+        # The high-water mark minus one: the newest card in this box. Read inside the lock,
+        # because a value read before it would be a stale claim about what is undoable.
         newest = inventory.next_index(box) - 1
-
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(inventory, box)}. "
-                + (
-                    f"The newest capture in that box is card {newest}."
-                    if newest >= 1
-                    else "That box holds no cards at all."
-                ),
-            )
 
         # STATE AND LISTING ARE BOTH CHECKED BEFORE POSITION, deliberately, and the second
         # of them inherits the argument the first was written with. The other order answers a
@@ -4878,15 +4837,10 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
     `card_listed`, `_listing_hold`'s argument verbatim. `captured` and `identified` both
     pass, on the same listing-hold bound the capture undo uses (D10 ruling 2).
 
-    THE BODY IS AN AIM CHECK. `capture_id` is required — the target's own id, or null for
-    a record that predates ids — and a mismatch refuses (`capture_id_mismatch`). The shift
-    is the reason: after it runs, a DIFFERENT physical card sits at the deleted index, so
-    a replayed request after a lost response, or a screen aiming off a stale read of the
-    box, would delete the neighbour that slid in. The undo route needs no such check
-    because its replay finds nothing at the deleted position and refuses on its own; this
-    route's replay would find a card. The one target this cannot protect is a pre-server
-    record with no id whose upstairs neighbour also has none — named here rather than
-    papered over, because both halves of that are records this server never wrote.
+    THE BODY IS THE AIM (`cid`, `master.Inventory.aimed_card`). The shift is the reason:
+    after it runs, a different physical card sits at the deleted index, so a replayed
+    request after a lost response, or a screen aiming off a stale read of the box, would
+    delete the neighbour that slid in.
 
     EVERYTHING KEYED BY A SHIFTED POSITION MOVES WITH IT: record key and its `box`/`index`
     fields, queue entries (`position`, `box`, `index`, the rendered
@@ -4905,28 +4859,11 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
     line about a shifted position silently changes subject.
     """
     _reject_unknown(payload, REMOVE_FIELDS)
-    if "capture_id" not in payload:
-        raise BadRequest(
-            HTTPStatus.BAD_REQUEST,
-            "capture_id_required",
-            "Send the target's own capture_id — the one its inventory row carries, or "
-            "null for a record that predates capture ids. It is what stops a stale or "
-            "replayed request from deleting the card that slid into this position.",
-        )
-    aimed_at = _optional_text(payload, "capture_id")
-
     key = master.position_key(box, index)
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        card = inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(inventory, box)}. This route deletes a record that "
-                f"exists; there is nothing here to shift onto.",
-            )
+        card = inventory.aimed_card(box, index, payload.get("cid"))
         if card.state == master.SOLD:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -4960,14 +4897,6 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 f"the listing on TCGplayer and reconcile, or mark this copy sold if it "
                 f"has left; either way, leave the position alone.",
             )
-        if (card.capture_id or None) != aimed_at:
-            raise BadRequest(
-                HTTPStatus.CONFLICT,
-                "capture_id_mismatch",
-                "The card at " f"{join.said_place(inventory, box, index)} is not the one this request was aimed at. The box has probably "
-                "shifted since it was loaded. Reload the box and try again; nothing was deleted.",
-            )
-
         # The layout, validated BEFORE any file is touched — `BadSections` escapes as
         # `sections_invalid`, and a refusal that early burns nothing.
         #
@@ -5223,13 +5152,7 @@ def _move_one(
     remainder: this takes the box out of the photograph's address and leaves it in the
     queues' key, which `docs/specs/stable-card-id.md` §4 says is not this PR's to move.
     """
-    card = inventory.cards.get(key)
-    if card is None:
-        raise BadRequest(
-            HTTPStatus.NOT_FOUND,
-            "card_not_found",
-            f"No card at that place in {join.said_place(inventory, box)}. A move relocates a card that exists.",
-        )
+    card = inventory.cards[key]
     if card.state == master.SOLD:
         raise BadRequest(
             HTTPStatus.CONFLICT,
@@ -5388,13 +5311,7 @@ def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
     """
     inventory = snapshot.inventory
     key = master.position_key(box, index)
-    card = inventory.cards.get(key)
-    if card is None:
-        raise BadRequest(
-            HTTPStatus.NOT_FOUND,
-            "card_not_found",
-            f"No card at that place in {join.said_place(inventory, box)}.",
-        )
+    card = inventory.cards[key]
     if card.state != master.MOVED or not card.moved_to:
         raise BadRequest(
             HTTPStatus.CONFLICT,
@@ -5475,17 +5392,9 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
         _reject_unknown(payload, MOVE_UNDO_FIELDS)
         store = Store()
         with store.write() as snapshot:
+            snapshot.inventory.aimed_card(box, index, payload.get("cid"), or_left=True)
             return _unmove_one(snapshot, store, box, index)
     _reject_unknown(payload, MOVE_FIELDS)
-    if "capture_id" not in payload:
-        raise BadRequest(
-            HTTPStatus.BAD_REQUEST,
-            "capture_id_required",
-            "Send the target's own capture_id — the one its inventory row carries, or "
-            "null for a record that predates capture ids. It is what stops a stale or "
-            "replayed request from moving the card that now sits at this position.",
-        )
-    aimed_at = _optional_text(payload, "capture_id")
     to_box = require_box(payload, "to_box", "Send a destination box number.")
     aim = _require_section(payload)
 
@@ -5493,14 +5402,7 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        card = inventory.cards.get(key)
-        if card is not None and (card.capture_id or None) != aimed_at:
-            raise BadRequest(
-                HTTPStatus.CONFLICT,
-                "capture_id_mismatch",
-                "The card at " f"{join.said_place(inventory, box, index)} is not the one this request was aimed at. The box has probably "
-                "shifted since it was loaded. Reload the box and try again; nothing was moved.",
-            )
+        inventory.aimed_card(box, index, payload.get("cid"))
         result = _move_one(
             snapshot, inventory, key, box, index, to_box,
             slot=_section_slots(inventory, to_box, aim, 1)[0],
@@ -5560,6 +5462,9 @@ def do_move_cards(box: int, payload: dict) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
+        # A ticked list is aimed card by card. `null` names the box, not a card.
+        if raw_indices is not None:
+            inventory.aimed_cards(box, [int(v) for v in raw_indices], payload.get("cid"))
         if raw_indices is None:
             wanted = sorted(
                 at
@@ -5615,8 +5520,8 @@ def do_move_cards(box: int, payload: dict) -> dict:
 
 SECTIONS_MOVED = "sections_moved"
 SECTIONS_MOVE_UNDONE = "sections_move_undone"
-MOVE_SECTIONS_FIELDS = ("first", "last", "to_box", "new_box", "before", "aim", "layout_token")
-MOVE_RANGE_FIELDS = ("indices", "to_box", "before_card", "section_end", "aim", "layout_token")
+MOVE_SECTIONS_FIELDS = ("first", "last", "cid", "to_box", "new_box", "before", "layout_token")
+MOVE_RANGE_FIELDS = ("indices", "cid", "to_box", "before_card", "section_end", "layout_token")
 
 
 def _map_token_or_refuse(inventory, payload: dict, to_box: int, dst_sections, created) -> None:
@@ -5816,22 +5721,6 @@ def _box_state(inventory: master.Inventory, box: int) -> Optional[dict]:
     }
 
 
-def _aim_or_refuse(
-    inventory: master.Inventory, box: int, indices: Sequence[int], aim, title: str
-) -> None:
-    """The write carries what the screen saw: the count and the first and last card's name."""
-    if aim is None:
-        return
-    cids = [inventory.cards[master.position_key(box, at)].cid for at in indices]
-    seen = {"count": len(indices), "first": cids[0] if cids else None, "last": cids[-1] if cids else None}
-    if not isinstance(aim, dict) or any(aim.get(k) != v for k, v in seen.items()):
-        raise BadRequest(
-            HTTPStatus.CONFLICT, "section_changed",
-            f"{title} changed since the map was drawn, so nothing was moved. "
-            f"Look at the map again and move it once more.",
-        )
-
-
 def _cross(
     snapshot, inventory: master.Inventory, box: int, indices: Sequence[int], to_box: int
 ) -> Tuple[List[int], List[List[object]]]:
@@ -5977,7 +5866,7 @@ def _move_sections_core(
     snapshot, inventory: master.Inventory, box: int, payload: dict, *, check_freshness: bool
 ) -> dict:
     """The one section-move mechanism (D264), shared by the single-move route and the batch
-    route. `check_freshness` runs `aim`/`layout_token` against what the payload claims to have
+    route. `check_freshness` runs `cid`/`layout_token` against what the payload claims to have
     seen — the single route's own concurrent-edit guard. The batch route checks freshness once,
     up front, against the whole draft (see `do_move_sections_batch`), and turns this off here so
     a section a batch itself already moved is not re-checked against a token from before the
@@ -6001,7 +5890,15 @@ def _move_sections_core(
             f"That section of {src_title} holds no cards, so there is nothing to move.",
         )
     if check_freshness:
-        _aim_or_refuse(inventory, box, on_hand, payload.get("aim"), src_title)
+        cids = payload.get("cid")
+        # ANOTHER COUNT IS A CHANGED SECTION, not a client that named too few cards.
+        if isinstance(cids, list) and len(cids) != len(on_hand):
+            raise BadRequest(
+                HTTPStatus.CONFLICT, "section_changed",
+                f"{src_title} changed since the map was drawn, so nothing was moved. "
+                f"Look at the map again and move it once more.",
+            )
+        inventory.aimed_cards(box, on_hand, cids)
     to_box, created = _destination(inventory, payload, box)
     same = int(to_box) == int(box)
     dst_sections = sections if same else inventory.layout_of(to_box)
@@ -6094,8 +5991,8 @@ def do_move_sections(box: int, payload: dict) -> dict:
     `first`..`last` are the source ordinals: one section is `first == last`, a merge is every
     section, a split is one section to the last with `new_box: true`. `to_box` is the
     destination, or the source itself to reorder. `before` is the destination ordinal the
-    sections land in front of, or null for the near end. `aim` is what the screen saw,
-    `{"count", "first", "last"}` over the moved cards' names (cids), refused on a mismatch.
+    sections land in front of, or null for the near end. `cid` holds the `cid` of every
+    on-hand card in those sections, in the order they stand.
     """
     _reject_unknown(payload, MOVE_SECTIONS_FIELDS)
     with Store().write() as snapshot:
@@ -6110,7 +6007,7 @@ def do_move_sections(box: int, payload: dict) -> dict:
 
 MOVE_SECTIONS_BATCH_FIELDS = ("digests", "moves")
 MOVE_BATCH_SECTION_STEP_FIELDS = ("kind", "box", "first", "last", "to_box", "new_box", "before")
-MOVE_BATCH_RANGE_STEP_FIELDS = ("kind", "box", "indices", "to_box", "before_card", "section_end")
+MOVE_BATCH_RANGE_STEP_FIELDS = ("kind", "box", "indices", "cid", "to_box", "before_card", "section_end")
 
 
 def do_move_sections_batch(payload: dict) -> dict:
@@ -6132,7 +6029,7 @@ def do_move_sections_batch(payload: dict) -> dict:
     removed or moved still refuses the WHOLE draft with `draft_stale`; a note, photo, SKU or
     price edit does not. `moves` is the ordered list of section moves the draft recorded,
     each the same shape `first`..`last`, `to_box`/`new_box`, `before` that a single move
-    sends — but never its own `aim` or `layout_token`, because a later move in the same
+    sends — but never its own section `cid` list or `layout_token`, because a later move in the same
     draft may target a box an earlier move in the SAME draft already changed; the one
     freshness check above already answered whether anything moved out from under the draft.
 
@@ -6196,6 +6093,13 @@ def do_move_sections_batch(payload: dict) -> dict:
                 raise BadRequest(HTTPStatus.BAD_REQUEST, "draft_invalid", "Each move needs the box it starts from.") from None
             if move_kind == "section":
                 _reject_unknown(move, MOVE_BATCH_SECTION_STEP_FIELDS)
+                # THE DIGESTS ARE A SECTION STEP'S AIM, so a box the draft never drew has none.
+                if inventory.box(move_box) is not None and move_box not in pre_state and move_box not in created_boxes:
+                    raise BadRequest(
+                        HTTPStatus.CONFLICT, "draft_stale",
+                        f"{inventory.box_title(move_box)} was not on the map as drawn, so nothing was moved. "
+                        f"The map shows it as it is now.",
+                    )
                 step = _move_sections_core(snapshot, inventory, move_box, move, check_freshness=False)
             else:
                 _reject_unknown(move, MOVE_BATCH_RANGE_STEP_FIELDS)
@@ -6238,11 +6142,19 @@ def do_move_sections_batch(payload: dict) -> dict:
         }
 
 
-def _parse_range_move(payload: dict) -> Tuple[List[int], Optional[int], Optional[int]]:
+def _parse_range_move(
+    payload: dict,
+) -> Tuple[List[int], Optional[int], Optional[str], Optional[int]]:
+    """`(indices, before_card, its cid, section_end)`. `before_card` names a card too, so it
+    is sent as `{index, cid}`."""
     raw = payload.get("indices")
+    gap = payload.get("before_card")
+    before_cid = None
+    if isinstance(gap, dict):
+        before_cid, gap = gap.get("cid"), gap.get("index")
     try:
         indices = [int(v) for v in raw] if isinstance(raw, list) and raw else None
-        before_card = None if payload.get("before_card") is None else int(payload["before_card"])
+        before_card = None if gap is None else int(gap)
         section_end = None if payload.get("section_end") is None else int(payload["section_end"])
     except (TypeError, ValueError):
         indices = None
@@ -6254,7 +6166,7 @@ def _parse_range_move(payload: dict) -> Tuple[List[int], Optional[int], Optional
         )
     if payload.get("to_box") is None:
         raise BadRequest(HTTPStatus.BAD_REQUEST, "to_box_required", "Send a box to move them into.")
-    return indices, before_card, section_end
+    return indices, before_card, before_cid, section_end
 
 
 def _move_range_core(
@@ -6262,12 +6174,13 @@ def _move_range_core(
 ) -> dict:
     """The one card/range-move mechanism (D264), shared by the single-move route and the
     batch route the same way `_move_sections_core` shares the section-move mechanism.
-    `check_freshness` is the single route's own `aim`/`layout_token` guard; the batch route
+    `check_freshness` is the single route's own `layout_token` guard; the batch route
     turns it off here for the same reason it does there — see `do_move_sections_batch`."""
-    indices, before_card, section_end = _parse_range_move(payload)
+    indices, before_card, before_cid, section_end = _parse_range_move(payload)
     if inventory.box(box) is None:
         raise BadRequest(HTTPStatus.NOT_FOUND, "box_not_found", "That box does not exist.")
     src_title = inventory.box_title(box)
+    inventory.aimed_cards(box, indices, payload.get("cid"))
     sections = inventory.layout_of(box)
     owner = next(
         (n for n, sec in enumerate(sections, 1) if set(indices) <= set(sec["slots"])), None
@@ -6280,9 +6193,9 @@ def _move_range_core(
         )
     order = {at: n for n, at in enumerate(sections[owner - 1]["slots"])}
     indices = sorted(indices, key=order.get)
-    if check_freshness:
-        _aim_or_refuse(inventory, box, indices, payload.get("aim"), src_title)
     to_box, _ = _destination(inventory, payload, box)
+    if before_card is not None:
+        inventory.aimed_card(to_box, before_card, before_cid)
     same = int(to_box) == int(box)
     if same and before_card in indices:
         raise BadRequest(
@@ -6388,7 +6301,7 @@ def do_move_range(box: int, payload: dict) -> dict:
     section. The gap is `before_card` (a card's index in `to_box`: the cards go on its far
     side, into its section) or `section_end` (an ordinal of `to_box`: after that section's
     last card). No gap is refused unless `to_box` is empty (400 `section_required`). No divider
-    moves. `aim` is the screen's `{"count", "first", "last"}`.
+    moves. `cid` holds one `cid` per index, and `before_card` is `{index, cid}`.
     """
     _reject_unknown(payload, MOVE_RANGE_FIELDS)
     with Store().write() as snapshot:
@@ -7729,14 +7642,7 @@ def _answer_target(
     """
     key = master.position_key(box, index)
 
-    card = snapshot.inventory.cards.get(key)
-    if card is None:
-        raise BadRequest(
-            HTTPStatus.NOT_FOUND,
-            "card_not_found",
-            f"No card at that place in {join.said_place(snapshot.inventory, box)}. This route answers a card that "
-            f"exists; it never creates one.",
-        )
+    card = snapshot.inventory.cards[key]
 
     holders: List[Tuple[queues.Queue, queues.QueueEntry]] = []
     already: List[str] = []
@@ -8844,7 +8750,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
     undo = _optional_flag(payload, "undo", "undo_invalid")
     if undo:
         _reject_unknown(payload, UNDO_FIELDS)
-        return _reverse_answer(box, index)
+        return _reverse_answer(box, index, payload.get("cid"))
 
     _reject_unknown(payload, ANSWER_FIELDS)
     # D77. Opt-in, per request, and only this route ever passes it.
@@ -8884,6 +8790,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
         # (`_row_for_bind`, review round: "no partial upsert into skus"), never off this
         # abbreviated shape, which carries no `Product Line` cell to trust in the first
         # place.
+        snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         card, holders, offering, governing, _chosen, offered_condition = _answer_target(
             snapshot, box, index, sku, condition, from_catalog=from_catalog
         )
@@ -9135,7 +9042,7 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
     undo = _optional_flag(payload, "undo", "undo_invalid")
     if undo:
         _reject_unknown(payload, UNDO_FIELDS)
-        return _reverse_stand_down(box, index)
+        return _reverse_stand_down(box, index, payload.get("cid"))
 
     _reject_unknown(payload, STAND_DOWN_FIELDS)
     reason = _require_text(
@@ -9159,6 +9066,7 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
     key = master.position_key(box, index)
 
     with Store().write() as snapshot:
+        snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         # THE PLACE A REFUSAL NAMES, NEVER THE STORE KEY (D259).
         # `key` stays the queue lookup; every MESSAGE below speaks through `where`.
         where = join.said_place(snapshot.inventory, box, index)
@@ -9215,7 +9123,7 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
         }
 
 
-def _reverse_stand_down(box: int, index: int) -> dict:
+def _reverse_stand_down(box: int, index: int, cid) -> dict:
     """Put a stood-down question back on the screen. D37, and the answer undo's twin.
 
     THREE REFUSALS, AND THE MIDDLE ONE IS THE WHOLE REASON THIS IS NOT `_reverse_answer`:
@@ -9241,6 +9149,7 @@ def _reverse_stand_down(box: int, index: int) -> dict:
     store = Store()
 
     with store.write() as snapshot:
+        snapshot.inventory.aimed_card(box, index, cid)
         # THE PLACE A REFUSAL NAMES, NEVER THE STORE KEY (D259).
         # `key` stays the queue and history lookup; every MESSAGE below speaks through
         # `where`.
@@ -9310,7 +9219,7 @@ def _reverse_stand_down(box: int, index: int) -> dict:
         }
 
 
-def _reverse_answer(box: int, index: int) -> dict:
+def _reverse_answer(box: int, index: int, cid) -> dict:
     """Take one review answer back. D28, and the server half of the twenty-second window.
 
     IT UNDOES EXACTLY WHAT THE ANSWER DID AND NOTHING ELSE: every identity and binding
@@ -9375,14 +9284,7 @@ def _reverse_answer(box: int, index: int) -> dict:
     store = Store()
 
     with store.write() as snapshot:
-        card = snapshot.inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(snapshot.inventory, box)}. This route reverses an answer written "
-                f"onto a card that exists; it never creates one.",
-            )
+        card = snapshot.inventory.aimed_card(box, index, cid)
 
         present: List[queues.Queue] = []
         cleared: List[queues.Queue] = []
@@ -9670,7 +9572,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
     undo = _optional_flag(payload, "undo", "undo_invalid")
     if undo:
         _reject_unknown(payload, UNDO_FIELDS)
-        return _reverse_correction(box, index)
+        return _reverse_correction(box, index, payload.get("cid"))
 
     _reject_unknown(payload, CORRECT_FIELDS)
     sku = _require_text(
@@ -9684,14 +9586,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
     key = master.position_key(box, index)
 
     with Store().write() as snapshot:
-        card = snapshot.inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(snapshot.inventory, box)}. This route corrects a card that "
-                f"exists; it never creates one.",
-            )
+        card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         if card.state in master.TERMINAL_STATES:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -9794,7 +9689,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
     return body
 
 
-def _reverse_correction(box: int, index: int) -> dict:
+def _reverse_correction(box: int, index: int, cid) -> dict:
     """Take one SKU correction back. D252, `_reverse_answer`'s twin.
 
     FOUR REFUSALS: `card_not_found` (no record); `not_corrected` (the log names no
@@ -9822,14 +9717,7 @@ def _reverse_correction(box: int, index: int) -> dict:
     store = Store()
 
     with store.write() as snapshot:
-        card = snapshot.inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(snapshot.inventory, box)}. This route reverses a correction "
-                f"written onto a card that exists; it never creates one.",
-            )
+        card = snapshot.inventory.aimed_card(box, index, cid)
 
         try:
             event = _correction_event(store.history_at(key), key)
@@ -9974,21 +9862,13 @@ def do_confirm_identity(box: int, index: int, payload: dict) -> dict:
     undo = _optional_flag(payload, "undo", "undo_invalid")
     if undo:
         _reject_unknown(payload, UNDO_FIELDS)
-        return _reverse_confirm(box, index)
+        return _reverse_confirm(box, index, payload.get("cid"))
 
     _reject_unknown(payload, CONFIRM_FIELDS)
     key = master.position_key(box, index)
 
     with Store().write() as snapshot:
-        card = snapshot.inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(snapshot.inventory, box)}. "
-                f"This route confirms a card that "
-                f"exists; it never creates one.",
-            )
+        card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         if card.state in master.TERMINAL_STATES:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -10071,7 +9951,7 @@ def _confirm_event(events: Sequence[dict], key: str) -> Optional[dict]:
     return None
 
 
-def _reverse_confirm(box: int, index: int) -> dict:
+def _reverse_confirm(box: int, index: int, cid) -> dict:
     """Take one confirm press back. identity-follows-sku.md §8.1: "`{"undo": true}` returns
     the card to `identity_source = read`" — the SKU itself never moved, so there is nothing
     for this reversal to release either; it only ever flips the card's identity fields back
@@ -10093,15 +9973,7 @@ def _reverse_confirm(box: int, index: int) -> dict:
     key = master.position_key(box, index)
     store = Store()
     with store.write() as snapshot:
-        card = snapshot.inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(snapshot.inventory, box)}. "
-                f"This route reverses a confirm "
-                f"written onto a card that exists; it never creates one.",
-            )
+        card = snapshot.inventory.aimed_card(box, index, cid)
         if getattr(card, "bound_by", None) != "confirm":
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -10149,9 +10021,9 @@ def _reverse_confirm(box: int, index: int) -> dict:
 # ------------------------------------------------------------------------ the group answer
 
 
-def _require_group_answers(payload: dict) -> List[Tuple[int, int, str, str, str]]:
+def _require_group_answers(payload: dict) -> List[Tuple[int, int, str, str, str, object]]:
     """The group body's shape, checked field by field. Returns (box, index, sku, condition,
-    key) per element, in request order, or refuses — shape only, nothing about the store.
+    key, cid) per element, in request order, or refuses — shape only, nothing about the store.
 
     POSITIONS COME FROM THE BODY HERE AND FROM THE PATH EVERYWHERE ELSE, which is why this
     route has shape refusals no other write needs. The path regexes admit digits or nothing,
@@ -10233,7 +10105,7 @@ def _require_group_answers(payload: dict) -> List[Tuple[int, int, str, str, str]
                 f"element per card — remove the duplicate and send the group again.",
             )
         seen.add(key)
-        parsed.append((box, index, sku.strip(), condition.strip(), key))
+        parsed.append((box, index, sku.strip(), condition.strip(), key, element.get("cid")))
     return parsed
 
 
@@ -10361,7 +10233,10 @@ def do_review_group_answer(payload: dict) -> dict:
         # `Store.write()` to commit.
         targets: List[dict] = []
         refused: List[Tuple[str, BadRequest]] = []
-        for box, index, sku, condition, key in parsed:
+        # EVERY AIM BEFORE ANY STATE REFUSAL: one stale card refuses the whole group.
+        for box, index, _sku, _condition, _key, cid in parsed:
+            snapshot.inventory.aimed_card(box, index, cid)
+        for box, index, sku, condition, key, _cid in parsed:
             try:
                 card, holders, offering, governing, chosen, offered = _answer_target(
                     snapshot, box, index, sku, condition
@@ -10403,7 +10278,7 @@ def do_review_group_answer(payload: dict) -> dict:
             # key ("7/1"), never spoken outside the store. A refused group can span more
             # than one box, so each box's view is scanned once and cached
             # (`join.box_view`'s own pattern, e.g. the claims refusal above).
-            positions = {key: (box, index) for box, index, _sku, _condition, key in parsed}
+            positions = {key: (box, index) for box, index, _sku, _condition, key, _cid in parsed}
             views: Dict[int, "join.BoxView"] = {}
             named_parts: List[str] = []
             # A card that is not in its box has no place to name (the PR 2 integration review):
@@ -10808,14 +10683,7 @@ def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) 
     """
     key = master.position_key(box, index)
 
-    card = snapshot.inventory.cards.get(key)
-    if card is None:
-        raise BadRequest(
-            HTTPStatus.NOT_FOUND,
-            "card_not_found",
-            f"No card at that place in {join.said_place(snapshot.inventory, box)}. A sale is recorded against a card "
-            f"that exists; this route never creates one.",
-        )
+    card = snapshot.inventory.cards[key]
 
     # Read inside the lock, before either branch writes. The `sold` event of the sale
     # being reversed was committed by an earlier request, so it is on disk by now —
@@ -11063,10 +10931,10 @@ def do_mark_sold(box: int, index: int, payload: dict) -> dict:
     undo = undo or still_here
     key = master.position_key(box, index)
     with Store().write() as snapshot:
+        card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         holder = None
         if undo:
-            card = snapshot.inventory.cards.get(key)
-            capture_id = card.capture_id if card is not None else None
+            capture_id = card.capture_id
             if capture_id:
                 holder = snapshot.ledger.holder_of(str(capture_id))
         built_on = _order_built_on(snapshot, holder[0], key) if holder is not None else None
@@ -11165,14 +11033,7 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
     store = Store()
 
     with store.write() as snapshot:
-        card = snapshot.inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(snapshot.inventory, box)}. A retirement is recorded against a "
-                f"card that exists; this route never creates one.",
-            )
+        card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
 
         # Read inside the lock, before either branch writes — `do_mark_sold` has the full
         # argument, including why this cannot and need not see the event the current
@@ -11337,14 +11198,7 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        card = inventory.cards.get(key)
-        if card is None:
-            raise BadRequest(
-                HTTPStatus.NOT_FOUND,
-                "card_not_found",
-                f"No card at that place in {join.said_place(inventory, box)}. A re-shoot replaces the photo of a "
-                f"card that exists; a new card is a capture — POST /capture.",
-            )
+        card = inventory.aimed_card(box, index, payload.get("cid"))
         if card.state == master.SOLD:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -12205,15 +12059,12 @@ def _copy_row(places: _Places, card: master.Card) -> dict:
     `do_inventory` works under and for the same reason: the row is what the operator asked
     for, and dropping it would answer a search with silence about a card that matched.
 
-    `capture_id` IS HERE FOR ONE READER AND IT IS THE ONE D90 NAMED (D93). The order walk aims
-    every copy it records by this string — it is checked against the card actually at the slot
-    (`capture_id_mismatch`), which is what makes a write survive a mid-box delete — and without
-    it on this row the walk could aim only at the copies the resolver had already picked, so
-    choosing a different copy meant walking to it first. The carve-out this reopens is the one
-    in `app/src/types.ts:SearchCopy`, and it is narrower than it reads: what was refused there
-    is a SECOND INVENTORY VIEW growing inside a search result — `confidence`, the run, the
-    metadata. An identity is not a view. It is null for a record captured before ids were
-    written, and a screen that needs one has to handle its absence.
+    `cid` IS THE AIM EVERY WRITE FROM THIS ROW SENDS (`master.Inventory.aimed_card`), so it
+    goes out raw: a `nophoto:` card is written to like any other, and `photoUrl` already
+    refuses the shapes that name no photograph. `capture_id` names the photograph, not the
+    card, and is here beside it for the same readers it has always had. What `SearchCopy`
+    refuses is a second inventory view growing inside a search result (D93), and an identity
+    is not a view.
     """
     try:
         key = card.key
@@ -12230,13 +12081,7 @@ def _copy_row(places: _Places, card: master.Card) -> dict:
         "state_at": card.state_at,
         "has_photo": has_photo,
         "capture_id": card.capture_id,
-        # THE NAME, FOR THE SAME ONE READER `capture_id` IS HERE FOR, one layer along.
-        # `app/src/CardLocations.tsx` draws a copy's photograph off this row, and the
-        # carve-out D93 argued for `capture_id` applies unchanged: what `SearchCopy` refuses
-        # is a SECOND INVENTORY VIEW growing inside a search result, and a name is not a
-        # view. Null on a `moved:` tombstone and on a `nophoto:` card, which is the same
-        # answer `has_photo` gives and for the same reason.
-        "cid": card.cid if photos.is_photo_cid(card.cid) else None,
+        "cid": card.cid,
         "place": place,
     }
 
@@ -13974,6 +13819,7 @@ def _pick_row(
     return {
         "box": pick.box,
         "index": pick.index,
+        "cid": card.cid if card is not None else None,
         "capture_id": pick.capture_id,
         "source": pick.source,
         "run": pick.run,
@@ -15160,21 +15006,17 @@ def do_order_names(payload: dict) -> dict:
 
 
 def _pull_target(at: int, raw) -> dict:
-    """One position coming out of the box: `{box, index, capture_id}`, all three required.
+    """One position coming out of the box: `{box, index, cid}`.
 
-    THE CAPTURE ID IS REQUIRED IN BOTH DIRECTIONS AND IT IS NOT BOOKKEEPING. Recording, it
-    is the aim check — a mid-box delete (D10 ruling 1), a capture undo releasing an index,
-    or a re-shoot all change which physical card sits at a slot, so a screen drawn a minute
-    ago may be pointing at a different card than the operator is holding. Undoing, it is the
-    whole of the lookup: the client does not name the line and cannot, so the server finds it
-    by asking the ledger who holds this copy.
+    `cid` IS THE AIM, IN BOTH DIRECTIONS (`master.Inventory.aimed_card`, which refuses a
+    missing one). The ledger is keyed by the capture id, and the server reads that off the
+    stored card under the lock.
     """
     if not isinstance(raw, dict):
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "target_invalid",
-            f"Target {at} is not an object. Send "
-            f"{{\"box\": …, \"index\": …, \"capture_id\": …}}.",
+            f"Target {at} of this pull was not a card. Nothing was changed. Reload the order screen, then try again.",
         )
     _reject_unknown(raw, ORDER_PULL_TARGET_FIELDS)
     box = raw.get("box")
@@ -15193,17 +15035,7 @@ def _pull_target(at: int, raw) -> dict:
             f"index — the `/inventory/<box>/<index>` path and the `<index>.jpg` the "
             f"photograph is named after — never the slot a person counts to (D58).",
         )
-    capture_id = raw.get("capture_id")
-    if not isinstance(capture_id, str) or not capture_id.strip():
-        raise BadRequest(
-            HTTPStatus.BAD_REQUEST,
-            "target_invalid",
-            f"Target {at} carries no `capture_id`. Send the id the row you are looking at "
-            f"carries: it is the aim check on the way in and the whole of the lookup on the "
-            f"way back, and it is the one identity a renumber cannot move.",
-        )
-    return {"box": box, "index": index, "capture_id": capture_id.strip()}
-
+    return {"box": box, "index": index, "cid": raw.get("cid")}
 
 def _pull_refresh(payload: dict) -> List[Tuple[int, int]]:
     """`POST /orders/pull`'s `refresh` list: positions the caller is still DRAWING.
@@ -15300,26 +15132,13 @@ def _prepare_targets(
                 )
             seen.add(position)
 
-            card = snapshot.inventory.cards.get(position)
-            if card is None:
-                raise BadRequest(
-                    HTTPStatus.NOT_FOUND,
-                    "card_not_found",
-                    f"No card at that place in {where}.",
-                )
+            card = snapshot.inventory.cards[position]
             if not card.capture_id:
                 raise BadRequest(
                     HTTPStatus.CONFLICT,
                     "copy_not_identifiable",
                     f"The card at {where} has no stored identity, so the pull was refused rather than risk "
                     "counting it twice. Every card saved by this app has one; this is an older record.",
-                )
-            if str(card.capture_id) != target["capture_id"]:
-                raise BadRequest(
-                    HTTPStatus.CONFLICT,
-                    "capture_id_mismatch",
-                    f"The card at {where} is not the card the screen showed. A delete, an undo or a re-shoot "
-                    "may have changed what sits there. Reload the order screen, then try again.",
                 )
             if not undo and str(card.sku or "").strip() != sku:
                 raise BadRequest(
@@ -15495,9 +15314,7 @@ def do_order_pull(payload: dict) -> dict:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "targets_required",
-            "Send `targets` — the positions coming out of the box, each as "
-            "{box, index, capture_id}. A pull of nothing is refused rather than recorded "
-            "as a pull of nothing.",
+            "This pull named no cards, so nothing was recorded. Reload the order screen, then try again.",
         )
     if len(raw) > ORDER_PULL_TARGET_LIMIT:
         raise BadRequest(
@@ -15544,6 +15361,9 @@ def do_order_pull(payload: dict) -> dict:
         places = _Places(snapshot.inventory)
 
         # ---------------------------------------------------------------- phase one
+        # EVERY AIM BEFORE ANY STATE REFUSAL: one stale card refuses the whole pull.
+        for target in parsed:
+            snapshot.inventory.aimed_card(target["box"], target["index"], target["cid"])
         prepared, refused = _prepare_targets(snapshot, places, parsed, sku, undo, set())
         if refused:
             named = "; ".join(f"{where}: {exc}" for where, exc in refused)
@@ -16196,6 +16016,39 @@ def do_order_line_kind(payload: dict) -> dict:
 # ------------------------------------------------------------------------------- handler
 
 
+def _aim_refusal(exc: "master.AimRefused") -> Tuple[HTTPStatus, str, str]:
+    """An aim refusal as (status, code, sentence). Nothing was written: the store raised
+    inside the write, so the whole of it rolled back. The place is read afresh, because the
+    write's own connection is closed."""
+    again = "Nothing was changed. Reload the page and pick the card again."
+    if isinstance(exc, master.CidRequired):
+        return (
+            HTTPStatus.BAD_REQUEST,
+            "cid_required",
+            f"The screen did not say which card it meant. {again}",
+        )
+    inventory = Store().read().inventory
+    if isinstance(exc, master.NoCardThere):
+        return (
+            HTTPStatus.NOT_FOUND,
+            "card_not_found",
+            f"No card at that place in {join.said_place(inventory, exc.box)}. {again}",
+        )
+    place = join.said_place(inventory, exc.box, exc.index)
+    if isinstance(exc, master.CardUnnamed):
+        return (
+            HTTPStatus.CONFLICT,
+            "card_unnamed",
+            f"{place} has no card ID on file, so it cannot be checked. Nothing was changed. "
+            "Try again, and if it repeats, restart the app on the Mac.",
+        )
+    return (
+        HTTPStatus.CONFLICT,
+        "card_changed",
+        f"{place} holds a different card than the one on your screen. {again}",
+    )
+
+
 class CaptureHandler(BaseHTTPRequestHandler):
     server_version = "banchi-capture/1"
     protocol_version = "HTTP/1.1"
@@ -16601,6 +16454,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # `card_sold`/`card_retired`/`card_moved` already give — these two exist for any
         # caller that reaches `Inventory.move_card` without going through them, the same
         # belt-and-braces relationship a store refusal has with the route in front of it.
+        # THE AIM (`master.Inventory.aimed_card`), mapped here and nowhere else. Ahead of
+        # `CardNotFound`, which `NoCardThere` also is.
+        except master.AimRefused as exc:
+            self._fail(*_aim_refusal(exc))
         except master.CardNotFound as exc:
             self._fail(HTTPStatus.NOT_FOUND, "card_not_found", str(exc))
         except master.CardDeparted as exc:
@@ -17776,7 +17633,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self._dispatch(run)
 
     def do_DELETE(self) -> None:  # noqa: N802
-        """Undo, and the whole-box delete. No body is read: the path is the whole request.
+        """Undo, and the whole-box delete. No body is read: the path and `?cid=` are the request.
 
         Answers 200 with a body rather than 204, because the app names what it just
         removed and this response is where that name comes from. A 204 would make the app
@@ -17787,15 +17644,16 @@ class CaptureHandler(BaseHTTPRequestHandler):
         is not idempotent — the shift slides a different card into the deleted index, so a
         replay needs the body's aim check — and because the renumbering operation must not
         be one stray token away from this verb's newest-only undo. `_REMOVE_RE` has the
-        argument. Both routes that ARE here refuse a replay on their own: the undo finds
-        nothing at the position, the box delete finds no box.
+        argument. A replayed undo is refused by its aim: the next capture takes the freed
+        index with another `cid`. A replayed box delete finds no box.
         """
 
         def run():
             path = urlparse(self.path).path.rstrip("/") or "/"
             match = _INVENTORY_ITEM_RE.match(path)
             if match:
-                body = do_delete_card(int(match.group(1)), int(match.group(2)))
+                cid = parse_qs(urlparse(self.path).query).get("cid", [None])[0]
+                body = do_delete_card(int(match.group(1)), int(match.group(2)), cid)
                 return self._json(HTTPStatus.OK, body)
             # D10, ruling 3: the whole-box delete, gated behind
             # `box_not_empty_of_commitments` in the handler. Digits only, like every

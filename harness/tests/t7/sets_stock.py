@@ -30,6 +30,7 @@ from store import master
 from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
+    cid_at,
     QuietHandler,
     _spawn_server,
     request,
@@ -335,8 +336,8 @@ def check_pipeline_sets_collected_buried(checks: Checks) -> None:
             put(1, "6000001", "1")
             put(1, "6000002", "2")
             put(2, "6000002", "2")
-        capture_server.do_retire(1, 1, {"reason": master.MASTER_SET})
-        capture_server.do_retire(1, 2, {"reason": master.MASTER_SET})
+        capture_server.do_retire(1, 1, {"cid": cid_at(1, 1), "reason": master.MASTER_SET})
+        capture_server.do_retire(1, 2, {"cid": cid_at(1, 2), "reason": master.MASTER_SET})
         capture_server.do_delete_box(1)
         payload = pipeline_routes.do_pipeline_sets()
 
@@ -383,7 +384,7 @@ def check_pipeline_sets_buried_set_from_sku_table(checks: Checks) -> None:
                 [{"sku": "6000101", "set": "Table Set", "name": "Card 101", "number": "1", "condition": "Near Mint"}],
                 product_line="Riftbound League of Legends Trading Card Game",
             )
-        capture_server.do_retire(1, 1, {"reason": master.MASTER_SET})
+        capture_server.do_retire(1, 1, {"cid": cid_at(1, 1), "reason": master.MASTER_SET})
         capture_server.do_delete_box(1)
         payload = pipeline_routes.do_pipeline_sets()
 
