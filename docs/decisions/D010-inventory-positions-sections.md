@@ -59,6 +59,10 @@ Departs from: the ruling above keeps a section only when a card was in it. Here 
 
 **The removal note names the section and its box.** It also says that `S` there puts it back, only where `S` would: the section now last holds a card, and no earlier section is picked. A second box change drops the note.
 
+### Capture asks about a new section after a pause
+
+After more than 10 cards in one section and a pause of 10 seconds, Capture asks whether to start a new section. It never presses `S`. Not built.
+
 ### The rule governs the INDEX; the label is a view
 
 **The index is the identity.** It is assigned once and survives a sale as a permanent gap. Nothing renumbers it. Section and Card are a rendering of that index against the box's current divider layout. Moving a divider relabels every card behind it without touching an index.
