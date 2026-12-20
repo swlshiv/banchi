@@ -2604,11 +2604,7 @@ def _resolve(
         # a count, or a stage, so nothing in the listing model can make an answer fall
         # through. That mattered enough to be worth restating: an answer that does not
         # outlive its question is not an answer, which is what sixteen re-parked cards cost.
-        # A join's own bind is the ladder's answer, not a human's, so the ladder and its dispute
-        # test run again on that card (identity-follows-sku.md §5.5).
-        answered = (
-            held is not None and bool(held.sku) and bool(held.condition) and held.bound_by != "join"
-        )
+        answered = held is not None and bool(held.sku) and bool(held.condition)
         # A copy TCGplayer already has, or already has pending. Sold is per-copy and stays
         # per-copy — a sold card is gone, whatever any count says — and since D26 so is
         # retired: both terminal states mean this physical copy has left inventory, and a

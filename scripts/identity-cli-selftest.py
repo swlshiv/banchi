@@ -36,7 +36,7 @@ WHAT THIS PROVES, the lane's own "done when" line (§11's table):
      the CSV and was pushed with no SKU bound); GREEN after `_withhold_disputed`.
   6. `banchi join` alone binds every matched copy (`bound_by == 'join'`), counts nothing as
      sent, and a second join re-binds nothing.
-  7. A join's bind is not a human answer: a later disputing read still queues the card.
+  7. A human's answer survives its own send: the next join still places the card.
   8. `banchi emit` binds a card its join left unbound.
 
 NO SQLITE FOR CASE 2 (record_identification/`_read_disputes_for`) — pure `Inventory`/`Skus`
@@ -508,30 +508,32 @@ def _case_6_join_binds_without_emit() -> None:
         ok(bound_events() == first, "a second join re-binds nothing", (first, bound_events()))
 
 
-def _case_7_machine_match_is_not_an_answer() -> None:
-    print("\n-- 7. a join's own bind is not a human answer: a later dispute still queues --")
+def _case_7_a_sent_answer_is_still_an_answer() -> None:
+    print("\n-- 7. a human's answer survives its own send: the next join still places the card --")
     with _isolated_home():
         _capture(1)
         key = master.position_key(BOX, 1)
         export = tcgcsv.read_export(SOURCE_FIXTURE)
-        export_path = runs.create("identity-cli-rung0").path("export.csv")
+        export_path = runs.create("identity-cli-answer").path("export.csv")
         tcgcsv.write_csv(export_path, export.header, export.rows)
-
-        def read_as(name: str, number: str, total: str) -> None:
-            with Store().write() as writable:
-                writable.inventory.record_identification(
-                    key, name=name, number=number, printed_total=total, confidence="high",
-                    detected_finish="normal",
-                )
-
-        read_as(DUNSPARCE_NAME, "120", "159")
+        # No finish read, so the ladder cannot pick between the printings: a human must.
+        with Store().write() as writable:
+            writable.inventory.record_identification(
+                key, name=DUNSPARCE_NAME, number="120", printed_total="159", confidence="high",
+            )
         _command("join", "--keys", key, "--export", str(export_path))
-        ok(Store().read().inventory.cards[key].sku == DUNSPARCE_SKU, "bound at the first join")
-
-        read_as("Charizard", "120", "159")
+        ok(Store().read().review.entries.get(key) is not None, "the ladder sends it to Review")
+        with Store().write() as writable:
+            writable.inventory.bind_sku(
+                key, DUNSPARCE_SKU, bound_by="answer", skus=writable.skus,
+                number_strategy="number_and_printed_total",
+            )
+            writable.review.entries[key].cleared_by_human = True
         _command("join", "--keys", key, "--export", str(export_path))
-        ok(Store().read().review.entries.get(key) is not None,
-           "the next join still queues the disputing read")
+        answered = sorted(runs.files.runs_dir().glob("*-store-*"))[-1]
+        _command("emit", str(answered))
+        output = _command("join", "--keys", key, "--export", str(export_path))
+        ok("SKUs matched: 1" in output, "the join after the send still places it", output)
 
 
 def _case_8_emit_binds_an_unbound_card() -> None:
@@ -566,7 +568,7 @@ def main() -> int:
     _case_4_two_game_merged_emit()
     _case_5_dispute_withheld_before_write()
     _case_6_join_binds_without_emit()
-    _case_7_machine_match_is_not_an_answer()
+    _case_7_a_sent_answer_is_still_an_answer()
     _case_8_emit_binds_an_unbound_card()
 
     print(f"\n{PASS} passed, {FAIL} failed")
