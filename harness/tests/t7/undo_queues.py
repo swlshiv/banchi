@@ -468,6 +468,40 @@ def check_undo(checks: Checks) -> None:
         "and the handler answers the verb at all",
     )
 
+
+    # THE POOL, ON UNDO. Undo takes the newest card, and the copy it takes was never sent when the
+    # SKU has a copy unsent: two copies on hand and one out leave one unsent, so the newest copy
+    # may go. The listing hold used to refuse every copy of a listed SKU, sent or not.
+    with isolated_home():
+        for index in (1, 2):
+            capture_server.do_capture(
+                {
+                    "box": 4, "capture_id": f"u{index}", "set_hint": "sv9",
+                    "image": base64.b64encode(b"\xff\xd8\xff" + bytes([40 + index]) * 64).decode("ascii"),
+                }
+            )
+        with Store().write() as snapshot:
+            for index in (1, 2):
+                snapshot.inventory.record_identification(
+                    f"4/{index}", name=f"U{index}", number=f"{index:03d}", printed_total="102",
+                    confidence="high",
+                )
+                snapshot.inventory.cards[f"4/{index}"].sku = "8608859"
+            snapshot.inventory.listing("8608859").bump(master.PUSHED, 1)
+        undone = answers(
+            checks,
+            lambda: capture_server.do_delete_card(4, 2, cid_at(4, 2)),
+            "undo of the newest copy of a listed SKU is allowed while a copy of that SKU is "
+            "unsent: two on hand and one out leave one unsent, and the newest copy is that one",
+        )
+        if undone is not None:
+            inventory = Store().read().inventory
+            checks.equal(
+                (inventory.cards.get("4/2"), inventory.listings["8608859"].pushed),
+                (None, 1),
+                "and it takes its own record only: the listed count is untouched",
+            )
+
 # --------------------------------------------------------------------- the standing queues
 
 
@@ -1398,31 +1432,9 @@ def check_remove_and_box_delete(checks: Checks) -> None:
         with Store().write() as snapshot:
             snapshot.inventory.set_state("3/4", master.IDENTIFIED)
 
-        # A listed SKU above blocks it too — its row is already in a file. DIRECT FIELD
-        # WRITE, NOT `_bind`: this card's own name ("N3", from the fixture's earlier
-        # identification loop) must survive untouched — `bind_sku` always overwrites it
-        # from the row, which is not this refusal's own subject.
-        with Store().write() as snapshot:
-            snapshot.inventory.set_state("3/3", master.IDENTIFIED)
-            snapshot.inventory.cards["3/3"].sku = "8608859"
-            snapshot.inventory.listing("8608859").bump(master.PUSHED, 1)
-        caught = checks.raises(
-            capture_server.BadRequest,
-            lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)}),
-            "a listed SKU above the target refuses the shift",
-        )
-        if caught is not None:
-            checks.equal(getattr(caught, "code", None), "renumber_blocked", "renumber_blocked")
-            checks.ok(
-                "Section 1, Card 3 is one copy of SKU 8608859" in str(caught)
-                and "1 pushed" in str(caught)
-                and "card 3 is one copy" not in str(caught),
-                "naming the SKU and the stage that holds it, against the card's Section n, "
-                "Card m label — never the bare store index",
-                f"message was: {caught}",
-            )
-        with Store().write() as snapshot:
-            snapshot.inventory.listing("8608859").set(master.PUSHED, 0)
+        # A listed copy above the target does NOT block the shift. The renumber answers to sold and
+        # retired gaps only; a listed copy is not a gap, and no file holds its position. The listed
+        # shape is asserted on its own, in the block at the end of this check.
 
         # ------------------------------------------------------- the successful shift
         # WHAT THE CONTENT STORE HOLDS BEFORE THE SHIFT, AND UNDER WHICH NAMES (D172). The
@@ -1737,6 +1749,102 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             "and recreating the number starts from nothing, like a box never used",
         )
 
+    # ------------------------------------------- the pool: copies of one SKU are one count
+    # A listed copy above the target does not block the shift. The renumber answers to sold and
+    # retired gaps; a listed copy is no gap, and no file holds its position.
+    with isolated_home():
+        for i in (1, 2, 3):
+            capture_server.do_capture(
+                {"box": 3, "capture_id": f"p{i}", "image": blob(i), "set_hint": "sv9"}
+            )
+        with Store().write() as snapshot:
+            for i in (1, 2, 3):
+                snapshot.inventory.record_identification(
+                    f"3/{i}", name=f"P{i}", number=f"{i:03d}", printed_total="102",
+                    confidence="high",
+                )
+            snapshot.inventory.cards["3/3"].sku = "8608859"
+            snapshot.inventory.listing("8608859").bump(master.PUSHED, 1)
+        removed = answers(
+            checks,
+            lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)}),
+            "removing an unlisted card below a listed copy answers: a listed copy is no gap",
+        )
+        if removed is not None:
+            checks.equal(removed["shifted"], 1, "and the listed card slid down one index")
+            inventory = Store().read().inventory
+            checks.equal(
+                (inventory.cards["3/2"].sku, inventory.listing("8608859").pushed),
+                ("8608859", 1),
+                "THE LISTED COPY KEEPS ITS SKU AND ITS COUNT. Nothing in any file names its "
+                "position, so the shift moves the record and leaves the listing where it was",
+            )
+
+    # Box delete under the pool. A box goes when, for each SKU it holds, its copies fit in the copies
+    # on hand elsewhere less the copies out. Box 7 holds one copy of a SKU with one copy listed and
+    # one copy in box 8, so one copy is unsent and box 7 may go. Box 9 holds two copies of a SKU with
+    # one copy listed and nothing else on hand: the box's two copies are summed per SKU, and two do
+    # not fit in one unsent copy, so it is refused.
+    with isolated_home():
+        for box, index in ((7, 1), (8, 1), (9, 1), (9, 2)):
+            capture_server.do_capture(
+                {"box": box, "capture_id": f"q{box}{index}", "image": blob(70 + box + index),
+                 "set_hint": "sv9"}
+            )
+        with Store().write() as snapshot:
+            for box, index in ((7, 1), (8, 1), (9, 1), (9, 2)):
+                snapshot.inventory.record_identification(
+                    f"{box}/{index}", name=f"Q{box}{index}", number="001", printed_total="102",
+                    confidence="high",
+                )
+                snapshot.inventory.cards[f"{box}/{index}"].sku = (
+                    "8608859" if box in (7, 8) else "8925897"
+                )
+            snapshot.inventory.listing("8608859").bump(master.PUSHED, 1)
+            snapshot.inventory.listing("8925897").bump(master.PUSHED, 1)
+        deleted = answers(
+            checks,
+            lambda: capture_server.do_delete_box(7),
+            "a box holding one copy of a SKU, with one more copy on hand elsewhere and one copy "
+            "out, is deleted: the copy it takes is unsent",
+        )
+        if deleted is not None:
+            checks.equal(deleted["cards"], 1, "and it deletes its one record")
+            checks.equal(
+                Store().read().inventory.listing("8608859").pushed,
+                1,
+                "and the SKU's listed copy is untouched: the copy that left was never the listed one",
+            )
+        refusal(
+            checks,
+            lambda: capture_server.do_delete_box(9),
+            "box_not_empty_of_commitments",
+            "a box holding two copies of a SKU with one copy out and nothing else on hand is "
+            "refused: the two are summed per SKU, and one unsent copy cannot cover both",
+        )
+
+    # An unreadable stage count is HELD, never zero. A hand-edited listing whose `staged` will not
+    # read as a number is a figure nobody can prove is empty, and a box that holds a copy of that
+    # SKU is refused on it, as the guard always did. Its own home, so the count is the only thing
+    # that differs from the box above.
+    with isolated_home():
+        capture_server.do_capture(
+            {"box": 6, "capture_id": "q601", "image": blob(76), "set_hint": "sv9"}
+        )
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                "6/1", name="Q601", number="001", printed_total="102", confidence="high",
+            )
+            snapshot.inventory.cards["6/1"].sku = "8608859"
+            snapshot.inventory.listing("8608859").staged = "x"
+        refusal(
+            checks,
+            lambda: capture_server.do_delete_box(6),
+            "box_not_empty_of_commitments",
+            "a box holding a copy of a SKU whose staged count will not read as a number is "
+            "refused: an unreadable count is held, not zero, on the destructive path",
+        )
+
 
 def check_graveyard(checks: Checks) -> None:
     """GET /graveyard — D134's merge of two sources into one screen.
@@ -1846,9 +1954,10 @@ def check_listing_release(checks: Checks) -> None:
     day. The first build zeroed each SKU outright; a release reached from box 1 could therefore
     give up commitments only box 3's copies could ever have backed. Each SKU now gives up at
     most the UNSOLD copies the calling box holds, which makes that impossible structurally
-    rather than by care — and leaves a remainder wherever a SKU is shared, so the box stays
-    refused. **That remainder is the intended behaviour**, confirmed by the owner, and it is
-    asserted here in both directions: what is given up, and what is deliberately kept.
+    rather than by care. Copies of one SKU are one pool, so a SKU whose copies out fit within
+    the copies other boxes hold is given up no further, and is no longer held by this box.
+    The box stays refused only while some SKU's copies out exceed what other boxes hold. Both
+    directions are asserted here: what is given up, and what is deliberately kept.
 
     ITS OWN `isolated_home`, and this file has now recorded that lesson three times — the
     mass-select cases, then the starvation tier. This block writes LISTINGS, which
@@ -1905,10 +2014,11 @@ def check_listing_release(checks: Checks) -> None:
                 "owner's ruling: a release reached from box 4 may never give up box 6's three",
             )
             checks.ok(
-                rows["SHARED"]["still_held"]
+                not rows["SHARED"]["still_held"]
                 and rows["SHARED"]["also_in_boxes"] == [{"box": 6, "copies": 3}],
-                "and it says so before the press, naming the other box and its copies — the "
-                "blast radius the first build reported only in the receipt",
+                "and SHARED is NOT still held: box 6's three copies back the three that remain, "
+                "and the preview names that box and its copies before the press — the blast "
+                "radius the first build reported only in the receipt",
                 f"row was: {rows['SHARED']!r}",
             )
             checks.equal(
@@ -1923,7 +2033,7 @@ def check_listing_release(checks: Checks) -> None:
                 "is not one of the copies a remaining commitment could be backed by",
             )
             checks.ok(
-                plan["frees_box"] is False and plan["still_held"] == ["SHARED", "SOLDCOPY"],
+                plan["frees_box"] is False and plan["still_held"] == ["SOLDCOPY"],
                 "and `frees_box` states up front that the box will STILL be refused — the "
                 "one outcome a person would otherwise read as a bug",
                 f"summary was: {plan!r}",
@@ -1992,11 +2102,11 @@ def check_listing_release(checks: Checks) -> None:
             "never the whole count",
         )
         checks.ok(
-            body["frees_box"] is False and body["still_held"] == ["SHARED", "SOLDCOPY"],
+            body["frees_box"] is False and body["still_held"] == ["SOLDCOPY"],
             "and the receipt repeats that the box is still held rather than implying success",
             f"body was: {body}",
         )
-        checks.equal(body["also_in_boxes"], [6], "naming the box whose copies remain")
+        checks.equal(body["also_in_boxes"], [6], "naming the box whose copies back SHARED")
 
         after = Store().read().inventory
         checks.equal(
@@ -2024,7 +2134,7 @@ def check_listing_release(checks: Checks) -> None:
                 and e.get("box") == 4
                 and e.get("skus") == 3
                 and e.get("copies") == {"staged": 5}
-                and e.get("still_held") == ["SHARED", "SOLDCOPY"]
+                and e.get("still_held") == ["SOLDCOPY"]
                 and "position" not in e
                 for e in Store().history()
             ),
@@ -2042,22 +2152,23 @@ def check_listing_release(checks: Checks) -> None:
         caught = checks.raises(
             capture_server.BadRequest,
             lambda: capture_server.do_delete_box(4),
-            "THE BOX IS STILL REFUSED, exactly as the plan said — a shared SKU keeps copies "
-            "this box could not account for, and the owner ruled that remainder in",
+            "THE BOX IS STILL REFUSED, exactly as the plan said — SOLDCOPY keeps a copy that "
+            "no other box backs, so the box stays held until that SKU clears",
         )
         if caught is not None:
             checks.equal(
                 getattr(caught, "code", None), "box_not_empty_of_commitments", "in its own code"
             )
 
-        # A second release gives up the rest of what box 4's copies can account for. The
-        # SOLDCOPY remainder is beyond it: one unsold copy already spent its budget.
+        # A second press gives up nothing for SHARED: box 6's three copies back the three
+        # staged, so the shortfall is zero. The budget is per press, not a memory of the first.
         capture_server.do_release_box_listings(4, {"confirm": True})
         checks.equal(
             Store().read().inventory.listings["SHARED"].staged,
-            1,
-            "a second release spends the budget again — each press is its own assertion, and "
-            "the cap is per press rather than a memory of what box 4 has ever released",
+            3,
+            "a second press gives up nothing for a SKU the other box's copies already back — "
+            "each press is its own assertion, and the cap is per press rather than a memory "
+            "of what box 4 has ever released",
         )
 
         # ----------------------------------------- the boundary: it frees listings ONLY
@@ -2089,6 +2200,39 @@ def check_listing_release(checks: Checks) -> None:
             "as the box's own permanent refusal",
             f"buried lines were: {buried!r}",
         )
+
+    # THE RELEASE BUDGET IS THE SHORTFALL, NOT THE BOX'S OWN COPIES. Copies of one SKU are one pool:
+    # one copy is staged, box 4 holds two copies and box 6 holds one. Box 6's copy can back the staged
+    # one, so nothing needs to leave the listing when box 4 goes. Releasing the box's own two copies
+    # would give up a copy TCGplayer still shows, and the next press would offer one copy too many.
+    with isolated_home():
+        for box, index in ((4, 1), (4, 2), (6, 1)):
+            capture_server.do_capture(capture_payload(box, capture_id=f"S{box}{index}"))
+        with Store().write() as snapshot:
+            for box, index in ((4, 1), (4, 2), (6, 1)):
+                key = f"{box}/{index}"
+                snapshot.inventory.record_identification(
+                    key, name="N", number="001", printed_total="102", confidence="high",
+                )
+                snapshot.inventory.cards[key].sku = "SPARE"
+            snapshot.inventory.listing("SPARE", condition="Near Mint").set(master.STAGED, 1)
+        answered = answers(
+            checks,
+            lambda: capture_server.do_release_box_listings(4, {"confirm": True}),
+            "releasing box 4's listings answers when the box holds more copies than the shortfall",
+        )
+        checks.equal(
+            Store().read().inventory.listings["SPARE"].staged,
+            1,
+            "AND THE STAGED COPY STAYS STAGED. Box 6's copy backs it, so the release gives up "
+            "nothing; the budget is the shortfall the box leaves, not the box's own copies",
+        )
+        if answered is not None:
+            checks.ok(
+                not answered.get("given_up"),
+                "and the answer says nothing was given up",
+                f"answer was: {answered!r}",
+            )
 
 
 def check_queue_starvation(checks: Checks) -> None:

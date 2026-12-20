@@ -20,11 +20,10 @@ copies OUT of a file; it never puts one in. The price-only rows at the foot (`pr
 put no copy in either: each carries Add to Quantity 0.
 
 "ON HAND" IS THE UNION OF TWO SETS OF POSITIONS, AND BOTH HALVES ARE NEEDED. The store's cards
-that already carry the SKU (every copy an earlier send wrote), and the positions this send's
-own join matched to it (copies a first send has not stamped yet). Either half alone
-under-counts: the store alone trims a new box's first copy of a card already live, and the
-join alone forgets the copies in boxes this send does not cover. A card that has left — sold,
-retired, moved — is not on hand, whichever half named it.
+that already carry the SKU, and the positions this send's own join matched to it that carry no
+SKU yet. Either half alone under-counts: the store alone trims a new box's first copy of a card
+already live, and the join alone forgets the copies in boxes this send does not cover. A card
+that has left — sold, retired, moved — is not on hand, whichever half named it.
 
 PURE. No file is read and nothing is written here. `cli/cmd_emit.py` supplies the export rows,
 the store's cards and the matches, and prints what this returns.
@@ -34,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Collection, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from pipeline import tcgcsv
 from store import master, postings
@@ -99,36 +98,56 @@ def live_by_sku(
     return live
 
 
+def on_hand_keys(
+    carrying: Iterable["master.Card"],
+    cards: Mapping[str, "master.Card"],
+    matched: Iterable[str] = (),
+    sku: Optional[str] = None,
+) -> set:
+    """The position keys of one SKU's copies that are physically here: the store's unsold cards
+    carrying it, union the positions an act matched to it, less every copy that has left (D147).
+
+    `carrying` is that SKU's cards (`Inventory.copies_on_hand(sku)`, or the same rows from a
+    columns read), so this never walks the whole store. `matched` is position keys
+    (`store/master.py:position_key`), looked up one by one in `cards`. A matched key whose card
+    has LEFT is not counted. A matched key whose card carries ANOTHER SKU is not counted either,
+    where `sku` is named: a copy counts under the SKU its store card carries. A matched key the
+    store has never seen is counted, because the join saw a photograph of it.
+    """
+    keys = {card.key for card in carrying if master.is_on_hand(card)}
+    for key in matched:
+        if key in keys:
+            continue
+        card = cards.get(key)
+        if card is not None:
+            if getattr(card, "state", None) in master.TERMINAL_STATES:
+                continue
+            other = getattr(card, "sku", None)
+            if sku is not None and other and str(other) != str(sku):
+                continue
+        keys.add(key)
+    return keys
+
+
 def on_hand(
     carrying: Iterable["master.Card"],
     cards: Mapping[str, "master.Card"],
-    matched: Sequence[str] = (),
+    matched: Iterable[str] = (),
+    sku: Optional[str] = None,
 ) -> int:
-    """How many copies of one SKU are physically here: the store's unsold cards carrying it,
-    union the positions this send matched to it, less every copy that has left.
-
-    `carrying` is `Inventory.copies_on_hand(sku)`, the indexed read, so this never walks the
-    whole store. `matched` is position keys (`store/master.py:position_key`), looked up one by
-    one in `cards`. A matched key whose card the store says has LEFT is not counted, and a
-    matched key the store has never seen is counted, because the join saw a photograph of it
-    and the join is what is being sent.
-    """
-    keys = {
-        master.position_key(card.box, card.index)
-        for card in carrying
-        if master.is_on_hand(card)
-    }
-    for key in matched:
-        card = cards.get(key)
-        if card is not None and getattr(card, "state", None) in master.TERMINAL_STATES:
-            continue
-        keys.add(key)
-    return len(keys)
+    """How many copies of one SKU are physically here (`on_hand_keys`)."""
+    return len(on_hand_keys(carrying, cards, matched, sku))
 
 
 def room(live: int, held: int) -> int:
     """The copies a send may still add: what is on hand, less what TCGplayer already holds."""
     return max(0, int(held) - max(0, int(live)))
+
+
+def unsent(copies_out: int, keys: Collection[str]) -> int:
+    """THE ONE HOME OF THE UNSENT COUNT (D147): one SKU's copies on hand less `copies_out`.
+    `keys` are those copies' position keys, as the caller gathered them (`on_hand_keys`)."""
+    return room(copies_out, len(keys))
 
 
 def trims(

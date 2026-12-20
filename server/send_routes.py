@@ -1022,8 +1022,8 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
     return PipelineRefusal(
         HTTPStatus.CONFLICT,
         "send_in_progress",
-        f"Another send moved {len(said.get('stale') or [])} of these cards while this one was "
-        f"deciding. Nothing was {step}; press again to send what is left.",
+        f"The listing counts of {len(said.get('stale') or [])} of these cards moved while this one "
+        f"was deciding. Nothing was {step}; press again to send what is left.",
     )
 
 

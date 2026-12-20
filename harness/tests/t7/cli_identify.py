@@ -1474,7 +1474,9 @@ def check_correct_answer(checks: Checks) -> None:
         )
 
 
-def _sent_wrong_card(home, box: int, old_sku: str, *, twin: bool = False, **counts: int) -> str:
+def _sent_wrong_card(
+    home, box: int, old_sku: str, *, twin: bool = False, bound_by: str = "answer", **counts: int
+) -> str:
     """One identified Riftbound card bound to `old_sku`, in the run dir `do_correct_answer`
     reads its catalog from, with `old_sku`'s listing record holding `counts` (stage name ->
     copies). Returns the card's position key. Both D252 live-copy checks build on it.
@@ -1507,7 +1509,7 @@ def _sent_wrong_card(home, box: int, old_sku: str, *, twin: bool = False, **coun
             if twin:
                 snapshot.inventory.cards[key].captured_at = captured_at
             snapshot.inventory.set_state(key, master.IDENTIFIED)
-            _bind(snapshot, key, old_sku, game="riftbound")
+            _bind(snapshot, key, old_sku, game="riftbound", bound_by=bound_by)
         listing = snapshot.inventory.listing(old_sku, condition="Near Mint")
         for stage, count in counts.items():
             listing.set(stage, count)
@@ -1715,6 +1717,86 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
                 "and the twin's live copy is not released: pushed, staged, live and the live "
                 "reading's stamp are as they were",
             )
+
+    # The OLDER twin, with a copy unsent. The pool has no sent copy to point at: two on hand and one
+    # out leave one copy unsent, and correcting either copy gives up that unsent one. Reading the
+    # oldest capture as the sent copy refuses this correction and names a copy nobody can tell apart.
+    with isolated_home() as home:
+        older_key = _sent_wrong_card(home, 11, old_sku, twin=True, live=1)
+        before_older = _listing_and_card(older_key, old_sku)
+        label = "correcting the OLDER twin while a copy is unsent neither refuses nor releases"
+        try:
+            capture_server.do_correct_answer(11, 1, {"sku": new_sku, "cid": cid_at(11, 1)})
+        except capture_server.BadRequest as caught:
+            checks.ok(False, label, f"refused {caught.code}: {caught}")
+        except Exception as caught:  # noqa: BLE001 — any other raise is the failure
+            checks.ok(False, label, f"raised {type(caught).__name__}: {caught}")
+        else:
+            checks.ok(True, label)
+            inventory = Store().read().inventory
+            checks.equal(
+                (inventory.cards["11/1"].sku, inventory.cards["11/2"].sku),
+                (new_sku, old_sku),
+                "and the corrected copy carries the new sku; the other copy keeps the old one",
+            )
+            checks.equal(
+                _listing_and_card(older_key, old_sku)[1],
+                before_older[1],
+                "and the old sku's live copy is not released: the counts and the live stamp "
+                "are as they were",
+            )
+
+    # THE NEVER-SENT COPY CAPTURED FIRST. A join binds a SKU to a copy before any listing file exists
+    # (`bound_by="join"`), so the earliest capture can be the copy that was never sent. The sent copy
+    # is the later one. Correcting the never-sent copy gives up nothing TCGplayer holds, so the SKU
+    # keeps its pushed copy and the next join of the run offers nothing for it: one copy on hand,
+    # one out. Reading the oldest capture as the sent copy released the pushed copy here and offered
+    # one more copy than exists.
+    with isolated_home() as home:
+        _sent_wrong_card(home, 12, old_sku, twin=True, pushed=1, bound_by="join")
+        corrected = answers(
+            checks,
+            lambda: capture_server.do_correct_answer(12, 1, {"sku": new_sku, "cid": cid_at(12, 1)}),
+            "correcting the never-sent copy captured first answers",
+        )
+        if corrected is not None:
+            checks.ok(
+                not corrected.get("released"),
+                "and it releases nothing: one copy is on hand unsent, so the copy given up "
+                "was one nobody sent",
+                f"answer was: {corrected!r}",
+            )
+        checks.equal(
+            Store().read().inventory.listings[old_sku].pushed,
+            1,
+            "THE SKU KEEPS ITS ONE PUSHED COPY. The copy TCGplayer holds is still listed; "
+            "nothing in the store says the corrected copy was the one sent",
+        )
+        # The run is joined again, as the operator would, so its table holds the SKU's row. Only the
+        # still-listed copy is identified: the corrected copy now carries the new SKU, and a join reads
+        # identifications, not the store.
+        run_dir = home / "runs" / "2026-09-23-box12-01"
+        runs.open_run(run_dir).write_identifications(
+            identifications_for([(12, 2, "Acceptable Losses", "179/298", None)])
+        )
+        command(checks, "join", str(run_dir))
+        # The worklist re-derives every row's figure from the store as it stands (`_unsent_ledger`),
+        # so it is the offer a press would write. The run must be on it first: an absent row reads as
+        # zero, and a run that was never listed would pass that way.
+        worklist = pipeline_routes.do_pipeline_worklist(["2026-09-23-box12-01"])
+        listed = [row["run"] for row in worklist["roster"]]
+        checks.ok(
+            "2026-09-23-box12-01" in listed,
+            "scope: the run is on the worklist, so the figure below is its own",
+            f"roster: {listed!r}",
+        )
+        row = next((r for r in worklist["skus"] if r["sku"] == old_sku), {"add_to_quantity": 0})
+        checks.equal(
+            row["add_to_quantity"],
+            0,
+            "and the worklist offers nothing for the old sku: one copy on hand, one listed, so "
+            "there is no room. Reading the oldest capture as sent offered one more copy than exists",
+        )
 
 
 def _disputed_card(box: int, disputed_sku: str, other_sku: str, **counts: int) -> str:

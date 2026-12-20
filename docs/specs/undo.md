@@ -79,7 +79,8 @@ read time.
 
 `POST /inventory/<box>/<index>/remove` deletes one capture mid-box and slides every higher card down one
 index (D10 ruling 1, the one sanctioned renumber). It takes the target's `cid` as its aim, as every card write does (D332). It
-refuses `renumber_blocked` if any higher card in the drawer has sold, retired or picked up a listing hold.
+refuses `renumber_blocked` if any higher card in the drawer has sold, retired or moved. A listed copy above does not
+block (D10 ruling 1).
 `app/src/server.ts`'s `removeCardInPlace` is the client half. The capture strip's rows carry the same press
 that `BoxBrowse.tsx`'s `CardOps` has. The slide is wanted, because the cards are still in the hand.
 
@@ -168,13 +169,13 @@ an ordinary action.
 
 | Action | Built on when | The fix after that |
 |---|---|---|
-| Capture | Its sitting ends, or its SKU gets a listing hold (D10 ruling 2). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Manage box removes the card (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
+| Capture | Its sitting ends, or its SKU has a listing and no copy unsent (D10 ruling 2, D147). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Manage box removes the card (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
 | Sale on Inventory | Its photograph is reclaimed (D89), or its box is buried (D134). | "This card is still here" puts the card back. A shipped order re-points (§11.8). |
 | Sale on Orders | Its order ships or closes after the sale (`is_terminal_status` in `store/orders.py`, and the order's `changed_at` later than the sale), or as for Inventory. An order whose shipment Banchi observed before the sale does not build on the sale. A cancel alone does not build on it. A canceled order's sale undoes when the store knows the order never shipped (`Ledger.never_shipped`), and builds on it otherwise. The store knows that when `OrderRecord.seen_shipped` is false (`Ledger.ingest` sets it false only on a known pre-ship status (`PRE_SHIP_STATUSES`, `Ready to Ship`), and true on any other status except a cancel; true is never cleared; an order held before the flag existed, or first seen at a cancel, stays unknown until a pre-ship read), the order's number has no label row (a claim with no answer counts), no line is hand-filled, and no line is closed as shipped elsewhere. | The same "still here" press. The order keeps its count, and its line becomes a hand-fill (§11.8). |
 | Sale on Cards to pull | The same as Orders. The Fulfiller keeps the fast path only (D5, D31). | The owner's press on Inventory. |
 | Retire | Its box is buried (D134). | None needed. Nothing downstream reads a retirement. |
 | Move | Either box changes: a capture, a sale, a retire or a move in either box. | A new move. |
-| Review answer | Its SKU is in a written listing file, or holds a listing hold (`undo_too_late`). | The card's own correction route (D252). |
+| Review answer | Its SKU has a listing and no copy unsent (`undo_too_late`, D147). | The card's own correction route (D252). |
 | Review close, stand-down | The card is identified by another route. | The next run asks again. |
 | Review close, retire | As for Retire. | As for Retire. |
 | Typed price | The next send carries it. | Type the price again and send. |
