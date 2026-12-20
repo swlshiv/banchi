@@ -1,6 +1,6 @@
 // Protects: The Capture section picker fills its row, steps with the bracket keys, sends S with the right section, falls back plainly on a stale pick, and never moves the shutter.
 // Governs: D313, D128, D164, D260, D264
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { stubMatched } from './routeFixtures'
 import { settleFonts } from './fontsReady'
@@ -538,6 +538,70 @@ test('leaving a box after S on an undeclared box takes the S divider back, and t
   await page.getByRole('button', { name: 'Capture', exact: true }).click()
   await expect.poll(() => posts.length).toBe(1)
   expect(posts[0]?.section).toBeUndefined()
+})
+
+test('leaving a box whose last section goes, with an empty middle section picked, does not say S there puts it back', async ({
+  page,
+}) => {
+  // Box 5's section 2 is empty, between sections that hold cards, and the operator picked it.
+  // S after an empty section refuses (`SectionEmpty`), so the pick must not make the note promise
+  // S. Section 3 still holds cards once section 4 goes, so the note's last-section check alone
+  // would say S works there, and it does not.
+  const spans: Span[] = [
+    { section: 1, start: 1, end: 5, count: 5, name: null, div: '1' },
+    { section: 2, start: 6, end: 10, count: 0, name: null, div: '6' },
+    { section: 3, start: 11, end: 12, count: 2, name: null, div: '11' },
+    { section: 4, start: 13, end: null, count: 0, name: null, div: '13' },
+  ]
+  const wire = await open(page, { spans, six: 'undeclared' })
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
+  await expect(sectionRow(page)).toContainText('Section 2 of 4')
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  await pickBox(page, 6)
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '13', leaving: '1' }])
+  const note = page.locator('.capture-section-note')
+  await expect(note).toContainText('Sub-box test')
+  await afterPaint(page)
+  await expect(note).not.toContainText('S there puts it back')
+  // The pick of section 2 is still good: it is the empty middle section of three.
+  await pickBox(page, 5)
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+})
+
+test('a second box change while the divider DELETE is in flight does not show the first box\'s removal note on the new box', async ({
+  page,
+}) => {
+  // Leaving box 5 sends the DELETE; the test holds it. Box 2 is the second change, so the note
+  // that the held answer brings belongs to box 5, which is no longer on screen.
+  const second = { ...sixRow('undeclared'), box: 2, bid: 12, name: 'SV commons' }
+  const wire = await open(page, { boxes: [BOX, sixRow('undeclared'), second], six: 'undeclared' })
+  let markInFlight: () => void = () => undefined
+  const inFlight = new Promise<void>((resolve) => {
+    markInFlight = resolve
+  })
+  let releaseAnswer: () => void = () => undefined
+  const release = new Promise<void>((resolve) => {
+    releaseAnswer = resolve
+  })
+  await page.route(/\/boxes\/5\/sections/, async (route: Route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    markInFlight()
+    await release
+    // The route `open()` registered answers it, and records the request.
+    return route.fallback()
+  })
+  await pickBox(page, 6)
+  await inFlight
+  await pickBox(page, 2)
+  await expect(page.locator('.capture-box-val')).toContainText('SV commons')
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  releaseAnswer()
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  await afterPaint(page)
+  await expect(page.locator('.capture-section-note')).not.toContainText('Removed empty')
 })
 
 sealEveryTest()

@@ -2770,10 +2770,46 @@ def _delete_divider(port, box: int, div, marker: bool = True):
     return http_request(port, "DELETE", f"/boxes/{box}/sections?{query}")
 
 
+def _move_in_the_gap(how: str, cid: str):
+    """The change a race row makes in the gap between the early read and the write lock."""
+    def move():
+        if how == "moved within the box in the gap":
+            capture_server.do_move_range(1, _with_range_cids(1, dict(
+                indices=[4], to_box=1, section_end=1,
+                layout_token=Store().read().inventory.layout_token(1))))
+        elif how == "moved out in the gap":
+            capture_server.do_move_cards(
+                1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid]))
+    return move
+
+
+def _delete_divider_with_a_gap(box: int, made, gap):
+    """DELETE the divider with `gap` run once, on the first write lock the close takes. That is
+    after `do_close_section`'s early history read and before its own lock."""
+    store_cls = type(Store())
+    real_write = store_cls.write
+    pending = [gap]
+
+    def write_after_the_gap(self, *args, **kwargs):
+        if pending:
+            pending.pop()()
+        return real_write(self, *args, **kwargs)
+
+    store_cls.write = write_after_the_gap
+    httpd, thread, port = _serve_divider_routes()
+    try:
+        return _delete_divider(port, box, made)
+    finally:
+        store_cls.write = real_write
+        httpd.shutdown()
+        thread.join(timeout=5)
+
+
 def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
     """D010: leaving a box drops its empty last section only when no card was ever behind that
     divider, departed ones included. A sale, a move out, or a move within the box empties the
-    section but keeps it.
+    section but keeps it, and so does a capture undone, or a move or a section move undone
+    before the card is sold. The record of the card's place stays with the box's history.
     The screen asks with `leaving=1`, and the store refuses 409 `divider_built_on`. Without the
     marker the route keeps U's own rule, so U still removes a divider a sale emptied."""
     checks.note("")
@@ -2782,7 +2818,10 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
     def cap(box):
         capture_server.do_capture(capture_payload(box))
 
-    for how in ("sold", "moved out", "moved within the box"):
+    for how in (
+        "sold", "moved out", "moved within the box", "captured, then undone",
+        "moved out and back, then sold", "moved within the box and back, then sold",
+    ):
         with isolated_home():
             capture_server.do_create_box(dict(box=1, name="A"))
             capture_server.do_create_box(dict(box=2, name="B"))
@@ -2790,17 +2829,32 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
                 cap(1)
             made = capture_server.do_open_section(1, dict())["sections"][-1]
             cap(1)
+            cid = cid_at(1, 4)
             if how == "sold":
-                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid_at(1, 4)))
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid))
             elif how == "moved out":
-                capture_server.do_move_cards(
-                    1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid_at(1, 4)]))
-            else:
+                capture_server.do_move_cards(1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid]))
+            elif how == "moved within the box":
                 # Card 4 moves within box 1, to just after card 3: it stands in front of the divider now,
                 # and the record of where it stood behind it is what keeps the divider.
                 capture_server.do_move_range(1, _with_range_cids(1, dict(
                     indices=[4], to_box=1, section_end=1,
                     layout_token=Store().read().inventory.layout_token(1))))
+            elif how == "captured, then undone":
+                # U on the newest capture deletes its record, and no move names the card.
+                capture_server.do_delete_card(1, 4, cid)
+            elif how == "moved out and back, then sold":
+                # The move's own undo puts the card back, and the sale takes it off the shelf.
+                capture_server.do_move_cards(1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid]))
+                capture_server.do_move_card(1, 4, dict(dict(undo=True), cid=cid))
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid))
+            else:
+                # The within-box move undone with its own record, then the sale.
+                moved = capture_server.do_move_range(1, _with_range_cids(1, dict(
+                    indices=[4], to_box=1, section_end=1,
+                    layout_token=Store().read().inventory.layout_token(1))))
+                capture_server.do_undo_section_move({"move": moved["move"]})
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid))
             stored = list(Store().read().inventory.box(1).sections)
             httpd, thread, port = _serve_divider_routes()
             try:
@@ -2851,6 +2905,29 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
             (status, json.loads(body).get("sections")), (200, []),
             "S on an undeclared box, then leaving it: the drop returns the box to no declared sections, `[]`",
         )
+
+    # THE READ UNDER THE LOCK. `do_close_section` reads the box's history before it takes the
+    # store's write lock. A card that stood behind the divider and is moved within the box in
+    # that gap leaves its record only in the move's own event, which the early read has not
+    # seen. The card now stands in front of the divider, so only a read that comes after the
+    # gap can see the record. The hook runs once, on the first write lock the close takes, so
+    # it lands after the early read and before the lock. The controls leave the card where the
+    # write itself sees it: moved out, where its tombstone is the slot the write reads, or left
+    # alone.
+    for how in ("moved within the box in the gap", "moved out in the gap", "nothing moves in the gap"):
+        with isolated_home():
+            capture_server.do_create_box(dict(box=1, name="A"))
+            capture_server.do_create_box(dict(box=2, name="B"))
+            for _ in range(3):
+                cap(1)
+            made = capture_server.do_open_section(1, dict())["sections"][-1]
+            cap(1)
+            status, body, _ = _delete_divider_with_a_gap(
+                1, made, _move_in_the_gap(how, cid_at(1, 4)))
+            checks.equal(
+                (status, error_code(body)), (409, "divider_built_on"),
+                f"a card behind the divider, {how}: the drop refuses, as a read after the move sees the card's place",
+            )
 
 
 def check_leaving_box_drops_typed_ahead(checks: Checks) -> None:
