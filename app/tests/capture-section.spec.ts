@@ -453,10 +453,33 @@ test('leaving a box drops an empty last section no card was ever in, and says S 
   // A DIVIDER FROM AN EARLIER SITTING: the empty section is in the store, not in this screen's
   // memory, so the drop cannot come from something this sitting did.
   await page.reload()
+  // The restored box is on screen before `b` is pressed, so the key reaches the box picker.
+  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
   await pickBox(page, 6)
   await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
-  await expect(page.locator('.capture-section-slot')).toContainText('Box 5')
-  await expect(page.locator('.capture-section-slot')).toContainText('S there puts it back')
+  // The note names the box by its name. A box number is never shown on this screen.
+  const note = page.locator('.capture-section-note')
+  await expect(note).toContainText('Sub-box test')
+  await expect(note).toContainText('S there puts it back')
+})
+
+test('leaving a box whose new last section is empty too does not say S there puts it back', async ({ page }) => {
+  // Sales emptied box 5's section 2, so once section 3 goes, section 2 is the last and empty.
+  // S refuses on an empty last section, so the note must not promise it.
+  const spans: Span[] = [
+    { section: 1, start: 1, end: 5, count: 5, name: null, div: '1' },
+    { section: 2, start: 6, end: 10, count: 0, name: null, div: '6' },
+    { section: 3, start: 11, end: null, count: 0, name: null, div: '11' },
+  ]
+  const wire = await open(page, { spans, six: 'undeclared' })
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  await pickBox(page, 6)
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  const note = page.locator('.capture-section-note')
+  await expect(note).toContainText('Sub-box test')
+  await afterPaint(page)
+  await expect(note).not.toContainText('S there puts it back')
 })
 
 test('leaving a box keeps a named last section, and drops an unnamed one', async ({ page }) => {
@@ -470,8 +493,12 @@ test('leaving a box keeps a named last section, and drops an unnamed one', async
 
 test('leaving a box keeps the section when the server answers 409, and shows no error', async ({ page }) => {
   const wire = await open(page, { closeRefusal: true, six: 'undeclared' })
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
   await pickBox(page, 6)
+  // The assert below runs after the 409 has come back, so an error shown for it would be on screen.
+  await answered
   await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  await afterPaint(page)
   await expect(page.locator('.capture-refused')).toHaveCount(0)
   // The section is still there when the operator returns to box 5.
   await pickBox(page, 5)
@@ -494,7 +521,8 @@ test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change 
 })
 
 test('leaving a box after S on an undeclared box takes the S divider back, and the box holds no declared section', async ({ page }) => {
-  const wire = await open(page, { six: 'undeclared' })
+  // Box 5's last section is named, so leaving box 5 sends nothing and only box 6's divider goes.
+  const wire = await open(page, { spans: lastNamed('Overflow'), six: 'undeclared' })
   const posts: { section?: string }[] = []
   page.on('request', (r) => {
     if (r.method() === 'POST' && /\/capture$/.test(r.url())) posts.push(r.postDataJSON() as { section?: string })

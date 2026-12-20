@@ -834,6 +834,42 @@ for (const width of [1440, 820]) {
   })
 }
 
+/* S21 THE SECTION NOTE HOLDS ITS ROOM (D313). The note under the Section button is drawn two lines tall, always, so a
+ * note that lands after a box change moves neither the Section button above it nor the Review button below. The empty last
+ * section that leaving a box drops cannot be asked for headless, so this sets a note into its slot the way S20 sets the undo
+ * note, and reads the two buttons with the slot empty and then filled. */
+for (const width of [1440, 820]) {
+  test(`L3 S21: the Section and Review buttons hold still when the section note appears, at ${width}`, async ({ page }) => {
+    // Box 2 is not empty: its next card is 5. The screen reads that from the status answer.
+    await page.route(/\/status$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...JSON.parse(STATUS_OK), next_index: { '2': 5 } }) }),
+    )
+    await setViewport(page, { width, height: 1000 })
+    await page.goto(screen('capture'))
+    await expect(page.locator('.capture-section > button')).toBeVisible()
+    // Review is drawn only once a box with cards is on screen, so the case picks one.
+    await page.keyboard.press('b')
+    await expect(page.locator('.capture-opt', { hasText: 'SV commons' }), 'the picker lists box 2 by name').toBeVisible()
+    await page.keyboard.type('2')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.capture-box-val'), 'box 2 is on screen').toContainText('SV commons')
+    await expect(page.locator('.capture-onward > button'), 'Review is drawn for box 2').toBeVisible()
+    await settleFonts(page)
+    await settleMotion(page)
+    const parts = ['.capture-section > button', '.capture-onward > button'] as const
+    const empty = await boxes(page, parts)
+    expect(empty['.capture-onward > button'], 'Review is drawn for this box').not.toBe('absent')
+    await page.locator('.capture-section-note').evaluate((slot) => {
+      // The drop's own note, as the screen draws it: a quiet line, its box name, and the S sentence.
+      slot.innerHTML =
+        '<p class="capture-quiet">Removed empty <span class="capture-inline-label"><span class="capture-list-part">Section 3</span>' +
+        '<span class="capture-list-part" data-typed>Sub-box test</span></span>. <kbd class="bn-kbd">S</kbd> there puts it back. Pull its divider.</p>'
+    })
+    await afterPaint(page)
+    expect(await boxes(page, parts), 'the Section and Review buttons, with the note filled').toEqual(empty)
+  })
+}
+
 // L2 shell
 /* THE SHELL AND GLOBAL CAUSES OF SHAKE (docs/specs/stability.md classes D, F, G, H, I). Each case
    is red on the code it guards and green after the fix. The browser is the check: a static scan

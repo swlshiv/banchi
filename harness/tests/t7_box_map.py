@@ -2772,7 +2772,8 @@ def _delete_divider(port, box: int, div, marker: bool = True):
 
 def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
     """D010: leaving a box drops its empty last section only when no card was ever behind that
-    divider, departed ones included. A sale or a move-out empties the section but keeps it.
+    divider, departed ones included. A sale, a move out, or a move within the box empties the
+    section but keeps it.
     The screen asks with `leaving=1`, and the store refuses 409 `divider_built_on`. Without the
     marker the route keeps U's own rule, so U still removes a divider a sale emptied."""
     checks.note("")
@@ -2781,7 +2782,7 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
     def cap(box):
         capture_server.do_capture(capture_payload(box))
 
-    for how in ("sold", "moved out"):
+    for how in ("sold", "moved out", "moved within the box"):
         with isolated_home():
             capture_server.do_create_box(dict(box=1, name="A"))
             capture_server.do_create_box(dict(box=2, name="B"))
@@ -2791,9 +2792,15 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
             cap(1)
             if how == "sold":
                 capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid_at(1, 4)))
-            else:
+            elif how == "moved out":
                 capture_server.do_move_cards(
                     1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid_at(1, 4)]))
+            else:
+                # Card 4 moves within box 1, to just after card 3: it stands in front of the divider now,
+                # and the record of where it stood behind it is what keeps the divider.
+                capture_server.do_move_range(1, _with_range_cids(1, dict(
+                    indices=[4], to_box=1, section_end=1,
+                    layout_token=Store().read().inventory.layout_token(1))))
             stored = list(Store().read().inventory.box(1).sections)
             httpd, thread, port = _serve_divider_routes()
             try:
