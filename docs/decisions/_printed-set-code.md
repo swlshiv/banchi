@@ -19,6 +19,7 @@ Plan: docs/specs/multi-game.md#12-the-printed-set-code (python)
   carries it.
 - The code is its own field, never the set hint. The Riftbound `set_aliases` rows in `pipeline/games.py` are the one table. The join takes
   an exact hit only: no prefix and no abbreviation rule, because small print misreads by one letter.
+- The codes are rows of `set_aliases`, so a typed hint reads them too. No typed answer differs on the fixture's set names.
 - A blank or unknown code, or one that names no candidate set, leaves the card `set_ambiguous` with every candidate.
 - A set hint and a code that name different sets send the card to review.
 - A candidate set that the table does not name is a promo or bundle set. It can print the same code, so the code
