@@ -2,7 +2,13 @@
 
 ## Already planned, and what it needs
 
-- Auto-remove an empty last section on leaving the box. It departs from D10 (inventory positions), where a divider stays until `U`. It cannot run on a tab close, so idea 8 is its way back and its backstop.
+- Auto-remove an empty last section on leaving the box. Plan, revised after a refuter:
+  - Fire from `chooseBox` only, after `refuseWhileSaving`, when the box changes. `clearSetup` promises the store is untouched.
+  - Call `closeSection`. The server's 409 stays the judge. A named section stays.
+  - One line in `sectionNote` names the box left and says `S` there puts it back. Extend the D313 case in `app/tests/capture-section.spec.ts`.
+  - The box is read from the store, so a closed tab only delays the removal until the box is next left.
+  - Open: which empty sections go. Proposed: only one with no record behind it, departed ones included, which needs a server check. D294 (the divider order key) keeps an empty section until the operator drops it, so this departs from D294 and D10 (inventory positions). A divider typed ahead of the fill would also go. Whether a range move leaves a record is not traced.
+  - Tests in the same spec: leave a box with an empty last section after a reload, expect the delete and the line; a section a sale emptied, a named one and a 409, expect it kept.
 - Ask for a new section after more than 10 cards and a pause. It calls `doSection`, so idea 4 comes first. The line has its own reserved place (D313, nothing moves unless moved).
 
 ## Ideas, by harm over effort
@@ -36,7 +42,7 @@ Each test fails on the code above.
 
 ## Open picks
 
-- Auto-remove: add only the idea 8 control, not a prompt on next open. The control covers the closed tab.
+- Auto-remove: only a section no card was ever in.
 - Idea 1: a halt, not a note.
 - Idea 3: record the pull, not only a warning.
 
