@@ -560,8 +560,8 @@ _CODE_USER_TEXT_WITH_CROPS = (
 # settle a key that a promo or bundle set also answers.
 #
 # ONE FIELD WAS CONSIDERED FOR THESE SCHEMAS AND IS DELIBERATELY ABSENT. It is recorded here
-# rather than left to be re-invented, and needs the owner's ruling before anyone adds it,
-# because it is new surface area rather than a wiring detail:
+# rather than left to be re-invented, because it is new surface area rather than a wiring
+# detail:
 #
 #   `art_treatment`      OPEN, AND IT IS THE OWNER'S CALL. One Piece's collisions are the
 #                        argument: 197 of 395 distinct printed codes map to 2-3 products,
