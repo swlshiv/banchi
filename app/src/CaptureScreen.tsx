@@ -106,8 +106,7 @@ const SECTION_FRONT_KEY = ']'
  *  which wraps inside a one-letter cap's fixed width and reads as a stray bracket. */
 const SECTION_STEP_KEYS: readonly [string, string] = [SECTION_BACK_KEY, SECTION_FRONT_KEY]
 /** Why a stored pick was dropped. Each must fit the Section row's second line whole. */
-const STALE_PICK_NOTE: Record<'expired' | 'gone', string> = {
-  expired: 'Your pick expired.',
+const STALE_PICK_NOTE: Record<'gone', string> = {
   gone: 'Your pick is gone.',
 }
 
@@ -318,6 +317,8 @@ type Halt =
       ordinal: number | null
       name: string | null
       keepDiv: string | null
+      /** The pick's own clock ran out (D300). Nothing was refused, so the copy names the expiry. */
+      expired?: boolean
     }
 
 /** What the next undo would delete. `label` is null for a card captured before this session
@@ -2127,6 +2128,35 @@ export function CaptureScreen() {
     [],
   )
 
+  /** AN EXPIRED PICK STOPS CAPTURE (D300): the sitting ended, so the screen asks which section
+   *  the next card goes to rather than filing it somewhere the operator did not choose. The same
+   *  halt a re-space raises, so its two buttons are the only way past. The key may still be good,
+   *  so "Keep" offers it; a bad key is caught by the server's own refusal afterwards. */
+  const haltOnExpiredPick = useCallback(
+    (forBox: number, forBid: number | null, stored: SectionPick) => {
+      const span = sectionsDetail.find((entry) => entry.div === stored.div)
+      forgetSectionPick(sectionPickKey(forBox, forBid))
+      setSelectedDiv(null)
+      setSectionPickNote(null)
+      setHalt((prev) =>
+        prev !== null
+          ? prev
+          : {
+              where: 'section',
+              code: null,
+              text: 'Your pick expired.',
+              box: forBox,
+              bid: forBid,
+              ordinal: span?.section ?? null,
+              name: span?.name ?? null,
+              keepDiv: span?.div ?? null,
+              expired: true,
+            },
+      )
+    },
+    [sectionPickKey, sectionsDetail],
+  )
+
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
   useEffect(() => {
     if (box === null) {
@@ -2153,12 +2183,16 @@ export function CaptureScreen() {
       return
     }
     // GONE AND EXPIRED READ DIFFERENTLY (finding 5) — "gone" names a key a re-space took away
-    // or repointed; "expired" names the sitting itself ending, with the key possibly still
-    // good. Neither is a certainty about the other, so the sentence never claims one for both.
+    // or repointed and shows a note; "expired" names the sitting itself ending and stops
+    // Capture until the operator chooses (D300).
+    if (verdict === 'expired') {
+      haltOnExpiredPick(box, boxBid, stored)
+      return
+    }
     forgetSectionPick(key)
     setSelectedDiv(null)
     setSectionPickNote(STALE_PICK_NOTE[verdict])
-  }, [box, boxBid, boxesSeen, layoutToken, pickVerdict, sectionPickKey, sectionsDetail])
+  }, [box, boxBid, boxesSeen, haltOnExpiredPick, layoutToken, pickVerdict, sectionPickKey, sectionsDetail])
 
   /** WHICH SECTION THE PICK NAMES, RIGHT NOW — `null` (the default) resolves to the last
    *  section for every read below, so a screen that has never picked anything still draws a
@@ -3380,10 +3414,14 @@ export function CaptureScreen() {
     if (box !== null && selectedDiv !== null) {
       const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
       const verdict = stored === undefined ? 'gone' : pickVerdict(stored, sectionsDetail, layoutToken)
+      if (verdict === 'expired' && stored !== undefined) {
+        haltOnExpiredPick(box, boxBid, stored)
+        return
+      }
       if (verdict !== 'fresh') {
         forgetSectionPick(sectionPickKey(box, boxBid))
         setSelectedDiv(null)
-        setSectionPickNote(STALE_PICK_NOTE[verdict])
+        setSectionPickNote(STALE_PICK_NOTE[verdict === 'expired' ? 'gone' : verdict])
         return
       }
     }
@@ -3617,6 +3655,7 @@ export function CaptureScreen() {
     layoutToken,
     patchOnHand,
     patchSectionCount,
+    haltOnExpiredPick,
     pickVerdict,
     product,
     rarityClaim,
@@ -4881,12 +4920,16 @@ export function CaptureScreen() {
             </span>
             <div className="capture-halt-text">
               <h2 className="capture-halt-title">
-                {halt.ordinal === null
+                {halt.expired === true
+                  ? 'Captures stopped — your section pick expired.'
+                  : halt.ordinal === null
                   ? 'Captures stopped — that section is gone.'
                   : `Captures stopped — section ${halt.ordinal}${halt.name === null ? '' : ` (${halt.name})`} changed after a re-space.`}
               </h2>
               <p className="capture-halt-message">
-                Nothing was written. Choose where the next capture goes, then resume.
+                {halt.expired === true
+                  ? 'No photo was taken. Choose where the next capture goes, then resume.'
+                  : 'Nothing was written. Choose where the next capture goes, then resume.'}
               </p>
             </div>
             <div className="bn-actions-stack">
