@@ -77,7 +77,7 @@ this folder are named `<view>-<width>-<theme>.png`, and the extra state shots ad
    Chrome's key with no question. No Stop control: the wait is macOS's own dialog, and its Deny ends the run.
    Pick: as drawn.
 
-8. **Saved has two outcomes, as the CLI has** (`_verify` in `cli/cmd_session.py`).
+8. **Saved has two outcomes, as the CLI has** (`server/tcg_session.py` `verify`).
    - Accepted: the ok notice, "Saved. TCGplayer accepted the new sign-in.", and the profile it came from.
    - Not confirmed: a host sent a web page, not data (DEBT134, no login-page sample). The info notice says it was
      saved but not confirmed, and to sign in again if the next read is refused.
