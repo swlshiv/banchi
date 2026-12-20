@@ -4071,6 +4071,97 @@ test('the box claim sends only the switched-on fields, over only the cards picke
   expect(put?.body).toEqual({ set_hint: 'SV09', indices: [1, 2], cid: [NO_CID, NO_CID] })
 })
 
+/* The sentence the server gives when a ticked place holds another card (`server/capture_server.py`'s `_aim_refusal`, with a sample place). */
+const CLAIM_CHANGED_SENTENCE =
+  'ME01 commons, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
+const TICKED_1 = 'a1'.repeat(32)
+const TICKED_2 = 'a2'.repeat(32)
+const CHANGED_1 = 'b1'.repeat(32)
+/* A copy of a fixture card at `key` that names its cid, which `card()` leaves off. */
+function withCid(cards: Cards, key: string, cid: string): ReturnType<typeof card> {
+  const row = cards[key]
+  if (row === undefined) throw new Error(`no fixture card at ${key}`)
+  return { ...row, cid }
+}
+
+test('a ticked card keeps the cid it was ticked on: a card that changed under the sheet refuses the whole claim, on every press', async ({
+  page,
+}) => {
+  /* The sheet draws the box as the page last read it. A card that changes on the server after a tick is not the
+     card the person ticked, so the claim names the cid the tick was made on. The refused press reads the box again,
+     which draws the new card at position 1; the next press still names the ticked cid, and the server refuses it
+     until the person ticks that position again. */
+  const store: Store = {
+    ...STORE,
+    cards: { ...CARDS, '2/1': withCid(CARDS, '2/1', TICKED_1), '2/2': withCid(CARDS, '2/2', TICKED_2) },
+  }
+  const wire = await open(page, BOXES, store)
+  /* The server's aim on a claim: each cid named must be the one the box holds at that index, or nothing is written. */
+  await page.route(/\/inventory\/2$/, async (route) => {
+    const request = route.request()
+    if (request.method() !== 'PUT') return route.fallback()
+    const body = request.postDataJSON() as { indices: number[]; cid: string[] }
+    wire.push({ method: 'PUT', path: new URL(request.url()).pathname, body })
+    const changed = body.indices.some(
+      (index, at) => (store.cards[`2/${index}`] as { cid?: string } | undefined)?.cid !== body.cid[at],
+    )
+    if (changed) {
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'card_changed', message: CLAIM_CHANGED_SENTENCE } }),
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        box: 2,
+        eligible: 2,
+        applied: 2,
+        unchanged: 0,
+        skipped_terminal: 2,
+        skipped: [{ index: 4, state: 'sold' }],
+        sidecars_rewritten: 2,
+      }),
+    })
+  })
+
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  const picker = page.locator('.bn-set-picker')
+  await picker.getByRole('button', { name: 'Some cards' }).click()
+  await picker.getByRole('button', { name: 'None' }).click()
+  const cards = page.locator('.bn-set-picker-card input')
+  await cards.nth(0).check()
+  await cards.nth(1).check()
+
+  /* The card at position 1 changes on the rig after the sheet drew it. Nothing has read the box again yet. */
+  store.cards['2/1'] = withCid(store.cards, '2/1', CHANGED_1)
+  await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+  const apply = page.getByRole('button', { name: /^Apply to/ })
+  const puts = () => wire.filter((sent) => sent.method === 'PUT')
+
+  await apply.click()
+  await expect(page.getByText(CLAIM_CHANGED_SENTENCE).first(), 'the refusal reaches the person, as the server words it').toBeVisible()
+  expect(puts()[0]?.body, 'the first press names each card by the cid it was ticked on').toEqual({
+    set_hint: 'SV09',
+    indices: [1, 2],
+    cid: [TICKED_1, TICKED_2],
+  })
+
+  await apply.click()
+  await expect.poll(() => puts().length, 'the second press reaches the server').toBe(2)
+  expect(puts()[1]?.body, 'the second press still names the cid each card was ticked on, not the one now at position 1').toEqual({
+    set_hint: 'SV09',
+    indices: [1, 2],
+    cid: [TICKED_1, TICKED_2],
+  })
+  await expect(page.locator('.boxops-receipt'), 'nothing was written, so no receipt').toHaveCount(0)
+})
+
 test('Claims can fix one departed card alone, and Move never lists it', async ({ page }) => {
   const wire = await open(page)
   await openBoxOps(page)
