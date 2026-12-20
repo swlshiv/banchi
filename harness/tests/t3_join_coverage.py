@@ -53,6 +53,7 @@ Replace it the day a two-set export is committed.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import time
@@ -3276,8 +3277,156 @@ def run() -> Result:
     _check_widen_scoped_to_named_reasons(c)
     _check_near_mint_candidates(c)
     _check_number_row_name_crosscheck(c)
+    _check_set_code_table_is_the_named_five(c)
+    _check_set_code_settles_on_each_table_code(c)
+    _check_set_code_misprint_never_settles(c)
+    _check_set_code_never_settles_a_promo_pair(c)
+    _check_set_code_breaks_a_tie_only_without_conflict(c)
 
     return c.result()
+
+
+# --- THE PRINTED SET CODE (D333) -------------------------------------------
+#
+# The paid read may copy the letters printed on a Riftbound card. The join reads them only to
+# break a set tie, by an exact hit on the Riftbound `set_aliases` table. The five codes below
+# are the owner's named set list, written out here so a reader sees them in the test. The
+# table is held equal to them, so a code added to the table without a case here fails.
+#
+# `set_code` goes on a card only where `IdentifiedCard` has the field. On a build without it a
+# case fails as a named assert, never as a TypeError, so the red names the behaviour.
+PRINTED_SET_CODES = {
+    "SFD": "Spiritforged",
+    "UNL": "Unleashed",
+    "VEN": "Vendetta",
+    "OGN": "Origins",
+    "RAD": "Radiance",
+}
+RUNE_SETS = ("Spiritforged", "Unleashed", "Vendetta")  # the three sets Calm Rune (R02a) prints in
+PROMO_SET = "Riftbound Organized Play Promotional Cards"
+SET_CODE_FIELD = "set_code" in {field.name for field in dataclasses.fields(join.IdentifiedCard)}
+
+
+def _rune_card(number="R02a", code=None, hint=None):
+    """Calm Rune as the paid read hands it over, with the printed code where the build has one."""
+    extra = {"set_code": code} if SET_CODE_FIELD else {}
+    return join.IdentifiedCard(
+        position=join.Position(box=BOX, index=390),
+        name="Calm Rune", number=number, printed_total=None,
+        set_hint=hint, photo=f"captures/box{BOX}/0390.jpg",
+        confidence="high", game="riftbound", **extra,
+    )
+
+
+def _rune_outcome(catalog, card):
+    """Whether the card is still ambiguous, and the sets still on offer. Those are the asserts."""
+    found = catalog.candidates(card)
+    return found.set_ambiguous, tuple(sorted({row[tcgcsv.SET_COLUMN] for row in found.rows}))
+
+
+def _relabeled_rune_catalog():
+    """SYNTHETIC: the fixture with Calm Rune (R02a)'s Unleashed and Vendetta printings relabeled
+    Origins and Radiance. The committed fixture prints R02a in neither set, so the OGN and RAD
+    codes can settle only on a catalog built this way. Every other row stays as the export has it.
+    """
+    export = tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE)
+    moved = {"Unleashed": "Origins", "Vendetta": "Radiance"}
+    rows = tuple(
+        dict(row, **{tcgcsv.SET_COLUMN: moved[row[tcgcsv.SET_COLUMN]]})
+        if row[tcgcsv.NUMBER_COLUMN] == "R02a" and row[tcgcsv.SET_COLUMN] in moved
+        else row
+        for row in export.rows
+    )
+    return join.Catalog.from_export(tcgcsv.Export(header=export.header, rows=rows), "riftbound")
+
+
+def _check_set_code_table_is_the_named_five(c: Checks) -> None:
+    """The copy above is the one the owner named. The table is its home, and a check keeps the
+    copy equal to it (decision copied-lists-fail)."""
+    c.equal(
+        games.get("riftbound")["set_aliases"],
+        PRINTED_SET_CODES,
+        "the Riftbound code table holds exactly the five codes this test names",
+    )
+
+
+def _check_set_code_settles_on_each_table_code(c: Checks) -> None:
+    fixture = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+    # SCOPE FIRST: the codes below only mean something if, with no code, the card is still a tie.
+    c.equal(
+        _rune_outcome(fixture, _rune_card(code=None)),
+        (True, RUNE_SETS),
+        "with no printed code, Calm Rune (R02a) is set_ambiguous across all three sets",
+    )
+    for code, name in (("SFD", "Spiritforged"), ("UNL", "Unleashed"), ("VEN", "Vendetta")):
+        c.equal(
+            _rune_outcome(fixture, _rune_card(code=code)),
+            (False, (name,)),
+            f"Calm Rune (R02a) with printed code {code} settles to {name}",
+        )
+    relabeled = _relabeled_rune_catalog()
+    for code, name in (("OGN", "Origins"), ("RAD", "Radiance")):
+        c.equal(
+            _rune_outcome(relabeled, _rune_card(code=code)),
+            (False, (name,)),
+            f"Calm Rune (R02a) with printed code {code} settles to {name} (relabeled rows)",
+        )
+
+
+def _check_set_code_misprint_never_settles(c: Checks) -> None:
+    fixture = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+    for code, why in (
+        ("", "a blank code"),
+        ("VEM", "a misprint of VEN"),
+        ("UNI", "a misprint of UNL"),
+        ("XYZ", "a code no set prints"),
+        ("OGN", "the code of Origins, which prints no R02a"),
+        ("RAD", "the code of Radiance, which prints no R02a"),
+    ):
+        c.equal(
+            _rune_outcome(fixture, _rune_card(code=code)),
+            (True, RUNE_SETS),
+            f"Calm Rune (R02a) with {why} ({code!r}) stays set_ambiguous with every candidate",
+        )
+
+
+def _check_set_code_never_settles_a_promo_pair(c: Checks) -> None:
+    fixture = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+    c.equal(
+        _rune_outcome(fixture, _rune_card("R02b", "UNL")),
+        (True, tuple(sorted(("Unleashed", PROMO_SET)))),
+        "R02b with UNL stays ambiguous between Unleashed and the Organized Play promos: the code "
+        "drops Spiritforged, which it does not name, and settles nothing beside the promo set",
+    )
+    c.equal(
+        _rune_outcome(fixture, _rune_card("R02b", "VEN")),
+        (True, tuple(sorted(("Spiritforged", "Unleashed", PROMO_SET)))),
+        "R02b with VEN, a set that prints no R02b, changes nothing",
+    )
+
+
+def _check_set_code_breaks_a_tie_only_without_conflict(c: Checks) -> None:
+    fixture = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+    c.equal(
+        _rune_outcome(fixture, _rune_card(code="VEN", hint="Vendetta")),
+        (False, ("Vendetta",)),
+        "a hint that names the code's own set settles to it",
+    )
+    c.equal(
+        _rune_outcome(fixture, _rune_card(code="VEN", hint="Unleashed")),
+        (True, RUNE_SETS),
+        "a hint and a code that name different sets face a human, across every candidate",
+    )
+    c.equal(
+        _rune_outcome(fixture, _rune_card(code="VEN", hint="Origins")),
+        (True, RUNE_SETS),
+        "a hint that names no candidate set, with a code, stays ambiguous",
+    )
+    c.equal(
+        _rune_outcome(fixture, _rune_card(hint="Unleashed")),
+        (False, ("Unleashed",)),
+        "control: the hint alone settles exactly as it did before the code existed",
+    )
 
 
 def _check_rank_by_claims(c: Checks) -> None:

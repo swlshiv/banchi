@@ -354,6 +354,7 @@ def identified(
         detected_finish=run_resolve._detected(card.detected_finish, game),
         photo=card.photo,
         set_hint=card.set_hint,
+        set_code=card.read_set_code,
         game=game,
         rarity_claim=run_resolve._rarity_claim(card.rarity_claim),
         # OFF THE CARD, WITH NO FALLBACK — the docstring's rule applied to the fifth field.

@@ -685,6 +685,9 @@ class Card:
     read_name: Optional[str] = None
     read_number: Optional[str] = None
     read_printed_total: Optional[str] = None
+    # The set code printed on the card, as the paid read saw it (D333). Riftbound
+    # only. Replaced whole by the next identification, as `detected_finish` is.
+    read_set_code: Optional[str] = None
     sku: Optional[str] = None
     condition: Optional[str] = None
     # THE SET, AS THE CATALOGUE NAMES IT (D213).
@@ -2632,9 +2635,10 @@ class Inventory:
         run: Optional[str] = None,
         detected_finish: Optional[str] = None,
         read_disputes: Optional[bool] = None,
+        set_code: Optional[str] = None,
     ) -> None:
         """One identification. Writes the EVIDENCE (`read_name`, `read_number`,
-        `read_printed_total`, `confidence`, `detected_finish`) unconditionally — an
+        `read_printed_total`, `confidence`, `detected_finish`, `read_set_code`) unconditionally — an
         identification REPLACES the reading, it does not merge into it — and writes the
         IDENTITY (`name`, `number`, `printed_total`) only where nothing else is answering
         for it (docs/specs/identity-follows-sku.md §4.2: "On a card with no SKU the
@@ -2668,6 +2672,7 @@ class Inventory:
         # defect this field was added to remove. Defaulted so `codes/scan.py` says that by
         # saying nothing.
         card.detected_finish = detected_finish
+        card.read_set_code = set_code
         if card.identity_source != IDENTITY_SKU:
             card.name = name
             card.number = number

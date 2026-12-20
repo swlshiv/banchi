@@ -149,6 +149,8 @@ The owner's rulings, in plain words:
 
 - Undo lasts from the history, with no time limit.
 - A press that cannot be undone gets no confirm, with one exception (Q2).
+- A one-card price change asks first and also offers Undo, because it changes what buyers pay (D273,
+  one press sends listings live).
 - An undo lasts until the next step is built on it. The owner chose the recommended option.
 - Capture mistakes are the largest source of pain, at 50%. Marking the wrong card sold is 30%. A wrong
   review answer is 20%.
@@ -161,7 +163,8 @@ an ordinary action.
 - A clock limits nothing. A toast fades, and the undo does not.
 - "Built on" limits both paths.
 - "Never ask" holds everywhere except one press. A press that cannot be undone gets an undo instead. The one
-  exception is "undo just N" on the capture strip (Q2). It keeps its confirm and stays permanent.
+  exception is "undo just N" on the capture strip (Q2). It keeps its confirm and stays permanent. A one-card
+  price change is outside this rule: it asks first and has an Undo.
 
 | Action | Built on when | The fix after that |
 |---|---|---|
