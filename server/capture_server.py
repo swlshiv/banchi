@@ -386,6 +386,9 @@ from server import pipeline_routes  # noqa: E402
 # (`D273`). Its own module for `tcg_import.py`'s reason: it can
 # change what buyers see, so its promises are written once, beside it.
 from server import send_routes  # noqa: E402
+
+# The Session button's routes: the TCGplayer sign-in saved from a press, and taken back.
+from server import session_routes  # noqa: E402
 # The shipping seam, below the line for the same reason and by the same rule (D61). It opens
 # no socket and holds no key, but it does hold a buyer's ADDRESS in memory for half an hour,
 # which is its own boundary worth keeping in one file rather than inlined here.
@@ -16405,7 +16408,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             if changes:
                 files.mark_activity()
         except BadRequest as exc:
-            self._fail(exc.status, exc.code, str(exc))
+            self._fail(exc.status, exc.code, str(exc), exc.data)
         except codes_routes.CodesRefusal as exc:
             self._fail(exc.status, exc.code, str(exc))
         except pipeline_routes.PipelineRefusal as exc:
@@ -16534,6 +16537,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
             path = parsed.path.rstrip("/") or "/"
             if path == "/status":
                 return self._json(HTTPStatus.OK, do_status())
+            if path == "/session":
+                return self._json(
+                    HTTPStatus.OK, session_routes.do_status(self.client_address[0], self.headers)
+                )
             if path == "/inventory":
                 return self._json(HTTPStatus.OK, do_inventory())
             # D192's per-box read. Same regex object `do_PUT` already uses for
@@ -17106,6 +17113,22 @@ class CaptureHandler(BaseHTTPRequestHandler):
             if path == "/boxes":
                 status, body = do_create_box(self._body())
                 return self._json(status, body)
+            # THE TCGPLAYER SIGN-IN, saved from a press. Both routes answer on the Mac only
+            # (`server/session_routes.py` `on_mac`). The undo carries no body.
+            if path == "/session/save":
+                return self._json(
+                    HTTPStatus.OK,
+                    session_routes.do_save(
+                        self.server, self.client_address[0], self.headers, self._body()
+                    ),
+                )
+            if path == "/session/undo":
+                if (self.headers.get("Content-Length") or "0") != "0":
+                    self._body()  # read and ignored, so the socket closes clean
+                return self._json(
+                    HTTPStatus.OK,
+                    session_routes.do_undo(self.server, self.client_address[0], self.headers),
+                )
             # An exact string, matched before the position regex it shares a prefix with —
             # for the reader, not for correctness: `_REVIEW_ANSWER_RE` admits digits only,
             # so `group-answer` could never reach it.
@@ -17898,6 +17921,10 @@ class CaptureServer(ThreadingHTTPServer):
     """
 
     request_queue_size = 128
+
+    #: What `POST /session/undo` puts back: held in this process's memory and nowhere else
+    #: (`server/session_routes.py`).
+    session_undo = None
 
     def server_bind(self) -> None:
         """Bind and listen without asking DNS anything.

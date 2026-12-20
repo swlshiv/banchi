@@ -443,7 +443,7 @@ def _check_response(status: int, headers: dict, url: str) -> Optional[str]:
             print(f"export: {COOKIE_ENV} has expired", file=sys.stderr, flush=True)
             raise FetchRefusal(
                 "tcg_session_expired",
-                "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again, copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was written." + portal_http.SESSION_HINT,
+                "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written." + portal_http.SESSION_HINT,
             )
         if not location:
             raise FetchRefusal(
