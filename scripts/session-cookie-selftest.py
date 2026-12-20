@@ -79,6 +79,7 @@ loopback port. They import no route module, so a route that is not there fails a
   S22 the save time is stored under the store home and reported in days, floored
   S23 an unexpected error names its class and carries no value
   S24 a save by `./banchi session` is reported by the button's status
+  S25 the Mac's own LAN address, through its LAN name, is the Mac and may save; another device, a forwarded save and a foreign origin are refused
 
 EVERY FIXTURE IS SYNTHETIC: a Chrome cookie file built here, a Keychain password made up for the
 run, and a clock fixed at NOW. Both hosts are replaced with fakes, and the clipboard and the
@@ -103,6 +104,7 @@ import types
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
+from unittest import mock
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -1686,6 +1688,81 @@ def a_save_from_the_command_is_reported_by_the_button() -> None:
             _, seen = call(ctx, port, "GET", "/session")
         ok(seen.get("saved_days_ago") == 3, "a save by the command reads three days ago through the button's status", f"{seen.get('saved_days_ago')!r}")
         ok(not leaks(text, written_header(ctx)), "the command's own output carries no cookie value and no full header", "")
+
+
+# S25: the Mac reached at its own LAN address, through the LAN name its browser sends. The route is told
+# what this Mac's addresses are through `session_routes.own_addresses`; the other device is a documentation
+# address, never this Mac's.
+OWN_LAN_ADDRESS = "198.51.100.7"
+OTHER_DEVICE = "192.0.2.50"
+LAN_HOST = LAN_ORIGIN.split("//", 1)[1]  # banchi.lan:8000, the Host the LAN name sends
+
+
+@case("S25")
+def the_macs_own_lan_address_through_its_lan_name_is_the_mac_and_may_save() -> None:
+    from server import capture_server, session_routes
+
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        os.environ[capture_server.ORIGINS_ENV] = LAN_ORIGIN  # the write gate admits the LAN origin, as in S20
+        ok(
+            LAN_ORIGIN in capture_server.allowed_origins(),
+            "the write gate admits the LAN origin, so each refusal below is the route's own",
+            "",
+        )
+        before = ctx.env.read_bytes()
+        with mock.patch.object(session_routes, "own_addresses", create=True, new=lambda: (OWN_LAN_ADDRESS,)):
+            with running(ctx, OWN_LAN_ADDRESS) as port:
+                _, seen = call(ctx, port, "GET", "/session", extra={"Host": LAN_HOST})
+                ok(
+                    seen.get("on_mac") is True,
+                    "a request from this Mac's own LAN address, through its LAN name, is the Mac",
+                    f"on_mac {seen.get('on_mac')!r}",
+                )
+                status, body = call(
+                    ctx, port, "POST", "/session/save", payload={}, origin=LAN_ORIGIN, extra={"Host": LAN_HOST}
+                )
+                ok(
+                    status == 200 and body.get("state") == "saved",
+                    "and its save answers 200 saved",
+                    f"status {status}, state {body.get('state')!r}",
+                )
+                ok(ctx.env.read_bytes() != before, "and writes the sign-in to .env", "")
+                written = ctx.env.read_bytes()
+
+                status, body = call(
+                    ctx,
+                    port,
+                    "POST",
+                    "/session/save",
+                    payload={},
+                    origin=LAN_ORIGIN,
+                    extra={"Host": LAN_HOST, "X-Forwarded-For": "203.0.113.9"},
+                )
+                ok(
+                    status == 403 and error_of(body).get("code") == "not_the_mac",
+                    "a save from this Mac's own address that carries a forwarded header is refused",
+                    f"status {status}, code {error_of(body).get('code')!r}",
+                )
+                with spy(ctx, "read_chrome") as reads, spy(ctx, "choose_profile") as choices:
+                    status, _ = call(
+                        ctx, port, "POST", "/session/save", payload={}, origin=ALIEN_ORIGIN, extra={"Host": LAN_HOST}
+                    )
+                ok(
+                    status == 403 and not reads and not choices,
+                    "a save from a foreign origin is refused and reads no Chrome folder",
+                    f"status {status}",
+                )
+            with running(ctx, OTHER_DEVICE) as port:
+                _, seen = call(ctx, port, "GET", "/session", extra={"Host": LAN_HOST})
+                status, body = call(
+                    ctx, port, "POST", "/session/save", payload={}, origin=LAN_ORIGIN, extra={"Host": LAN_HOST}
+                )
+            ok(
+                seen.get("on_mac") is False and status == 403 and error_of(body).get("code") == "not_the_mac",
+                "another device at a LAN address, through the same LAN name, is not the Mac and is refused",
+                f"on_mac {seen.get('on_mac')!r}, status {status}",
+            )
+        ok(ctx.env.read_bytes() == written, "the refused requests wrote nothing after the allowed save", "")
 
 
 def main(argv: List[str]) -> int:
