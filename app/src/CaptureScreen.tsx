@@ -2135,7 +2135,8 @@ export function CaptureScreen() {
   const haltOnExpiredPick = useCallback(
     (forBox: number, forBid: number | null, stored: SectionPick) => {
       const span = sectionsDetail.find((entry) => entry.div === stored.div)
-      forgetSectionPick(sectionPickKey(forBox, forBid))
+      // The stored pick stays until the operator answers (Keep or Use re-write it): a box
+      // switch or an earlier halt then cannot lose the stop, and a later press finds it again.
       setSelectedDiv(null)
       setSectionPickNote(null)
       setHalt((prev) =>
@@ -2259,6 +2260,10 @@ export function CaptureScreen() {
   const touchSectionPick = useCallback(
     (div: string, token: string | null) => {
       if (box === null) return
+      // An expired pick is never revived by a late answer (D300): only a press on the halt
+      // re-stamps it.
+      const held = storedSectionPicks()[sectionPickKey(box, boxBid)]
+      if (held !== undefined && Date.now() - held.at > GAP_MINUTES * 60_000) return
       rememberSectionPick(sectionPickKey(box, boxBid), { div, at: Date.now(), token })
     },
     [box, boxBid, sectionPickKey],
@@ -3409,11 +3414,20 @@ export function CaptureScreen() {
 
     // LIVE EXPIRY, NOT ONLY AT RESTORE (finding 5) — a pick can go stale while the page just
     // sits open, no navigation and no re-mount to trigger the restore effect above. Checked
-    // here, before the request goes out, so the capture itself lands in the section the
-    // fallback sentence just named rather than bouncing off a 409 the screen could see coming.
-    if (box !== null && selectedDiv !== null) {
+    // here, before the request goes out. An expired pick halts (D300); a gone one falls back
+    // with a note rather than bouncing off a 409 the screen could see coming.
+    // It reads the stored pick even before the restore effect has answered (`selectedDiv` still
+    // null): an expired pick stops a press that lands in that window too (D300).
+    if (box !== null) {
       const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
-      const verdict = stored === undefined ? 'gone' : pickVerdict(stored, sectionsDetail, layoutToken)
+      const verdict =
+        selectedDiv === null
+          ? stored !== undefined && Date.now() - stored.at > GAP_MINUTES * 60_000
+            ? 'expired'
+            : 'fresh'
+          : stored === undefined
+            ? 'gone'
+            : pickVerdict(stored, sectionsDetail, layoutToken)
       if (verdict === 'expired' && stored !== undefined) {
         haltOnExpiredPick(box, boxBid, stored)
         return
