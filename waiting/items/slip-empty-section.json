@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T20:11:00-06:00",
+  "closed": "2026-12-19T20:32:00-06:00",
   "context": "Goal: An empty section never strands you.\nProblem (goal): the automatic removal cannot run once the tab is closed, and undo is lost on a reload.\nBased on (notes): the asking session read the capture screen code: undo holds the new section only in memory.\nDeparts from: only the undo key removes an empty section \u2014 adds a Remove empty section button.\nWaiting on: the slip fixes wait on your answer; the asking session builds nothing until then.",
   "home": "step capture-and-sale-slips",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "A button and a prompt on next open"
     }
   ],
-  "status": "open",
-  "title": "Empty section: being replanned, do not answer",
-  "why": "A button covers the closed tab without adding a prompt."
+  "status": "closed",
+  "title": "Empty section: replaced by question 287",
+  "why": "Replaced: you asked for a replan in the asking session's chat, and question 287 is the result."
 }
