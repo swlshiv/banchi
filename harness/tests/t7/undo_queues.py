@@ -1322,14 +1322,13 @@ def check_remove_and_box_delete(checks: Checks) -> None:
         # The aim names the card by its cid (the photograph's digest, D172). 3/3 holds a
         # different card, so its cid is a wrong aim for 3/2.
         wrong_cid = Store().read().inventory.get("3/3").cid
-        caught = checks.raises(
-            capture_server.BadRequest,
+        refusal(
+            checks,
             lambda: capture_server.do_remove_card(3, 2, {"cid": wrong_cid}),
+            "card_changed",
             "a WRONG cid refuses — a stale read of the box must not delete the "
             "card that now sits at this index",
         )
-        if caught is not None:
-            checks.equal(getattr(caught, "code", None), "card_changed", "in its own code")
         checks.equal(
             len(Store().read().inventory.cards), 5, "and a refused aim deleted nothing"
         )
@@ -3879,9 +3878,9 @@ def check_mark_sold(checks: Checks) -> None:
     )
     checks.equal(
         capture_server.SOLD_FIELDS,
-        ("undo", "still_here"),
-        "and mark-sold's whole body is two flags, the undo and its \"still here\" form "
-        "(UN-7): the position is in the path and the state is a constant",
+        ("undo", "still_here", "cid"),
+        "and mark-sold's whole body is the undo and its \"still here\" form (UN-7) plus the "
+        "cid the sale aims by: the position is in the path and the state is a constant",
     )
 
     # ROUTING, and specifically that the sale does not shadow the two verbs already living
@@ -4462,9 +4461,9 @@ def check_retire(checks: Checks) -> None:
     # Wiring, mirrored from the sale's block for the mirror route.
     checks.equal(
         capture_server.RETIRE_FIELDS,
-        ("reason", "undo"),
-        "the retirement's whole body is the reason and the undo flag — the position is "
-        "in the path and the state is a constant",
+        ("reason", "undo", "cid"),
+        "the retirement's whole body is the reason, the undo flag and the cid it aims by — "
+        "the position is in the path and the state is a constant",
     )
     checks.equal(
         master.RETIRE_REASONS,
