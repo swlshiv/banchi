@@ -1968,6 +1968,13 @@ def _settled(inventory, key: str, sku: str) -> bool:
     return card is not None and card.sku == sku and bool(card.condition)
 
 
+def _left_alone(inventory, key: str, sku: str) -> bool:
+    """Whether a send writes nothing on this card: it already carries the SKU and a run. A copy
+    sent before is one of these, and no record says which, so none of them is stamped again."""
+    card = inventory.cards.get(key)
+    return _settled(inventory, key, sku) and card.state == master.IDENTIFIED and bool(card.run)
+
+
 def _count_sent(match, rooms, present, gone, stamped: int, ahead: List[str]) -> int:
     """The copies of one SKU this press counts as sent: the file's quantity, never more than the
     copies stamped or the pool's `rooms` (`_pool_rooms`). Where a copy left the shelf or the pool
@@ -2077,6 +2084,9 @@ def _stamp_single(
                 gone.append(key)
                 continue
             present.append(key)
+            if _left_alone(writable.inventory, key, match.sku):
+                stamped_count += 1
+                continue
             # `set_state(key, IDENTIFIED)` rather than assigning `sku` and `condition`
             # straight onto the record, and the choice is not style. It is the only
             # writer that returns False for a position with no record, which is what
@@ -2769,6 +2779,9 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
                 gone.append(key)
                 continue
             present.append(key)
+            if _left_alone(writable.inventory, key, row.sku):
+                stamped_count += 1
+                continue
             if _tombstone(writable.inventory, key):
                 moved.append(key)
                 stamped = True

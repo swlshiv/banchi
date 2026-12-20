@@ -1050,11 +1050,10 @@ export type ListingStages = Partial<Record<'pushed' | 'staged' | 'live', number>
 
 /** One SKU on `GET /boxes/<box>/listings`, and the same row echoed back by the release.
  *
- *  THE BUDGET IS THE BOX'S UNSOLD COPIES (D34, owner's ruling 2026-08-24). Each SKU gives up
- *  at most `copies_here`, so a release reached from box 1 can never give up a commitment only
- *  box 3's copies could account for. Where the SKU is shared that leaves a remainder — and a
- *  remainder keeps the card listing-held, so the box stays refused. That is the intended
- *  outcome, not a failure, and `still_held` is what says so BEFORE the press. */
+ *  THE BUDGET IS THE SHORTFALL (D34, D147). Each SKU gives up only what the copies in other
+ *  boxes cannot cover, and at most `copies_here`. Where more stays out than those boxes hold,
+ *  the box stays refused. That is the intended outcome, not a failure, and `still_held` is
+ *  what says so BEFORE the press. */
 export type BoxListingRow = {
   sku: string
   condition: string | null
@@ -2038,8 +2037,8 @@ export type BoxRecord = {
   on_hand: number | null
   sold: number
 
-  /** Cards in this box that are `retired` (D26), and cards whose SKU holds a listing stage
-   *  (D7 amended). Added with D34 so the delete panel can name WHICH of
+  /** Cards in this box that are `retired` (D26). `listed` below counts the cards whose SKU
+   *  the box may not take away (D147). Added with D34 so the delete panel can name WHICH of
    *  `box_not_empty_of_commitments`'s three grounds is holding the box open before anything
    *  is pressed — the three have different remedies, and `sold` alone could not tell them
    *  apart. `listed` counts CARDS, not SKUs and not copies: it is the number the refusal

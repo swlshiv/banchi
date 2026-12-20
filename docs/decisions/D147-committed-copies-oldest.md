@@ -11,7 +11,7 @@ Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 - **Never list more copies of a SKU than are on hand.** A press adds at most its own copies, and never more than the unsent count (`pipeline/join.py` `SkuMatch`'s `sendable`). A re-send adds only unsent copies. An unreadable count refuses.
 - **The screen's figure is the press's figure.** Each worklist figure counts the copies carrying the SKU plus the matched copies of the runs that press would send.
 - **The leave rule.** An act that takes k copies of a SKU needs no release only while k fits in its unsent count, summed over the whole act. Undo, the mid-box remove, a box delete, a correction and the undo offers ask it (`server/capture_server.py` `_would_go_short`). A correction releases one copy of the old SKU only where none is unsent. A box release gives up only the shortfall (D34).
-- **A binding a send finds stays.** A card already carrying the SKU is not rebound, so who named it stays on the record.
+- **A send leaves a stamped copy alone.** A card already carrying the SKU is never rebound, so who named it stays on the record. One that also carries a run gets no write at all, so the press does not choose which copy to stamp again.
 
 ## Why
 

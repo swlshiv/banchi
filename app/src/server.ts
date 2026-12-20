@@ -2294,9 +2294,9 @@ export async function applyBoxClaims(
  * replayed or stale request refuses (`card_changed`) instead of deleting the neighbour that
  * slid in.
  *
- * It refuses `renumber_blocked` when any higher card in the box is sold, retired or
- * listing-held: shifting across a permanent gap would close a gap that means something, and
- * a listed card's position is already written into a file somebody will read.
+ * It refuses `renumber_blocked` when any higher card in the box is sold, retired or moved:
+ * shifting across a permanent gap would close a gap that means something. A listed copy above
+ * does not block, because no file holds its position (D10 ruling 1).
  */
 export async function removeCardInPlace(at: CardAim): Promise<RemoveResult> {
   return (await cardWrite('inventory', at, '/remove', {})) as RemoveResult
@@ -2486,8 +2486,8 @@ export async function undoSectionMove(move: string): Promise<SectionUndoResult> 
  * "genuinely destructive actions may still gate" clause is meant to bite. There is no undo:
  * unlike capture-undo, the cards are not in your hand.
  *
- * It refuses `box_not_empty_of_commitments` only while the box holds an on-hand card with an
- * active listing hold, naming up to eight. A sold, retired or moved record no longer blocks
+ * It refuses `box_not_empty_of_commitments` only while removing the box would leave a SKU with
+ * fewer copies on hand than are out (D147), naming up to eight. A sold, retired or moved record no longer blocks
  * this (D134) — it is buried instead, readable afterward from `graveyard()`, so a screen
  * should show the refusal as naming only what still stands in the way.
  *
@@ -2528,9 +2528,9 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The budget is per box, so a shared SKU leaves
- * a remainder and the box stays refused afterwards. That is the intended behaviour and it is
- * the one thing a person would otherwise assume had gone wrong.
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies, so
+ * more can stay out than the other boxes hold, and the box stays refused afterwards. That is
+ * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.
  */
