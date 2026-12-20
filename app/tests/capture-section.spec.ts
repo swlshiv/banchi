@@ -145,6 +145,9 @@ async function open(
     /** Answers every divider DELETE with 409 `divider_built_on`, as the store does for a divider
      *  a card was ever behind. */
     closeRefusal?: boolean
+    /** Holds the first frame grab of a capture (`createImageBitmap`, the first await of
+     *  `doCapture`) until `releaseGrab` is called. `grabHeld` says whether it is holding. */
+    holdGrab?: boolean
   } = {},
 ): Promise<{
   opens: { box: string; after?: string }[]
@@ -157,6 +160,9 @@ async function open(
    *  The next aim at this box that carries the OLD token is refused `section_gone`, exactly
    *  as a real one would be (subbox-capture.md 1). */
   bumpToken: () => void
+  /** With `holdGrab`: whether the held grab has begun, and the release that lets it go on. */
+  grabHeld: () => Promise<boolean>
+  releaseGrab: () => Promise<void>
 }> {
   let releaseSweep: () => void = () => undefined
   const sweepGate = options.holdSweep === true ? new Promise<void>((resolve) => (releaseSweep = resolve)) : null
@@ -167,6 +173,8 @@ async function open(
     sweepPuts: unknown[]
     releaseSweep: () => void
     bumpToken: () => void
+    grabHeld: () => Promise<boolean>
+    releaseGrab: () => Promise<void>
   } = {
     opens: [],
     closes: [],
@@ -175,6 +183,10 @@ async function open(
     bumpToken: () => {
       token = `tok${++tokenGen}`
     },
+    grabHeld: () =>
+      page.evaluate(() => (window as unknown as { __grab?: { held: boolean } }).__grab?.held === true),
+    releaseGrab: () =>
+      page.evaluate(() => (window as unknown as { __grab?: { release: () => void } }).__grab?.release()),
   }
   let spans = options.spans ?? threeSections()
   let tokenGen = 1
@@ -200,6 +212,29 @@ async function open(
     ]
     media.getUserMedia = async () => stream
   })
+
+  // THE FIRST FRAME GRAB, HELD ON REQUEST. `doCapture` awaits `camera.grabFrameJpeg()` before it
+  // counts a save out, and the grab's first await is `createImageBitmap(video)` (useCamera.ts).
+  // Wrapping it here holds that await without touching the camera: the first call waits for
+  // `releaseGrab`, and every later call passes straight through.
+  if (options.holdGrab === true) {
+    await page.addInitScript(() => {
+      const real = window.createImageBitmap.bind(window)
+      const grab: { held: boolean; release: () => void } = { held: false, release: () => undefined }
+      ;(window as unknown as { __grab: typeof grab }).__grab = grab
+      let armed = true
+      window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
+        if (armed) {
+          armed = false
+          grab.held = true
+          await new Promise<void>((resolve) => {
+            grab.release = resolve
+          })
+        }
+        return real(...args)
+      }) as typeof window.createImageBitmap
+    })
+  }
 
   await page.route(/\/games$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMES) }),
@@ -630,6 +665,38 @@ test('a change to box 6 and back to box 5 while the divider DELETE is in flight 
   // The screen is back on box 5, the box that is leaving, when the held answer lands. A note
   // that the answer brings must not show on it.
   await changeWhileDeleteInFlight(page, [], 5, 'Sub-box test')
+})
+
+test('a box pick while the frame is still being grabbed sends no leaving DELETE', async ({ page }) => {
+  // Box 5 ends with an empty section no card is behind, the one a leave would drop. The capture
+  // in flight is the card that may land in it, so the leave must wait for that card, not run now.
+  const wire = await open(page, { six: 'undeclared', holdGrab: true })
+  await page.keyboard.press('c')
+  await expect.poll(() => wire.grabHeld()).toBe(true)
+  await pickBox(page, 6)
+  // Scope: the pick took effect while the grab was held, so the box really changed under the capture.
+  await expect(page.locator('.capture-box-val')).toContainText('Second drawer')
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+  await wire.releaseGrab()
+  await saved
+  await afterPaint(page)
+  expect(wire.closes, 'a box pick during the frame grab sends no leaving DELETE').toEqual([])
+})
+
+test('Clear setup removes a removal note already on screen', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  await pickBox(page, 6)
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  // Scope: the note is on screen before Clear is pressed, so a note gone afterwards is Clear's doing.
+  const note = page.locator('.capture-section-note')
+  await expect(note).toContainText('Removed empty')
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })).toBeVisible()
+  await afterPaint(page)
+  expect(await note.innerText(), 'Clear setup takes the removal note off the screen').not.toContain('Removed empty')
 })
 
 sealEveryTest()
