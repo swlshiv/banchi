@@ -3802,6 +3802,38 @@ def check_order_screen(checks: Checks) -> None:
             "— a copy fills a line by CARRYING its SKU, and nothing here recategorises a "
             "card to make it fit",
         )
+        # Several positions refused at once: each refusal is COLLECTED in phase one, not raised, so
+        # the one answer names every refused place with its own cause, and says how many of how
+        # many were refused. Naming only the first would send the operator back to find the rest.
+        where_3_4 = join.said_place(Store().read().inventory, 3, 4)
+        refused_two = _refusal_text(
+            lambda: capture_server.do_order_pull(
+                {
+                    "source": "TCGplayer", "number": "A-1", "sku": "555999",
+                    "targets": [target(3, 4), target(3, 2)],
+                }
+            )
+        )
+        checks.ok(
+            refused_two is not None
+            and refused_two[0] == "pull_entry_refused"
+            and "2 of 2 positions were refused" in refused_two[1]
+            and where_3_4 in refused_two[1]
+            and "has no stored identity" in refused_two[1]
+            and where_3_2 in refused_two[1]
+            and "carries SKU" in refused_two[1],
+            "a pull refusing TWO positions at once answers one `pull_entry_refused` that counts "
+            "both, and names each place with its own cause (the copy with no identity, and the "
+            "copy carrying another SKU)",
+            f"got {refused_two!r}",
+        )
+        checks.equal(
+            (Store().read().inventory.cards["3/2"].state,
+             Store().read().ledger.recorded(key, "9191486").fulfilled),
+            ("identified", 1),
+            "and neither position was written, so the refusal cost the line nothing",
+        )
+
         refusal(
             checks,
             lambda: capture_server.do_order_pull(
