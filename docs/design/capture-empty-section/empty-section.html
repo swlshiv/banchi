@@ -176,7 +176,7 @@ html[data-tags='off'] .mk-today, html[data-tags='off'] .mk-new { outline: none; 
 [data-s] { display: none; }
 html[data-state='before'] [data-s~='before'],
 html[data-state='removed'] [data-s~='removed'],
-html[data-state='back'] [data-s~='back'] { display: revert; }
+html[data-state='put-back'] [data-s~='put-back'] { display: revert; }
 html[data-clause='off'] .clause { display: none; }
 html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: none; }
 </style>
@@ -188,7 +188,7 @@ html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: no
   <div class="mk-group"><b>State</b>
     <button data-set="s=before">In RB Epics</button>
     <button data-set="s=removed">Switched to Holo Bulk</button>
-    <button data-set="s=back">Back in RB Epics, after S</button>
+    <button data-set="s=put-back">Back in RB Epics, after S</button>
   </div>
   <div class="mk-group"><b>Theme</b>
     <button data-set="t=light">Light</button>
@@ -221,8 +221,8 @@ html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: no
     <header class="head">
       <h1 class="title"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg>Capture</h1>
       <div class="stats">
-        <div class="stat"><strong data-s="before back">40</strong><strong data-s="removed">40</strong><span>captured</span></div>
-        <div class="stat"><strong data-s="before back">41</strong><strong data-s="removed">213</strong><span>next card</span></div>
+        <div class="stat"><strong data-s="before put-back">40</strong><strong data-s="removed">40</strong><span>captured</span></div>
+        <div class="stat"><strong data-s="before put-back">41</strong><strong data-s="removed">213</strong><span>next card</span></div>
       </div>
     </header>
 
@@ -238,7 +238,7 @@ html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: no
               <svg class="i" viewBox="0 0 24 24" style="color:var(--bn-ink-3)"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
               <span class="row-val">
                 <span class="row-label">Box</span>
-                <strong data-s="before back" data-typed>RB Epics</strong>
+                <strong data-s="before put-back" data-typed>RB Epics</strong>
                 <strong data-s="removed" data-typed>Holo Bulk</strong>
               </span>
               <span></span>
@@ -248,8 +248,8 @@ html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: no
               <span><kbd class="kbd">[</kbd> <kbd class="kbd">]</kbd></span>
               <span class="row-label">Section</span>
               <span class="row-val">
-                <strong data-s="before back"><span class="part">Section <span class="num">4</span> of <span class="num">4</span></span></strong>
-                <span data-s="before back">next card <span class="num">41</span></span>
+                <strong data-s="before put-back"><span class="part">Section <span class="num">4</span> of <span class="num">4</span></span></strong>
+                <span data-s="before put-back">next card <span class="num">41</span></span>
                 <strong data-s="removed"><span class="part">Section <span class="num">2</span> of <span class="num">2</span></span></strong>
                 <span data-s="removed">next card <span class="num">213</span></span>
               </span>
@@ -273,10 +273,10 @@ html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: no
               <span class="mk-tag">New: line always kept, 2 lines tall</span>
               <p class="note-slot" id="section-note" role="status" aria-live="polite">
                 <span data-s="removed">
-                  <span class="tone-quiet quiet">Removed empty <span class="inline-label"><span class="part" data-typed>RB Epics</span><span class="part">Section <span class="num">4</span></span></span>. <kbd class="kbd">S</kbd> there puts it back.<span class="clause"> Pull its divider.</span></span>
-                  <span class="tone-ok note-ok"><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Removed empty <span class="inline-label"><span class="part" data-typed>RB Epics</span><span class="part">Section <span class="num">4</span></span></span>. <kbd class="kbd">S</kbd> there puts it back.<span class="clause"> Pull its divider.</span></span>
+                  <span class="tone-quiet quiet">Removed empty <span class="inline-label"><span class="part">Section <span class="num">4</span></span><span class="part" data-typed>RB Epics</span></span>. <kbd class="kbd">S</kbd> there puts it back.<span class="clause"> Pull its divider.</span></span>
+                  <span class="tone-ok note-ok"><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Removed empty <span class="inline-label"><span class="part">Section <span class="num">4</span></span><span class="part" data-typed>RB Epics</span></span>. <kbd class="kbd">S</kbd> there puts it back.<span class="clause"> Pull its divider.</span></span>
                 </span>
-                <span data-s="back" class="note-ok"><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Section <span class="inline-label"><span class="part">Section <span class="num">4</span></span><span class="part">from card <span class="num">41</span></span></span></span>
+                <span data-s="put-back" class="note-ok"><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Section <span class="inline-label"><span class="part">Section <span class="num">4</span></span><span class="part">from card <span class="num">41</span></span></span></span>
               </p>
             </div>
           </div>
@@ -296,7 +296,7 @@ html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: no
       <section class="stage" aria-label="Viewfinder">
         <div class="stage-top"><span class="stage-pill">Off</span><span class="stage-pill is-on">Manual</span></div>
         <div class="stage-frame"><div class="stage-card">Sample card</div></div>
-        <div class="stage-foot"><span data-s="before back">RB Epics</span><span data-s="removed">Holo Bulk</span><span>Tuning</span></div>
+        <div class="stage-foot"><span data-s="before put-back">RB Epics</span><span data-s="removed">Holo Bulk</span><span>Tuning</span></div>
       </section>
 
       <section class="panel last" aria-label="Last capture">
@@ -315,7 +315,7 @@ html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: no
   function read() {
     var q = new URLSearchParams(location.hash.slice(1));
     ['s', 't', 'd', 'tone', 'tags'].forEach(function (k) { if (q.has(k)) state[k] = q.get(k); });
-    if (['before', 'removed', 'back'].indexOf(state.s) < 0) state.s = 'removed';
+    if (['before', 'removed', 'put-back'].indexOf(state.s) < 0) state.s = 'removed';
   }
   function paint() {
     root.dataset.state = state.s;
