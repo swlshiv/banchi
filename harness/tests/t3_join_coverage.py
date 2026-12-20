@@ -529,7 +529,7 @@ def _check_committed_from_counts(c, export) -> None:
                 f"CLI's own flag (D196). Got: {held.nothing_to_add!r}",
             )
 
-    # --- THE SAME SHELF, NO CAP ASKED FOR (D7, rewritten 2026-09-07). The pool's count is
+    # --- THE SAME SHELF, NO CAP ASKED FOR (D7). The pool's count is
     # unaffected by the cap ruling above: `sendable` reads `unsent` whether or not a send is
     # capped, so a copy TCGplayer already holds is not offered again, cap or no cap.
     with _isolated_home() as home:
@@ -2639,7 +2639,7 @@ def run() -> Result:
         live_cap=LIVE_QUANTITY_CAP,
     )
     c.equal(refill.add_to_quantity, 1, "refill tops up to the cap, not past it")
-    # AND THE ORDINARY SEND, WHICH ASKS FOR NO CAP AT ALL (D7, rewritten 2026-09-07). A bare
+    # AND THE ORDINARY SEND, WHICH ASKS FOR NO CAP AT ALL (D7). A bare
     # match has no store behind it, so its unsent count is its own copies: seven. The real
     # path, with a store, reads the live copies as TCGplayer's (`copies_out`) and offers
     # fewer. `_check_committed_from_counts` asserts that path. That distinction is the whole
