@@ -10,6 +10,9 @@ WHAT THIS PROVES, one case per id. `python3 scripts/session-cookie-selftest.py <
   a1  two signed-in Chrome profiles stop the command until --profile names one
   a2  the list of profiles names only the signed-in ones
   a3  --profile takes a display name in any case and writes that profile's own ticket
+  a4  a Chrome folder this terminal cannot read is chrome_unreadable, not no_chrome; a missing folder still says no_chrome
+  a5  a profile folder or its Network folder at mode 0, or a Chrome folder that lists but cannot be searched, is chrome_unreadable
+  a6  a Cookies file at mode 0 in a listed profile is chrome_unreadable; a readable file that is not a database stays chrome_db_unreadable
   b1  the write replaces the one line in place and keeps every other byte (CRLF, comments, no final newline)
   b2  the key is never written twice
   b3  the file keeps its mode
@@ -292,6 +295,18 @@ def from_chrome(ctx: Ctx, *args: str) -> Tuple[int, str]:
     return session(ctx, "--chrome-dir", str(ctx.chrome), *args)
 
 
+def raised_code(call: Callable[[], object]) -> Tuple[str, str]:
+    """(code, message) of what `call` raises. A SessionProblem gives its code; any other exception gives
+    "raised <class>", so a crash fails an assert in the case instead of ending the run. A call that
+    returns gives ("returned", "")."""
+    try:
+        call()
+    except Exception as caught:
+        code = getattr(caught, "code", None)
+        return (code if isinstance(code, str) else f"raised {type(caught).__name__}"), str(caught)
+    return "returned", ""
+
+
 def written_header(ctx: Ctx) -> str:
     """The value on the `TCGPLAYER_STORE_COOKIE=` line of `.env`, read here without the product's parser."""
     for line in ctx.env.read_text("utf-8").splitlines():
@@ -402,6 +417,110 @@ def profile_flag_picks_by_name() -> None:
             "--profile writes that profile's own ticket, not another profile's",
             "",
         )
+
+
+@case("a4")
+def unreadable_chrome_folder_is_not_no_chrome() -> None:
+    @contextlib.contextmanager
+    def locked(folder: Path):
+        """`folder` at mode 000, so this run cannot list it. The mode comes back on exit."""
+        mode = stat.S_IMODE(os.stat(folder).st_mode)
+        os.chmod(folder, 0)
+        try:
+            try:
+                os.listdir(folder)
+                readable = True
+            except PermissionError:
+                readable = False
+            ok(not readable, "the synthetic Chrome folder is unreadable to this run", "it could be listed, so the case proves nothing")
+            yield
+        finally:
+            os.chmod(folder, mode)
+
+    with fixture(profiles=()) as missing:
+        control_code, control_text = raised_code(lambda: missing.tcg_session.choose_profile(missing.chrome))
+    ok(control_code == "no_chrome", "a Chrome folder that is missing still says no_chrome", f"got {control_code}")
+    clipboard = f"{TICKET}={TICKET_VALUE}; SessB={SESS_B}"
+
+    with fixture() as ctx, locked(ctx.chrome):
+        code, reason = raised_code(lambda: ctx.tcg_session.choose_profile(ctx.chrome))
+        ok(code == "chrome_unreadable", "a Chrome folder this terminal cannot read is chrome_unreadable", f"got {code}")
+        ctx.clipboard = clipboard
+        _code, text = from_chrome(ctx)
+        ok(ctx.clipboard_reads == 1, "without --profile the clipboard is read once", f"read {ctx.clipboard_reads} time(s)")
+        ok(bool(reason) and reason in text, "without --profile the run prints the unreadable reason", "")
+        ok(control_text not in text, "without --profile the run does not print the no-profile sentence", "")
+
+    with fixture() as ctx, locked(ctx.chrome):
+        from cli import cmd_session
+
+        ctx.clipboard = clipboard
+        before = ctx.env.read_bytes()
+        code, _text = from_chrome(ctx, "--profile", "person 1")
+        ok(code == 2, "--profile with an unreadable Chrome folder exits 2", f"exit {code}")
+        args = types.SimpleNamespace(clipboard=False, chrome_dir=str(ctx.chrome), profile="person 1")
+        profile_code, _message = raised_code(lambda: cmd_session._source(args, lambda text: None))
+        ok(profile_code == "chrome_unreadable", "--profile carries chrome_unreadable, not another code", f"got {profile_code}")
+        ok(ctx.clipboard_reads == 0, "--profile never reads the clipboard", f"read {ctx.clipboard_reads} time(s)")
+        ok(not ctx.seen, "--profile sends no header to a host", f"{len(ctx.seen)} host call(s)")
+        ok(ctx.env.read_bytes() == before, "the refused --profile run writes nothing", "")
+
+
+@case("a5")
+def unreadable_profile_or_network_folder_is_chrome_unreadable() -> None:
+    def cannot_stat(path: Path) -> bool:
+        try:
+            os.stat(path)
+        except PermissionError:
+            return True
+        return False
+
+    scenarios = (
+        ("a profile folder at mode 0", "Default", 0, "Default/Network/Cookies"),
+        ("a profile's Network folder at mode 0", "Default/Network", 0, "Default/Network/Cookies"),
+        ("the Chrome folder listed but not searched", "", 0o444, "Default"),
+    )
+    for label, target, mode, probe in scenarios:
+        with fixture() as ctx:
+            folder = ctx.chrome / target if target else ctx.chrome
+            saved = stat.S_IMODE(os.stat(folder).st_mode)
+            os.chmod(folder, mode)
+            try:
+                ok(cannot_stat(ctx.chrome / probe), f"{label}: the probe path is out of reach for this run", "it could be stat'ed, so the case proves nothing")
+                code, _message = raised_code(lambda: ctx.tcg_session.choose_profile(ctx.chrome))
+                ok(code == "chrome_unreadable", f"{label} is chrome_unreadable", f"got {code}")
+            finally:
+                os.chmod(folder, saved)
+
+
+@case("a6")
+def unreadable_cookies_file_is_chrome_unreadable() -> None:
+    def read_default(ctx: Ctx):
+        profile = ctx.tcg_session.choose_profile(ctx.chrome, "person 1")
+        return ctx.tcg_session.read_chrome(profile, lambda: ctx.password)
+
+    with fixture() as ctx:
+        database = ctx.chrome / "Default" / "Network" / "Cookies"
+        saved = stat.S_IMODE(os.stat(database).st_mode)
+        os.chmod(database, 0)
+        try:
+            try:
+                with open(database, "rb"):
+                    pass
+                openable = True
+            except PermissionError:
+                openable = False
+            ok(not openable, "the Cookies file is unreadable to this run", "it could be opened, so the case proves nothing")
+            code, _message = raised_code(lambda: read_default(ctx))
+            ok(code == "chrome_unreadable", "a Cookies file at mode 0 in a listed profile is chrome_unreadable", f"got {code}")
+        finally:
+            os.chmod(database, saved)
+
+    with fixture() as ctx:
+        database = ctx.chrome / "Default" / "Network" / "Cookies"
+        database.write_bytes(b"synthetic: not a database\n")
+        code, _message = raised_code(lambda: read_default(ctx))
+        ok(code == "chrome_db_unreadable", "a readable Cookies file that is not a database stays chrome_db_unreadable", f"got {code}")
 
 
 # ------------------------------------------------------------------------------ b: the .env write
