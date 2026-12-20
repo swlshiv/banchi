@@ -34,12 +34,16 @@ facts in force leave a card one row, the card meets the group answer's own test,
    count from the rows (`offers`, `tally`).
    Gain: "Not Promo" (18 settled) is one row among eight, not a button of its own. A new kind of
    tie brings its own choices with no new code.
-   Loss: long set names truncate in the popover; the full name is in the row's title.
+   Loss: set names are long. The popover is wide enough for the longest one here; a longer one
+   truncates, with the full name in the row's title.
    Pick: derived choices.
 
 3. **A choice shows what it settles and narrows. A choice that does neither is not offered.**
-   "Settled" is a card left with one row. "Narrowed" is a card left with fewer rows, but more
-   than one. With a fact in force, each count is what the choice adds ("+7 settled").
+   "Ready" is a card left with one listing. "Narrowed" is a card left with fewer listings, but
+   more than one. The popover's hint says both. With a fact in force, each count is what the
+   choice adds ("+7 ready"). The count line says "18 of 29 cards ready to answer", not
+   "settled", because nothing is written yet. On screen the word is "listing", as today's
+   sentences say it; "row" stays out of the screen's copy.
    Gain: the owner sees the reach of each fact before picking it. No dead control (house rule
    ux-control-earns-place).
    Loss: the list changes as facts combine, so a row moves or goes.

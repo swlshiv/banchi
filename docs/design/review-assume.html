@@ -5248,7 +5248,7 @@ body { background: var(--bn-surface-2); }
 .clarify-x { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: var(--bn-r-full); color: var(--bn-ink-3); }
 .clarify-x:hover { background: var(--bn-hover); color: var(--bn-ink); }
 .clarify-pop {
-  position: absolute; z-index: 40; top: calc(100% + var(--bn-2)); left: 0; width: 25rem;
+  position: absolute; z-index: 40; top: calc(100% + var(--bn-2)); left: 0; width: 29rem;
   display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-3);
   border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-2), inset 0 0 0 1px var(--bn-line);
 }
@@ -5299,7 +5299,7 @@ body { background: var(--bn-surface-2); }
 .mk-frame[data-w='820'] .check-head { display: none; }
 .mk-frame[data-w='820'] .check-as::before { content: 'Answered as'; flex: none; width: 6.5rem; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
 .mk-frame[data-w='820'] .check-out::before { content: 'Dearest ruled out'; flex: none; width: 6.5rem; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
-.mk-frame[data-w='820'] .clarify-pop { width: min(25rem, calc(820px - 160px)); }
+.mk-frame[data-w='820'] .clarify-pop { width: min(29rem, calc(820px - 160px)); }
 
 .review-group-cell[data-out] .mk-art { opacity: 0.35; }
 .review-group-cell[data-dear] .mk-art { box-shadow: 0 0 0 2px var(--bn-warn); }
@@ -5458,14 +5458,14 @@ function popover(facts, id) {
     const mine = list.filter((o) => o.field === field).sort((a, b) => b.gain - a.gain || b.narrows - a.narrows)
     if (!mine.length) return ''
     return `<div class="clarify-group" role="group" aria-label="${label}"><span class="clarify-field">${label}</span>${mine.map((o) => {
-      const gain = o.gain > 0 ? `${facts.length ? '+' : ''}<strong>${o.gain}</strong> settled${o.narrows ? `, ${o.narrows} narrowed` : ''}` : `${o.narrows} narrowed`
+      const gain = o.gain > 0 ? `${facts.length ? '+' : ''}<strong>${o.gain}</strong> ready${o.narrows ? `, ${o.narrows} narrowed` : ''}` : `${o.narrows} narrowed`
       return `<button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark" aria-hidden="true">${icon('check', 11)}</span>
         <span class="bn-hidetoggle-label" title="${factText(o)}">${factText(o)}</span><span class="clarify-gain">${gain}</span></button>`
     }).join('')}</div>`
   }).join('')
-  return `<div class="clarify-pop" role="dialog" aria-label="Clarify" id="${id}" data-mk-new="New: choices from the cards' own rows">
+  return `<div class="clarify-pop" role="dialog" aria-label="Clarify" id="${id}" data-mk-new="New: choices from the cards' own listings">
     <p class="clarify-ask">What do you know about the waiting cards?</p>
-    <p class="clarify-hint">Each choice rules out rows on every waiting card. A card left with one row is settled. Nothing is written until you answer.</p>
+    <p class="clarify-hint">Each choice rules out listings on every waiting card. A card left with one listing is ready to answer; one left with fewer is narrowed. Nothing is written until you answer.</p>
     ${groups || '<p class="clarify-none">Nothing more to clarify: no choice would settle another card.</p>'}</div>`
 }
 function clarifyBar(s) {
@@ -5486,7 +5486,7 @@ function filterBar(s) {
   if (s === 'done' || s === 'later') return '' /* one reason left: today's lens draws no bar */
   const t = tally(factsOf(s))
   const count = t.settled || t.narrowed
-    ? `<p class="bn-filtercount"><span class="bn-filtercount-text"><span class="bn-filtercount-figure bn-tnum">${t.settled} of 29 cards settled</span>${t.narrowed ? `, ${t.narrowed} narrowed` : ''}</span></p>` : ''
+    ? `<p class="bn-filtercount"><span class="bn-filtercount-text"><span class="bn-filtercount-figure bn-tnum">${t.settled} of 29 cards ready to answer</span>${t.narrowed ? `, ${t.narrowed} narrowed` : ''}</span></p>` : ''
   return `<div class="bn-filterbar review-filters" data-bn-filterbar><div class="bn-filterbar-controls">
       <div class="bn-filterbar-compact" data-mk-today="Today" data-mk-left>${iconBtn('filter', 'Work one reason at a time', 'bn-filterbar-trigger')}</div>
       <div class="bn-filterbar-action">${clarifyBar(s)}</div>${factChips(s)}
@@ -5497,7 +5497,7 @@ function filterBar(s) {
 function candidate(at, name, r, num, out) {
   const key = out ? `<span class="review-key review-key-blank bn-kbd-lg" aria-hidden="true">–</span>` : `<kbd class="bn-kbd review-key bn-kbd-lg" aria-hidden="true">${at}</kbd>`
   const tag = out ? `<span class="review-candidate-tags"><span class="review-tag review-tag-out">Ruled out</span></span>` : ''
-  return `<li><button type="button" class="review-candidate"${out ? ' data-ruled-out aria-disabled="true" title="Remove the clarification to choose this row."' : ''}>${key}
+  return `<li><button type="button" class="review-candidate"${out ? ' data-ruled-out aria-disabled="true" title="Remove the clarification to choose this listing."' : ''}>${key}
     <span class="review-candidate-main"><span class="review-candidate-name">${name}</span>
     <span class="review-candidate-meta"><span class="review-candidate-condition">${r.cond}</span><span>${r.set}</span><span class="review-candidate-number">${num}</span></span></span>
     ${tag}<span class="review-candidate-price">${r.price === null ? 'no market price' : '$' + r.price.toFixed(2)}</span></button></li>`
@@ -5520,7 +5520,7 @@ function tieCard(s) {
     <div class="review-verdict review-choice"><div class="review-question"><h2 class="review-question-title">Which set is it from?</h2>
       <p class="review-question-sub">Two sets share this number</p></div>
       <p class="review-sentence"><span class="review-value">${c.num}</span> matches listings in more than one set, and no set hint was recorded to break the tie.</p>
-      <ul class="review-candidates"${live.length < c.rows.length ?' data-mk-new="New: ruled-out rows"' : ''}>${rows}</ul>
+      <ul class="review-candidates"${live.length < c.rows.length ?' data-mk-new="New: ruled-out listings"' : ''}>${rows}</ul>
       ${actions()}<div class="review-tray"></div></div></section>`
 }
 function receipt() {
@@ -5568,8 +5568,8 @@ function check(facts, outSet) {
   }).join('')
   return `<div data-mk-new="New: what the clarifications decide"><div class="check" id="clarify-check" role="table" aria-label="What each card is answered as">
     <p class="check-sum"><span><strong class="bn-tnum">${t.n} cards</strong> answered, ${money(t.total)} at market</span>
-      <span><strong class="bn-tnum">${t.ruled} rows</strong> ruled out, the dearest ${money(t.dear)}</span></p>
-    <div class="check-row check-head" role="row"><span>Card</span><span>Copies</span><span>Answered as</span><span>Dearest row ruled out</span></div>
+      <span><strong class="bn-tnum">${t.ruled} listings</strong> ruled out, the dearest ${money(t.dear)}</span></p>
+    <div class="check-row check-head" role="row"><span>Card</span><span>Copies</span><span>Answered as</span><span>Dearest listing ruled out</span></div>
     ${rows}</div></div>`
 }
 function grid(facts, outSet) {
@@ -5580,7 +5580,7 @@ function grid(facts, outSet) {
     const dp = dearestOut(cp.card, facts).price ?? 0
     const dear = dp >= 1000
     return `<li class="review-group-cell"${o ? ' data-out' : ''}${dear ? ' data-dear' : ''}><div class="mk-art mk-art-sm"><b>${cp.card.name}</b><span>${cp.card.num}</span></div>
-      <span class="check-dear"${dear ? ' title="The dearest row ruled out for this copy"' : ' aria-hidden="true"'}>${dear ? `${icon('alert', 12)}Ruled out ${money(dp)}` : ''}</span>
+      <span class="check-dear"${dear ? ' title="The dearest listing ruled out for this copy"' : ' aria-hidden="true"'}>${dear ? `${icon('alert', 12)}Ruled out ${money(dp)}` : ''}</span>
       <span class="review-group-pos">${cp.place}</span>
       <button type="button" class="check-leave" aria-pressed="${o}"${at === 1 ? ' data-mk-new="New: leave out"' : ''}>${o ? 'Left out' : 'Leave out'}</button></li>`
   }).join('')}</ul></div>`
@@ -5598,9 +5598,9 @@ function confirm(s) {
     <header class="review-group-head"><div class="review-question">
         <h2 class="review-question-title">Answer all ${t.n} together?</h2>
         <div class="check-facts">${facts.map((f) => `<span class="bn-pill bn-pill-accent">${factText(f)}</span>`).join('')}</div></div>
-      <p class="review-sentence">With the rows your clarifications rule out set aside, each card has one row left, all <span class="review-claim">Near Mint Foil</span>. One press answers each card with that row. If a clarification is wrong for a card, it is listed as the wrong row, so look at the photographs first.</p>
-      ${outSet.size ? `<p class="review-sentence review-group-left">${outSet.size} left out stay in the queue, with every row they had.</p>` : ''}
-      <p class="review-sentence review-group-left">${OTHERS} other cards have no rows to rule out and stay queued. Nothing is written to them.</p>
+      <p class="review-sentence">With the listings your clarifications rule out set aside, each card has one listing left, all <span class="review-claim">Near Mint Foil</span>. One press answers each card with that listing. If a clarification is wrong for a card, it is listed as the wrong card, so look at the photographs first.</p>
+      ${outSet.size ? `<p class="review-sentence review-group-left">${outSet.size} left out stay in the queue, with every listing they had.</p>` : ''}
+      <p class="review-sentence review-group-left">${OTHERS} other cards have no listings to rule out and stay queued. Nothing is written to them.</p>
     </header>
     <div class="check-pair">${check(facts, outSet)}${grid(facts, outSet)}</div>
     <div class="review-group-bar"><button type="button" class="bn-btn bn-btn-primary bn-btn-lg review-group-confirm" id="clarify-confirm">${icon('check', 16)}Answer all ${t.n} together${kbd('↵')}</button>
@@ -5633,12 +5633,12 @@ function page(s) {
 }
 
 const STATES = [
-  ['rest', 'The queue as it waits', '29 cards wait. 18 of them tie between rows that differ on rarity, set or condition. Clarify sits on the filter bar\'s line. Nothing is pressed yet.', 'clarify-trigger'],
-  ['picking', 'Clarify, open', 'Every choice comes from what the waiting cards\' own rows differ on, with how many cards it settles. "Not Promo" settles all 18 alone; it is one choice among the rest, not a button of its own. A choice that would settle or narrow nothing, or leave a card with no row, is not offered.', 'clarify-pop'],
+  ['rest', 'The queue as it waits', '29 cards wait. 18 of them tie between listings that differ on rarity, set or condition. Clarify sits on the filter bar\'s line. Nothing is pressed yet.', 'clarify-trigger'],
+  ['picking', 'Clarify, open', 'Every choice comes from what the waiting cards\' own listings differ on, with how many cards it settles. "Not Promo" settles all 18 alone; it is one choice among the rest, not a button of its own. A choice that would settle or narrow nothing, or leave a card with no listing, is not offered.', 'clarify-pop'],
   ['adding', 'One clarification in force, adding a second', '"Not Riftbound Organized Play Promotional Cards" settles 11. The list now counts what each choice adds to that, and drops what adds nothing. The chip\'s cross removes the fact.', 'clarify-pop'],
-  ['combined', 'Two clarifications, 18 settled', 'The two facts combine: 18 cards have one row left, and their ruled-out rows show on each card. Nothing is written. The header offers today\'s group answer.', 'fact-1'],
-  ['confirm', 'The check before the write', 'G opens today\'s group answer. New: the facts in force, what each card is answered as, and the dearest row ruled out, dearest first. Nothing is written until Answer all 18 together.', 'clarify-check'],
-  ['left-out', 'Two cards left out', 'The copy whose dearest ruled-out row is $10,000.00, and one Blue Sentinel, are left out. The count, the sums and the button follow.', 'clarify-check'],
+  ['combined', 'Two clarifications, 18 settled', 'The two facts combine: 18 cards have one listing left, and their ruled-out listings show on each card. Nothing is written. The header offers today\'s group answer.', 'fact-1'],
+  ['confirm', 'The check before the write', 'G opens today\'s group answer. New: the facts in force, what each card is answered as, and the dearest listing ruled out, dearest first. Nothing is written until Answer all 18 together.', 'clarify-check'],
+  ['left-out', 'Two cards left out', 'The copy whose dearest ruled-out listing is $10,000.00, and one Blue Sentinel, are left out. The count, the sums and the button follow.', 'clarify-check'],
   ['refused', 'The write was refused', 'Nothing was written. Today\'s refusal notice says so and offers Reload the Queue.', 'clarify-confirm'],
   ['done', 'Answered, with Undo', 'Today\'s receipt counts the clarifications. U puts all 18 back as they were.', 'clarify-receipt'],
   ['later', 'The way back, later in the sitting', 'After a newer answer, the group stays in This session with its own Undo.', 'clarify-undo'],
@@ -5653,16 +5653,16 @@ const OPTS = [
       <button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark">${icon('check', 11)}</span><span class="bn-hidetoggle-label">Two sets share this number</span><span class="clarify-gain">18</span></button>
       <button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark">${icon('check', 11)}</span><span class="bn-hidetoggle-label">No listing on TCGplayer</span><span class="clarify-gain">11</span></button>
       <span class="clarify-field">Clarify</span>
-      <button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark">${icon('check', 11)}</span><span class="bn-hidetoggle-label">Not Promo</span><span class="clarify-gain"><strong>18</strong> settled</span></button></div></div>` },
-  { id: 'on-the-card', title: 'Offer a clarification from the card, under its rows',
-    note: 'Gain: it shows up at the moment a row looks wrong. Loss: only the rows of the card in view, and it is not at the top.',
+      <button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark">${icon('check', 11)}</span><span class="bn-hidetoggle-label">Not Promo</span><span class="clarify-gain"><strong>18</strong> ready</span></button></div></div>` },
+  { id: 'on-the-card', title: 'Offer a clarification from the card, under its listings',
+    note: 'Gain: it shows up at the moment a listing looks wrong. Loss: only the listings of the card in view, and it is not at the top.',
     render: () => `<div style="width:640px" id="opt-on-the-card"><ul class="review-candidates">${candidate(1, 'Svellsongur', CARDS[2].rows[0], '059/221', false)}${candidate(2, 'Svellsongur', CARDS[2].rows[1], '059/221', false)}</ul>
-      <p class="review-sentence" style="margin-top:var(--bn-3)">Row 2 is ruled out on 7 cards if none is from Riftbound Judge Promotional Cards. <button type="button" class="bn-btn bn-btn-sm bn-btn-quiet">${icon('checks', 14)}Clarify for all</button></p></div>` },
+      <p class="review-sentence" style="margin-top:var(--bn-3)">Listing 2 is ruled out on 7 cards if none is from Riftbound Judge Promotional Cards. <button type="button" class="bn-btn bn-btn-sm bn-btn-quiet">${icon('checks', 14)}Clarify for all</button></p></div>` },
   { id: 'is-facts', title: 'Also offer "Is" facts, such as "Is Promo"',
-    note: 'Gain: the other side of a tie in one choice (Is Promo settles 12, narrows 6). Loss: the list doubles, and an "Is" fact that is false for one card leaves it with no row; those are hidden, which hides why.',
+    note: 'Gain: the other side of a tie in one choice (Is Promo settles 12, narrows 6). Loss: the list doubles, and an "Is" fact that is false for one card leaves it with no listing; those are hidden, which hides why.',
     render: () => `<div style="width:420px" id="opt-is-facts"><div class="clarify-pop" style="position:static;width:auto"><span class="clarify-field">Rarity</span>
-      <button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark">${icon('check', 11)}</span><span class="bn-hidetoggle-label">Not Promo</span><span class="clarify-gain"><strong>18</strong> settled</span></button>
-      <button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark">${icon('check', 11)}</span><span class="bn-hidetoggle-label">Is Promo</span><span class="clarify-gain"><strong>12</strong> settled, 6 narrowed</span></button></div></div>` },
+      <button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark">${icon('check', 11)}</span><span class="bn-hidetoggle-label">Not Promo</span><span class="clarify-gain"><strong>18</strong> ready</span></button>
+      <button type="button" class="bn-hidetoggle clarify-row" aria-pressed="false"><span class="bn-hidetoggle-mark">${icon('check', 11)}</span><span class="bn-hidetoggle-label">Is Promo</span><span class="clarify-gain"><strong>12</strong> ready, 6 narrowed</span></button></div></div>` },
   { id: 'no-leave-out', title: 'No Leave out press: a doubtful card goes through One at a time',
     note: 'Gain: the check keeps today\'s grid exactly. Loss: one doubtful copy sends the whole group back to one at a time.',
     render: () => `<div style="width:220px" id="opt-no-leave-out"><ul class="review-group-grid" style="max-height:none;grid-template-columns:1fr"><li class="review-group-cell"><div class="mk-art mk-art-sm"><b>Ahri, Nine-Tailed Fox</b><span>255/298</span></div><span class="review-group-pos">WB2 R1, Section 2, Card 11</span></li></ul></div>` },
