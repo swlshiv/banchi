@@ -24,6 +24,8 @@ run ends. The sheet's rows stay a snapshot, and the held line "The count has mov
 again" stays for them. The exception covers the title's number and nothing else on that sheet.
 `docs/specs/identify-engine-pick.md`, section 10.1, holds the behavior.
 
+**An item's details open under the row that was pressed, not in a side panel.** This covers a panel that shows one item's details. It does not cover a form, a tool, a filter or a confirm. The panel opens under that row and may push down what is below it. It is not yet built.
+
 ## The cases
 
 **The cases are rows of one table.** `app/tests/stability.spec.ts` holds the table. A case is a
