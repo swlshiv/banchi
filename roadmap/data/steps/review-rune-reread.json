@@ -1,0 +1,10 @@
+{
+  "title": "Re-read the 19 four-set Showcase rune cards with the paid read",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "The paid read now reports the printed set code (merged as swlshiv/banchi#1221), which would settle the 19 Showcase rune cards in Review that fit four sets. The paid read costs money.",
+  "note": "Waiting page item 294 asks the owner for a yes. The dry run priced it at $0.00 only because it skips cards the free reader answered, so the real cost is unmeasured and needs a measured figure first. Asked by the Review-queue lane. Nothing is run.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-20T13:49:40-06:00"
+}

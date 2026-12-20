@@ -1,0 +1,10 @@
+{
+  "title": "Add a Clarify control on Review that answers many cards from one stated fact",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "The Review queue holds 38 cards (13:40 CST Dec 20), 18 tied to promo sets with one non-promo option each. One stated fact such as \"Not Promo\" would decide them together, behind a count-and-check step with undo.",
+  "note": "Waiting page item 293 asks the owner whether to build it. It departs from decision D29 (identical entries answer as a group) and changes the group-answer route in server/capture_server.py. Mockup: branch review-clarify-mockup, docs/design/review-assume.html. Facts last for one sitting. Nothing is built. Asked by the Review-queue lane.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-20T13:49:40-06:00"
+}
