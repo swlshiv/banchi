@@ -300,6 +300,14 @@ class Store:
         finally:
             conn.close()
 
+    def newest_event(self, matches):
+        """The newest event `matches` accepts, or None. See `db.newest_event`."""
+        conn = db.connect(self.directory)
+        try:
+            return db.newest_event(conn, matches)
+        finally:
+            conn.close()
+
     def buried(self):
         """Every `buried` event, newest first (D134). `history()`'s narrower sibling, for
         Inventory's Deleted boxes shelf's read: a whole box's departed records, without loading every other

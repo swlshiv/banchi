@@ -593,6 +593,14 @@
 .capture-block-fix { grid-column: 1 / -1; justify-self: stretch; align-self: start; margin-top: var(--bn-1-5); }
 .capture-replayed { font-size: var(--bn-fs-sm); line-height: 1.4; padding: var(--bn-2) var(--bn-3); }
 .capture-section { display: flex; flex-direction: column; gap: var(--bn-1-5); padding-top: var(--bn-1-5); }
+/* The Section button's note: two lines are always kept, so a late note moves nothing (D313).
+   A refusal still grows, so the server's words are never clipped. */
+.capture-section-note { block-size: 2lh; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--bn-fs-sm); line-height: 1.45; }
+.capture-section-note:has(.capture-refused) { display: block; block-size: auto; min-block-size: 2lh; }
+.capture-section-note > p { margin: 0; }
+.capture-section-note [data-typed] { display: inline-block; max-inline-size: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
+/* The key cap stays inline: as a block of its own it makes the line 1px taller. */
+.capture-section-note .bn-kbd { display: inline; height: auto; min-width: 0; line-height: inherit; padding: 0 var(--bn-1); }
 /* The way onward: once the box holds cards, the run card hands it to the pipeline. */
 .capture-onward { margin-top: var(--bn-2); padding-top: var(--bn-2); border-top: 1px solid var(--bn-line); }
 .capture-onward .bn-btn { justify-content: space-between; }

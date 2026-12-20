@@ -17,7 +17,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/capture-freeze.spec.ts` — A long sitting must not freeze Capture.
   - Decisions: `D10`, `D164`, `D313`, `D316`
 - `app/tests/capture-section.spec.ts` — Sub-box capture's Section row (docs/specs/subbox-capture.md): the row names the pick, its count and where it physically goes; `[`/`]` step it; S sent with `after` in the middle renumbers later sections and picks the new one; a stale pick falls back to the last section with one sentence, proved with a real fake clock past `GAP_MINUTES`; and a pick or an S never moves the shutter (D313, a rect diff).
-  - Decisions: `D313`, `D128`, `D164`, `D260`, `D264`, `D13`, `D58`, `D117`, `D145`, `D153`, `D218`
+  - Decisions: `D313`, `D128`, `D164`, `D260`, `D264`, `D13`, `D58`, `D117`, `D145`, `D153`, `D218`, `D010`
 - `app/tests/capture-undo.spec.ts` — The undo STACK on the capture screen: the session's captures newest first and capped at ten, the top row carrying `U` and every other row its own depth, `U` undoing exactly one, a row undoing that card AND everything after it, and a walk refused partway reporting how far it got in the server's own words.
   - Decisions: `D10`, `D41`, `D58`, `D101`, `D117`, `D313`, `D164`, `D196`, `D259`, `D218`, `D153`, `D67`, `D211`, `D136`
 - `app/tests/capture-width.spec.ts` — The Capture screen leaves no unused horizontal band at `1440` and `820`, both themes: every `8px` row from the stage's top to the photo's bottom, the shell width no painted box covers stays within the grid gaps plus `24px`.

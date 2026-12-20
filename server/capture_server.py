@@ -71,7 +71,9 @@
     DELETE /boxes/<box>/sections?div=<k>   take out divider <k>, S's own, while it is the
                                            last and empty, or an empty one S put after a
                                            middle section: the capture screen's `U` after
-                                           `S` (UN-15). Moves no other
+                                           `S` (UN-15). Moves no other. `&leaving=1`: Capture
+                                           leaving the box, only if nothing else happened
+                                           in the box since that divider was added
     POST   /pipeline/preflight             what a run would cost. FREE, creates no run
     POST   /pipeline/waiting               the photographed, unclaimed cards a spend over a
                                            selection would buy. FREE, decodes nothing
@@ -13401,7 +13403,7 @@ def do_open_section(box: int, payload: dict) -> dict:
     return body
 
 
-def do_close_section(box: int, div: Optional[str]) -> dict:
+def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dict:
     """`DELETE /boxes/<box>/sections?div=<divider_key>`: take out the divider S made (UN-15).
 
     The capture screen's `U` after `S`. `div` is the key `POST /boxes/<box>/sections`
@@ -13409,7 +13411,10 @@ def do_close_section(box: int, div: Optional[str]) -> dict:
     one divider and moves no other. It refuses as 409 `divider_built_on` when `div` is not the
     last divider any more (a dividers-editor save came between) or a card on hand stands
     behind it. A missing or non-numeric `div` is a 400 `div_required`, and an unknown box a
-    404. Answers with the box row, as `POST` does."""
+    404. Answers with the box row, as `POST` does.
+
+    `&leaving=1` is the Capture screen leaving the box (D10): the divider goes only on proof
+    that nothing else happened in the box since it was added, else the same 409."""
     try:
         key = master.as_order(div)
     except (TypeError, ValueError, master.BadSections):
@@ -13417,25 +13422,30 @@ def do_close_section(box: int, div: Optional[str]) -> dict:
             HTTPStatus.BAD_REQUEST, "div_required",
             "Name the divider to take out, as ?div=<its key> from the answer that added it.",
         ) from None
-    # THE EVENT THAT WROTE THE CURRENT LAYOUT, so an undeclared box goes back to `[]`
-    # (`Inventory.close_section` checks that it matches before it uses it).
-    # AN UNREADABLE LOG IS A NAMED REFUSAL, never a 500 (the review's fifth finding). U can
-    # only prove S added the divider from this line, so without it nothing is taken out.
-    try:
-        made = next(
-            (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
-        )
-    except (files.StoreError, OSError, ValueError, sqlite3.Error):
-        raise BadRequest(
-            HTTPStatus.SERVICE_UNAVAILABLE, "history_unreadable",
-            "The store's history could not be read, so the divider stays. Try again.",
-        ) from None
     with Store().write() as snapshot:
         inventory = snapshot.inventory
         if inventory.box(box) is None:
             raise BadRequest(HTTPStatus.NOT_FOUND, "box_not_found", f"No box {box}.")
+        # READ UNDER THE WRITE LOCK: a write that lands before the lock is in the history read.
+        # `made` is the event that wrote the current layout, so an undeclared box goes back to
+        # `[]` (`Inventory.close_section` checks that it matches before it uses it). Leaving
+        # takes the box's newest event of any kind, which proves the drop only when it added `div`.
+        # AN UNREADABLE LOG IS A NAMED REFUSAL, never a 500 (the review's fifth finding). U can
+        # only prove S added the divider from this line, so without it nothing is taken out.
         try:
-            inventory.close_section(box, key, made)
+            if leaving:
+                made = Store().newest_event(lambda event: master.happened_in(event, box))
+            else:
+                made = next(
+                    (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
+                )
+        except (files.StoreError, OSError, ValueError, sqlite3.Error):
+            raise BadRequest(
+                HTTPStatus.SERVICE_UNAVAILABLE, "history_unreadable",
+                "The store's history could not be read, so the divider stays. Try again.",
+            ) from None
+        try:
+            inventory.close_section(box, key, made, leaving)
         except master.DividerBuiltOn as exc:
             raise BadRequest(HTTPStatus.CONFLICT, "divider_built_on", str(exc)) from None
         return _box_row(inventory, box)
@@ -17714,8 +17724,11 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # UN-15: the capture screen's divider undo, aimed by `?div=<divider_key>`.
             match = _BOX_SECTIONS_RE.match(path)
             if match:
-                div = parse_qs(urlparse(self.path).query).get("div", [None])[0]
-                return self._json(HTTPStatus.OK, do_close_section(int(match.group(1)), div))
+                query = parse_qs(urlparse(self.path).query)
+                div = query.get("div", [None])[0]
+                leaving = query.get("leaving") == ["1"]
+                body = do_close_section(int(match.group(1)), div, leaving)
+                return self._json(HTTPStatus.OK, body)
             # D61's way back. It drops a held batch — and the buyer addresses in it — now
             # rather than in half an hour, which is what CLAUDE.md's hard rule asks of
             # anything that makes this process hold one. Answers a body rather than a 204,

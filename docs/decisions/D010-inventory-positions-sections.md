@@ -44,6 +44,21 @@ The owner asked for sectioning the operator can create from the capture screen, 
 
 `harness/tests/t7_box_map.py:check_divider_anchor` guards it (D294, the divider anchor).
 
+### Leaving a box drops an empty last section no card was ever in
+
+**The owner ruled which sections go.** When Capture changes box, the box left behind loses its last section if no card was ever behind that divider, departed ones included. A divider typed ahead in Manage box also goes. A named section stays.
+
+**The drop needs proof, else the section stays.** All four must hold, and `store/master.py` `Inventory.close_section` checks them under the store's write lock:
+
+1. `S` or a Manage box dividers save added the divider. That wrote the box's newest `resectioned` event.
+2. The event's `sections_to` is the current layout.
+3. The event added this one divider and changed no other.
+4. No event of this box is newer (`store/master.py` `happened_in`). A merge, reorder, move or re-space each writes one.
+
+Departs from: the ruling above keeps a section only when a card was in it. Here a section is also kept when anything else happened in the box after it was added. A sale, a rename or a paid read of an earlier card keeps an empty section that no card was ever in. The operator takes it out in Manage box. History keys by divider value, and every write that re-keys a divider hid a card from a search for one.
+
+**The removal note names the section and its box.** It also says that `S` there puts it back, only where `S` would: the section now last holds a card, and no earlier section is picked. A second box change drops the note.
+
 ### The rule governs the INDEX; the label is a view
 
 **The index is the identity.** It is assigned once and survives a sale as a permanent gap. Nothing renumbers it. Section and Card are a rendering of that index against the box's current divider layout. Moving a divider relabels every card behind it without touching an index.
