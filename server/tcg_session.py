@@ -394,7 +394,7 @@ def describe(cookies: Sequence[Cookie]) -> List[Tuple[str, int]]:
 
 #: `search`'s and `filters`'s refusal codes that mean the session itself is dead. Any other code
 #: (a 403 that is usually the seller key, an unreachable host) proves nothing either way.
-_DEAD = ("order_session_expired", "tcg_session_expired")
+DEAD = ("order_session_expired", "tcg_session_expired")
 
 
 def verify(header: str) -> List[Tuple[str, str, str]]:
@@ -415,7 +415,7 @@ def verify(header: str) -> List[Tuple[str, str, str]]:
             results.append((label, "ok", ""))
         except refusal as caught:
             code = str(getattr(caught, "code", "refused"))
-            if code in _DEAD and not getattr(caught, "web_page", False):
+            if code in DEAD and not getattr(caught, "web_page", False):
                 results.append((label, "rejected", code))
             elif getattr(caught, "web_page", False):
                 results.append((label, "page", code))

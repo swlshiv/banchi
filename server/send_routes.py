@@ -86,6 +86,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cli import cmd_emit, cmd_reprice, resolve, runs  # noqa: E402
 from pipeline import corpus, decisions, merge, reprice, sendguard, suggest, tcgcsv, worklist  # noqa: E402
 from server import pipeline_routes  # noqa: E402
+from server import tcg_session  # noqa: E402
 from server import tcg_export  # noqa: E402
 from server import tcg_import  # noqa: E402
 from server.pipeline_routes import PipelineRefusal  # noqa: E402
@@ -794,16 +795,17 @@ def _release(stamp: str, by: str) -> None:
 def _fetch_live(step: str) -> Tuple[str, Path]:
     """Fetch the live export, or refuse by name. `step` says which press is asking.
 
-    EVERY FAILURE HERE IS THE SAME REFUSAL FROM THE SCREEN'S SIDE — "Banchi could not read
-    what is live" — with TCGplayer's own reason carried beside it. The screen offers "Try
-    again". A send never goes ahead blind (the owner's ruling).
+    A FAILURE HERE IS "Banchi could not read what is live" from the screen's side, with
+    TCGplayer's own reason carried beside it, and the screen offers "Try again". An expired
+    sign-in alone keeps its own code, so the screen offers the press that answers it. A send
+    never goes ahead blind (the owner's ruling).
     """
     try:
         fetched = pipeline_routes.do_live_export()
     except PipelineRefusal as refusal:
         raise PipelineRefusal(
             HTTPStatus.BAD_GATEWAY,
-            "live_check_failed",
+            refusal.code if refusal.code in tcg_session.DEAD else "live_check_failed",
             f"Banchi could not read what is live at TCGplayer, so nothing was {step}. "
             f"{refusal}",
         ) from None

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
-import { Button, Notice } from './kit'
+import { Button, Notice, useTip } from './kit'
 import { Icon } from './kit/Icon'
 import { SettingsGroup, SettingsOp } from './kit/settings'
 import { count } from './kit/dataRules'
@@ -29,6 +29,9 @@ const COPIED = 'Use a Copied Header'
 const MAC_ONLY = 'Works on the Mac only, where Chrome holds the sign-in.'
 const KEYCHAIN = 'If the Mac asks about Chrome Safe Storage, enter the Mac’s password and choose Allow.'
 const TCGPLAYER = 'https://store.tcgplayer.com/'
+
+/** What an expired sign-in stopped, where the live read is what failed. */
+export const LIVE_EXPIRED = 'The TCGplayer sign-in has expired, so Banchi could not read what is live.'
 
 /** The two codes that mean the saved TCGplayer sign-in has expired. */
 export function isSignInExpired(code: string): boolean {
@@ -138,15 +141,17 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
 
 function KeyPress({ signIn }: { readonly signIn: SignIn }) {
   const why = useId()
+  const tip = useTip(MAC_ONLY)
   if (signIn.off) {
     return (
       <>
-        <Button size="sm" icon="key" aria-disabled="true" title={MAC_ONLY} aria-describedby={why}>
+        <Button size="sm" icon="key" aria-disabled="true" aria-describedby={why} {...tip.on}>
           {ACT}
         </Button>
         <span className="bn-sr" id={why}>
           {MAC_ONLY}
         </span>
+        {tip.tip}
       </>
     )
   }

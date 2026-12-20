@@ -148,7 +148,7 @@ import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { SendCard, useOwedTakeOffs } from './SendCard'
 import { useLeaveWarning } from './useLeaveWarning'
-import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
+import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
 /* #/pricing — THE HAND-PRICING WORKLIST (D86), REBUILT TO THE OWNER'S RE-INTERVIEW (D277).
@@ -4548,8 +4548,6 @@ function RuleSheet({
 type LiveAsk = { days: string; percent: string; match: boolean; cap: string }
 
 /** THE LIVE TAB'S SETTINGS (D277, Q6): the Mark-down sheet's form, as one short sheet. */
-const LIVE_EXPIRED = 'The TCGplayer sign-in has expired, so Banchi could not read what is live.'
-
 function LiveSheet({
   open,
   onClose,
