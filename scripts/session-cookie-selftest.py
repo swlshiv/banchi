@@ -253,6 +253,15 @@ def fixture(env: Optional[bytes] = ENV_LINES, profiles: tuple = PROFILES):
         envfile._loaded = False  # each case starts unloaded, so a load() here never leaks into the next case
         envfile._from_file.clear()
         envfile.ENV_FILE = ctx.env  # before any other repo module loads, so none reads the real .env
+        from server import capture_server
+        from store import files
+
+        # The store home and the origin list are this case's own. Unset, a CLI save writes its save time into
+        # the checkout's inventory, and a shell's BANCHI_ALLOWED_ORIGINS admits origins this case did not set.
+        home = ctx.run / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        os.environ[files.HOME_ENV] = str(home)
+        os.environ.pop(capture_server.ORIGINS_ENV, None)
         from cli import __main__ as entry
         from server import order_transport, portal_http, tcg_export, tcg_session
 
@@ -1172,7 +1181,6 @@ def running(ctx: Ctx, peer: str = ""):
     in for a phone or another machine on the LAN. Every answer and every log record lands in `ctx.answers`."""
     from harness.tests.t7.common import QuietHandler, _spawn_server
     from server import capture_server
-    from store import files
 
     handler = QuietHandler
     if peer:
@@ -1190,10 +1198,6 @@ def running(ctx: Ctx, peer: str = ""):
     logs = Logs()
     root = logging.getLogger()
     root.addHandler(logs)
-    saved_home = os.environ.get(files.HOME_ENV)
-    home = ctx.run / "home"
-    home.mkdir(parents=True, exist_ok=True)
-    os.environ[files.HOME_ENV] = str(home)
     httpd = capture_server.CaptureServer(("127.0.0.1", 0), handler)
     thread = _spawn_server(httpd)
     try:
@@ -1203,10 +1207,6 @@ def running(ctx: Ctx, peer: str = ""):
         httpd.server_close()
         thread.join(5)
         root.removeHandler(logs)
-        if saved_home is None:
-            os.environ.pop(files.HOME_ENV, None)
-        else:
-            os.environ[files.HOME_ENV] = saved_home
 
 
 def as_dict(raw: bytes) -> dict:
