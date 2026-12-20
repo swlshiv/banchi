@@ -83,7 +83,9 @@ const blockedMs = (page: Page) => page.evaluate(() => Math.round((window as unkn
  *  lands in the page under test. `seeded` cards are already in the store's open sitting (box 4, so none collides
  *  with a deal into box 5): what a reload brings back, and what makes a sitting long without dealing every card.
  *  `opts.sitting` holds the sitting's answer until it resolves. `opts.highWater` is box 5's `next_index`; a value
- *  of 2 or more gives the reload's synthetic row, the one the rail shows while the sitting is still out. */
+ *  of 2 or more gives the reload's synthetic row, the one the rail shows while the sitting is still out.
+ *  That row is the box's head card: the screen reads `GET /inventory/5` and offers the card at the
+ *  high-water mark less one, so the read answers with that card. */
 async function stubWire(
   page: Page,
   count: number,
@@ -116,6 +118,16 @@ async function stubWire(
   await scratch.close()
   await page.route(/\/games$/, (r) => r.fulfill(json({ default: 'pokemon', products: [], product_game: 'pokemon_code', games: [GAME] })))
   await page.route(/\/status$/, (r) => r.fulfill(json({ cards: 0, next_index: { '5': opts.highWater ?? 1 } })))
+  const headIndex = (opts.highWater ?? 1) - 1
+  await page.route(/\/inventory\/5$/, (r) =>
+    r.fulfill(
+      json({
+        version: 2,
+        cards: headIndex < 1 ? {} : { [`5/${headIndex}`]: { box: 5, index: headIndex, cid: 'b5'.repeat(32), capture_id: null, state: 'captured' } },
+        listings: {},
+      }),
+    ),
+  )
   await page.route(/\/boxes$/, (r) => r.fulfill(json({ boxes: [BOX] })))
   await page.route(/\/pipeline\/match\/sweep$/, (r) => r.fulfill(json({ on: false, running: false, matched: 0 })))
   const seed = (index: number) => ({
@@ -136,7 +148,7 @@ async function stubWire(
       place: { box_total: index, located: true, label: `Box 5, Card ${index}` },
     }, 201))
   })
-  await page.route(/\/inventory\/\d+\/\d+(\/remove)?$/, (r) => {
+  await page.route(/\/inventory\/\d+\/\d+(\/remove)?(\?.*)?$/, (r) => {
     const path = new URL(r.request().url()).pathname
     undone.push(`${r.request().method()} ${path}`)
     const index = Number(/\/inventory\/\d+\/(\d+)/.exec(path)?.[1] ?? 0)

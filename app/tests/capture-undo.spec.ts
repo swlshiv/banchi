@@ -138,6 +138,9 @@ async function open(
      *  departed card starts here above 0, so the stub's on_hand answers stay correct
      *  through a sitting that captures on top of one. */
     onHandStart?: Record<string, number>
+    /** The card a reload's head read answers with (`GET /inventory/<box>`, the blind U's aim). A case
+     *  that wants the undo drawn with no capture response behind it names that card here. */
+    head?: { box: number; index: number; cid: string }
   } = {},
 ): Promise<Wire> {
   const wire: Wire = {
@@ -190,6 +193,18 @@ async function open(
       body: JSON.stringify({ boxes: options.boxes ?? [BOX, BOX4] }),
     }),
   )
+  if (options.head !== undefined) {
+    const { box, index, cid } = options.head
+    await page.route(new RegExp(`/inventory/${box}$`), (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ version: 2, cards: { [`${box}/${index}`]: { box, index, cid, capture_id: null, state: 'captured' } }, listings: {} }),
+          })
+        : route.fallback(),
+    )
+  }
 
   /* The store, as far as this screen can tell: an index that climbs by one per capture and
      the label `pipeline/join.py:Position` would render for an undeclared box — one section,
@@ -279,7 +294,7 @@ async function open(
     })
   })
 
-  await page.route(/\/inventory\/\d+\/\d+$/, (route) => {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, (route) => {
     const path = new URL(route.request().url()).pathname
     if (route.request().method() !== 'DELETE') return route.fallback()
     wire.deletes.push(path)
@@ -723,54 +738,27 @@ test('a blind U after a reload aims by the cid the box read gave, and a moved ca
   page,
 }) => {
   const sent: string[] = []
-  const blindCard = {
-    box: 3,
-    index: 1,
-    key: '3/1',
-    label: 'Box 3, Section 1, Card 1',
-    section: 1,
-    card: 1,
-    new_box: true,
-    created: true,
-    photo: '/tmp/3-1.jpg',
-    capture_id: null,
-    place: { box_total: 1 },
-    captured_at: '2026-09-25T12:00:00+00:00',
-    set_hint: null,
-    metadata_finish: null,
-    game: 'pokemon',
-    state: 'captured',
-    cid: 'read-cid-1',
-  }
-  // The reload's own read: the card the box holds at the high-water index, with its cid. Set
-  // before `open`, because the screen starts that read while it mounts. The shared DELETE mock
-  // ends in digits, so it does not take the undo, which carries its cid in the query.
-  await page.route(/\/inventory\/3(\/1)?(\?.*)?$/, (route) => {
+  // The reload's own read answers with the card at the high-water index, and its cid is what the
+  // undo aims by. `open` registers that read before the page mounts. The undo's DELETE is this
+  // test's own route, registered after `open`: `open`'s shared DELETE mock takes `?cid=` too, and
+  // the newest route is the one that answers.
+  await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } })
+  await page.route(/\/inventory\/3\/1(\?.*)?$/, (route) => {
     const url = new URL(route.request().url())
-    if (route.request().method() === 'GET' && url.pathname === '/inventory/3') {
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ version: 2, cards: { '3/1': blindCard } }),
-      })
-    }
-    if (route.request().method() === 'DELETE' && url.pathname === '/inventory/3/1') {
-      sent.push(url.search)
-      return route.fulfill({
-        status: 409,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          error: {
-            code: 'card_changed',
-            message:
-              'Box 3, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.',
-          },
-        }),
-      })
-    }
-    return route.fallback()
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    sent.push(url.search)
+    return route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: {
+          code: 'card_changed',
+          message:
+            'Box 3, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.',
+        },
+      }),
+    })
   })
-  await open(page, { nextIndex: { '3': 2 } })
 
   await expect(rows(page)).toHaveCount(1)
   await page.keyboard.press('u')
@@ -789,7 +777,7 @@ test('a capture built on its sitting refuses, and offers Manage box', async ({ p
   const wire = await open(page)
   await shoot(page, 1)
   // Registered after `open()`'s own DELETE stub, so it wins (Playwright matches newest first).
-  await page.route(/\/inventory\/\d+\/\d+$/, (route) => {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, (route) => {
     if (route.request().method() !== 'DELETE') return route.fallback()
     wire.deletes.push(new URL(route.request().url()).pathname)
     return route.fulfill({
@@ -943,7 +931,7 @@ test('an undo target the session never captured names its box, never a store key
   /* Shoot nothing. The server says box 3 is at index 8, so the newest card in it is 7 — a card
      this session has no capture response for and therefore no label. D259 (owner, 2026-09-28):
      the tile and its accessible name say the box's name, and a `B<n> #<n>` key appears nowhere. */
-  await open(page, { nextIndex: { '3': 8 } })
+  await open(page, { nextIndex: { '3': 8 }, head: { box: 3, index: 7, cid: '37'.repeat(32) } })
 
   await expect(rows(page)).toHaveCount(1)
   await expect(rows(page).first().locator('.capture-undo-pos')).toHaveText('S key')
