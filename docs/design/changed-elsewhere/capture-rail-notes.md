@@ -1,44 +1,50 @@
-# Held line: Capture rail
+# Changed in another window: Capture
 
 Mockup: `capture-rail.html` in this folder. Designer kind: informed. It opens from disk with no server.
-Items 1 to 6 of `inventory-search-notes.md` hold here too: the words, the form of the press, the kept room, the new
-kit `HeldLine`, when the line appears, and what a screen reader hears. They are not repeated.
+Items 1 to 7 of `inventory-search-notes.md` hold here too: the toast, the words, the form of the press, when the toast
+appears, after the ×, the stack's limit of five, and what a screen reader hears. They are not repeated.
 
-Deep links take `#s=<state>&p=<place>&form=<text|button>&t=<light|dark>&w=<1440|820>`, plus `h=<ids>` (hidden options).
-States: `rest`, `held`, `reading`, `shown`, `failed`, and `dealing` (today, while the dispenser deals).
-Places: `dealing`, `own`, `undo`. Each state is drawn at 1440 and 820, in light and dark.
-Examples:
+Deep links take `#s=<state>&p=<last|stack>&form=<line|action>&t=<light|dark>&w=<1440|820>`, plus `h=<ids>`.
+Each state is drawn at 1440 × 900 and 820 × 1180 (heights assumed), in light and dark. Examples:
 
-- `capture-rail.html#s=held&p=dealing&form=text` (the pick, all four frames)
-- `capture-rail.html#s=dealing&p=dealing&form=text&t=light&w=1440`
-- `capture-rail.html#s=held&p=undo&form=button&t=dark&w=820`
+- `capture-rail.html#s=held&p=last&form=line` (the pick, all four frames)
+- `capture-rail.html#s=held&p=stack&form=action&t=dark&w=1440` (the measure flags the viewfinder)
+- `capture-rail.html#s=failed&p=last&form=line&t=light&w=820`
 
-Sizes: the brief's, 1440 and 820 (`layout.py devices` gives no list). At 1440 the rail column is `--cap-rail-w`, 340px
-(`app/src/CaptureScreen.css`). At 820 the tiles are one row of 56px tiles. The film is drawn 692px wide there. That
-width is the Inventory frame's, not measured on Capture.
+Geometry, from `app/src/CaptureScreen.css`, not measured on a live screen.
+At 1440 × 900 (the desk layout, `.capture-shell`): rail 340px (`--cap-rail-w`), the stage, and the last capture
+column, `max(250px, (stage height − 164px) × 9 / 16)` (`--cap-last-w`), 337.5px here, with 32px page padding.
+At 820 × 1180 (its 1279px query): the stage 380.5px wide and 720px tall at the left, the run card and the last capture
+at the right, the Recent rail across, the claim cards under it, with 20px page padding.
+The Recent rail is drawn as it is. The viewfinder, the run card with its shutter, the last capture, the shell and the
+page head are stand-ins at those sizes.
 
-Sample. The rail shows 18 tiles, #226 to #243. The other window undid #243 and #242, so 16 tiles remain after the press.
+Sample. The rail shows 18 tiles, #226 to #243. The other window undid #243 and #242.
 
-1. **Where the rail's line goes.** Option "Share the dealing note's line" (id `held-dealing`): the line kept today for
-   "Showing the newest 15 while the dispenser deals." (`app/src/CaptureScreen.tsx`, the `Slot` with
-   `capture-film-paused`; D316, the dealing rail). Option "Its own line above the tiles" (id `held-own`). Option
-   "Share the undo answer's line" (id `held-undo`, the `capture-undo-note` line under the tiles).
-   Gain of "Share the dealing note's line": no new empty line. The line sits over the tiles, where a note about the
-   whole rail belongs.
-   Loss: the two notes share one slot. When both apply, the held line wins, because it carries the press. The dealing
-   note comes back after the press. On a coarse pointer the press takes the 40px floor, so the slot is 40px at rest.
-   Gain of "Its own line above the tiles": no sharing rule. Loss: a second empty line at rest, in a tight column.
-   Loss of "Share the undo answer's line": that line answers this window's own U press. A held line there reads as an
-   undo's answer, and an undo while it shows would overwrite it.
-   Pick: "Share the dealing note's line".
-   Owner grant: yes (it changes how D316's kept line is used).
+1. **Where the toast sits.** Option "Clear of every press" (id `toast-last`). At 1280 and wider, the stack's right
+   edge is the page's and its width is the last capture column's. Below 1280, the stack moves to the top right, over
+   the page head's counts. Option "The stack's own place" (id `toast-stack`): 16px in from the bottom right, 380px
+   wide.
+   Gain of "Clear of every press": the measure finds it clear of the viewfinder and the shutter in every frame. At 820
+   it is also clear of the Recent tiles, which are undo presses. At 1440 it covers the foot of the last capture (the
+   reader's words about the newest card), which the press redraws anyway. The top placement follows the stack's move
+   to the top beside the Codes sheet on a phone (`app/src/Codes.css`).
+   Loss of "Clear of every press": two new rules for Capture. At 820 it hides the page head's counts while it stands.
+   If the page is scrolled down, the run card can pass under it.
+   Loss of "The stack's own place": at 1440 × 900 the 380px toast is wider than the 337.5px column, so it reaches
+   2.5px onto the viewfinder (the measure flags it). At 1440 × 800 the column is 281px, so it covers about 59px of the
+   viewfinder. At 820 it covers the foot of the Recent tiles.
+   Pick: "Clear of every press". The rules are product CSS, outside my scope. The width needs `--cap-last-w`, which
+   is set on the Capture page, not on the body that holds the stack, so the builder must carry it there.
+   Owner grant: yes.
 
-2. **The slot keeps today's size on a desk.** The dealing note is 17.4px tall at 1440; the held line with the text
-   press is 15px. Both are kept as ghosts, so the slot is 17.4px in every state, as today. Measured under each frame.
+2. **A stale rail and the U key.** While the toast stands, the rail still draws #243 and #242. U
+   (`UNDO_KEY_LABEL`) and a tile press act by capture id. The builder must confirm that an undo of a card that is
+   already gone is refused, with an answer in the undo line, and never undoes a different card.
 
-3. **A stale rail and the U key.** While the line shows, the rail still draws #243 and #242, which the other window
-   undid. U (`UNDO_KEY_LABEL`) and a tile press act by capture id. The builder must confirm that an undo of a card
-   that is already gone is refused, with an answer in the undo line, and never undoes a different card.
+3. **The dealing note is unchanged.** The toast floats, so the line kept for "Showing the newest 15 while the dispenser
+   deals." (D316) keeps its own place. Nothing shares a line.
 
-4. **What the press redraws.** The tiles: #243 and #242 go, and the newest tile is #241. In the mockup, dotted
-   outlines mark what the other window changed; they are mockup marks, not product.
+4. **What the press redraws.** The press takes the sitting again (`app/src/CaptureScreen.tsx` `getCaptureSitting`):
+   #243 and #242 go, the newest tile and the last capture are #241, and U names #241. In the mockup, dotted outlines
+   mark what the other window changed; they are not product.

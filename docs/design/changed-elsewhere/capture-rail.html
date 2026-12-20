@@ -962,25 +962,47 @@ ul { list-style: none; }
    iPad in portrait is 820 wide and all thumb. A desk browser draws this page, so the 820 frames set the raised floor
    themselves, and kit/data.css's coarse rule for an inline press is copied onto them. ---- */
 .mk-w820 { --bn-control-h-sm: 40px; --bn-control-h: 42px; --bn-control-h-lg: 46px; }
-.mk-w820 .bn-filtercount-clear, .mk-w820 .bn-held-press { display: inline-flex; align-items: center; min-height: var(--bn-control-h-sm); }
+.mk-w820 .bn-filtercount-clear { display: inline-flex; align-items: center; min-height: var(--bn-control-h-sm); }
 
-/* ==== PROPOSED: the held line. One home in kit.css, the kit's `HeldLine` (notes item 1). =========================
-   The ghost is ALWAYS drawn: the line at its longest words, hidden. The live line, when there is one, lies in the same
-   grid cell. So the slot's block size is the larger of the two at every width, built from the line's own elements, and
-   the line's arrival, its busy face and its failed words move nothing (D313, its first allowed way). The kit's `Slot`
-   drops its ghost once it shows, so a shorter live line would let it shrink; this does not. ---- */
-.bn-held-wrap { min-width: 0; }
-.bn-held-slot { display: grid; min-width: 0; }
-.bn-held-slot > * { grid-area: 1 / 1; min-width: 0; align-self: start; }
-.bn-held-ghost { visibility: hidden; }
-.bn-held { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 0 var(--bn-2); min-width: 0; font-size: var(--held-fs, var(--bn-fs-md)); line-height: var(--bn-lh-snug); color: var(--bn-ink-2); white-space: normal; }
-.bn-held-text { flex: 0 1 auto; min-width: 0; }
-/* The press, as the count line's Clear draws its own (kit/data.css `.bn-filtercount-clear`). */
-.bn-held-press { flex: none; padding: 0 var(--bn-1); margin-inline-start: calc(-1 * var(--bn-1)); border-radius: var(--bn-r-xs); font: inherit; font-weight: 600; color: var(--bn-accent); transition: color var(--bn-t-fast) var(--bn-ease), background-color var(--bn-t-fast) var(--bn-ease); }
-.bn-held-press:hover { color: var(--bn-accent-hover); background: var(--bn-accent-tint); }
-.bn-held-press:focus-visible, .bn-btn:focus-visible, .mk-btn:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 1px; }
-.bn-held-press[aria-busy='true'] { opacity: var(--bn-disabled); cursor: default; pointer-events: none; }
-.bn-held[data-form='button'] { gap: var(--bn-1) var(--bn-3); }
+/* ==== kit.css (verbatim subset): the toast stack and the toast, as kit/toast.tsx `Toaster`, `ToastLine` and
+   `ToastPress` draw them. Two changes for the mockup, and only these: in the app the stack is `position: fixed` on the
+   viewport; here each frame IS one viewport, so the stack is `absolute` inside it at the same offsets. And kit.css's
+   dark rules read `:root[data-theme='dark']`; here they read the frame's own `data-theme`. ---- */
+.bn-toasts { position: absolute; z-index: 80; right: var(--bn-4); bottom: var(--bn-4); display: flex; flex-direction: column-reverse; gap: var(--bn-2); width: min(380px, calc(100% - 32px)); pointer-events: none; }
+.bn-toast { position: relative; display: flex; align-items: flex-start; gap: var(--bn-3); padding: var(--bn-3) var(--bn-3) var(--bn-3) var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-ink); color: var(--bn-bg); box-shadow: var(--bn-shadow-3); overflow: hidden; pointer-events: auto; }
+[data-theme='dark'] .bn-toast { background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-3); }
+.bn-toast-icon { flex: none; margin-top: var(--bn-0-5); opacity: 0.85; }
+.bn-toast-refusal .bn-toast-icon { color: var(--bn-warn); opacity: 1; }
+.bn-toast-fault .bn-toast-icon { color: var(--bn-danger); opacity: 1; }
+.bn-toast-text { flex: 1 1 auto; min-width: 0; font-size: var(--bn-fs-md); line-height: 1.4; }
+.bn-toast-title { font-weight: 600; }
+.bn-toast-action { display: inline-flex; align-items: center; gap: var(--bn-1-5); height: 28px; padding: 0 var(--bn-3); border-radius: var(--bn-r-sm); background: rgba(255, 255, 255, 0.14); color: inherit; font-size: var(--bn-fs-sm); font-weight: 600; white-space: nowrap; flex: none; position: relative; justify-content: center; }
+.bn-toast-action:hover { background: rgba(255, 255, 255, 0.24); }
+[data-theme='dark'] .bn-toast-action { background: var(--bn-accent-tint); }
+.bn-toast-line { display: grid; margin-top: var(--bn-2); font-size: var(--bn-fs-sm); }
+.bn-toast-line-state { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
+.bn-toast-line-state[data-off] { visibility: hidden; }
+.bn-toast-line-text { display: flex; align-items: flex-start; gap: var(--bn-1-5); }
+.bn-toast-line-text .bn-icon { flex: none; margin-top: var(--bn-0-5); }
+.bn-toast-line-state[data-tone='danger'] .bn-icon { color: var(--bn-danger); }
+.bn-toast-action[data-busy='true'] { color: transparent; pointer-events: none; }
+.bn-toast-action[data-busy='true']::after { content: ''; position: absolute; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--bn-bg); border-right-color: transparent; animation: bn-spin var(--bn-t-spin) var(--bn-ease-linear) infinite; }
+[data-theme='dark'] .bn-toast-action[data-busy='true']::after { border-color: var(--bn-ink); border-right-color: transparent; }
+.bn-toast-close { flex: none; color: inherit; opacity: 0.6; width: 28px; height: 28px; }
+.bn-toast-close:hover { opacity: 1; background: rgba(255, 255, 255, 0.12); }
+.mk-w820 .bn-toast-action { height: var(--bn-control-h-sm); }
+.bn-toast-action:focus-visible, .bn-toast-close:focus-visible, .mk-btn:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 1px; }
+/* A dismissed or pressed toast fades in the app (`bn-toast-out`); the mockup draws that fade at its middle, still. */
+.bn-toast[data-leaving] { opacity: 0.4; transform: translateY(3px) scale(0.99); pointer-events: none; }
+/* kit.css (verbatim): the scrim under a sheet, and the sheet's box. Absolute in the frame, as the stack is. */
+.bn-scrim { position: absolute; inset: 0; z-index: 60; background: rgba(8, 10, 14, 0.42); }
+.bn-sheet { position: absolute; z-index: 61; top: 0; bottom: 0; right: 0; background: var(--bn-surface); box-shadow: var(--bn-shadow-3); overflow: hidden; }
+
+/* ---- the frame is one viewport: the screen is drawn in it, and what the brief does not cover is a stand-in ---- */
+.mk-vp { position: relative; flex: none; overflow: hidden; background: var(--bn-bg); border-radius: var(--bn-r); box-shadow: 0 0 0 1px var(--bn-line-strong); }
+.mk-standin { position: absolute; display: grid; place-items: center; padding: var(--bn-2); border: 1px dashed var(--bn-line-strong); border-radius: var(--bn-r); color: var(--bn-ink-3); font-size: var(--bn-fs-sm); text-align: center; background: color-mix(in srgb, var(--bn-ink) 3%, transparent); }
+.mk-toast-new { outline: 1.5px dashed var(--bn-accent); outline-offset: 3px; }
+.mk-measure .mk-bad { color: var(--bn-danger); }
 
 /* ---- the mockup's own marks (not product) ---- */
 .mk-moved { outline: 1.5px dotted var(--bn-ink-3); outline-offset: 2px; border-radius: var(--bn-r-xs); }
@@ -1012,28 +1034,32 @@ const P = {
   fold: '<path d="m7 20 5-5 5 5M7 4l5 5 5-5"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3-3-9 9"/>',
   layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
 }
 const icon = (n, s = 16, cls = '') => `<svg class="bn-icon ${cls}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`
 
-/* THE WORDS. The held pair is the brief's, to the letter. The failed pair is shorter than the held pair, so the ghost,
-   which is always the held pair, is the slot's size in every state. */
+/* THE WORDS. The held pair is the brief's, to the letter. */
 const HELD = 'This changed in another window.'
 const AGAIN = 'Show it again'
 const FAILED = 'It did not load.'
 const RETRY = 'Try again'
 
 const STATES = [
-  { id: 'rest', name: 'At rest', say: 'Nothing differs, or the person has not come back to this window yet. The line’s room is kept, empty.' },
-  { id: 'held', name: 'Held', say: 'The person came back to this window. One quiet read found a different answer. The line shows. Nothing else on the screen changes.' },
-  { id: 'reading', name: 'Reading', say: '“Show it again” was pressed. One read runs. The press dims, so a second press asks nothing. The words stay.' },
-  { id: 'shown', name: 'Shown again', say: 'The read landed. The new answer is drawn in place and its order is taken again (D181). The line goes; its room stays. Dotted outlines mark what the other window changed.' },
-  { id: 'failed', name: 'Read failed', say: 'The read failed. What was drawn stays as it was, and the line says so, with Try again. The words are shorter than the held pair, so the slot keeps its size.' },
+  { id: 'rest', name: 'At rest', say: 'Nothing differs, or the person has not come back to this window yet. No toast, and no room is kept for one.' },
+  { id: 'held', name: 'Held', say: 'The person came back to this window. One quiet read found a different answer. The toast floats over the screen and stays: it has no clock. Nothing under it changes.' },
+  { id: 'reading', name: 'Reading', say: '“Show it again” was pressed. One read runs. The screen still shows the old answer until the read lands.' },
+  { id: 'shown', name: 'Shown again', say: 'The read landed. The new answer is drawn in place and its order is taken again (D181). The toast is gone. Dotted outlines mark what the other window changed.' },
+  { id: 'dismissed', name: 'Dismissed', say: 'The person pressed the toast’s ×. The toast is gone and the screen keeps the old answer. A later return that finds a newer change raises the toast again.' },
+  { id: 'failed', name: 'Read failed', say: 'The read after the press failed. The screen keeps the old answer, and the toast says so, with Try again. It stays until the person presses or dismisses it.' },
 ]
 const FORM = { key: 'form', title: 'The press', options: [
-  { id: 'text', name: 'Text press', rec: true, say: 'An accent press at the end of the sentence, drawn as the count line’s Clear (kit/data.css <code>.bn-filtercount-clear</code>). One text line tall on a desk. On a coarse pointer it takes the 40px floor, as Clear does. It fits the narrow rails and the one-line slots that exist today.' },
-  { id: 'button', name: 'Ghost button', say: 'The kit’s ghost <code>Button</code> at size sm, as the Review band sheet draws “Show it again” (<code>ReviewBandSheet.tsx</code> <code>BandSheet</code>). It is the precedent, but it is taller than a text line: 28px on a desk, 40px on a coarse pointer. Every slot it uses grows by that much, at rest too.' },
+  { id: 'line', name: 'A line inside the toast', rec: true, say: 'The press sits under the sentence as a <code>ToastLine</code> with a <code>ToastPress</code> (kit/toast.tsx). A <code>ToastPress</code> never dismisses its toast: while the read runs its words go clear and a ring turns in their place, and a failed read changes the line in place to “It did not load.” with Try again. The toast is sized by its tallest line from the first paint, so the failed words move nothing. The toast goes when the read lands.' },
+  { id: 'action', name: 'The toast’s action button', say: 'The press is the toast’s own action, at its right, as a receipt draws Undo (kit/toast.tsx <code>Toaster</code>, <code>action</code>). That press dismisses the toast at once, before the read lands, so the screen shows the old answer for a moment with nothing on screen to say a read runs. A failed read raises a second toast, a fault: “It did not load.” with Try again, which stays.' },
 ] }
-const groups = () => [SCREEN.place, FORM]
+const groups = () => [SCREEN.place, FORM].filter(Boolean)
 const allOptions = () => groups().flatMap((g) => g.options)
 
 function readHash() {
@@ -1041,8 +1067,7 @@ function readHash() {
   // Every value is checked against the page's own lists, so nothing typed into the URL reaches innerHTML.
   const asked = new Set((p.get('h') || '').split(','))
   const h = new Set(allOptions().map((o) => o.id).filter((id) => asked.has(id)))
-  const states = STATES.concat(SCREEN.extraStates || [])
-  const st = { s: (states.find((x) => x.id === p.get('s')) || states[1]).id, h }
+  const st = { s: (STATES.find((x) => x.id === p.get('s')) || STATES[1]).id, h }
   for (const g of groups()) {
     const v = p.get(g.key)
     st[g.key] = (g.options.find((o) => o.id === v && !h.has(o.id)) || g.options.find((o) => !h.has(o.id)) || g.options[0]).id
@@ -1062,24 +1087,37 @@ function writeHash(patch) {
   location.hash = p.toString()
 }
 
-/* THE HELD LINE, as the proposed kit `HeldLine` draws it: an aria-live wrapper, a grid slot, the ghost always, the
-   live line over it when it shows. `other` is a second tenant of the same slot (Capture's dealing note). */
-function heldLine(st, { id = '', cls = '', other = '', otherOn = false } = {}) {
-  // A second tenant is kept as a ghost too, so the slot is the size of the larger tenant in every state.
-  const otherGhost = other ? `<div class="bn-held-ghost" aria-hidden="true" data-held-ghost>${other}</div>` : ''
-  const live = st.s === 'held' || st.s === 'reading' || st.s === 'failed'
-  const line = (words, press, pressAttrs, attrs, ghost) => {
-    const pid = !ghost && id ? ` id="press-${st.form}"` : ''
-    const btn = st.form === 'button'
-      ? `<button type="button" class="bn-btn bn-btn-ghost bn-btn-sm"${pid}${pressAttrs}>${press}</button>`
-      : `<button type="button" class="bn-held-press"${pid}${pressAttrs}>${press}</button>`
-    return `<div class="bn-held${ghost ? ' bn-held-ghost' : ''}"${st.form === 'button' ? ' data-form="button"' : ''}${attrs}><span class="bn-held-text">${words}</span>${btn}</div>`
+/* THE TOAST, as kit/toast.tsx `Toaster` draws one: kind `status` (its icon is `info`), no clock (`ttlMs: 0`, so no drain
+   bar), the × that dismisses it. `stackStyle` places the stack; `id` names the element that carries the place choice. */
+function toastStack(st, { id = '', stackStyle = '' } = {}) {
+  const pressId = id ? ` id="press-${st.form}"` : ''
+  const close = `<button type="button" class="bn-icon-btn bn-toast-close" aria-label="Dismiss" data-dismiss>${icon('x', 14)}</button>`
+  let toast = ''
+  if (st.form === 'line' && (st.s === 'held' || st.s === 'reading' || st.s === 'failed')) {
+    const failed = st.s === 'failed'
+    const busy = st.s === 'reading' ? ' data-busy="true" aria-busy="true"' : ''
+    toast = `<div class="bn-toast bn-toast-status mk-toast-new" role="status" data-toast>
+      ${icon('info', 16, 'bn-toast-icon')}
+      <div class="bn-toast-text"><div class="bn-toast-title">${HELD}</div>
+        <div class="bn-toast-line">
+          <div class="bn-toast-line-state"${failed ? ' data-off="true" aria-hidden="true"' : ''}><span class="bn-toast-line-text"><span></span></span><button type="button" class="bn-toast-action"${failed ? ' tabindex="-1"' : pressId}${busy} data-press>${AGAIN}</button></div>
+          <div class="bn-toast-line-state" data-tone="danger"${failed ? '' : ' data-off="true" aria-hidden="true"'}><span class="bn-toast-line-text">${icon('alert', 14)}<span>${FAILED}</span></span><button type="button" class="bn-toast-action"${failed ? pressId : ' tabindex="-1"'} data-press>${RETRY}</button></div>
+        </div></div>${close}</div>`
+  } else if (st.form === 'action' && (st.s === 'held' || st.s === 'reading')) {
+    toast = `<div class="bn-toast bn-toast-status mk-toast-new" role="status" data-toast${st.s === 'reading' ? ' data-leaving="true" aria-hidden="true"' : ''}>
+      ${icon('info', 16, 'bn-toast-icon')}<div class="bn-toast-text"><div class="bn-toast-title">${HELD}</div></div>
+      <button type="button" class="bn-toast-action"${pressId} data-press>${AGAIN}</button>${close}</div>`
+  } else if (st.form === 'action' && st.s === 'failed') {
+    toast = `<div class="bn-toast bn-toast-refusal bn-toast-fault mk-toast-new" role="alert" data-toast>
+      ${icon('alert', 16, 'bn-toast-icon')}<div class="bn-toast-text"><div class="bn-toast-title">${FAILED}</div></div>
+      <button type="button" class="bn-toast-action"${pressId} data-press>${RETRY}</button>${close}</div>`
   }
-  const ghost = line(HELD, AGAIN, ' tabindex="-1"', ' aria-hidden="true" data-held-ghost', true)
-  const busy = st.s === 'reading' ? (st.form === 'button' ? ' data-busy="true" aria-busy="true" aria-disabled="true"' : ' aria-busy="true" aria-disabled="true"') : ''
-  const shown = !live ? '' : st.s === 'failed' ? line(FAILED, RETRY, '', ' data-held-live', false) : line(HELD, AGAIN, busy, ' data-held-live', false)
-  return `<div class="bn-held-wrap ${cls}"${id ? ` id="${id}"` : ''} aria-live="polite"><div class="bn-held-slot" data-held-slot>${ghost}${otherGhost}${live || !otherOn ? '' : other}${shown}</div></div>`
+  return `<div class="bn-toasts"${id ? ` id="${id}"` : ''} aria-live="polite" data-stack style="${stackStyle}">${toast}</div>`
 }
+
+/* A part of the screen the measure checks: `guard` marks a part the toast must never cover (Capture's camera and shutter). */
+const zone = (name, guard = false) => ` data-zone="${name}"${guard ? ' data-guard="true"' : ''}`
+const standin = (style, words, attrs = '') => `<div class="mk-standin" style="${style}"${attrs}>${words}</div>`
 
 function render() {
   const st = readHash()
@@ -1087,33 +1125,32 @@ function render() {
   root.dataset.theme = st.t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   document.getElementById('mk-title').textContent = SCREEN.title
   const btn = (label, on, attrs) => `<button type="button" class="mk-btn" aria-pressed="${on}" ${attrs}>${label}</button>`
-  const states = STATES.concat(SCREEN.extraStates || [])
   document.getElementById('mk-controls').innerHTML = `
-    <div class="mk-group"><span class="mk-glabel">State</span>${states.map((x) => btn(x.name, st.s === x.id, `data-s="${x.id}"`)).join('')}</div>
+    <div class="mk-group"><span class="mk-glabel">State</span>${STATES.map((x) => btn(x.name, st.s === x.id, `data-s="${x.id}"`)).join('')}</div>
     ${groups().map((g) => `<div class="mk-group"><span class="mk-glabel">${g.title}</span>${g.options.filter((o) => !st.h.has(o.id)).map((o) => btn(o.name, st[g.key] === o.id, `data-g="${g.key}" data-o="${o.id}"`)).join('')}</div>`).join('')}
     <div class="mk-group"><span class="mk-glabel">Frames</span>${btn('Both widths', !st.w, 'data-w=""')}${SCREEN.sizes.map((z) => btn(String(z.w), st.w === String(z.w), `data-w="${z.w}"`)).join('')}${btn('Both themes', !st.t, 'data-t=""')}${btn('Light', st.t === 'light', 'data-t="light"')}${btn('Dark', st.t === 'dark', 'data-t="dark"')}</div>`
   const frames = SCREEN.sizes.filter((z) => !st.w || st.w === String(z.w)).flatMap((size) => ['light', 'dark'].filter((t) => !st.t || st.t === t).map((t) => ({ size, t })))
   const optCard = (g, o) => `<article class="mk-opt" data-drawn="${st[g.key] === o.id}"><div class="mk-opt-head"><h3>${o.name}</h3>${o.rec ? '<span class="bn-pill bn-pill-ok">Recommended</span>' : ''}${btn(st[g.key] === o.id ? 'Drawn above' : 'Draw it', st[g.key] === o.id, `data-g="${g.key}" data-o="${o.id}"`)}<button type="button" class="mk-btn" data-hide="${o.id}">Hide This Option</button></div><p>${o.say}</p></article>`
   const hidden = [...st.h].map((id) => allOptions().find((o) => o.id === id)?.name).filter(Boolean)
-  const stateSay = states.find((x) => x.id === st.s).say
+  const state = STATES.find((x) => x.id === st.s)
   document.getElementById('mk-stage').innerHTML = `
     <div class="mk-verdict">${SCREEN.verdict}</div>
-    <p class="mk-caption"><b>${states.find((x) => x.id === st.s).name}.</b> ${stateSay}</p>
-    <div class="mk-key"><span><i class="n"></i>New: the held line and its kept room</span><span><i class="m"></i>Changed by the other window, drawn after the press</span></div>
+    <p class="mk-caption"><b>${state.name}.</b> ${state.say}</p>
+    <div class="mk-key"><span><i class="n"></i>New: the toast</span><span><i class="t"></i>Today: a part the brief does not change, drawn as a stand-in</span><span><i class="m"></i>Changed by the other window, drawn after the press</span></div>
     <section class="mk-section" id="frames"><h2>The screen at each size and theme</h2>
       <p class="mk-caption">${SCREEN.lede}</p>
       <div class="mk-frames">${frames.map((f, i) => `<div class="mk-frame mk-w${f.size.w}" data-theme="${f.t}" data-frame>
-        <div class="mk-frame-head"><b>${f.size.w}, ${f.t}</b><span>${SCREEN.frameNote(f.size)}</span></div>
-        <div class="mk-body">${SCREEN.frame(f.size, st, i === 0)}</div>
+        <div class="mk-frame-head"><b>${f.size.w} × ${f.size.h}, ${f.t}</b><span>${SCREEN.frameNote(f.size, st)}</span></div>
+        <div class="mk-vp" style="width:${f.size.w}px;height:${f.size.h}px" data-vp>${SCREEN.frame(f.size, st, i === 0)}</div>
         <p class="mk-measure" data-measure></p></div>`).join('')}</div></section>
     ${groups().map((g) => `<section class="mk-section"><h2>${g.title}</h2><div class="mk-opts">${g.options.filter((o) => !st.h.has(o.id)).map((o) => optCard(g, o)).join('')}</div></section>`).join('')}
     ${hidden.length ? `<p class="mk-hidden-list">Hidden: ${hidden.join(', ')}. <button type="button" class="mk-btn" id="mk-unhide">Show All Options</button></p>` : ''}
     <section class="mk-section" id="words"><h2>The words</h2>
       <table class="mk-words"><tr><th>When</th><th>Words</th><th>Read aloud</th></tr>
-        <tr><td>Held</td><td>“${HELD}” and the press “${AGAIN}”</td><td>Once, by the polite live region around the slot. The empty slot is hidden from a screen reader.</td></tr>
-        <tr><td>Reading</td><td>The same words; the press dims</td><td>The press is <code>aria-busy</code> and <code>aria-disabled</code>.</td></tr>
-        <tr><td>Read failed</td><td>“${FAILED}” and the press “${RETRY}”</td><td>Once, by the same live region.</td></tr>
-        <tr><td>Shown again</td><td>No line. The screen’s own words, from the new read</td><td>Nothing extra. Focus stays on the screen’s current row, not on the gone press.</td></tr>
+        <tr><td>Held</td><td>“${HELD}” and the press “${AGAIN}”</td><td>Once, by the stack’s polite live region (<code>Toaster</code>). Focus stays where it was: the toast takes none.</td></tr>
+        <tr><td>Reading</td><td>A line inside: the same words, the press turns a ring. The action button: the toast fades</td><td>The press is <code>aria-busy</code>.</td></tr>
+        <tr><td>Read failed</td><td>“${FAILED}” and the press “${RETRY}”</td><td>A line inside: once, by the same live region. The action button: a fault toast, <code>role="alert"</code>.</td></tr>
+        <tr><td>Shown again, dismissed</td><td>No toast</td><td>Nothing extra.</td></tr>
         ${SCREEN.wordsRows || ''}</table></section>`
   const on = (sel, fn) => document.querySelectorAll(sel).forEach((b) => (b.onclick = () => fn(b)))
   on('[data-s]', (b) => writeHash({ s: b.dataset.s }))
@@ -1127,30 +1164,44 @@ function render() {
     writeHash(patch)
   })
   const un = document.getElementById('mk-unhide'); if (un) un.onclick = () => writeHash({ h: new Set() })
-  // The mockup's own presses walk the states, so a reader can feel the line.
-  document.querySelectorAll('[data-held-live] button').forEach((b) => (b.onclick = () => writeHash({ s: st.s === 'reading' ? 'shown' : 'reading' })))
+  // The mockup's own presses walk the states, so a reader can feel the toast.
+  on('[data-toast] [data-press]', () => writeHash({ s: st.s === 'reading' ? 'shown' : 'reading' }))
+  on('[data-toast] [data-dismiss]', () => writeHash({ s: 'dismissed' }))
   document.fonts.ready.then(measure)
 }
 
-/* WHAT EACH FRAME MEASURES, the D313 verdict: the slot's block size against the ghost's, and whether the live line
-   is taller than its kept room. Equal is the pass. */
+/* WHAT EACH FRAME MEASURES. D313: every part of the screen is measured with the toast stack drawn and again with it
+   taken out; equal is the pass, because a floating toast must move nothing. Then what the toast covers, by name, and
+   whether it covers a guarded part (Capture's camera and shutter). */
 function measure() {
   document.querySelectorAll('[data-frame]').forEach((fr) => {
-    const say = []
-    let tight = false
-    fr.querySelectorAll('[data-held-slot]').forEach((slot) => {
-      const g = slot.querySelector('[data-held-ghost]')
-      const live = slot.querySelector('[data-held-live]')
-      const sh = slot.getBoundingClientRect().height
-      const gh = Math.max(...[...slot.querySelectorAll('[data-held-ghost]')].map((e) => e.getBoundingClientRect().height))
-      const text = g.querySelector('.bn-held-text'), press = g.querySelector('button')
-      const rows = press.getBoundingClientRect().top - text.getBoundingClientRect().top > 4 || text.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(text).lineHeight) ? 'two rows' : 'one row'
-      const where = slot.closest('[data-where]')?.dataset.where || 'Held line'
-      const lh = live ? live.getBoundingClientRect().height : null
-      const moves = lh !== null && lh > gh + 0.5
-      tight = tight || moves
-      say.push(`<b>${where}:</b> ${Math.round(slot.getBoundingClientRect().width)}px wide, the line on ${rows}. Kept room ${gh.toFixed(1)}px; slot ${sh.toFixed(1)}px${lh === null ? ' (empty)' : `; line drawn ${lh.toFixed(1)}px`}. ${moves ? 'The line is taller than its room: it MOVES what is below.' : 'Nothing below it moves.'}`)
-    })
+    const stack = fr.querySelector('[data-stack]')
+    const zones = [...fr.querySelectorAll('[data-zone]')]
+    const rectOf = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => v.toFixed(1)).join(',') }
+    const withIt = zones.map(rectOf)
+    stack.style.display = 'none'
+    const without = zones.map(rectOf)
+    stack.style.display = ''
+    const moved = zones.filter((z, i) => withIt[i] !== without[i]).map((z) => z.dataset.zone)
+    const toast = stack.querySelector('[data-toast]:not([data-leaving])')
+    const say = [moved.length ? `<span class="mk-bad"><b>Something moves:</b> ${moved.join(', ')}.</span>` : `<b>Nothing moves:</b> ${zones.length} parts measured with the toast and without it, each the same.`]
+    let tight = moved.length > 0
+    if (toast) {
+      const t = toast.getBoundingClientRect()
+      const vp = fr.querySelector('[data-vp]').getBoundingClientRect()
+      const covers = [], guarded = []
+      for (const z of zones) {
+        const r = z.getBoundingClientRect()
+        const w = Math.min(t.right, r.right, vp.right) - Math.max(t.left, r.left, vp.left)
+        const h = Math.min(t.bottom, r.bottom, vp.bottom) - Math.max(t.top, r.top, vp.top)
+        if (w > 0.5 && h > 0.5) (z.dataset.guard ? guarded : covers).push(`${z.dataset.zone} (${w.toFixed(1)} × ${h.toFixed(1)}px)`)
+      }
+      const clear = zones.filter((z) => z.dataset.guard).map((z) => z.dataset.zone).filter((n) => !guarded.some((g) => g.startsWith(n)))
+      tight = tight || guarded.length > 0
+      say.push(`<b>The toast:</b> ${t.width.toFixed(0)} × ${t.height.toFixed(0)}px, ${(vp.right - t.right).toFixed(0)}px from the right edge and ${(vp.bottom - t.bottom).toFixed(0)}px from the bottom. It covers ${covers.length ? covers.join(', ') : 'nothing drawn'}.`)
+      if (guarded.length) say.push(`<span class="mk-bad"><b>It COVERS a part it must not:</b> ${guarded.join(', ')}.</span>`)
+      else if (clear.length) say.push(`<b>Clear of:</b> ${clear.join(', ')}.`)
+    } else say.push('<b>No toast stands</b> in this state.')
     const out = fr.querySelector('[data-measure]')
     out.innerHTML = say.join('<br>')
     out.dataset.tight = tight ? 'true' : 'false'
@@ -1185,15 +1236,30 @@ window.addEventListener('hashchange', render)
 /* A stand-in photograph: the stage's own dark ground and a card's outline. No image ships with the mockup. */
 .mk-thumb { position: relative; background: var(--bn-stage-bg-2); }
 .mk-thumb::before { content: ''; position: absolute; inset: 14% 12% 22%; border-radius: var(--bn-r-xs); background: var(--bn-stage-surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bn-stage-ink) 18%, transparent); }
-/* The rail's held line takes the rail's quiet type (`.capture-quiet`, 12px), through the home's own custom property. */
-.capture-film .bn-held { --held-fs: var(--bn-fs-sm); }
-.capture-film .bn-held-slot > .capture-quiet { align-self: center; }
-.capture-film .bn-held-slot .capture-quiet { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ---- stand-ins for the parts of Capture the brief does not change: the viewfinder, the run card and its shutter,
+   the last capture. Drawn at the sizes CaptureScreen.css gives them; not the real markup. ---- */
+.mk-cap { position: absolute; }
+.mk-card { border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
+.mk-vf-stage { border-radius: var(--bn-r-lg); background: var(--bn-stage-bg); color: var(--bn-stage-ink); display: flex; flex-direction: column; padding: var(--bn-3) 17px; gap: var(--bn-2); }
+.mk-stage-head, .mk-stage-foot { display: flex; align-items: center; gap: var(--bn-2); font-size: var(--bn-fs-sm); color: color-mix(in srgb, var(--bn-stage-ink) 78%, transparent); min-height: 24px; }
+.mk-viewfinder { flex: 1 1 auto; min-height: 0; border-radius: var(--bn-r); background: var(--bn-stage-bg-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bn-stage-ink) 14%, transparent); display: grid; place-items: center; font-size: var(--bn-fs-sm); }
+.mk-shutter { display: flex; align-items: center; justify-content: center; gap: var(--bn-2); height: 52px; border-radius: var(--bn-r-lg); background: var(--bn-accent); color: var(--bn-on-accent); font-size: var(--bn-fs-lg); font-weight: 600; }
+.mk-run { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-3); }
+.mk-run .mk-standin { position: relative; flex: 1 1 auto; }
+.mk-last { display: grid; grid-template-rows: 24px auto minmax(0, 1fr); gap: var(--bn-2); }
+.mk-last-photo { position: relative; aspect-ratio: 9 / 16; border-radius: var(--bn-r); }
+.mk-last-photo span { position: absolute; left: var(--bn-2); bottom: var(--bn-2); font-size: var(--bn-fs-xs); font-weight: 700; color: var(--bn-stage-ink); }
+.mk-last .mk-standin { position: relative; }
+.mk-w820 .mk-last { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 24px minmax(0, 1fr); }
+.mk-w820 .mk-last > .capture-panel-head { grid-column: 1 / -1; }
+.mk-w820 .mk-last-photo { height: 240px; }
+.capture-panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-2); min-height: 24px; padding: 0 var(--bn-0-5); }
 </style>
 <script>
-/* ==== SCREEN: Capture's Recent rail (CaptureScreen.tsx, the footer `capture-undo capture-film`). Sample: a sitting of
-   18 captures into WB1 R2, #226 to #243, newest first. Another window undid its two newest, #243 and #242. ==== */
-const DEAL = 'Showing the newest 15 while the dispenser deals.'
+/* ==== SCREEN: Capture (CaptureScreen.tsx). The Recent rail is drawn as it is (the footer `capture-undo capture-film`);
+   the viewfinder, the run card with its shutter, and the last capture are stand-ins at CaptureScreen.css's sizes.
+   Sample: a sitting of 18 captures into WB1 R2, #226 to #243, newest first. Another window undid its two newest,
+   #243 and #242. ==== */
 function tiles(st) {
   const after = st.s === 'shown'
   const top = after ? 241 : 243
@@ -1203,44 +1269,73 @@ function tiles(st) {
   }
   return out.join('')
 }
-function film(st, first) {
+function film(st) {
   const after = st.s === 'shown'
-  const depth = after ? 16 : 18
-  const dealing = st.s === 'dealing'
-  const dealNote = `<p class="capture-quiet">${DEAL}</p>`
-  const paused = st.p === 'dealing'
-    ? `<div data-where="The dealing note’s line">${heldLine(st, { id: first ? 'held-dealing' : '', cls: 'mk-new capture-film-paused', other: dealNote, otherOn: dealing })}</div>`
-    : `<div class="bn-slot capture-film-paused"${dealing ? '' : ' aria-hidden="true"'}>${dealing ? dealNote : ''}</div>`
-  const own = st.p === 'own' ? `<div data-where="Its own line above the tiles">${heldLine(st, { id: first ? 'held-own' : '', cls: 'mk-new' })}</div>` : ''
-  const note = st.p === 'undo'
-    ? `<div data-where="The undo answer’s line">${heldLine(st, { id: first ? 'held-undo' : '', cls: 'mk-new capture-undo-note' })}</div>`
-    : `<div class="bn-slot capture-undo-note" aria-hidden="true"></div>`
-  return `<footer class="capture-undo capture-film" aria-label="Recent captures">
+  return `<footer class="capture-undo capture-film" aria-label="Recent captures"${zone('Recent rail')}>
     <div class="capture-film-head">
-      <p class="capture-field-name bn-label">Recent<span class="bn-slot capture-undo-depth${after ? ' mk-moved' : ''}" style="display:inline-block">${depth} recent</span></p>
+      <p class="capture-field-name bn-label">Recent<span class="bn-slot capture-undo-depth${after ? ' mk-moved' : ''}" style="display:inline-block">${after ? 16 : 18} recent</span></p>
       <p class="capture-film-hint"><kbd class="bn-kbd">U</kbd> undoes the newest</p>
     </div>
-    ${own}${paused}
+    <div class="bn-slot capture-film-paused" aria-hidden="true"></div>
     <ul class="capture-undo-list">${tiles(st)}</ul>
-    ${note}
+    <div class="bn-slot capture-undo-note" aria-hidden="true"></div>
   </footer>`
+}
+const box = (x, y, w, h, inner, attrs = '', cls = '') => `<div class="mk-cap ${cls}" style="left:${x}px;top:${y}px;width:${w}px;${h ? `height:${h}px;` : ''}"${attrs}>${inner}</div>`
+function stage(z) {
+  return `<div class="mk-viewfinder">Camera viewfinder (a stand-in)</div>
+    <div class="mk-stage-foot">${icon('box', 14)}WB1 R2, Body, next card 244</div>`
+}
+function run(h) {
+  return `${standin('', 'Shooting: the box, game, section and camera rows, as today; not drawn')}
+    <div class="mk-shutter"${zone('Shutter', true)}>${icon('camera', 18)}Take photo</div>`
+}
+function last(st) {
+  const n = st.s === 'shown' ? 241 : 243
+  return `<div class="capture-panel-head"><span class="bn-label">Last capture</span></div>
+    <div class="mk-last-photo mk-thumb${st.s === 'shown' ? ' mk-moved' : ''}"${zone('Last capture photo')}><span>#${n}</span></div>
+    ${standin('', 'What the reader said: name, printing, price; not drawn', zone('Last capture receipt'))}`
 }
 
 const SCREEN = {
-  title: 'Changed in another window: Capture rail',
-  lede: 'Capture’s Recent rail, the strip of this sitting’s captures that undo can reach. While the person was in another window, that window undid the two newest captures, #243 and #242. This rail still shows them, and its U key still names #243 as the newest.',
-  sizes: [{ w: 1440, film: 340 }, { w: 820, film: 692 }],
-  extraStates: [{ id: 'dealing', name: 'Dealing (today)', say: 'Today, while the dispenser deals: the dealing note in its own kept line. Drawn so the shared-line option can be checked: the note and the held line are tenants of one slot, and the slot is the size of the larger.' }],
-  frameNote: (z) => z.w === 1440 ? 'the rail column, 340px (CaptureScreen.css <code>--cap-rail-w</code>; 272px between 1280 and 1359, not drawn)' : 'the strip across the page, 692px, the width the Inventory frames use at 820 (not measured on Capture); the coarse-pointer floor of 40px',
-  place: { key: 'p', title: 'Where the rail’s line sits', options: [
-    { id: 'dealing', name: 'Share the dealing note’s line', rec: true, say: 'The line kept today for “Showing the newest 15 while the dispenser deals.” (CaptureScreen.tsx, the <code>Slot</code> <code>capture-film-paused</code>, D316). It is empty unless the dispenser deals, and it sits over the tiles, where a note about the whole rail belongs. No new empty line. Rule for the rare case of both: the held line wins, because it carries the press; the dealing note comes back after the press. Cost: on a desk the slot keeps today’s one quiet line (17.4px, measured below each frame). On a coarse pointer the press takes the 40px floor, so the slot is 40px there, at rest too.' },
-    { id: 'own', name: 'Its own line above the tiles', say: 'A new kept line between the head and the dealing note. No tenant rule is needed. Cost: a second empty line above the tiles at rest, on a screen where the rail column is already tight under the run card.' },
-    { id: 'undo', name: 'Share the undo answer’s line', say: 'The line under the tiles kept for an undo’s answer (<code>capture-undo-note</code>). No new line, but this line answers this window’s own U press (ux-answer-at-press): a held line there would be read as an undo’s answer, and an undo while the line shows would overwrite it.' },
+  title: 'Changed in another window: Capture',
+  lede: 'Capture during a sitting: the run card with its shutter, the Recent rail of this sitting’s captures, the camera viewfinder and the last capture. While the person was in another window, that window undid the two newest captures, #243 and #242. This window still shows them, and its U key still names #243 as the newest.',
+  sizes: [{ w: 1440, h: 900 }, { w: 820, h: 1180 }],
+  frameNote: (z) => z.w === 1440
+    ? 'the desk layout: rail 340px, the stage, the last capture max(250px, (stage height − 164px) × 9 / 16), here 337.5px (CaptureScreen.css <code>.capture-shell</code>, <code>--cap-rail-w</code>, <code>--cap-last-w</code>); page padding 32px. Height 900px is assumed; the stage takes 764px of it.'
+    : 'the tablet layout (its 1279px query): the stage 380.5px wide and 720px tall at the left, the run card and the last capture at the right, the rail across, the claim cards under it; page padding 20px; the coarse-pointer floor of 40px. Height 1180px is assumed.',
+  place: { key: 'p', title: 'Where the toast sits on Capture', options: [
+    { id: 'last', name: 'Clear of every press', rec: true, say: 'At 1280 and wider, the stack’s right edge is the page’s and its width is the last capture column’s, so it never reaches the viewfinder. It covers the foot of the last capture, the reader’s words about the newest card, which the press redraws anyway. Below 1280 (the tablet layout) the stack moves to the top right, over the page head’s counts, as it already moves to the top beside the Codes sheet on a phone (Codes.css). There it clears the viewfinder, the shutter and the Recent tiles, which are presses too. Cost: it hides the counts until it goes, and if the page is scrolled down, the run card can pass under it. Two new rules for Capture, as Pricing and BoxBrowse already move the stack for their own bars.' },
+    { id: 'stack', name: 'The stack’s own place', say: 'No new rule: 16px in from the bottom right, 380px wide (kit.css <code>.bn-toasts</code>). At 1440 × 900 the last column is only 337.5px, so the toast reaches past it into the gap and onto the viewfinder’s bottom right corner, measured below. On a shorter window the column narrows: at 1440 × 800 it is 281px, and the toast covers about 59px of the viewfinder. At 820 it covers the foot of the Recent tiles, which are undo presses.' },
   ] },
-  verdict: '<p><b>Pick: share the dealing note’s line, with a text press.</b> The held line and the dealing note are two tenants of one kept slot, sized by the larger, so neither moves the tiles.</p><p><b>While the line shows, U and a tile press still act on the card they name</b>, by its capture id. If the other window already undid that card, the undo is refused and its answer says so in the undo line, as a refusal does today. That is the behaviour the builder must confirm, because a stale rail is the one place on these three screens where a press can name a card that is gone.</p><p><b>The press takes the sitting again</b> (CaptureScreen.tsx <code>getCaptureSitting</code>): the tiles redraw from the newest, and the U key names the new newest.</p>',
-  wordsRows: `<tr><td>Dealing, today</td><td>“${DEAL}”</td><td>Unchanged. With the shared line it gives way to the held line, and comes back after the press.</td></tr>`,
+  verdict: '<p><b>The toast floats; nothing moves and no room is kept.</b> It never covers the viewfinder, the shutter or the Recent tiles: at 1440 it stays inside the last capture column, and at 820 it sits at the top right, over the page head’s counts. The measure under each frame checks both by name.</p><p><b>While the toast stands, U and a tile press still act on the card they name</b>, by its capture id. If the other window already undid that card, the undo must be refused, with its answer in the undo line, as a refusal is today. The builder must confirm this: a stale rail is the one place on these three screens where a press can name a card that is gone.</p><p><b>The press takes the sitting again</b> (CaptureScreen.tsx <code>getCaptureSitting</code>): the tiles redraw from #241, the last capture shows #241, and U names #241.</p>',
+  wordsRows: '<tr><td>With the dispenser dealing</td><td>The same toast; the rail’s dealing note stays in its own line</td><td>The toast takes no focus, so a key press still reaches the screen.</td></tr>',
   frame(z, st, first) {
-    return `<div style="inline-size:${z.film}px">${film(st, first)}</div>`
+    const id = first ? `toast-${st.p}` : ''
+    if (z.w === 1440) {
+      const side = 236, x0 = side + 32, top = 136, stageH = 764, lastW = 337.5
+      const lastX = z.w - 32 - lastW, stageX = x0 + 340 + 24, stageW = lastX - 24 - stageX
+      const stackStyle = st.p === 'last' ? `right:32px;width:min(380px, ${lastW}px)` : ''
+      return `${standin(`left:0;top:0;bottom:0;width:${side}px;border-radius:0`, 'The shell’s sidebar, not drawn')}
+        ${standin(`left:${x0}px;top:24px;width:${z.w - 32 - x0}px;height:96px`, 'Page head: Capture, the counts, not drawn', zone('Page head and counts'))}
+        ${box(x0, top, 340, 420, run(), zone('Run card'), 'mk-card mk-run')}
+        ${box(x0, top + 420 + 16, 340, 0, film(st))}
+        ${box(stageX, top, stageW, stageH, stage(z), zone('Camera viewfinder', true), 'mk-vf-stage')}
+        ${box(lastX, top, lastW, stageH, last(st), zone('Last capture'), 'mk-last')}
+        ${toastStack(st, { id, stackStyle })}`
+    }
+    const side = 64, x0 = side + 20, top = 136, stageW = 380.5, stageH = 720
+    const rightX = x0 + stageW + 24, rightW = z.w - 20 - rightX
+    return `${standin(`left:0;top:0;bottom:0;width:${side}px;border-radius:0`, 'Nav, not drawn')}
+      ${standin(`left:${x0}px;top:24px;width:${z.w - 20 - x0}px;height:96px`, 'Page head: Capture, the counts, not drawn', zone('Page head and counts'))}
+      ${box(x0, top, stageW, stageH, stage(z), zone('Camera viewfinder', true), 'mk-vf-stage')}
+      ${box(rightX, top, rightW, 400, run(), zone('Run card'), 'mk-card mk-run')}
+      ${box(rightX, top + 416, rightW, stageH - 416, last(st), zone('Last capture'), 'mk-last')}
+      ${box(x0, top + stageH + 16, z.w - 20 - x0, 0, `<div style="display:flex;flex-direction:column;gap:16px">${film(st)}
+        <div style="display:grid;grid-template-columns:404.5px minmax(0,1fr);gap:24px">
+          <div class="mk-card" style="position:relative;height:160px"${zone('Stack claims card')}>${standin('inset:0', 'Stack claims, not drawn')}</div>
+          <div class="mk-card" style="position:relative;height:160px"${zone('Rig card')}>${standin('inset:0', 'Rig, not drawn')}</div></div></div>`)}
+      ${toastStack(st, { id, stackStyle: st.p === 'last' ? 'top:var(--bn-4);bottom:auto' : '' })}`
   },
 }
 render()
