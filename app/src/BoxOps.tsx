@@ -320,8 +320,10 @@ export function BoxOps({
   /* D132 — one draft per section, keyed by ordinal, seeded from what the wire says now. */
   const [sectionNames, setSectionNames] = useState<Record<number, string>>({})
   const [editing, setEditing] = useState<Editing>(null)
-  /* The narrowing: `null` is the whole box, a list is those card positions only. */
-  const [narrowed, setNarrowed] = useState<readonly number[] | null>(null)
+  /* The narrowing: `null` is the whole box, a map is those card positions only, each with the `cid`
+   * the card had when it was ticked. The write names that card, not whatever sits there by the press. */
+  const [ticks, setTicks] = useState<ReadonlyMap<number, string> | null>(null)
+  const narrowed = ticks === null ? null : [...ticks.keys()]
   /* A section picked in Claims reaches on-hand cards only, so the picker drops the departed group
    * until the pick returns to the whole box. */
   const [bySection, setBySection] = useState(false)
@@ -381,18 +383,17 @@ export function BoxOps({
     return gone.length === 0 ? live : [...live, { key: 'departed', title: 'Sold or moved out', cards: gone }]
   })()
   const everyIndex = pool.flatMap((section) => section.cards.map((card) => card.index))
-  /* Every card picked is the whole box, so the write sends no list. */
-  const selection = narrowed === null || narrowed.length === everyIndex.length ? [] : narrowed
+  const onScreen = new Map(pool.flatMap((section) => section.cards.map((card) => [card.index, card.cid ?? ''] as const)))
+  /* A position already ticked keeps the `cid` it was ticked on. */
+  const pick = (next: readonly number[] | null) =>
+    setTicks(next === null ? null : new Map(next.map((index) => [index, ticks?.get(index) ?? onScreen.get(index) ?? ''])))
+  /* Every card picked, and still the card that was picked, is the whole box, so the write sends no list. */
+  const whole =
+    ticks === null || (ticks.size === onScreen.size && [...onScreen].every(([index, cid]) => ticks.get(index) === cid))
+  const selection = whole ? [] : [...ticks.keys()]
   const emptyPick = narrowed !== null && narrowed.length === 0
-  /* A write that names cards carries each one's `cid`, off the same rows the picker drew. */
-  const picked = () => {
-    const chosen = new Set(selection)
-    return pool.flatMap((section) =>
-      section.cards
-        .filter((card) => chosen.has(card.index))
-        .map((card) => cardAim({ box: record.box, index: card.index, cid: card.cid })),
-    )
-  }
+  /* Every ticked card goes, gone or changed ones too: the server then refuses the whole write. */
+  const picked = () => selection.map((index) => cardAim({ box: record.box, index, cid: ticks?.get(index) }))
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
@@ -400,7 +401,7 @@ export function BoxOps({
         picked={narrowed}
         onChange={(next) => {
           if (next === null) setBySection(false)
-          setNarrowed(next)
+          pick(next)
         }}
       />
   /* CLAIMS BY SECTION: one Select over the picker's own selection. Its value is read off
@@ -435,7 +436,7 @@ export function BoxOps({
   const pickSection = (key: string) => {
     const section = sectionPools.find((candidate) => candidate.key === key)
     setBySection(section !== undefined)
-    setNarrowed(section === undefined ? null : section.cards.map((card) => card.index))
+    pick(section === undefined ? null : section.cards.map((card) => card.index))
     setScrollTo(section === undefined ? null : key)
   }
   const scope =
@@ -541,7 +542,7 @@ export function BoxOps({
     setProposed(null)
     setClaimed(null)
     setMoved(null)
-    setNarrowed(null)
+    setTicks(null)
     setBySection(false)
     setMoveTo('')
     setSectionDiv(null)
