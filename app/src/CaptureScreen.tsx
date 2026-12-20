@@ -2495,8 +2495,9 @@ export function CaptureScreen() {
       // A note about the box being left is not a fact about the next one.
       boxChangesRef.current += 1
       setSectionNote(null)
-      // Not with a photo still saving: its card may be bound for that last section.
-      const left = value === box || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
+      // Not while a photo is being taken or is still saving: its card may be bound for that last section.
+      const left =
+        value === box || busyRef.current || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
       if (left !== undefined) void dropEmptyLastSection(left, boxChangesRef.current)
       setBox(value)
       setBoxBid(bid)
@@ -2701,6 +2702,7 @@ export function CaptureScreen() {
   const clearSetup = useCallback(() => {
     const before: CaptureSetup = { box, bid: boxBid, game, setHint, finish, rarityClaim, product }
     boxChangesRef.current += 1
+    setSectionNote(null)
     setBox(null)
     // The id goes with the number it belongs to. A cleared box holding an id would be a claim
     // about a drawer nobody has chosen, and the undo below puts both back together.
