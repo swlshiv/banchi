@@ -10,6 +10,7 @@ WHAT THIS PROVES, one case per id. `python3 scripts/session-cookie-selftest.py <
   a1  two signed-in Chrome profiles stop the command until --profile names one
   a2  the list of profiles names only the signed-in ones
   a3  --profile takes a display name in any case and writes that profile's own ticket
+  a4  a Chrome folder this terminal cannot read is chrome_unreadable, not no_chrome; a missing folder still says no_chrome
   b1  the write replaces the one line in place and keeps every other byte (CRLF, comments, no final newline)
   b2  the key is never written twice
   b3  the file keeps its mode
@@ -402,6 +403,62 @@ def profile_flag_picks_by_name() -> None:
             "--profile writes that profile's own ticket, not another profile's",
             "",
         )
+
+
+@case("a4")
+def unreadable_chrome_folder_is_not_no_chrome() -> None:
+    def refusal_of(ctx: Ctx, folder: Path) -> Optional[Exception]:
+        """What `choose_profile` raises for `folder`, or None when it picks a profile."""
+        try:
+            ctx.tcg_session.choose_profile(folder)
+        except ctx.tcg_session.SessionProblem as problem:
+            return problem
+        return None
+
+    @contextlib.contextmanager
+    def locked(folder: Path):
+        """`folder` at mode 000, so this run cannot list it. The mode comes back on exit."""
+        mode = stat.S_IMODE(os.stat(folder).st_mode)
+        os.chmod(folder, 0)
+        try:
+            try:
+                os.listdir(folder)
+                readable = True
+            except PermissionError:
+                readable = False
+            ok(not readable, "the synthetic Chrome folder is unreadable to this run", "it could be listed, so the case proves nothing")
+            yield
+        finally:
+            os.chmod(folder, mode)
+
+    with fixture(profiles=()) as empty:
+        control = refusal_of(empty, empty.chrome)
+    ok(
+        control is not None and control.code == "no_chrome",
+        "a Chrome folder that is missing still says no_chrome",
+        f"got {getattr(control, 'code', 'a profile')}",
+    )
+    control_text = str(control) if control is not None else ""
+    clipboard = f"{TICKET}={TICKET_VALUE}; SessB={SESS_B}"
+
+    with fixture() as ctx, locked(ctx.chrome):
+        problem = refusal_of(ctx, ctx.chrome)
+        code = problem.code if problem is not None else "a profile"
+        ok(code == "chrome_unreadable", "a Chrome folder this terminal cannot read is chrome_unreadable", f"got {code}")
+        ctx.clipboard = clipboard
+        _code, text = from_chrome(ctx)
+        ok(ctx.clipboard_reads == 1, "without --profile the clipboard is read once", f"read {ctx.clipboard_reads} time(s)")
+        ok(problem is not None and str(problem) in text, "without --profile the run prints the unreadable reason", "")
+        ok(control_text not in text, "without --profile the run does not print the no-profile sentence", "")
+
+    with fixture() as ctx, locked(ctx.chrome):
+        ctx.clipboard = clipboard
+        before = ctx.env.read_bytes()
+        code, _text = from_chrome(ctx, "--profile", "person 1")
+        ok(code == 2, "--profile with an unreadable Chrome folder exits 2", f"exit {code}")
+        ok(ctx.clipboard_reads == 0, "--profile never reads the clipboard", f"read {ctx.clipboard_reads} time(s)")
+        ok(not ctx.seen, "--profile sends no header to a host", f"{len(ctx.seen)} host call(s)")
+        ok(ctx.env.read_bytes() == before, "the refused --profile run writes nothing", "")
 
 
 # ------------------------------------------------------------------------------ b: the .env write
