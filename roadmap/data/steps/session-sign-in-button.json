@@ -1,10 +1,10 @@
 {
   "title": "Refresh the TCGplayer sign-in from the app with a button",
-  "status": "todo",
+  "status": "doing",
   "phase": "Audit: needs owner call",
-  "why": "Refreshing the TCGplayer sign-in takes a typed command today. A session has drawn a mockup of a button that uses the Chrome sign-in, on branch session-button-mockup, and waits for a yes before it builds.",
-  "note": "Waiting page item 286 asks the owner whether to build the button as mocked. Whether macOS lets the app's server read Chrome's folder is untested.",
+  "why": "Refreshing the TCGplayer sign-in takes a typed command today. The owner approved a button that uses the Chrome sign-in, and PR #1228 adds it.",
+  "note": "Owner: \"Build it\" (waiting page item 286; in the TCGplayer lane's chat, 2026-12-19 23:55 CST, relayed by that lane). PR #1228 is open, not merged (read 2026-12-20 02:18 CST). Whether macOS lets the app's server read Chrome's folder was untested at filing.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-19T20:27:00-06:00"
+  "updatedAt": "2026-12-20T02:18:00-06:00"
 }
