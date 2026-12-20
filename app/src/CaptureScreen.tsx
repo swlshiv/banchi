@@ -64,7 +64,7 @@ import { captureBoxLabel } from './runScope'
 // The one thing this screen takes from the library drawing: how long a pause has to be
 // before it is a different sitting. Imported rather than restated — see `sitting` below.
 import { GAP_MINUTES } from './storeHistory'
-import { useChangedElsewhere } from './changedElsewhere'
+import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { Button, ConfirmSheet, Icon, IconButton, Kbd, Notice, Page, Pill, Slot, Stat } from './kit'
 import { DEALING_RAIL_TILES, SAID_NO_PHOTO, dealerSupported, useDealer } from './dealer'
 import { matchQuery } from './kit/match'
@@ -281,8 +281,14 @@ function shotOf(card: CaptureSitting['cards'][number], registry: GameRegistry): 
   }
 }
 
-/** Which card stands where: a shot and the store's row agree only when both do. */
-const standingAs = (card: CardSummary) => `${card.key}|${card.capture_id}`
+/** Whether the store's row still says what a shot draws: its slot, its section and its place words. A card this
+ *  window slid down has no label until a press, so its label and number are not compared. The sitting read sends
+ *  no divider key, so `section_div` is compared only where both sides name one. */
+function standsAs(held: CardSummary, card: CardSummary): boolean {
+  if (card.key !== held.key || card.section !== held.section) return false
+  if (card.section_div !== undefined && held.section_div !== undefined && card.section_div !== held.section_div) return false
+  return held.label === '' || (card.label === held.label && card.card === held.card)
+}
 
 /** A message the app shows verbatim. `code` is the server's own error code, or null when
  *  the failure never reached the server. */
@@ -2962,7 +2968,7 @@ export function CaptureScreen() {
   useChangedElsewhere(async () => {
     if (registry === null) return null
     const saving = () => busyRef.current || savesOut.current > 0
-    if (saving()) throw new Error('a write is out')
+    if (saving()) throw new WriteOut()
     const held = drawnShots.current
     const fresh = await getCaptureSitting()
     const unmoved = () => !saving() && drawnShots.current.shots === held.shots
@@ -2970,8 +2976,12 @@ export function CaptureScreen() {
     const newest = held.sitting[held.sitting.length - 1]
     if (!fresh.open && newest !== undefined && Date.now() - newest.at > GAP_MINUTES * 60_000) return null
     const cards = undoable(fresh)
-    const theirs = cards.map(standingAs).sort().join()
-    if (theirs === held.sitting.map((shot) => standingAs(shot.card)).sort().join()) return null
+    const mine = new Map(held.sitting.map((shot) => [shot.card.capture_id, shot.card]))
+    const same = (card: CardSummary) => {
+      const shown = mine.get(card.capture_id)
+      return shown !== undefined && standsAs(shown, card)
+    }
+    if (cards.length === held.sitting.length && cards.every(same)) return null
     const boxes = (await getBoxes()).boxes
     return () => {
       if (!unmoved()) return
@@ -3691,6 +3701,39 @@ export function CaptureScreen() {
   }, [])
 
 
+  /** THE STRIP'S OWN LABELS, RE-READ off the sitting a mid-box S just renumbered (D58's
+   *  labels are rendered at read time, so a later section's stored string goes stale the
+   *  moment the divider ahead of it moves — subbox-capture.md §6, "Queue labels"). Patches
+   *  `label`/`section`/`card`/`section_div` by key and leaves everything else a shot carries
+   *  (its claims, its thumbnail) untouched — never a wholesale replace, which would drop a
+   *  card this browser captured moments ago and the server has not answered about yet. */
+  const refreshShotLabels = useCallback(async () => {
+    try {
+      const fresh = await getCaptureSitting()
+      const byKey = new Map(fresh.cards.map((entry) => [entry.key, entry] as const))
+      setShots((prev) =>
+        prev.map((shot) => {
+          const updated = byKey.get(shot.card.key)
+          if (updated === undefined) return shot
+          return {
+            ...shot,
+            card: {
+              ...shot.card,
+              label: updated.label,
+              section: updated.section,
+              card: updated.card,
+              // The sitting read sends no divider key: the capture's own answer stands.
+              section_div: updated.section_div ?? shot.card.section_div,
+            },
+          }
+        }),
+      )
+    } catch {
+      // The strip keeps its own labels — stale until the next thing that reads `GET /boxes`,
+      // no worse than every S before this feature existed.
+    }
+  }, [])
+
   /** UN-15: takes the divider back out through `closeSection`, by its own key — the keyed
    *  route `ux/divider-fix` built, which reaches a middle divider and not only the box's
    *  last one. Not `updateBox({ sections })`: that route reads card counts, and the box
@@ -3705,6 +3748,8 @@ export function CaptureScreen() {
       setUndoNote(null)
       try {
         const record = await closeSection(target.box, target.div)
+        // Taking a mid-box divider out renumbers the later sections back, as S renumbered them.
+        await refreshShotLabels()
         setBoxRecords((prev) => {
           const rest = prev.filter((entry) => entry.box !== record.box)
           return [...rest, record].sort((left, right) => left.box - right.box)
@@ -3736,7 +3781,7 @@ export function CaptureScreen() {
         setBusy(false)
       }
     },
-    [box, boxBid, refuseWhileSaving, sectionPickKey],
+    [box, boxBid, refreshShotLabels, refuseWhileSaving, sectionPickKey],
   )
 
   /** One card, which is what `U` and the trigger seam mean by undo. Kept as its own
@@ -3844,38 +3889,6 @@ export function CaptureScreen() {
     [patchOnHand, patchSectionCount, refuseWhileSaving],
   )
 
-
-  /** THE STRIP'S OWN LABELS, RE-READ off the sitting a mid-box S just renumbered (D58's
-   *  labels are rendered at read time, so a later section's stored string goes stale the
-   *  moment the divider ahead of it moves — subbox-capture.md §6, "Queue labels"). Patches
-   *  `label`/`section`/`card`/`section_div` by key and leaves everything else a shot carries
-   *  (its claims, its thumbnail) untouched — never a wholesale replace, which would drop a
-   *  card this browser captured moments ago and the server has not answered about yet. */
-  const refreshShotLabels = useCallback(async () => {
-    try {
-      const fresh = await getCaptureSitting()
-      const byKey = new Map(fresh.cards.map((entry) => [entry.key, entry] as const))
-      setShots((prev) =>
-        prev.map((shot) => {
-          const updated = byKey.get(shot.card.key)
-          if (updated === undefined) return shot
-          return {
-            ...shot,
-            card: {
-              ...shot.card,
-              label: updated.label,
-              section: updated.section,
-              card: updated.card,
-              section_div: updated.section_div,
-            },
-          }
-        }),
-      )
-    } catch {
-      // The strip keeps its own labels — stale until the next thing that reads `GET /boxes`,
-      // no worse than every S before this feature existed.
-    }
-  }, [])
 
   const sectionBusyRef = useRef(false)
   const doSection = useCallback(async () => {

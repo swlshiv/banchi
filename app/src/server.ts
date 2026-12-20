@@ -987,6 +987,13 @@ const owner = (): string => (sheetOpen ? SHELL_SCOPE : readScope)
 
 /* A COUNTER OF WRITES. A read that began before a write must not be kept after it: what it carries is the old store. */
 let writeGen = 0
+let writesOut = 0
+
+/** This window's writes so far, or null while one is out. A read that finds the same number before and after itself
+ *  was crossed by none of them (`changedElsewhere.tsx`). */
+export function writeMark(): number | null {
+  return writesOut > 0 ? null : writeGen
+}
 
 /** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
  *  is never shared, since two of them to one path may carry two bodies. */
@@ -1004,7 +1011,11 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
       lastStatus = null
     }
     ended()
-    return send(path, init).finally(ended)
+    writesOut += 1
+    return send(path, init).finally(() => {
+      writesOut -= 1
+      ended()
+    })
   }
   const held = openReads.get(path)
   /* A READ EVERY ASKER OF WHICH IS LEAVING IS ABOUT TO BE ABORTED, so it is not joined. */

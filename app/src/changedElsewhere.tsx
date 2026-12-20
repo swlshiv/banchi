@@ -6,11 +6,24 @@
  * is drawn, one toast says so and nothing else on screen changes. Its press reads again and draws the new
  * answers, all of them or none. */
 import { useEffect, useRef, useState } from 'react'
+import { rereading } from './afterWrite'
 import { ToastLine, ToastPress, dismissToast, toast, toastStands } from './kit/toast'
+import { writeMark } from './server'
 
 /** A screen's read of what it shows. `null`: the same, or nothing drawn to compare. A function: the answer
  *  differs, and calling it draws the new one. It throws when it could not read. */
 export type Reread = () => Promise<(() => void) | null>
+
+/** Thrown when a write of this window's own is out: the store is ahead of the screen by no other window, so
+ *  nothing is said, and a press stays a press. */
+export class WriteOut extends Error {}
+
+/** The write count, refused while a write or its re-reads are out. */
+function quietMark(): number {
+  const mark = writeMark()
+  if (mark === null || rereading()) throw new WriteOut()
+  return mark
+}
 
 /** A real return fires both events: the debounce makes them one read (`OrdersWalkPane.tsx`'s own). */
 const RETURN_DEBOUNCE_MS = 300
@@ -27,10 +40,13 @@ const stands = () => shown !== null && toastStands(shown.id)
 /** One read after another, because a burst of clients kills the capture server. */
 async function readAll(): Promise<{ reader: Reader; draw: () => void }[]> {
   const found: { reader: Reader; draw: () => void }[] = []
+  const mark = quietMark()
   for (const reader of [...readers]) {
     const draw = await reader.current()
     if (draw !== null) found.push({ reader, draw })
   }
+  /* A write that began while these read makes what they found, and what they did not, worth nothing. */
+  if (quietMark() !== mark) throw new WriteOut()
   return found
 }
 
@@ -68,8 +84,9 @@ function ShowAgain() {
       if (!toastStands(id)) return
       for (const entry of found) entry.draw()
       dismissToast(id)
-    } catch {
-      setFailed(true)
+    } catch (err) {
+      /* Pressed during a write: the press is left as it was, to be pressed again. */
+      setFailed(!(err instanceof WriteOut))
     } finally {
       setBusy(false)
     }

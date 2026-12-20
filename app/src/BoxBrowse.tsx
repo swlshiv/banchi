@@ -64,7 +64,7 @@ import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
 import { stateLabel } from './cardState'
 import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
-import { useChangedElsewhere } from './changedElsewhere'
+import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { writeOut } from './writeLine'
 import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, overlayOpen, useHeld, type PickGroup, type SortValue } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
@@ -969,16 +969,16 @@ export function BoxBrowse({
 
   /* The search is the server's matcher filtering this screen's own list: the answer is read
    * for its copy KEYS and nothing else. No autoFocus: this screen is opened to WALK. */
-  const { query, setQuery, results, loading, failure: searchFailure, reload: reloadSearch, reread: rereadSearch } = useSearch()
+  const { query, setQuery, results, loading, failure: searchFailure, reload: reloadSearch, reread: rereadSearch, rebase: rebaseSearch } = useSearch()
   useChangedElsewhere(rereadSearch)
   /* EVERY WRITE'S RE-READ (`afterWrite`, D73): a card write made here, in the box sheet or on the screen above re-reads
      this walk, its pricing and its box counts, whatever the write came to. A SALE re-reads less, to keep the request
      budget: the screen above bumps `reloadToken` for it, which re-reads this box, the box counts, the review queues
      and the orders, and this counter stays put, so the buried boxes and the price tables stay as read. Any other write
      bumps it and re-asks this screen's own search too, so the box rail's counts follow a move or a retire. A sale does
-     not re-ask the search. */
+     not redraw the search: it reads the answer only as the return read's baseline (`useSearch`'s `rebase`). */
   useRereadOnWrite(async (kind) => {
-    if (kind === 'sale') return
+    if (kind === 'sale') return rebaseSearch()
     setReloads((n) => n + 1)
     reloadSearch()
   })
@@ -1570,8 +1570,8 @@ export function BoxBrowse({
   drawn.current = { shelf, rows, rowsShelf, listings, boxRecords, facetCells, boxesAnswered, reshootBusy }
   useChangedElsewhere(async () => {
     const held = drawn.current
-    /* A write of this window's own is out: the store is ahead of the screen for a moment, by no other window. */
-    if (writeOut('inventory') !== null || held.reshootBusy !== null) throw new Error('a write is out')
+    /* A write of this window's own waits on the line or re-shoots a photo (`changedElsewhere.tsx` reads the rest). */
+    if (writeOut('inventory') !== null || held.reshootBusy !== null) throw new WriteOut()
     const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
     const inventory = box === null ? null : await getInventoryBox(box)
     const summary = held.boxesAnswered ? await getBoxes() : null
