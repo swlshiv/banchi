@@ -243,6 +243,18 @@ def _bind_matched(writable, resolved) -> None:
                 card = writable.inventory.cards.get(key)
                 if card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
                     continue
+                # A card with no stored read reads as its identity, which the bind replaces.
+                # Keep it, or the next join finds no reading (`cli/resolve.py` `card_reading`).
+                if card.read_name is None and (card.name or card.number):
+                    writable.inventory.record_identification(
+                        key,
+                        name=card.name or "",
+                        number=card.number,
+                        printed_total=card.printed_total,
+                        confidence=card.confidence,
+                        detected_finish=card.detected_finish,
+                        set_code=card.read_set_code,
+                    )
                 writable.inventory.bind_sku(
                     key,
                     match.sku,

@@ -1,1 +1,0 @@
-- committed-pool-holds-unsent: a join binds a SKU before any listing file exists (`cli/cmd_join.py` `apply_join`), so `cli/resolve.py` `_committed_keys` can count a never-sent copy as sent, and correcting that copy releases a sent copy's listed count, which can list more copies than are held; the owner ruled "merge, then pool" before this was known.
