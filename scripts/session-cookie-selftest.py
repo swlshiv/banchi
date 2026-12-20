@@ -7,6 +7,8 @@ Protects: `banchi session` puts the TCGplayer cookie in .env, prints no cookie v
 Governs: D069, D138
 
 WHAT THIS PROVES, one case per id. `python3 scripts/session-cookie-selftest.py <id>` runs one case.
+The S cases (the Session button's route) send real HTTP requests to the capture server in this process, on a
+loopback port. They import no route module, so a route that is not there fails an assert, never an import.
   a1  two signed-in Chrome profiles stop the command until --profile names one
   a2  the list of profiles names only the signed-in ones
   a3  --profile takes a display name in any case and writes that profile's own ticket
@@ -53,6 +55,30 @@ WHAT THIS PROVES, one case per id. `python3 scripts/session-cookie-selftest.py <
   H2  a logon redirect (302) or a 401 from either host is a dead session: exit 1, .env unchanged
   H3  a 403 from either host is unclear: the cookie is written and the line says not verified live
   R1  the app's own refusal codes for a 200 HTML page: filters gives tcg_filters_unreadable, search gives order_session_expired
+  S1  before any save, GET /session answers 200 with no save time and says the caller is the Mac
+  S2  a save from Chrome answers saved: the header is written, the profile and both hosts are named
+  S3  a web page from a host answers unverified, and the session is still written and timed
+  S4  a session the export host refuses answers 409 refused, writes nothing and records no time
+  S5  several signed-in profiles answer 409 with their names only, and the pick is written
+  S6  an unreadable Chrome folder never falls back to the clipboard
+  S7  a profile with no TCGplayer sign-in never falls back to the clipboard
+  S8  a Keychain refusal is named and never falls back to the clipboard
+  S9  the clipboard press writes the copied header as copied
+  S10 a clipboard with no TCGAuthTicket_Production is refused and writes nothing
+  S11 undo puts back the exact .env bytes the last save replaced, and no earlier save time
+  S12 undo needs a save, works once, and puts back the earlier save time
+  S13 undo is refused after .env changed since the save, and leaves .env alone
+  S14 undo removes the line a first save added
+  S15 the undo slot is held in memory only: the old value is in no file under the run folder
+  S16 a caller that is not the Mac is refused on every write and reads no source
+  S17 the loopback addresses ::1 and ::ffff:127.0.0.1 are the Mac
+  S18 a forwarded request is not the Mac, even from loopback
+  S19 a LAN host name on a loopback caller is not the Mac
+  S20 the LAN origin is refused by the route though the write gate admits it
+  S21 a foreign origin never reaches a source
+  S22 the save time is stored under the store home and reported in days, floored
+  S23 an unexpected error names its class and carries no value
+  S24 a save by `./banchi session` is reported by the button's status
 
 EVERY FIXTURE IS SYNTHETIC: a Chrome cookie file built here, a Keychain password made up for the
 run, and a clock fixed at NOW. Both hosts are replaced with fakes, and the clipboard and the
@@ -67,12 +93,14 @@ import contextlib
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import sqlite3
 import stat
 import sys
 import types
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -200,6 +228,8 @@ class Ctx:
     """One case's fixture: its Chrome folder, its `.env`, the fakes, and the modules under test."""
 
     def __init__(self, run: Path) -> None:
+        self.run = run
+        self.answers: List[str] = []  # every route answer, header and log line the S cases read back
         self.chrome = run / "Chrome"
         self.env = run / ".env"
         self.password = PASSWORD
@@ -1107,6 +1137,553 @@ def app_refusal_codes_for_a_200_web_page() -> None:
         "search on a 200 HTML page refuses with order_session_expired",
         f"gave {search_code}",
     )
+
+
+# ------------------------------------------------------------------------ s: the Session button's routes
+#
+# `GET /session`, `POST /session/save` and `POST /session/undo` (docs/design/session-button/). Each case
+# drives the REAL capture server over loopback HTTP, in process, with the store under the case's run
+# folder. A tree with no such route answers 404 and each assert fails on that answer, so the red is an
+# assert and never an import. The route reads these fakes at call time, through the modules: the
+# Chrome folder, the Keychain, the clipboard, the clock (`tcg_session.time`), the two hosts and `.env`.
+
+ENV_OLD = "synthetic-envold-0011"  # only ever in `.env` before a save; no Chrome folder holds it
+CLIPBOARD_OK = f"{TICKET}={TICKET_VALUE}; SessB={SESS_B}"
+CLIPBOARD_NO_TICKET = f"SessB={SESS_B}"
+LAN_ORIGIN = "http://banchi.lan:8000"
+ALIEN_ORIGIN = "http://evil.example"
+UTC_DATE = datetime.fromtimestamp(NOW, tz=timezone.utc).strftime("%Y-%m-%d").encode()
+
+
+def clock_days(days: float) -> float:
+    return float(NOW) + days * DAY
+
+
+def set_clock(ctx: Ctx, at: float) -> None:
+    """The route's clock: `tcg_session.time`, which the fixture already puts at NOW and restores on exit."""
+    ctx.tcg_session.time = types.SimpleNamespace(time=lambda: at)
+
+
+@contextlib.contextmanager
+def running(ctx: Ctx, peer: str = ""):
+    """The real capture server on a loopback port, with its store under this case's run folder.
+
+    `peer`, when given, is the address the handler is told the caller has, so one loopback socket stands
+    in for a phone or another machine on the LAN. Every answer and every log record lands in `ctx.answers`."""
+    from harness.tests.t7.common import QuietHandler, _spawn_server
+    from server import capture_server
+    from store import files
+
+    handler = QuietHandler
+    if peer:
+
+        class AsPeer(QuietHandler):
+            def __init__(self, request, client_address, server):
+                super().__init__(request, (peer, client_address[1]), server)
+
+        handler = AsPeer
+
+    class Logs(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            ctx.answers.append(self.format(record))
+
+    logs = Logs()
+    root = logging.getLogger()
+    root.addHandler(logs)
+    saved_home = os.environ.get(files.HOME_ENV)
+    home = ctx.run / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    os.environ[files.HOME_ENV] = str(home)
+    httpd = capture_server.CaptureServer(("127.0.0.1", 0), handler)
+    thread = _spawn_server(httpd)
+    try:
+        yield httpd.server_address[1]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(5)
+        root.removeHandler(logs)
+        if saved_home is None:
+            os.environ.pop(files.HOME_ENV, None)
+        else:
+            os.environ[files.HOME_ENV] = saved_home
+
+
+def as_dict(raw: bytes) -> dict:
+    try:
+        value = json.loads(raw.decode("utf-8", "replace"))
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def call(ctx: Ctx, port: int, method: str, path: str, *, payload=None, origin=None, extra=None) -> Tuple[int, dict]:
+    """One request. Its status and parsed body; its body, headers and any console output go to `ctx.answers`."""
+    from harness.tests.t7.common import request
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        status, raw, headers = request(port, method, path, origin=origin, payload=payload, extra_headers=extra)
+    ctx.answers.append(out.getvalue() + raw.decode("utf-8", "replace") + " ".join(f"{k}: {v}" for k, v in headers.items()))
+    return status, as_dict(raw)
+
+
+def answers_leak(ctx: Ctx, header: str = "") -> List[str]:
+    return leaks("\n".join(ctx.answers), header)
+
+
+def error_of(body: dict) -> dict:
+    error = body.get("error")
+    return error if isinstance(error, dict) else {}
+
+
+def state_of(body: dict) -> Optional[str]:
+    """A success's `state`, or a refusal's `error.data.state`."""
+    if "state" in body:
+        return body.get("state")
+    data = error_of(body).get("data")
+    return data.get("state") if isinstance(data, dict) else None
+
+
+@contextlib.contextmanager
+def spy(ctx: Ctx, name: str):
+    """Records each call to `tcg_session.<name>` and still makes it. The attribute is put back on exit."""
+    calls: List[str] = []
+    real = getattr(ctx.tcg_session, name)
+
+    def watch(*args, **kwargs):
+        calls.append(name)
+        return real(*args, **kwargs)
+
+    setattr(ctx.tcg_session, name, watch)
+    try:
+        yield calls
+    finally:
+        setattr(ctx.tcg_session, name, real)
+
+
+@case("S1")
+def status_before_any_save_is_empty() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        with running(ctx) as port:
+            status, body = call(ctx, port, "GET", "/session")
+        ok(status == 200, "GET /session answers 200 before any save", f"status {status}")
+        ok(body.get("on_mac") is True, "GET /session says the caller is the Mac", f"on_mac {body.get('on_mac')!r}")
+        ok(
+            body.get("saved_at") is None and body.get("saved_days_ago") is None,
+            "with no save recorded, saved_at and saved_days_ago are null",
+            "",
+        )
+
+
+@case("S2")
+def save_from_chrome_writes_and_answers_saved() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={"source": "chrome"})
+        header = written_header(ctx)
+        ok(
+            status == 200 and body.get("state") == "saved",
+            "a save from Chrome answers 200 with state saved",
+            f"status {status}, state {body.get('state')!r}",
+        )
+        ok(ctx.env.read_bytes() != before and header.startswith(f"{TICKET}={TICKET_VALUE}"), "the cookie header is written to .env", "")
+        checks = {row.get("host"): row.get("verdict") for row in body.get("checks", []) if isinstance(row, dict)}
+        ok(
+            checks == {"export host": "ok", "order host": "ok"},
+            "both hosts accepted the session, and the answer says so",
+            f"checks {checks}",
+        )
+        ok(
+            body.get("source") == "chrome" and body.get("profile") == "Person 1",
+            "the answer names the source and the one profile it came from",
+            f"source {body.get('source')!r}, profile {body.get('profile')!r}",
+        )
+        ok(
+            not answers_leak(ctx, header),
+            "the answer, its headers and the log carry no cookie value and no full header",
+            f"{len(answers_leak(ctx, header))} leaked",
+        )
+
+
+@case("S3")
+def page_from_a_host_is_saved_and_not_confirmed() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        page = (200, {"Content-Type": "text/html; charset=utf-8"}, b"<!DOCTYPE html><title>Sign in</title>")
+        with real_hosts(ctx, page, ORDER_OK), running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+            _, seen = call(ctx, port, "GET", "/session")
+        header = written_header(ctx)
+        ok(
+            status == 200 and body.get("state") == "unverified",
+            "a web page from a host answers 200 with state unverified",
+            f"status {status}, state {body.get('state')!r}",
+        )
+        ok(header.startswith(f"{TICKET}={TICKET_VALUE}"), "an unverified session is still written", "")
+        ok(seen.get("saved_days_ago") == 0, "an unverified save records its time, as a saved one does", f"{seen.get('saved_days_ago')!r}")
+        ok(not answers_leak(ctx, header), "that answer carries no cookie value and no full header", "")
+
+
+@case("S4")
+def dead_session_is_refused_and_writes_nothing() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        ctx.export = refusal(ctx.tcg_export, "tcg_session_expired")
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+            _, seen = call(ctx, port, "GET", "/session")
+        error = error_of(body)
+        ok(
+            status == 409 and error.get("code") == "tcg_session_expired",
+            "a session the export host refuses answers 409 tcg_session_expired",
+            f"status {status}, code {error.get('code')!r}",
+        )
+        ok(state_of(body) == "refused", "that refusal names the state refused", f"state {state_of(body)!r}")
+        ok(ctx.env.read_bytes() == before, "a dead session writes nothing to .env", "")
+        ok(seen.get("saved_at") is None, "a dead session records no save time", "")
+
+
+@case("S5")
+def several_profiles_are_named_and_one_is_picked() -> None:
+    with fixture(profiles=(PERSON_1, SHOP, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+            names = (error_of(body).get("data") or {}).get("profiles")
+            ok(
+                status == 409 and state_of(body) == "profiles",
+                "two signed-in profiles answer 409 with state profiles",
+                f"status {status}, state {state_of(body)!r}",
+            )
+            ok(names == ["Person 1", "Shop"], "the refusal lists the signed-in profiles by name, and nothing more", f"{names}")
+            ok(ctx.env.read_bytes() == before, "the refused save writes nothing", "")
+            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Shop"})
+        ok(
+            status == 200 and body.get("profile") == "Shop",
+            "a save that names one profile answers 200 for that profile",
+            f"status {status}, profile {body.get('profile')!r}",
+        )
+        ok(written_header(ctx).startswith(f"{TICKET}={SHOP_TICKET}"), "the named profile's sign-in is the one written", "")
+
+
+@case("S6")
+def unreadable_chrome_folder_never_falls_back_to_clipboard() -> None:
+    with fixture(profiles=(PERSON_1,)) as ctx:
+        ctx.clipboard = CLIPBOARD_OK
+        before = ctx.env.read_bytes()
+        mode = stat.S_IMODE(os.stat(ctx.chrome).st_mode)
+        os.chmod(ctx.chrome, 0)
+        try:
+            with running(ctx) as port:
+                status, body = call(ctx, port, "POST", "/session/save", payload={})
+        finally:
+            os.chmod(ctx.chrome, mode)
+        error = error_of(body)
+        ok(
+            status == 409 and error.get("code") == "chrome_unreadable",
+            "an unreadable Chrome folder answers 409 chrome_unreadable",
+            f"status {status}, code {error.get('code')!r}",
+        )
+        ok(state_of(body) == "unreadable", "that refusal names the state unreadable", f"state {state_of(body)!r}")
+        ok(ctx.clipboard_reads == 0, "a Chrome press never reads the clipboard", f"read {ctx.clipboard_reads} time(s)")
+        ok(ctx.env.read_bytes() == before, "and writes nothing", "")
+
+
+@case("S7")
+def no_login_is_refused_without_a_clipboard_fallback() -> None:
+    with fixture(profiles=(NO_LOGIN,)) as ctx:
+        ctx.clipboard = CLIPBOARD_OK
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        error = error_of(body)
+        ok(
+            status == 409 and error.get("code") == "no_chrome_login" and state_of(body) == "no_login",
+            "a profile with no TCGplayer sign-in answers 409 no_chrome_login, state no_login",
+            f"status {status}, code {error.get('code')!r}",
+        )
+        ok(ctx.clipboard_reads == 0, "the clipboard is not read when Chrome holds no sign-in", f"read {ctx.clipboard_reads} time(s)")
+        ok(ctx.env.read_bytes() == before, "and nothing is written", "")
+
+
+@case("S8")
+def keychain_refusal_is_named_and_never_falls_back() -> None:
+    with fixture(profiles=(PERSON_1,)) as ctx:
+        ctx.clipboard = CLIPBOARD_OK
+        before = ctx.env.read_bytes()
+
+        def refuse() -> bytes:
+            raise ctx.tcg_session.SessionProblem("keychain_refused", "synthetic: the Keychain refused")
+
+        ctx.tcg_session.keychain_password = refuse
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        error = error_of(body)
+        ok(
+            status == 409 and error.get("code") == "keychain_refused" and state_of(body) == "keychain_refused",
+            "a Keychain refusal answers 409 keychain_refused, state keychain_refused",
+            f"status {status}, code {error.get('code')!r}",
+        )
+        ok(ctx.clipboard_reads == 0, "the clipboard is not read after a Keychain refusal", f"read {ctx.clipboard_reads} time(s)")
+        ok(ctx.env.read_bytes() == before, "and nothing is written", "")
+
+
+@case("S9")
+def clipboard_press_writes_the_copied_header() -> None:
+    with fixture(profiles=(PERSON_1, SHOP)) as ctx:
+        ctx.clipboard = CLIPBOARD_OK
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={"source": "clipboard"})
+        header = written_header(ctx)
+        ok(
+            status == 200 and body.get("state") == "saved" and body.get("source") == "clipboard",
+            "the clipboard press answers 200 saved, with source clipboard",
+            f"status {status}, state {body.get('state')!r}",
+        )
+        ok(header == CLIPBOARD_OK, "the copied header is written as it was copied", "")
+        ok(ctx.clipboard_reads == 1, "the clipboard is read once", f"read {ctx.clipboard_reads} time(s)")
+
+
+@case("S10")
+def clipboard_without_the_ticket_is_refused() -> None:
+    with fixture(profiles=(PERSON_1,)) as ctx:
+        ctx.clipboard = CLIPBOARD_NO_TICKET
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={"source": "clipboard"})
+        error = error_of(body)
+        ok(
+            status == 409 and error.get("code") == "clipboard_no_ticket" and state_of(body) == "clipboard_refused",
+            "a clipboard with no TCGAuthTicket_Production answers 409 clipboard_no_ticket",
+            f"status {status}, code {error.get('code')!r}",
+        )
+        ok(ctx.env.read_bytes() == before, "and nothing is written", "")
+
+
+@case("S11")
+def undo_puts_back_the_exact_bytes() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:  # ENV_LINES holds an old cookie line in the middle
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            save_status, _ = call(ctx, port, "POST", "/session/save", payload={})
+            status, body = call(ctx, port, "POST", "/session/undo")
+            _, seen = call(ctx, port, "GET", "/session")
+        ok(save_status == 200 and ctx.env.read_bytes() != before, "the save before the undo changed .env", f"save status {save_status}")
+        ok(status == 200 and body.get("state") == "undone", "undo answers 200 with state undone", f"status {status}, state {body.get('state')!r}")
+        ok(ctx.env.read_bytes() == before, "undo puts back the .env bytes exactly, the old cookie line included", "")
+        ok(seen.get("saved_at") is None, "with no earlier save, undo leaves no save time", "")
+
+
+@case("S12")
+def undo_needs_a_save_works_once_and_puts_back_the_earlier_time() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx, running(ctx) as port:
+        status, body = call(ctx, port, "POST", "/session/undo")
+        ok(
+            status == 409 and error_of(body).get("code") == "nothing_to_undo",
+            "an undo before any save answers 409 nothing_to_undo",
+            f"status {status}, code {error_of(body).get('code')!r}",
+        )
+        call(ctx, port, "POST", "/session/save", payload={})
+        set_clock(ctx, clock_days(5))
+        before_last = ctx.env.read_bytes()
+        call(ctx, port, "POST", "/session/save", payload={})
+        status, _ = call(ctx, port, "POST", "/session/undo")
+        _, seen = call(ctx, port, "GET", "/session")
+        ok(status == 200, "undo answers 200 after a save", f"status {status}")
+        ok(ctx.env.read_bytes() == before_last, "undo puts back the bytes the second save replaced", "")
+        ok(seen.get("saved_days_ago") == 5, "undo puts back the first save's time, five days ago", f"{seen.get('saved_days_ago')!r}")
+        status, body = call(ctx, port, "POST", "/session/undo")
+        ok(
+            status == 409 and error_of(body).get("code") == "nothing_to_undo",
+            "a second undo answers 409 nothing_to_undo",
+            f"status {status}, code {error_of(body).get('code')!r}",
+        )
+
+
+@case("S13")
+def undo_refuses_when_env_changed_since_the_save() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        with running(ctx) as port:
+            call(ctx, port, "POST", "/session/save", payload={})
+            envfile.set_value(COOKIE, "edited-by-hand", path=ctx.env)
+            before = ctx.env.read_bytes()
+            status, body = call(ctx, port, "POST", "/session/undo")
+        ok(
+            status == 409 and error_of(body).get("code") == "env_changed",
+            "an undo after .env changed answers 409 env_changed",
+            f"status {status}, code {error_of(body).get('code')!r}",
+        )
+        ok(ctx.env.read_bytes() == before, "the refused undo leaves the edited .env alone", "")
+
+
+@case("S14")
+def undo_removes_the_line_a_first_save_added() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN), env=b"FOO = bar\r\nLAST=1") as ctx:
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            call(ctx, port, "POST", "/session/save", payload={})
+            status, _ = call(ctx, port, "POST", "/session/undo")
+        ok(status == 200, "undo answers 200", f"status {status}")
+        ok(ctx.env.read_bytes() == before, "undo removes the line the save added, and nothing else changes", "")
+
+
+@case("S15")
+def undo_slot_is_held_in_memory_only() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN), env=f"{COOKIE}={ENV_OLD}\r\n".encode()) as ctx:
+        with running(ctx) as port:
+            save_status, _ = call(ctx, port, "POST", "/session/save", payload={})
+            ok(save_status == 200, "the save answers 200 before the leak is checked", f"save status {save_status}")
+            found = [path.name for path in ctx.run.rglob("*") if path.is_file() and ENV_OLD.encode() in path.read_bytes()]
+            ok(not found, "after a save, the old cookie value is in no file under the run folder", f"found in {len(found)} file(s)")
+            status, _ = call(ctx, port, "POST", "/session/undo")
+        ok(status == 200 and ENV_OLD.encode() in ctx.env.read_bytes(), "the same process can still undo the save", f"status {status}")
+
+
+@case("S16")
+def a_caller_that_is_not_the_mac_is_refused_and_reads_nothing() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        for peer in ("192.168.1.50", "::ffff:192.168.1.50"):
+            with running(ctx, peer) as port:
+                _, seen = call(ctx, port, "GET", "/session")
+                ok(seen.get("on_mac") is False, f"a caller at {peer} is seen as not the Mac", f"on_mac {seen.get('on_mac')!r}")
+                with spy(ctx, "read_chrome") as reads, spy(ctx, "choose_profile") as choices:
+                    status, body = call(ctx, port, "POST", "/session/save", payload={})
+                    undo_status, undo_body = call(ctx, port, "POST", "/session/undo")
+            ok(
+                status == 403 and error_of(body).get("code") == "not_the_mac",
+                f"a save from {peer} answers 403 not_the_mac",
+                f"status {status}, code {error_of(body).get('code')!r}",
+            )
+            ok(
+                undo_status == 403 and error_of(undo_body).get("code") == "not_the_mac",
+                f"an undo from {peer} answers 403 not_the_mac",
+                f"status {undo_status}",
+            )
+            ok(not reads and not choices and ctx.clipboard_reads == 0, f"the refusal to {peer} reads no Chrome folder and no clipboard", "")
+            ok(ctx.env.read_bytes() == before, f"and writes nothing for {peer}", "")
+
+
+@case("S17")
+def loopback_callers_are_the_mac() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        for peer in ("::1", "::ffff:127.0.0.1"):
+            with running(ctx, peer) as port:
+                status, seen = call(ctx, port, "GET", "/session")
+            ok(status == 200 and seen.get("on_mac") is True, f"a caller at {peer} is the Mac", f"status {status}, on_mac {seen.get('on_mac')!r}")
+
+
+@case("S18")
+def a_forwarded_request_is_not_the_mac() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            for header in ({"X-Forwarded-For": "203.0.113.9"}, {"Forwarded": "for=203.0.113.9"}):
+                name = next(iter(header))
+                _, seen = call(ctx, port, "GET", "/session", extra=header)
+                ok(seen.get("on_mac") is False, f"a loopback request carrying {name} is seen as not the Mac", f"on_mac {seen.get('on_mac')!r}")
+                status, body = call(ctx, port, "POST", "/session/save", payload={}, extra=header)
+                ok(
+                    status == 403 and error_of(body).get("code") == "not_the_mac",
+                    f"a save carrying {name} answers 403 not_the_mac",
+                    f"status {status}, code {error_of(body).get('code')!r}",
+                )
+        ok(ctx.env.read_bytes() == before, "the forwarded saves write nothing", "")
+
+
+@case("S19")
+def a_lan_host_name_on_a_loopback_caller_is_not_the_mac() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            _, seen = call(ctx, port, "GET", "/session", extra={"Host": "banchi.lan:8000"})
+            ok(seen.get("on_mac") is False, "a request addressed to banchi.lan is seen as not the Mac", f"on_mac {seen.get('on_mac')!r}")
+            status, body = call(ctx, port, "POST", "/session/save", payload={}, extra={"Host": "banchi.lan:8000"})
+        ok(
+            status == 403 and error_of(body).get("code") == "not_the_mac",
+            "a save addressed to banchi.lan answers 403 not_the_mac",
+            f"status {status}, code {error_of(body).get('code')!r}",
+        )
+        ok(ctx.env.read_bytes() == before, "and writes nothing", "")
+
+
+@case("S20")
+def the_lan_origin_is_refused_though_the_write_gate_admits_it() -> None:
+    from server import capture_server
+
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        os.environ[capture_server.ORIGINS_ENV] = LAN_ORIGIN  # the write gate now admits this origin
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={}, origin=LAN_ORIGIN)
+            _, seen = call(ctx, port, "GET", "/session", origin=LAN_ORIGIN)
+        ok(
+            status == 403 and error_of(body).get("code") == "not_the_mac",
+            "a save from the LAN origin is refused by this route, not by the write gate",
+            f"status {status}, code {error_of(body).get('code')!r}",
+        )
+        ok(seen.get("on_mac") is False, "a read from the LAN origin is seen as not the Mac", f"on_mac {seen.get('on_mac')!r}")
+
+
+@case("S21")
+def a_foreign_origin_never_reaches_a_source() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        with running(ctx) as port, spy(ctx, "read_chrome") as reads, spy(ctx, "choose_profile") as choices:
+            status, _ = call(ctx, port, "POST", "/session/save", payload={}, origin=ALIEN_ORIGIN)
+        ok(status == 403, "a save from a foreign origin answers 403", f"status {status}")
+        ok(not reads and not choices and ctx.clipboard_reads == 0, "and reads no Chrome folder and no clipboard", "")
+        ok(ctx.env.read_bytes() == before, "and writes nothing", "")
+
+
+@case("S22")
+def save_time_is_stored_and_reported_in_whole_days() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        with running(ctx) as port:
+            save_status, _ = call(ctx, port, "POST", "/session/save", payload={})
+            set_clock(ctx, clock_days(12) + 5 * 3600)
+            _, seen = call(ctx, port, "GET", "/session")
+        ok(save_status == 200, "the save answers 200 before its time is checked", f"save status {save_status}")
+        stamped = [
+            path.name
+            for path in (ctx.run / "home").rglob("*")
+            if path.is_file() and (str(NOW).encode() in path.read_bytes() or UTC_DATE in path.read_bytes())
+        ]
+        ok(seen.get("saved_days_ago") == 12, "twelve days and five hours after a save, it reads twelve days ago", f"{seen.get('saved_days_ago')!r}")
+        ok(isinstance(seen.get("saved_at"), str) and bool(seen.get("saved_at")), "the save time is reported as a string", "")
+        ok(bool(stamped), "the save time is written under the store home, not held in memory only", "")
+
+
+@case("S23")
+def an_unexpected_error_names_its_class_and_no_value() -> None:
+    with fixture(profiles=(PERSON_1,)) as ctx:
+
+        def broke(*args, **kwargs):
+            raise RuntimeError(f"synthetic failure carrying {TICKET}={TICKET_VALUE}")
+
+        real = ctx.tcg_session.read_chrome
+        ctx.tcg_session.read_chrome = broke
+        try:
+            with running(ctx) as port:
+                status, body = call(ctx, port, "POST", "/session/save", payload={})
+        finally:
+            ctx.tcg_session.read_chrome = real
+        error = error_of(body)
+        ok(status == 500 and error.get("code") == "unexpected", "an unexpected error answers 500 unexpected", f"status {status}")
+        ok("RuntimeError" in str(error.get("message", "")), "its message names the exception class", "")
+        ok(not answers_leak(ctx), "and no value reaches the answer, its headers or the log", f"{len(answers_leak(ctx))} leaked")
+
+
+@case("S24")
+def a_save_from_the_command_is_reported_by_the_button() -> None:
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        with running(ctx) as port:
+            code, text = from_chrome(ctx)
+            ok(code == 0, "the command writes the session", f"exit {code}")
+            set_clock(ctx, clock_days(3))
+            _, seen = call(ctx, port, "GET", "/session")
+        ok(seen.get("saved_days_ago") == 3, "a save by the command reads three days ago through the button's status", f"{seen.get('saved_days_ago')!r}")
+        ok(not leaks(text, written_header(ctx)), "the command's own output carries no cookie value and no full header", "")
 
 
 def main(argv: List[str]) -> int:
