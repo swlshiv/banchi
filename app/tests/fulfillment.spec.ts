@@ -849,7 +849,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
     const request = route.request()
     const sent = request.postDataJSON() as {
       undo?: unknown
-      targets?: { box: number; index: number; capture_id: string }[]
+      targets?: { box: number; index: number; cid: string }[]
     } | null
     const undo = sent?.undo === true
     const target = sent?.targets?.[0]
@@ -3050,7 +3050,7 @@ test('"?" opens this screen\'s own keyboard reference, and closes it again', asy
   // TRANSIENT painted size mid-animation, not the settled one. `toBeVisible()` above passes
   // from the animation's first frame, well before that. Measured: the Close button's own
   // 44px floor read 43.79px under load, mid-scale. `settleMotion` (`motionSettled.ts`) is the
-  // fix `orders.spec.ts`'s D118 guard already uses for the same shape of reading.
+  // fix `orders.spec.ts`'s D313 guard already uses for the same shape of reading.
   await settleMotion(page)
   // THE FLOOR TABLE REACHES THE SHEET TOO — its key caps and text are on screen exactly
   // like any other card, and `battery` holds them to the same nine rows while it is open.

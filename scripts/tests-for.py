@@ -19,7 +19,8 @@ chain, a string such as `scripts/x.py` or `./banchi`), a literal `importlib.impo
 `python3 -m cli` line of a shell shim such as `./banchi`), or, for a unit test, a text read (a literal path resolved
 against the test's folder, the repo root or a folder the test names, `new URL(...)`, a `readdirSync` of
 a folder, narrowed by an `endsWith('.ext')` it finds). A text read is a leaf: it reads the file, not
-what the file imports. A script it runs is followed: Python by its imports, `.mjs` by its relative imports. A unit test's `import('./x')` is followed like an import.
+what the file imports. A `.py` a unit test names is run only where a file of the suite names `child_process`; with none
+it is a text read. A script it runs is followed: Python by its imports, `.mjs` by its relative imports. A unit test's `import('./x')` is followed like an import.
 
 THE REACH RULES (each is a case of `scripts/tests-for-selftest.py`):
 - Every Python suite inherits the import-time closure of `harness/tests/home.py`, which the runner imports for
@@ -564,6 +565,9 @@ class Reach:
         """The suite's static import closure, plus what each test file in it reads, runs or loads by
         `import('...')`. A dynamically loaded module brings its own closure, and its tests are read in turn."""
         files = set(self.bs.import_closure([suite]))
+        # With nothing that can start a process, the suite runs no Python: a `.py` it names is only read.
+        spawns = any("child_process" in (self.root / f).read_text(encoding="utf-8", errors="replace")
+                     for f in files if (self.root / f).is_file())
         reach = set(files)
         queue = sorted(files)
         done: Set[str] = set()
@@ -575,7 +579,7 @@ class Reach:
             if not rel.startswith("app/tests/") or not rel.endswith((".ts", ".tsx")):
                 continue
             run_py, run_script, text_read = self.ts_reads(rel)
-            reach |= self.closure(run_py, import_time=False)
+            reach |= self.closure(run_py, import_time=False) if spawns else run_py
             for script in run_script:
                 reach |= set(self.bs.import_closure([script]))
             reach |= text_read

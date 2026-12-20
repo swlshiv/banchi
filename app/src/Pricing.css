@@ -317,7 +317,7 @@ span.pricing-thumb { cursor: default; }
 
 /* ---- the price field: 40px tall, sized for "$999.99" (UX-002), money in the mono face ------- */
 .pricing-price { display: flex; flex-direction: column; align-items: stretch; gap: var(--bn-0-5); min-width: 0; }
-/* ONE HEIGHT FOR THE PRICE CELL IN EVERY STATE (D118): a held row, a typed one and one carrying
+/* ONE HEIGHT FOR THE PRICE CELL IN EVERY STATE (D313): a held row, a typed one and one carrying
    a note stand exactly as tall, so no state moves the rows under it. */
 .pricing-list .pricing-price { height: calc(var(--bn-8) + var(--bn-4)); justify-content: flex-start; }
 .pricing-field {
@@ -403,7 +403,7 @@ span.pricing-thumb { cursor: default; }
   color: var(--bn-ink-2);
   font-weight: 600;
 }
-/* THE NOTE NEVER MOVES THE PILL (D118, and the owner's review, 2026-09-26): `.pricing-price`
+/* THE NOTE NEVER MOVES THE PILL (D313, and the owner's review, 2026-09-26): `.pricing-price`
    reserves ONE FIXED HEIGHT for every answer state — locked, held, typed, suggested — so the
    pill (or the field) always starts at the same top edge whether or not a note draws under
    it. See `.pricing-list .pricing-price` above: `justify-content: flex-start` inside that

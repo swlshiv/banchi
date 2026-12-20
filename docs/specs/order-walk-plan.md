@@ -287,7 +287,7 @@ the read was issued (`keepNewerOwed`). A write's answer sets its own order's `ow
 and nothing else on the plan moves. The screen's re-reads after a write (`useRereadOnWrite` in
 `app/src/Orders.tsx`, whatever the write's outcome) re-read the orders and the store, not the plan. An
 answer for any other key set is dropped, whenever it lands. There is no `Re-plan` control. A new order that arrives is not in the walked set, so it does not touch the
-walk. A copy that goes while the walk is open marks its own row and moves nothing around it (D118).
+walk. A copy that goes while the walk is open marks its own row and moves nothing around it (D313).
 The stop stays in the list even when every row in it has gone, because removing it would move the
 rest. A toast is the ceiling of the interruption. `CopyAlreadyPulled` has the same shape: the row
 that lost marks itself.
@@ -296,7 +296,7 @@ that lost marks itself.
 
 - **Held while the walked set stays the same:** which places the walk visits and which cards it
   asks for. Also the order of the stops, the rows and the copies. A pull re-solves nothing. This is
-  D181 and D118 applied to the walk.
+  D181 and D313 applied to the walk.
 - **Refreshed on every pull, for the rows still ahead in the box that changed:** the card's
   neighbors, its own number and its position bar. These are not the plan. They describe a card that
   is still the same card at the same place in the list, said correctly, not stale.
@@ -313,7 +313,7 @@ nothing is aimed at. `refreshed` is one post-write `Place` per position whose bo
 A position in any other box is skipped. `places` stays the pre-write receipt. `useOrderWalk` keeps a
 `facts` map and folds `refreshed` into it. A row that has gone blanks its own neighbor line.
 
-Nothing here may move anything on screen (D118). A refreshed fact changes the text inside a row that
+Nothing here may move anything on screen (D313). A refreshed fact changes the text inside a row that
 is already there, at a height already reserved. A row that grows or shrinks on another row's press is
 this rule built wrong.
 
@@ -330,9 +330,9 @@ write refuses a full line.
   a newer pull takes the "newest" rank from it, or the walk resets. `UNDO_WINDOW_MS` is only the
   toast's own lifetime.
 - **The pane does not advance itself** (UN-6). A new card must not light under the finger that just
-  sold. The sold copy's row turns into `Undo` in place (D57). Nothing else moves (D118). The operator
+  sold. The sold copy's row turns into `Undo` in place (D57). Nothing else moves (D313). The operator
   steps on `J` and `K`.
-- **Hide picked folds on a press, never on a sale** (D304, D263, D118). A sale that lands while it is
+- **Hide picked folds on a press, never on a sale** (D304, D263, D313). A sale that lands while it is
   on leaves the row in place. It folds at the next press or load.
 - **A stop can hold more candidates than a take wants.** Then the row says `(either)`, because every
   copy is fungible. It never picks one for the operator (D97).
@@ -581,7 +581,7 @@ no no-search order.
 **Inventory's rail filter.** "In stock only" lives in the rail's filter menu, on by default, and is marked only when it
 is off. With the rail folded, no mark shows. The owner accepted that.
 
-**The order is frozen once taken** (D181, D118, `app/src/frozenRank.ts`). A copy that left since the order was taken
+**The order is frozen once taken** (D181, D313, `app/src/frozenRank.ts`). A copy that left since the order was taken
 still counts for its section. So a sale never re-ranks a list under the hand that made it. The walk's ranking is held
 the same way (section 8).
 

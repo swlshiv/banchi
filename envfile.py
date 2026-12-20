@@ -268,7 +268,13 @@ def set_value(name: str, value: str, path: Path | None = None) -> str:
         lines.append(new_line + newline)
         outcome = "added"
 
-    data = "".join(lines).encode("utf-8", "surrogateescape")
+    _replace(target, "".join(lines).encode("utf-8", "surrogateescape"), mode)
+    return outcome
+
+
+def _replace(target: Path, data: bytes, mode: int) -> None:
+    """Put `data` in `target` whole: a temporary file beside it, flushed, given `mode`, renamed
+    over it."""
     handle, temp_name = tempfile.mkstemp(prefix=".env-", dir=str(target.parent))
     try:
         with os.fdopen(handle, "wb") as out:
@@ -281,4 +287,22 @@ def set_value(name: str, value: str, path: Path | None = None) -> str:
         with contextlib.suppress(OSError):
             os.unlink(temp_name)
         raise
-    return outcome
+
+
+def read_whole(path: Path | None = None):
+    """`(bytes, mode)` of `.env` as it is on disk, or `(None, 0o600)` when there is none. For an
+    undo that must put back exactly what a `set_value` replaced; no value is parsed out."""
+    target = Path(os.path.realpath(path or ENV_FILE))
+    try:
+        return target.read_bytes(), target.stat().st_mode & 0o7777
+    except FileNotFoundError:
+        return None, 0o600
+
+
+def write_whole(data: bytes | None, mode: int, path: Path | None = None) -> None:
+    """The inverse of `read_whole`: put those bytes back, or remove a file that was not there."""
+    target = Path(os.path.realpath(path or ENV_FILE))
+    if data is None:
+        target.unlink(missing_ok=True)
+        return
+    _replace(target, data, mode)

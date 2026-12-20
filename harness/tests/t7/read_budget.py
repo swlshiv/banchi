@@ -112,7 +112,7 @@ from harness.tests.t7.common import (
     isolated_home,
     photograph,
     request,
-    seam_run,
+    seam_run, cid_at,
 )
 from cli import cmd_reprice, runs
 from identify import sidecar
@@ -145,6 +145,8 @@ EXEMPT = {
 # `{run}`, `{cid}` are filled from the fixture.
 ROUTE_URLS = {
     "/status": "/status",
+    # The Session button's read: the save-time file and the Mac check, no card store, so its budget is zero.
+    "/session": "/session",
     "/inventory": "/inventory",
     "_INVENTORY_BOX_RE": "/inventory/1",
     # The take-off's read on a card that is not a master_set pull: the fixture holds none, and a
@@ -311,6 +313,7 @@ STUBS = {
 # at 0 is omitted. A route whose status changes fails, so a hit path never turns into a 404 unseen.
 BUDGET = {
     '/status': {"status": 200, 'sql': 25, 'json_loads': 3, 'store_read': 1},
+    '/session': {"status": 200},
     '/inventory': {"status": 200, 'sql': 23, 'json_loads': 161, 'places': 1, 'store_read': 1},
     '_INVENTORY_BOX_RE': {"status": 200, 'sql': 23, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
     # 409: the card at 4/1 is not a master_set pull, so the miss path. See the ROUTE_URLS row.
@@ -340,7 +343,7 @@ BUDGET = {
     '_PHOTO_RE': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pricing': {"status": 200},
     '/pipeline/pricing': {"status": 200, 'sql': 40, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
-    '/pipeline/value': {"status": 200, 'sql': 217, 'json_loads': 170, 'store_read': 3},
+    '/pipeline/value': {"status": 200, 'sql': 218, 'json_loads': 170, 'store_read': 3},
     # sql 13: the retired-cards read and the buried-lines read behind `collected` (the master-set spec, section 3).
     '/pipeline/sets': {"status": 200, 'sql': 13, 'store_read': 1},
     '/pipeline/price-now': {"status": 200, 'sql': 23, 'json_loads': 4, 'store_read': 2},
@@ -348,7 +351,7 @@ BUDGET = {
     '/pipeline/movers': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pipeline/price-facts': {"status": 200, 'sql': 12, 'json_loads': 13, 'store_read': 1},
     '/pipeline/prices/refresh': {"status": 200},
-    '/pipeline/holdings-value': {"status": 200, 'sql': 24, 'json_loads': 150, 'store_read': 1},
+    '/pipeline/holdings-value': {"status": 200, 'sql': 25, 'json_loads': 150, 'store_read': 1},
     '/pipeline/submissions': {"status": 200, 'sql': 11, 'store_read': 1},
     '/pipeline/match': {"status": 200, 'sql': 2},
     '/pipeline/match/sweep': {"status": 200, 'sql': 10},
@@ -422,7 +425,9 @@ KNOWN_OVER = {
     ('/search', 'sql'): (175, 325),
     ('/pipeline/pricing', 'sql'): (40, 43),
     ('/pipeline/pricing', 'read_export'): (3, 6),
-    ('/pipeline/value', 'sql'): (217, 370),
+    # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
+    # The growth stays 153.
+    ('/pipeline/value', 'sql'): (218, 371),
     ('POST /inventory/copies', 'sql'): (45, 69),
 }
 
@@ -887,7 +892,7 @@ def _detail_read(checks: Checks, size: int) -> tuple:
         inv = Store().read().inventory
         keys = [master.position_key(4, n) for n in (1, 2, 3)]  # the fixed scope: three paid cards, whatever the store holds
         for n in (1, 2, 3):
-            capture_server.do_put_card(4, n, {"set_hint": "sv9"})
+            capture_server.do_put_card(4, n, {"set_hint": "sv9", "cid": cid_at(4, n)})
         inv = Store().read().inventory
         sweep.remember_tried({key: inv.cards[key].capture_id or "" for key in keys})
         httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)

@@ -69,7 +69,7 @@ A lane review caught two defects and asked for one more case.
    first build drew it as a row above the walk. That row added about 55px ahead of the box
    walk on the Shelf view too. It broke D119's own floor: `inventory.spec.ts`'s
    `.card-locations-row.is-current` viewport check. The actions slot sits in the header's
-   own row. Switching views moves nothing else on screen now (D118).
+   own row. Switching views moves nothing else on screen now (D313).
 2. **A row whose `box` is `null` is real, never a fault.** `do_pipeline_sets` still ships
    it, for a record whose position will not coerce. `box=<n>&card=<cid>` cannot aim the
    walk at a row with no box to switch to. A tap on one of these now writes `q=<name>`

@@ -6,7 +6,8 @@ file carries every point the owner's token can read, what each returns, and the 
 Built: add, list, detail and remove (`POST /slabs`, `GET /slabs`, `GET /slabs/<grader>/<cert>`,
 `DELETE /slabs/<grader>/<cert>`), the Card Ladder client, the three store tables, the `#/slabs`
 screen and the three checks that D320 names. Not built: the daily sweep (its route and its
-launchd job) and the 4.2 buyer export. Both wait for the owner's word.
+launchd job), the 4.2 buyer export and the detail under its row (D313,
+not yet built). The sweep and the export wait for the owner's word.
 
 ---
 
@@ -146,8 +147,8 @@ PSA 10, Raw NM, Slab vs Raw, ×, Do.
   product a card came from (box, collection, ETB, tin) shows as "P". Rarities are abbreviated.
 - Last Sale is the newest sale at the slab's grade, from the sales list in 3.2, sorted by date.
   It never comes from `lastSalePrice` in 3.4, because that field can trail by a sale.
-- A press on a row's card opens its detail in a side sheet from the right, the owner's pick
-  over a row that opens in place. The ledger behind it never moves. The sheet's sections, in
+- A press on a row's card opens its detail under that row (D313, not yet built). Today it
+  opens in a side sheet from the right, and the ledger behind it never moves. The sheet's sections, in
   order: Worth, Sales at the grade (the last five, each with its platform when it has one,
   linked to its listing), Sales speed per window, Population at the grade, the grade ladder
   with this grade marked, and Snapshots. Remove sits in the sheet's footer, never on a row.
@@ -272,7 +273,7 @@ These hold until a later route changes them.
   leaves Conf and Last Sale empty. The Card cell is the button that opens the detail.
 - **Header.** The title is "Slabs". The line under it counts the slabs and those that never
   sold at their grade. The actions are Reload and "Add a Slab".
-- **Detail sheet.** Its title is the row's label. Under it: the grader and grade, and the day
+- **Detail sheet, today's form.** Its title is the row's label. Under it: the grader and grade, and the day
   the slab joined the list. Worth shows the estimate and the ladder value, each with its
   confidence and source. A sale with no link shows no link. While the detail loads, every
   section holds its loaded shape, and the two sections of unknown length come last, so arrival
@@ -282,7 +283,7 @@ These hold until a later route changes them.
   the read runs, Add is busy and a line says the read takes a while. A success closes the sheet
   and shows the receipt sentence the route sent. A refusal shows its sentence in the sheet, or
   as a toast when the sheet has closed. A double press sends one request.
-- **Remove.** It sits in the detail sheet's footer. It is off while this tab has an add in
+- **Remove, today's form.** It sits in the detail sheet's footer. It is off while this tab has an add in
   flight. A double press sends one request.
 - **Empty.** "No slabs yet", one sentence, and the add button. The header's add button hides
   while the list is empty.

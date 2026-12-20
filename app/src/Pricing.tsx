@@ -148,6 +148,7 @@ import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { SendCard, useOwedTakeOffs } from './SendCard'
 import { useLeaveWarning } from './useLeaveWarning'
+import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
 /* #/pricing — THE HAND-PRICING WORKLIST (D86), REBUILT TO THE OWNER'S RE-INTERVIEW (D277).
@@ -637,7 +638,7 @@ function byValue(a: PricingSku, b: PricingSku): number {
   return vb - va || a.name.localeCompare(b.name)
 }
 
-/** THE ORDER IS TAKEN ONCE, ON ARRIVAL (D118, D181). A price typed on a row may give it a flag,
+/** THE ORDER IS TAKEN ONCE, ON ARRIVAL (D313, D181). A price typed on a row may give it a flag,
  *  and the chip appears on the row; the row does not move under the hand. The next load re-ranks. */
 type Arrival = { key: object; needs: ReadonlySet<string>; order: ReadonlyMap<string, number> }
 
@@ -897,7 +898,7 @@ export function Pricing() {
   const [applied, setApplied] = useState<MarkdownAnswer | null>(null)
   const [wroteUpload, setWroteUpload] = useState(false)
   /* WHETHER THE FILE'S LINK WAS ON SCREEN WHEN THE PRESS BEGAN (round 9, R9-1): nothing appears
-     or vanishes beside the press while it runs (D118). */
+     or vanishes beside the press while it runs (D313). */
   const [linkHeld, setLinkHeld] = useState(false)
   const [loading, setLoading] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -2949,6 +2950,9 @@ export function Pricing() {
   const [liveSettings, setLiveSettings] = useState(false)
   const [liveBusy, setLiveBusy] = useState(false)
   const [liveFailure, setLiveFailure] = useState<Failure | null>(null)
+  /* An expired TCGplayer sign-in stops the live read, and one press answers it (`SignIn.tsx`). */
+  const liveExpired = liveFailure !== null && isSignInExpired(liveFailure.code) ? liveFailure : null
+  const signIn = useSignIn(liveFailure, liveExpired !== null)
   const newest = markdowns?.find((one) => one.stamp === stamp) ?? markdowns?.[0] ?? null
 
   /** READ WHAT IS LIVE AGAIN: fetch the live export, then write a new read with these settings.
@@ -3352,7 +3356,7 @@ export function Pricing() {
             <span className="bn-sr" role="status">
               {push === 'sending' ? 'Checking TCGplayer, then sending…' : push === 'writing' ? 'Writing the file…' : ''}
             </span>
-            {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D118, b-runs round 9): the spinner says it
+            {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): the spinner says it
                 is busy, and the status line says what it is doing. */}
             <IconButton
               icon="download"
@@ -3386,7 +3390,7 @@ export function Pricing() {
       </aside>
     ) : null
 
-  /* THE STATUS SLOT: what a press or a read answered, in one place (D118: it never moves rows). */
+  /* THE STATUS SLOT: what a press or a read answered, in one place (D313: it never moves rows). */
   const status = (
     <>
       {failure === null || table === null ? null : (
@@ -3406,7 +3410,19 @@ export function Pricing() {
       {queued === 0 ? null : (
         <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review, and a send now leaves them out.`} />
       )}
-      {liveFailure === null ? null : (
+      {liveFailure === null ? null : liveExpired !== null ? (
+        <SignInNotice
+          signIn={signIn}
+          title={LIVE_EXPIRED}
+          code={liveExpired.code}
+          detail={liveExpired.message}
+          again={
+            <Button size="sm" icon="refresh" onClick={() => setLiveSettings(true)}>
+              Try again
+            </Button>
+          }
+        />
+      ) : (
         <Retry compact title="Banchi could not read what is live." code={liveFailure.code} detail={liveFailure.message} busy={liveBusy} onRetry={() => setLiveSettings(true)} />
       )}
     </>
@@ -3739,6 +3755,11 @@ export function Pricing() {
         asked={newest?.asked}
         busy={liveBusy}
         failure={liveFailure}
+        signInRefusal={
+          liveExpired === null ? null : (
+            <SignInNotice signIn={signIn} title={LIVE_EXPIRED} code={liveExpired.code} detail={liveExpired.message} compact={false} />
+          )
+        }
         cheap={cheapRows.length}
         cut={cut}
         note={note !== null && note.sku === '' ? note.text : null}
@@ -4533,6 +4554,7 @@ function LiveSheet({
   asked,
   busy,
   failure,
+  signInRefusal,
   cheap,
   cut,
   note,
@@ -4540,6 +4562,8 @@ function LiveSheet({
   onPreset,
   onRead,
 }: {
+  /** An expired sign-in's refusal with its press, drawn in place of the plain line. */
+  signInRefusal: ReactNode
   open: boolean
   onClose: () => void
   asked: Record<string, unknown> | undefined
@@ -4640,7 +4664,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />}
+      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />)}
     </Sheet>
   )
 }

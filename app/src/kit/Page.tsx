@@ -9,7 +9,7 @@ import { useInOverlay } from './overlay'
  * of the other pages without being told. So the things every page shares live here, once:
  * one width (`--bn-page-w`, fluid below it), one top gap (`--bn-page-top`), one left edge
  * (D197), one h1, one place for the verdict, one toolbar that folds as a unit, one status
- * slot that holds its space (D118), one loading shape and one empty state. The page is a
+ * slot that holds its space (D313), one loading shape and one empty state. The page is a
  * query container named `bn-page`, so a screen's tiers follow the column it was given
  * rather than the window — 720 in a desktop window with the rail is a different column
  * from 720 on a phone, and only the column knows which.
@@ -57,7 +57,7 @@ export type PageProps = {
   readonly loading?: boolean
   /** The answer to a press: a refusal, a retry, a notice. Pass `null` to reserve the slot
    *  before anything is in it; leave it out for a screen that never answers in place. The slot
-   *  is at least one notice high either way, so a one-line answer never moves the rows (D118). */
+   *  is at least one notice high either way, so a one-line answer never moves the rows (D313). */
   readonly status?: ReactNode
   /** The accessible name of the toolbar. */
   readonly toolbarLabel?: string
@@ -157,7 +157,7 @@ export function Toolbar({ children, label = 'Filters', className }: { readonly c
   )
 }
 
-/** THE STATUS SLOT HOLDS ITS SPACE (D118). It is at least one notice high whether or not a
+/** THE STATUS SLOT HOLDS ITS SPACE (D313). It is at least one notice high whether or not a
  *  notice is in it, so a one-line answer to a press lands where the press was and moves nothing
  *  below it. A longer answer grows the slot rather than being cut: the sentence is never clipped.
  *  "What the server said" opens OVER the page, inside its gutter. */

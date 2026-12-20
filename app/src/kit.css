@@ -405,13 +405,13 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 /* ---- IconButton ------------------------------------------------------------
    ONE BOX, PAINTED AT ITS OWN FACE SIZE (28px at rest) — round 2's fix, option (a): the
    visual box used to sit at a 40px floor, which broke FLT-24 (one height in a field row),
-   grew `SearchField` on the first keystroke (D118), and read wrong against `.bn-sort-dir`'s
+   grew `SearchField` on the first keystroke (D313), and read wrong against `.bn-sort-dir`'s
    own field edge. `app/src/kit/index.tsx` sizes `.bn-icon-btn` itself per `size` (inline
    style, the FACE_PX table) — this file no longer sets a width or height on it at all. The
    40px thumb floor (D117) is `::before`: `max(40px, 100%)`, centred over the real box, so it
    never grows past 40px once the box itself is already 40 (`size="xl"`) and never shrinks the
    floor below it otherwise. A `::before` expands the CLICKABLE region without existing in
-   layout, the same way `base.css` never lets `:hover`/`:active` move anything (D118). */
+   layout, the same way `base.css` never lets `:hover`/`:active` move anything (D313). */
 .bn-icon-btn {
   position: relative;
   display: inline-flex;
@@ -452,7 +452,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
    inherits directly now that it is a plain child — no second rule needed to reach it. */
 
 /* A small count at the corner — a filter bar's active-facet count. `position: absolute` and
-   drawn outside the flow, so its arrival moves nothing else (D118). The count is
+   drawn outside the flow, so its arrival moves nothing else (D313). The count is
    `aria-hidden`; the caller's own `name` prop is what carries it to a screen reader. */
 .bn-icon-count {
   position: absolute;
@@ -525,7 +525,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 /* A PRESS TAKEN AND QUEUED BEHIND ANOTHER WRITE (`busy="queued"`). It is its own value, so the ring rules above
    (`[data-busy='true']`) never match it. The face keeps its label at full strength and its own paint: it is not
    running and not disabled. `aria-disabled` would paint the disabled opacity, so it is put back to 1. A press on it is
-   refused, so a second one queues nothing. The badge is absolute and outside the flow (D118), and it arrives on the
+   refused, so a second one queues nothing. The badge is absolute and outside the flow (D313), and it arrives on the
    press's own frame with no transition (D50). */
 .bn-btn[data-busy='queued'] { opacity: 1; pointer-events: none; }
 /* A frameless face (ghost, a bare icon button) takes its hover ground while queued, so the badge has a frame to sit on. */
@@ -1254,7 +1254,7 @@ span.bn-slot { display: inline-block; }
   overflow-wrap: anywhere;
 }
 
-/* A ONE-LINE ANSWER DRAWS EXACTLY THE SLOT'S MINIMUM, AT EVERY WIDTH (D118). A compact notice, and
+/* A ONE-LINE ANSWER DRAWS EXACTLY THE SLOT'S MINIMUM, AT EVERY WIDTH (D313). A compact notice, and
    any notice inside `StatusSlot`, is a grid whose rows have known heights: the sentence runs at a
    20px line, and "What the server said" and an action sit in a row one `--bn-control-h-sm` tall,
    which the thumb floor raises to 40 on a phone and a coarse pointer. So the slot's minimum is
@@ -1307,7 +1307,7 @@ span.bn-slot { display: inline-block; }
 }
 
 /* ---- the status slot (Page) ---------------------------------------------------------------
-   AT LEAST one notice high whether or not a notice is in it (D118), and that height is exactly
+   AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
    what the one-line notice above draws at this tier. */
 .bn-status-slot {
   position: relative;
@@ -1962,8 +1962,8 @@ img.bn-crop[data-cropped='true'] {
 }
 .bn-set-ops > .bn-set-op:last-child,
 .bn-set-ops > :last-child > .bn-set-op:last-of-type { border-bottom: 0; }
-.bn-set-op:hover:not(:disabled) { background: var(--bn-hover); }
-.bn-set-op:disabled { opacity: var(--bn-disabled); }
+.bn-set-op:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-hover); }
+.bn-set-op:disabled, .bn-set-op[aria-disabled='true'] { opacity: var(--bn-disabled); }
 .bn-set-op-icon {
   display: grid;
   place-items: center;
@@ -1989,7 +1989,7 @@ img.bn-crop[data-cropped='true'] {
 }
 .bn-set-op-danger { color: var(--bn-danger); }
 .bn-set-op-danger .bn-set-op-icon { background: var(--bn-danger-tint); color: var(--bn-danger); }
-.bn-set-op-danger:hover:not(:disabled) { background: var(--bn-danger-tint); }
+.bn-set-op-danger:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-danger-tint); }
 .bn-set-op-danger .bn-set-op-detail { color: var(--bn-danger); opacity: 0.8; }
 
 .bn-set-editor { display: flex; flex-direction: column; gap: var(--bn-4); animation: bn-fade var(--bn-t) var(--bn-ease-out) both; }

@@ -806,7 +806,7 @@ def case_a_renumber_moves_no_file() -> None:
             digests[index] = digest
 
     with Tally() as tally:
-        answer = capture_server.do_remove_card(2, 3, {"capture_id": "rn-3"})
+        answer = capture_server.do_remove_card(2, 3, {"cid": digests[3]})
     equal(answer["shifted"], 7, "seven higher cards shifted down one")
     equal(tally.counts["replace"], 0,
           "AND NOT ONE PHOTOGRAPH WAS RENAMED. Under the old layout this was 7 renames; on "
@@ -852,7 +852,7 @@ def case_a_move_moves_no_file() -> None:
 
     with Tally() as tally:
         answer = capture_server.do_move_card(
-            1, 1, {"to_box": 4, "capture_id": "mv", "section": "1",
+            1, 1, {"cid": digest, "to_box": 4, "section": "1",
                    "layout_token": Store().read().inventory.layout_token(4)})
     equal(tally.touched, 0,
           "A MOVE TOUCHES NO FILE AT ALL — not a rename, not a sidecar rewrite, not an "
@@ -1075,7 +1075,7 @@ def case_a_reshoot_is_excused_by_a_recorded_digest_and_never_by_the_fact() -> No
 
     second = photo_bytes("shot-two")
     capture_server.do_reshoot(1, 1, {
-        "image": base64.b64encode(second).decode(), "capture_id": "shot-2",
+        "cid": name, "image": base64.b64encode(second).decode(), "capture_id": "shot-2",
     })
     check(photos.path(name, home).read_bytes() == second,
           "a re-shoot writes the NEW bytes at the SAME name — the name is frozen, which is "

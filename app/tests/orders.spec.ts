@@ -1,5 +1,5 @@
 // Protects: Orders groups by buyer, walks each order, sends a pull with the pressed row's capture id, and shows all six unfillable reasons.
-// Governs: D91, D97, D113, D118, D132, D193, D203
+// Governs: D91, D97, D113, D313, D132, D193, D203
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest, stubStore } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
@@ -58,8 +58,8 @@ import { setViewport } from './phoneSwitch'
  *   envelopes and the second buyer would get a short envelope. Case 3 asserts the row draws the
  *   holder and offers no Pull.
  *
- *   THE PULL SENDS THE ROW'S OWN `capture_id`. That is the aim check the server refuses on
- *   (`capture_id_mismatch`), and it is what makes the press safe across a mid-box delete or a
+ *   THE PULL SENDS THE ROW'S OWN `cid`. That is the aim check the server refuses on
+ *   (`card_changed`), and it is what makes the press safe across a mid-box delete or a
  *   re-shoot. Case 4 reads the POST body and asserts the id came from the row that was pressed
  *   rather than from the first pick on the line.
  *
@@ -156,7 +156,7 @@ function walkPlanCopy(over: WalkPlanCopyInput = {}): WalkPlanCopy {
     state: over.state ?? 'identified',
     has_photo: over.has_photo ?? false,
     capture_id: over.capture_id === undefined ? 'cap-a' : over.capture_id,
-    cid: over.cid === undefined ? null : over.cid,
+    cid: over.cid === undefined ? (over.capture_id === undefined ? 'cap-a' : over.capture_id) : over.cid,
     place: builtPlace,
     here: over.here ?? true,
   }
@@ -1170,11 +1170,11 @@ test('the pull sends the capture_id of the row that was pressed, and its own pos
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 5, index: 22, capture_id: 'cap-b' }],
+    targets: [{ box: 5, index: 22, cid: 'cap-b' }],
   })
 })
 
-test('UN-6 — a sale changes nothing but its own row, at 390 (D118, the Opus review round)', async ({
+test('UN-6 — a sale changes nothing but its own row, at 390 (D313, the Opus review round)', async ({
   page,
 }) => {
   /* THE BLIND AUDIT'S OWN WORDS: "Orders on phone: after tapping $, the next card (Tricksy
@@ -1183,7 +1183,7 @@ test('UN-6 — a sale changes nothing but its own row, at 390 (D118, the Opus re
    * — a timing bandaid the Opus review caught with a slower second tap. THE REBUILD DELETES THE
    * ADVANCE: `OrdersWalkPane.tsx`'s `onSell` no longer calls anything that changes `current`.
    * `RowAction` already reads `receipts` fresh every render, so the SAME row's own button turns
-   * into `Undo` in place (D57) and nothing else on the pane is re-mounted. This is a REAL D118
+   * into `Undo` in place (D57) and nothing else on the pane is re-mounted. This is a REAL D313
    * rect-diff: every other measured box on the pane is asserted equal before and after the
    * press, not just the one button's own coordinate. */
   await setViewport(page, { width: 390, height: 844 })
@@ -1261,13 +1261,13 @@ test('UN-6 — a sale changes nothing but its own row, at 390 (D118, the Opus re
   await settleMotion(page)
 
   /* THE PRESSED BUTTON'S OWN SUBTREE IS EXEMPT (its icon and label are meant to change, from
-     `Mark sold` to `Undo` — D118 is about the REST of the page, never the control itself).
+     `Mark sold` to `Undo` — D313 is about the REST of the page, never the control itself).
      Every other geometry on the pane, including every OTHER copy's row, is measured.
 
      NO scrollTo PIN HERE ANY MORE (D263, ported to the walk): PR 3's pin only existed
      because marking the row sold used to remove it from `.orders-walk-list` AT ONCE under
      `hideSold`, shrinking the page and making the browser clamp an out-of-range scroll
-     position — a real symptom of a real D118 violation, papered over rather than fixed.
+     position — a real symptom of a real D313 violation, papered over rather than fixed.
      `OrdersWalkPane.tsx` now keeps a sold line drawn, in place, for the rest of this plan's
      load (D263's own rule, ported from Inventory's box walk) — the document never gets
      shorter, so there is nothing left for a browser's scroll clamp to react to, and nothing
@@ -1281,7 +1281,7 @@ test('UN-6 — a sale changes nothing but its own row, at 390 (D118, the Opus re
      own coordinate space at all — every rect read a ~300px jump on the very same press this
      comment used to wave through. Subtracting `.browse-card`'s OWN top/left, rather than adding
      back a page scroll, answers the real question either way: does anything move RELATIVE TO
-     THE PANE ITSELF (D118), regardless of whether the pane's ancestor is the page or a sheet. */
+     THE PANE ITSELF (D313), regardless of whether the pane's ancestor is the page or a sheet. */
   const rectsOf = () =>
     page.locator('.browse-card').evaluate((el) => {
       const base = el.getBoundingClientRect()
@@ -1296,7 +1296,7 @@ test('UN-6 — a sale changes nothing but its own row, at 390 (D118, the Opus re
         /* ROUNDED, the convention this suite already reads rects by (`brand.spec.ts`,
            `gallery.spec.ts`, `filters.spec.ts`) — one icon glyph on the pane settles a
            hairline (~0.00001px) off its first paint, floating-point noise from the browser's
-           own sub-pixel layout, never a real D118 shift. */
+           own sub-pixel layout, never a real D313 shift. */
         .map((r) => `${Math.round(r.top - base.top)}:${Math.round(r.left - base.left)}:${Math.round(r.width)}:${Math.round(r.height)}`)
     })
   const before = await rectsOf()
@@ -1329,7 +1329,7 @@ test('UN-6 — a sale changes nothing but its own row, at 390 (D118, the Opus re
   await expect(page.locator('.browse-hero-name')).toHaveText('Volcanion')
   await expect(page.locator('.browse-card').getByText('Tricksy Tentacles')).toHaveCount(0)
 
-  /* NO ROW MOVES UNDER THE FINGER (D118): every box on the pane, not only the pressed button's
+  /* NO ROW MOVES UNDER THE FINGER (D313): every box on the pane, not only the pressed button's
      own, is unchanged — a real rect-diff, not a same-spot check on one element. */
   const after = await rectsOf()
   expect(after).toEqual(before)
@@ -1344,7 +1344,7 @@ test('Hide picked folds at the PRESS, not the sale (owner ruling, 2026-09-27)', 
    * fix had gone too far: `hideSold` could no longer fold anything at all, because the same
    * event that lets a row go sold (a Mark sold press) is the only event the old code folded
    * on. The owner's ruling restores a real fold, moved to a different press: turning Hide
-   * picked ON folds every row picked SO FAR, right then — D118 allows this, because the fold
+   * picked ON folds every row picked SO FAR, right then — D313 allows this, because the fold
    * is the toggle's own result. A sale recorded while it is already on stays put until the
    * NEXT press or the walk's own next load (D263 ruling 2, unchanged). */
   const SKU_B = '9191487'
@@ -1442,7 +1442,7 @@ test('finding #16 (the Opus review round) — the struck-out row in the walk lis
   await open(page, { walkPlan: walkPlanOf([walkPlanStop()]) })
 
   /* HIDE SOLD DEFAULTS ON (D132), so a done line leaves `.orders-walk-list` entirely unless
-   * turned off — the same thing `UN-6`'s own D118 case above turns off for the same reason:
+   * turned off — the same thing `UN-6`'s own D313 case above turns off for the same reason:
    * this case is about the row's OWN control, not about what stays visible once it is done. */
   await page.getByRole('button', { name: /^Picked/ }).click()
 
@@ -1556,7 +1556,7 @@ test('U undoes the newest pull, on the Pull stage', async ({ page }) => {
     .poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length)
     .toBe(2)
   const pulls = wire.filter((one) => one.path.endsWith('/orders/pull'))
-  expect(pulls[1]?.body).toEqual({ undo: true, targets: [{ box: 3, index: 21, capture_id: 'cap-a' }] })
+  expect(pulls[1]?.body).toEqual({ undo: true, targets: [{ box: 3, index: 21, cid: 'cap-a' }] })
   await expect(page.locator('.bn-toast', { hasText: 'Pull undone' })).toBeVisible()
 })
 
@@ -3726,7 +3726,7 @@ test('a new sort key survives a reload through the URL', async ({ page }) => {
   await expect.poll(() => sortBuyerOrder(page)).toEqual(['Abel', 'Mona', 'Zeta'])
 })
 
-/* A PULL DOES NOT RE-RANK THE LIST UNDER THE HAND (D181, D118). Card count is the sort most
+/* A PULL DOES NOT RE-RANK THE LIST UNDER THE HAND (D181, D313). Card count is the sort most
  * exposed to this: `recorded` is exactly the field a real Mark Sold changes. Picking the sort
  * takes a position snapshot; pressing Mark Sold on Zeta — which drops her own owed count from
  * 2 to 0 — must not move her, even though a FRESH sort of the post-pull numbers would read
@@ -4510,7 +4510,7 @@ test('a copy the walk sells drops off the On Hand figure at once, with no focus 
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).first().click()
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length, 'the sale was not sent').toBe(1)
   expect(wire.find((one) => one.path.endsWith('/orders/pull'))?.body).toMatchObject({
-    targets: [{ box: 3, index: 21, capture_id: 'cap-a' }],
+    targets: [{ box: 3, index: 21, cid: 'cap-a' }],
   })
 
   await expect(onHand, 'the On Hand figure still counts the copy this walk just sold').toHaveText('1')
@@ -4820,7 +4820,7 @@ test('a take holding a copy elsewhere still records the stop\'s own copy against
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 3, index: 21, capture_id: 'cap-a' }],
+    targets: [{ box: 3, index: 21, cid: 'cap-a' }],
   })
 })
 
@@ -4875,7 +4875,7 @@ test('Mark sold records the copy against the owing order, and the order panel up
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 3, index: 21, capture_id: 'cap-a' }],
+    targets: [{ box: 3, index: 21, cid: 'cap-a' }],
   })
 
   const stats = page.locator('.orders-panel-figures .bn-stat')
@@ -4958,7 +4958,7 @@ test('a long section name is drawn whole, and its count is said once, at 820', a
 })
 
 test('the walk column keeps the box name readable beside the action cell, at 820', async ({ page }) => {
-  /* SCREEN PASS F5: the action cell reserves 169px (D118) and the walk column is 220px, so the
+  /* SCREEN PASS F5: the action cell reserves 169px (D313) and the walk column is 220px, so the
      row's `1fr` track was 3px and "RB Epics" drew as one character. */
   await setViewport(page, { width: 820, height: 1180 })
   await open(page, { orders: threeBuyerPayload(), walkPlan: walkPlanOf([walkPlanStop({})]) })
@@ -6063,7 +6063,7 @@ test('a fresh landing shows only pullable buyers, and one click widens it', asyn
   await expect(page.locator('.orders-index-row')).toContainText('Bob')
 })
 
-/* A SALE MAY NOT RE-SHAPE THE LANDING LIST UNDER THE HAND (D181, D118). Both cases land with no
+/* A SALE MAY NOT RE-SHAPE THE LANDING LIST UNDER THE HAND (D181, D313). Both cases land with no
  * `?pullable=0`. The pull's answer leaves the buyer open with nothing on hand, so the buyer stops
  * being pullable; membership is frozen when the view was taken, so the row and the selection stay. */
 function nothingOnHandAfter(): OrdersPayload {
@@ -6206,7 +6206,7 @@ test('the key 2 marks the second copy of the current pick sold, and Undo puts it
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 3, index: 22, capture_id: 'cap-b' }],
+    targets: [{ box: 3, index: 22, cid: 'cap-b' }],
   })
   /* The same receipt as the button: the row turns into Undo, and pressing it restores the copy. */
   const undo = page.locator(CURRENT_PICK).getByRole('button', { name: /^Undo/ })
@@ -6396,7 +6396,7 @@ test('a spare copy sells from the opened fold with its digit, and the order coun
     source: 'TCGplayer',
     number: ORDER_NUMBER,
     sku: SKU,
-    targets: [{ box: 9, index: 99, capture_id: 'cap-spare' }],
+    targets: [{ box: 9, index: 99, cid: 'cap-spare' }],
   })
   /* The order counts it: the pick reads as done. */
   await expect(page.locator('.orders-walk-line').first()).toHaveClass(/is-done/)
@@ -6426,7 +6426,7 @@ test('a sold spare\'s own row Undo reverses it', async ({ page }) => {
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(2)
   expect(wire.filter((one) => one.path.endsWith('/orders/pull'))[1]?.body).toMatchObject({
     undo: true,
-    targets: [{ box: 9, index: 99, capture_id: 'cap-spare' }],
+    targets: [{ box: 9, index: 99, cid: 'cap-spare' }],
   })
 })
 
@@ -6526,23 +6526,23 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
     held: [] as (() => void)[],
   }
   await page.route(/\/orders\/pull$/, async (route) => {
-    const body = route.request().postDataJSON() as { undo?: boolean; targets: { capture_id: string }[] }
+    const body = route.request().postDataJSON() as { undo?: boolean; targets: { cid: string }[] }
     seen.active += 1
     seen.mostAtOnce = Math.max(seen.mostAtOnce, seen.active)
     if (body.undo === true) {
       seen.undone += 1
-      seen.undoneIds.push(body.targets[0]!.capture_id)
+      seen.undoneIds.push(body.targets[0]!.cid)
       seen.undoneAnswered.push(seen.answered)
-    } else seen.asked.push(body.targets[0]!.capture_id)
+    } else seen.asked.push(body.targets[0]!.cid)
     await new Promise<void>((release) => seen.held.push(release))
     seen.active -= 1
     seen.answered += 1
     /* A 200 whose body is not JSON: the client's own parse throws inside the write, and the write's handling says so. */
-    if (body.undo !== true && body.targets[0]!.capture_id === options.malformed) {
+    if (body.undo !== true && body.targets[0]!.cid === options.malformed) {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{"undone": ' })
       return
     }
-    if (body.undo !== true && body.targets[0]!.capture_id === options.refuse) {
+    if (body.undo !== true && body.targets[0]!.cid === options.refuse) {
       await route.fulfill({
         status: 409,
         contentType: 'application/json',
@@ -6908,7 +6908,7 @@ test('a digit pressed before the walk sets its current pick sells the first pick
     .poll(() =>
       wire
         .filter((one) => one.path.endsWith('/orders/pull'))
-        .map((one) => (one.body as { targets: { capture_id: string }[] }).targets[0]!.capture_id),
+        .map((one) => (one.body as { targets: { cid: string }[] }).targets[0]!.cid),
     )
     .toEqual(['cap-a'])
 })

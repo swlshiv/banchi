@@ -14,6 +14,7 @@ import type {
   RetireReason,
   ServerStatus,
   StandDownReason,
+  CardAim,
 } from './types'
 import type { Failure } from './server'
 import {
@@ -40,6 +41,7 @@ import {
   undoStandDown,
   failureTone,
   refusalToast,
+  cardAim,
 } from './server'
 import {
   Button,
@@ -703,6 +705,7 @@ const STALE_CODES: ReadonlySet<string> = new Set([
   'condition_mismatch',
   'group_entry_refused',
   'group_not_uniform',
+  'card_changed',
 ])
 
 function isStale(err: unknown): boolean {
@@ -725,7 +728,7 @@ function isFinalRefusal(err: unknown): boolean {
 /** The screen's write line (`writeLine.ts`). */
 const LINE = 'review'
 
-type UndoTarget = { box: number; index: number; position: string; label: string }
+type UndoTarget = CardAim & { position: string; label: string }
 
 type Receipt = {
   key: string
@@ -740,7 +743,7 @@ type Receipt = {
   outcome?: string
   /** Which session counter this write moved, so an undo can move it back. */
   counts: 'answered' | 'closed'
-  reverse: (box: number, index: number) => Promise<unknown>
+  reverse: (at: CardAim) => Promise<unknown>
   /** UX-205: every write gets a receipt. Not every write is reversible — `canTakeBack`'s
    *  `restores_to` check is real, and a card the server cannot restore keeps its receipt
    *  with the Undo control simply left off it. */
@@ -905,7 +908,7 @@ export function ReviewQueue() {
    * a second tab can never buy the same cards twice. THIS REF IS THE DOUBLE-PRESS GUARD ON THE
    * SCREEN: a second press before the first answers sends nothing. The receipt's count is the
    * server's own `started[0].cards`, never the strip's N. A refusal is a toast, so it moves
-   * nothing on the screen (D118). */
+   * nothing on the screen (D313). */
   const spending = useRef(false)
   const [spendBusy, setSpendBusy] = useState(false)
   const identifyNow = useCallback(async (scope: readonly string[]) => {
@@ -1095,7 +1098,7 @@ export function ReviewQueue() {
       setRefusal(null)
       setClosing(false)
 
-      const call = how.kind === 'stand_down' ? standDown(row.entry.box, row.entry.index, how.reason) : retireCard(row.entry.box, row.entry.index, how.reason)
+      const call = how.kind === 'stand_down' ? standDown(cardAim(row.entry), how.reason) : retireCard(cardAim(row.entry), how.reason)
 
       void inLine(how.kind === 'stand_down' ? 'answer' : 'retirement', () =>
         call
@@ -1109,7 +1112,7 @@ export function ReviewQueue() {
           remember({
             key: position,
             reverse: how.kind === 'stand_down' ? undoStandDown : undoRetire,
-            targets: [{ box: row.entry.box, index: row.entry.index, position, label: row.entry.label }],
+            targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
             label: row.entry.label,
             dropped,
             at,
@@ -1148,8 +1151,7 @@ export function ReviewQueue() {
 
       void inLine('answer', () =>
         answerReview({
-        box: row.entry.box,
-        index: row.entry.index,
+        ...cardAim(row.entry),
         sku: candidate.sku,
         condition: candidate.condition,
         fromCatalog,
@@ -1167,7 +1169,7 @@ export function ReviewQueue() {
             remember({
               key: position,
               reverse: undoAnswer,
-              targets: [{ box: row.entry.box, index: row.entry.index, position, label: row.entry.label }],
+              targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
               label: row.entry.label,
               dropped,
               at,
@@ -1207,7 +1209,7 @@ export function ReviewQueue() {
         const failures: { label: string; failure: Failure }[] = []
         for (const target of receipt.targets) {
           try {
-            await receipt.reverse(target.box, target.index)
+            await receipt.reverse(cardAim(target))
             reversed.push(target.position)
           } catch (err: unknown) {
             failures.push({ label: target.label, failure: describeFailure(err) })
@@ -1300,6 +1302,7 @@ export function ReviewQueue() {
 
     const positions = new Set(offer.rows.map((row) => row.entry.position))
     const labels = new Map(offer.rows.map((row) => [row.entry.position, row.entry.label]))
+    const aims = new Map(offer.rows.map((row) => [row.entry.position, cardAim(row.entry)]))
 
     busyRef.current = true
     setBusy(true)
@@ -1308,8 +1311,7 @@ export function ReviewQueue() {
     void inLine('answer', () =>
       answerReviewGroup(
       offer.rows.map((row) => ({
-        box: row.entry.box,
-        index: row.entry.index,
+        ...cardAim(row.entry),
         sku: row.entry.candidates[0]?.sku ?? '',
         condition: row.entry.candidates[0]?.condition ?? '',
       })),
@@ -1335,8 +1337,7 @@ export function ReviewQueue() {
             key: result.answered.join('+'),
             reverse: undoAnswer,
             targets: result.results.map((member) => ({
-              box: member.box,
-              index: member.index,
+              ...cardAim({ box: member.box, index: member.index, cid: aims.get(member.position)?.cid }),
               position: member.position,
               label: labels.get(member.position) ?? member.position,
             })),
@@ -1634,7 +1635,7 @@ export function ReviewQueue() {
       title="Review"
       /* NO HEADER DOOR (finding #10, the Opus review round, `docs/specs/undo.md` §11.12): the
          in-body Tray below already reserves its own row and moves nothing when it mounts
-         (D118). A second, unreserved `PageUndo` here drew the same receipt twice and was the
+         (D313). A second, unreserved `PageUndo` here drew the same receipt twice and was the
          one pushing every row below it down 56px on the first answer of a session. Dropped. */
       lede={
         <span className="review-progress" aria-live="polite">
@@ -1689,7 +1690,7 @@ export function ReviewQueue() {
             <IconButton
               icon="list"
               label="Queue"
-              /* The badge is aria-hidden (D118), so the count reaches a screen reader
+              /* The badge is aria-hidden (D313), so the count reaches a screen reader
                  through `name` only — the same pattern `kit/filters.tsx`'s own trigger
                  uses for its active-facet count. */
               name={`Queue, ${everyone.length}`}
@@ -1866,7 +1867,7 @@ function Tray({
                 second verb competing with "Closed". */}
             {receipt.outcome === undefined ? null : <span className="review-receipt-outcome">{receipt.outcome}</span>}
             {/* THE WORDS OF A QUEUED UNDO (D329), inside the text span that already takes the row's spare width: the Undo keeps its
-                place (D118), and the label gives way before the words do. */}
+                place (D313), and the label gives way before the words do. */}
             {queued?.key === receipt.key && receipt.undoable ? <QueuedNote id="review-queued-note">{sayQueued(queued.ahead)}</QueuedNote> : null}
           </span>
           {/* NO CLOCK (UN-5): the drain bar is gone, because this row does not fade with a
@@ -2548,7 +2549,7 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
   // cut off i should see all rows that matched unless it's an egregious amount ... or a
   // 'show 10 more' etc"). The server sends every match up to its own egregious ceiling
   // (`CATALOG_EGREGIOUS_LIMIT`); `revealed` is how many of THOSE rows this press has
-  // uncovered, never a second network round trip — D118: a press adds rows below and
+  // uncovered, never a second network round trip — D313: a press adds rows below and
   // moves nothing above it. Reset per search, so an earlier reveal never survives a typed
   // query it does not belong to.
   const [revealed, setRevealed] = useState(MAX_KEYED_CANDIDATES)

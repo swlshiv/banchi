@@ -284,13 +284,18 @@ carries over is the shape and not the auth.
 `./banchi session` (`cli/cmd_session.py`) puts the TCGplayer cookie header in `.env`, so nobody
 copies it by hand. Sign in to TCGplayer in Chrome, then run it. It writes `TCGPLAYER_STORE_COOKIE`
 by default and has no preview step. `--dry-run` writes nothing. The app rereads `.env` through
-`envfile.get_live`, so nothing restarts. **It has no screen control** (DEBT135).
+`envfile.get_live`, so nothing restarts. The screens do the same act with a press, **Use Chrome's
+Sign-in** (`docs/design/session-button/`, the mockup of that press, which the owner approved): on
+the expired sign-in's refusal on Orders, on Pricing, on the send card (Send, Download and Refresh)
+and in Review's runs sheet, and before one, in the Add
+Orders sheet, which shows how many days ago the sign-in was saved.
 
 - **The source is Chrome.** `server/tcg_session.py` reads every unexpired cookie on
   `tcgplayer.com` or a subdomain from the profile that holds `TCGAuthTicket_Production`. Chrome
   locks its cookie file, so the file is copied to a private folder, read there and removed.
   Two profiles that both hold a ticket stop the command, which lists their names and asks for
   `--profile NAME`. It never picks one.
+- **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003
   rounds, 16 bytes. A newer Chrome puts SHA-256 of the cookie's host in front of the text, and
@@ -325,6 +330,22 @@ by default and has no preview step. `--dry-run` writes nothing. The app rereads 
   `set_value` that is killed between its temporary file and the rename leaves a `.env-*` copy
   of the file in the app's folder, which `.gitignore` excludes (`.env*`); delete it by hand. A
   failed removal of the private copy of Chrome's cookie file prints a warning.
+- **The press runs the same read, check and write** (`server/session_routes.py`): `GET /session`,
+  `POST /session/save` and `POST /session/undo`. The check is `server/tcg_session.py` `verify`, for
+  the command and the route alike. A save answers `saved`, or `unverified` when a host did not
+  confirm. A refusal writes nothing and names its state in `error.data.state`.
+- **Save and undo answer on the Mac only** (`server/session_routes.py` `on_mac`), with no
+  forwarding header. The caller is either a loopback address with a loopback `Host` and `Origin`,
+  or one of the Mac's own addresses with a `Host` and `Origin` that name the Mac on the network
+  (the hosts the write gate allows). So a browser on the Mac may open the app by its network name.
+  Another device is refused. No press has run against the real Chrome and Keychain yet (DEBT135).
+- **The press never falls back to the clipboard**, unlike the command: a clipboard can hold another
+  account's sign-in. The screen offers the copied header as its own press.
+- **Undo puts back the `.env` bytes the last save replaced**, once, and only while the file is as
+  that save left it. The old bytes are held in the server's memory and in no file, so a restart
+  ends the undo.
+- **Both savers record the save time** (`server/tcg_session.py` `record_saved`), in
+  `inventory/session-saved.json`. It holds a time and nothing else.
 
 ### The TCGTracking pipe (D326)
 
@@ -532,7 +553,7 @@ outlive their counts.
   through `project_order` outside a fixture.
 - **Two devices pulling at once.** The write is safe. Phase one re-validates every target
   against the store inside the same `Store.write()` that phase two writes in (D88). A copy that
-  the other device already took refuses `copy_already_pulled` or `capture_id_mismatch`. What
+  the other device already took refuses `copy_already_pulled` or `card_changed`. What
   the loser should then see is undecided. The plain sale settled its own version:
   `docs/specs/order-flow.md` §8.1 rules that a second device's `already_sold` is a receipt for
   a card that leaves your list, and not an error. Nothing reopens until two people actually pull

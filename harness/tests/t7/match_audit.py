@@ -18,7 +18,7 @@ from unittest import mock
 
 from harness.tests import Checks
 from harness.tests.t7 import free_adopt as fa
-from harness.tests.t7.common import ARTICUNO_SKU, isolated_home, quiet
+from harness.tests.t7.common import ARTICUNO_SKU, cid_at, isolated_home, quiet
 from identify import match, sweep
 from store.queues import QueueEntry
 from store import files, master
@@ -99,13 +99,18 @@ def check_match_audit(checks: Checks) -> None:
     with isolated_home():
         keys = [fa._shoot(fa.ARTICUNO) for _ in range(6)]
         stock, sold, agree, unread, agree2, nosku = keys
-        fa._seed_export()
-        fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
+        # An export from the day before the sweep's clock: the reader names every card, and none is
+        # priced, so the join binds no SKU (`cli/cmd_match.py` `_write_chunk` joins only with a fresh export).
+        # `nosku` stays identified with no SKU, the state the audit must still list.
+        with fa._pinned_day(fa._central(2026, 10, 22, 0, 5)):
+            fa._seed_export(at=fa._central(2026, 10, 21, 23, 59).timestamp())
+            fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
         sku = ARTICUNO_SKU  # `emit` stamps `card.sku`; the audit reads the filed SKU from the card
         with Store().write() as snap:
             for k in keys[:5]:  # `nosku` is identified but never emitted
                 snap.inventory.cards[k].sku = sku
-        capture_server.do_mark_sold(*map(int, sold.split("/")), {})
+        sold_box, sold_index = map(int, sold.split("/"))
+        capture_server.do_mark_sold(sold_box, sold_index, {"cid": cid_at(sold_box, sold_index)})
         states = {Store().read().inventory.cards[k].state for k in keys}
         checks.ok(bool(sku) and states == {master.IDENTIFIED, master.SOLD} and Store().read().inventory.cards[nosku].sku is None, "(precondition) five cards are filed with a SKU (one sold), one has none")
         pick = {stock: DEATH, nosku: DEATH, sold: DEATH, agree: fa.ARTICUNO, agree2: fa.ARTICUNO}  # `unread` is passed on

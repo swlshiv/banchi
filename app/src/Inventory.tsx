@@ -11,6 +11,7 @@ import type {
   SearchCopy,
   SearchGroup,
   SectionDetail,
+  CardAim,
 } from './types'
 import type { Failure, MoveSection } from './server'
 import {
@@ -33,6 +34,7 @@ import {
   unconfirmedCopyWrite,
   unconfirmedSale,
   type Unconfirmed,
+  cardAim,
 } from './server'
 import { BoxBrowse, type Row } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
@@ -46,6 +48,7 @@ import { PositionLabel } from './PositionLabel'
 import { sayPlace } from './position'
 import { RETIRE_REASONS, reasonWord } from './cardState'
 import { useSearch } from './useSearch'
+import { useChangedElsewhere } from './changedElsewhere'
 import {
   Button,
   Icon,
@@ -266,6 +269,8 @@ type Receipt = {
   key: string
   box: number
   index: number
+  /** The card this receipt's write reached: every way back aims at it. */
+  cid: string
   place: string
   said: string
   canUndo: boolean
@@ -274,7 +279,7 @@ type Receipt = {
    *  tombstone (`box`/`index` above) and refuses `move_built_on` once either box has changed
    *  again. The remedy then is an ordinary `moveCard`, aimed at THIS location, back to `box`
    *  (`server.ts:moveCard`'s own doc comment). */
-  current?: { box: number; index: number; captureId: string | null }
+  current?: CardAim
   /** MASTER-SET RETIREMENT ONLY: the card's name and where its TCGplayer take-off stands, which
    *  the receipt's toast offers the press for (`TakeOffLine`). */
   takeOff?: { name: string; state: MasterTakeOff }
@@ -492,7 +497,7 @@ function InventoryWalk({
       action: receipt.canUndo ? { label: 'Undo', onPress: () => doUndoRef.current(receipt) } : undefined,
       extra:
         receipt.takeOff === undefined ? undefined : (
-          <TakeOffLine box={receipt.box} index={receipt.index} name={receipt.takeOff.name} start={receipt.takeOff.state} toastId={toastId} />
+          <TakeOffLine at={cardAim(receipt)} name={receipt.takeOff.name} start={receipt.takeOff.state} toastId={toastId} />
         ),
     })
     toastId.current = id
@@ -508,15 +513,14 @@ function InventoryWalk({
 
       const seat = {
         key: copy.key,
-        box: copy.place.box,
-        index: copy.place.index,
+        ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
         const reversible = canTakeBack(
           await afterWrite(async () => {
             try {
-              return await markSold(copy.place.box, copy.place.index)
+              return await markSold(cardAim(seat))
             } catch (err) {
               /* A SALE THAT GOT NO ANSWER MAY HAVE COMMITTED, AND ANOTHER DEVICE'S SALE OR RETIREMENT HAS: either way the
                  re-read `afterWrite` starts next brings the departure back. The row is held first, so that read cannot
@@ -576,14 +580,13 @@ function InventoryWalk({
 
       const seat = {
         key: copy.key,
-        box: copy.place.box,
-        index: copy.place.index,
+        ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
         const result = await afterWrite(async () => {
           try {
-            return await retireCard(copy.place.box, copy.place.index, reason)
+            return await retireCard(cardAim(seat), reason)
           } catch (err) {
             /* AS THE SALE: a retire that got no answer may have committed, and the re-read `afterWrite` starts next brings
                the departure back. The row is held first, so that read cannot fold it away under a search (D313, D181). */
@@ -641,13 +644,13 @@ function InventoryWalk({
     async (copy: SearchCopy, toBox: number, section: MoveSection, sectionLabel: string) => {
       if (busyKey !== null) return
       setBusyKey(copy.key)
-      const seat = { key: copy.key, box: copy.place.box, index: copy.place.index }
+      const seat = { key: copy.key, ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }) }
       setMoveRefused(null)
       setMoveTrouble(null)
       try {
         const result = await afterWrite(async () => {
           try {
-            return await moveCard(copy.place.box, copy.place.index, copy.capture_id, toBox, section)
+            return await moveCard(cardAim(seat), toBox, section)
           } catch (err) {
             /* AS THE SALE: a move that got no answer may have committed (D313, D181). */
             if (gotNoAnswer(err)) holdRank(copy.key)
@@ -665,7 +668,7 @@ function InventoryWalk({
           said: `Moved to ${where}`,
           canUndo: true,
           note: renumberNote(copy.place),
-          current: { box: result.new_box, index: result.new_index, captureId: result.card.capture_id },
+          current: cardAim({ box: result.new_box, index: result.new_index, cid: result.card.cid }),
         })
       } catch (err) {
         const code = refusalCode(err)
@@ -710,10 +713,10 @@ function InventoryWalk({
        * that. Only the move undo's own response carries the restored place. */
       let restoredPlace: string | null = null
       try {
-        if (receipt.kind === 'sale') await afterWrite(() => undoSale(receipt.box, receipt.index))
-        else if (receipt.kind === 'retirement') await afterWrite(() => undoRetire(receipt.box, receipt.index))
+        if (receipt.kind === 'sale') await afterWrite(() => undoSale(cardAim(receipt)))
+        else if (receipt.kind === 'retirement') await afterWrite(() => undoRetire(cardAim(receipt)))
         else {
-          const result = await afterWrite(() => undoMove(receipt.box, receipt.index))
+          const result = await afterWrite(() => undoMove(cardAim(receipt)))
           restoredPlace = result.card.place?.label ?? null
         }
       } catch (err) {
@@ -729,7 +732,7 @@ function InventoryWalk({
         if (receipt.kind === 'move' && refusalCode(err) === MOVE_BUILT_ON && receipt.current !== undefined) {
           const at = receipt.current
           try {
-            const result = await afterWrite(() => moveCard(at.box, at.index, at.captureId, receipt.box))
+            const result = await afterWrite(() => moveCard(at, receipt.box))
             movedBack = true
             movedBackTo = result.card.label === undefined ? null : sayPlace(result.card.label)
           } catch (remedyErr) {
@@ -931,7 +934,7 @@ function InventoryWalk({
       /* NO SUBTITLE (owner, 2026-09-26: "let's eliminate even the subtitles"). The tab strip
          (`ShelfSwitch`) already names the view: List, Map or Sets. */
       /* THE ONE VIEW SWITCH (D264, D293): List, Map and Sets, the owner's labels. In
-         the header's actions slot, beside the h1, so a switch moves nothing else (D118). */
+         the header's actions slot, beside the h1, so a switch moves nothing else (D313). */
       actions={<ShelfSwitch view={view} onView={onView} />}
       className="inventory"
     >
@@ -1032,7 +1035,8 @@ function CopiesPanel({
   hideSold: boolean
   frozen: FrozenRank
 }) {
-  const { query, setQuery, results, loading, failure, reload } = useSearch()
+  const { query, setQuery, results, loading, failure, reload, reread } = useSearch()
+  useChangedElsewhere(reread)
   /* THE GLINT GATE: this card is in the top tenth of the store by market price. The cutoff is the
      server's (`held_market_cutoff` on the pricing read), so nothing here ranks anything. */
   const glint = inTopTenth(useMarketRead(row.card))
@@ -1070,7 +1074,7 @@ function CopiesPanel({
   const heldCopies = useHeld(answered, group === null && handle !== null)
 
   /* B1: THE LOADER MUST GIVE UP. `settled` above asks whether the answer ON HAND matches the
-     query ON HAND — a strict check the D118 comment above needs to avoid flashing a stale
+     query ON HAND — a strict check the D313 comment above needs to avoid flashing a stale
      group. It says nothing about whether a fetch is actually running, so a query the server
      never echoes back correctly (measured: the shared route-sweep fixture's `/search` stub
      always answers `query: ''`) leaves `settled` false forever even after `loading` has gone
@@ -1172,7 +1176,7 @@ function CopiesPanel({
     <section className="inventory-copies">
       {failure === null ? null : <Notice tone={failureTone(failure)} title={failure.message} code={failure.code} />}
 
-      {/* D118: a press changes what is on screen, never where the rest of it is. A re-read
+      {/* D313: a press changes what is on screen, never where the rest of it is. A re-read
           after `Mark sold` (`doSell`'s `afterWrite`) keeps `group` standing from the old
           `results` while `useSearch` sets `loading` — measured at 1440 with `/search` delayed
           800ms: drawing this skeleton on every `loading`/`!settled` pushed `CardLocations` from
@@ -1300,14 +1304,14 @@ function Action({
       ) : null
     ) : (
       /* THE ROW HAS NO CLOCK EITHER, SINCE UN-5 (D28 and D57 amended 2026-09-25) — which is
-         D118 deciding the shape rather than taste. The location card drew the whole receipt
+         D313 deciding the shape rather than taste. The location card drew the whole receipt
          and the row got a bare `Undo`; with that card gone the row is where a sale is taken
          back, and it stands until a newer sale replaces it rather than for a counted twenty
          seconds. What could NOT come with it is the panel: `.card-locations-action` reserves
          the button pair's own 137x28 so a press cannot resize the slot it lands in, and a
          `bn-receipt` pill is 268px wide and 36px tall — put in the cell it shoves the address,
          given a grid row of its own it grows the row 38px, and either one is the screen shake
-         D118 was built to end. Measured both ways.
+         D313 was built to end. Measured both ways.
          SO THE ROW GETS ONLY THE BUTTON, inside the slot, at the slot's size — no drain, since
          a drain that finished and stayed empty is exactly the "it looks dead but it still
          works" shape UN-5 removes. The sentence is not lost: the state pill beside it already

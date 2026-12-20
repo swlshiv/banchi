@@ -172,7 +172,7 @@
 /* D291: `.bn-sheet`'s own default width (kit.css, 420px) is sized for a
    form or a detail — RunPanel's own master/detail split and the composer's 940px dialog were
    both built for the full page `#/runs` used to be. A 420px drawer squeezed that content into
-   a column it was never measured against, moving rows and panel heights the D118 floors this
+   a column it was never measured against, moving rows and panel heights the D313 floors this
    content already carries (`run-panel.spec.ts`) assert have not moved. Wide, not narrow. */
 /* `container-name: runs` (test-audit C3, `breakpoint columns`). RunPanel's master/detail
    split asks THIS element's own width, not the outer viewport — this sheet is the column
@@ -730,7 +730,7 @@
    verb — quieter than the label, never bold. */
 .review-receipt-outcome { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; flex: none; }
 /* D329: the words of a queued Undo sit inside the text span, which takes the row's spare width, so the Undo stays where it
-   was (D118). The receipt's fill is ink in light and surface in dark, so the words take the receipt's own text color, not
+   was (D313). The receipt's fill is ink in light and surface in dark, so the words take the receipt's own text color, not
    `--bn-ink-2`. The label gives way (it already truncates) before the words do. */
 .review-receipt-text > .bn-queued-note { flex: none; color: inherit; min-height: 0; }
 .review-refusal { animation: bn-receipt-in var(--bn-t-slow) var(--bn-ease-spring) both, rv-shake var(--bn-t-slow) var(--bn-ease) var(--bn-t-slow) 1; }
@@ -892,7 +892,7 @@
 .review-row-sub { display: flex; align-items: center; gap: var(--bn-1-5); flex-wrap: wrap; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
 .review-row-position { white-space: nowrap; }
 /* The current card's place shows once, on the photo caption. The selected row keeps the
-   slot and hides the text, so the row does not change height when it is selected (D118). */
+   slot and hides the text, so the row does not change height when it is selected (D313). */
 .review-row[aria-current='true'] .review-row-position { visibility: hidden; }
 .review-row-reason { color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .review-row-pill { font-size: var(--bn-fs-2xs); font-weight: 600; padding: 1px var(--bn-1-5); border-radius: var(--bn-r-full); background: var(--bn-surface-2); color: var(--bn-ink-3); line-height: 1.5; }

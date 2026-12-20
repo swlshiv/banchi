@@ -1,5 +1,5 @@
 // Protects: The ten-deep undo stack on Capture walks back the right card each time, so an undo never deletes the record of a different physical card.
-// Governs: D10, D41, D58, D101, D117, D118, D164, D196
+// Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { expect, test } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
@@ -138,6 +138,9 @@ async function open(
      *  departed card starts here above 0, so the stub's on_hand answers stay correct
      *  through a sitting that captures on top of one. */
     onHandStart?: Record<string, number>
+    /** The card a reload's head read answers with (`GET /inventory/<box>`, the blind U's aim). A case
+     *  that wants the undo drawn with no capture response behind it names that card here. */
+    head?: { box: number; index: number; cid: string }
   } = {},
 ): Promise<Wire> {
   const wire: Wire = {
@@ -190,6 +193,18 @@ async function open(
       body: JSON.stringify({ boxes: options.boxes ?? [BOX, BOX4] }),
     }),
   )
+  if (options.head !== undefined) {
+    const { box, index, cid } = options.head
+    await page.route(new RegExp(`/inventory/${box}$`), (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ version: 2, cards: { [`${box}/${index}`]: { box, index, cid, capture_id: null, state: 'captured' } }, listings: {} }),
+          })
+        : route.fallback(),
+    )
+  }
 
   /* The store, as far as this screen can tell: an index that climbs by one per capture and
      the label `pipeline/join.py:Position` would render for an undeclared box — one section,
@@ -279,7 +294,7 @@ async function open(
     })
   })
 
-  await page.route(/\/inventory\/\d+\/\d+$/, (route) => {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, (route) => {
     const path = new URL(route.request().url()).pathname
     if (route.request().method() !== 'DELETE') return route.fallback()
     wire.deletes.push(path)
@@ -715,6 +730,46 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
   expect(wire.deletes).toEqual(['/inventory/3/2'])
 })
 
+/* THE BLIND ARM, A MOVED CARD. After a reload the newest card is read from its box and the undo
+ * aims by the cid that read gave (`CaptureScreen.tsx`'s `head`). A card that moved after the read
+ * answers `card_changed`: the screen says so, the card stays in the strip, and the undo sent
+ * carried that read cid in its query, never a blank one. */
+test('a blind U after a reload aims by the cid the box read gave, and a moved card is refused', async ({
+  page,
+}) => {
+  const sent: string[] = []
+  // The reload's own read answers with the card at the high-water index, and its cid is what the
+  // undo aims by. `open` registers that read before the page mounts. The undo's DELETE is this
+  // test's own route, registered after `open`: `open`'s shared DELETE mock takes `?cid=` too, and
+  // the newest route is the one that answers.
+  await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } })
+  await page.route(/\/inventory\/3\/1(\?.*)?$/, (route) => {
+    const url = new URL(route.request().url())
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    sent.push(url.search)
+    return route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: {
+          code: 'card_changed',
+          message:
+            'Box 3, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.',
+        },
+      }),
+    })
+  })
+
+  await expect(rows(page)).toHaveCount(1)
+  await page.keyboard.press('u')
+
+  await expect.poll(() => sent).toEqual(['?cid=read-cid-1'])
+  await expect(
+    page.getByText('holds a different card than the one on your screen'),
+  ).toBeVisible()
+  await expect(rows(page), 'the refused card stays in the strip').toHaveCount(1)
+})
+
 /* UN-2's fix-after: once the sitting has ended, the ordinary
  * undo route refuses `capture_built_on` (undo.md 11.1's own table row for Capture), and the
  * strip offers the route that DOES still reach the card — Manage box. */
@@ -722,7 +777,7 @@ test('a capture built on its sitting refuses, and offers Manage box', async ({ p
   const wire = await open(page)
   await shoot(page, 1)
   // Registered after `open()`'s own DELETE stub, so it wins (Playwright matches newest first).
-  await page.route(/\/inventory\/\d+\/\d+$/, (route) => {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, (route) => {
     if (route.request().method() !== 'DELETE') return route.fallback()
     wire.deletes.push(new URL(route.request().url()).pathname)
     return route.fulfill({
@@ -876,7 +931,7 @@ test('an undo target the session never captured names its box, never a store key
   /* Shoot nothing. The server says box 3 is at index 8, so the newest card in it is 7 — a card
      this session has no capture response for and therefore no label. D259 (owner, 2026-09-28):
      the tile and its accessible name say the box's name, and a `B<n> #<n>` key appears nowhere. */
-  await open(page, { nextIndex: { '3': 8 } })
+  await open(page, { nextIndex: { '3': 8 }, head: { box: 3, index: 7, cid: '37'.repeat(32) } })
 
   await expect(rows(page)).toHaveCount(1)
   await expect(rows(page).first().locator('.capture-undo-pos')).toHaveText('S key')
@@ -1160,14 +1215,14 @@ test('a departed card in the box and several live captures in the same sitting (
   expect(await nextCardEverywhere(page)).toBe(8)
 })
 
-test('the strip does not change height when the drawer label appears (D118)', async ({
+test('the strip does not change height when the drawer label appears (D313)', async ({
   page,
 }) => {
   await open(page)
 
   /* DOCUMENT-RELATIVE, NEVER `boundingBox()`. That returns VIEWPORT coordinates, and opening
      the Box field scrolls the page — so the naive version of this test compared a `y` of -151
-     against one of 56 and reported a 207px move that was entirely the scrollbar. What D118
+     against one of 56 and reported a 207px move that was entirely the scrollbar. What D313
      forbids is a change in the DOCUMENT's layout, so that is what is measured: `rect.top +
      scrollY`, which no scroll can move. */
 
@@ -1210,7 +1265,7 @@ test('the strip does not change height when the drawer label appears (D118)', as
 
 /** Where an element sits in the DOCUMENT and how big it is — scroll-independent, which
  *  `boundingBox()` is not. Rounded, because a fractional layout that differs in the sixth
- *  decimal is not a thing a person can see and not what D118 is about. */
+ *  decimal is not a thing a person can see and not what D313 is about. */
 async function place(page: Page, selector: string): Promise<{ top: number; height: number }> {
   return page.locator(selector).evaluate((el) => {
     const rect = el.getBoundingClientRect()
@@ -1415,7 +1470,7 @@ test('Space is the same toggle, and does nothing while typing', async ({ page })
   await page.keyboard.press('Escape')
 })
 
-test('pressing the pause button moves nothing else on the screen (D118)', async ({ page }) => {
+test('pressing the pause button moves nothing else on the screen (D313)', async ({ page }) => {
   /* THE FLAKE'S REAL CAUSE, measured: the fixture's camera is one frame that never changes,
    * so armed motion reads it as a settled empty stand — motion.ts's own settle math runs
    * off `performance.now()`, on the video's real decode clock, not this test's. Given enough

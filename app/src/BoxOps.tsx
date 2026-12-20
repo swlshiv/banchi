@@ -31,6 +31,7 @@ import {
   reclaimBoxPhotos,
   releaseBoxListings,
   updateBox,
+  cardAim,
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
@@ -194,7 +195,7 @@ export function BoxIdentity({
   /** Where the selected card sits in this box, 0..1 — the server's own `fraction`. */
   at?: number | null
   /** The section the walk's selected card stands in — or stood in, sold, retired or moved out
-   *  from under it (D118, D181). F9 (the owner's report, 2026-09-27): an empty section drops
+   *  from under it (D313, D181). An empty section drops
    *  off this header the same way it drops off the ruler, except this one, which the walk is
    *  standing on right now. `BoxBrowse.tsx` reads it off `selectedRow.card.place.section`,
    *  never off `at`'s own fraction — a departed card's `fraction` goes null the moment it
@@ -319,8 +320,10 @@ export function BoxOps({
   /* D132 — one draft per section, keyed by ordinal, seeded from what the wire says now. */
   const [sectionNames, setSectionNames] = useState<Record<number, string>>({})
   const [editing, setEditing] = useState<Editing>(null)
-  /* The narrowing: `null` is the whole box, a list is those card positions only. */
-  const [narrowed, setNarrowed] = useState<readonly number[] | null>(null)
+  /* The narrowing: `null` is the whole box, a map is those card positions only, each with the `cid`
+   * the card had when it was ticked. The write names that card, not whatever sits there by the press. */
+  const [ticks, setTicks] = useState<ReadonlyMap<number, string> | null>(null)
+  const narrowed = ticks === null ? null : [...ticks.keys()]
   /* A section picked in Claims reaches on-hand cards only, so the picker drops the departed group
    * until the pick returns to the whole box. */
   const [bySection, setBySection] = useState(false)
@@ -380,17 +383,30 @@ export function BoxOps({
     return gone.length === 0 ? live : [...live, { key: 'departed', title: 'Sold or moved out', cards: gone }]
   })()
   const everyIndex = pool.flatMap((section) => section.cards.map((card) => card.index))
-  /* Every card picked is the whole box, so the write sends no list. */
-  const selection = narrowed === null || narrowed.length === everyIndex.length ? [] : narrowed
+  const onScreen = new Map(pool.flatMap((section) => section.cards.map((card) => [card.index, card.cid ?? ''] as const)))
+  /* A position already ticked keeps the `cid` it was ticked on. Those picked anew as a set (`fresh`: "All", a section)
+   * take the `cid` on screen now. */
+  const pick = (next: readonly number[] | null, fresh: readonly number[] = []) => {
+    const anew = new Set(fresh)
+    const held = (index: number) => (anew.has(index) ? undefined : ticks?.get(index))
+    setTicks(next === null ? null : new Map(next.map((index) => [index, held(index) ?? onScreen.get(index) ?? ''])))
+  }
+  /* Every card picked, and still the card that was picked, is the whole box, so the write sends no list. */
+  const whole =
+    ticks === null || (ticks.size === onScreen.size && [...onScreen].every(([index, cid]) => ticks.get(index) === cid))
+  const selection = whole ? [] : [...ticks.keys()]
   const emptyPick = narrowed !== null && narrowed.length === 0
+  /* Every ticked card goes, gone or changed ones too: the server refuses the whole write for a card that is gone or
+   * changed. A sold card keeps its `cid`, so Claims takes the write, skips that card and says so. */
+  const picked = () => selection.map((index) => cardAim({ box: record.box, index, cid: ticks?.get(index) }))
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
         sections={pool}
         picked={narrowed}
-        onChange={(next) => {
+        onChange={(next, fresh) => {
           if (next === null) setBySection(false)
-          setNarrowed(next)
+          pick(next, fresh)
         }}
       />
   /* CLAIMS BY SECTION: one Select over the picker's own selection. Its value is read off
@@ -425,7 +441,8 @@ export function BoxOps({
   const pickSection = (key: string) => {
     const section = sectionPools.find((candidate) => candidate.key === key)
     setBySection(section !== undefined)
-    setNarrowed(section === undefined ? null : section.cards.map((card) => card.index))
+    const indices = section?.cards.map((card) => card.index)
+    pick(indices ?? null, indices)
     setScrollTo(section === undefined ? null : key)
   }
   const scope =
@@ -439,7 +456,7 @@ export function BoxOps({
       return
     }
     const result = await write(() =>
-      afterWrite(() => applyBoxClaims(record.box, patch, selection.length > 0 ? [...selection] : undefined)),
+      afterWrite(() => applyBoxClaims(record.box, patch, selection.length > 0 ? picked() : undefined)),
     )
     if (result !== null) {
       setClaimed(result)
@@ -473,7 +490,7 @@ export function BoxOps({
     setSectionTrouble(null)
     const result = await write(() =>
       afterWrite(() =>
-        moveCards(record.box, selection.length > 0 ? [...selection] : null, toBox, {
+        moveCards(record.box, selection.length > 0 ? picked() : null, toBox, {
           div: sectionDiv as string,
           layoutToken: moveTargetToken as string,
         }),
@@ -531,7 +548,7 @@ export function BoxOps({
     setProposed(null)
     setClaimed(null)
     setMoved(null)
-    setNarrowed(null)
+    setTicks(null)
     setBySection(false)
     setMoveTo('')
     setSectionDiv(null)

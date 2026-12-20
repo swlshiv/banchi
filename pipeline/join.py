@@ -75,7 +75,7 @@ from typing import (
     Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
 )
 
-from pipeline import games, pricing, routing, setnames, tcgcsv, variant
+from pipeline import games, pricing, routing, sendguard, setnames, tcgcsv, variant
 from pipeline.namefold import fold_name_typography
 # THE COMPOSITION/SCREEN/STRIP TRIO LIVES IN `store/numbers.py` NOW, RE-EXPORTED HERE UNDER
 # THE SAME NAMES (fixing a `store/` -> `pipeline/` cycle a reviewer
@@ -839,6 +839,9 @@ class IdentifiedCard:
     detected_finish: Optional[str] = None
     photo: Optional[str] = None
     set_hint: Optional[str] = None
+    # THE SET CODE THE PAID READ SAW PRINTED ON THE CARD (D333). A reading, never
+    # the operator's claim, so it is not `set_hint`. Read only by `Catalog.candidates`.
+    set_code: Optional[str] = None
     confidence: Optional[str] = None
     # SET ONLY ON A SECOND-LOOK CARD. `default_router` sends such a card to review whatever the
     # paid read's confidence and whatever `review_below` says: the owner's flow never lists a
@@ -2105,8 +2108,19 @@ class Catalog:
         # whether it matches: asked row by row, a hint answering to two of the candidate sets
         # narrowed to BOTH of them and returned that as decisive. `setnames.resolve` answers
         # `None` on a tie, so such a card falls through to rung 4 and faces a human (D2, D3).
+        # THE PRINTED CODE IS AN EXACT TABLE HIT OR NOTHING (D333). Never
+        # `setnames.resolve`: its prefix and abbreviation rules would read a misprint as a set.
+        coded = {
+            code: setnames.fold(name)
+            for code, name in (games.get(card.game).get("set_aliases") or {}).items()
+        }
+        printed = coded.get((card.set_code or "").strip().upper())
+
         if card.set_hint:
             chosen = setnames.resolve(card.set_hint, sets)
+            # A label and a printed code that name different sets face a human.
+            if chosen is not None and printed not in (None, setnames.fold(chosen)):
+                chosen = None
             narrowed = (
                 [row for row in rows if row.get(tcgcsv.SET_COLUMN, "") == chosen]
                 if chosen is not None
@@ -2118,8 +2132,23 @@ class Catalog:
                     lookup=f"{lookup} set:{card.set_hint}",
                     name_inferred=name_inferred,
                 )
+        elif printed in {setnames.fold(name) for name in sets}:
+            # A set the table does not name is a promo or bundle set, which can carry the
+            # same printed code. It stays on offer, and the code settles nothing beside it.
+            kept = [
+                name for name in sets
+                if setnames.fold(name) == printed or setnames.fold(name) not in coded.values()
+            ]
+            rows = [row for row in rows if row.get(tcgcsv.SET_COLUMN, "") in kept]
+            if len(kept) == 1 and all(setnames.fold(name) in coded.values() for name in sets):
+                return Candidates(
+                    rows=tuple(rows),
+                    lookup=f"{lookup} code:{card.set_code}",
+                    name_inferred=name_inferred,
+                )
+            sets = kept
 
-        # Rung 4 — no hint, or a hint naming none of the candidates.
+        # Rung 4 — nothing settled the set.
         return Candidates(
             rows=tuple(rows),
             lookup=lookup,
@@ -2172,13 +2201,17 @@ class SkuMatch:
     # `_agree_policy` has to compare and a control `#/pricing` has to offer, all so the
     # operator could set two numbers that are incoherent in every arrangement but equal.
     threshold: Decimal = pricing.THRESHOLD
-    # Copies TCGplayer already holds, plus the copies that have left inventory — see
-    # `IdentifiedCard.committed`. Subset of `positions`; they take nothing from the import
-    # file, which is where `cli/cmd_emit.py`'s idempotence actually lives (D54).
+    # Copies that have left inventory (sold or retired) — see `IdentifiedCard.committed`.
+    # Subset of `positions`; they take nothing from the import file. What TCGplayer already
+    # holds is a count per SKU (`unsent`, D147), never a set of positions.
     #
     # THEY NO LONGER OCCUPY ROOM UNDER THE CAP, and that clause used to be in this comment.
     # `add_to_quantity` below says why (D59).
     committed_positions: List[Position] = field(default_factory=list)
+    # THE SKU'S POOL (D147): every copy on hand, as position keys, across every run and box
+    # (`cli/resolve.py:_fill_pools`). Keys and not a count, so a merged send unions them.
+    # `None` for a match built without a store, where this run's own copies are the answer.
+    pool_keys: Optional[set] = None
     # `cli/resolve.py:_copies_out` for this SKU: what TCGplayer holds, live and pending,
     # across EVERY box. `None` for a match built without a store — every synthetic
     # `join_batch` in the harness — and the answer there is `live_before` alone, which is
@@ -2252,9 +2285,24 @@ class SkuMatch:
 
     @property
     def uncommitted_positions(self) -> List[Position]:
-        """The copies this run may still list — everything TCGplayer does not hold yet."""
+        """This run's matched copies that are still in a box."""
         held = {(p.box, p.index) for p in self.committed_positions}
         return [p for p in self.positions if (p.box, p.index) not in held]
+
+    @property
+    def unsent(self) -> int:
+        """The SKU's copies on hand that TCGplayer does not hold (D147): the pool less
+        `copies_out`. Without a store it is this run's own copies."""
+        if self.pool_keys is None:
+            return len(self.uncommitted_positions)
+        gone = {f"{p.box}/{p.index}" for p in self.committed_positions}
+        return sendguard.unsent(self.copies_out, self.pool_keys - gone)
+
+    @property
+    def sendable(self) -> int:
+        """The copies this run may add: its own copies in a box, never more than the pool's
+        unsent count. Which copy goes is not decided (D212)."""
+        return min(len(self.uncommitted_positions), self.unsent)
 
     @property
     def live_now(self) -> int:
@@ -2314,7 +2362,7 @@ class SkuMatch:
         confirmed to hold every copy, which is what `live` says."""
         return (
             bool(self.copies)
-            and bool(self.uncommitted_positions)
+            and self.sendable > 0
             and self.asked != 0
             and self.live_cap is not None
             and self.add_to_quantity == 0
@@ -2335,13 +2383,13 @@ class SkuMatch:
         ever pushed offered nothing at all. And it read `pushed`, which has no drawdown, so
         once the import landed the same copies were subtracted twice.
 
-        `committed_positions` KEEPS THE JOB IT IS GOOD AT — keeping a copy out of the
-        sellable set, which `uncommitted_positions` reads it for. The cap reads a quantity.
+        `committed_positions` KEEPS THE JOB IT IS GOOD AT — keeping a departed copy out of
+        the sellable set. What TCGplayer already holds is `unsent`'s quantity, and the cap
+        reads a quantity too.
         """
         # NO CAP IS THE ORDINARY CASE SINCE D7's rewrite, and it is not "a very large cap". The bound
         # is simply absent: every copy this run holds that TCGplayer does not already have
-        # goes. `uncommitted_positions` is what still stops a copy being sent twice — this
-        # method's own docstring separates the two jobs, and only the second was retired.
+        # goes. `sendable` is what still stops a copy being sent twice.
         room = self.room
         # AND THE SEND'S OWN ANSWER FOR THIS CARD BOUNDS IT LAST (D7, amended 2026-09-11). A
         # quantity is what the operator typed for THIS press; it can only take copies out of
@@ -2367,8 +2415,8 @@ class SkuMatch:
 
     def _room(self, out: int) -> int:
         if self.live_cap is None:
-            return len(self.uncommitted_positions)
-        return max(0, min(self.live_cap - out, len(self.uncommitted_positions)))
+            return self.sendable
+        return max(0, min(self.live_cap - out, self.sendable))
 
     @property
     def asked_short(self) -> bool:
@@ -2388,7 +2436,9 @@ class SkuMatch:
         """
         if self.add_to_quantity or not self.copies:
             return None
-        if not self.uncommitted_positions:
+        # NOTHING LEFT UNSENT IS SAID BEFORE ANY CAP, or a capped SKU with no unsent copy
+        # would read "at the cap" when TCGplayer holds every copy on hand.
+        if not self.sendable:
             return "Every copy in this run is already listed or has left the box."
         # THE SEND'S OWN ANSWER, BEFORE ANY SENTENCE ABOUT A CAP (D7, amended 2026-09-11): a
         # zero typed for this card is why nothing goes, and it is not a hold, so the way
@@ -2411,8 +2461,8 @@ class SkuMatch:
                 return "TCGplayer already holds every copy on hand"
             return "this send asked for none of this card"
         # EVERY SENTENCE BELOW NAMES A CAP, SO NONE OF THEM MAY BE REACHED WITHOUT ONE (D7, rewritten).
-        # With no cap `add_to_quantity` is `len(uncommitted_positions)`, so reaching this line
-        # at all means that list is empty — which the branch above already answered. The guard
+        # With no cap `add_to_quantity` is `sendable`, so reaching this line
+        # at all means that is zero — which the branch above already answered. The guard
         # is here because an UNREACHABLE branch that would print "at the cap of None" is one
         # refactor away from being reachable, and a false sentence is what this method's own
         # docstring exists to prevent.
@@ -2445,7 +2495,7 @@ class SkuMatch:
 
     @property
     def backstock(self) -> int:
-        return len(self.uncommitted_positions) - self.add_to_quantity
+        return self.sendable - self.add_to_quantity
 
     @property
     def live_positions(self) -> List[Position]:
@@ -2827,7 +2877,8 @@ def _pick_rows(catalog: "Catalog", card: "IdentifiedCard", have) -> Tuple[tcgcsv
     if pick is None or not pick.number:
         return ()
     rows = catalog.candidates(
-        replace(card, name=pick.name or card.name, number=pick.number, set_hint=pick.set or card.set_hint)
+        replace(card, name=pick.name or card.name, number=pick.number, set_hint=pick.set or card.set_hint,
+                set_code=None)  # the paid read's code says nothing about the free reader's pick
     ).rows
     seen = {row[tcgcsv.SKU_COLUMN] for row in have}
     wanted = setnames.fold(pick.set) if pick.set else None

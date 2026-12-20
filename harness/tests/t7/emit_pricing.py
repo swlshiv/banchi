@@ -44,9 +44,11 @@ from harness.tests.t7.common import (
     JPEG,
     QuietHandler,
     REPO_ROOT,
+    _STRATEGY_BY_GAME,
     _live_export_bytes,
     _spawn_server,
     capture_payload,
+    cid_at,
     command,
     error_code,
     error_message,
@@ -213,7 +215,7 @@ def check_emit_identity_stamp(checks: Checks) -> None:
             copies,
             "so the SKU -> positions map D7 promises is COMPLETE. `copies_on_hand` selects on "
             "`card.sku`, so an unstamped copy was missing from the count the screen draws and "
-            "from the set `cli/resolve.py:_committed_keys` slices to size the next join",
+            "from the copies `cli/resolve.py` counts as held when it sizes the next join",
         )
 
         listing = Store().read().inventory.listings[ARTICUNO_SKU]
@@ -239,7 +241,7 @@ def check_emit_identity_stamp(checks: Checks) -> None:
         )
 
         # --------------------------------------------------------- and a departed copy stays gone
-        capture_server.do_mark_sold(3, 1, {})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
         checks.equal(
             Store().read().inventory.get(master.position_key(3, 1)).state,
             master.SOLD,
@@ -264,7 +266,35 @@ def check_emit_identity_stamp(checks: Checks) -> None:
             join.LIVE_QUANTITY_CAP,
             "and the re-emit adds nothing (D54). The copies it already sent are `committed` "
             "now, so they are not in `uncommitted_positions` at all — the idempotence lives "
-            "in `_committed_keys`, which reads the `Listing` and never `card.sku`",
+            "in `cli/resolve.py`, which reads the `Listing` counts and each copy's state, never "
+            "`card.sku`",
+        )
+
+
+    # A PERSON'S BINDING SURVIVES A SEND. A review answer binds a copy the join could not name,
+    # with `bound_by` answer. The emit that sends that copy must leave the binding as the
+    # person made it: the stamp loop runs over every uncommitted position, and a copy the
+    # store already binds to this SKU is not the join's to rebind.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [(5, 1, "Articuno", "161", None)])
+        with Store().write() as writable:
+            writable.inventory.bind_sku(
+                master.position_key(5, 1), ARTICUNO_SKU, bound_by="answer",
+                skus=writable.skus, number_strategy=_STRATEGY_BY_GAME["pokemon"],
+            )
+        command(checks, "emit", str(run_dir.directory))
+        inventory = Store().read().inventory
+        sent = inventory.get(master.position_key(5, 1))
+        checks.equal(
+            inventory.listings[ARTICUNO_SKU].pushed,
+            1,
+            "the bound copy is a copy this emit sends, so the case is about a send",
+        )
+        checks.equal(
+            (sent.sku, sent.bound_by),
+            (ARTICUNO_SKU, "answer"),
+            "AND A SEND LEAVES A PERSON'S BINDING ALONE. The review answer that named the copy "
+            "is still the binding; the press did not rebind it as `join`",
         )
 
 
@@ -2098,6 +2128,71 @@ def check_unsent_copies_worklist(checks: Checks) -> None:
             httpd.shutdown()
             thread.join(timeout=5)
 
+    # THE POOL ACROSS RUNS. One SKU with copies in two boxes, two already sent. Only box 3's run is on
+    # screen, and box 3 holds the OLDEST captures. Four copies are on hand and two are out, so two
+    # are unsent. They belong to the SKU, whichever box holds them, so the worklist offers two from
+    # box 3 and box 3's press writes two. Reading the oldest captures as the sent ones left box 3's
+    # run with nothing to offer.
+    with isolated_home():
+        older, _ = seam_run(
+            checks, [(3, 1, "Articuno", "161", None), (3, 2, "Articuno", "161", None)]
+        )
+        newer, _ = seam_run(
+            checks, [(4, 1, "Articuno", "161", None), (4, 2, "Articuno", "161", None)]
+        )
+        with Store().write() as writable:
+            # Every copy carries the SKU, as a match-time bind leaves it (`bound_by` join), so the
+            # pool is the SKU's copies in both boxes. Box 3 holds the oldest captures, and the
+            # offer must not depend on that.
+            for key in ("3/1", "3/2", "4/1", "4/2"):
+                writable.inventory.bind_sku(
+                    key, ARTICUNO_SKU, bound_by="join", skus=writable.skus,
+                    number_strategy=_STRATEGY_BY_GAME["pokemon"],
+                )
+            for key, stamp, run_name in (
+                ("3/1", "2026-09-01T10:00:00.000+00:00", older.directory.name),
+                ("3/2", "2026-09-01T10:00:01.000+00:00", older.directory.name),
+                ("4/1", "2026-09-11T22:00:00.000+00:00", newer.directory.name),
+                ("4/2", "2026-09-11T22:00:01.000+00:00", newer.directory.name),
+            ):
+                writable.inventory.cards[key].captured_at = stamp
+                writable.inventory.cards[key].run = run_name
+            writable.inventory.listing(ARTICUNO_SKU).bump(master.PUSHED, 2)
+
+        worklist = pipeline_routes.do_pipeline_worklist([older.directory.name])
+        listed = [r["run"] for r in worklist["roster"]]
+        checks.ok(
+            older.directory.name in listed,
+            "scope: box 3's run is on the worklist, so the figure below is the run's own",
+            f"roster: {listed!r}",
+        )
+        row = next((r for r in worklist["skus"] if r["sku"] == ARTICUNO_SKU), {"add_to_quantity": 0})
+        checks.equal(
+            row["add_to_quantity"],
+            2,
+            "THE OLDER RUN OFFERS THE POOL'S TWO UNSENT COPIES. Four on hand, two out, and box "
+            "4's copies are the same SKU, so the offer does not depend on which box holds the "
+            "oldest capture",
+        )
+
+        command(checks, "emit", str(older.directory))
+        written_file = older.path(runs.IMPORT_MERGED)
+        checks.ok(
+            written_file.is_file(),
+            "an import file exists for box 3's run, so the press figure can be read",
+        )
+        rows = tcgcsv.read_export(written_file).rows if written_file.is_file() else []
+        written = next(
+            (int(r[tcgcsv.QUANTITY_COLUMN]) for r in rows if r[tcgcsv.SKU_COLUMN] == ARTICUNO_SKU),
+            0,
+        )
+        checks.equal(
+            written,
+            2,
+            "AND THE PRESS WRITES THE FIGURE THE SCREEN DREW. Box 3's press writes two, the "
+            "same two the worklist offered",
+        )
+
 
 def check_worklist_on_hand(checks: Checks) -> None:
     """A worklist row says how many copies are ON HAND (still in a box: not sold, not departed)
@@ -2116,8 +2211,8 @@ def check_worklist_on_hand(checks: Checks) -> None:
         book.sub_threshold = "floor"
         book.write()
         command(checks, "emit", str(run_dir.directory), "--cap", "1")
-        capture_server.do_mark_sold(3, 4, {})
-        capture_server.do_mark_sold(3, 5, {})
+        capture_server.do_mark_sold(3, 4, {"cid": cid_at(3, 4)})
+        capture_server.do_mark_sold(3, 5, {"cid": cid_at(3, 5)})
 
         row = next(r for r in pipeline_routes.do_pipeline_worklist([])["skus"] if r["sku"] == ARTICUNO_SKU)
         checks.equal(
@@ -2144,7 +2239,7 @@ def check_worklist_on_hand_unstamped(checks: Checks) -> None:
         book.sub_threshold = "floor"
         book.write()
 
-        capture_server.do_mark_sold(3, 3, {})
+        capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
         with Store().write() as snap:
             for card in snap.inventory.cards.values():
                 if (card.box, card.index) == (3, 4):
@@ -5003,7 +5098,7 @@ def check_hold_takes_live_off(checks: Checks) -> None:
         run_dir = sent_run()
         hold(ARTICUNO_SKU)
         guard = live_file(run_dir, {ARTICUNO_SKU: 3}, age_s=50 * 60)
-        capture_server.do_mark_sold(3, 3, {})
+        capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
         code, said, rows = emit(run_dir, guard=guard)
         checks.equal(
             rows.get(ARTICUNO_SKU),

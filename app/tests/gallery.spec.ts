@@ -1,5 +1,5 @@
 // Protects: The Kit sheet draws every row shape the product can draw, so no specimen is unreachable there.
-// Governs: D24, D68, D41, D118, D119, D269, D272
+// Governs: D24, D68, D41, D313, D119, D269, D272
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { sealEveryTest } from './shell'
@@ -47,7 +47,7 @@ const GALLERY = '/#/gallery'
  *  including one sold out of a box it is still sitting in — and `data-gone` on the lens is the
  *  row's own statement that this copy has left, which is what `isDeparted` decides.
  *
- *  IT WAS `.is-gone.is-nobar` UNTIL D118, and the pair meant the same thing for a reason that
+ *  IT WAS `.is-gone.is-nobar` UNTIL D313, and the pair meant the same thing for a reason that
  *  has since been repealed: a departed row drew no bar at all (D68), so having none was how you
  *  recognised one. That absence was 20px of row height arriving on the press that sold the copy,
  *  which moved every row beneath it — so the lens stays now and its MARK is what leaves. The
@@ -99,7 +99,7 @@ test('the departed row says one state and offers no action', async ({ page }) =>
      press this component refuses to offer, and the state pill beside it has already said so —
      `CardLocations.tsx` renders null rather than a disabled control or a second word.
 
-     THE SLOT IS STILL THERE, EMPTY, AND THAT IS D118 rather than a leak: the cell holds its
+     THE SLOT IS STILL THERE, EMPTY, AND THAT IS D313 rather than a leak: the cell holds its
      137x28 whether or not it has a control in it, because a slot that collapses when its button
      becomes a result slides everything beside it. Empty TEXT is the claim; a zero-width box
      never was. */
@@ -350,7 +350,7 @@ test('bn-truncate clips a name too long for its row (S13)', async ({ page }) => 
    THE KIT FRAME (the UX overhaul's wave 0, 2026-09-23). `#/gallery` is the first screen built on
    `Page`, and the one page that draws every part of the frame, so the frame is asserted here:
    one width, one top gap, one h1 (D272), the notice disclosure (D269), a
-   status slot that never moves a row on a one-line answer (D118) and never clips a long one,
+   status slot that never moves a row on a one-line answer (D313) and never clips a long one,
    the layer stack, the confirm, the popover, the contrast floors, reduced motion, key hints on a
    touch screen, the toggle focus ring, and axe. Each case went red on its own defect before it
    was kept (a `.bak` mutation per case).
@@ -432,7 +432,7 @@ test('a notice keeps the machine\'s words behind "What the server said" (D269)',
   await expect(code).toHaveText('sku_not_a_candidate')
 })
 
-test('the status slot: a one-line answer moves nothing at 390, 720, 820 and 1440 (D118)', async ({ page }) => {
+test('the status slot: a one-line answer moves nothing at 390, 720, 820 and 1440 (D313)', async ({ page }) => {
   for (const width of [390, 720, 820, 1440]) {
     if (phoneOff(width)) continue
     await setViewport(page, { width, height: 900 })
@@ -1043,7 +1043,7 @@ test.describe('on a touch screen at 1440', () => {
      below fail. */
   test.use({ hasTouch: true, viewport: { width: 1440, height: 900 } })
 
-  test('the status slot still draws two rows at 1440 on a coarse pointer (D118)', async ({ page }) => {
+  test('the status slot still draws two rows at 1440 on a coarse pointer (D313)', async ({ page }) => {
     const spec = page.locator('[data-specimen="status-slot"]')
     await spec.scrollIntoViewIfNeeded()
     await spec.locator('[data-kit-answer="short"]').click()

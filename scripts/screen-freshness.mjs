@@ -198,6 +198,7 @@ const RECORDED = {
     'getBoxPhotos', 'getMarkdowns',
     // The graveyard's one read (D134). Its own line, for the reason the writes below give.
     'getGraveyard',
+    'getSession',                             // when the TCGplayer sign-in was saved, and whether this device may save it
     'getStockMix',                            // Sales' Mix lens: one read of the stock's card rows
     'getProductRealized',                    // the product page's realized-price read
     'getPriceMovers', 'getSavedTrends',       // #/pricing's movers and the saved overnight trends
@@ -249,6 +250,7 @@ const RECORDED = {
   ],
   writes: [
     'prepareMatch',                           // the free reader's one-time setup press
+    'saveSession', 'undoSession',             // the TCGplayer sign-in from a press, and the way back
     'setMatchSweep',                          // the background reader's on/off switch
     'capture', 'updateCard', 'undoCapture', 'reshootPhoto', 'answerReview', 'standDown',
     'undoStandDown', 'undoAnswer', 'answerReviewGroup', 'markSold', 'undoSale', 'retireCard',
@@ -333,6 +335,8 @@ const RECORDED = {
     'onServerReachable',
     // Read scoping (lane E1): who owns a read, and the client's kept price tables. State in this module, no request.
     'enterReadScope', 'leaveReadScope', 'setSheetOpen', 'forgetPricing',
+    // The count of this window's writes, for the return read (`changedElsewhere.tsx`). No request.
+    'writeMark',
     // LOC-28: the words for one side of a card's neighbours ("an unread card"), a pure
     // string helper beside `placeParts`, which makes no request.
     'neighborWords',
@@ -354,6 +358,8 @@ const RECORDED = {
     'unconfirmedPriceUndo', 'unconfirmedRestore', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
     // The card preview's address: `photoUrl` plus `crop=card`. A string, no request.
     'previewUrl',
+    // The `CardAim` off a row: what a card write is aimed with. An object, no request.
+    'cardAim',
   ],
 }
 

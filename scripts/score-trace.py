@@ -94,6 +94,8 @@ def _load(path: str) -> dict:
     data = json.loads(Path(path).read_text())
     if data.get("kind") != "banchi-motion-trace":
         raise SystemExit(f"{path}: not a banchi motion trace")
+    if not data.get("frames"):
+        raise SystemExit(f"{path}: no frames to score (a dispenser-only trace)")
     return data
 
 

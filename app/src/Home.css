@@ -61,7 +61,7 @@ a.home-standing-row:active { translate: 0 1px; }
 @media (max-width: 1099px) { .home-standing { --standing-lines: 2; } }
 .home-standing-row[data-press='no'] .home-standing-rule { top: 2px; bottom: 2px; width: 3px; border-radius: var(--bn-r-full); }
 
-/* D118: a pointer state repaints, it never re-lays out. The rule thickens on hover with
+/* D313: a pointer state repaints, it never re-lays out. The rule thickens on hover with
    `scale` rather than `width` — D50's own division, where the press dip is `translate` and a
    screen's emphasis is a transform, so the two compose instead of fighting. */
 .home-standing-rule { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tone);

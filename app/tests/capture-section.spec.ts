@@ -1,6 +1,6 @@
 // Protects: The Capture section picker fills its row, steps with the bracket keys, sends S with the right section, falls back plainly on a stale pick, and never moves the shutter.
-// Governs: D118, D128, D164, D260, D264
-import { expect, test, type Locator } from '@playwright/test'
+// Governs: D313, D128, D164, D260, D264
+import { expect, test, type Locator, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { stubMatched } from './routeFixtures'
 import { settleFonts } from './fontsReady'
@@ -13,7 +13,7 @@ import { afterPaint, settleMotion } from './motionSettled'
  * (docs/specs/subbox-capture.md §5). Lane A (the store, the server, the harness) is proved by
  * `harness/tests/t7_box_map.py:check_capture_into_section`; this file proves the SCREEN: the
  * picked section fills the Section row, `[`/`]` step it, S sends `after` and moves the pick,
- * a stale pick falls back with a plain sentence, and D118 holds (a pick or an S never moves
+ * a stale pick falls back with a plain sentence, and D313 holds (a pick or an S never moves
  * the shutter below it).
  *
  * THE CAMERA IS A CANVAS, exactly as `capture-undo.spec.ts` does it — `useCamera` needs to
@@ -90,12 +90,68 @@ const BOX = {
   layout_token: 'tok1',
 }
 
+/** Box 6, the second drawer the leave-box cases move to. `undeclared`: three cards and no
+ *  dividers, so one implicit section. `empty-last`: a divider at card 4 that no card is behind,
+ *  the state S leaves. */
+function sixRow(state: 'undeclared' | 'empty-last') {
+  const detail: Span[] =
+    state === 'undeclared'
+      ? [{ section: 1, start: 1, end: null, count: 3, name: null, div: '1' }]
+      : [
+          { section: 1, start: 1, end: 3, count: 3, name: null, div: '1' },
+          { section: 2, start: 4, end: null, count: 0, name: null, div: '4' },
+        ]
+  return {
+    box: 6,
+    bid: 16,
+    name: 'Second drawer',
+    sections: state === 'undeclared' ? [] : [1, 4],
+    state: 'open',
+    capacity: null,
+    fill: 3,
+    next_index: 4,
+    cards: 3,
+    sold: 0,
+    retired: 0,
+    listed: 0,
+    on_hand: 3,
+    sections_detail: detail,
+    layout_token: state === 'undeclared' ? 'six1' : 'six2',
+  }
+}
+
+/** Box 5's three sections with the last one named: a named empty section is the operator's own. */
+function lastNamed(name: string): Span[] {
+  return threeSections().map((s) => (s.section === 3 ? { ...s, name } : s))
+}
+
+/** The bracket-free way to change box on this screen: `b`, the number, Enter. */
+async function pickBox(page: Page, box: number): Promise<void> {
+  await page.keyboard.press('b')
+  await page.keyboard.type(String(box))
+  await page.keyboard.press('Enter')
+}
+
 async function open(
   page: Page,
-  options: { spans?: Span[]; boxes?: readonly unknown[]; holdSweep?: boolean; bare?: boolean; sectionBumpsToken?: boolean } = {},
+  options: {
+    spans?: Span[]
+    boxes?: readonly unknown[]
+    holdSweep?: boolean
+    bare?: boolean
+    sectionBumpsToken?: boolean
+    /** Lists box 6 in `GET /boxes`, in this state, for the leave-box cases. */
+    six?: 'undeclared' | 'empty-last'
+    /** Answers every divider DELETE with 409 `divider_built_on`, as the store does for a divider
+     *  a card was ever behind. */
+    closeRefusal?: boolean
+    /** Holds the first frame grab of a capture (`createImageBitmap`, the first await of
+     *  `doCapture`) until `releaseGrab` is called. `grabHeld` says whether it is holding. */
+    holdGrab?: boolean
+  } = {},
 ): Promise<{
   opens: { box: string; after?: string }[]
-  closes: { box: string; div?: string }[]
+  closes: { box: string; div?: string; leaving?: string }[]
   /** The background reader's switch: the bodies `PUT /pipeline/match/sweep` carried, and the
    *  release for its `GET`, which is held from the first request when `holdSweep` is set. */
   sweepPuts: unknown[]
@@ -104,16 +160,21 @@ async function open(
    *  The next aim at this box that carries the OLD token is refused `section_gone`, exactly
    *  as a real one would be (subbox-capture.md 1). */
   bumpToken: () => void
+  /** With `holdGrab`: whether the held grab has begun, and the release that lets it go on. */
+  grabHeld: () => Promise<boolean>
+  releaseGrab: () => Promise<void>
 }> {
   let releaseSweep: () => void = () => undefined
   const sweepGate = options.holdSweep === true ? new Promise<void>((resolve) => (releaseSweep = resolve)) : null
   let sweepOn = false
   const wire: {
     opens: { box: string; after?: string }[]
-    closes: { box: string; div?: string }[]
+    closes: { box: string; div?: string; leaving?: string }[]
     sweepPuts: unknown[]
     releaseSweep: () => void
     bumpToken: () => void
+    grabHeld: () => Promise<boolean>
+    releaseGrab: () => Promise<void>
   } = {
     opens: [],
     closes: [],
@@ -122,10 +183,15 @@ async function open(
     bumpToken: () => {
       token = `tok${++tokenGen}`
     },
+    grabHeld: () =>
+      page.evaluate(() => (window as unknown as { __grab?: { held: boolean } }).__grab?.held === true),
+    releaseGrab: () =>
+      page.evaluate(() => (window as unknown as { __grab?: { release: () => void } }).__grab?.release()),
   }
   let spans = options.spans ?? threeSections()
   let tokenGen = 1
   let token = 'tok1'
+  let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
   await page.addInitScript(() => {
     const canvas = document.createElement('canvas')
@@ -147,6 +213,29 @@ async function open(
     media.getUserMedia = async () => stream
   })
 
+  // THE FIRST FRAME GRAB, HELD ON REQUEST. `doCapture` awaits `camera.grabFrameJpeg()` before it
+  // counts a save out, and the grab's first await is `createImageBitmap(video)` (useCamera.ts).
+  // Wrapping it here holds that await without touching the camera: the first call waits for
+  // `releaseGrab`, and every later call passes straight through.
+  if (options.holdGrab === true) {
+    await page.addInitScript(() => {
+      const real = window.createImageBitmap.bind(window)
+      const grab: { held: boolean; release: () => void } = { held: false, release: () => undefined }
+      ;(window as unknown as { __grab: typeof grab }).__grab = grab
+      let armed = true
+      window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
+        if (armed) {
+          armed = false
+          grab.held = true
+          await new Promise<void>((resolve) => {
+            grab.release = resolve
+          })
+        }
+        return real(...args)
+      }) as typeof window.createImageBitmap
+    })
+  }
+
   await page.route(/\/games$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMES) }),
   )
@@ -162,7 +251,7 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ boxes: options.boxes ?? [boxRow()] }),
+      body: JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] }),
     }),
   )
   await page.route(/\/pipeline\/match\/sweep$/, async (route) => {
@@ -233,11 +322,25 @@ async function open(
     })
   })
 
-  await page.route(/\/boxes\/5\/sections/, (route) => {
+  await page.route(/\/boxes\/\d+\/sections/, (route) => {
     const method = route.request().method()
+    const url = new URL(route.request().url())
+    const boxNo = Number(url.pathname.split('/')[2])
     if (method === 'DELETE') {
-      const div = new URL(route.request().url()).searchParams.get('div') ?? undefined
-      wire.closes.push({ box: '5', div })
+      const div = url.searchParams.get('div') ?? undefined
+      wire.closes.push({ box: String(boxNo), div, leaving: url.searchParams.get('leaving') ?? undefined })
+      // THE SERVER'S REFUSAL: it keeps the divider and says why. The screen keeps its section
+      // and shows nothing.
+      if (options.closeRefusal === true)
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'divider_built_on', message: 'The divider stays. Edit the dividers instead.' } }),
+        })
+      if (boxNo === 6) {
+        six = 'undeclared'
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sixRow('undeclared')) })
+      }
       spans = spans.filter((s) => s.div !== div)
       return route.fulfill({
         status: 200,
@@ -247,7 +350,12 @@ async function open(
     }
     if (method !== 'POST') return route.fallback()
     const body = route.request().postDataJSON() as { after?: string; layout_token?: string }
-    wire.opens.push({ box: '5', after: body.after })
+    wire.opens.push({ box: String(boxNo), after: body.after })
+    if (boxNo === 6) {
+      // S on the undeclared box writes its one divider at card 4.
+      six = 'empty-last'
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sixRow('empty-last')) })
+    }
     // A real server refuses an S aimed with a token the box has moved past.
     if (options.sectionBumpsToken === true && body.after !== undefined && body.layout_token !== token)
       return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'section_gone', message: 'That section is gone. Read the box again.' } }) })
@@ -311,7 +419,7 @@ function sectionRow(page: Page) {
   return page.locator('.capture-section-slot .capture-row').first()
 }
 
-/** Document-relative, never `boundingBox()` — D118's own measure (`capture-undo.spec.ts`
+/** Document-relative, never `boundingBox()` — D313's own measure (`capture-undo.spec.ts`
  *  carries the argument: viewport coordinates move with the scroll a field's opening causes,
  *  document coordinates do not). */
 async function place(page: Page, selector: string): Promise<{ top: number; height: number }> {
@@ -320,6 +428,276 @@ async function place(page: Page, selector: string): Promise<{ top: number; heigh
     return { top: Math.round(rect.top + window.scrollY), height: Math.round(rect.height) }
   })
 }
+
+/** The sizes a dropped-pick warning must fit at: 1280 and 1440, the desktop widths, and 820, the
+ *  tablet width the Section row is cut for. */
+const WARNING_SIZES = [
+  { width: 1280, height: 800 },
+  { width: 1440, height: 900 },
+  { width: 820, height: 1180 },
+] as const
+
+/** A dropped-pick warning takes the Section row's second line, so it may cover nothing the
+ *  operator presses and may not run past its own box. The points are a grid over the Capture
+ *  button's middle three columns and its top, middle and bottom rows, inset 3px: the corners
+ *  stay out, because a rounded border can hand a corner hit to the parent. */
+async function expectWarningClearOfCapture(page: Page, sentence: string): Promise<void> {
+  const at = `at ${page.viewportSize()?.width}px`
+  const warning = page.locator('.capture-refused').filter({ hasText: sentence })
+  await expect(warning, `"${sentence}" is not shown ${at}`).toBeVisible()
+  const capture = page.getByRole('button', { name: 'Capture', exact: true })
+  await expect(capture).toBeVisible()
+  await capture.scrollIntoViewIfNeeded()
+
+  const hits = await capture.evaluate((btn) => {
+    const r = btn.getBoundingClientRect()
+    const out: string[] = []
+    for (const y of [r.top + 3, r.top + r.height / 2, r.bottom - 3]) {
+      for (const f of [0.25, 0.5, 0.75]) {
+        const hit = document.elementFromPoint(r.left + r.width * f, y)
+        out.push(
+          hit === null
+            ? 'nothing'
+            : btn.contains(hit)
+              ? 'Capture'
+              : `${hit.tagName.toLowerCase()}.${hit.getAttribute('class') ?? ''}`,
+        )
+      }
+    }
+    return out
+  })
+  expect(
+    hits.filter((hit) => hit !== 'Capture'),
+    `a point on the Capture button hits something else ${at}`,
+  ).toEqual([])
+
+  const fit = await warning.evaluate((el) => ({ box: el.clientWidth, text: el.scrollWidth }))
+  expect(fit.box, `the warning has no box to measure ${at}`).toBeGreaterThan(0)
+  expect(fit.text, `the warning runs past its own box ${at}`).toBeLessThanOrEqual(fit.box)
+}
+
+/* LEAVING A BOX (D010, "Leaving a box drops an empty last section no card was ever in"). The
+ * drop fires only when Capture changes box, through the DELETE that U uses, with `leaving=1`.
+ * Each case reads `wire.closes` as a whole array: a DELETE that fired early would sit in front
+ * of the expected one, so an exact array also proves that nothing else fired. The server is the
+ * one that decides whether a divider goes (a card ever behind it keeps it); the screen only asks.
+ */
+
+test('leaving a box drops an empty last section no card was ever in, and says S there puts it back', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  // A DIVIDER FROM AN EARLIER SITTING: the empty section is in the store, not in this screen's
+  // memory, so the drop cannot come from something this sitting did.
+  await page.reload()
+  // The restored box is on screen before `b` is pressed, so the key reaches the box picker.
+  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
+  await pickBox(page, 6)
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  // The note names the box by its name. A box number is never shown on this screen.
+  const note = page.locator('.capture-section-note')
+  await expect(note).toContainText('Sub-box test')
+  await expect(note).toContainText('S there puts it back')
+})
+
+test('leaving a box whose new last section is empty too does not say S there puts it back', async ({ page }) => {
+  // Sales emptied box 5's section 2, so once section 3 goes, section 2 is the last and empty.
+  // S refuses on an empty last section, so the note must not promise it.
+  const spans: Span[] = [
+    { section: 1, start: 1, end: 5, count: 5, name: null, div: '1' },
+    { section: 2, start: 6, end: 10, count: 0, name: null, div: '6' },
+    { section: 3, start: 11, end: null, count: 0, name: null, div: '11' },
+  ]
+  const wire = await open(page, { spans, six: 'undeclared' })
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  await pickBox(page, 6)
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  const note = page.locator('.capture-section-note')
+  await expect(note).toContainText('Sub-box test')
+  await afterPaint(page)
+  await expect(note).not.toContainText('S there puts it back')
+})
+
+test('leaving a box keeps a named last section, and drops an unnamed one', async ({ page }) => {
+  const wire = await open(page, { spans: lastNamed('Overflow'), six: 'empty-last' })
+  // Box 5's last section is named, so leaving it sends nothing. Box 6's is not, so leaving
+  // it sends one DELETE, and that is the only one in the array.
+  await pickBox(page, 6)
+  await pickBox(page, 5)
+  await expect.poll(() => wire.closes).toEqual([{ box: '6', div: '4', leaving: '1' }])
+})
+
+test('leaving a box keeps the section when the server answers 409, and shows no error', async ({ page }) => {
+  const wire = await open(page, { closeRefusal: true, six: 'undeclared' })
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  await pickBox(page, 6)
+  // The assert below runs after the 409 has come back, so an error shown for it would be on screen.
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  await afterPaint(page)
+  await expect(page.locator('.capture-refused')).toHaveCount(0)
+  // The section is still there when the operator returns to box 5.
+  await pickBox(page, 5)
+  await sectionRow(page).click()
+  await expect(page.locator('.capture-opt').filter({ hasText: /Section 3 of 3/ })).toBeVisible()
+})
+
+test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change after Undo does', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  const clear = page.getByRole('button', { name: 'Clear' })
+  await expect(clear).toBeEnabled()
+  await clear.click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
+  const receipt = page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })
+  await expect(receipt).toBeVisible()
+  await receipt.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
+  await pickBox(page, 6)
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+})
+
+test('leaving a box after S on an undeclared box takes the S divider back, and the box holds no declared section', async ({ page }) => {
+  // Box 5's last section is named, so leaving box 5 sends nothing and only box 6's divider goes.
+  const wire = await open(page, { spans: lastNamed('Overflow'), six: 'undeclared' })
+  const posts: { section?: string }[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/capture$/.test(r.url())) posts.push(r.postDataJSON() as { section?: string })
+  })
+  await pickBox(page, 6)
+  await page.keyboard.press('s')
+  await expect.poll(() => wire.opens).toEqual([{ box: '6' }])
+  await expect(sectionRow(page)).toContainText('Section 2 of 2')
+  await pickBox(page, 5)
+  await expect.poll(() => wire.closes).toEqual([{ box: '6', div: '4', leaving: '1' }])
+  // Back on box 6, nothing is declared any more, so a capture names no section.
+  await pickBox(page, 6)
+  await page.getByRole('button', { name: 'Capture', exact: true }).click()
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0]?.section).toBeUndefined()
+})
+
+// Box 5 with four sections, where the operator picks `section` and then leaves the box for box 6.
+// The last section (4) is empty and goes, so the note must not promise S for the picked section.
+async function leaveWithSectionPicked(page: Page, section: 1 | 2): Promise<void> {
+  const spans: Span[] = [
+    { section: 1, start: 1, end: 5, count: 5, name: null, div: '1' },
+    { section: 2, start: 6, end: 10, count: 0, name: null, div: '6' },
+    { section: 3, start: 11, end: 12, count: 2, name: null, div: '11' },
+    { section: 4, start: 13, end: null, count: 0, name: null, div: '13' },
+  ]
+  const wire = await open(page, { spans, six: 'undeclared' })
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: new RegExp(`Section ${section} of 4`) }).click()
+  await expect(sectionRow(page)).toContainText(`Section ${section} of 4`)
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  await pickBox(page, 6)
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '13', leaving: '1' }])
+  const note = page.locator('.capture-section-note')
+  await expect(note).toContainText('Sub-box test')
+  await afterPaint(page)
+  await expect(note).not.toContainText('S there puts it back')
+  // The pick is still good: it stays the same section of the three that remain.
+  await pickBox(page, 5)
+  await expect(sectionRow(page)).toContainText(`Section ${section} of 3`)
+}
+
+test('leaving a box whose last section goes, with an empty middle section picked, does not say S there puts it back', async ({
+  page,
+}) => {
+  // Box 5's section 2 is empty, between sections that hold cards, and the operator picked it.
+  // S after an empty section refuses (`SectionEmpty`), so the pick must not make the note promise
+  // S. Section 3 still holds cards once section 4 goes, so the note's last-section check alone
+  // would say S works there, and it does not.
+  await leaveWithSectionPicked(page, 2)
+})
+
+test('leaving a box whose last section goes, with a filled earlier section picked, does not say S there puts it back', async ({
+  page,
+}) => {
+  // Box 5's section 1 holds five cards and is the one the operator picked. It is filled, so the
+  // note's check on the picked section is the empty-section check, not the pick's own count.
+  await leaveWithSectionPicked(page, 1)
+})
+
+// Leaving box 5 for box 6 sends the DELETE, and the test holds it. Then the screen moves to `to`
+// (box `to` shows the name `shown`) before the held answer lands. `extra` adds that box to the list.
+async function changeWhileDeleteInFlight(page: Page, extra: object[], to: number, shown: string): Promise<void> {
+  const wire = await open(page, { boxes: [BOX, sixRow('undeclared'), ...extra], six: 'undeclared' })
+  let markInFlight: () => void = () => undefined
+  const inFlight = new Promise<void>((resolve) => {
+    markInFlight = resolve
+  })
+  let releaseAnswer: () => void = () => undefined
+  const release = new Promise<void>((resolve) => {
+    releaseAnswer = resolve
+  })
+  await page.route(/\/boxes\/5\/sections/, async (route: Route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    markInFlight()
+    await release
+    // The route `open()` registered answers it, and records the request.
+    return route.fallback()
+  })
+  await pickBox(page, 6)
+  await inFlight
+  await pickBox(page, to)
+  await expect(page.locator('.capture-box-val')).toContainText(shown)
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  releaseAnswer()
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  await afterPaint(page)
+  await expect(page.locator('.capture-section-note')).not.toContainText('Removed empty')
+}
+
+test('a second box change while the divider DELETE is in flight does not show the first box\'s removal note on the new box', async ({
+  page,
+}) => {
+  // Box 2 is the second change, so the note that the held answer brings belongs to box 5, which
+  // is no longer on screen.
+  const second = { ...sixRow('undeclared'), box: 2, bid: 12, name: 'SV commons' }
+  await changeWhileDeleteInFlight(page, [second], 2, 'SV commons')
+})
+
+test('a change to box 6 and back to box 5 while the divider DELETE is in flight shows no late removal note', async ({
+  page,
+}) => {
+  // The screen is back on box 5, the box that is leaving, when the held answer lands. A note
+  // that the answer brings must not show on it.
+  await changeWhileDeleteInFlight(page, [], 5, 'Sub-box test')
+})
+
+test('a box pick while the frame is still being grabbed sends no leaving DELETE', async ({ page }) => {
+  // Box 5 ends with an empty section no card is behind, the one a leave would drop. The capture
+  // in flight is the card that may land in it, so the leave must wait for that card, not run now.
+  const wire = await open(page, { six: 'undeclared', holdGrab: true })
+  await page.keyboard.press('c')
+  await expect.poll(() => wire.grabHeld()).toBe(true)
+  await pickBox(page, 6)
+  // Scope: the pick took effect while the grab was held, so the box really changed under the capture.
+  await expect(page.locator('.capture-box-val')).toContainText('Second drawer')
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+  await wire.releaseGrab()
+  await saved
+  await afterPaint(page)
+  expect(wire.closes, 'a box pick during the frame grab sends no leaving DELETE').toEqual([])
+})
+
+test('Clear setup removes a removal note already on screen', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
+  await pickBox(page, 6)
+  await answered
+  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  // Scope: the note is on screen before Clear is pressed, so a note gone afterwards is Clear's doing.
+  const note = page.locator('.capture-section-note')
+  await expect(note).toContainText('Removed empty')
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })).toBeVisible()
+  await afterPaint(page)
+  expect(await note.innerText(), 'Clear setup takes the removal note off the screen').not.toContain('Removed empty')
+})
 
 sealEveryTest()
 
@@ -361,7 +739,7 @@ test('every capture sends the picked section, and the placed label reads it back
 /* REVIEWER'S FINDING (Lane J, item 2 follow-up): `patchSectionCount` moved the Section row's
  * own count up on every capture (the test above) but nothing ever moved it back down on an
  * undo — `undoBack` called `patchOnHand` alone. The Section row stayed at the count from a
- * card that no longer existed until the next `GET /boxes`, and D118's own "one number
+ * card that no longer existed until the next `GET /boxes`, and D313's own "one number
  * everywhere" ruling (item 2 of this same batch) then fanned that stale number out to the
  * header stat, the Box row and the stage foot too. Fixed by decrementing `patchSectionCount`
  * from the `UndoTarget`'s own `sectionDiv`, the same field the capture handler reads to
@@ -385,7 +763,7 @@ test('an undo into a picked, non-last section decrements that section too, not o
 
   // `undoCapture`'s own route — this file's fixture never captures a real photo, so the DELETE
   // it sends is stubbed here rather than in `open()`, which no other case in this file needs.
-  await page.route(/\/inventory\/\d+\/\d+$/, (route) => {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, (route) => {
     if (route.request().method() !== 'DELETE') return route.fallback()
     return route.fulfill({
       status: 200,
@@ -531,10 +909,61 @@ test('a stale pick falls back to the last section, with one plain sentence', asy
   await page.keyboard.press('Enter')
 
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('the last section')
+  for (const { width, height } of WARNING_SIZES) {
+    await setViewport(page, { width, height })
+    await expectWarningClearOfCapture(page, 'Your pick expired')
+  }
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
 })
 
-test('the row does not move the shutter below it, on a pick or an S (D118)', async ({ page }) => {
+test('a saved capture clears the dropped-pick warning from the Section row', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+  await expect(sectionRow(page)).toContainText('Rares')
+
+  // PAST THE SITTING, THE PAGE STILL OPEN — the first press drops the pick, names it and is
+  // refused, so the warning is on the row before the capture this case is about.
+  await page.clock.runFor(31 * 60_000)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+
+  // THE SECOND PRESS IS A SAVED CAPTURE into the last section, which is the only thing that
+  // clears the warning here. The label proves the write landed, so the clear is not vacuous.
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
+    'aria-label',
+    /Box 5, Section 3, Card 11$/,
+  )
+  await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
+})
+
+test('a divider undo clears the dropped-pick warning from the Section row', async ({ page }) => {
+  await page.clock.install()
+  const wire = await open(page)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+
+  // S OPENS A DIVIDER AFTER THE PICKED SECTION AND MOVES THE PICK ONTO IT. Wait for the round
+  // trip before the clock moves, so the new pick is the one that goes stale.
+  await page.keyboard.press('s')
+  await expect.poll(() => wire.opens).toHaveLength(1)
+  await expect(sectionRow(page)).toContainText('Section 3 of 4')
+
+  // PAST THE SITTING: the press drops the pick S just made, names it and is refused.
+  await page.clock.runFor(31 * 60_000)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+
+  // U CLOSES THE DIVIDER S OPENED and restores the pick the owner had before it. The
+  // restore is what clears the note; the row's own pick proves the undo landed.
+  await page.keyboard.press('u')
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
+})
+
+test('the row does not move the shutter below it, on a pick or an S (D313)', async ({ page }) => {
   await open(page)
   const atRest = await place(page, '.capture-shutter')
 
@@ -542,7 +971,7 @@ test('the row does not move the shutter below it, on a pick or an S (D118)', asy
   const withListOpen = await place(page, '.capture-shutter')
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
   const afterPick = await place(page, '.capture-shutter')
-  // THE POSITION IS D118'S OWN CONCERN, never the shutter's own rendered height — a longer
+  // THE POSITION IS D313'S OWN CONCERN, never the shutter's own rendered height — a longer
   // label on the row above it (a section's name, or "before section N") can shift Chromium's
   // own sub-pixel text rounding by a hair without moving anything at all.
   expect(afterPick.top).toBe(withListOpen.top)
@@ -804,7 +1233,7 @@ test('S then a capture sends the new section and the new token, and never says t
   await page.getByRole('button', { name: 'Capture', exact: true }).click()
   await expect.poll(() => posts.length).toBe(1)
   expect(posts[0]).toMatchObject({ section: '11-3', layout_token: 'tok2' })
-  await expect(page.locator('.capture-refused').filter({ hasText: 'That section is gone' })).toHaveCount(0)
+  await expect(page.locator('.capture-refused').filter({ hasText: 'Your pick is gone' })).toHaveCount(0)
   await expect(sectionRow(page)).toContainText('Section 4 of 4')
 })
 
@@ -816,8 +1245,8 @@ test('S twice in a row while the new section is empty stays quiet', async ({ pag
   await page.keyboard.press('s')
   await expect.poll(() => wire.opens.length).toBe(2)
   await expect(sectionRow(page)).toContainText('Section 5 of 5')
-  await expect(page.locator('.capture-refused').filter({ hasText: 'That section is gone' })).toHaveCount(0)
-  await expect(page.getByText('That section is gone')).toHaveCount(0)
+  await expect(page.locator('.capture-refused').filter({ hasText: 'Your pick is gone' })).toHaveCount(0)
+  await expect(page.getByText('Your pick is gone')).toHaveCount(0)
 })
 
 test('a restore after a re-space requires the stored token to still match (finding 1)', async ({ page }) => {
@@ -845,7 +1274,11 @@ test('a restore after a re-space requires the stored token to still match (findi
   // THE TOKEN MISMATCH IS TREATED LIKE A GONE KEY, never silently adopted — the box's own
   // token is "tok1" (the fixture's default), not "tok-old".
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('That section is gone')
+  for (const { width, height } of WARNING_SIZES) {
+    await setViewport(page, { width, height })
+    await expectWarningClearOfCapture(page, 'Your pick is gone')
+  }
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick is gone')
 })
 
 test('a capture refreshes the pick\'s clock, so 30+ minutes since the PICK does not expire it (finding 5)', async ({

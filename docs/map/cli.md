@@ -53,7 +53,7 @@ Argument parsing and sequencing for the four commands.
   - Decisions: `D23`, `D167`, `D173`, `D234`, `D242`
 - `cli/cmd_sku_name_contradictions.py` — `banchi cards sku-names` — RETIRED.
   - Decisions: `D23`, `D239`, `D240`, `D242`
-- `cli/cmd_session.py` — `banchi session` — refreshes `TCGPLAYER_STORE_COOKIE` in `.env` from the Chrome the owner signed in to TCGplayer with, or from the clipboard, checks the new session against the export and order hosts, and prints only cookie names and value lengths. Writes by default; `--dry-run` writes nothing.
+- `cli/cmd_session.py` — `banchi session` — refreshes `TCGPLAYER_STORE_COOKIE` in `.env` from the Chrome the owner signed in to TCGplayer with, or from the clipboard, checks the new session against the export and order hosts (`server/tcg_session.py` `verify`), records when it saved, and prints only cookie names and value lengths. Writes by default; `--dry-run` writes nothing.
 - `cli/cmd_skus.py` — `banchi skus adopt` runs `pipeline/skus.py:fill` against an in-memory copy of the table for a preview, or against the real, lock-held snapshot on `--write` — the SAME walk either way, never run twice per invocation.
   - Decisions: `D88`, `D189`
 - `cli/requeue.py` — The store-wide queue refresh's engine.

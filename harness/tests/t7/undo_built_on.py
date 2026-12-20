@@ -24,6 +24,7 @@ from store import db, files, master, photos
 from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
+    cid_at,
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
     REPO_ROOT,
@@ -84,17 +85,17 @@ def check_undo_until_built_on(checks: Checks) -> None:
         with Store().write() as snapshot:
             snapshot.inventory.set_state("5/1", master.IDENTIFIED)
             _bind(snapshot, "5/1", "9191486")
-        capture_server.do_mark_sold(5, 1, {})
+        capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1)})
         capture_server.do_reclaim_box_photos(5, {"confirm": True})
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(5, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1), "undo": True}),
             "sale_built_on",
             "UN-7: a sale whose photo was cleared is built on, and its undo refuses",
         )
         back = answers(
             checks,
-            lambda: capture_server.do_mark_sold(5, 1, {"still_here": True}),
+            lambda: capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1), "still_here": True}),
             "\"This card is still here\" answers on a sale that is built on",
         )
         checks.equal(
@@ -126,7 +127,7 @@ def check_undo_until_built_on(checks: Checks) -> None:
                 )
             ])
         key = order_store.order_key("TCGplayer", "UN7-1")
-        target = [{"box": 4, "index": 1, "capture_id": "un7-order"}]
+        target = [{"box": 4, "index": 1, "cid": cid_at(4, 1)}]
         capture_server.do_order_pull(
             {"source": "TCGplayer", "number": "UN7-1", "sku": "9191486", "targets": target}
         )
@@ -140,13 +141,13 @@ def check_undo_until_built_on(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
             "sale_built_on",
             "and so does the card's own undo on #/inventory",
         )
         back = answers(
             checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"still_here": True}),
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "still_here": True}),
             "\"still here\" answers on a shipped order's card",
         )
         line = Store().read().ledger.recorded(key, "9191486")
@@ -174,12 +175,12 @@ def check_undo_until_built_on(checks: Checks) -> None:
             return any(row["position"] == "8/1" for row in capture_server.do_queues()["review"])
 
         checks.ok(in_review(), "UN-8: a queued card is in Review")
-        capture_server.do_retire(8, 1, {"reason": master.RETIRE_REASONS[0]})
+        capture_server.do_retire(8, 1, {"cid": cid_at(8, 1), "reason": master.RETIRE_REASONS[0]})
         checks.ok(
             not in_review(),
             "UN-8: once retired, it leaves Review, and a reload does not bring it back",
         )
-        capture_server.do_retire(8, 1, {"undo": True})
+        capture_server.do_retire(8, 1, {"cid": cid_at(8, 1), "undo": True})
         checks.ok(in_review(), "and the retire undo brings it back with no second write")
 
     # ------------------------------------------------ UN-11: the clear outlives the toast
@@ -1086,10 +1087,10 @@ def check_undo_until_built_on(checks: Checks) -> None:
         mover = before.cards["6/1"]
         neighbor = asdict(before.cards["6/2"])
         stayer = asdict(before.cards["7/1"])
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
         undone = answers(
             checks,
-            lambda: capture_server.do_move_card(6, 1, {"undo": True}),
+            lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}),
             "UN-14: the move's undo answers",
         )
         after = Store().read().inventory
@@ -1104,7 +1105,7 @@ def check_undo_until_built_on(checks: Checks) -> None:
             "7/2" not in after.cards
             and asdict(after.cards["6/2"]) == neighbor
             and asdict(after.cards["7/1"]) == stayer,
-            "and the transplant is gone, and nothing else in either box moved (D118)",
+            "and the transplant is gone, and nothing else in either box moved (D313)",
         )
         checks.equal(
             (getattr(home, "order", None), getattr(home, "order_key", None) is not None),
@@ -1116,11 +1117,11 @@ def check_undo_until_built_on(checks: Checks) -> None:
             (mover.cid, None),
             "the card wears its own name again, and is no transplant",
         )
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
-        capture_server.do_mark_sold(6, 2, {})
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
+        capture_server.do_mark_sold(6, 2, {"cid": cid_at(6, 2)})
         refusal(
             checks,
-            lambda: capture_server.do_move_card(6, 1, {"undo": True}),
+            lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}),
             "move_built_on",
             "UN-14: a sale in the old box builds on the move, and its undo refuses",
         )
@@ -1130,7 +1131,7 @@ def check_undo_until_built_on(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(6))
         capture_server.do_capture(capture_payload(7))
         mover = Store().read().inventory.cards["6/1"]
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
         capture_server.do_capture(capture_payload(7))
         with Store().write() as snapshot:
             checks.raises(
@@ -1142,11 +1143,11 @@ def check_undo_until_built_on(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(6))
         capture_server.do_capture(capture_payload(7))
         mover = Store().read().inventory.cards["6/1"]
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
         capture_server.do_open_section(7, {})
         refusal(
             checks,
-            lambda: capture_server.do_move_card(6, 1, {"undo": True}),
+            lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}),
             "move_built_on",
             "UN-14: a divider put in behind the transplant builds on the move",
         )
@@ -1156,12 +1157,12 @@ def check_undo_until_built_on(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(6))
         capture_server.do_capture(capture_payload(7))
         mover = Store().read().inventory.cards["6/1"]
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
         with Store().write() as snapshot:
             snapshot.inventory.cards["6/1"].cid = f"{master.MOVED_CID_PREFIX}{mover.cid}"
         undone = answers(
             checks,
-            lambda: capture_server.do_move_card(6, 1, {"undo": True}),
+            lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}),
             "UN-14: a tombstone in the older `moved:<name>` form still undoes",
         )
         checks.equal(field(undone, "to"), "6/1", "and the card is back home")
@@ -1171,16 +1172,16 @@ def check_undo_until_built_on(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(6))
         capture_server.do_capture(capture_payload(7))
         mover = Store().read().inventory.cards["6/1"]
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
         back = answers(
             checks,
-            lambda: capture_server.do_move_card(7, 2, {"capture_id": mover.capture_id, "to_box": 6, **back_of(6)}),
+            lambda: capture_server.do_move_card(7, 2, {"cid": cid_at(7, 2), "to_box": 6, **back_of(6)}),
             "a transplant moves back to its first box without a UNIQUE clash on its name",
         )
         onward = answers(
             checks,
             lambda: capture_server.do_move_card(
-                6, 2, {"capture_id": mover.capture_id, "to_box": 8, **back_of(8)}
+                6, 2, {"cid": cid_at(6, 2), "to_box": 8, **back_of(8)}
             ),
             "and on to a third box",
         )
@@ -1230,7 +1231,7 @@ def check_undo_until_built_on(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_delete_card(9, 3),
+            lambda: capture_server.do_delete_card(9, 3, cid_at(9, 3)),
             "capture_built_on",
             "UN-2: once its sitting has ended, the capture undo refuses, by the same rule",
         )
@@ -1255,13 +1256,13 @@ def check_undo_until_built_on(checks: Checks) -> None:
         for _ in range(2):
             capture_server.do_capture(capture_payload(6))
         mover = Store().read().inventory.cards["6/1"]
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
         checks.equal(
             [row["key"] for row in capture_server.do_capture_sitting()["cards"]],
             ["6/2"],
             "UN-2: the sitting leaves out the tombstone and the transplant",
         )
-        said = _refusal_text(lambda: capture_server.do_delete_card(7, 1))
+        said = _refusal_text(lambda: capture_server.do_delete_card(7, 1, cid_at(7, 1)))
         checks.ok(
             said is not None and said[0] == "capture_built_on" and "moved here" in said[1],
             "and the capture undo refuses the transplant AS A MOVED CARD, rather than delete "
@@ -1287,19 +1288,19 @@ def check_undo_until_built_on(checks: Checks) -> None:
         for card in sold:
             back = answers(
                 checks,
-                lambda card=card: capture_server.do_mark_sold(card.box, card.index, {"undo": True}),
+                lambda card=card: capture_server.do_mark_sold(card.box, card.index, {"cid": cid_at(card.box, card.index), "undo": True}),
                 f"UN-4: the demo's sold {card.key} undoes",
             )
-            capture_server.do_mark_sold(card.box, card.index, {}) if back else None
+            capture_server.do_mark_sold(card.box, card.index, {"cid": cid_at(card.box, card.index)}) if back else None
             trips += field(back, "state") == master.IDENTIFIED
         for card in retired:
             back = answers(
                 checks,
-                lambda card=card: capture_server.do_retire(card.box, card.index, {"undo": True}),
+                lambda card=card: capture_server.do_retire(card.box, card.index, {"cid": cid_at(card.box, card.index), "undo": True}),
                 f"UN-4: the demo's retired {card.key} undoes",
             )
             if back:
-                capture_server.do_retire(card.box, card.index, {"reason": card.retire_reason})
+                capture_server.do_retire(card.box, card.index, {"cid": cid_at(card.box, card.index), "reason": card.retire_reason})
             trips += field(back, "state") == master.IDENTIFIED
         checks.equal(
             (trips, len(sold) > 0, len(retired) > 0),
@@ -1309,7 +1310,7 @@ def check_undo_until_built_on(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_move_card(moved[0].box, moved[0].index, {"undo": True}),
+            lambda: capture_server.do_move_card(moved[0].box, moved[0].index, {"cid": cid_at(moved[0].box, moved[0].index), "undo": True}),
             "move_built_on",
             "the demo's moved card has no real transplant, so its undo refuses and deletes "
             "no other card",
@@ -1321,10 +1322,10 @@ def check_undo_until_built_on(checks: Checks) -> None:
                 "and the store's own name check refuses it too, under the route's history read",
             )
         live = next(c for c in cards if c.state == master.IDENTIFIED and c.box == 1)
-        capture_server.do_move_card(1, live.index, {"capture_id": live.capture_id, "to_box": 2, **back_of(2)})
+        capture_server.do_move_card(1, live.index, {"cid": cid_at(1, live.index), "to_box": 2, **back_of(2)})
         undone = answers(
             checks,
-            lambda: capture_server.do_move_card(1, live.index, {"undo": True}),
+            lambda: capture_server.do_move_card(1, live.index, {"cid": cid_at(1, live.index), "undo": True}),
             "a fresh move on the demo undoes",
         )
         checks.equal(field(undone, "to"), live.key, "and the card is back at its own key")
@@ -1364,7 +1365,7 @@ def _sold_to_order(capture_id: str, number: str, status: str, quantity: int = 1,
     _feed_order(number, status, quantity)
     if legacy:
         _held_before_the_flag(number)
-    target = [{"box": 4, "index": 1, "capture_id": capture_id}]
+    target = [{"box": 4, "index": 1, "cid": cid_at(4, 1)}]
     capture_server.do_order_pull({"source": "TCGplayer", "number": number, "sku": "9191486", "targets": target})
 
 
@@ -1386,7 +1387,7 @@ def check_undo_order_shipped_before_sale(checks: Checks) -> None:
         _sold_to_order("un7-before", "UN7-BEFORE", "Shipped - In Transit")
         back = answers(
             checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
             "UN-7: an order that shipped BEFORE the sale does not block that sale's undo",
         )
         # Only read the answer when the route gave one: a refusal is already the failure above.
@@ -1402,7 +1403,7 @@ def check_undo_order_shipped_before_sale(checks: Checks) -> None:
         _feed_order("UN7-AFTER", "Shipped - In Transit")
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
             "sale_built_on",
             "UN-7: an order that shipped AFTER the sale still refuses that sale's undo",
         )
@@ -1439,7 +1440,7 @@ def check_undo_after_cancel_unshipped(checks: Checks) -> None:
         checks.ok(not _label_made(before, "CANCEL-FREE"), "precondition: no label is bought for the order")
         back = answers(
             checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
             "UN-7 after a cancel: the card's own undo of the sale answers",
         )
         if isinstance(back, dict):
@@ -1464,7 +1465,7 @@ def check_undo_after_cancel_unshipped(checks: Checks) -> None:
         _sold_to_order("cancel-walk", "CANCEL-WALK", "Ready to Ship")
         _feed_order("CANCEL-WALK", "Canceled")
         key = order_store.order_key("TCGplayer", "CANCEL-WALK")
-        target = [{"box": 4, "index": 1, "capture_id": "cancel-walk"}]
+        target = [{"box": 4, "index": 1, "cid": cid_at(4, 1)}]
         back = answers(
             checks,
             lambda: capture_server.do_order_pull({"undo": True, "targets": target}),
@@ -1505,7 +1506,7 @@ def check_undo_after_cancel_built_on(checks: Checks) -> None:
         checks.ok(_label_made(Store().read(), "CANCEL-LABEL"), "precondition: a label is bought for the order")
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
             "sale_built_on",
             "UN-7 after a cancel: a label bought for the order still refuses that sale's undo",
         )
@@ -1535,18 +1536,18 @@ def _refused_on_both_routes(checks: Checks, capture_id: str, label: str, scenari
     """Build `scenario` in a fresh store, check its `shape`, then assert the card's own undo and the
     pull's undo each refuse with `sale_built_on`. Each route gets a store of its own, so a route that
     wrongly undoes cannot leave the other route with nothing to undo."""
-    target = [{"box": 4, "index": 1, "capture_id": capture_id}]
     with isolated_home():
         scenario()
         shape(checks)
         refusal(
             checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
             "sale_built_on",
             f"{label}: the card's own undo refuses",
         )
     with isolated_home():
         scenario()
+        target = [{"box": 4, "index": 1, "cid": cid_at(4, 1)}]
         refusal(
             checks,
             lambda: capture_server.do_order_pull({"undo": True, "targets": target}),
@@ -1711,7 +1712,7 @@ def check_undo_allowed_reingested_pre_ship_then_canceled(checks: Checks) -> None
         _feed_order("LEGACY-REINGEST", "Canceled")
         back = answers(
             checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"undo": True}),
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
             "UN-7 after a cancel: the card's own undo of a legacy order re-read pre-ship answers",
         )
         if isinstance(back, dict):
@@ -1725,7 +1726,7 @@ def check_undo_allowed_reingested_pre_ship_then_canceled(checks: Checks) -> None
         _sold_to_order("legacy-reingest-walk", "LEGACY-REINGEST-WALK", "Ready to Ship", legacy=True)
         _feed_order("LEGACY-REINGEST-WALK", "Ready to Ship")
         _feed_order("LEGACY-REINGEST-WALK", "Canceled")
-        target = [{"box": 4, "index": 1, "capture_id": "legacy-reingest-walk"}]
+        target = [{"box": 4, "index": 1, "cid": cid_at(4, 1)}]
         back = answers(
             checks,
             lambda: capture_server.do_order_pull({"undo": True, "targets": target}),
@@ -1746,11 +1747,11 @@ def _still_here_recovery(checks: Checks, number: str, cause: str) -> None:
     key = order_store.order_key("TCGplayer", number)
     refusal(
         checks,
-        lambda: capture_server.do_mark_sold(4, 1, {"undo": True}),
+        lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
         "sale_built_on",
         f"precondition: the sale to {number} is built on, so only the still-here recovery reaches it",
     )
-    answer, caught = attempt(lambda: capture_server.do_mark_sold(4, 1, {"still_here": True}))
+    answer, caught = attempt(lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "still_here": True}))
     checks.ok(
         caught is None,
         f"the still-here recovery on {cause} answers rather than raising",
@@ -1810,19 +1811,22 @@ def check_move_again_after_a_committed_move(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(6, capture_id="cap-61"))
         capture_server.do_capture(capture_payload(7))
         mover = Store().read().inventory.cards["6/1"]
-        capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+        setup = _refusal_text(
+            lambda: capture_server.do_move_card(6, 1, {"cid": mover.cid, "to_box": 7, **back_of(7)})
+        )
+        checks.equal(setup, None, "the first move, aimed by the card's cid, is accepted")
         refused = _refusal_text(
-            lambda: capture_server.do_move_card(6, 1, {"capture_id": mover.capture_id, "to_box": 7, **back_of(7)})
+            lambda: capture_server.do_move_card(6, 1, {"cid": mover.cid, "to_box": 7, **back_of(7)})
         )
         checks.equal(
             refused and refused[0],
-            "capture_id_mismatch",
-            "UN-14: a second Move aimed at the copy's own capture id is refused on the aim, not read as a move",
+            "card_changed",
+            "UN-14: a second Move aimed at the copy's own cid is refused on the aim, not read as a move",
         )
         checks.equal(
             refused and refused[1],
-            "The card at Box 1, Section 1, Card 1 is not the one this request was aimed at. The box has probably shifted since it was "
-            "loaded. Reload the box and try again; nothing was moved.",
+            "Box 1, Section 1, Card 1 holds a different card than the one on your screen. "
+            "Nothing was changed. Reload the page and pick the card again.",
             "UN-14: the refusal's sentence, as the server words it",
         )
 

@@ -98,7 +98,6 @@
     "D113-a-line-closes-three-ways.md",
     "D115-reading-is-export-plus-sales.md",
     "D117-the-thumb-floor-is-40px.md",
-    "D118-press-never-moves-content.md",
     "D119-the-walk-s-copy-is-one-row.md",
     "D120-one-brand-at-every-width.md",
     "D121-home-states-what-is-owed.md",
@@ -265,6 +264,8 @@
     "D328-heavy-spec-split-across-shards.md",
     "D329-press-queued-state.md",
     "D330-which-card-pick.md",
-    "D331-glossary-rulings.md"
+    "D331-glossary-rulings.md",
+    "D332-card-writes-aim-by-cid.md",
+    "D333-printed-set-code.md"
   ]
 }

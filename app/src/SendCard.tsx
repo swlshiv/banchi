@@ -30,9 +30,10 @@ import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry } from './kit'
+import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { UNCONFIRMED_SAVE_CODE, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
+import { UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
 import type { Failure } from './server'
 import type { EmptySend, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
@@ -308,7 +309,7 @@ function OwedTakeOffsLine({
     /* THE OWED LIST IS READ AGAIN WHATEVER THE PRESS CAME TO (`afterWrite`, D73): `pressTakeOff` turns a refusal or a 5xx into an outcome, and a take-off that got no answer may still have gone. */
     const outcome = await afterWrite(async () => {
       try {
-        return await pressTakeOff(entry.box, entry.index)
+        return await pressTakeOff(cardAim(entry))
       } finally {
         markPressRead()
       }
@@ -1122,6 +1123,14 @@ export function SendCard({
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'sending' | 'downloading'>('idle')
   const [intent, setIntent] = useState<'send' | 'download'>('send')
   const [failure, setFailure] = useState<(Failure & { readonly noAnswer?: boolean }) | null>(null)
+  /* An expired TCGplayer sign-in stops a send or a Refresh, and one press answers it beside Try again (`SignIn.tsx`).
+     One hook for both, so a save answers both; a live read it answered is not drawn as expired again. */
+  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
+  const liveExpired = live.failure !== null && isSignInExpired(live.failure.code) ? live.failure : null
+  const signIn = useSignIn(expired ?? liveExpired, expired !== null || liveExpired !== null)
+  const [answeredLive, setAnsweredLive] = useState<object | null>(null)
+  if (signIn.phase.kind === 'done' && liveExpired !== null && answeredLive !== liveExpired) setAnsweredLive(liveExpired)
+  const liveAnswered = liveExpired !== null && (expired !== null || (answeredLive === liveExpired && signIn.phase.kind !== 'done'))
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)
@@ -1312,7 +1321,7 @@ export function SendCard({
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy and no price change the press could
      only be refused, so it is disabled until a copy is ready. */
   const empty = copies === 0 && priceChanges.length === 0 && listed.length === 0
-  /* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (round 9, D118: a press changes what is on the
+  /* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313: a press changes what is on the
      screen, never where the rest of it is). Its label named the live copies on two lines at a
      phone width and became one short line under the finger, so the sticky bar shrank and the
      press moved. `busy` draws the spinner on it; what the press is doing is said to a screen
@@ -1480,7 +1489,7 @@ export function SendCard({
             <span>Split in two files at the floor</span>
           </label>
           <Button icon="download" busy={phase === 'downloading'} disabled={busy} onClick={() => press('download')}>
-            {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D118, b-runs round 9): `busy` draws the
+            {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): `busy` draws the
                 spinner, and the status line above says what it is doing. */}
             {split ? 'Write the two files' : 'Write the file'}
           </Button>
@@ -1503,7 +1512,25 @@ export function SendCard({
 
       {offered.length > 0 ? (
         <ResendPrices rows={offered} busy={busy} onSend={() => resend(offered)} />
-      ) : failure === null ? null : RETRYABLE.has(failure.code) ? (
+      ) : failure === null ? null : expired !== null ? (
+        <SignInNotice
+          signIn={signIn}
+          className="send-failure"
+          title={`The TCGplayer sign-in has expired, so nothing was ${intent === 'download' ? 'written' : 'sent'}.`}
+          code={expired.code}
+          detail={expired.message}
+          beside={
+            <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={() => press(intent, only)}>
+              Try again
+            </Button>
+          }
+          again={
+            <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={() => press(intent, only)}>
+              Try again
+            </Button>
+          }
+        />
+      ) : RETRYABLE.has(failure.code) ? (
         <Retry
           compact
           className="send-failure"
@@ -1594,7 +1621,25 @@ export function SendCard({
         </>
       )}
 
-      {live.failure === null ? null : (
+      {live.failure === null || liveAnswered ? null : liveExpired !== null ? (
+        <SignInNotice
+          signIn={signIn}
+          className="send-failure"
+          title={LIVE_EXPIRED}
+          code={liveExpired.code}
+          detail={liveExpired.message}
+          beside={
+            <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
+              Try again
+            </Button>
+          }
+          again={
+            <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
+              Try again
+            </Button>
+          }
+        />
+      ) : (
         <Retry
           compact
           className="send-failure"

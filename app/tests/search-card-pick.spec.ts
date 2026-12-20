@@ -1,9 +1,8 @@
 // Protects: Enter on an inventory search that names two or more different cards opens a "Which Card?" pick. Choosing a card narrows the box to that card's rows, and Show All or Escape keeps every card.
 // Governs: D213
 import { test, expect, type Page } from '@playwright/test'
-import { settleFonts } from './fontsReady'
 import { sealEveryTest } from './shell'
-import { card, group } from './cardFixtures'
+import { POUNCING, RENGAR_BOXES, RENGAR_CARDS, UNSEEN_ALT, UNSEEN_PLAIN, openInventory, searchFor } from './inventoryWire'
 
 /* THE WHICH-CARD PICK, PROVEN THROUGH THE KEYBOARD AND THE SCREEN (D213's chooser, extended).
  *
@@ -22,50 +21,6 @@ import { card, group } from './cardFixtures'
 
 type CardName = 'Rengar, Unseen' | 'Rengar, Pouncing'
 
-const PHOTO_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>'
-
-const CARDS = {
-  '1/1': { ...card({ box: 1, index: 1, section: 1, name: 'Rengar, Unseen', number: '024', sku: '9300001', condition: 'Near Mint Foil' }), printed_total: '219' },
-  '1/2': { ...card({ box: 1, index: 2, section: 1, name: 'Rengar, Unseen (Alternate Art)', number: '024a', sku: '9300002', condition: 'Near Mint Foil' }), printed_total: '219' },
-  '1/3': { ...card({ box: 1, index: 3, section: 2, name: 'Rengar, Pouncing', number: '025', sku: '9300003', condition: 'Near Mint' }), printed_total: '221' },
-}
-
-/** One `SearchGroup` per SKU, ranked as a name prefix (the server's `_RANK_NAME_PREFIX`, 1).
- *  Rank 0 would be an exact-number tie and would open the old chooser on its own. */
-function renGroup(over: {
-  sku: string
-  name: string
-  number: string
-  printedTotal: string
-  condition: string
-  key: string
-  index: number
-  section: number
-}) {
-  return {
-    ...group({
-      sku: over.sku,
-      name: over.name,
-      number: over.number,
-      set: 'Unleashed',
-      rarity: 'Rare',
-      condition: over.condition,
-      key: over.key,
-      box: 1,
-      index: over.index,
-      section: over.section,
-    }),
-    printed_total: over.printedTotal,
-    number_display: `${over.number}/${over.printedTotal}`,
-    rank: 1,
-  }
-}
-
-const UNSEEN_PLAIN = renGroup({ sku: '9300001', name: 'Rengar, Unseen', number: '024', printedTotal: '219', condition: 'Near Mint Foil', key: '1/1', index: 1, section: 1 })
-const UNSEEN_ALT = renGroup({ sku: '9300002', name: 'Rengar, Unseen (Alternate Art)', number: '024a', printedTotal: '219', condition: 'Near Mint Foil', key: '1/2', index: 2, section: 1 })
-const POUNCING = renGroup({ sku: '9300003', name: 'Rengar, Pouncing', number: '025', printedTotal: '221', condition: 'Near Mint', key: '1/3', index: 3, section: 2 })
-
 function searchAnswer(query: string): { query: string; groups: unknown[] } {
   const asked = query.trim().toLowerCase()
   if (asked === 'rengar') return { query, groups: [UNSEEN_PLAIN, UNSEEN_ALT, POUNCING] }
@@ -75,54 +30,8 @@ function searchAnswer(query: string): { query: string; groups: unknown[] } {
   return { query, groups: bySku.slice(0, 1) }
 }
 
-async function open(page: Page): Promise<void> {
-  await page.route(/\/photo\/\d+\/\d+/, (route) =>
-    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }),
-  )
-  await page.route(/\/pipeline\/runs$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
-  )
-  await page.route(/\/boxes$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        boxes: [
-          {
-            box: 1, bid: 1, name: null, sections: [], state: 'open', capacity: 100, fill: 3,
-            next_index: 4, cards: 3, on_hand: 3, sold: 0, retired: 0, moved: 0, listed: 0,
-            sections_detail: [
-              { section: 1, start: 1, end: 2, count: 2 },
-              { section: 2, start: 3, end: 3, count: 1 },
-            ],
-          },
-        ],
-      }),
-    }),
-  )
-  await page.route(/\/inventory\/1$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards: CARDS, listings: {} }),
-    }),
-  )
-  await page.route(/\/search\?/, (route) => {
-    const asked = new URL(route.request().url()).searchParams.get('q') ?? ''
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(searchAnswer(asked)) })
-  })
-  // Inventory's Deleted boxes shelf reads the burial lines; this store has none.
-  await page.route(/\/graveyard(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"departed":[]}' }))
-  await page.route(/\/queues$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review: [], parked: [] }) }),
-  )
-  await page.route(/\/orders$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orders: [], updated_at: null }) }),
-  )
-
-  await page.goto('/#/inventory')
-  await settleFonts(page)
-  await expect(page.locator('main').first()).toBeVisible()
+function open(page: Page): Promise<void> {
+  return openInventory(page, { boxes: RENGAR_BOXES, cards: RENGAR_CARDS, search: searchAnswer })
 }
 
 sealEveryTest()
@@ -136,15 +45,6 @@ function cardIn(text: string): CardName | undefined {
   if (text.includes('Rengar, Unseen')) return 'Rengar, Unseen'
   if (text.includes('Rengar, Pouncing')) return 'Rengar, Pouncing'
   return undefined
-}
-
-/** Types the query and waits for its answer, then for the walk to draw it. */
-async function searchFor(page: Page, query: string): Promise<void> {
-  const answered = page.waitForResponse(/\/search\?/)
-  await page.getByPlaceholder('Search').fill(query)
-  await answered
-  // Scope before subject: the answer is on screen before any Enter is pressed.
-  await expect(page.locator('.browse-row, .browse-variants').first(), 'the search answered and the walk drew it').toBeVisible()
 }
 
 /** The box shows every card: both printings of Rengar, Unseen and Rengar, Pouncing. */

@@ -53,6 +53,7 @@ Replace it the day a two-set export is committed.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import time
@@ -469,16 +470,17 @@ def _check_set_valued_claim(c, export) -> None:
 
 
 def _check_committed_from_counts(c, export) -> None:
-    """`committed` derived from the SKU's listing COUNTS, which is where it lives now.
+    """The SKU's listing COUNTS, read as counts, never as a set of positions.
 
-    D7 amended: `pushed`, `staged` and `live` are quantities on a `Listing` and no longer
-    states a card wears, because copies of one SKU are fungible. `SkuMatch` is still
-    per-position, so `cli/resolve.py:_committed_keys` is the one place a count becomes a set
-    of addresses — and it is a COUNTING device, not an address: it picks that many unsold
-    copies in box-walk order and the join does nothing with them but `len()` and a set
-    subtraction.
+    D7 amended and D147: `pushed`, `staged` and `live` are quantities on a `Listing`, and
+    copies of one SKU are one pool. No copy is marked as TCGplayer's. `SkuMatch.copies_out`
+    is the count TCGplayer holds (`cli/resolve.py:_copies_out`), `SkuMatch.unsent` is the
+    pool less that count, and `SkuMatch.sendable` is what this run may add. The only copy
+    that is ever a committed position is one that has LEFT the inventory, by its own state.
+    Which unsent copy goes is not decided (D212), so these asserts check the count and never
+    the copy.
 
-    Three ways to get it wrong, one case each. Commit every copy whenever any count is
+    Three ways to get it wrong, one case each. Count every copy as held whenever any count is
     non-zero, and a SKU never refills to the cap again. Count `live` alongside the other two,
     and every SKU that has ever been live under-lists by its live quantity forever. Let a
     sold copy back into the sellable set, and the import file offers a card that is in the
@@ -501,10 +503,16 @@ def _check_committed_from_counts(c, export) -> None:
         if c.ok(held is not None, "seven copies with two staged still match their SKU"):
             c.equal(held.copies, 7, "and every physical copy is counted in the report")
             c.equal(
-                len(held.committed_positions),
+                held.copies_out,
                 2,
-                "TWO of them are committed — the staged COUNT, resolved into that many "
-                "positions and not into 'any non-zero count commits everything'",
+                "TWO are TCGplayer's — the staged COUNT, and the count is the whole answer. "
+                "It does not mark which two copies are held, and it does not commit every "
+                "copy whenever any count is non-zero",
+            )
+            c.equal(
+                held.unsent,
+                5,
+                "and FIVE are unsent: the pool of seven less the two TCGplayer holds",
             )
             # UNDER A CAP THIS NOW REFUSES OUTRIGHT (the owner's ruling, 2026-09-27):
             # `staged` copies TCGplayer has not confirmed live are a pending copy exactly
@@ -521,10 +529,9 @@ def _check_committed_from_counts(c, export) -> None:
                 f"CLI's own flag (D196). Got: {held.nothing_to_add!r}",
             )
 
-    # --- THE SAME SHELF, NO CAP ASKED FOR (D7, rewritten 2026-09-07). `_committed_keys`'s
-    # own count is unaffected by the cap ruling above — it is what `uncommitted_positions`
-    # reads regardless of whether a send is capped, and an uncapped send has never read
-    # `copies_out` at all, so a pending copy cannot block it.
+    # --- THE SAME SHELF, NO CAP ASKED FOR (D7). The pool's count is
+    # unaffected by the cap ruling above: `sendable` reads `unsent` whether or not a send is
+    # capped, so a copy TCGplayer already holds is not offered again, cap or no cap.
     with _isolated_home() as home:
         _stock(SEVEN_COPY_SKU, "Near Mint", 7, staged=2)
         resolved = _resolve_in(
@@ -532,16 +539,18 @@ def _check_committed_from_counts(c, export) -> None:
         )
         held = resolved.report.matches[SEVEN_COPY_SKU]
         c.equal(
-            len(held.committed_positions),
+            held.copies_out,
             2,
-            "the same two are committed — the staged COUNT, cap or no cap",
+            "the same two are TCGplayer's — the staged COUNT, cap or no cap",
         )
-        c.equal(held.add_to_quantity, 5, "uncapped, every uncommitted copy goes")
+        c.equal(held.unsent, 5, "five are unsent, cap or no cap")
+        c.equal(held.add_to_quantity, 5, "uncapped, every unsent copy goes")
         c.equal(held.backstock, 0, "and none of it is held back as backstock")
         c.equal(
-            [p.index for p in held.live_positions],
-            [3, 4, 5, 6, 7],
-            "the copies offered are the ones the count did not already claim",
+            len(held.live_positions),
+            5,
+            "and the send carries five copies, one per unsent copy. Which five is not "
+            "decided (D212): the pool names no copy as sent, so the count is the assertion",
         )
 
     # --- `live` is subtracted EXACTLY ONCE, and `copies_out` is where ------------------
@@ -559,12 +568,17 @@ def _check_committed_from_counts(c, export) -> None:
         )
         held = resolved.report.matches[SEVEN_COPY_SKU]
         c.equal(
-            len(held.committed_positions),
+            held.copies_out,
             3,
-            "`live` COMMITS ITS OWN COPIES. Three are for sale on TCGplayer, so three of "
-            "this run's copies are not the pipeline's to offer again — and it is counted "
-            "ONCE, inside `cli/resolve.py:_copies_out`, which is what lets "
-            "`add_to_quantity` stop subtracting `live_before` a second time",
+            "`live` IS COUNTED AS TCGplayer'S. Three are for sale there, and `copies_out` "
+            "holds that count — counted ONCE, inside `cli/resolve.py:_copies_out`, which is "
+            "what lets `add_to_quantity` stop subtracting `live_before` a second time",
+        )
+        c.equal(
+            held.unsent,
+            3,
+            "so three of the six are unsent, and the pool of six less the three live is "
+            "the only figure the send may spend",
         )
         c.equal(
             held.add_to_quantity,
@@ -586,10 +600,10 @@ def _check_committed_from_counts(c, export) -> None:
     # relying on the order the fixture happened to write things in.
     # THE SAME SHELF WITH NO CAP ASKED FOR (D7, rewritten 2026-09-07), and this is the case
     # that says removing the bound is safe. Six copies, three of them already live at
-    # TCGplayer: the send offers THREE, not six — `_copies_out` commits the live ones and
-    # `uncommitted_positions` keeps them out, exactly as it does under a cap. The bound that
-    # went was the one on EXPOSURE; the one that stops a copy being sent twice never was the
-    # cap, and is untouched.
+    # TCGplayer: the send offers THREE, not six — `_copies_out` counts the live ones as held
+    # and `sendable` keeps them out, exactly as it does under a cap. The bound that went was the
+    # one on EXPOSURE; the one that stops a copy being sent twice never was the cap, and is
+    # untouched.
     with _isolated_home() as home:
         _stock(SEVEN_COPY_SKU, "Near Mint", 6, live=3)
         resolved = _resolve_in(
@@ -604,10 +618,11 @@ def _check_committed_from_counts(c, export) -> None:
             "the exposure bound and nothing else",
         )
         c.equal(
-            len(free.committed_positions),
+            free.copies_out,
             3,
-            "and the three live copies are still committed, which is the guard that survived",
+            "and the three live copies are still TCGplayer's, which is the guard that survived",
         )
+        c.equal(free.unsent, 3, "so the unsent count the send spends is the same three")
 
     with _isolated_home() as home:
         _stock(SEVEN_COPY_SKU, "Near Mint", 6, live=3)
@@ -656,11 +671,15 @@ def _check_committed_from_counts(c, export) -> None:
                 "holds is already for sale, so there is no second one to send",
             )
             c.equal(
-                len(held.committed_positions),
+                held.copies_out,
                 copies,
                 "and the zero is a statement about COPIES rather than an accident of the "
-                "cap arithmetic: all of them are committed, so there is nothing left to "
-                "offer even where the cap has room",
+                f"cap arithmetic: TCGplayer holds all {copies}, the count says so",
+            )
+            c.equal(
+                held.sendable,
+                0,
+                "so there is nothing unsent to offer even where the cap has room",
             )
 
     # --- a sold copy is gone, whatever any count says ----------------------------------
@@ -860,21 +879,20 @@ def _check_overrun_is_named(c, export) -> None:
     c.note("OVERRUN — a SKU past the cap names the figure that explains it")
 
     with _isolated_home() as home:
-        # SEVEN ON THE SHELF, FIVE OF THEM LIVE. Two copies have never been sent, so
-        # `uncommitted_positions` is NOT empty — which is what makes this the overrun case
-        # rather than the "every copy is already listed" one. A fixture where every copy is
-        # committed answers the first branch and never reaches the sentence under test.
+        # SEVEN ON THE SHELF, FIVE OF THEM LIVE. Two copies are unsent in the pool, so
+        # `sendable` is NOT zero — which is what makes this the overrun case rather than the
+        # "every copy is already listed" one. A fixture where every copy is held answers the
+        # first branch and never reaches the sentence under test.
         _stock(SEVEN_COPY_SKU, "Near Mint", 7, live=5)
         resolved = _resolve_in(
             home, 7, _export_file(home / "export.csv", export, live_quantity=5), live_cap=2
         )
         match = resolved.report.matches[SEVEN_COPY_SKU]
         c.equal(
-            len(match.uncommitted_positions),
+            match.sendable,
             2,
-            "two copies have never been sent — stated first, because a fixture that "
-            "committed all seven would answer a different branch and pass for the wrong "
-            "reason",
+            "two copies are unsent in the pool — stated first, because a fixture whose every "
+            "copy is held would answer a different branch and pass for the wrong reason",
         )
         c.equal(
             match.add_to_quantity,
@@ -2621,12 +2639,12 @@ def run() -> Result:
         live_cap=LIVE_QUANTITY_CAP,
     )
     c.equal(refill.add_to_quantity, 1, "refill tops up to the cap, not past it")
-    # AND THE ORDINARY SEND, WHICH ASKS FOR NO CAP AT ALL (D7, rewritten 2026-09-07). Same
-    # match, same three copies already live at TCGplayer, no bound: every copy this run holds
-    # that TCGplayer does not already have goes. Four, not seven — `uncommitted_positions` is
-    # what keeps the three live ones out, and it is untouched by the rewrite. That distinction
-    # is the whole reason removing the bound is safe: the cap read a QUANTITY, and something
-    # else has always done the work of not sending a copy twice.
+    # AND THE ORDINARY SEND, WHICH ASKS FOR NO CAP AT ALL (D7). A bare
+    # match has no store behind it, so its unsent count is its own copies: seven. The real
+    # path, with a store, reads the live copies as TCGplayer's (`copies_out`) and offers
+    # fewer. `_check_committed_from_counts` asserts that path. That distinction is the whole
+    # reason removing the bound is safe: the cap read a QUANTITY, and the pool has always
+    # been what stops a copy being sent twice.
     uncapped = join.SkuMatch(
         sku=SEVEN_COPY_SKU,
         row=partly_live,
@@ -3276,8 +3294,156 @@ def run() -> Result:
     _check_widen_scoped_to_named_reasons(c)
     _check_near_mint_candidates(c)
     _check_number_row_name_crosscheck(c)
+    _check_set_code_table_is_the_named_five(c)
+    _check_set_code_settles_on_each_table_code(c)
+    _check_set_code_misprint_never_settles(c)
+    _check_set_code_never_settles_a_promo_pair(c)
+    _check_set_code_breaks_a_tie_only_without_conflict(c)
 
     return c.result()
+
+
+# --- THE PRINTED SET CODE (D333) -------------------------------------------
+#
+# The paid read may copy the letters printed on a Riftbound card. The join reads them only to
+# break a set tie, by an exact hit on the Riftbound `set_aliases` table. The five codes below
+# are the owner's named set list, written out here so a reader sees them in the test. The
+# table is held equal to them, so a code added to the table without a case here fails.
+#
+# `set_code` goes on a card only where `IdentifiedCard` has the field. On a build without it a
+# case fails as a named assert, never as a TypeError, so the red names the behaviour.
+PRINTED_SET_CODES = {
+    "SFD": "Spiritforged",
+    "UNL": "Unleashed",
+    "VEN": "Vendetta",
+    "OGN": "Origins",
+    "RAD": "Radiance",
+}
+RUNE_SETS = ("Spiritforged", "Unleashed", "Vendetta")  # the three sets Calm Rune (R02a) prints in
+PROMO_SET = "Riftbound Organized Play Promotional Cards"
+SET_CODE_FIELD = "set_code" in {field.name for field in dataclasses.fields(join.IdentifiedCard)}
+
+
+def _rune_card(number="R02a", code=None, hint=None):
+    """Calm Rune as the paid read hands it over, with the printed code where the build has one."""
+    extra = {"set_code": code} if SET_CODE_FIELD else {}
+    return join.IdentifiedCard(
+        position=join.Position(box=BOX, index=390),
+        name="Calm Rune", number=number, printed_total=None,
+        set_hint=hint, photo=f"captures/box{BOX}/0390.jpg",
+        confidence="high", game="riftbound", **extra,
+    )
+
+
+def _rune_outcome(catalog, card):
+    """Whether the card is still ambiguous, and the sets still on offer. Those are the asserts."""
+    found = catalog.candidates(card)
+    return found.set_ambiguous, tuple(sorted({row[tcgcsv.SET_COLUMN] for row in found.rows}))
+
+
+def _relabeled_rune_catalog():
+    """SYNTHETIC: the fixture with Calm Rune (R02a)'s Unleashed and Vendetta printings relabeled
+    Origins and Radiance. The committed fixture prints R02a in neither set, so the OGN and RAD
+    codes can settle only on a catalog built this way. Every other row stays as the export has it.
+    """
+    export = tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE)
+    moved = {"Unleashed": "Origins", "Vendetta": "Radiance"}
+    rows = tuple(
+        dict(row, **{tcgcsv.SET_COLUMN: moved[row[tcgcsv.SET_COLUMN]]})
+        if row[tcgcsv.NUMBER_COLUMN] == "R02a" and row[tcgcsv.SET_COLUMN] in moved
+        else row
+        for row in export.rows
+    )
+    return join.Catalog.from_export(tcgcsv.Export(header=export.header, rows=rows), "riftbound")
+
+
+def _check_set_code_table_is_the_named_five(c: Checks) -> None:
+    """The copy above is the one the owner named. The table is its home, and a check keeps the
+    copy equal to it (decision copied-lists-fail)."""
+    c.equal(
+        games.get("riftbound")["set_aliases"],
+        PRINTED_SET_CODES,
+        "the Riftbound code table holds exactly the five codes this test names",
+    )
+
+
+def _check_set_code_settles_on_each_table_code(c: Checks) -> None:
+    fixture = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+    # SCOPE FIRST: the codes below only mean something if, with no code, the card is still a tie.
+    c.equal(
+        _rune_outcome(fixture, _rune_card(code=None)),
+        (True, RUNE_SETS),
+        "with no printed code, Calm Rune (R02a) is set_ambiguous across all three sets",
+    )
+    for code, name in (("SFD", "Spiritforged"), ("UNL", "Unleashed"), ("VEN", "Vendetta")):
+        c.equal(
+            _rune_outcome(fixture, _rune_card(code=code)),
+            (False, (name,)),
+            f"Calm Rune (R02a) with printed code {code} settles to {name}",
+        )
+    relabeled = _relabeled_rune_catalog()
+    for code, name in (("OGN", "Origins"), ("RAD", "Radiance")):
+        c.equal(
+            _rune_outcome(relabeled, _rune_card(code=code)),
+            (False, (name,)),
+            f"Calm Rune (R02a) with printed code {code} settles to {name} (relabeled rows)",
+        )
+
+
+def _check_set_code_misprint_never_settles(c: Checks) -> None:
+    fixture = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+    for code, why in (
+        ("", "a blank code"),
+        ("VEM", "a misprint of VEN"),
+        ("UNI", "a misprint of UNL"),
+        ("XYZ", "a code no set prints"),
+        ("OGN", "the code of Origins, which prints no R02a"),
+        ("RAD", "the code of Radiance, which prints no R02a"),
+    ):
+        c.equal(
+            _rune_outcome(fixture, _rune_card(code=code)),
+            (True, RUNE_SETS),
+            f"Calm Rune (R02a) with {why} ({code!r}) stays set_ambiguous with every candidate",
+        )
+
+
+def _check_set_code_never_settles_a_promo_pair(c: Checks) -> None:
+    fixture = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+    c.equal(
+        _rune_outcome(fixture, _rune_card("R02b", "UNL")),
+        (True, tuple(sorted(("Unleashed", PROMO_SET)))),
+        "R02b with UNL stays ambiguous between Unleashed and the Organized Play promos: the code "
+        "drops Spiritforged, which it does not name, and settles nothing beside the promo set",
+    )
+    c.equal(
+        _rune_outcome(fixture, _rune_card("R02b", "VEN")),
+        (True, tuple(sorted(("Spiritforged", "Unleashed", PROMO_SET)))),
+        "R02b with VEN, a set that prints no R02b, changes nothing",
+    )
+
+
+def _check_set_code_breaks_a_tie_only_without_conflict(c: Checks) -> None:
+    fixture = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+    c.equal(
+        _rune_outcome(fixture, _rune_card(code="VEN", hint="Vendetta")),
+        (False, ("Vendetta",)),
+        "a hint that names the code's own set settles to it",
+    )
+    c.equal(
+        _rune_outcome(fixture, _rune_card(code="VEN", hint="Unleashed")),
+        (True, RUNE_SETS),
+        "a hint and a code that name different sets face a human, across every candidate",
+    )
+    c.equal(
+        _rune_outcome(fixture, _rune_card(code="VEN", hint="Origins")),
+        (True, RUNE_SETS),
+        "a hint that names no candidate set, with a code, stays ambiguous",
+    )
+    c.equal(
+        _rune_outcome(fixture, _rune_card(hint="Unleashed")),
+        (False, ("Unleashed",)),
+        "control: the hint alone settles exactly as it did before the code existed",
+    )
 
 
 def _check_rank_by_claims(c: Checks) -> None:

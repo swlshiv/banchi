@@ -1,0 +1,1 @@
+- capture-rig-row-below-fold: The room kept for the section note (D313, nothing moves unless moved) puts the Rig row of `#/capture` below the fold at 1440 by 900, and at 820 by 1180 the page scrolls a little; measured by a screen review with mocked data.

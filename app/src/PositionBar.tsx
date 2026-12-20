@@ -30,7 +30,7 @@ import './PositionBar.css'
  * the body is the last card and the one all the way at the back is the first. So the left end
  * of both scales is `back` and the right end is `front`, written once under the strip.
  *
- * THE HEIGHT IS DECIDED BY THE PROP AND THE PAINT BY THE CARD'S STATE (D118). The zoom block is
+ * THE HEIGHT IS DECIDED BY THE PROP AND THE PAINT BY THE CARD'S STATE (D313). The zoom block is
  * mounted whenever `sectionDepth` is on, never on whether the depth RESOLVED, so every owner
  * state renders the identical DOM at the identical height, a departed copy included.
  *
@@ -91,7 +91,7 @@ export function PositionBar({
   /* Drawn only when the server said where the card is. The clamp is for layout, not truth. */
   const marker = place.fraction === null ? null : clamp(place.fraction * 100, 0, 100)
 
-  /* WHERE THE MARK WAS STANDING WHEN IT LOST ITS PLACE (D118). The sale nulls `fraction` in the
+  /* WHERE THE MARK WAS STANDING WHEN IT LOST ITS PLACE (D313). The sale nulls `fraction` in the
      same render that adds `data-gone`, and an absolutely positioned mark with no `left` snaps to
      the far end of the track, so it would teleport and only then fade. These refs are read ONLY
      on the way out. */
@@ -211,7 +211,7 @@ export function PositionBar({
                   {span.section}
                 </span>
               ) : null}
-              {/* MOUNTED EVEN WITH NOWHERE TO STAND (D118): the mark eases out on the render that
+              {/* MOUNTED EVEN WITH NOWHERE TO STAND (D313): the mark eases out on the render that
                   sells the card instead of being deleted between two frames. */}
               {inOwnChip && span === own ? boxMarker : null}
             </span>
@@ -294,12 +294,12 @@ export function PositionBar({
               those two states drew this bar at two different heights — caught by
               `app/tests/inventory.spec.ts`'s "every copy row draws the same bar height, located
               or not". Never rendering it at all is what makes every state the same height again,
-              unconditionally, the way D118 always meant this block to be. */}
+              unconditionally, the way D313 always meant this block to be. */}
           {/* THE CARD RULER KEEPS ITS OWN BACK/FRONT (the owner's ruling, 2026-09-25: "Keep it
               on each ruler" — D260 stands). The section ruler already has its own words in
               `.position-bar-ends-row`; this is the card ruler's pair, so each of the two
               instruments orients on its own rather than sharing one row between them. NEVER
-              GATED ON `depth`: D118 draws this whole block whether or not the depth resolved,
+              GATED ON `depth`: D313 draws this whole block whether or not the depth resolved,
               a box the server cannot size included — gating this row alone on `depth` is what
               a real fixture in this round caught as a second per-row height disagreement. */}
           <p className="position-bar-zoom-ends" aria-hidden="true">

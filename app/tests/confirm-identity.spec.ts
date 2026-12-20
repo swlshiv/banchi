@@ -1,5 +1,5 @@
 // Protects: The confirm control on a held card whose camera-read name is wrong sends the confirmation and shows its result.
-// Governs: D118, D252
+// Governs: D313, D252
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest } from './shell'
@@ -268,7 +268,7 @@ test('the confirm control is reachable on #/inventory for a held card, and its u
     }
   })
 
-  // Both presses share one reserved slot (D118) — the correction's own "Wrong card?" stays
+  // Both presses share one reserved slot (D313) — the correction's own "Wrong card?" stays
   // beside this one, never replaced by it.
   const rightCard = page.getByRole('button', { name: 'The listing is right' })
   const wrongCard = page.getByRole('button', { name: 'Correct' })
@@ -278,8 +278,9 @@ test('the confirm control is reachable on #/inventory for a held card, and its u
   await rightCard.click()
 
   await expect.poll(() => confirmed).not.toBeNull()
-  // NEVER TAKES A `sku` — the listing already on the card is what gets confirmed (§8.1).
-  expect((confirmed as unknown as { body: Record<string, unknown> }).body).toEqual({})
+  // NEVER TAKES A `sku` — the listing already on the card is what gets confirmed (§8.1). The card
+  // carries no cid in this fixture, so the aim is the empty one `cardAim` sends for it.
+  expect((confirmed as unknown as { body: Record<string, unknown> }).body).toEqual({ cid: '' })
 
   const toast = page.locator('.bn-toast', { hasText: 'Listing confirmed' })
   await expect(toast).toBeVisible()
@@ -297,7 +298,7 @@ test('the confirm control is reachable on #/inventory for a held card, and its u
   await expect(undoneToast).not.toContainText('Box 2, Card 1')
 })
 
-/* THE D118 SWEEP OVER THIS PRESS, `inventory.spec.ts`'s own shape — `outsideThePanel`,
+/* THE D313 SWEEP OVER THIS PRESS, `inventory.spec.ts`'s own shape — `outsideThePanel`,
  * `whatMoved` and `settled` now live in `./motionSettled` rather than as a second copy here,
  * over the smallest fixture that draws the confirm control: pressing "The listing is right"
  * writes its own receipt inside `.card-correction`'s reserved slot, inside `.browse-card`, and

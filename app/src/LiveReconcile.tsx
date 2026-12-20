@@ -145,7 +145,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                 })()
               }}
             >
-              {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D118): the spinner, and a status line. */}
+              {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): the spinner, and a status line. */}
               Fetch your live listings
             </Button>
             <span className="bn-sr" role="status">

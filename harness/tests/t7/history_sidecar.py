@@ -17,6 +17,7 @@ from server import capture_server
 from store import db, files, master, photos, queues
 from store.session import Store
 from harness.tests.t7.common import (
+    cid_at,
     CANDIDATES,
     NEVER_BOUND_IDENTITY_SNAPSHOT,
     _bind,
@@ -73,7 +74,7 @@ def check_history(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(3, set_hint="sv9", variant="holo"))
         capture_server.do_capture(capture_payload(3))
 
-        capture_server.do_put_card(3, 1, {"variant": "reverse_holo"})
+        capture_server.do_put_card(3, 1, {"variant": "reverse_holo", "cid": cid_at(3, 1)})
         corrections = events_for("3/1")
         checks.equal(
             [e.get("event") for e in corrections],
@@ -120,8 +121,8 @@ def check_history(checks: Checks) -> None:
             f"at was: {corrected.get('at')!r}",
         )
 
-        capture_server.do_put_card(3, 1, {"variant": "reverse_holo"})
-        capture_server.do_put_card(3, 1, {})
+        capture_server.do_put_card(3, 1, {"variant": "reverse_holo", "cid": cid_at(3, 1)})
+        capture_server.do_put_card(3, 1, {"cid": cid_at(3, 1)})
         checks.equal(
             len(events_for("3/1")),
             2,
@@ -143,7 +144,7 @@ def check_history(checks: Checks) -> None:
         #    hazard, exactly as the drifted sidecar above is.
         with Store().write() as snapshot:
             snapshot.inventory.cards["3/1"].metadata_finish = "reverse_holo"
-        capture_server.do_put_card(3, 1, {"variant": ["reverse_holo"]})
+        capture_server.do_put_card(3, 1, {"variant": ["reverse_holo"], "cid": cid_at(3, 1)})
         checks.equal(
             len(events_for("3/1")),
             2,
@@ -157,7 +158,7 @@ def check_history(checks: Checks) -> None:
         #    one claim, and stay one value only because the route canonicalises to the
         #    GAME's enum order. Without that they diff as a change forever, in both
         #    directions, on every save.
-        capture_server.do_put_card(3, 1, {"variant": ["normal", "reverse_holo"]})
+        capture_server.do_put_card(3, 1, {"variant": ["normal", "reverse_holo"], "cid": cid_at(3, 1)})
         checks.equal(
             len(events_for("3/1")),
             3,
@@ -169,7 +170,7 @@ def check_history(checks: Checks) -> None:
             ["normal", "reverse_holo"],
             "...and lands in the game's enum order, not the order it was sent",
         )
-        capture_server.do_put_card(3, 1, {"variant": ["reverse_holo", "normal"]})
+        capture_server.do_put_card(3, 1, {"variant": ["reverse_holo", "normal"], "cid": cid_at(3, 1)})
         checks.equal(
             len(events_for("3/1")),
             3,
@@ -178,7 +179,7 @@ def check_history(checks: Checks) -> None:
             "`variant._check_claim` and `sidecar._check_variant` produce",
         )
 
-        capture_server.do_put_card(3, 1, {"set_hint": None})
+        capture_server.do_put_card(3, 1, {"set_hint": None, "cid": cid_at(3, 1)})
         cleared = last_event("3/1")
         checks.equal(
             cleared.get("changed"),
@@ -186,7 +187,7 @@ def check_history(checks: Checks) -> None:
             "clearing a hint back to no claim is a change and is logged as one",
         )
 
-        capture_server.do_put_card(3, 2, {"set_hint": "sv9"})
+        capture_server.do_put_card(3, 2, {"set_hint": "sv9", "cid": cid_at(3, 2)})
         first_claim = last_event("3/2")
         checks.ok(
             "from" in first_claim.get("changed", {}).get("set_hint", {})
@@ -200,13 +201,13 @@ def check_history(checks: Checks) -> None:
         before = len(Store().history())
         refusal(
             checks,
-            lambda: capture_server.do_put_card(3, 1, {"state": "sold"}),
+            lambda: capture_server.do_put_card(3, 1, {"state": "sold", "cid": cid_at(3, 1)}),
             "field_not_settable",
             "a PUT naming an unsettable field still refuses",
         )
         refusal(
             checks,
-            lambda: capture_server.do_put_card(9, 9, {"set_hint": "sv9"}),
+            lambda: capture_server.do_put_card(9, 9, {"set_hint": "sv9", "cid": cid_at(9, 9)}),
             "card_not_found",
             "and one naming an absent position still refuses",
         )
@@ -246,7 +247,7 @@ def check_history(checks: Checks) -> None:
         # ------------------------------------------------------------------- the undo
         capture_server.do_capture(capture_payload(4))
         capture_server.do_capture(capture_payload(4))
-        capture_server.do_delete_card(4, 2)
+        capture_server.do_delete_card(4, 2, cid_at(4, 2))
 
         removed = last_event("4/2")
         checks.equal(
@@ -285,7 +286,7 @@ def check_history(checks: Checks) -> None:
             snapshot.inventory.set_state("4/2", master.IDENTIFIED)
             _bind(snapshot, "4/2", "8608860")
             snapshot.cache.put("4/2", {"name": "Rhyhorn", "number": "1", "printed_total": "9", "finish": "normal", "confidence": "high"}, "sha-of-photo", "prompt-1")
-        capture_server.do_remove_card(4, 2, {"capture_id": None})
+        capture_server.do_remove_card(4, 2, {"cid": cid_at(4, 2)})
         paid = last_event("4/2")
         checks.equal(
             paid.get("state"),
@@ -313,7 +314,7 @@ def check_history(checks: Checks) -> None:
         before = len(Store().history())
         refusal(
             checks,
-            lambda: capture_server.do_delete_card(4, 1),
+            lambda: capture_server.do_delete_card(4, 1, cid_at(4, 1)),
             "undo_not_newest",
             "a refused undo still refuses",
         )
@@ -335,7 +336,7 @@ def check_history(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_review_answer(
-                5, 1, {"sku": "9999999", "condition": reverse["condition"]}
+                5, 1, {"sku": "9999999", "condition": reverse["condition"], "cid": cid_at(5, 1)}
             ),
             "sku_not_a_candidate",
             "an answer naming a row nothing offered still refuses",
@@ -347,7 +348,7 @@ def check_history(checks: Checks) -> None:
         )
 
         capture_server.do_review_answer(
-            5, 1, {"sku": reverse["sku"], "condition": reverse["condition"]}
+            5, 1, {"sku": reverse["sku"], "condition": reverse["condition"], "cid": cid_at(5, 1)}
         )
         answered = last_event("5/1")
         checks.equal(
@@ -405,7 +406,7 @@ def check_history(checks: Checks) -> None:
         before_undo_snapshot = Store().read().inventory.identity_snapshot("5/1")
         answers(
             checks,
-            lambda: capture_server.do_review_answer(5, 1, {"undo": True}),
+            lambda: capture_server.do_review_answer(5, 1, {"undo": True, "cid": cid_at(5, 1)}),
             "the answer can be taken back",
         )
         unanswered = last_event("5/1")
@@ -435,7 +436,7 @@ def check_history(checks: Checks) -> None:
         before = len(Store().history())
         refusal(
             checks,
-            lambda: capture_server.do_review_answer(5, 1, {"undo": True}),
+            lambda: capture_server.do_review_answer(5, 1, {"undo": True, "cid": cid_at(5, 1)}),
             "not_answered",
             "a refused undo still refuses",
         )
@@ -483,8 +484,8 @@ def check_history(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(6))
         with Store().write() as snapshot:
             snapshot.inventory.set_state("6/1", master.IDENTIFIED)
-        capture_server.do_put_card(6, 1, {"set_hint": "sv9"})
-        sold = capture_server.do_mark_sold(6, 1, {})
+        capture_server.do_put_card(6, 1, {"set_hint": "sv9", "cid": cid_at(6, 1)})
+        sold = capture_server.do_mark_sold(6, 1, {"cid": cid_at(6, 1)})
         checks.equal(
             sold["restores_to"],
             master.IDENTIFIED,
@@ -493,7 +494,7 @@ def check_history(checks: Checks) -> None:
             "lines safe to add to a file another route reads",
         )
         checks.equal(
-            capture_server.do_mark_sold(6, 1, {"undo": True})["state"],
+            capture_server.do_mark_sold(6, 1, {"cid": cid_at(6, 1), "undo": True})["state"],
             master.IDENTIFIED,
             "and the reversal actually puts that state back, past the correction",
         )
@@ -503,7 +504,7 @@ def check_history(checks: Checks) -> None:
         # the `sold` line this sale appends, which is exactly where the backwards scan
         # starts looking. A scan that did not skip it would either restore a reversed
         # sale to `unanswered` or refuse a reversal it owes.
-        hazard = capture_server.do_mark_sold(5, 1, {})
+        hazard = capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1)})
         checks.equal(
             hazard["restores_to"],
             master.IDENTIFIED,
@@ -512,7 +513,7 @@ def check_history(checks: Checks) -> None:
             "`resectioned`, and never hands it to set_state as a state",
         )
         checks.equal(
-            capture_server.do_mark_sold(5, 1, {"undo": True})["state"],
+            capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1), "undo": True})["state"],
             master.IDENTIFIED,
             "and the reversal actually puts that state back, past the withdrawn answer",
         )
@@ -535,13 +536,13 @@ def check_history_scoped_read(checks: Checks) -> None:
             capture_server.do_capture(capture_payload(7))  # a second box, for cross-box isolation
 
         # A correction and an answer at 3/1, so the box has more than one event kind.
-        capture_server.do_put_card(3, 1, {"variant": "reverse_holo"})
+        capture_server.do_put_card(3, 1, {"variant": "reverse_holo", "cid": cid_at(3, 1)})
 
         # A mid-box delete of 3/1 renumbers 3/2 and 3/3 down by one and logs `renumbered` at
         # position "3/1" — the DELETED key, per server/capture_server.py:do_remove_card.
         # `capture_id` is required by that route (an aim check against a replayed request);
         # none of the captures above sent one, so the stored record's own is None.
-        capture_server.do_remove_card(3, 1, {"capture_id": None})
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
 
         full = Store().history()
 
@@ -685,7 +686,7 @@ def check_sidecar_seam(checks: Checks) -> None:
 
         # THE REGRESSION. A correction that stops at inventory.json never reaches the
         # variant ladder. This was broken while passing its own route test.
-        capture_server.do_put_card(3, 2, {"variant": "holo"})
+        capture_server.do_put_card(3, 2, {"variant": "holo", "cid": cid_at(3, 2)})
         corrected = capture_named("3/2")
         checks.equal(
             corrected.metadata_finish,
@@ -693,7 +694,7 @@ def check_sidecar_seam(checks: Checks) -> None:
             "a PUT correction reaches the SIDECAR, which is what identify reads",
         )
 
-        capture_server.do_put_card(3, 1, {"set_hint": "sv3pt5"})
+        capture_server.do_put_card(3, 1, {"set_hint": "sv3pt5", "cid": cid_at(3, 1)})
         after = capture_named("3/1")
         checks.equal(after.set_hint, "sv3pt5", "a hint-only PUT updates the hint")
         checks.equal(
@@ -1006,7 +1007,7 @@ def check_game_and_note_seam(checks: Checks) -> None:
         # from the RECORD rather than from the request body — so a PUT naming one claim must
         # leave the others standing. That is the failure `docs/debts/` calls the harder one
         # to see: it works until the operator corrects a card.
-        capture_server.do_put_card(6, 1, {"note": "  bent corner, top left  "})
+        capture_server.do_put_card(6, 1, {"note": "  bent corner, top left  ", "cid": cid_at(6, 1)})
         checks.equal(
             raw_sidecar(6, 1).get("note"),
             "bent corner, top left",
@@ -1019,7 +1020,7 @@ def check_game_and_note_seam(checks: Checks) -> None:
             "record, not from the body that touched one field",
         )
 
-        capture_server.do_put_card(6, 1, {"game": "one_piece"})
+        capture_server.do_put_card(6, 1, {"game": "one_piece", "cid": cid_at(6, 1)})
         after = raw_sidecar(6, 1)
         checks.equal(
             [after.get("game"), after.get("note"), after.get("set_hint")],

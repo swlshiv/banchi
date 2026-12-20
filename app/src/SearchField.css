@@ -31,7 +31,7 @@
 
 .search-field-icon { flex: none; color: var(--bn-ink-4); pointer-events: none; }
 .search-field-box:focus-within .search-field-icon { color: var(--bn-accent); }
-/* `busy`: the search mark's own 16px square turns, so the field keeps its size (D118). A
+/* `busy`: the search mark's own 16px square turns, so the field keeps its size (D313). A
    turning ring carries meaning (the answer is on its way), so it keeps turning under reduced
    motion, the same as the kit's busy button. */
 .search-field-spin {
@@ -81,7 +81,7 @@
 .search-field-submit:hover { background: var(--bn-accent-tint); color: var(--bn-accent-hover); }
 
 /* What an empty press says. The line is always there and empty at rest, so the reply lands
-   without moving anything under the field (D118). */
+   without moving anything under the field (D313). */
 .search-field-hint {
   min-height: calc(var(--bn-fs-sm) * 1.5);
   margin-top: var(--bn-1);
@@ -174,7 +174,7 @@
 /* THE THUMB FLOOR (D117). This sheet had no breakpoint of any kind — the input a thumb taps
    into carried a literal 37px at 390. The clear button's own floor moved to IconButton's
    `::before` (D288, round 2): growing this box to match used to grow the whole
-   field on the first keystroke (D118, measured 40px to 42px), because a 40px clear button is
+   field on the first keystroke (D313, measured 40px to 42px), because a 40px clear button is
    taller than the field's own resting height. */
 @media (max-width: 767px), (hover: none) and (pointer: coarse) {
   .search-field-input { min-height: var(--bn-control-h-sm); }

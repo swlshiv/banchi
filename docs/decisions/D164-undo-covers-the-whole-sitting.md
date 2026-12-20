@@ -51,9 +51,9 @@ Read-only, from a copy of `inventory/store.sqlite`. It clusters `captured_at` at
 
 **The blind arm is kept, and it is narrowed to an empty sitting.** Its job is to cover a card captured before this session loaded. With no shots in hand, nothing else can be offered. The server's high-water mark is the honest answer, and it covers a reload. With shots in hand, the shots do that job.
 
-What that gives up is one case: **another device writing into the drawer this one is shooting.** The head is then this hand's card. The server refuses it, and the note says which position is undoable. A loud wrong answer replaces a quiet deletion of a card this operator never took. The store is shared by two devices (D13), so this is a real trade.
+What that gives up is one case: **another device writing into the drawer this one is shooting.** The head is then this hand's card. The server refuses it, and the note says which position is undoable. A loud wrong answer replaces a quiet deletion of a card this operator never took. The store is shared by two devices (D5), so this is a real trade.
 
-### D118, and where the drawer label goes
+### D313, and where the drawer label goes
 
 **The label sits in `.capture-undo-pos`, which is already absolute** against the thumbnail (`left: 0; right: 0; bottom: 0`). A second line grows UPWARD over the photograph and reaches no layout. The cell's height comes from the thumbnail's `aspect-ratio`. The existing comment there already allows more photograph to be covered for a wrapped caption. This is the same trade. The caption's gradient gained a third stop. At two lines, the drawer name fell in the faint half of a ramp built for one line.
 

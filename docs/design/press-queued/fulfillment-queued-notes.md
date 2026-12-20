@@ -13,7 +13,7 @@ Tokens: a copy of `app/src/tokens.css`, light and dark. The rules are copied fro
 `app/src/kit.css`, in that load order. The kit Button measurements come from a scratch page that loaded the real
 `kit.css` and then `Fulfillment.css`.
 
-Governing: D329 (a taken press answers at once, one shared state), D050 (a press shows on its frame), D118 (a press
+Governing: D329 (a taken press answers at once, one shared state), D050 (a press shows on its frame), D313 (a press
 moves nothing), D313 (nothing moves unless the person moved it), DESIGN.md's Fulfillment floors (20px text, 7:1,
 44px targets, no "queue" on screen), and the D329 design in `press-queued-notes.md` (the kit `busy="queued"` and `QueuedNote`).
 
@@ -47,11 +47,11 @@ moves nothing), D313 (nothing moves unless the person moved it), DESIGN.md's Ful
    `--ff-sheet-h` and the page under the sheet stay put. At 20px they fit at both widths. Two options:
    - Above the Undo (`wq=right`): right-aligned, ending 12px before the X, over the Undo. The words sit next to the press.
    - Above the receipt words (`wq=left`): at the text column's left edge. They read as part of the receipt, farther from the press.
-   Rejected: the empty clock row under the Undo, and the receipt's note line. Each one grows the sheet on the press (D118).
+   Rejected: the empty clock row under the Undo, and the receipt's note line. Each one grows the sheet on the press (D313).
    Pick: above the Undo.
 
 5. **A Pulled today row's words.** The row has no free room. Its Undo already wraps to a second line when the row has an
-   order number, and inline words would add a third line and push every row below (D118, D313). Two options:
+   order number, and inline words would add a third line and push every row below (D313). Two options:
    - Pulled today's heading line (`wr=head`): right-aligned on the 32px heading line, absolutely positioned outside the
      `h2`. There is room at both widths. The mark shows which row.
    - The sheet's top strip (`wr=strip`): always on screen. But it sits on another card's receipt, so it must name the

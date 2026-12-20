@@ -91,7 +91,7 @@ depends on these rules:
   delete would leave a gap that reads like a sale's permanent gap. The refusal names the
   position that is undoable.
 - It removes a `captured` or `identified` card (`UNDOABLE_STATES`), and only inside the open sitting.
-  An older card refuses `capture_built_on`. A card whose SKU has a listing hold refuses `undo_too_late`,
+  An older card refuses `capture_built_on`. A card whose SKU has a listing and no copy unsent refuses `undo_too_late`,
   which names the SKU (D10 ruling 2).
 - It runs in one `Store.write()`. It removes the record, the queue entries and the paid answer.
   It then removes the photo before the sidecar. A stranded sidecar costs nothing. A stranded
@@ -174,7 +174,7 @@ example after a reload), the stack is one unlabeled row. It aims at the server's
 in the box.
 
 An open Section or Box list shows in front of the Recent strip and scrolls. It stays out of
-flow (D118, a press changes what is on screen). When an edge would sit under a bar, opening the
+flow (D313, a press changes what is on screen). When an edge would sit under a bar, opening the
 list scrolls the viewport.
 
 ### 5.5 — Failure behavior

@@ -289,6 +289,11 @@ function card(input: {
  *  key union closing the door on it. */
 type Cards = Record<string, ReturnType<typeof card>>
 
+/* The fixture's cards carry no `cid` (`card()` leaves the key off), and `cardAim` sends the empty
+   string for a card with none, so a position write in this file names such a card as ''. The
+   stubs answer as they would for a named card; the pins that read this value hold the wire. */
+const NO_CID = ''
+
 const CARDS: Cards = {
   '2/1': card({ index: 1, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3 }),
   /* THE MISC-SHAPED CARD: no name, no SKU, and the two claims that are the only thing telling it
@@ -1654,7 +1659,7 @@ test('B2 — a sold card reached by a deep link stays drawn for the rest of this
    * Review's place pill links here) while Hide sold is on. `enteredLive`'s own snapshot keeps
    * only what was LIVE at this box's own fetch, so a row that arrived sold never entered it —
    * it stayed drawn only because `row.key === selected`, and the moment the walk steps off it
-   * (D118's OTHER exception) it has nothing left to stand on and folds, moving every row below
+   * (D313's OTHER exception) it has nothing left to stand on and folds, moving every row below
    * it up under the very click that was meant to land on one of them. */
   const live = (index: number, at: number) =>
     card({ index, at, state: 'identified', name: 'Bashful Bloom', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 6 })
@@ -1749,7 +1754,7 @@ function sellableStore(): {
        after an undo as well as after a sale, so a stub that stayed sold hands the re-read a card
        the server has just put back — and the row would go on offering `Undo` for a copy that is
        on the shelf. */
-    /* AND THE PLACE THE STORE REWRITES WITH IT (D118). `sell` moves `state` and nothing else,
+    /* AND THE PLACE THE STORE REWRITES WITH IT (D313). `sell` moves `state` and nothing else,
        which is what every case before this one needed — but the server does more than that: a
        departed copy comes back with `slot` and `card` null and `join.departed_label` in place of
        the address (D58, D68), and `card()` above builds that shape at construction time from the
@@ -1870,7 +1875,7 @@ test('Undo stands in Mark sold\'s own frame, and the sale never moves the row', 
   expect(await ended, 'the burst ended before every bill had').toBe(pe.length)
   expect(await rowBox()).toEqual(before)
 
-  /* SAME LEFT, WIDTH AND HEIGHT AS MARK SOLD: the swap never changes the frame (D118, D195). */
+  /* SAME LEFT, WIDTH AND HEIGHT AS MARK SOLD: the swap never changes the frame (D313, D195). */
   expect(await box('.card-locations-undo')).toEqual(markSold)
   expect(await rowBox()).toEqual(before)
 })
@@ -1896,13 +1901,13 @@ test('one press marks a copy sold, with no panel in between', async ({ page }) =
   /* THE PRESS IS THE WRITE. Red against the two-step, where this press only set `pending`.
      READ AS `Undo` AND NOT AS `Marked sold.` SINCE D119. The row's receipt is the draining clock
      and the button, at the size the button pair already reserved — a `bn-receipt` panel in that
-     slot resizes it, which is the shake D118 ended. The SENTENCE is still asserted, on the two
+     slot resizes it, which is the shake D313 ended. The SENTENCE is still asserted, on the two
      surfaces that draw it: the toast (below, and in `the sale posts a receipt to the toast
      stack`) and the phone's action bar. */
   await expect(page.locator('.inventory-receipt').getByRole('button', { name: 'Undo' })).toBeVisible()
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
   expect(sales.map((call) => [call.method, call.path, call.body])).toEqual([
-    ['POST', '/inventory/2/1/sold', {}],
+    ['POST', '/inventory/2/1/sold', { cid: NO_CID }],
   ])
 
   /* AND ASSERTED AS AN ABSENCE, which is the discipline the run panel's spend button already
@@ -1979,7 +1984,7 @@ test('the first copy row draws its icon tooltip clear of the panel above it (own
  * A PRESS CHANGES WHAT IS ON THE SCREEN. IT MAY NOT CHANGE WHERE THE REST OF IT IS.
  *
  * The owner's report, 2026-09-07: "I am getting a lot of screen shake when I am in inventory and
- * am marking something sold, things should not be moving around when I hit buttons". D118 is the
+ * am marking something sold, things should not be moving around when I hit buttons". D313 is the
  * entry. `cursor.spec.ts` carries the half of the floor that can be read off the stylesheets — a
  * hover or a press that re-lays out a control — and it CANNOT see this half, because nothing here
  * is a CSS rule: it is what the panel does when the write lands.
@@ -2035,7 +2040,7 @@ test('the press that sells a copy moves nothing outside the panel it lands in', 
   const at = await page.evaluate(() => window.scrollY)
 
   /* AND THE BOX INSIDE THE PANEL THAT THE WRITE ITSELF REDRAWS. The sweep above cannot see it —
-     the panel holds one height (D118), so anything that changes inside it moves nothing outside
+     the panel holds one height (D313), so anything that changes inside it moves nothing outside
      it — and it is where the defect actually was: the row lost its position lens (85px) and its
      button pair became a 22px pill (18px). Mutating either fix passes the sweep and fails here,
      which is the whole reason it is asserted.
@@ -2070,7 +2075,7 @@ test('the press that sells a copy moves nothing outside the panel it lands in', 
     'the copy row changed height on the press').toBe(Math.round(rowBox?.height ?? -2))
 })
 
-/* D118, THE RE-READ HALF. The sweep above measures the SALE'S OWN move (the departed lens, the
+/* D313, THE RE-READ HALF. The sweep above measures the SALE'S OWN move (the departed lens, the
  * button pill) and passes even on a slow re-read, because Playwright's `expect` retries until
  * `data-gone` lands — it never looks at the FRAME IN BETWEEN. What the owner did not report
  * until the answer was slowed down: `useSearch` sets `loading` true and KEEPS the old `results`
@@ -2131,7 +2136,7 @@ test('the press that sells a copy does not shift while the re-read is in flight'
   expect(sawSkeleton, 'a skeleton was drawn over the standing list').toBe(false)
 })
 
-/* THE PRESS THAT SELLS A COPY MOVES NOTHING, MEASURED BY THE BROWSER (D118, D313).
+/* THE PRESS THAT SELLS A COPY MOVES NOTHING, CHECKED BY THE BROWSER (D313).
  * The cases above compare box positions before and after; this one reads the browser's own
  * `layout-shift` entries over the half second after the press, with no input exclusion. It
  * catches a hero line that a different string re-flows: the sale rewrites "Card 1 of 11" and the
@@ -2211,7 +2216,7 @@ const WIDE_KEY_BOXES = {
 }
 
 test('the slot column is already as wide as the key the sale will write into it', async ({ page }) => {
-  /* WHY THIS IS A SECOND CASE AND NOT AN ASSERTION IN THE ONE ABOVE (D118). The sweep up there
+  /* WHY THIS IS A SECOND CASE AND NOT AN ASSERTION IN THE ONE ABOVE (D313). The sweep up there
      records position and height and deliberately not width, and the element that moves is the
      NAME — so the thing that actually grows, the slot column, is invisible to it, and the move it
      causes is invisible too whenever the growth stays under the column's 34px floor.
@@ -2359,7 +2364,7 @@ test('the row that sold the copy becomes the way to take it back', async ({ page
 
   await rowUndo.click()
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{}, { undo: true }])
+  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true }])
 
   // And the copy is sellable again, which is what a reversal means on this screen.
   await expect(row.getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
@@ -2415,9 +2420,9 @@ test('undoing the newer sale leaves the older Marked sold receipt\'s Undo spent 
      press the older receipt's state is measured against. */
   await newer.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((call) => call.path.endsWith('/sold')).map((call) => call.body)).toEqual([
-    {},
-    {},
-    { undo: true },
+    { cid: NO_CID },
+    { cid: NO_CID },
+    { cid: NO_CID, undo: true },
   ])
 
   await expect(older.locator('button.bn-toast-action'), 'the older receipt\'s Undo is still spent after the newer sale is undone').toHaveCount(0)
@@ -2597,7 +2602,7 @@ test('U undoes the newest sale, wherever the hand is', async ({ page }) => {
   await page.keyboard.press('u')
 
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{}, { undo: true }])
+  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true }])
   await expect(row.getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 })
 
@@ -2616,7 +2621,7 @@ test('u typed into the search field does not undo the sale', async ({ page }) =>
 
   // No second `/sold` call — the field ate the key, the card is still sold, still reversible.
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{}])
+  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }])
   await expect(rowUndo).toBeVisible()
   await expect(page.getByRole('searchbox')).toHaveValue('u')
 })
@@ -2714,7 +2719,11 @@ test('control: a U pressed while the reversal is out sends nothing, and the next
 
   await copyRow(page, CARD_3).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => sold().length, 'the next write is the third one on the wire').toBe(3)
-  expect(sold().map((call) => call.body), 'the second U reversed nothing: sale, reversal, then the next sale alone').toEqual([{}, { undo: true }, {}])
+  expect(sold().map((call) => call.body), 'the second U reversed nothing: sale, reversal, then the next sale alone').toEqual([
+    { cid: NO_CID },
+    { cid: NO_CID, undo: true },
+    { cid: NO_CID },
+  ])
 })
 
 test('control (D57): a Mark sold on another copy stays refused while a sale is out, and sends nothing', async ({ page }) => {
@@ -2731,7 +2740,7 @@ test('control (D57): a Mark sold on another copy stays refused while a sale is o
 
   held.release()
   await expect(copyRow(page, CARD_3).locator('.card-locations-undo'), 'the held sale landed').toBeVisible()
-  expect(sold().map((call) => call.body), 'the refused press sent nothing: one sale on the wire').toEqual([{}])
+  expect(sold().map((call) => call.body), 'the refused press sent nothing: one sale on the wire').toEqual([{ cid: NO_CID }])
 })
 
 test('the receipt is the undo that survives the rows being replaced', async ({ page }) => {
@@ -2760,8 +2769,8 @@ test('the receipt is the undo that survives the rows being replaced', async ({ p
   await expect(receiptUndo).toBeVisible()
   await receiptUndo.click()
   expect(wire.filter((call) => call.path.endsWith('/sold')).map((call) => call.body)).toEqual([
-    {},
-    { undo: true },
+    { cid: NO_CID },
+    { cid: NO_CID, undo: true },
   ])
 })
 
@@ -3659,7 +3668,7 @@ test('a sold card with no group is ranked too, and its lens keeps the box but lo
   await expect(page.locator('.card-locations-row.is-current .card-locations-label .card-locations-identity')).toHaveAttribute('data-departed', 'true')
   await expect(page.locator('.card-locations-row.is-current .card-locations-label .is-unparsed')).toHaveCount(0)
 
-  /* AND THE LENS, DRAWN AS A COPY THAT HAS LEFT (D118, amending D68). This assertion read
+  /* AND THE LENS, DRAWN AS A COPY THAT HAS LEFT (D313, amending D68). This assertion read
      `toHaveCount(0)` until the owner reported the screen shaking under the sale, and what was
      shaking was this: 85px of lens disappearing on the press collapsed the panel by 98 and moved
      131 elements. D68 deleted an EMPTY TRACK captioned `where this sits in the box is not known
@@ -3749,7 +3758,7 @@ test('a departed card draws no number, and the cards behind it count past it', a
   await expect(panel).toHaveCount(1)
   await expect(panel).toHaveAttribute('aria-label', 'Was at Box 2, Section 1, Card 4')
   await expect(page.locator('.card-locations-row.is-current .card-locations-label .is-unparsed')).toHaveCount(0)
-  /* The lens stays and its mark leaves (D118, amending D68) — see the case above for the whole
+  /* The lens stays and its mark leaves (D313, amending D68) — see the case above for the whole
      argument. What this case is about is the LABEL, and the lens is asserted here only so a
      later change cannot take it away again without one of these two saying so. */
   await expect(page.locator('.card-locations-row.is-current .position-bar[data-gone]')).toHaveCount(1)
@@ -4059,7 +4068,98 @@ test('the box claim sends only the switched-on fields, over only the cards picke
   expect(put?.path).toBe('/inventory/2')
   /* Exactly one claim and the two indices. `game`, `variant`, `rarity_claim` and `note` are
      ABSENT rather than null — absent leaves a claim alone and null clears it. */
-  expect(put?.body).toEqual({ set_hint: 'SV09', indices: [1, 2] })
+  expect(put?.body).toEqual({ set_hint: 'SV09', indices: [1, 2], cid: [NO_CID, NO_CID] })
+})
+
+/* The sentence the server gives when a ticked place holds another card (`server/capture_server.py`'s `_aim_refusal`, with a sample place). */
+const CLAIM_CHANGED_SENTENCE =
+  'ME01 commons, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
+const TICKED_1 = 'a1'.repeat(32)
+const TICKED_2 = 'a2'.repeat(32)
+const CHANGED_1 = 'b1'.repeat(32)
+/* A copy of a fixture card at `key` that names its cid, which `card()` leaves off. */
+function withCid(cards: Cards, key: string, cid: string): ReturnType<typeof card> {
+  const row = cards[key]
+  if (row === undefined) throw new Error(`no fixture card at ${key}`)
+  return { ...row, cid }
+}
+
+test('a ticked card keeps the cid it was ticked on: a card that changed under the sheet refuses the whole claim, on every press', async ({
+  page,
+}) => {
+  /* The sheet draws the box as the page last read it. A card that changes on the server after a tick is not the
+     card the person ticked, so the claim names the cid the tick was made on. The refused press reads the box again,
+     which draws the new card at position 1; the next press still names the ticked cid, and the server refuses it
+     until the person ticks that position again. */
+  const store: Store = {
+    ...STORE,
+    cards: { ...CARDS, '2/1': withCid(CARDS, '2/1', TICKED_1), '2/2': withCid(CARDS, '2/2', TICKED_2) },
+  }
+  const wire = await open(page, BOXES, store)
+  /* The server's aim on a claim: each cid named must be the one the box holds at that index, or nothing is written. */
+  await page.route(/\/inventory\/2$/, async (route) => {
+    const request = route.request()
+    if (request.method() !== 'PUT') return route.fallback()
+    const body = request.postDataJSON() as { indices: number[]; cid: string[] }
+    wire.push({ method: 'PUT', path: new URL(request.url()).pathname, body })
+    const changed = body.indices.some(
+      (index, at) => (store.cards[`2/${index}`] as { cid?: string } | undefined)?.cid !== body.cid[at],
+    )
+    if (changed) {
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'card_changed', message: CLAIM_CHANGED_SENTENCE } }),
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        box: 2,
+        eligible: 2,
+        applied: 2,
+        unchanged: 0,
+        skipped_terminal: 2,
+        skipped: [{ index: 4, state: 'sold' }],
+        sidecars_rewritten: 2,
+      }),
+    })
+  })
+
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  const picker = page.locator('.bn-set-picker')
+  await picker.getByRole('button', { name: 'Some cards' }).click()
+  await picker.getByRole('button', { name: 'None' }).click()
+  const cards = page.locator('.bn-set-picker-card input')
+  await cards.nth(0).check()
+  await cards.nth(1).check()
+
+  /* The card at position 1 changes on the rig after the sheet drew it. Nothing has read the box again yet. */
+  store.cards['2/1'] = withCid(store.cards, '2/1', CHANGED_1)
+  await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+  const apply = page.getByRole('button', { name: /^Apply to/ })
+  const puts = () => wire.filter((sent) => sent.method === 'PUT')
+
+  await apply.click()
+  await expect(page.getByText(CLAIM_CHANGED_SENTENCE).first(), 'the refusal reaches the person, as the server words it').toBeVisible()
+  expect(puts()[0]?.body, 'the first press names each card by the cid it was ticked on').toEqual({
+    set_hint: 'SV09',
+    indices: [1, 2],
+    cid: [TICKED_1, TICKED_2],
+  })
+
+  await apply.click()
+  await expect.poll(() => puts().length, 'the second press reaches the server').toBe(2)
+  expect(puts()[1]?.body, 'the second press still names the cid each card was ticked on, not the one now at position 1').toEqual({
+    set_hint: 'SV09',
+    indices: [1, 2],
+    cid: [TICKED_1, TICKED_2],
+  })
+  await expect(page.locator('.boxops-receipt'), 'nothing was written, so no receipt').toHaveCount(0)
 })
 
 test('Claims can fix one departed card alone, and Move never lists it', async ({ page }) => {
@@ -4076,7 +4176,7 @@ test('Claims can fix one departed card alone, and Move never lists it', async ({
   await page.getByRole('textbox', { name: 'Note' }).fill('sold copy')
   await page.getByRole('button', { name: /^Apply to/ }).click()
   const put = wire.find((sent) => sent.method === 'PUT')
-  expect(put?.body).toEqual({ note: 'sold copy', indices: [4] })
+  expect(put?.body).toEqual({ note: 'sold copy', indices: [4], cid: [NO_CID] })
 
 })
 
@@ -4185,7 +4285,7 @@ for (const width of [1440, 820]) {
       await page.getByRole('textbox', { name: 'Note' }).fill('wb1 r1')
       await page.getByRole('button', { name: /^Apply to/ }).click()
       const put = wire.find((sent) => sent.method === 'PUT')
-      expect(put?.body).toEqual({ note: 'wb1 r1', indices: SECTION_TWO })
+      expect(put?.body).toEqual({ note: 'wb1 r1', indices: SECTION_TWO, cid: SECTION_TWO.map(() => NO_CID) })
     })
 
     test("whole box keeps today's behavior: no indices key", async ({ page }) => {
@@ -4445,10 +4545,16 @@ test('a product claim armed against the code game leaves with it, rather than ri
 
 // ---------------------------------------------------------------- the destructive controls
 
-test('the mid-box delete aims with the target’s own capture id and reports the shift', async ({
+test('the mid-box delete aims with the target’s own cid and reports the shift', async ({
   page,
 }) => {
-  const wire = await open(page)
+  /* THE AIM IS THE CID, so the target has to carry one: a card with none would send the empty
+     string and assert nothing about which card it is. */
+  const cards: Cards = {
+    ...CARDS,
+    '2/3': card({ index: 3, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3, cid: 'd3'.repeat(32) }),
+  }
+  const wire = await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE)
 
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
@@ -4461,7 +4567,7 @@ test('the mid-box delete aims with the target’s own capture id and reports the
   expect(removed?.path).toBe('/inventory/2/3/remove')
   /* The aim. The operation is not idempotent — after the shift a different physical card sits
      at that index — so a replay must refuse rather than delete the neighbour that slid in. */
-  expect(removed?.body).toEqual({ capture_id: 'cap-3' })
+  expect(removed?.body).toEqual({ cid: 'd3'.repeat(32) })
 
   /* `shifted > 0` means every label above the deleted card has changed, and the receipt has to
      say so: it is the one operation in the product that renumbers. */
@@ -5440,7 +5546,7 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   await expect(toast).not.toContainText('B2 #4')
 
   const sent = wire.find((entry) => entry.path === '/inventory/2/4/sold')
-  expect(sent?.body).toEqual({ undo: true })
+  expect(sent?.body).toEqual({ cid: NO_CID, undo: true })
 })
 
 test('the card Actions menu takes focus, moves by arrow keys, and Escape returns it', async ({ page }) => {
@@ -5519,8 +5625,8 @@ test('UN-7 — a sale built on is refused, and "This card is still here" is a di
 
   const calls = wire.filter((entry) => entry.path === '/inventory/2/4/sold')
   expect(calls).toHaveLength(2)
-  expect(calls[0]?.body).toEqual({ undo: true })
-  expect(calls[1]?.body).toEqual({ still_here: true })
+  expect(calls[0]?.body).toEqual({ cid: NO_CID, undo: true })
+  expect(calls[1]?.body).toEqual({ cid: NO_CID, still_here: true })
 })
 
 test('UN-7 finding #4 — "still here" reads the server\'s own order_effect, never one guessed sentence for all three facts', async ({
@@ -5732,7 +5838,7 @@ test('UX-244 — one copy moves to another box from its own row, and the receipt
   await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
   await expect(move).toBeDisabled()
 
-  /* D118 — PICKING A SECTION MOVES NOTHING OUTSIDE THE DIALOG. The scrim behind it is
+  /* D313 — PICKING A SECTION MOVES NOTHING OUTSIDE THE DIALOG. The scrim behind it is
      `position: fixed` and already excluded; this is the walk underneath it. */
   const before = await settled(page)
   await dialog.locator('.bn-section-pick-item').click()
@@ -5902,7 +6008,7 @@ test('UN-14 — a move gets an undo, the same fast path a sale gets, and it neve
   expect(sent).toHaveLength(2)
   expect(sent[0]?.body).toMatchObject({ to_box: 7 })
   expect(sent[1]?.path).toBe('/inventory/2/1/move')
-  expect(sent[1]?.body).toEqual({ undo: true })
+  expect(sent[1]?.body).toEqual({ cid: NO_CID, undo: true })
 })
 
 test('UN-14 — a move built on is refused, and "Move back" is an ordinary move in the other direction', async ({
@@ -5990,7 +6096,7 @@ test('UN-14 — a move built on is refused, and "Move back" is an ordinary move 
   await expect(backToast).toContainText('ME01 commons, Section 4, Card 9')
   expect(sent).toHaveLength(3)
   expect(sent[1]?.path).toBe('/inventory/2/1/move')
-  expect(sent[1]?.body).toEqual({ undo: true })
+  expect(sent[1]?.body).toEqual({ cid: NO_CID, undo: true })
   expect(sent[2]?.path).toBe('/inventory/7/41/move')
   expect(sent[2]?.body).toMatchObject({ to_box: 2 })
 })
@@ -6262,8 +6368,8 @@ test('UN-14 — Move to box gets a real Undo, wired into the receipt like every 
   await expect(page.locator('.bn-toast-ok')).toContainText('ME01 commons, Section 1, Card 1')
   await expect(page.locator('.bn-toast-ok')).not.toContainText('ME01 spares')
   expect(sent.map((call) => call.body)).toEqual([
-    { to_box: 7, section: '1', layout_token: 'tok-7-a' },
-    { undo: true },
+    { to_box: 7, section: '1', layout_token: 'tok-7-a', cid: NO_CID },
+    { cid: NO_CID, undo: true },
   ])
   expect(sent.map((call) => call.path)).toEqual(['/inventory/2/1/move', '/inventory/2/1/move'])
 })
@@ -7280,7 +7386,7 @@ test('a narrow copies column shortens the bar, never the position label', async 
      `boxTrackH > sectTrackH`, which is the literal encoding of the priority the owner asked to
      flip: *"the interface/view of the box is nicer than section"*. The section is the ruler now
      — 26px, graduated, with a fill and a crossing pin — and the box is an 8px strip of chips
-     beneath it. It is amended rather than deleted, per D118's own precedent, so a later session
+     beneath it. It is amended rather than deleted, per D313's own precedent, so a later session
      reads this as a reversal somebody made and not as drift.
 
      IT STILL REFUSES A FLATTENED BAR and now refuses a box-dominant one too, which is the claim
@@ -7303,8 +7409,8 @@ test('a narrow copies column shortens the bar, never the position label', async 
   expect(geom.boxTrackH).toBeGreaterThan(0)
 })
 
-/* EVERY BAR IN THE LIST IS THE SAME HEIGHT, WHATEVER STATE ITS COPY IS IN (D118, and the repair
-   D155 made to it). D118 kept the second scale mounted through a SALE so the
+/* EVERY BAR IN THE LIST IS THE SAME HEIGHT, WHATEVER STATE ITS COPY IS IN (D313, and the repair
+   D155 made to it). D313 kept the second scale mounted through a SALE so the
    row would not change height — and it covered exactly one of the three ways the depth can fail
    to resolve. `sectionDepthOf` also returns null on `place.section === null` (app/src/position.ts,
    the `section === null` guard) and on `box_total <= 0`, and the whole zoom block was gated on
@@ -7964,7 +8070,7 @@ test('two departed copies of one card draw two different rows', async ({ page })
    * the card having been sold, and which disagrees with the walk about the same card: that
    * screen has omitted the bar for a departed row since D58. Where those copies sat is known
    * exactly; it is the neighbours line still drawn above this. */
-  /* Both rows keep a lens, both with the mark gone (D118, amending D68): a departed ROW that
+  /* Both rows keep a lens, both with the mark gone (D313, amending D68): a departed ROW that
      lost its bar lost a line's height at the moment a sale landed, so every row under the one
      just sold moved under the pointer that had pressed it. */
   await expect(gone.locator('.position-bar[data-gone]')).toHaveCount(2)
@@ -8241,7 +8347,7 @@ test('UX-181 — the row the walk stands on survives its own sale while sold is 
   await page.locator('.card-locations-row.is-current').getByRole('button', { name: /^Mark Sold/ }).click()
 
   /* The receipt lands where the sale was pressed (D119) — which needs the row to still exist,
-     and to still be where it was (D118): the re-read draws it departed, in its place. */
+     and to still be where it was (D313): the re-read draws it departed, in its place. */
   await expect(page.locator('.card-locations-row.is-current').getByRole('button', { name: /Undo/ })).toBeVisible()
   await expect(page.locator('.browse-row .browse-row-position')).toHaveText(['#1', '#3', '#2'])
   await expect(page.locator('.browse-row[aria-current="true"] .browse-row-position')).toHaveText('#3')
@@ -9067,7 +9173,7 @@ async function railOrder(page: Page): Promise<string[]> {
   return out
 }
 
-/* WHAT THE COPIES COLUMN DID, FRAME BY FRAME, BECAUSE A POLL CANNOT SEE IT (D118).
+/* WHAT THE COPIES COLUMN DID, FRAME BY FRAME, BECAUSE A POLL CANNOT SEE IT (D313).
  *
  * Every `expect(locator)` in this file retries until it is true and then stops asking, so a
  * list that empties and fills again between two polls is invisible to all of them — and that
@@ -9159,7 +9265,7 @@ const STACKED_BOXES = {
 }
 
 /** The six-copy fixture, wired for a sale that really departs — `sell` alone moves `state` and
- *  the server also empties the place (D118's note on this fixture), and the ranking reads the
+ *  the server also empties the place (D313's note on this fixture), and the ranking reads the
  *  place's section, so a half-move would be a store shape the server cannot produce. */
 /** THE STACKED COPIES CARRY THEIR CAPTURE IDS, as the server's rows do (`SearchCopy.capture_id`), so a Move sends the row's id back as its
  *  aim. Only this store adds them: the other stores' Move bodies are pinned without one. */
@@ -9168,7 +9274,7 @@ function withCaptureIds(answer: ReturnType<typeof searchAnswer>, cards: Cards): 
     ...answer,
     groups: answer.groups.map((group) => ({
       ...group,
-      copies: group.copies.map((copy) => ({ ...copy, capture_id: cards[copy.key]?.capture_id ?? null })),
+      copies: group.copies.map((copy) => ({ ...copy, capture_id: cards[copy.key]?.capture_id ?? null, cid: cards[copy.key]?.cid ?? null })),
     })),
   }
 }
@@ -9664,15 +9770,19 @@ test('a retire the server fails with a 5xx says the retirement is unconfirmed, w
   )
 })
 
-/** THE MOCK'S ANSWER TO A SECOND MOVE OF A COMMITTED COPY, worded as `do_move_card` words its `capture_id_mismatch` refusal. The place
+/** THE MOCK'S ANSWER TO A SECOND MOVE OF A COMMITTED COPY, worded as the aim refusal words its `card_changed` answer. The place
  *  is a sample: the real one is `pipeline/join.py`'s `said_place`, and `harness/tests/t7/undo_built_on.py` pins the whole sentence. */
 const MOVED_AIM_REFUSAL =
-  'The card at ME01 spares, Section 1, Card 39 is not the one this request was aimed at. The box has probably shifted since it was loaded. Reload the box and try again; nothing was moved.'
+  'ME01 spares, Section 1, Card 39 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
+/* The copy Box 7 holds at Card 39 names its cid, so the aim of each press has a value to check. */
+const STACKED_39_CID = 'e7'.repeat(32)
 
 /** THE MOVE THE STACKED 5XX CASES START FROM: a copy leaves Box 7 for Box 2, and the server fails after the commit. Returns the
  *  wire and the order the search took before the press. */
 async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: string[] }> {
   const { store, moveOut } = stackedStore()
+  const copy39 = store.cards['7/39']
+  if (copy39 !== undefined) store.cards['7/39'] = { ...copy39, cid: STACKED_39_CID }
   /* A COMMITTED MOVE LEAVES A TOMBSTONE AT ITS SOURCE (`moveCard`'s own doc: `undoMove` is aimed at it) AND THE COPY AT ITS
      NEW PLACE. The copy's new place is what re-ranks the search, so a case that did not add it could not go red. */
   /* THE TARGET BOX NAMES A SECTION AND A LAYOUT TOKEN, or its Move never enables (D300, `Inventory.tsx`'s target sections
@@ -9693,7 +9803,7 @@ async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: stri
     hideSold: true,
     move: (box, index) => {
       presses += 1
-      if (presses > 1) return { status: 409, body: { error: { code: 'capture_id_mismatch', message: MOVED_AIM_REFUSAL } } }
+      if (presses > 1) return { status: 409, body: { error: { code: 'card_changed', message: MOVED_AIM_REFUSAL } } }
       moveOut(`${box}/${index}`)
       const tombstone = store.cards[`${box}/${index}`]
       if (tombstone !== undefined) tombstone.capture_id = null
@@ -9769,7 +9879,7 @@ test('a move the server fails with a 5xx says the move is unconfirmed, with no T
 
 
 test('a move the server fails with a 5xx, pressed again in the dialog, is refused on its aim and the refusal reaches the person', async ({ page }) => {
-  /* THE DIALOG STAYS OPEN AFTER A 5XX, so its own Move is the second press. That press goes out with the copy's own capture_id, which the
+  /* THE DIALOG STAYS OPEN AFTER A 5XX, so its own Move is the second press. That press goes out with the copy's own cid, which the
      committed move cleared from the tombstone, so the server refuses on the aim. The toast carries the server's sentence as it words it. */
   const { wire } = await openStackedMove(page)
   await pressStackedMove(page)
@@ -9780,15 +9890,16 @@ test('a move the server fails with a 5xx, pressed again in the dialog, is refuse
   await move.click()
 
   await expect(
-    page.locator('.bn-toast-refusal .bn-toast-title', { hasText: 'is not the one this request was aimed at' }),
+    page.locator('.bn-toast-refusal .bn-toast-title', { hasText: 'holds a different card than the one on your screen' }),
     'the refusal reaches the person, as the server words it',
-  ).toHaveText(/^The card at .+ is not the one this request was aimed at\. The box has probably shifted since it was loaded\. Reload the box and try again; nothing was moved\.$/)
+  ).toHaveText(MOVED_AIM_REFUSAL)
   const moves = wire.filter((entry) => entry.path.endsWith('/move'))
   expect(moves, 'the first press and the second both reach the move route').toHaveLength(2)
-  expect(moves[1], 'the second press is aimed at the copy, with the capture id the first one sent').toMatchObject({
+  expect(moves[1], 'the second press is aimed at the copy, with the cid the first one sent').toMatchObject({
     path: '/inventory/7/39/move',
-    body: { capture_id: 'cap-39' },
+    body: { cid: STACKED_39_CID },
   })
+  expect(moves[0]?.body, 'the first press names the same cid').toMatchObject({ cid: STACKED_39_CID })
 })
 
 test('the receipt has no clock (UN-5): a sale still offers Undo a faked minute later, and a newer sale keeps its own row too', async ({ page }) => {
@@ -9953,7 +10064,7 @@ test('a new search takes a new order, so the staleness never carries across answ
      an Eiscue list holds no Thievul. `8937370` is the same group under a different string, so
      the frozen copy is still on screen and the only thing that can take the chip down is the
      release. */
-  /* THE WATCHER GOES UP BEFORE THE QUESTION IS ASKED (D118, amended 2026-09-19). Every
+  /* THE WATCHER GOES UP BEFORE THE QUESTION IS ASKED (D313, amended). Every
      assertion below retries on Playwright's own interval, so all of them can settle AFTER a
      blank has happened and healed — which is how this screen shipped a copies list that
      emptied under the hand for weeks. This samples every animation frame from here until the
@@ -10010,7 +10121,7 @@ test.skip(
     },
   },
   async ({ page }) => {
-  /* D118's FOURTH FLOOR OVER THE SLOWEST MOMENT THIS SCREEN HAS, AND THE ORDERING IS FORCED
+  /* D313's FOURTH FLOOR OVER THE SLOWEST MOMENT THIS SCREEN HAS, AND THE ORDERING IS FORCED
      RATHER THAN HOPED FOR.
      The case above asserts the same continuity on whatever ordering the machine happens to
      produce, which on a fast rig is the easy one. This one makes the hard ordering certain:
@@ -10111,7 +10222,7 @@ test.skip(
      answer. `shelfSource` (BoxBrowse.tsx, beside `shelfAnswered`) is what tells this press
      apart from D132's own re-rank — only a fresh search answer may hold the outgoing row as
      the LIVE answer; a press or a walk-to holds it DIMMED instead, through `held`/
-     `heldSections`/`heldDetail`, same as before the D118 fix existed except never blank. */
+     `heldSections`/`heldDetail`, same as before the D313 fix existed except never blank. */
   const cards: Cards = stackedThievul()
   const store: Store = { cards, search: (query) => searchAnswer(query, cards) }
   await open(page, STACKED_BOXES, store, () => PRICING, SALE, {
@@ -10141,7 +10252,7 @@ test.skip(
   /* THE WINDOW: box 7's own rows have not landed. A RETRYING `expect(locator)` CANNOT SEE
      IT — every one of them polls until it is true (or times out) and would happily settle
      AFTER the 800ms delay clears and the false state has healed on its own, which is
-     precisely how this shipped once already (D118's frame-watch note applies just as much
+     precisely how this shipped once already (D313's frame-watch note applies just as much
      here). This reads the whole subject in ONE synchronous in-page snapshot instead, taken
      right after the click and before anything awaits the network. */
   const snap = await page.evaluate(() => {
@@ -10221,7 +10332,7 @@ test.skip(
   expect(snap.listOpacity, '.browse-list computed opacity').toBeLessThan(1)
   expect(snap.listPointerEvents, '.browse-list computed pointer-events').toBe('none')
   expect(snap.listTabIndex, '.browse-list tabindex, out of the tab order while dimmed').toBe('-1')
-  expect(snap.listHeight, "the list's own height, held, D118: nothing collapsed").toBe(listHeightBefore)
+  expect(snap.listHeight, "the list's own height, held, D313: nothing collapsed").toBe(listHeightBefore)
   expect(snap.falseClaim, '"Nothing in box 7 yet" shown before the answer').toBe(false)
   expect(snap.emptyCount, '.browse-empty count').toBe(0)
 
@@ -10231,7 +10342,7 @@ test.skip(
      section where box 2 groups its three into two (`stackedThievul` above), so the two
      boxes' lists are never the same height by content alone. The held-vs-before compare
      above is the one that isolates the fix — same box, same content, before the press and
-     during the wait — and it is the one D118's "nothing collapsed" claim is about. */
+     during the wait — and it is the one D313's "nothing collapsed" claim is about. */
   await expect(page.locator('.browse-row')).toHaveCount(3)
   await expect(page.locator('.browse-card')).toBeVisible()
   await expect(page.locator('.browse-card')).toContainText('Thievul')
@@ -10327,7 +10438,7 @@ test('undoing the sale takes the staleness back with it', async ({ page }) => {
 })
 
 test('the control that re-ranks appearing moves no copy row', async ({ page }) => {
-  /* D118 ON THE NEW CONTROL. It appears on the press that makes the order stale, inside a band
+  /* D313 ON THE NEW CONTROL. It appears on the press that makes the order stale, inside a band
      whose height is fixed — so a chip in flow sends every copy row down by its height at the
      exact moment of the sale, which is the movement this whole change exists to
      stop. Measured on the FIRST ROW's own top edge, inside the scroller. */
@@ -10354,7 +10465,7 @@ test('the control that re-ranks appearing moves no copy row', async ({ page }) =
      and confirmed line-by-line against the shelf effect's own state. */
   await expect(page.locator('.browse-boxcell').first()).toHaveAttribute('aria-label', /^ME01 spares/)
 
-  /* `offsetTop` AND NOT A BOUNDING BOX, which is D118's own recorded trap one register over:
+  /* `offsetTop` AND NOT A BOUNDING BOX, which is D313's own recorded trap one register over:
      Playwright scrolls a control into view before it clicks it, and this list is the thing that
      scrolls inside `.browse-band`. Viewport coordinates would report the SCROLL as movement and
      say nothing about the header — measured at 535px before the press and 390px after, on a
@@ -10486,7 +10597,7 @@ for (const width of [1280, 820]) test(`Actions does not move when the copies sea
   expect(await yOf()).toEqual(pendingY)
 })
 
-/* ----------------------------------------------------------------------------------- D118 */
+/* ----------------------------------------------------------------------------------- D313 */
 
 /* HOLDING AN ARROW KEY THROUGH THE WALK, THEN LETTING GO, MUST NOT MOVE THE COPIES LIST.
  *
@@ -10602,7 +10713,7 @@ for (const how of ['held arrow key', 'click']) test(`the copies list does not mo
   expect(moved, 'rows moved after they landed').toEqual([])
 })
 
-/* THE LEAD COLUMN IS ONE WIDTH FOR EVERY CAP (D118). `Meter` drew a 14px cell per unit of cap
+/* THE LEAD COLUMN IS ONE WIDTH FOR EVERY CAP (D313). `Meter` drew a 14px cell per unit of cap
  * and sized the Live figure, so the lead column, the identity column and Actions' x changed from
  * card to card, and a held key reflowed the band at every landing. Caps 1 to 4 come from the
  * fixture's copy counts; 40 with 12 over is the answer rewritten, because the real ceiling is a

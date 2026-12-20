@@ -259,7 +259,7 @@ stays in the mix. The divider proof's own fuzz (seeds 0 to 5) is separate.
 `app/src/CaptureScreen.tsx` carries a Section row under the Box row, in its own slot
 (`.capture-section-slot`). It follows the Box row's own trick: the closed Row stays in flow
 and sizes the slot. Its open field overlays that slot, pinned like the Box field's own. So a
-pick or an S never moves the shutter or the blocker list (D118).
+pick or an S never moves the shutter or the blocker list (D313).
 
 The row names the picked section, its ordinal, and its own name if it has one. It also names
 the next card number within it. That number is `SectionDetail.start + count`.
@@ -285,9 +285,10 @@ reused box number cannot inherit a stale pick this way. The key lives in
 against `GAP_MINUTES` (`storeHistory.ts`'s own 30-minute sitting gap, D164). It checks the div
 and the token too, against the box's current `sections_detail` and `layout_token`. Fresh and
 known: the pick restores. Stale, or naming a divider the box no longer has: the entry is
-forgotten. The pick falls back to the last section, and one plain sentence says so. **The
-server keeps no pick at all.** Every request carries its own aim, so two devices (D13) cannot
-disagree.
+forgotten. The pick falls back to the last section, and one plain sentence says so. While
+that warning stands, the row's second line shows it in place of the next card number. A new
+pick, an undo that restores a section, or a saved capture clears it. **The server keeps no
+pick at all.** Every request carries its own aim, so two devices (D13) cannot disagree.
 
 A stored pick's `token` is read at pick time. It is checked again at restore and on every
 capture into the pick. A `div` that is still a real key in `sections_detail` can name a
@@ -416,5 +417,5 @@ is out of scope.
   `GET /boxes` carries `div` for every section, because `make demo-record` runs the live
   server code. The demo picker draws real sections.
 - **Checks.** `app/tests/inventory.spec.ts` and `app/tests/boxmap.spec.ts` cover the picker and
-  the Map's drag. A D118 rect-diff assertion covers picking a section: nothing outside the
+  the Map's drag. A D313 rect-diff assertion covers picking a section: nothing outside the
   dialog moves.

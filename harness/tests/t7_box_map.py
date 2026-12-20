@@ -12,12 +12,15 @@ Every case below was observed FAILING before its fix was kept.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import random
 import sqlite3
 import threading
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
+from unittest import mock
 
 from harness.tests.t7_store_and_seams import (
     Checks,
@@ -35,7 +38,7 @@ from harness.tests.t7_store_and_seams import (
     resolve,
     seam_run,
 )
-from harness.tests.t7.common import command
+from harness.tests.t7.common import cid_at, command
 from harness.tests.t7_store_and_seams import request as http_request
 
 
@@ -74,7 +77,7 @@ def check_box_map_safety(checks: Checks) -> None:
 
         refusal(
             checks,
-            lambda: capture_server.do_move_cards(5, {"to_box": 7, **back_of(7), "indices": [3]}),
+            lambda: capture_server.do_move_cards(5, {"cid": [cid_at(5, 3)], "to_box": 7, **back_of(7), "indices": [3]}),
             "card_being_read",
             "a card with a live paid reading does not move (D262, D174)",
         )
@@ -83,7 +86,7 @@ def check_box_map_safety(checks: Checks) -> None:
             "and nothing moved: the card is still where the paid answer will land",
         )
 
-        capture_server.do_move_cards(5, {"to_box": 7, **back_of(7), "indices": [2]})
+        capture_server.do_move_cards(5, {"cid": [cid_at(5, 2)], "to_box": 7, **back_of(7), "indices": [2]})
         loaded = resolve.load(run, {"pokemon": run.path("export.csv")})
         where = sorted(
             (p.box, p.index) for match in loaded.matches.values() for p in match.positions
@@ -96,7 +99,7 @@ def check_box_map_safety(checks: Checks) -> None:
 
         # The second move of one card commits: its second tombstone has its own name.
         try:
-            capture_server.do_move_cards(7, {"to_box": 8, **back_of(8), "indices": [1]})
+            capture_server.do_move_cards(7, {"cid": [cid_at(7, 1)], "to_box": 8, **back_of(8), "indices": [1]})
             twice = True
         except Exception as caught:  # noqa: BLE001 — the failure is the assertion
             twice = f"{type(caught).__name__}: {caught}"
@@ -160,7 +163,7 @@ def check_run_follows_cards_out_of_deleted_box(checks: Checks) -> None:
 
         run = run_files.open_run(run.directory)  # the join just wrote its manifest
         run.set(scope={"box": 5, "whole_box": False, "cards": 3, "bid": inventory.box(5).bid})
-        capture_server.do_move_cards(5, {"to_box": 7, **back_of(7), "indices": [1, 2]})
+        capture_server.do_move_cards(5, {"cid": [cid_at(5, 1), cid_at(5, 2)], "to_box": 7, **back_of(7), "indices": [1, 2]})
         deleted = capture_server.do_delete_box(5)
         checks.equal(
             deleted["stranded_runs"], [],
@@ -257,7 +260,7 @@ def check_unfollowable_run_promises_nothing(checks: Checks) -> None:
 
         # An older run: it names its drawer by number only, with no true index recorded.
         run_files.open_run(run.directory).set(scope={"box": 5, "whole_box": False, "cards": 2})
-        capture_server.do_move_cards(5, {"to_box": 7, **back_of(7), "indices": [1, 2]})
+        capture_server.do_move_cards(5, {"cid": [cid_at(5, 1), cid_at(5, 2)], "to_box": 7, **back_of(7), "indices": [1, 2]})
         capture_server.do_delete_box(5)
         capture_server.do_create_box({"box": 5, "name": "New five"})
         capture_server.do_capture(capture_payload(5))
@@ -292,12 +295,41 @@ def _drawn(body: dict) -> dict:
     return dict(body, layout_token=Store().read().inventory.layout_token(int(to_box)))
 
 
+def _with_range_cids(box: int, body: dict) -> dict:
+    """A Map range drag names the cid of each card it moves, in the order given, and its gap as
+    `{index, cid}` in the destination box (`do_move_range`'s `cid` and `before_card`). A body that
+    names its own cids keeps them; a bare gap index is read as the Map would send it."""
+    out = dict(body)
+    indices = body.get("indices")
+    if isinstance(indices, list) and "cid" not in body:
+        out["cid"] = [cid_at(box, int(at)) for at in indices]
+    gap = body.get("before_card")
+    if gap is not None and not isinstance(gap, dict):
+        to_box = int(body.get("to_box", box))
+        out["before_card"] = {"index": int(gap), "cid": cid_at(to_box, int(gap))}
+    return out
+
+
 def _drag_range(box: int, body: dict) -> dict:
-    return capture_server.do_move_range(box, _drawn(body))
+    return capture_server.do_move_range(box, _with_range_cids(box, _drawn(body)))
+
+
+def _with_section_cids(box: int, body: dict) -> dict:
+    """A Map drag names the cid of every on-hand card in the sections it moves, in the order they
+    stand (`do_move_sections`' `cid`). A body that names its own list keeps it, and a body with no
+    `first` is left for the route to refuse."""
+    if "cid" in body or body.get("first") is None:
+        return body
+    inventory = Store().read().inventory
+    sections = inventory.layout_of(box)
+    first = int(body["first"])
+    last = int(body.get("last", first))
+    slots = [at for j in range(first, last + 1) if 1 <= j <= len(sections) for at in sections[j - 1]["slots"]]
+    return dict(body, cid=[cid_at(box, at) for at in slots if inventory._on_hand(box, at)])
 
 
 def _drag_sections(box: int, body: dict) -> dict:
-    return capture_server.do_move_sections(box, _drawn(body))
+    return capture_server.do_move_sections(box, _with_section_cids(box, _drawn(body)))
 
 
 def _digests(boxes: List[int]) -> dict:
@@ -484,9 +516,7 @@ def check_section_moves(checks: Checks) -> None:
         _shelf()
         refusal(
             checks,
-            lambda: _drag_sections(
-                1, {"first": 2, "to_box": 3, "aim": {"count": 4, "first": "x", "last": "y"}}
-            ),
+            lambda: _drag_sections(1, {"first": 2, "to_box": 3, "cid": []}),
             "section_changed", "a stale aim refuses, and nothing moves",
         )
         from store import submissions as claims
@@ -509,7 +539,7 @@ def check_section_moves(checks: Checks) -> None:
     with isolated_home():
         _shelf()
         _drag_sections(1, {"first": 3, "last": 3, "to_box": 1, "before": 1})
-        capture_server.do_remove_card(1, 2, {"capture_id": None})
+        capture_server.do_remove_card(1, 2, {"cid": cid_at(1, 2)})
         checks.equal(
             _walk(1), ["o8", "o9", "o1", "o3", "o4", "o5", "o6", "o7"],
             "a mid-box delete in a box with an order keeps every other card in its place",
@@ -692,10 +722,9 @@ def check_card_moves(checks: Checks) -> None:
         refusal(
             checks,
             lambda: _drag_range(
-                1, {"indices": [3], "to_box": 1, "section_end": 3,
-                    "aim": {"count": 1, "first": "x", "last": "x"}},
+                1, {"indices": [3], "to_box": 1, "section_end": 3, "cid": ["stale-cid"]},
             ),
-            "section_changed", "a stale aim refuses a card move",
+            "card_changed", "a stale aim refuses a card move",
         )
 
     with isolated_home():
@@ -731,7 +760,7 @@ def check_delete_after_placement(checks: Checks) -> None:
         _shelf()
         _drag_range(1, {"indices": [2], "to_box": 2, "before_card": 3})
         checks.equal(_walk(2), ["m1", "m2", "o2", "m3", "m4"], "repro A: o2 stands in front of m3")
-        capture_server.do_remove_card(2, 1, {"capture_id": None})
+        capture_server.do_remove_card(2, 1, {"cid": cid_at(2, 1)})
         checks.equal(
             _walk(2), ["m2", "o2", "m3", "m4"],
             "repro A: after deleting m1, o2 still stands in front of m3",
@@ -748,7 +777,7 @@ def check_delete_after_placement(checks: Checks) -> None:
         _drag_range(1, {"indices": [5, 6], "to_box": 2, "section_end": 2})
         _drag_range(2, {"indices": [3], "to_box": 2, "before_card": 1})
         before = _walk(2)
-        capture_server.do_remove_card(2, 2, {"capture_id": None})
+        capture_server.do_remove_card(2, 2, {"cid": cid_at(2, 2)})
         checks.equal(
             _walk(2), [name for name in before if name != "m2"],
             "repro B: a delete after two placements keeps every other card in its place",
@@ -971,7 +1000,7 @@ def check_divider_keeps_departed_after_it(checks: Checks) -> None:
             # start, so it goes through `divider_index` and not through the stored key.
             snapshot.inventory.set_sections(1, [1, 7])
         for index in (2, 4, 5):
-            capture_server.do_mark_sold(1, index, {})
+            capture_server.do_mark_sold(1, index, {"cid": cid_at(1, index)})
 
         capture_server.do_put_box(1, {"sections": [1, 3]})
 
@@ -1014,7 +1043,7 @@ def check_delete_keeps_dividers(checks: Checks) -> None:
                     master.Card(box=1, index=index, cid=fake_cid(f"plain-{index}"), name=f"c{index}")
                 )
             snapshot.inventory.set_sections(1, [1, 5])
-        capture_server.do_remove_card(1, 3, {"capture_id": None})
+        capture_server.do_remove_card(1, 3, {"cid": cid_at(1, 3)})
         checks.equal(
             (_label(1, "c5"), _label(1, "c4")),
             ("Plain, Section 2, Card 1", "Plain, Section 1, Card 3"),
@@ -1037,7 +1066,7 @@ def check_delete_keeps_dividers(checks: Checks) -> None:
     with isolated_home():
         _shelf()
         _drag_range(1, {"indices": [2], "to_box": 2, "section_end": 2})
-        capture_server.do_remove_card(2, 5, {"capture_id": None})
+        capture_server.do_remove_card(2, 5, {"cid": cid_at(2, 5)})
         tomb = Store().read().inventory.cards["1/2"]
         checks.equal(
             tomb.moved_to, None,
@@ -1045,7 +1074,7 @@ def check_delete_keeps_dividers(checks: Checks) -> None:
         )
         said = None
         try:
-            capture_server.do_remove_card(1, 1, {"capture_id": None})
+            capture_server.do_remove_card(1, 1, {"cid": cid_at(1, 1)})
         except capture_server.BadRequest as caught:
             said = str(caught)
         checks.ok(
@@ -1159,7 +1188,7 @@ def check_r5_links_and_empty_sections(checks: Checks) -> None:
         moved = Store().read().inventory.cards.get("2/5")
         refusal(
             checks,
-            lambda: capture_server.do_delete_card(2, 5),
+            lambda: capture_server.do_delete_card(2, 5, cid_at(2, 5)),
             "capture_built_on",
             "the capture undo refuses a moved card, so it cannot delete it",
         )
@@ -1174,7 +1203,7 @@ def check_r5_links_and_empty_sections(checks: Checks) -> None:
         _shelf()
         _drag_range(1, {"indices": [2], "to_box": 2, "section_end": 2})
         try:
-            capture_server.do_remove_card(2, 5, {"capture_id": None})
+            capture_server.do_remove_card(2, 5, {"cid": cid_at(2, 5)})
         except capture_server.BadRequest as caught:
             checks.ok(False, "Manage box's remove takes out the moved card", str(caught))
         capture_server.do_capture(capture_payload(2))
@@ -1333,15 +1362,15 @@ def _fuzz_dividers(seeds, rounds, sections=False):
                         aim = aim_at(dst, _divs(dst)[k - 1])
                         stale(dst)
                         at = _where(Store().read().inventory, cid)
-                        capture_server.do_move_cards(b, dict(to_box=dst, indices=[at], **aim))
+                        capture_server.do_move_cards(b, dict(to_box=dst, indices=[at], cid=[cid_at(b, at)], **aim))
                         drop(b, cid)
                         phys[dst][k - 1].append(cid)
                     elif kind in ("sell", "sell_undo") and cards(b):
                         cid = rng.choice(cards(b))
                         at = _where(inv, cid)
-                        capture_server.do_mark_sold(b, at, dict())
+                        capture_server.do_mark_sold(b, at, dict(dict(cid=cid_at(b, at)), cid=cid_at(b, at)))
                         if kind == "sell_undo":
-                            capture_server.do_mark_sold(b, at, dict(undo=True))
+                            capture_server.do_mark_sold(b, at, dict(dict(undo=True, cid=cid_at(b, at)), cid=cid_at(b, at)))
                         else:
                             drop(b, cid)
                     elif kind == "S":
@@ -1359,7 +1388,7 @@ def _fuzz_dividers(seeds, rounds, sections=False):
                         phys[b].pop()
                     elif kind == "move" and b != dst and cards(b):
                         cid = rng.choice(cards(b))
-                        capture_server.do_move_cards(b, dict(to_box=dst, **back_of(dst), indices=[_where(inv, cid)]))
+                        capture_server.do_move_cards(b, dict(to_box=dst, **back_of(dst), indices=[_where(inv, cid)], cid=[cid]))
                         drop(b, cid)
                         phys[dst][-1].append(cid)
                     elif kind == "range" and cards(b):
@@ -1390,15 +1419,15 @@ def _fuzz_dividers(seeds, rounds, sections=False):
                     elif kind == "remove" and cards(b):
                         cid = rng.choice(cards(b))
                         at = _where(inv, cid)
-                        aim = inv.cards[master.position_key(b, at)].capture_id
-                        capture_server.do_remove_card(b, at, dict(capture_id=aim))
+                        aim = inv.cards[master.position_key(b, at)].cid
+                        capture_server.do_remove_card(b, at, dict(dict(cid=aim), cid=cid_at(b, at)))
                         drop(b, cid)
                     elif kind == "capture_undo":
                         newest = inv.next_index(b) - 1
                         card = inv.cards.get(master.position_key(b, newest))
                         if card is None or card.cid not in cards(b):
                             continue
-                        capture_server.do_delete_card(b, newest)
+                        capture_server.do_delete_card(b, newest, cid_at(b, newest))
                         drop(b, card.cid)
                     else:
                         continue
@@ -1458,10 +1487,10 @@ def check_divider_anchor(checks: Checks) -> None:
                 cap(1)
             capture_server.do_open_section(1, dict())
             if how == "remove":
-                aim = Store().read().inventory.cards["1/3"].capture_id
-                capture_server.do_remove_card(1, 3, dict(capture_id=aim))
+                aim = Store().read().inventory.cards["1/3"].cid
+                capture_server.do_remove_card(1, 3, dict(dict(cid=aim), cid=cid_at(1, 3)))
             else:
-                capture_server.do_delete_card(1, 3)
+                capture_server.do_delete_card(1, 3, cid_at(1, 3))
             cap(1)
             checks.equal(
                 [n for _, n in _sections(1)], [2, 1],
@@ -1476,7 +1505,7 @@ def check_divider_anchor(checks: Checks) -> None:
         capture_server.do_open_section(1, dict())
         for _ in range(3):
             cap(1)
-        capture_server.do_mark_sold(1, 1, dict())
+        capture_server.do_mark_sold(1, 1, dict(dict(cid=cid_at(1, 1)), cid=cid_at(1, 1)))
         stored = list(Store().read().inventory.box(1).sections)
         made = capture_server.do_open_section(1, dict())["sections"][-1]
         capture_server.do_close_section(1, str(made))
@@ -1563,7 +1592,7 @@ def check_divider_anchor(checks: Checks) -> None:
             cap(1)
         cap(2)
         _drag_range(1, dict(indices=[5], to_box=1, before_card=1))
-        capture_server.do_move_cards(2, dict(to_box=1, **back_of(1), indices=[1]))
+        capture_server.do_move_cards(2, dict(to_box=1, **back_of(1), indices=[1], cid=[cid_at(2, 1)]))
         capture_server.do_open_section(1, dict())
 
         def unmove():
@@ -1733,7 +1762,7 @@ def check_capture_into_section(checks: Checks) -> None:
                 (float(new_div), 3, 1),
                 "I4: the first card into an empty middle section takes the divider's own key",
             )
-            capture_server.do_delete_card(1, body["index"])
+            capture_server.do_delete_card(1, body["index"], cid_at(1, body["index"]))
         else:
             checks.ok(False, "I4: the first card into an empty middle section is taken", repr(caught))
         _, caught = _attempt(lambda: capture_server.do_close_section(1, new_div))
@@ -1859,7 +1888,7 @@ def check_capture_into_section(checks: Checks) -> None:
         _, body = capture_server.do_capture(capture_payload(1, **aim_at(1, empty)))
         keys = {i: k for i, k in _keys(1).items() if i != body["index"]}
         stored = list(Store().read().inventory.sections_for(1))
-        _, caught = _attempt(lambda: capture_server.do_delete_card(1, body["index"]))
+        _, caught = _attempt(lambda: capture_server.do_delete_card(1, body["index"], cid_at(1, body["index"])))
         checks.equal(
             (caught, _keys(1), list(Store().read().inventory.sections_for(1))),
             (None, keys, stored),
@@ -1881,14 +1910,14 @@ def check_capture_into_section(checks: Checks) -> None:
         inv = Store().read().inventory
         mover = inv.cards["2/1"]
         answer, caught = _attempt(lambda: capture_server.do_move_card(
-            2, 1, dict(capture_id=mover.capture_id, to_box=1, **aim_at(1, _divs(1)[1]))))
+            2, 1, dict(dict(cid=mover.cid, to_box=1, **aim_at(1, _divs(1)[1])), cid=cid_at(2, 1))))
         checks.equal(
             (caught, _labels(Store().read().inventory, 1).get(mover.cid)), (None, (2, 4)),
             "I12: a card moved into section 2 of 3 goes to the tail of section 2",
         )
         checks.equal([n for _, n in _sections(1)], [3, 4, 3], "I12: and sections 1 and 3 keep 3")
         # I13: the undo of a move into a middle section. The divider behind it was there.
-        _, caught = _attempt(lambda: capture_server.do_move_card(2, 1, dict(undo=True)))
+        _, caught = _attempt(lambda: capture_server.do_move_card(2, 1, dict(dict(undo=True), cid=cid_at(2, 1))))
         checks.ok(
             caught is None and [n for _, n in _sections(1)] == [3, 3, 3],
             "I13: a move into section 2 of 3 can be undone: section 3's divider was already "
@@ -1897,7 +1926,7 @@ def check_capture_into_section(checks: Checks) -> None:
         )
         cids = [Store().read().inventory.cards[f"2/{i}"].cid for i in (2, 3)]
         _, caught = _attempt(lambda: capture_server.do_move_cards(
-            2, dict(to_box=1, indices=[2, 3], **aim_at(1, _divs(1)[0]))))
+            2, dict(to_box=1, indices=[2, 3], cid=cids, **aim_at(1, _divs(1)[0]))))
         labels = _labels(Store().read().inventory, 1)
         checks.equal(
             (caught, [labels.get(c) for c in cids]), (None, [(1, 4), (1, 5)]),
@@ -1905,7 +1934,7 @@ def check_capture_into_section(checks: Checks) -> None:
         )
         checks.raises(
             master.SectionGone,
-            lambda: capture_server.do_move_cards(1, dict(to_box=3, indices=[1], **aim_at(3, "41"))),
+            lambda: capture_server.do_move_cards(1, dict(to_box=3, indices=[1], cid=[cid_at(1, 1)], **aim_at(3, "41"))),
             "I12: a move aimed at a section the box does not have is refused",
         )
         checks.equal(
@@ -1913,16 +1942,16 @@ def check_capture_into_section(checks: Checks) -> None:
             "I12: and the card did not move",
         )
         # THE OWNER'S RULING: "i need to specify where it goes there no auto default".
-        aim = Store().read().inventory.cards["1/1"].capture_id
+        aim = Store().read().inventory.cards["1/1"].cid
         refusal(
             checks,
-            lambda: capture_server.do_move_card(1, 1, dict(capture_id=aim, to_box=3)),
+            lambda: capture_server.do_move_card(1, 1, dict(dict(cid=aim, to_box=3), cid=cid_at(1, 1))),
             "section_required",
             "I12: a Move to box that names no section is refused: a move has no default place",
         )
         refusal(
             checks,
-            lambda: capture_server.do_move_cards(1, dict(to_box=3, indices=[1])),
+            lambda: capture_server.do_move_cards(1, dict(to_box=3, indices=[1], cid=[cid_at(1, 1)])),
             "section_required",
             "I12: and so is a move of ticked cards that names no section",
         )
@@ -1986,11 +2015,11 @@ def check_capture_into_section(checks: Checks) -> None:
             master.SectionGone, lambda: capture_server.do_open_section(1, stale_s),
             "and so is an S after section 2 aimed before the re-space",
         )
-        aim2 = Store().read().inventory.cards["2/1"].capture_id
+        aim2 = Store().read().inventory.cards["2/1"].cid
         checks.raises(
             master.SectionGone,
             lambda: capture_server.do_move_card(
-                2, 1, dict(capture_id=aim2, to_box=1, **stale_move)),
+                2, 1, dict(dict(cid=aim2, to_box=1, **stale_move), cid=cid_at(2, 1))),
             "and so is a Move to box aimed before the re-space",
         )
         inv = Store().read().inventory
@@ -2030,20 +2059,21 @@ def check_capture_into_section(checks: Checks) -> None:
         refusal(
             checks,
             lambda: capture_server.do_move_range(
-                2, {"indices": [1], "to_box": 1, "section_end": 3, "layout_token": drawn}),
+                2, _with_range_cids(2, {"indices": [1], "to_box": 1, "section_end": 3, "layout_token": drawn})),
             "section_gone",
             "a Map drag read before a mid-box S is refused, not dropped into the new section",
         )
         refusal(
             checks,
             lambda: capture_server.do_move_sections(
-                2, {"first": 1, "to_box": 1, "before": 3, "layout_token": drawn}),
+                2, _with_section_cids(2, {"first": 1, "to_box": 1, "before": 3, "layout_token": drawn})),
             "section_gone",
             "and so is a Map section move read before it",
         )
         refusal(
             checks,
-            lambda: capture_server.do_move_range(2, {"indices": [1], "to_box": 1, "section_end": 3}),
+            lambda: capture_server.do_move_range(
+                2, _with_range_cids(2, {"indices": [1], "to_box": 1, "section_end": 3})),
             "layout_token_required",
             "a Map drag into a box with sections that sends no token is refused",
         )
@@ -2097,8 +2127,8 @@ def check_capture_into_section(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(1))
         mover = Store().read().inventory.cards["1/1"]
         capture_server.do_move_card(
-            1, 1, dict(capture_id=mover.capture_id, to_box=2, **aim_at(2, _divs(2)[0])))
-        _, caught = _attempt(lambda: capture_server.do_move_card(1, 1, dict(undo=True)))
+            1, 1, dict(dict(cid=mover.cid, to_box=2, **aim_at(2, _divs(2)[0])), cid=cid_at(1, 1)))
+        _, caught = _attempt(lambda: capture_server.do_move_card(1, 1, dict(dict(undo=True), cid=cid_at(1, 1))))
         checks.ok(
             caught is None,
             "a move into the section before an empty last section can be undone: that "
@@ -2112,10 +2142,10 @@ def check_capture_into_section(checks: Checks) -> None:
         capture_server.do_capture(capture_payload(2))
         mover = Store().read().inventory.cards["2/1"]
         capture_server.do_move_card(
-            2, 1, dict(capture_id=mover.capture_id, to_box=1, **aim_at(1, _divs(1)[1])))
+            2, 1, dict(dict(cid=mover.cid, to_box=1, **aim_at(1, _divs(1)[1])), cid=cid_at(2, 1)))
         capture_server.do_open_section(1, dict(**after_at(1, _divs(1)[1])))
         refusal(
-            checks, lambda: capture_server.do_move_card(2, 1, dict(undo=True)),
+            checks, lambda: capture_server.do_move_card(2, 1, dict(dict(undo=True), cid=cid_at(2, 1))),
             "move_built_on",
             "a move whose card got a new divider behind it after the move cannot be undone",
         )
@@ -2263,7 +2293,7 @@ def check_layout_batch(checks: Checks) -> None:
         digests = _digests([1, 2])
         # A card sold out of the section a queued move targets, after the draft was read: the
         # layout_token of box 1 is again unchanged, and the digest must still catch it.
-        capture_server.do_mark_sold(1, 4, {})
+        capture_server.do_mark_sold(1, 4, {"cid": cid_at(1, 4)})
         refusal(
             checks,
             lambda: capture_server.do_move_sections_batch({
@@ -2313,7 +2343,7 @@ def check_layout_batch(checks: Checks) -> None:
     with isolated_home():
         _shelf()
         digests = _digests([1, 2])
-        capture_server.do_remove_card(1, 4, {"capture_id": None})
+        capture_server.do_remove_card(1, 4, {"cid": cid_at(1, 4)})
         error = None
         try:
             capture_server.do_move_sections_batch({
@@ -2332,7 +2362,7 @@ def check_layout_batch(checks: Checks) -> None:
     with isolated_home():
         _shelf()
         digests = _digests([1, 2])
-        capture_server.do_remove_card(2, 1, {"capture_id": None})
+        capture_server.do_remove_card(2, 1, {"cid": cid_at(2, 1)})
         refusal(
             checks,
             lambda: capture_server.do_move_sections_batch({
@@ -2352,7 +2382,11 @@ def check_layout_batch(checks: Checks) -> None:
         body = capture_server.do_move_sections_batch({
             "digests": digests,
             "moves": [
-                {"kind": "range", "box": 1, "indices": [5, 6], "to_box": 2, "before_card": 2},
+                {
+                    "kind": "range", "box": 1, "indices": [5, 6],
+                    "cid": [cid_at(1, 5), cid_at(1, 6)],
+                    "to_box": 2, "before_card": {"index": 2, "cid": cid_at(2, 2)},
+                },
                 {"kind": "section", "box": 1, "first": 3, "last": 3, "to_box": 1, "before": 1},
             ],
         })
@@ -2384,17 +2418,87 @@ def check_layout_batch(checks: Checks) -> None:
             lambda: capture_server.do_move_sections_batch({
                 "digests": digests,
                 "moves": [
-                    {"kind": "range", "box": 1, "indices": [5, 6], "to_box": 2, "before_card": 2},
-                    {"kind": "range", "box": 1, "indices": [99], "to_box": 2, "before_card": 1},
+                    {
+                        "kind": "range", "box": 1, "indices": [5, 6],
+                        "cid": [cid_at(1, 5), cid_at(1, 6)],
+                        "to_box": 2, "before_card": {"index": 2, "cid": cid_at(2, 2)},
+                    },
+                    {
+                        "kind": "range", "box": 1, "indices": [99],
+                        "cid": [cid_at(1, 99)],
+                        "to_box": 2, "before_card": {"index": 1, "cid": cid_at(2, 1)},
+                    },
                 ],
             }),
-            "range_invalid",
-            "a mixed draft whose second range names a card not on hand refuses whole",
+            "card_not_found",
+            "a mixed draft whose second range names an empty place refuses whole, the aim answering first",
         )
         checks.equal(
             {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)},
             before,
             "ALL OR NOTHING over a range too: the first queued range's own effect did not survive",
+        )
+
+    with isolated_home():
+        _shelf()
+        # A card no longer on hand keeps its cid, so the aim answers it as the card it is, and
+        # the range then refuses it as not on hand (range_invalid). Retired before the snapshot,
+        # so the refusal is the only thing that moved.
+        with Store().write() as snapshot:
+            snapshot.inventory.retire("1/7", "damaged")
+        before = {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)}
+        digests = _digests([1, 2])
+        refusal(
+            checks,
+            lambda: capture_server.do_move_sections_batch({
+                "digests": digests,
+                "moves": [
+                    {
+                        "kind": "range", "box": 1, "indices": [5, 6],
+                        "cid": [cid_at(1, 5), cid_at(1, 6)],
+                        "to_box": 2, "before_card": {"index": 2, "cid": cid_at(2, 2)},
+                    },
+                    {
+                        "kind": "range", "box": 1, "indices": [7],
+                        "cid": [cid_at(1, 7)],
+                        "to_box": 2, "before_card": {"index": 1, "cid": cid_at(2, 1)},
+                    },
+                ],
+            }),
+            "range_invalid",
+            "a mixed draft whose second range names a card that is not on hand refuses whole",
+        )
+        checks.equal(
+            {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)},
+            before,
+            "ALL OR NOTHING when the refused card is sold or retired: the first range did not survive",
+        )
+
+    with isolated_home():
+        _shelf()
+        before = {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)}
+        # The draft drew box 1 only. A section step in box 2 has no digest to check against, so the
+        # draft refuses whole, naming the box as one the map never drew (not a cards-changed refusal).
+        digests = _digests([1])
+        caught = checks.raises(
+            capture_server.BadRequest,
+            lambda: capture_server.do_move_sections_batch({
+                "digests": digests,
+                "moves": [{"kind": "section", "box": 2, "first": 1, "last": 1, "to_box": 2, "before": 2}],
+            }),
+            "a section step from a box the draft never drew refuses the whole draft",
+        )
+        checks.ok(
+            caught is not None
+            and getattr(caught, "code", None) == "draft_stale"
+            and "was not on the map as drawn" in str(caught),
+            "as `draft_stale`, and the sentence says the box was not on the map as drawn",
+            f"got {caught!r}",
+        )
+        checks.equal(
+            {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)},
+            before,
+            "and nothing was moved: the step in the box the map never drew did not run",
         )
 
 
@@ -2642,15 +2746,394 @@ def check_s_refuses_empty_last_section(checks: Checks) -> None:
             capture_server.do_open_section(1, dict())
             cap(1)
             if how == "sold":
-                capture_server.do_mark_sold(1, 4, dict())
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid_at(1, 4)))
             else:
-                capture_server.do_retire(1, 4, dict(reason="lost"))
+                capture_server.do_retire(1, 4, dict(dict(reason="lost"), cid=cid_at(1, 4)))
             before = sections()
             checks.equal(
                 press_s(), "SectionEmpty",
                 f"the only card behind the last divider is {how}: S refuses, the section is empty",
             )
             checks.equal(sections(), before, "and writes no second divider")
+
+
+def _serve_divider_routes():
+    """A `CaptureServer` on a thread, for the divider DELETE over the wire: `(httpd, thread, port)`."""
+    httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    return httpd, thread, httpd.server_address[1]
+
+
+def _delete_divider(port, box: int, div, marker: bool = True):
+    """`DELETE /boxes/<box>/sections?div=<div>`, with `&leaving=1` when `marker` is set: the
+    query the Capture screen sends when it leaves a box (D010, "Leaving a box drops an empty
+    last section no card was ever in"). `(status, body, headers)`."""
+    query = f"div={div}" + ("&leaving=1" if marker else "")
+    return http_request(port, "DELETE", f"/boxes/{box}/sections?{query}")
+
+
+def _move_before_the_close(how: str, cid: str):
+    """The change a race row makes just before `do_close_section` takes its write lock."""
+    def move():
+        if how == "moved within the box before the close":
+            capture_server.do_move_range(1, _with_range_cids(1, dict(
+                indices=[4], to_box=1, section_end=1,
+                layout_token=Store().read().inventory.layout_token(1))))
+        elif how == "moved out before the close":
+            capture_server.do_move_cards(
+                1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid]))
+    return move
+
+
+def _delete_divider_after_change(box: int, made, gap):
+    """DELETE the divider with `gap` run once, on entry to the first write lock the close takes.
+    The history read happens under that lock, after `gap` has run, so the read sees `gap`'s write."""
+    store_cls = type(Store())
+    real_write = store_cls.write
+    pending = [gap]
+
+    def write_after_the_gap(self, *args, **kwargs):
+        if pending:
+            pending.pop()()
+        return real_write(self, *args, **kwargs)
+
+    store_cls.write = write_after_the_gap
+    httpd, thread, port = _serve_divider_routes()
+    try:
+        return _delete_divider(port, box, made)
+    finally:
+        store_cls.write = real_write
+        httpd.shutdown()
+        thread.join(timeout=5)
+
+
+def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
+    """D010: leaving a box drops its empty last section only on proof that nothing was written to
+    the box after S added the divider. A departed record still holds its slot, so a sale, a move
+    out, or a move within the box keeps the section. A later history line of the box keeps it too,
+    even when no card is left behind the divider: a capture undone, a removal, or a move or a
+    section move and its undo. The screen asks with `leaving=1`, and the store refuses 409
+    `divider_built_on`. Without the marker the route keeps U's own rule, so U still removes a
+    divider a sale emptied."""
+    checks.note("")
+    checks.note("LEAVING A BOX - a divider with a record ever behind it stays")
+
+    def cap(box):
+        capture_server.do_capture(capture_payload(box))
+
+    # The rows in `empty_last` press S with no card behind the divider, so the section is empty when
+    # the leave is sent. Their history line after S is what keeps it: a move in and its undo, or a
+    # section move and its undo. Two of them bring a card in from box 2 by a move, and the third
+    # moves box 1's own card 3 into the empty section.
+    from_box_two = ("moved in, then moved back", "section moved in, then moved back")
+    empty_last = from_box_two + ("section moved within the box into the empty last section, then moved back",)
+    for how in (
+        "sold", "moved out", "moved within the box", "captured, then undone",
+        "moved out and back, then sold", "moved within the box and back, then sold",
+        "removed in Manage box", *empty_last,
+    ):
+        with isolated_home():
+            capture_server.do_create_box(dict(box=1, name="A"))
+            capture_server.do_create_box(dict(box=2, name="B"))
+            for _ in range(3):
+                cap(1)
+            made = capture_server.do_open_section(1, dict())["sections"][-1]
+            cid = None
+            if how not in empty_last:
+                cap(1)  # the card that stands behind the divider
+                cid = cid_at(1, 4)
+            elif how in from_box_two:
+                cap(2)  # the card that moves in
+            if how == "sold":
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid))
+            elif how == "moved out":
+                capture_server.do_move_cards(1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid]))
+            elif how == "moved within the box":
+                # Card 4 moves within box 1, to just after card 3: it stands in front of the divider now,
+                # and the move's own history line, written after S, is what keeps the divider.
+                capture_server.do_move_range(1, _with_range_cids(1, dict(
+                    indices=[4], to_box=1, section_end=1,
+                    layout_token=Store().read().inventory.layout_token(1))))
+            elif how == "captured, then undone":
+                # U on the newest capture deletes its record, and no move names the card.
+                capture_server.do_delete_card(1, 4, cid)
+            elif how == "moved out and back, then sold":
+                # The move's own undo puts the card back, and the sale takes it off the shelf.
+                capture_server.do_move_cards(1, dict(to_box=2, **back_of(2), indices=[4], cid=[cid]))
+                capture_server.do_move_card(1, 4, dict(dict(undo=True), cid=cid))
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid))
+            elif how == "moved within the box and back, then sold":
+                # The within-box move undone with its own record, then the sale.
+                moved = capture_server.do_move_range(1, _with_range_cids(1, dict(
+                    indices=[4], to_box=1, section_end=1,
+                    layout_token=Store().read().inventory.layout_token(1))))
+                capture_server.do_undo_section_move({"move": moved["move"]})
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid))
+            elif how == "removed in Manage box":
+                # Manage box removes the one card behind the divider. Nothing undoes it.
+                capture_server.do_remove_card(1, 4, {"cid": cid})
+            elif how == "moved in, then moved back":
+                # Box 2's card lands behind box 1's divider, and the move's undo takes it out again.
+                arrived = cid_at(2, 1)
+                capture_server.do_move_cards(2, dict(to_box=1, **back_of(1), indices=[1], cid=[arrived]))
+                capture_server.do_move_card(2, 1, dict(dict(undo=True), cid=arrived))
+            elif how == "section moved in, then moved back":
+                # The same card, brought in by a section move, and the section move's undo takes it out.
+                moved = capture_server.do_move_range(2, _with_range_cids(2, dict(
+                    indices=[1], to_box=1, section_end=2,
+                    layout_token=Store().read().inventory.layout_token(1))))
+                capture_server.do_undo_section_move({"move": moved["move"]})
+            elif how == "section moved within the box into the empty last section, then moved back":
+                # Card 3 moves from section 1 into the empty last section, and the undo takes it back.
+                moved = capture_server.do_move_range(1, _with_range_cids(1, dict(
+                    indices=[3], to_box=1, section_end=2,
+                    layout_token=Store().read().inventory.layout_token(1))))
+                capture_server.do_undo_section_move({"move": moved["move"]})
+            # THE SCOPE, BEFORE THE ANSWER (P7): the divider this leave sends is still the box's
+            # last one, and a row that needs an empty section says so.
+            checks.equal(
+                float(Store().read().inventory.dividers_of(1)[-1]), float(made),
+                f"scope, with its one card {how}: the divider the leave sends is still the box's last one",
+            )
+            if how in empty_last:
+                checks.equal(
+                    Store().read().inventory.layout_of(1)[-1]["slots"], [],
+                    f"scope, with its one card {how}: the last section holds no card when the leave is sent",
+                )
+            stored = list(Store().read().inventory.box(1).sections)
+            httpd, thread, port = _serve_divider_routes()
+            try:
+                status, body, _ = _delete_divider(port, 1, made)
+            finally:
+                httpd.shutdown()
+                thread.join(timeout=5)
+            checks.equal(
+                (status, error_code(body)), (409, "divider_built_on"),
+                f"leaving a box after S, with its one card {how}: the drop is refused, so the section stays",
+            )
+            checks.equal(
+                list(Store().read().inventory.box(1).sections), stored,
+                f"and the divider stays, the card {how}",
+            )
+
+    with isolated_home():
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            cap(1)
+        made = capture_server.do_open_section(1, dict())["sections"][-1]
+        cap(1)
+        capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid_at(1, 4)))
+        httpd, thread, port = _serve_divider_routes()
+        try:
+            status, _, _ = _delete_divider(port, 1, made, marker=False)
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        checks.equal(
+            status, 200,
+            "control: U without the leaving marker keeps its own rule, so a sale behind S's divider does not stop it",
+        )
+
+    with isolated_home():
+        # The pin of U's undeclared case through the leaving route: S on an undeclared box, then
+        # leaving it, returns the box to `[]`, not to the `[1]` a bare S layout would leave.
+        capture_server.do_create_box(dict(box=2, name="B"))
+        cap(2)
+        made = capture_server.do_open_section(2, dict())["sections"][-1]
+        httpd, thread, port = _serve_divider_routes()
+        try:
+            status, body, _ = _delete_divider(port, 2, made)
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        checks.equal(
+            (status, json.loads(body).get("sections")), (200, []),
+            "S on an undeclared box, then leaving it: the drop returns the box to no declared sections, `[]`",
+        )
+
+    # A CHANGE JUST BEFORE THE CLOSE. A card that stood behind the divider and is moved within the
+    # box, or out of it, just before the close takes its write lock must still refuse the drop as
+    # its place stands after that move. The controls leave the card where the write itself sees
+    # it: moved out, where its tombstone is the slot the write reads, or left alone. These rows do
+    # not show that the history read sits under the write lock: a read taken before the lock gives
+    # the same verdict on them.
+    for how in ("moved within the box before the close", "moved out before the close", "nothing moves before the close"):
+        with isolated_home():
+            capture_server.do_create_box(dict(box=1, name="A"))
+            capture_server.do_create_box(dict(box=2, name="B"))
+            for _ in range(3):
+                cap(1)
+            made = capture_server.do_open_section(1, dict())["sections"][-1]
+            cap(1)
+            status, body, _ = _delete_divider_after_change(
+                1, made, _move_before_the_close(how, cid_at(1, 4)))
+            checks.equal(
+                (status, error_code(body)), (409, "divider_built_on"),
+                f"a card behind the divider, {how}: the drop refuses, as a read after the move sees the card's place",
+            )
+
+    # A DIVIDER KEY REUSED. The first S makes a divider at card 4, and a capture lands behind it.
+    # Manage box removes that card, and U takes the divider out. A second S makes a divider with
+    # the same key. Nothing in the box was written after that second S, so leaving the box drops
+    # the new empty section. The clock is synthetic, so each write's stamp is fixed. The proof
+    # reads the order the writes ran in, not the stamps. (A capture undo is not used here: it
+    # answers only inside the open sitting, which reads the real clock.)
+    ticks = itertools.count()
+    start = datetime(2026, 12, 20, 3, 0, 0, tzinfo=timezone.utc)
+
+    def stamp() -> str:
+        return (start + timedelta(seconds=next(ticks))).isoformat(timespec="milliseconds")
+
+    def last_section_on_hand(box: int) -> list:
+        """The cards on hand in the box's last section. A departed record still holds its slot."""
+        inventory = Store().read().inventory
+        return [at for at in inventory.layout_of(box)[-1]["slots"] if inventory._on_hand(box, at)]
+
+    def leave_last(box: int) -> Tuple[int, str]:
+        """The Capture screen leaving `box`: DELETE its last divider with `leaving=1`. `(status, body)`."""
+        div = master.divider_key(Store().read().inventory.dividers_of(box)[-1])
+        httpd, thread, port = _serve_divider_routes()
+        try:
+            status, body, _ = _delete_divider(port, box, div)
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        return status, body
+
+    def reused_divider_key(then_insert: bool) -> None:
+        """The first S makes a divider at card 4, and a capture lands behind it. Manage box removes
+        that card, and U takes the divider out. A second S makes a divider with the same key.
+        `then_insert` also moves box 2's card into box 1's first section, a write made to the box
+        after the second S. Runs under the caller's home and clock."""
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            cap(1)
+        first = capture_server.do_open_section(1, dict())["sections"][-1]
+        cap(1)
+        capture_server.do_remove_card(1, 4, {"cid": cid_at(1, 4)})
+        httpd, thread, port = _serve_divider_routes()
+        try:
+            status, _, _ = _delete_divider(port, 1, first, marker=False)
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        checks.equal(status, 200, "setup: U takes the first divider out once its card is gone")
+        second = capture_server.do_open_section(1, dict())["sections"][-1]
+        checks.equal(float(second), float(first), "scope: the second S makes the same divider key the first one had")
+        if then_insert:
+            capture_server.do_create_box(dict(box=2, name="B"))
+            cap(2)
+            capture_server.do_move_range(2, _with_range_cids(2, dict(
+                indices=[1], to_box=1, before_card=1,
+                layout_token=Store().read().inventory.layout_token(1),
+            )))
+        checks.equal(last_section_on_hand(1), [], "scope: the new last section holds no card when the leave is sent")
+
+    with isolated_home(), mock.patch.object(master, "now", stamp):
+        reused_divider_key(then_insert=False)
+        status, body = leave_last(1)
+        checks.equal(
+            (status, json.loads(body).get("sections")), (200, []),
+            "a divider key reused after U then S: the new empty section goes, as nothing in the box was written after this S",
+        )
+
+    # KEEP ROWS. Each leave below follows a change to the box after its card left. The drop
+    # needs the box to hold nothing since the divider was made, so each of these keeps the section.
+    with isolated_home():
+        # Reorder: the card behind the middle divider is removed, leaving that section empty, and the
+        # last section moves in front of it, so the emptied section is last again. (A move to the
+        # near end drops an emptied last section, so the emptied one must not move.)
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            cap(1)
+        capture_server.do_open_section(1, dict())
+        cap(1)
+        capture_server.do_open_section(1, dict())
+        cap(1)
+        capture_server.do_remove_card(1, 4, {"cid": cid_at(1, 4)})
+        _drag_sections(1, {"first": 3, "last": 3, "to_box": 1, "before": 2})
+        checks.equal(len(Store().read().inventory.layout_of(1)), 3, "scope: three sections after the reorder")
+        checks.equal(last_section_on_hand(1), [], "scope: the reordered last section holds no card")
+        status, body = leave_last(1)
+        checks.equal(
+            (status, error_code(body)), (409, "divider_built_on"),
+            "sections reordered in one box after the only card left: the drop is refused, so the section stays",
+        )
+
+    for how in ("sold", "captured, then undone"):
+        with isolated_home():
+            # The merge carries the emptied last section into box 2, and the leave is box 2's.
+            capture_server.do_create_box(dict(box=1, name="A"))
+            capture_server.do_create_box(dict(box=2, name="B"))
+            for _ in range(3):
+                cap(1)
+            capture_server.do_open_section(1, dict())
+            cap(1)
+            if how == "sold":
+                capture_server.do_mark_sold(1, 4, dict(dict(), cid=cid_at(1, 4)))
+            else:
+                capture_server.do_delete_card(1, 4, cid_at(1, 4))
+            _drag_sections(1, {"first": 1, "last": 2, "to_box": 2})
+            checks.equal(len(Store().read().inventory.dividers_of(2)), 2, f"scope, after {how}: the merge carries both dividers")
+            checks.equal(last_section_on_hand(2), [], f"scope, after {how}: the merged last section holds no card")
+            status, body = leave_last(2)
+            checks.equal(
+                (status, error_code(body)), (409, "divider_built_on"),
+                f"a box merged into another after a card {how}: the drop is refused, so the section stays",
+            )
+
+    with isolated_home():
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            cap(1)
+        # A fraction under card 3's key makes the next divider a fraction too, so the re-space
+        # has a key to renumber. Without it every key is already whole, and nothing moves.
+        with Store().write() as snapshot:
+            snapshot.inventory.cards[master.position_key(1, 3)].order = 3 - 5e-4
+        capture_server.do_open_section(1, dict())
+        cap(1)
+        capture_server.do_delete_card(1, 4, cid_at(1, 4))
+        checks.ok(_force_respace(1), "scope: the re-space moves the box's divider keys")
+        checks.equal(last_section_on_hand(1), [], "scope: the re-spaced last section holds no card")
+        status, body = leave_last(1)
+        checks.equal(
+            (status, error_code(body)), (409, "divider_built_on"),
+            "a capture undone, then a re-space: the drop is refused, so the section stays",
+        )
+
+    with isolated_home(), mock.patch.object(master, "now", stamp):
+        reused_divider_key(then_insert=True)
+        status, body = leave_last(1)
+        checks.equal(
+            (status, error_code(body)), (409, "divider_built_on"),
+            "a Manage box card insert elsewhere after a new divider on an old key: the drop is refused, so the section stays",
+        )
+
+
+def check_leaving_box_drops_typed_ahead(checks: Checks) -> None:
+    """D010: "A divider typed ahead in Manage box also goes." A divider past the card count,
+    with no card ever behind it, is an empty last section that S never made. Leaving the box
+    takes it out, as the S-made one goes."""
+    checks.note("")
+    checks.note("LEAVING A BOX - a divider typed ahead in Manage box, with no card behind it, goes")
+    with isolated_home():
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(1))
+        capture_server.do_put_box(1, dict(sections=[1, 6]))
+        httpd, thread, port = _serve_divider_routes()
+        try:
+            status, body, _ = _delete_divider(port, 1, 6)
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        # `[]` and `[1]` are both one section (D010: the front divider is every box's own), and
+        # the store writes `[]`. The typed divider at 6 is what the drop must take out.
+        checks.equal(
+            (status, json.loads(body).get("sections")), (200, []),
+            "a divider at card 6 on a three-card box, no card behind it: leaving the box takes it out",
+        )
 
 
 CHECKS = (
@@ -2661,5 +3144,22 @@ CHECKS = (
     check_delete_keeps_dividers, check_merge_speed,
     check_r5_links_and_empty_sections, check_divider_anchor, check_capture_into_section,
     check_layout_batch, check_move_receipt_lines, check_empty_section_starts,
-    check_s_refuses_empty_last_section,
+    check_s_refuses_empty_last_section, check_leaving_box_keeps_a_card_behind,
+    check_leaving_box_drops_typed_ahead,
 )
+
+
+if __name__ == "__main__":
+    # One check by name, for a red run: `python3 -m harness.tests.t7_box_map <check_name>`.
+    # The harness runs every check in CHECKS; this runs the named one under a throwaway home,
+    # and exits 1 when one of its assertions fails.
+    import sys
+
+    _checks = Checks()
+    with isolated_home():
+        globals()[sys.argv[1]](_checks)
+    for line in _checks.lines:
+        # A FAIL line starts at column 0, where a red run's classifier reads it as an assertion.
+        print(line.lstrip() if line.lstrip().startswith("FAIL") else line)
+    print(f"{_checks.failures} failed")
+    sys.exit(1 if _checks.failures else 0)

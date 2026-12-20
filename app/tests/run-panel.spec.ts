@@ -2203,7 +2203,8 @@ for (const refusal of [
        re-use the previous export and look exactly like the fetch had worked. */
     expect(wire.filter((row) => row.path.endsWith('/join'))).toHaveLength(0)
 
-    await expect(page.locator('.run-result-refused button')).toHaveCount(0)
+    /* An expired sign-in draws Use Chrome's Sign-in beside the refusal (`app/src/SignIn.tsx`); no other refusal does. */
+    await expect(page.locator('.run-result-refused button')).toHaveCount(refusal.code === 'tcg_session_expired' ? 1 : 0)
     await expect(page.getByRole('button', { name: /Fetch anyway/ })).toHaveCount(0)
   })
 }
@@ -2965,7 +2966,7 @@ test('the release names its receipt and confirms, and the page does not move und
   })
 
   const panel = page.locator('.claims')
-  /* THE THREE THINGS D118 ACTUALLY FLOORS, measured the way `inventory.spec.ts` measures them
+  /* THE THREE THINGS D313 ACTUALLY FLOORS, measured the way `inventory.spec.ts` measures them
      for `Mark sold`: the panel does not change height, the page does not change height, and
      the page does not scroll. Those are the three whose violation moved 25 elements 156px, and
      they are the three this panel's shape controls.
@@ -3782,7 +3783,7 @@ test('a fresh opening is the free read again, whatever was picked last time', as
  *  straddle that frame ends on the panel, `click` fires on the common ancestor, and the sheet stays.
  *  Measured on the rig: panel height 452 to 672, `Close` y 155.6 to 45.6, 171ms after the pick.
  *  THE ROUTE IS HELD, NOT THROTTLED: the preview lands exactly when the case releases it (a late
- *  read moves nothing; D118, the frame holds the box). */
+ *  read moves nothing; D313, the frame holds the box). */
 async function holdPreview(page: Page) {
   let release!: () => void
   const held = new Promise<void>((done) => {

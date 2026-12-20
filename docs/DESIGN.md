@@ -439,9 +439,10 @@ A screen wraps that phrase in `KeyHint` instead.
 
 **Ask first, or undo after** (UX-099). A press that cannot be undone asks first, in a
 `ConfirmSheet` that names the count. A press that can be undone acts at once, and its receipt
-toast carries Undo. No press does both. No destructive press does neither.
+toast carries Undo. No press does both, except a one-card price change, which asks first and then
+offers Undo (D273, one press sends listings live). No destructive press does neither.
 
-**The answer to a press lands where the press was** (D118, UX-058). A screen that answers in
+**The answer to a press lands where the press was** (D313, UX-058). A screen that answers in
 place passes `status` to `Page`. The status slot is at least one notice high, full or empty, so
 a one-line answer moves nothing. A longer answer grows the slot, and the sentence is never cut. A notice appearing is a change of state, not a press moving the page. "What the server said"
 opens over the page, the full width of the notice, inside the gutter.
@@ -473,7 +474,7 @@ and `--bn-10` 64.
 Deliberate values, pinned under `off_scale`:
 
 - 1px: hairline nudges and stacked-text gaps.
-- -9px and -11px: thumb-floor hit pads, D118 (stable press).
+- -9px and -11px: thumb-floor hit pads, D313 (stable press).
 - 104px: room reserved for a button inside a field.
 - 30px: a phone indent that matches a 30px icon.
 - 60px: the Fulfiller's search field, room for its icon.

@@ -242,7 +242,7 @@
 /* The ticks (D310). Each one is a hairline standing on the ruler's floor at its
    card's centre: thin every 5th card, darker and taller with its number above it every 10th.
    The numbers sit in the top band and the end labels sit at mid-height, so the two never meet. The
-   ruler's own height does not change (D155, D118). */
+   ruler's own height does not change (D155, D313). */
 .position-bar-tick {
   position: absolute;
   top: 0;
@@ -450,7 +450,7 @@
 }
 
 
-/* ---- the copy has left the box (D118) -----------------------------------------------------
+/* ---- the copy has left the box (D313) -----------------------------------------------------
    THE WHOLE DRAWING STAYS AND THE MARKS LEAVE IT. Until this, a departed copy drew no second
    scale at all: the block was skipped, taking 85px out of `#/inventory`'s location card on the
    press that sold the card, collapsing the panel 98px and moving 131 elements — and taking

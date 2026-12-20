@@ -74,7 +74,7 @@ export type SearchFieldProps = {
 
   /** True while what is on screen is not yet the answer to what is in the box (`useSearch`'s
    *  `loading`). The search mark turns into a spinner, in the same place, so the field keeps
-   *  its size (D118). */
+   *  its size (D313). */
   busy?: boolean
 }
 
@@ -291,7 +291,7 @@ export function SearchField({
       </div>
 
       {/* Mounted always and filled only on an empty press, so the line it takes is reserved
-          from the first paint and a press never moves what is below the field (D118). */}
+          from the first paint and a press never moves what is below the field (D313). */}
       {onSubmit === undefined ? null : (
         <p className="search-field-hint" id={hintId} role="status" aria-live="polite">
           {askedEmpty ? (emptyHint ?? `Type a ${hintWords.charAt(0).toLowerCase()}${hintWords.slice(1)} first.`) : ''}

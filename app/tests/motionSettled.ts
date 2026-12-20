@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test'
  * the compositor last painted. It is not noise and it is not a rounding difference: it is a
  * real, correct reading of a real, transient position.
  *
- * WHAT IT COST BEFORE IT HAD A NAME. `orders.spec.ts`'s D118 guard — "the sentence changing on
+ * WHAT IT COST BEFORE IT HAD A NAME. `orders.spec.ts`'s D313 guard — "the sentence changing on
  * a write moves no box row beneath it" — subtracted two such readings and failed about a third
  * of the time, once on CI in `design-check` shard 2 on 2026-09-17. It was read as a flaky
  * guard, then as a real one-pixel reflow in the product, and it was neither. Measured on the
@@ -68,7 +68,7 @@ export async function settleMotion(page: Page): Promise<void> {
   )
 }
 
-/* D118'S OWN SWEEP, ONE COPY. `inventory.spec.ts` ("the press that sells a copy moves nothing
+/* D313'S OWN SWEEP, ONE COPY. `inventory.spec.ts` ("the press that sells a copy moves nothing
  * outside the panel it lands in") and `confirm-identity.spec.ts` ("the confirm press moves
  * nothing outside the panel it lands in") each carried a byte-identical `outsideThePanel` /
  * `whatMoved`, and `confirm-identity.spec.ts` alone carried `settled` on top — moved here

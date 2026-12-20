@@ -6,7 +6,7 @@ may change its order.
 1. **A sort press re-sorts at once** (FLT-01). This amends D296 (the buyer list leads with Ready
    to Ship, and a re-sort is a press). The freeze still stops a sale from re-ranking the list.
 2. **Nothing jumps** (FLT-22). A sold row stays in place, marked sold, until the next box load
-   or refresh. Then it folds. D118 (a press changes what is on the screen, never where the rest
+   or refresh. Then it folds. D313 (a press changes what is on the screen, never where the rest
    of it is) wins over the timing in D132 (sold is folded away by default).
 3. **Box lists lead with the most recent box, everywhere.** That covers the Inventory rail, the
    Capture picker, Home and Cards to pull. This extends D132's rail order and D142 (the box
@@ -23,7 +23,7 @@ buyers stale, re-sort". So the toggle states an order the list does not have.
 **D132.** D132 folds a sold row "the moment the walk steps off it". The lens measured that
 moment on `#/inventory`. The owner marks card 1 sold and presses card 2. At that click the sold
 row folds, and every row below moves up 32px under the pointer. The row just pressed slides
-away. D132 and D118 conflict here, and the owner picked D118.
+away. D132 and D313 conflict here, and the owner picked D313.
 
 **Box order.** Home and Cards to pull order boxes by number. Inventory and Capture order them
 by the hand. So one store shows two orders (COH-11, UX-079).

@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { Icon, type IconName } from './Icon'
-import { Button, Notice, Segmented } from './index'
+import { Button, Notice, Segmented, useTip } from './index'
 import { describeFailure, failureParts, failureTone, type Failure } from '../server'
 
 /* THE SETTINGS SHEET'S PARTS (D275, every screen inherits the scaffold; the owner: "Kit first").
@@ -121,8 +121,11 @@ export function SettingsOp({
   runningLabel = 'writing…',
   chevron = true,
   disabled = false,
+  why,
   onClick,
 }: {
+  /** Why a `disabled` row is off, shown on hover and on focus. */
+  why?: string
   icon: IconName
   label: string
   detail?: string
@@ -143,7 +146,10 @@ export function SettingsOp({
   expanded?: boolean
   onClick: () => void
 }) {
-  return (
+  const tip = useTip(why ?? '')
+  /* A row that says why it is off stays focusable (`aria-disabled`), so its reason shows on keyboard focus too. */
+  const explained = disabled && why !== undefined
+  const row = (
     <button
       className={danger ? 'bn-set-op bn-set-op-danger' : 'bn-set-op'}
       type="button"
@@ -151,8 +157,7 @@ export function SettingsOp({
       aria-expanded={expanded}
       aria-busy={running ? true : undefined}
       data-running={running ? 'true' : undefined}
-      disabled={busy || disabled}
-      onClick={onClick}
+      {...(explained ? { 'aria-disabled': true, ...tip.on } : { disabled: busy || disabled, onClick })}
     >
       <span className="bn-set-op-icon">
         {running ? <span className="bn-set-op-spin" aria-hidden="true" /> : <Icon name={icon} size={16} />}
@@ -165,6 +170,12 @@ export function SettingsOp({
       )}
       {chevron ? <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={14} className="bn-set-op-chev" /> : null}
     </button>
+  )
+  return (
+    <>
+      {row}
+      {explained ? tip.tip : null}
+    </>
   )
 }
 
@@ -220,7 +231,7 @@ export function SettingsEditor({
 export type PickGroup = {
   readonly key: string
   readonly title: string
-  readonly cards: readonly { readonly index: number; readonly label: string; readonly departed?: boolean }[]
+  readonly cards: readonly { readonly index: number; readonly label: string; readonly departed?: boolean; readonly cid?: string | null }[]
 }
 
 /* THE ITEMS A SETTING REACHES, PICKED BESIDE THE ACT (D314, picked inside the sheet; the list
@@ -237,18 +248,19 @@ export function CardPicker({
   whole: string
   sections: readonly PickGroup[]
   picked: readonly number[] | null
-  onChange: (next: readonly number[] | null) => void
+  /** `fresh` lists the indices picked anew as a set (the switch, "All", a group's own box). */
+  onChange: (next: readonly number[] | null, fresh?: readonly number[]) => void
 }) {
   const all = sections.flatMap((section) => section.cards.map((card) => card.index))
   const held = new Set(picked ?? [])
-  const set = (next: Set<number>) => onChange(all.filter((index) => next.has(index)))
-  const toggle = (indices: readonly number[], on: boolean) => {
+  const set = (next: Set<number>, fresh?: readonly number[]) => onChange(all.filter((index) => next.has(index)), fresh)
+  const toggle = (indices: readonly number[], on: boolean, fresh?: readonly number[]) => {
     const next = new Set(held)
     for (const index of indices) {
       if (on) next.add(index)
       else next.delete(index)
     }
-    set(next)
+    set(next, fresh)
   }
   return (
     <div className="bn-set-picker">
@@ -259,7 +271,7 @@ export function CardPicker({
           { value: 'all', label: `${whole}, ${count(all.length, 'Card', 'Cards')}` },
           { value: 'some', label: 'Some Cards' },
         ]}
-        onChange={(next) => onChange(next === 'all' ? null : all)}
+        onChange={(next) => onChange(next === 'all' ? null : all, all)}
       />
       {picked === null ? null : (
         <>
@@ -267,7 +279,7 @@ export function CardPicker({
             <span className="bn-set-picker-count" aria-live="polite">
               {picked.length} of {all.length} picked
             </span>
-            <Button size="sm" variant="quiet" onClick={() => onChange(all)}>
+            <Button size="sm" variant="quiet" onClick={() => onChange(all, all)}>
               All
             </Button>
             <Button size="sm" variant="quiet" onClick={() => onChange([])}>
@@ -288,7 +300,7 @@ export function CardPicker({
                         if (node !== null) node.indeterminate = n > 0 && n < indices.length
                       }}
                       aria-label={`All of ${section.title}`}
-                      onChange={(event) => toggle(indices, event.target.checked)}
+                      onChange={(event) => toggle(indices, event.target.checked, event.target.checked ? indices : undefined)}
                     />
                     <span>{section.title}</span>
                   </label>

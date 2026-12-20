@@ -46,7 +46,7 @@ export function RunRescue({
   readonly onClose: () => void
   /** The stranded run's own name — never edited by any press in here. */
   readonly run: string
-  /** Jumps the panel to a run by name, with no route change (D118). */
+  /** Jumps the panel to a run by name, with no route change (D313). */
   readonly onOpenRun: (name: string) => void
 }) {
   const [busy, setBusy] = useState(false)

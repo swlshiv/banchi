@@ -9,7 +9,7 @@ This answers the open question about gaps. `Card 17` is the seventeenth slot, no
 **The stored index never moves. The label does.** The instruction said to assume indexes can move. D10, as amended, already set the seam this design uses: *positions are never renumbered* governs the index, and the label is a view. `pipeline/join.py:Position`'s docstring restates it. Moving the stored index was costed and rejected on four measurements, each a reason not to reach for it later:
 
 - **`do_remove_card` deletes its target, and a sale must not.** A sold record's index has nowhere to go once the card above slides into it. Every answer needs a v3 schema. It rewrites `next_index`, `box_fill`, `copies_on_hand`, `positions_for_sku`, `_walk`, `_release_plan`, the box-delete gate and the migration.
-- **The Fulfiller's twenty-second undo would aim at the wrong card.** `undoSale` posts to `/inventory/<box>/<index>/sold`, a POSITION, with `SOLD_FIELDS = ("undo",)` and no aim check. After a shift, that position holds the next card.
+- **The Fulfiller's twenty-second undo would aim at the wrong card.** `undoSale` posts to `/inventory/<box>/<index>/sold`, a POSITION. After a shift, that position holds the next card, and the aim check refuses the undo.
 - **D28's answer-undo and D37's stand-down reversal would stop working.** `_answer_before` and `_clearing_event` treat a `renumbered` history line as a hard stop. Every sale would write one.
 - **D183 would gain a fourth occupant-changing operation** on six screens. Their `photoUrl` callers rely on the element re-keying when a card moves.
 

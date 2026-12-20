@@ -2,6 +2,9 @@
 
 **A card gets a sequential position at capture, and positions are never renumbered.** Location is Box N, Section N, Card N. Sold cards leave permanent gaps.
 
+Kind: build
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
+
 ### Sections are per-box and declared at capture time
 
 A box carries its own list of divider indices. `[1, 31, 56]` means section 2 starts at card 31. The operator sets the list when the real divider goes in. `CARDS_PER_SECTION = 25` was a bare module literal. No env var, flag or parameter could reach it. Real boxes have dividers where the operator put them.
@@ -41,6 +44,21 @@ The owner asked for sectioning the operator can create from the capture screen, 
 
 `harness/tests/t7_box_map.py:check_divider_anchor` guards it (D294, the divider anchor).
 
+### Leaving a box drops an empty last section no card was ever in
+
+**The owner ruled which sections go.** When Capture changes box, the box left behind loses its last section if no card was ever behind that divider, departed ones included. A divider typed ahead in Manage box also goes. A named section stays.
+
+**The drop needs proof, else the section stays.** All four must hold, and `store/master.py` `Inventory.close_section` checks them under the store's write lock:
+
+1. `S` or a Manage box dividers save added the divider. That wrote the box's newest `resectioned` event.
+2. The event's `sections_to` is the current layout.
+3. The event added this one divider and changed no other.
+4. No event of this box is newer (`store/master.py` `happened_in`). A merge, reorder, move or re-space each writes one.
+
+Departs from: the ruling above keeps a section only when a card was in it. Here a section is also kept when anything else happened in the box after it was added. A sale, a rename or a paid read of an earlier card keeps an empty section that no card was ever in. The operator takes it out in Manage box. History keys by divider value, and every write that re-keys a divider hid a card from a search for one.
+
+**The removal note names the section and its box.** It also says that `S` there puts it back, only where `S` would: the section now last holds a card, and no earlier section is picked. A second box change drops the note.
+
 ### The rule governs the INDEX; the label is a view
 
 **The index is the identity.** It is assigned once and survives a sale as a permanent gap. Nothing renumbers it. Section and Card are a rendering of that index against the box's current divider layout. Moving a divider relabels every card behind it without touching an index.
@@ -67,16 +85,18 @@ A tombstone would be a third thing the store has to explain: not captured, not s
 
 **A walk refused partway stops and says how far it got.** The next delete is legal only because the one before it succeeded. Carrying on would aim at a card that is no longer the newest. The count is the only thing that says where the operator is. The cards that went and the cards that did not both leave the list either way.
 
-**The stack is this session's captures. Where the server is ahead, it collapses to one row.** A capture that committed and lost its response leaves the store holding cards this session never took. So does a capture the other device made into the same box (D13 permits both). Those cards have no label, no photograph and no count. Offering to undo back to a row underneath them would delete somebody else's captures sight unseen. So the depth is exactly one until the two agree. One ordinary undo restores agreement.
+**The stack is this session's captures. Where the server is ahead, it collapses to one row.** A capture that committed and lost its response leaves the store holding cards this session never took. So does a capture the other device made into the same box (D5 puts two people on two devices). Those cards have no label, no photograph and no count. Offering to undo back to a row underneath them would delete somebody else's captures sight unseen. So the depth is exactly one until the two agree. One ordinary undo restores agreement.
 
 A sale is the opposite case. `sold` is a state. The record stays, and the gap is permanent.
 
 ### Three owner rulings, each narrowing a line above
 
-1. **Mid-box delete with contiguous shift exists, bounded.** The rule "Nothing that renumbers may exist" is overruled for one case: deleting a junk capture mid-box. Every higher-index card in that box must still be `captured` or `identified`, with no listing hold. The cards behind it slide forward, as in a contiguous stack. The boundary keeps the old rule's reason alive. A sold or retired gap above the deleted index refuses (`renumber_blocked`). Shifting across it would close a gap that means something. A listed card's row is already in a file that names its position. Photos and sidecars are renamed in the same locked operation. A `renumbered` history event maps every old index to its new one, so the log stays true across the shift.
+The owner's pool ruling (D147) covers the listing bound in each of the three.
 
-   The reason weakened with D58. The refusal stands anyway. The box already closes up over a departed card on every screen, so no gap is left for a shift to close. But this route moves the STORED index, which a photograph and an import file are named by. The records it would move across are departures and commitments. Relaxing the refusal needs its own decision, not yet argued. The sentence the screen recites was corrected. A refusal that explains itself with something no one can check teaches an operator to read past it.
+1. **Mid-box delete with contiguous shift exists, bounded.** The rule "Nothing that renumbers may exist" is overruled for one case: deleting a junk capture mid-box. No higher-index card in that box may be sold, retired or moved. The cards behind it slide forward, as in a contiguous stack. The boundary keeps the old rule's reason alive. A sold or retired gap above the deleted index refuses (`renumber_blocked`). Shifting across it would close a gap that means something. A listed copy above is no gap and does not block: an import file holds a SKU and a quantity, never a position. Photos and sidecars are renamed in the same locked operation. A `renumbered` history event maps every old index to its new one, so the log stays true across the shift.
 
-2. **Capture-undo stops at the listing hold, not at `identified`.** Undo reaches a `captured` or an `identified` card. It refuses a card whose SKU is pushed, staged or live (`_listing_hold`), the same bound ruling 1's mid-box delete uses. The reason: the matcher answers within seconds, so a rig mistake found twenty cards later has an identified back half. An undo that stopped at the first identified card left the rest to be deleted one by one in Manage box. A paid answer on an undone card is lost with it. The outcome undo protects is that this Mac never disagrees with an import file or with TCGplayer. The listing hold protects it.
+   The reason weakened with D58. The refusal stands anyway. The box already closes up over a departed card on every screen, so no gap is left for a shift to close. But this route moves the STORED index. The records it would move across are departures. Relaxing the refusal needs its own decision, not yet argued. The sentence the screen recites was corrected. A refusal that explains itself with something no one can check teaches an operator to read past it.
 
-3. **A whole box may be deleted.** Records, photos, sidecars, queue entries and cache go with it. It is gated as the genuinely destructive action it is (`docs/DESIGN.md`'s clause). It is refused while the box holds any sold, retired or listing-held card. Those records are history and commitments, not clutter.
+2. **Capture-undo stops at the listing hold, not at `identified`.** Undo reaches a `captured` or an `identified` card. It refuses a card whose SKU is pushed, staged or live and has no copy unsent (`_listing_hold`, D147). Ruling 1's mid-box delete puts the same bound on its target. The reason: the matcher answers within seconds, so a rig mistake found twenty cards later has an identified back half. An undo that stopped at the first identified card left the rest to be deleted one by one in Manage box. A paid answer on an undone card is lost with it. The outcome undo protects is that this Mac never disagrees with an import file or with TCGplayer. The listing hold protects it.
+
+3. **A whole box may be deleted.** Records, photos, sidecars, queue entries and cache go with it. It is gated as the genuinely destructive action it is (`docs/DESIGN.md`'s clause). It is refused while removing it would leave fewer copies of a SKU on hand than are out (D147). Those copies are commitments, not clutter.

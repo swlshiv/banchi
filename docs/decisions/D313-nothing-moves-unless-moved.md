@@ -1,10 +1,32 @@
 # D313 — Nothing on screen moves unless the person moved it
 
-**No element changes place or size unless the person moved it.** A late read, a press, a re-read
-and a changed string are not the person. The owner's rule: reserve space so loading elements
-cause no layout shift. It is the first case of this rule. Later cases join the same table.
+**Nothing on screen moves or covers a control unless the person did it.** This holds for every
+screen and control. No element changes place or size unless the person moved it. A late read, a
+re-read and a changed string are not the person. Nor is a press, except one that asks to see more. A
+press changes what is on screen, never where the rest of it is, except as that press is allowed
+below. The order of rows is part of where they are (D181, order is taken once).
 
-**One exception, by the owner's word: the Review band sheet's title count.** The sheet titled "N Waiting for a Paid Look" (and its three siblings) shows the band's live count in its title, so the count updates when a run ends. The sheet's rows stay a snapshot, and the held line "The count has moved" with "Show it again" stays for them. The exception covers the title's number and nothing else on that sheet. `docs/specs/identify-engine-pick.md`, section 10.1, holds the behavior.
+Kind: process
+Home: app/tests/stability.spec.ts
+
+**Nothing covers a control unless the person opened it.** A warning gets its own reserved line, or
+goes inside the thing it is about. A toast that covers no control is fine.
+
+**A press that asks to see more opens under what was pressed, and may push down what is below it.**
+The pressed control, and everything above or beside it, stay still. The next button of a repeated
+task never moves; if opening would move it, the content covers instead, or its room is kept ready.
+A press that writes, and any change the person did not ask for, moves nothing and covers no
+control.
+
+**One exception: the Review band sheet's title count.** The sheet titled "N Waiting for a Paid
+Look" (and its three siblings) shows the band's live count in its title, so the count updates when a
+run ends. The sheet's rows stay a snapshot, and the held line "The count has moved" with "Show it
+again" stays for them. The exception covers the title's number and nothing else on that sheet.
+`docs/specs/identify-engine-pick.md`, section 10.1, holds the behavior.
+
+**An item's details open under the row that was pressed, not in a side panel.** This covers a panel that shows one item's details. It does not cover a form, a tool, a filter or a confirm. It does not cover a standing pane that stays beside a list, such as the card detail. It does not cover the floating history card (`docs/specs/pricing-suggest.md`, section 9c). The panel opens under that row and may push down what is below it. The next button of a repeated task never moves; if opening would move it, the content covers instead, or its room is kept ready. Product gets only its own page, with no sheet. It is not yet built.
+
+## The cases
 
 **The cases are rows of one table.** `app/tests/stability.spec.ts` holds the table. A case is a
 name, the widths it runs at, and the way it provokes motion. A new class of shift adds a row.
@@ -29,6 +51,45 @@ tiles out of view back. `content-visibility: auto` cannot do it,
 because Chrome judges it against the page viewport plus a margin of several screens and never the rail's scroller.
 `app/tests/capture-freeze.spec.ts` measures it: each added tile costs at most 3 layout objects.
 
+## A press
+
+- A pointer state (`:hover`, `:active`, `:focus`) repaints a control and never re-lays it out.
+- A press lands on one frame. A control may ease a `transform`, such as a hover lift. It may not
+  ease the movement its own `:active` rule makes. A control that needs both names its repaints in the
+  `:active` rule's transition and leaves the movement out.
+- A control's slot keeps its size when the control becomes its own result.
+- A sale moves nothing outside the card panel it lands in, measured in page coordinates. One named
+  residue: a copy an open order was waiting on loses its claim line, which moves the panel's contents.
+
+## The box walk
+
+- **One height for every card.** `.browse-band` has a fixed height in its two-column form, bounded by
+  the viewport and never by the card. The copies list scrolls inside it and fades at its bottom edge.
+  `.browse-shot` is `align-self: start`. The cost: a card with more copies than the band holds shows
+  about one and a half rows before it scrolls. This reopens if that is the wrong trade. Stepping
+  cards is a repeated task, so the band keeps its room ready.
+- **A departed copy keeps its lens** (amends D68, a departed label names its record, and D41, an
+  address is a rank and not a list). `PositionBar` keeps the mark mounted with `data-gone` and eases it out.
+  Its caption is past tense, such as `was card 4` (`app/src/position.ts` `sentencePartsOf`), and the
+  copy's row is named `Was at …` (`app/src/CardLocations.tsx` `RowIdentity`). Under the section
+  ruler the strip draws no caption.
+- **D58's and D41's refusals stand for a departed card.** It takes no live number (D58, a card's
+  number counts cards), and the cards behind it count past it. It shows the number it left, struck
+  through (D259, a box is shown only by its name). Where its label has no number, `PositionLabel`
+  holds D41's void (`.position-void`).
+- **The slot column is reserved before the sale.** `.browse-row-slotghost` holds the width of what
+  the slot draws once the copy departs (`app/src/BoxBrowse.tsx` `departedSlot`), as
+  `content: var(--bn-slot-key)`. It is not a text node, so no row's text or accessible name changes.
+- **The copies column is never torn down and rebuilt.** `.browse-card` carries no `key` of the
+  selected row. While a fresh search answer moves the walk to another drawer, the walk keeps the row
+  it stands on.
+- **A drawer in flight is never blank, and never another drawer's card drawn live.** After a press or
+  a walk-to, the previous drawer's rows and card stay, dimmed to `--bn-disabled`, with `aria-busy`
+  and no new visible words. The list takes no pointer or key, and the card is `inert`. An empty-state
+  sentence waits until that drawer has answered.
+
+## How the box is reserved
+
 **The box comes from construction, never from a tuned pixel.** Three ways are allowed, in this
 order:
 
@@ -49,7 +110,33 @@ spec. The list only shrinks (D280, lists of offenders).
 wraps once a count lands. It cannot know which variant of a status line a store earns. The frame
 takes the common variant. The budget bounds the rest.
 
-**Enforced** by `app/tests/stability.spec.ts`, and for the rail by `app/tests/capture-freeze.spec.ts`.
+## What guards it
+
+`make design-check` runs these, and `.github/workflows/checks.yml` runs it in CI.
+
+- `app/tests/stability.spec.ts`, and for the rail `app/tests/capture-freeze.spec.ts`.
+- `app/tests/cursor.spec.ts`: "no pointer state re-lays out the page" and "a press lands on one frame".
+- `app/tests/inventory.spec.ts`: "the press that sells a copy moves nothing outside the panel it
+  lands in", "the press that sells a copy does not shift while the re-read is in flight", "the press
+  that sells a copy causes no layout shift in the half second after it", "the slot column is already
+  as wide as the key the sale will write into it" and "the card panel holds one height for the whole
+  walk".
+- Order (D181), in `app/tests/inventory.spec.ts`: "a sale leaves every other row where it was, and
+  the sold row in its own place", "and the re-rank is what moves it — the same sale, with the order
+  taken again", "a new search takes a new order, so the staleness never carries across answers" and
+  "the control that re-ranks appearing moves no copy row".
+- A drawer in flight. `app/tests/stability.spec.ts` guards the held box and the held copies: "held
+  frame: switching the box holds the old box until its read lands" and "held frame: stepping to the
+  next card holds the copies until their read lands". The dimmed, `inert` and empty-sentence half is
+  unguarded. Its two cases in `app/tests/inventory.spec.ts` are skipped (DEBT30): "the copies list
+  holds while a new answer moves the walk to another drawer" and "a press to another drawer dims its
+  predecessor’s rows rather than drawing them as the new box’s, or drawing nothing".
 
 **NOT MECHANIZED:** the rule that a fix leaves the loaded screen unchanged. A machine cannot tell
 a loaded frame that changed from one that only loads differently.
+
+**NOT MECHANIZED:** that nothing covers a control, and where a warning
+sits. A machine would need every screen state drawn and each control hit-tested in it.
+
+**NOT MECHANIZED:** that the next button of a repeated task stays still when a press opens content.
+`docs/notes/next-press-still-unchecked.md` holds the gap.

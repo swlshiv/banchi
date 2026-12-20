@@ -25,6 +25,9 @@ export type Toast = {
   readonly extra?: ReactNode
   /** A press inside `extra` is running: the fade waits (`holdToast`). */
   readonly held?: boolean
+  /** The fade of the oldest past five never takes it, and it is not counted in the five: it stays until
+   *  it is pressed or dismissed. */
+  readonly keep?: boolean
   /** Counts the clock's restarts, so the drain bar starts over with it. */
   readonly run?: number
 }
@@ -49,8 +52,12 @@ function emit(): void {
   for (const listener of listeners) listener(toasts)
 }
 
+/** The dismissed toasts whose fade has run. */
+const faded = new Set<number>()
+
 /** A dismissed toast fades and keeps its box, so no toast someone can see moves. The boxes go
- *  together, once every toast in the stack has faded. */
+ *  together, once every toast in the stack has faded. A kept toast may stand for hours, so while one does, the
+ *  faded toasts newer than every standing one go too: they are past it in the stack, so it does not move. */
 export function dismissToast(id: number): void {
   const hit = toasts.find((t) => t.id === id)
   if (hit === undefined || hit.leaving) return
@@ -59,10 +66,16 @@ export function dismissToast(id: number): void {
   toasts = toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t))
   emit()
   window.setTimeout(() => {
-    if (toasts.every((t) => t.leaving)) {
-      toasts = []
-      emit()
+    faded.add(id)
+    let end = toasts.length
+    if (toasts.every((t) => t.leaving)) end = 0
+    else if (toasts.some((t) => t.keep === true && !t.leaving)) {
+      while (end > 0 && faded.has(toasts[end - 1]!.id)) end -= 1
     }
+    if (end === toasts.length) return
+    for (const gone of toasts.slice(end)) faded.delete(gone.id)
+    toasts = toasts.slice(0, end)
+    emit()
   }, LEAVE_MS)
 }
 
@@ -73,10 +86,15 @@ export function toast(input: ToastInput): number {
   toasts = [...toasts, next]
   emit()
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
-  const standing = toasts.filter((t) => !t.leaving)
+  const standing = toasts.filter((t) => !t.leaving && t.keep !== true)
   if (standing.length > 5 && standing[0] !== undefined) dismissToast(standing[0].id)
   startClock(id, ttlMs)
   return id
+}
+
+/** Whether a toast still stands: not dismissed, and not faded. */
+export function toastStands(id: number): boolean {
+  return toasts.some((t) => t.id === id && !t.leaving)
 }
 
 /** A press inside the toast is running: its fade waits, and starts over in full once the press

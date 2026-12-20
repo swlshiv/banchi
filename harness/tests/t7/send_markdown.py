@@ -42,6 +42,7 @@ from store import clock, db, files, master, sendclaims
 from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
+    cid_at,
     ARTICUNO_SKU,
     DUNSPARCE_REVERSE_SKU,
     DUNSPARCE_SKU,
@@ -1469,8 +1470,8 @@ def check_send_press(checks: Checks) -> None:
         portal["signed_out"] = True
         checks.equal(
             _route_refusal(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True})),
-            "live_check_failed",
-            "SIGNED OUT, THE SEND REFUSES by name, and the screen offers Try again",
+            "tcg_session_expired",
+            "SIGNED OUT, THE SEND REFUSES as `tcg_session_expired`, so the card offers Use Chrome's Sign-in",
         )
         checks.equal(
             [name for kind, name in portal["calls"] if kind == "POST"],
@@ -1651,6 +1652,47 @@ def check_send_press(checks: Checks) -> None:
     )
 
 
+def check_live_refresh_expired_sign_in(checks: Checks) -> None:
+    """A LIVE REFRESH ("Check what is live") past a sign-in that has expired answers
+    `tcg_session_expired`, the code the card turns into its Use Chrome's Sign-in press. Any other
+    refusal of the same read keeps `live_check_failed`. Neither writes to TCGplayer."""
+    checks.note("")
+    checks.note("LIVE REFRESH — an expired sign-in is named; any other refusal keeps live_check_failed")
+
+    cards = [(3, i, "Articuno", "161", None) for i in (1, 2, 3)]
+    cards.append((3, 4, "Dunsparce", "120", "normal"))
+
+    with send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        pushed_before = _pushed(ARTICUNO_SKU)
+        portal["calls"].clear()
+        portal["signed_out"] = True
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_live_check({"force": True})),
+            "tcg_session_expired",
+            "A REFRESH PAST AN EXPIRED SIGN-IN answers `tcg_session_expired`, so the card offers Use Chrome's Sign-in",
+        )
+        checks.equal(
+            [name for kind, name in portal["calls"] if kind == "POST"],
+            [],
+            "and the refresh writes nothing to TCGplayer",
+        )
+        checks.equal(_pushed(ARTICUNO_SKU), pushed_before, "and no copy's count moved")
+
+    with send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        portal["live"] = b""
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_live_check({"force": True})),
+            "live_check_failed",
+            "ANY OTHER REFUSAL OF THE SAME READ keeps `live_check_failed`: an empty export is not a sign-in",
+        )
+
+
 def check_send_hold_takes_off(checks: Checks) -> None:
     """The press takes a held SKU's live copies off: one negative row, sized by the press's own
     fresh live read, and the store changes only when the live check confirms.
@@ -1821,12 +1863,12 @@ def check_master_take_off(checks: Checks) -> None:
     checks.note("MASTER-SET TAKE-OFF — a master_set pull's live copy comes off TCGplayer, on one press")
 
     def retire(index, reason="master_set"):
-        return capture_server.do_retire(3, index, {"reason": reason})
+        return capture_server.do_retire(3, index, {"cid": cid_at(3, index), "reason": reason})
 
     def press(index, **extra):
         """The press's answer, or `{"refused": code}` on the refusal."""
         try:
-            return send_routes.do_master_take_off(3, index, {"confirm": True, **extra})
+            return send_routes.do_master_take_off(3, index, {"confirm": True, "cid": cid_at(3, index), **extra})
         except pipeline_routes.PipelineRefusal as caught:
             return {"refused": caught.code}
 
@@ -1878,7 +1920,7 @@ def check_master_take_off(checks: Checks) -> None:
 
         portal["rows"].clear()
         calls = len(portal["calls"])
-        capture_server.do_retire(3, 3, {"undo": True})
+        capture_server.do_retire(3, 3, {"undo": True, "cid": cid_at(3, 3)})
         checks.ok(
             len(portal["calls"]) == calls and not portal["rows"],
             "UNDOING THE RETIREMENT REACHES TCGPLAYER NOT AT ALL: it does not re-list by itself",
@@ -1984,13 +2026,40 @@ def check_master_take_off(checks: Checks) -> None:
         retire(3)
         portal["rows"].clear()
         # The sale lands between the live read and the size: on hand 2 falls to 1, and one is sold since the read.
-        with _after_call(send_routes, "_fetch_live", lambda: capture_server.do_mark_sold(3, 2, {})):
+        with _after_call(send_routes, "_fetch_live", lambda: capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})):
             press(3)
         checks.equal(
             _portal_rows(portal),
             {ARTICUNO_SKU: "-1"},
             "A COPY SOLD AFTER THE LIVE READ IS NOT TAKEN OFF AGAIN: live 3, on hand 1, one sold since: one copy",
         )
+
+    # ------------------------------------------------ a card replaced between the live read and the posting is refused
+    with _case(checks, "card replaced after the read"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        portal["rows"].clear()
+        aimed = cid_at(3, 3)
+
+        def replace_card():
+            # The position's card is swapped for another, as a move-in leaves it: the cid the press
+            # aimed by no longer names the card that stands there. The same plant `undo_built_on`
+            # makes on a moved card's cid (`snapshot.inventory.cards[...].cid = ...`).
+            with Store().write() as snapshot:
+                snapshot.inventory.cards[master.position_key(3, 3)].cid = "replaced-after-the-read"
+
+        refused = None
+        with _after_call(send_routes, "_fetch_live", replace_card):
+            try:
+                send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": aimed})
+            except master.AimRefused as caught:
+                refused = caught
+        checks.equal(
+            type(refused).__name__, "CardChanged",
+            "THE TAKE-OFF AIMS AGAIN WHERE IT POSTS: a card replaced after the live read is refused",
+        )
+        checks.ok(not portal["rows"], "and nothing reaches TCGplayer")
+        checks.equal(_take_off_postings(), [], "and no take-off posting is written")
 
     # ------------------------------------------------ a push that ends unknown leaves the card and the take-off standing
     with _case(checks, "send unknown"), send_portal() as portal, synced_home():
@@ -2025,7 +2094,7 @@ def check_master_take_off(checks: Checks) -> None:
         retire(3)
         pressed = press(3)
         stamp = (pressed.get("take_off") or {}).get("stamp")
-        capture_server.do_retire(3, 3, {"undo": True})
+        capture_server.do_retire(3, 3, {"undo": True, "cid": cid_at(3, 3)})
         # A send between the undo and the live check adds nothing: the copy still counts as sent,
         # so the store's pushed 3 and on hand 3 leave nothing to add, and no row reaches TCGplayer.
         portal["rows"].clear()
@@ -2064,7 +2133,7 @@ def check_master_take_off(checks: Checks) -> None:
         send_routes.do_live_check({})
         portal["rows"].clear()
         try:
-            send_routes.do_master_take_off(3, 3, {"confirm": True})
+            send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
             again = ("no refusal", "")
         except pipeline_routes.PipelineRefusal as caught:
             again = (caught.code, str(caught))
@@ -2088,11 +2157,11 @@ def check_master_take_off(checks: Checks) -> None:
         portal["hold"]["GET"] = release  # the first press stops at its live read, holding the press
         before = len(portal["calls"])
         answers: dict = {}
-        first = _press_thread(lambda: send_routes.do_master_take_off(3, 3, {"confirm": True}), answers, "first")
+        first = _press_thread(lambda: send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)}), answers, "first")
         deadline = time.monotonic() + 20
         while not any(kind == "GET" for kind, _ in portal["calls"][before:]) and time.monotonic() < deadline:
             time.sleep(0.01)
-        during = _press_thread(lambda: send_routes.do_master_take_off(3, 2, {"confirm": True}), answers, "during")
+        during = _press_thread(lambda: send_routes.do_master_take_off(3, 2, {"confirm": True, "cid": cid_at(3, 2)}), answers, "during")
         during.join(20)
         checks.equal(
             answers.get("during"), ("refused", "send_in_progress"),
@@ -2138,12 +2207,12 @@ def check_master_owed(checks: Checks) -> None:
     def press_entry():
         """The entry's own press, or `{"refused": code}` on the refusal."""
         try:
-            return send_routes.do_master_take_off(3, 3, {"confirm": True})
+            return send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
         except pipeline_routes.PipelineRefusal as caught:
             return {"refused": caught.code}
 
     def retire(index, reason="master_set"):
-        return capture_server.do_retire(3, index, {"reason": reason})
+        return capture_server.do_retire(3, index, {"cid": cid_at(3, index), "reason": reason})
 
     # ------------------------------------------------ listed, pressed, settled
     with _case(checks, "listed, pressed, settled"), send_portal() as portal, synced_home():
@@ -2151,7 +2220,7 @@ def check_master_owed(checks: Checks) -> None:
         checks.equal(owed(), [], "NOTHING PULLED, NOTHING OWED")
         retire(1, "pulled")
         checks.equal(owed(), [], "A pulled RETIREMENT IS NOT A MASTER-SET PULL: nothing owed")
-        capture_server.do_retire(3, 1, {"undo": True})
+        capture_server.do_retire(3, 1, {"undo": True, "cid": cid_at(3, 1)})
         calls = len(portal["calls"])
         retire(3)
         listed = owed()
@@ -2182,7 +2251,7 @@ def check_master_owed(checks: Checks) -> None:
     with _case(checks, "undone and matching"), send_portal() as portal, synced_home():
         _settled_live(checks, portal)
         retire(3)
-        capture_server.do_retire(3, 3, {"undo": True})
+        capture_server.do_retire(3, 3, {"undo": True, "cid": cid_at(3, 3)})
         checks.equal(owed(), [], "AN UNDONE RETIREMENT LEAVES THE LIST")
         retire(3)
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
@@ -2326,6 +2395,8 @@ def check_master_take_off_mutants(checks: Checks) -> None:
         (
             "posting: recorded after the push, not at the file",
             "        with Store().write() as writable:\n"
+            "            # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.\n"
+            "            writable.inventory.aimed_card(box, index, card.cid)\n"
             "            writable.postings.record(\n"
             "                sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price\n"
             "            )\n"
@@ -2334,6 +2405,9 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             "        raise\n"
             "    try:\n"
             "        answer = _push_and_publish(directory, record, \"\")\n",
+            "        with Store().write() as writable:\n"
+            "            # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.\n"
+            "            writable.inventory.aimed_card(box, index, card.cid)\n"
             "    except Exception:\n"
             "        shutil.rmtree(directory, ignore_errors=True)\n"
             "        raise\n"
@@ -2388,7 +2462,7 @@ def check_take_off_failure_words(checks: Checks) -> None:
     checks.note("MASTER-SET TAKE-OFF — a failed take-off's message says the retirement stands")
 
     def failure_message(portal, refuse=None, patch_check=False):
-        capture_server.do_retire(3, 3, {"reason": "master_set"})
+        capture_server.do_retire(3, 3, {"reason": "master_set", "cid": cid_at(3, 3)})
         if refuse:
             portal["refuse"] = set(refuse)
         try:
@@ -2398,9 +2472,9 @@ def check_take_off_failure_words(checks: Checks) -> None:
                     "tcg_import_bad_price", "SKU 1 is priced at 0.0, outside the range. Nothing was sent."
                 )
                 with mock.patch.object(tcg_import, "push_to_staged", side_effect=turned_away):
-                    send_routes.do_master_take_off(3, 3, {"confirm": True})
+                    send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
             else:
-                send_routes.do_master_take_off(3, 3, {"confirm": True})
+                send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
         except pipeline_routes.PipelineRefusal as caught:
             return str(caught)
         return "no refusal"
@@ -2523,7 +2597,7 @@ def check_send_take_outstanding(checks: Checks) -> None:
         run_dir = _settled_live(checks, portal)
         hold(ARTICUNO_SKU)
         press([run_dir])
-        capture_server.do_mark_sold(3, 3, {})
+        capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
         portal["rows"].clear()
         answer, text = press([run_dir])
@@ -2744,7 +2818,7 @@ def check_send_sold_since(checks: Checks) -> None:
                 record.pop("sold_before")
             record["check_after"] = "2000-01-01T00:00:00+00:00"
             send_routes._write(directory, record)
-            capture_server.do_mark_sold(3, 1, {})
+            capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
             # The one copy sold here, so TCGplayer no longer shows it live.
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
             summary = send_routes.do_live_check({})["checked"][0]
@@ -2795,7 +2869,7 @@ def check_send_sold_after_check(checks: Checks) -> None:
             send_routes._write(directory, record)
             _age_receipt(stamp)
             if sold_first:
-                capture_server.do_mark_sold(3, 1, {})
+                capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
             send_routes.do_live_check({})
             if not sold_first:
                 before_sale = _banner_send(stamp)
@@ -2805,7 +2879,7 @@ def check_send_sold_after_check(checks: Checks) -> None:
                     f"PRECONDITION ({label}): the first check misses both copies, so both "
                     "are offered back",
                 )
-                capture_server.do_mark_sold(3, 1, {})
+                capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
                 send_routes.do_live_check({"force": True})
             summary = _banner_send(stamp)
             checks.equal(
@@ -3117,8 +3191,8 @@ def check_send_snapshot_sold_before_send(checks: Checks) -> None:
         with Store().write() as snapshot:
             for index in (1, 2):
                 snapshot.inventory.cards[master.position_key(3, index)].sku = ARTICUNO_SKU
-        capture_server.do_mark_sold(3, 1, {})
-        capture_server.do_mark_sold(3, 2, {})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
         stamp = _press_and_age(
             checks,
             portal,
@@ -3456,7 +3530,7 @@ def check_send_auto_hold_removed_after_sales(checks: Checks) -> None:
         send_routes.do_live_check({})
         checks.equal(_banner_send(stamp)["check"]["found"], 5, "PRECONDITION: all five copies found")
         for index in range(1, 5):
-            capture_server.do_mark_sold(3, index, {})
+            capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
         send_routes.do_live_check({"force": True})
         summary = _banner_send(stamp)
@@ -3741,7 +3815,7 @@ def _held_sku_fixture(checks: Checks, portal) -> str:
     portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5})
     send_routes.do_live_check({})
     for index in range(1, 5):
-        capture_server.do_mark_sold(3, index, {})
+        capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
     portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
     send_routes.do_live_check({"force": True})
     return stamp
@@ -5020,6 +5094,60 @@ def check_send_review_r3(checks: Checks) -> None:
             (pushed(ARTICUNO_SKU), Store().read().send_claims.get("20260924-150000-cccccc")),
             (3, None),
             "F6: and the copies are counted once, by the hand emit, with no claim written",
+        )
+
+    # --------- F6, the live half: a live count that moves between a press's plan and its save
+    # THE SAME GAP, AND THE MOVER IS TCGPLAYER'S LIVE COUNT, NOT A HAND EMIT. The stale check reads
+    # `live` with `pushed` and `staged` (`_listing_basis`, the round-3 review's F3). A check that
+    # compares only the last two passes the F6 block above, so this block is the one that goes red.
+    with _case(checks, "F6: a live count that moves mid-press"), synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        from cli import __main__ as entry
+        from cli import cmd_emit
+
+        def counts():
+            listing = Store().read().inventory.listings.get(ARTICUNO_SKU)
+            return (0, 0, 0) if listing is None else (listing.pushed, listing.staged, listing.live)
+
+        real_guard = cmd_emit._apply_guard
+        own = files.home() / "live-send"
+        own.mkdir(parents=True, exist_ok=True)
+        moves: List[tuple] = []
+
+        def plan_then_live_moves(*args, **kwargs):
+            # The gap, as F6 above: the plan is decided and the write has not begun. A reading of
+            # TCGplayer's live count lands in it, and `pushed` and `staged` do not move.
+            if not moves:
+                before = counts()
+                with Store().write() as writable:
+                    listing = writable.inventory.listings.setdefault(
+                        ARTICUNO_SKU, master.Listing(sku=ARTICUNO_SKU)
+                    )
+                    listing.observe_live(2, "2026-09-24T15:00:00+00:00")
+                moves.append((before, counts()))
+            return real_guard(*args, **kwargs)
+
+        with _patched(cmd_emit, "_apply_guard", plan_then_live_moves), quiet() as said:
+            code = entry.main(
+                ["emit", str(run_dir.directory), "--send-dir", str(own),
+                 "--send-claim", "20260924-160000-dddddd"]
+            )
+        checks.equal(
+            moves[0] if moves else None,
+            ((0, 0, 0), (0, 0, 2)),
+            "PRECONDITION: the mid-press reading moved ARTICUNO's live count from 0 to 2, and "
+            "left its pushed and staged counts where they were",
+        )
+        claim_line = send_routes._json_line(said.getvalue(), "send_claim") or {}
+        checks.ok(
+            code == 1 and ARTICUNO_SKU in (claim_line.get("stale") or []),
+            f"F6: A LIVE COUNT THAT MOVED MID-PRESS makes the press refuse, naming the moved "
+            f"card: exit {code}, {claim_line}",
+        )
+        checks.equal(
+            (pushed(ARTICUNO_SKU), Store().read().send_claims.get("20260924-160000-dddddd")),
+            (0, None),
+            "F6: and nothing is counted sent, with no claim written",
         )
 
     # --------------------------- the listing door and a row that adds no copy
@@ -6463,7 +6591,7 @@ def check_send_store_backed_follows_cards(checks: Checks) -> None:
 
     def remove(index):
         card = Store().read().inventory.cards[master.position_key(5, index)]
-        capture_server.do_remove_card(5, index, {"capture_id": card.capture_id})
+        capture_server.do_remove_card(5, index, {"cid": card.cid})
 
     def emitted(run):
         raised = ""
@@ -6592,7 +6720,7 @@ def check_send_skips_gone_card(checks: Checks) -> None:
             run = _store_backed_run(checks, home, [(6, 1, "Articuno", "161", None), (6, 2, "Dunsparce", "120", "normal")])
             for index in ((2, 1) if every else (1,)):
                 card = Store().read().inventory.cards[master.position_key(6, index)]
-                capture_server.do_remove_card(6, index, {"capture_id": card.capture_id})
+                capture_server.do_remove_card(6, index, {"cid": card.cid})
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
             httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
             port = httpd.server_address[1]
@@ -6620,7 +6748,7 @@ def check_send_skips_gone_card(checks: Checks) -> None:
         second = _store_backed_run(checks, home, [(7, 1, "Articuno", "161", None), (7, 2, "Dunsparce", "120", "normal")])
         for box, index in ((6, 1), (7, 2)):
             card = Store().read().inventory.cards[master.position_key(box, index)]
-            capture_server.do_remove_card(box, index, {"capture_id": card.capture_id})
+            capture_server.do_remove_card(box, index, {"cid": card.cid})
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
         httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
         port = httpd.server_address[1]
@@ -6652,7 +6780,7 @@ def check_send_skips_gone_card(checks: Checks) -> None:
             made = [_store_backed_run(checks, home, specs) for specs in specs_per_run]
             for box, index in removals:
                 card = Store().read().inventory.cards[master.position_key(box, index)]
-                capture_server.do_remove_card(box, index, {"capture_id": card.capture_id})
+                capture_server.do_remove_card(box, index, {"cid": card.cid})
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
             httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
             port = httpd.server_address[1]
@@ -6707,7 +6835,8 @@ def check_send_skips_departed_copy(checks: Checks) -> None:
     """A copy that sold, was retired or moved AFTER a send planned it is skipped and named (D59, D26).
 
     The plan is decided outside the store lock and written inside it. `_claim_or_refuse` re-reads
-    `pushed` and `staged` only, so a sale in that gap passes it, and `set_state(IDENTIFIED)` has no
+    `pushed`, `staged` and `live`, and a sale moves none of the three (`Listing.sale` touches
+    `sold_here` only, D115), so a sale in that gap passes it, and `set_state(IDENTIFIED)` has no
     terminal guard: the copy flipped back to `identified` and counted toward `pushed`. Each case
     injects the departure through `_apply_guard`, which runs after the plan and before the write
     (as F6 does), over the single-run and the merged write, and asserts the copy keeps its
@@ -6726,7 +6855,7 @@ def check_send_skips_departed_copy(checks: Checks) -> None:
     cards.append((3, 4, "Dunsparce", "120", "normal"))
     key = master.position_key(3, 2)
     leaves = {
-        "sold": (master.SOLD, lambda inv: capture_server.do_mark_sold(3, 2, {})),
+        "sold": (master.SOLD, lambda inv: capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})),
         "retired": (master.RETIRED, lambda inv: inv.retire(key, "pulled")),
         "moved": (master.MOVED, lambda inv: inv.move_card(key, 5)),
     }
@@ -6805,7 +6934,7 @@ def check_send_skips_copy_departed_after_file(checks: Checks) -> None:
     cards.append((3, 4, "Dunsparce", "120", "normal"))
     key = master.position_key(3, 2)
     leaves = {
-        "sold": (master.SOLD, lambda inv: capture_server.do_mark_sold(3, 2, {})),
+        "sold": (master.SOLD, lambda inv: capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})),
         "retired": (master.RETIRED, lambda inv: inv.retire(key, "pulled")),
     }
 
@@ -6929,7 +7058,7 @@ def check_send_refuses_file_ahead(checks: Checks) -> None:
                     if not (len(argv) > 1 and argv[1] == "emit"):
                         return real_run_sync(argv, timeout)
                     start = {sku: _pushed_count(sku) for sku in skus}
-                    with _sale_after_write(file_at, lambda: capture_server.do_mark_sold(4, 3, {})), quiet() as said:
+                    with _sale_after_write(file_at, lambda: capture_server.do_mark_sold(4, 3, {"cid": cid_at(4, 3)})), quiet() as said:
                         code = entry.main(list(argv[1:]))
                     stamped.update({sku: _pushed_count(sku) - start[sku] for sku in skus})
                     return code, said.getvalue()
@@ -6999,7 +7128,7 @@ def check_file_ahead_names_send_dir(checks: Checks) -> None:
             send_dir = home / "own-send-dir"
             send_dir.mkdir()
             file_at: List[Path] = []
-            with _sale_after_write(file_at, lambda: capture_server.do_mark_sold(3, 2, {})), quiet() as said:
+            with _sale_after_write(file_at, lambda: capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})), quiet() as said:
                 code = entry.main(["emit", *[str(r.directory) for r in runs_sent], "--send-dir", str(send_dir)])
             text = said.getvalue()
             checks.ok(code == 0, f"{label}: the rest of the send goes ahead", f"exit {code}\n{text}")
@@ -8421,7 +8550,7 @@ def check_pricing_labels(checks: Checks) -> None:
         )
 
         # --- a copy leaves after the join -------------------------------------------------
-        capture_server.do_mark_sold(3, 1, {})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
         checks.equal(
             positions(name),
             {
@@ -8616,9 +8745,9 @@ def check_withholding(checks: Checks) -> None:
             inventory.listings.get(ARTICUNO_SKU),
             None,
             "AND NO COUNT MOVED — not even an empty record. `pushed` means a CSV was written "
-            "and none was; `cli/resolve.py:_committed_keys` reads `pushed + staged` back as "
-            "`committed`, so a count moved here would make the next run treat a card it never "
-            "listed as already spoken for",
+            "and none was; `cli/resolve.py` counts `pushed + staged` back as copies out, so a "
+            "count moved here would make the next run treat copies it never listed as already "
+            "out",
         )
         checks.ok(
             "withheld" in said and ARTICUNO_SKU in said,
@@ -8774,6 +8903,7 @@ CHECKS = (
     check_markdown_push,
     check_send_guard,
     check_send_press,
+    check_live_refresh_expired_sign_in,
     check_send_hold_takes_off,
     check_send_take_outstanding,
     check_master_take_off,

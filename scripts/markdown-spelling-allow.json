@@ -130,13 +130,6 @@
         "labelled"
       ]
     },
-    "docs/decisions/*-press-never-moves-content.md": {
-      "lane": "docs-sweep",
-      "SPELLING": [
-        "capitalisations",
-        "ellipsises"
-      ]
-    },
     "docs/decisions/*-a-price-belongs-to-a-listing.md": {
       "lane": "docs-sweep",
       "SPELLING": [

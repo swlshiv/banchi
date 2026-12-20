@@ -1,5 +1,5 @@
 // Protects: Undo in the order walk stays on the newest pull and never expires on a clock.
-// Governs: D118, D136, D164, D252
+// Governs: D313, D136, D164, D252
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { showDoneOnly, showOpenOnly } from './ordersFilterSheet'
@@ -55,6 +55,14 @@ const ORDER_NUMBER = 'A2FFC195-0000F4-006AC'
 const SKU = '9191486'
 const VIEW_ROUTE = '/#/orders'
 const VIEW = 'main.orders'
+/* A card's cid is its photograph's digest: 64 hex digits (`app/src/server.ts` `PHOTO_CID`). A copy is
+ * named by one hex letter, repeated, and its capture id is the same, so its photograph and its aim
+ * both resolve. A name that is not a digest draws no photograph at all. */
+const cidOf = (letter: string): string => letter.repeat(64)
+const CID_A = cidOf('a')
+const CID_B = cidOf('b')
+const CID_C = cidOf('c')
+const CID_D = cidOf('d')
 
 type Wire = { method: string; path: string; body: unknown }
 
@@ -101,8 +109,8 @@ function walkPlanCopy(over: WalkPlanCopyInput = {}): WalkPlanCopy {
     key: over.key ?? `${box}/${index}`,
     state: over.state ?? 'identified',
     has_photo: over.has_photo ?? false,
-    capture_id: over.capture_id === undefined ? 'cap-a' : over.capture_id,
-    cid: over.cid === undefined ? null : over.cid,
+    capture_id: over.capture_id === undefined ? CID_A : over.capture_id,
+    cid: over.cid === undefined ? (over.capture_id === undefined ? CID_A : over.capture_id) : over.cid,
     place: builtPlace,
     here: over.here ?? true,
   }
@@ -173,11 +181,12 @@ function twoCopyPlan(gone: ReadonlySet<string> = new Set()): WalkPlan {
      order's `owed` both fall by it (`docs/specs/order-walk-plan.md` §8, the ledger's `outstanding`). With none named the
      plan is exactly the one every existing case is built on. */
   const copies = [
-    walkPlanCopy({ box: 3, index: 21, capture_id: 'cap-a', key: '3/21' }),
+    walkPlanCopy({ box: 3, index: 21, capture_id: CID_A, key: '3/21' }),
     walkPlanCopy({
       box: 5,
       index: 22,
-      capture_id: 'cap-b',
+      capture_id: CID_B,
+      cid: CID_B,
       key: '5/22',
       slot: 18,
       card: 18,
@@ -194,7 +203,7 @@ function placeOfTarget(plan: WalkPlan, target: PullTarget): Place {
   for (const stop of plan.stops) {
     for (const take of stop.takes) {
       for (const copy of take.copies) {
-        if (copy.place.box === target.box && copy.place.index === target.index && copy.capture_id === target.capture_id) return copy.place
+        if (copy.place.box === target.box && copy.place.index === target.index && copy.cid === target.cid) return copy.place
       }
     }
   }
@@ -254,7 +263,8 @@ const WALK_CARD = {
   rarity_claim: null,
   note: null,
   captured_at: '2026-08-22T12:34:00+00:00',
-  capture_id: 'cap-a',
+  capture_id: CID_A,
+  cid: CID_A,
   name: 'Volcanion',
   number: '025',
   printed_total: null,
@@ -455,7 +465,7 @@ test('only the newest pull in the walk offers Undo — the older one reads Sold'
    * (D304, lane A3) — the old `.orders-card-copy`
    * pane forked its own rows, and that fork is deleted. */
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
-  /* THE SLOT HOLDS EVERY STATE (D118): the Mark sold icon, the Undo icon and the Sold pill all
+  /* THE SLOT HOLDS EVERY STATE (D313): the Mark sold icon, the Undo icon and the Sold pill all
      fit the one reserved width, so a press never moves the place beside it. */
   const slotWidth = () => rows.nth(0).locator('.card-locations-action').evaluate((el) => Math.round(el.getBoundingClientRect().width))
   const atRest = await slotWidth()
@@ -476,7 +486,7 @@ test('only the newest pull in the walk offers Undo — the older one reads Sold'
   expect(await slotWidth(), 'the Sold pill widened the action slot').toBe(atRest)
 })
 
-/* A PULL PRESS MOVES NOTHING, MEASURED BY THE BROWSER (D118, D313). The
+/* A PULL PRESS MOVES NOTHING, CHECKED BY THE BROWSER (D313). The
    cases here compare widths; this one reads the browser's own `layout-shift` entries over the
    500 ms after the press, with no input exclusion, so a line that a new string re-flows is seen. */
 test('a pull press causes no layout shift in the half second after it', async ({ page }) => {
@@ -553,7 +563,7 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(3)
   const undoBody = wire.filter((one) => one.path.endsWith('/orders/pull'))[2]?.body as { undo?: boolean; targets?: unknown }
   expect(undoBody?.undo).toBe(true)
-  expect(undoBody?.targets).toEqual([{ box: 5, index: 22, capture_id: 'cap-b' }])
+  expect(undoBody?.targets).toEqual([{ box: 5, index: 22, cid: CID_B }])
 
   await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 
@@ -630,7 +640,8 @@ function twoStopTwoSkuPlan(): WalkPlan {
             walkPlanCopy({
               box: 3,
               index: 21,
-              capture_id: 'cap-a',
+              capture_id: CID_A,
+              cid: CID_A,
               key: '3/21',
               neighbors: { prev: { slot: 16, index: 20, name: 'Alpha Strike' }, next: { slot: 18, index: 22, name: 'Keeper of Masks' } },
             }),
@@ -655,7 +666,8 @@ function twoStopTwoSkuPlan(): WalkPlan {
             walkPlanCopy({
               box: 5,
               index: 40,
-              capture_id: 'cap-b',
+              capture_id: CID_B,
+              cid: CID_B,
               key: '5/40',
               slot: 30,
               card: 30,
@@ -689,7 +701,8 @@ function twoSkuOrders(): OrdersPayload {
         card_number: '008',
         box: 5,
         index: 40,
-        capture_id: 'cap-b',
+        capture_id: CID_B,
+        cid: CID_B,
         place: place({ box: 5, index: 40, slot: 30, card: 30, label: 'WB1 R2, Section 4, Card 30' }),
       }),
     ],
@@ -733,7 +746,7 @@ test('a walk row draws no copies, a press shows its card in the pane, and Mark s
   const sent = wire.find((one) => one.path.endsWith('/orders/pull'))
   expect(sent?.body).toMatchObject({
     sku: SKU_B,
-    targets: [{ box: 5, index: 40, capture_id: 'cap-b' }],
+    targets: [{ box: 5, index: 40, cid: CID_B }],
   })
 })
 
@@ -768,7 +781,8 @@ function stripCards(imageA: string | null, imageB: string | null): Record<string
       section: 4,
       card: 30,
       photo: 'photos/5/40.jpg',
-      capture_id: 'cap-b',
+      capture_id: CID_B,
+      cid: CID_B,
       name: 'Tricksy Tentacles',
       number: '008',
       number_display: '008',
@@ -849,10 +863,10 @@ const SIBLING_NUMBER = 'ORD-OPEN'
 
 /** The four copies, store-wide. `stop` is the stop whose take reaches the copy (its `here`). */
 const FOUR_COPIES = [
-  { key: '3/21', box: 3, index: 21, card: 17, slot: 17, capture_id: 'cap-a', section: 2, stop: 'A' },
-  { key: '3/22', box: 3, index: 22, card: 18, slot: 18, capture_id: 'cap-c', section: 2, stop: 'A' },
-  { key: '3/23', box: 3, index: 23, card: 19, slot: 19, capture_id: 'cap-d', section: 2, stop: 'A' },
-  { key: '5/22', box: 5, index: 22, card: 18, slot: 18, capture_id: 'cap-b', section: 1, stop: 'B' },
+  { key: '3/21', box: 3, index: 21, card: 17, slot: 17, capture_id: CID_A, section: 2, stop: 'A' },
+  { key: '3/22', box: 3, index: 22, card: 18, slot: 18, capture_id: CID_C, section: 2, stop: 'A' },
+  { key: '3/23', box: 3, index: 23, card: 19, slot: 19, capture_id: CID_D, section: 2, stop: 'A' },
+  { key: '5/22', box: 5, index: 22, card: 18, slot: 18, capture_id: CID_B, section: 1, stop: 'B' },
 ] as const
 
 /** The copies still on hand, as one stop's take lists them: every copy in the store, `here` where it stands at that stop. */
@@ -864,6 +878,7 @@ function shippedCopies(gone: ReadonlySet<string>, stop: 'A' | 'B'): WalkPlanCopy
       slot: copy.slot,
       card: copy.card,
       capture_id: copy.capture_id,
+      cid: copy.capture_id,
       label: `Box ${copy.box}, Section ${copy.section}, Card ${copy.card}`,
       here: copy.stop === stop,
       place: { section: copy.section },
@@ -907,6 +922,7 @@ function shippedCards(gone: ReadonlySet<string>): Record<string, object> {
       box: copy.box,
       index: copy.index,
       capture_id: copy.capture_id,
+      cid: copy.capture_id,
       card: copy.card,
       section: copy.section,
       label: `Box ${copy.box}, Section ${copy.section}, Card ${copy.card}`,
@@ -1186,8 +1202,8 @@ test('a return read after a sale does not refuse the next sale of the same order
 
   await expect.poll(() => pullsOf(wire).length, 'the second sale reaches the server').toBe(2)
   expect(pullsOf(wire).map((one) => (one.body as { targets?: unknown }).targets)).toEqual([
-    [{ box: 3, index: 21, capture_id: 'cap-a' }],
-    [{ box: 5, index: 22, capture_id: 'cap-b' }],
+    [{ box: 3, index: 21, cid: CID_A }],
+    [{ box: 5, index: 22, cid: CID_B }],
   ])
   await expect(page.locator('.orders-pick-chip .orders-pick-live'), 'both copies are picked, so the chip reads Picked').toHaveText(/^Picked/)
 })
@@ -1328,8 +1344,8 @@ function cardPlace(card: number, total: number, index: number): Place {
   })
 }
 
-const COPY_A = { box: 3, index: 21, capture_id: 'cap-a' }
-const COPY_B = { box: 3, index: 22, capture_id: 'cap-b' }
+const COPY_A = { box: 3, index: 21, cid: CID_A }
+const COPY_B = { box: 3, index: 22, cid: CID_B }
 
 /** Copy A sits ahead of copy B in one section: a sale of A moves B from card 15 of 34 to card 14 of 33. */
 function renumberPlan(): WalkPlan {
@@ -1339,8 +1355,8 @@ function renumberPlan(): WalkPlan {
         walkPlanTake({
           wanted: 2,
           copies: [
-            walkPlanCopy({ box: 3, index: 21, capture_id: 'cap-a', key: '3/21', place: cardPlace(14, 34, 21) }),
-            walkPlanCopy({ box: 3, index: 22, capture_id: 'cap-b', key: '3/22', place: cardPlace(15, 34, 22) }),
+            walkPlanCopy({ box: 3, index: 21, capture_id: CID_A, key: '3/21', place: cardPlace(14, 34, 21) }),
+            walkPlanCopy({ box: 3, index: 22, capture_id: CID_B, key: '3/22', place: cardPlace(15, 34, 22) }),
           ],
         }),
       ],
@@ -1417,7 +1433,7 @@ function sectionPlan(count: number, gone: ReadonlySet<string> = new Set(), owed 
      `wanted` and the order's `owed` fall by them. `owed` is what the order wants before any sale; it defaults to every
      copy. With none named the plan is the one every caller above is built on. */
   const copies = COPY_NAMES.slice(0, count)
-    .map((name, at) => walkPlanCopy({ box: 3, index: 21 + at, capture_id: `cap-${name}`, key: `3/${21 + at}`, place: cardPlace(14 + at, 34, 21 + at) }))
+    .map((name, at) => walkPlanCopy({ box: 3, index: 21 + at, capture_id: cidOf(name), key: `3/${21 + at}`, place: cardPlace(14 + at, 34, 21 + at) }))
     .filter((copy) => !gone.has(copy.key))
   if (copies.length === 0) return walkPlanOf([])
   return walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: owed - gone.size, copies })] })])
@@ -1487,7 +1503,7 @@ function soldElsewhereAfterRefusal(): { refuse: (body: { undo?: boolean }) => { 
       refused
         ? walkPlanOf([
             walkPlanStop({
-              takes: [walkPlanTake({ wanted: 2, copies: [walkPlanCopy({ box: 3, index: 22, capture_id: 'cap-b', key: '3/22', place: cardPlace(15, 34, 22) })] })],
+              takes: [walkPlanTake({ wanted: 2, copies: [walkPlanCopy({ box: 3, index: 22, capture_id: CID_B, key: '3/22', place: cardPlace(15, 34, 22) })] })],
             }),
           ])
         : renumberPlan(),
@@ -1594,13 +1610,13 @@ test('U does nothing while the newest standing pull’s undo is in flight, even 
     orders: sectionOrders(4),
     refreshed: renumbered,
     holdPull: (body) => {
-      if (body.undo !== true && body.targets?.[0]?.capture_id === 'cap-c') return sale.promise
-      if (body.undo === true && body.targets?.[0]?.capture_id === 'cap-b') return undoB.promise
+      if (body.undo !== true && body.targets?.[0]?.cid === CID_C) return sale.promise
+      if (body.undo === true && body.targets?.[0]?.cid === CID_B) return undoB.promise
       return null
     },
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
-  const undoTargets = () => undosOf(wire).map((one) => (one.body as { targets: PullTarget[] }).targets[0]?.capture_id)
+  const undoTargets = () => undosOf(wire).map((one) => (one.body as { targets: PullTarget[] }).targets[0]?.cid)
 
   await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(1)
@@ -1614,8 +1630,8 @@ test('U does nothing while the newest standing pull’s undo is in flight, even 
   await page.locator('.bn-toast-receipt', { hasText: 'Card 15' }).locator('button.bn-toast-action').click()
 
   sale.release()
-  await expect.poll(undoTargets).toEqual(['cap-c', 'cap-b'])
-  await expect.poll(() => pullsOf(wire).some((one) => (one.body as { targets?: PullTarget[] }).targets?.[0]?.capture_id === 'cap-b')).toBe(true)
+  await expect.poll(undoTargets).toEqual([CID_C, CID_B])
+  await expect.poll(() => pullsOf(wire).some((one) => (one.body as { targets?: PullTarget[] }).targets?.[0]?.cid === CID_B)).toBe(true)
 
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('u')
@@ -1623,8 +1639,8 @@ test('U does nothing while the newest standing pull’s undo is in flight, even 
   undoB.release()
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('4')
-  await expect.poll(() => pullsOf(wire).some((one) => (one.body as { targets?: PullTarget[] }).targets?.[0]?.capture_id === 'cap-d')).toBe(true)
-  expect(undoTargets(), 'the second U queued no reversal of B, and never reached A').toEqual(['cap-c', 'cap-b'])
+  await expect.poll(() => pullsOf(wire).some((one) => (one.body as { targets?: PullTarget[] }).targets?.[0]?.cid === CID_D)).toBe(true)
+  expect(undoTargets(), 'the second U queued no reversal of B, and never reached A').toEqual([CID_C, CID_B])
 })
 
 test('U does nothing while the row’s Undo on B is in flight, with sale C queued behind it (control)', async ({ page }) => {
@@ -1635,17 +1651,17 @@ test('U does nothing while the row’s Undo on B is in flight, with sale C queue
     plan: sectionPlan(4),
     orders: sectionOrders(4),
     refreshed: renumbered,
-    holdPull: (body) => (body.undo === true && body.targets?.[0]?.capture_id === 'cap-b' ? undoB.promise : null),
+    holdPull: (body) => (body.undo === true && body.targets?.[0]?.cid === CID_B ? undoB.promise : null),
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
-  const undoTargets = () => undosOf(wire).map((one) => (one.body as { targets: PullTarget[] }).targets[0]?.capture_id)
+  const undoTargets = () => undosOf(wire).map((one) => (one.body as { targets: PullTarget[] }).targets[0]?.cid)
 
   await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(1)
   await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(2)
   await rows.nth(1).getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(undoTargets).toEqual(['cap-b'])
+  await expect.poll(undoTargets).toEqual([CID_B])
   await rows.nth(2).getByRole('button', { name: /^Mark Sold/ }).click()
 
   await page.getByRole('heading', { name: 'Orders' }).click()
@@ -1656,8 +1672,8 @@ test('U does nothing while the row’s Undo on B is in flight, with sale C queue
   undoB.release()
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('4')
-  await expect.poll(() => pullsOf(wire).some((one) => (one.body as { targets?: PullTarget[] }).targets?.[0]?.capture_id === 'cap-d')).toBe(true)
-  expect(undoTargets(), 'the two U presses reversed nothing else, and never reached A').toEqual(['cap-b'])
+  await expect.poll(() => pullsOf(wire).some((one) => (one.body as { targets?: PullTarget[] }).targets?.[0]?.cid === CID_D)).toBe(true)
+  expect(undoTargets(), 'the two U presses reversed nothing else, and never reached A').toEqual([CID_B])
 })
 
 /* THE ROW'S UNDO AS THE NEXT PAINT SHOWS IT. A press that is taken and waits behind a write says so on its own
@@ -1794,8 +1810,8 @@ test('the walk row keeps its box while the queued Undo and its words show', asyn
     await expect(rows.nth(0).getByRole('status')).toHaveText('Waits for the sale to save.')
     const queued = await rows.nth(0).boundingBox()
     expect(queued, 'the row has a box in the queued state').not.toBeNull()
-    expect(queued?.height, 'the queued state and its words keep the row height (D118)').toBe(sending?.height)
-    expect(queued?.width, 'the queued state and its words keep the row width (D118)').toBe(sending?.width)
+    expect(queued?.height, 'the queued state and its words keep the row height (D313)').toBe(sending?.height)
+    expect(queued?.width, 'the queued state and its words keep the row width (D313)').toBe(sending?.width)
   } finally {
     sale.release()
   }
@@ -1837,7 +1853,7 @@ test('a receipt toast’s Undo does nothing while the same pull’s reversal, be
     plan: sectionPlan(4),
     orders: sectionOrders(4),
     refreshed: renumbered,
-    holdPull: (body) => (body.undo === true && body.targets?.[0]?.capture_id === 'cap-b' ? undoB.promise : null),
+    holdPull: (body) => (body.undo === true && body.targets?.[0]?.cid === CID_B ? undoB.promise : null),
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
@@ -1854,8 +1870,8 @@ test('a receipt toast’s Undo does nothing while the same pull’s reversal, be
   undoB.release()
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('3')
-  await expect.poll(() => pullsOf(wire).some((one) => (one.body as { targets?: PullTarget[] }).targets?.[0]?.capture_id === 'cap-c')).toBe(true)
-  expect(undosOf(wire).map((one) => (one.body as { targets: PullTarget[] }).targets[0]?.capture_id), 'the receipt’s Undo queued no second reversal of B').toEqual(['cap-b'])
+  await expect.poll(() => pullsOf(wire).some((one) => (one.body as { targets?: PullTarget[] }).targets?.[0]?.cid === CID_C)).toBe(true)
+  expect(undosOf(wire).map((one) => (one.body as { targets: PullTarget[] }).targets[0]?.cid), 'the receipt’s Undo queued no second reversal of B').toEqual([CID_B])
 })
 
 test('a refused undo of the newest pull leaves U’s list, and the next U reaches the pull before it', async ({ page }) => {
@@ -1865,7 +1881,7 @@ test('a refused undo of the newest pull leaves U’s list, and the next U reache
     plan: renumberPlan(),
     refreshed: renumbered,
     refuse: (body) =>
-      body.undo === true && body.targets?.[0]?.capture_id === 'cap-b'
+      body.undo === true && body.targets?.[0]?.cid === CID_B
         ? { status: 409, code: 'sale_built_on', message: BUILT_ON }
         : null,
   })
@@ -1885,9 +1901,9 @@ test('a refused undo of the newest pull leaves U’s list, and the next U reache
   await page.keyboard.press('u')
   await expect.poll(() => undosOf(wire).length).toBe(2)
   expect(
-    (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.capture_id,
+    (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.cid,
     'the next U reaches copy A, the pull before the refused one',
-  ).toBe('cap-a')
+  ).toBe(CID_A)
 })
 
 test('an undo the server refuses as pull_entry_refused drops the pull: its receipt keeps no Undo, and the next U reaches the pull before it', async ({ page }) => {
@@ -1901,7 +1917,7 @@ test('an undo the server refuses as pull_entry_refused drops the pull: its recei
     plan: renumberPlan(),
     refreshed: renumbered,
     refuse: (body) =>
-      body.undo === true && body.targets?.[0]?.capture_id === 'cap-b'
+      body.undo === true && body.targets?.[0]?.cid === CID_B
         ? { status: 409, code: 'pull_entry_refused', message: refusedEntry }
         : null,
   })
@@ -1925,9 +1941,9 @@ test('an undo the server refuses as pull_entry_refused drops the pull: its recei
   await page.keyboard.press('u')
   await expect.poll(() => undosOf(wire).length).toBe(2)
   expect(
-    (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.capture_id,
+    (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.cid,
     'the next U reaches copy A, the pull before the refused one',
-  ).toBe('cap-a')
+  ).toBe(CID_A)
 })
 
 test('a built-on undo says the card stays sold, in plain words, and points to no control on this screen', async ({ page }) => {
@@ -1935,7 +1951,7 @@ test('a built-on undo says the card stays sold, in plain words, and points to no
     plan: renumberPlan(),
     refreshed: renumbered,
     refuse: (body) =>
-      body.undo === true && body.targets?.[0]?.capture_id === 'cap-b'
+      body.undo === true && body.targets?.[0]?.cid === CID_B
         ? { status: 409, code: 'sale_built_on', message: BUILT_ON }
         : null,
   })
@@ -1991,7 +2007,7 @@ test('a receipt whose undo is refused built-on keeps its height and top edge (D3
     plan: renumberPlan(),
     refreshed: renumbered,
     refuse: (body) =>
-      body.undo === true && body.targets?.[0]?.capture_id === 'cap-b'
+      body.undo === true && body.targets?.[0]?.cid === CID_B
         ? { status: 409, code: 'sale_built_on', message: BUILT_ON }
         : null,
   })
@@ -2032,7 +2048,7 @@ test('a copy another Orders tab already pulled is refused in plain words, with n
     plan: renumberPlan(),
     refreshed: renumbered,
     refuse: (body) =>
-      body.undo !== true && body.targets?.[0]?.capture_id === 'cap-a'
+      body.undo !== true && body.targets?.[0]?.cid === CID_A
         ? { status: 409, code: 'copy_already_pulled', message: held }
         : null,
   })
@@ -2066,7 +2082,7 @@ test('an undo the server fails with a 5xx keeps the pull: the next U retries the
     plan: renumberPlan(),
     refreshed: renumbered,
     refuse: (body) => {
-      if (body.undo !== true || body.targets?.[0]?.capture_id !== 'cap-b' || failed) return null
+      if (body.undo !== true || body.targets?.[0]?.cid !== CID_B || failed) return null
       failed = true
       return { status: 503, code: 'store_unavailable', message: 'The store did not answer. Try again.' }
     },
@@ -2093,9 +2109,9 @@ test('an undo the server fails with a 5xx keeps the pull: the next U retries the
   await page.keyboard.press('u')
   await expect.poll(() => undosOf(wire).length, { message: 'the next U sends a second undo' }).toBe(2)
   expect(
-    (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.capture_id,
+    (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.cid,
     'the next U retries the same copy, copy B',
-  ).toBe('cap-b')
+  ).toBe(CID_B)
 })
 
 test('an undo the server fails with a 5xx is followed by a store re-read, as a refused undo is', async ({ page }) => {
@@ -2106,7 +2122,7 @@ test('an undo the server fails with a 5xx is followed by a store re-read, as a r
     plan: renumberPlan(),
     refreshed: renumbered,
     refuse: (body) => {
-      if (body.undo !== true || body.targets?.[0]?.capture_id !== 'cap-b' || failed) return null
+      if (body.undo !== true || body.targets?.[0]?.cid !== CID_B || failed) return null
       failed = true
       return { status: 503, code: 'store_unavailable', message: 'The store did not answer. Try again.' }
     },
@@ -2383,7 +2399,7 @@ test('an undo the server answers pull_not_recorded leaves the walk at the store�
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('u')
   await expect.poll(() => pullsOf(wire).length, 'the undo reaches the server').toBe(2)
-  expect(pullsOf(wire)[1]?.body).toMatchObject({ undo: true, targets: [{ box: 3, index: 21, capture_id: 'cap-a' }] })
+  expect(pullsOf(wire)[1]?.body).toMatchObject({ undo: true, targets: [{ box: 3, index: 21, cid: CID_A }] })
   await expect(page.locator('.bn-toast', { hasText: 'Already undone' }), 'the undo is answered as already undone').toBeVisible()
 
   /* Three presses after the undo: the store owes two, so the third is refused. */

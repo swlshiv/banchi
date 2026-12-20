@@ -354,6 +354,35 @@ class CardNotFound(ValueError):
     """`move_card` was asked to move a position holding no record."""
 
 
+class AimRefused(ValueError):
+    """A write that names a card by its position did not name the card that is there.
+
+    Carries the position, never words: the server's `_dispatch` says the place (D259).
+    `Inventory.aimed_card` is the one check that raises these.
+    """
+
+    def __init__(self, box, index=None) -> None:
+        super().__init__(f"the write did not name the card at {box}/{index}")
+        self.box = box
+        self.index = index
+
+
+class CidRequired(AimRefused):
+    """The write carried no `cid`."""
+
+
+class NoCardThere(AimRefused, CardNotFound):
+    """No card sits at the position the write names."""
+
+
+class CardUnnamed(AimRefused):
+    """The stored card holds no `cid`, so nothing can be matched against it (D172)."""
+
+
+class CardChanged(AimRefused):
+    """The position holds a different card from the one the write names."""
+
+
 class CardNotSold(ValueError):
     """`record_photo_reclaimed` was asked about a card that has not sold (D89)."""
 
@@ -656,6 +685,9 @@ class Card:
     read_name: Optional[str] = None
     read_number: Optional[str] = None
     read_printed_total: Optional[str] = None
+    # The set code printed on the card, as the paid read saw it (D333). Riftbound
+    # only. Replaced whole by the next identification, as `detected_finish` is.
+    read_set_code: Optional[str] = None
     sku: Optional[str] = None
     condition: Optional[str] = None
     # THE SET, AS THE CATALOGUE NAMES IT (D213).
@@ -955,7 +987,8 @@ def layout_before_s(made: Optional[dict], layout, div) -> Optional[List]:
     prove that S wrote `layout`. THE ONE READER OF A `resectioned` LINE for the capture
     screen's U (UN-15, and D300' I9).
 
-    `made` is the box's newest `resectioned` event. It proves S added `div` when its
+    `made` is the box's newest `resectioned` event, or, for the leave drop, its newest event of
+    any kind (only a `resectioned` carries `sections_to`). It proves S added `div` when its
     `sections_to` is `layout` and its `sections_from` is `layout` less `div`. S on an
     undeclared box writes `[1, at]` from `[]`, so `[]` also counts where `layout` less `div`
     is `[1]`, and the undo writes `[]` back. An event this cannot read proves nothing."""
@@ -974,6 +1007,17 @@ def layout_before_s(made: Optional[dict], layout, div) -> Optional[List]:
     if was == less or (not was and less == [1.0]):
         return [as_order(v) for v in was]
     return None
+
+
+def happened_in(event: dict, box: int) -> bool:
+    """Whether a history event names box `box`: by its number, or by one of its positions."""
+    if box in (event.get("box"), event.get("to_box"), *(event.get("touched") or ())):
+        return True
+    fields = (
+        "position", "moved_to", "moved_from", "moved_back_to", "moved_back_from", "renumbered_from",
+    )
+    places = [event.get(name) for name in fields] + list(event.get("keys") or ())
+    return any(str(place).startswith(f"{box}/") for place in places)
 
 
 def divider_key(value) -> str:
@@ -2013,6 +2057,41 @@ class Inventory:
         out.sort(key=lambda row: (row[2].order_key, row[0]))
         return out
 
+    def aimed_card(self, box, index, cid, *, or_left: bool = False) -> Card:
+        """The card at `box`/`index`, only if it is the card `cid` names.
+
+        THE ONE AIM CHECK for every write that names a card by its position: a position can
+        come to hold another card (a mid-box delete, an undo then a capture, a reused box
+        number), and `cid` is the one id that follows the card (D172). Call it inside the
+        write's own lock, before the state refusals, so a stale screen is told the card
+        changed. `or_left` is the move undo's alone: there a move's tombstone (`moved:<cid>`)
+        also names the card that left it. Every other write wants the `cid` on record, so a
+        screen that drew the card before it moved is told the card changed.
+
+        Raises `CidRequired`, `NoCardThere`, `CardUnnamed` or `CardChanged`.
+        """
+        if not isinstance(cid, str) or not cid:
+            raise CidRequired(box, index)
+        card = self.cards.get(position_key(box, index))
+        if card is None:
+            raise NoCardThere(box, index)
+        if not card.cid:
+            raise CardUnnamed(box, index)
+        if card.cid != cid and not (
+            or_left
+            and card.cid.startswith(MOVED_CID_PREFIX)
+            and card.cid[len(MOVED_CID_PREFIX):].split("@", 1)[0] == cid
+        ):
+            raise CardChanged(box, index)
+        return card
+
+    def aimed_cards(self, box, indices: Sequence[int], cids) -> List[Card]:
+        """`aimed_card` for a list of positions: `cids` holds one `cid` per index, in the
+        same order. Every one must hold, so a refusal writes nothing."""
+        if not isinstance(cids, list) or len(cids) != len(indices):
+            raise CidRequired(box)
+        return [self.aimed_card(box, index, cid) for index, cid in zip(indices, cids)]
+
     # ------------------------------------------------------------ the order key (D294)
 
     def box_order(self, box) -> BoxOrder:
@@ -2568,9 +2647,10 @@ class Inventory:
         run: Optional[str] = None,
         detected_finish: Optional[str] = None,
         read_disputes: Optional[bool] = None,
+        set_code: Optional[str] = None,
     ) -> None:
         """One identification. Writes the EVIDENCE (`read_name`, `read_number`,
-        `read_printed_total`, `confidence`, `detected_finish`) unconditionally — an
+        `read_printed_total`, `confidence`, `detected_finish`, `read_set_code`) unconditionally — an
         identification REPLACES the reading, it does not merge into it — and writes the
         IDENTITY (`name`, `number`, `printed_total`) only where nothing else is answering
         for it (docs/specs/identity-follows-sku.md §4.2: "On a card with no SKU the
@@ -2604,6 +2684,7 @@ class Inventory:
         # defect this field was added to remove. Defaulted so `codes/scan.py` says that by
         # saying nothing.
         card.detected_finish = detected_finish
+        card.read_set_code = set_code
         if card.identity_source != IDENTITY_SKU:
             card.name = name
             card.number = number
@@ -3204,7 +3285,7 @@ class Inventory:
 
         UN-14 (`docs/specs/undo.md` section 11.3). Returns `(card, transplant key)`. The
         card at `key` becomes the transplant's record again, at its own index, so nothing
-        else in either box moves (D58, D118). What changed on the transplant since the move
+        else in either box moves (D58, D313). What changed on the transplant since the move
         comes back with it.
 
         THE TRANSPLANT MUST STILL BE THE NEWEST CARD IN ITS BOX. Deleting it then releases
@@ -3838,7 +3919,9 @@ class Inventory:
             )
         return self.set_sections(entry.box, layout + [at])
 
-    def close_section(self, number, div, made: Optional[dict] = None) -> Tuple[int, ...]:
+    def close_section(
+        self, number, div, made: Optional[dict] = None, leaving: bool = False
+    ) -> Tuple[int, ...]:
         """Take out the divider `div` (its order key) while it is the box's last divider and
         no card stands behind it. The capture screen's `U` after `S` (UN-15).
 
@@ -3860,6 +3943,12 @@ class Inventory:
         "1 section" where it read "not declared". The event is used only when its
         `sections_to` is the current layout and its `sections_from` is that layout less
         `div`, or `[]` where that is `[1]`. Otherwise the layout less `div` is written.
+
+        LEAVING THE BOX (D10, "Leaving a box drops an empty last section no card was ever in")
+        needs proof, and without it the section stays. `made` is then the box's newest event of
+        ANY kind, so the proof is that nothing else happened in the box since `div` was added.
+        The divider must also be the last one and unnamed, with no record behind it, departed
+        ones included.
         """
         entry = self.ensure_box(number)
         layout = list(entry.layout())
@@ -3868,6 +3957,13 @@ class Inventory:
         # the `resectioned` line). None when it does not.
         want = as_order(div)
         before = layout_before_s(made, layout, want)
+        if leaving and (
+            before is None
+            or float(layout[-1]) != float(want)
+            or entry.section_names.get(divider_key(want))
+            or self.layout_of(entry.box)[-1]["slots"]
+        ):
+            raise DividerBuiltOn(f"The divider stays in {title}.")
         # U AFTER A MID-BOX S (D300, I9): S with `after` puts its divider
         # in front of a later one, so S's own divider may not be the last. It goes when
         # `made` proves that S added it, it is a stored divider past the first, and no card

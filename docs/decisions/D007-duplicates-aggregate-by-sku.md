@@ -2,13 +2,16 @@
 
 **Copies of one card and variant collapse into ONE fixture row. `Add to Quantity` = copy count.** Inventory keeps each copy as its own position with its own photo. The app maps SKU to all positions holding it.
 
+Kind: build
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
+
 ~~**Live quantity caps at 4 per SKU** (a playset; configurable) regardless of copies owned. Rationale: envelope-buster orders; a price spike sells at most 4 stale-priced copies before repricing. TCGplayer's Buylist Max Listing uses the same rationale.~~
 
 **THERE IS NO STANDING CAP (rewritten in place, 2026-09-07, operator's instruction).** Every copy a run holds that TCGplayer does not already have goes out. A cap is something a SEND asks for. That is `emit --cap N`, and the field beside the emit options on `#/pricing`'s ship bar. The ordinary press asks for none.
 
 **The operator retired both reasons.** Asked whether either still applied, the operator said neither did. The struck text stays as the record of why the bound existed.
 
-**A cap never stopped a copy being sent twice.** That is what makes removing it safe. The `add_to_quantity` docstring splits the jobs. `committed_positions` keeps a copy out of the sellable set. The cap reads a quantity. Removing the bound removes exposure limiting only. `uncommitted_positions` is untouched. It still makes a re-emit a no-op.
+**A cap never stopped a copy being sent twice.** That is what makes removing it safe. The unsent count stops that (D147). The cap reads a quantity. Removing the bound removes exposure limiting only. A re-emit is still a no-op.
 
 **The figure survives as an offer, not a default.** `pipeline/pricing.py:LIVE_QUANTITY_CAP` is still 4. A press may still propose it. A send no longer inherits it. ~~`policy.live_cap` remains for a store that wants a standing answer. It reads `None`, meaning no cap, when nothing has written one.~~
 
@@ -103,15 +106,15 @@ The owner ruled that the cap was meant as a gentle heads-up to list four by defa
 
 **The stamp runs over `uncommitted_positions`. The count runs over `live_positions`. Keeping them apart is the fix.** `pushed` is a commitment that a CSV row was written. A backstock copy has no row. One increment serving both loops would push the count past `add_to_quantity`. It would double-stage on the next import. `docs/GATES.md` records that failure from the first real post-import re-emit.
 
-**It is `uncommitted_positions`, not `positions`. The other choice would have made the fix worse than the defect.** The obvious repair is to iterate every matched position, and that destroys data. `cli/resolve.py` marks a copy committed on either of two grounds. One ground is a count read back off the `Listing`. The other is the copy being in a TERMINAL state. So every sold and retired copy of a matched SKU sits in `match.positions`. `store/master.py:set_state` has no terminal guard. Iterating them would move a sold card to `identified`. That loses D10's permanent gap and D26's terminal state, silently. Measured on the same run, **eight of its 33 matched positions are sold**. One re-emit would have resurrected all eight. `uncommitted_positions` cannot contain a departed copy by construction.
+**It is `uncommitted_positions`, not `positions`. The other choice would have made the fix worse than the defect.** The obvious repair is to iterate every matched position, and that destroys data. `cli/resolve.py` marks a copy committed when the copy is in a TERMINAL state. So every sold and retired copy of a matched SKU sits in `match.positions`. `store/master.py:set_state` has no terminal guard. Iterating them would move a sold card to `identified`. That loses D10's permanent gap and D26's terminal state, silently. Measured on the same run, **eight of its 33 matched positions are sold**. One re-emit would have resurrected all eight. `uncommitted_positions` cannot contain a departed copy by construction.
 
-**Excluding the committed ones loses nothing.** A copy committed by COUNT was chosen by `_committed_keys` from `copies_on_hand`. That list selects on `sku`, so the copy is already stamped. A copy committed by having LEFT is not this command's to relabel.
+**Excluding the committed ones loses nothing.** A copy committed by having LEFT is not this command's to relabel.
 
-**Idempotence is untouched.** It lives in `cli/resolve.py:_committed_keys`, which reads the `Listing` counts and never `card.sku`. Widening what gets stamped cannot change what gets pushed. D54's rule that a re-emit adds and never subtracts still holds.
+**Idempotence is untouched.** It lives in `pipeline/sendguard.py` `unsent`, which takes what the `Listing` counts say is out off the copies on hand and never asks which card was sent. Widening what gets stamped cannot change what gets pushed. D54's rule that a re-emit adds and never subtracts still holds.
 
 **What it recovers is small today and structural from here.** Three cards on the owner's store, Rengar's backstock. Only two runs were ever emitted, and only one SKU in them holds more copies than the cap. Of the 715 records, 502 carry `sku: null`. They are overwhelmingly not this gap: **498 of them are box 2, whose run was joined and never emitted.** That is a different gap with a different remedy.
 
-**A second effect, smaller than first claimed.** `_committed_keys` slices `copies_on_hand(sku)[:held]`. An unstamped copy is missing from that list, so the slice can return fewer keys than `held`. That under-counts `committed_positions` and inflates `add_to_quantity`. Full stamping makes the list complete. It fixes nothing on the store today. Four SKUs are short now, and all four are short because their stamped copies SOLD. A sold copy is committed by the terminal branch, so the count is right anyway. Recorded as a hole closed, not a bug fixed.
+**A second effect.** An unstamped copy is on hand only for an act that matched it (D147). Full stamping puts every matched copy in the pool for every act.
 
 **Covered by T7's `check_emit_identity_stamp`, in its own isolated home.** Seven copies of a holofoil-only number are the case. Every copy carries the SKU. `pushed` stops at the cap. The import file asks for exactly the cap on one row. A sold copy survives a re-emit. Three mutations were seen failing before it was kept. They were the original `live_positions` loop, the naive `match.positions` loop, and a shared increment. Each was red on a different assertion.
 
