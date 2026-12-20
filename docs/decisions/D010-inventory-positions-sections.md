@@ -43,7 +43,7 @@ The owner asked for sectioning the operator can create from the capture screen, 
 
 ### Leaving a box drops an empty last section no card was ever in
 
-**The owner ruled which sections go.** When Capture changes box, the box left behind loses its last section if no card was ever behind that divider, departed ones included. A section that a sale or a move emptied stays (D294, the divider order key). A divider typed ahead in Manage box also goes. A named section stays, and a line on Capture says that `S` there puts it back.
+**The owner ruled which sections go.** When Capture changes box, the box left behind loses its last section if no card was ever behind that divider, departed ones included. A section that a sale or a move emptied stays (D294, the divider order key). A divider typed ahead in Manage box also goes. A named section stays, and a line on Capture says that `S` there puts it back. Where the section now last holds nothing, `S` refuses, so the line does not say it.
 
 ### The rule governs the INDEX; the label is a view
 

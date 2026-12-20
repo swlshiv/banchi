@@ -1563,8 +1563,9 @@ export function CaptureScreen() {
       renumbered: { from: number; to: number } | null
       /** A normal no-op (an empty section), drawn quiet rather than as an error. */
       quiet?: boolean
-      /** The empty last section a box change took out, and the box it was in (D10). */
-      removed?: { section: number; box: string }
+      /** The empty last section a box change took out, and the box it was in (D10).
+       *  `back` is false where `S` there would refuse. */
+      removed?: { section: number; box: string; back: boolean }
     }) | null
   >(null)
   const [sectionBusy, setSectionBusy] = useState(false)
@@ -2460,7 +2461,12 @@ export function CaptureScreen() {
         place: null,
         renumbered: null,
         code: null,
-        removed: { section: last.section, box: captureBoxLabel(left.box, left.name) },
+        removed: {
+          section: last.section,
+          box: captureBoxLabel(left.box, left.name),
+          // `S` refuses while the section now last holds nothing.
+          back: (record.sections_detail?.at(-1)?.count ?? 0) > 0,
+        },
       })
     },
     [sectionPickKey],
@@ -5760,7 +5766,13 @@ export function CaptureScreen() {
                         <span className="capture-list-part">Section {sectionNote.removed.section}</span>
                         <span className="capture-list-part" data-typed>{sectionNote.removed.box}</span>
                       </span>
-                      . <Kbd>{SECTION_KEY_LABEL}</Kbd> there puts it back. Pull its divider.
+                      .{' '}
+                      {sectionNote.removed.back ? (
+                        <>
+                          <Kbd>{SECTION_KEY_LABEL}</Kbd> there puts it back.{' '}
+                        </>
+                      ) : null}
+                      Pull its divider.
                     </>
                   )}
                 </p>
