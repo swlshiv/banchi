@@ -3324,8 +3324,8 @@ def _rune_outcome(catalog, card):
     return found.set_ambiguous, tuple(sorted({row[tcgcsv.SET_COLUMN] for row in found.rows}))
 
 
-def _relabelled_rune_catalog():
-    """SYNTHETIC: the fixture with Calm Rune (R02a)'s Unleashed and Vendetta printings relabelled
+def _relabeled_rune_catalog():
+    """SYNTHETIC: the fixture with Calm Rune (R02a)'s Unleashed and Vendetta printings relabeled
     Origins and Radiance. The committed fixture prints R02a in neither set, so the OGN and RAD
     codes can settle only on a catalog built this way. Every other row stays as the export has it.
     """
@@ -3364,12 +3364,12 @@ def _check_set_code_settles_on_each_table_code(c: Checks) -> None:
             (False, (name,)),
             f"Calm Rune (R02a) with printed code {code} settles to {name}",
         )
-    relabelled = _relabelled_rune_catalog()
+    relabeled = _relabeled_rune_catalog()
     for code, name in (("OGN", "Origins"), ("RAD", "Radiance")):
         c.equal(
-            _rune_outcome(relabelled, _rune_card(code=code)),
+            _rune_outcome(relabeled, _rune_card(code=code)),
             (False, (name,)),
-            f"Calm Rune (R02a) with printed code {code} settles to {name} (relabelled rows)",
+            f"Calm Rune (R02a) with printed code {code} settles to {name} (relabeled rows)",
         )
 
 
