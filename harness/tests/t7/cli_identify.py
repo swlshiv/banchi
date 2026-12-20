@@ -1577,8 +1577,7 @@ def check_correct_answer_live_release(checks: Checks) -> None:
         correct()
         with Store().write() as snapshot:
             snapshot.inventory.set_state("7/1", master.SOLD)
-        with suppress(capture_server.BadRequest):
-            undo()
+        undo()
         checks.equal(
             Store().read().inventory.listings[old_sku].pushed,
             0,
@@ -1597,13 +1596,18 @@ def check_correct_answer_live_release(checks: Checks) -> None:
             "a retired copy still counts as sent: the undo gives the released copy back",
         )
 
+    # An unsent copy of the old SKU turns up after the first undo, so the card test and the
+    # bound both let a repeat undo through: only the log stops it.
     with isolated_home() as home:
-        _sent_wrong_card(home, 7, old_sku, pushed=1)
+        _sent_wrong_card(home, 7, old_sku, twin=True, pushed=1)
+        with Store().write() as snapshot:
+            _bind(snapshot, "7/2", "8925000", game="riftbound", bound_by="answer")
         correct()
         condition = Store().read().inventory.cards["7/1"].condition
         undo()
-        # The card lands on the corrected SKU again with no new correction line.
         with Store().write() as snapshot:
+            _bind(snapshot, "7/2", old_sku, game="riftbound", bound_by="answer")
+            # The card lands on the corrected SKU again with no new correction line.
             _bind(snapshot, "7/1", new_sku, condition=condition, game="riftbound", bound_by="answer")
         with suppress(capture_server.BadRequest):
             undo()
