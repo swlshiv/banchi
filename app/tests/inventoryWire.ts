@@ -1,0 +1,125 @@
+import { expect, type Page, type Route } from '@playwright/test'
+import { settleFonts } from './fontsReady'
+import { card, group } from './cardFixtures'
+
+/* THE INVENTORY SCREEN'S WIRE, ONE HOME for the specs that open `#/inventory` over a small answered store.
+ *
+ * `#/inventory` reads `GET /boxes` on mount, `GET /inventory/<box>` for the walk, `GET /search?q=` for
+ * the search field, and five shelves that are empty for these specs (the graveyard, the queues, the
+ * orders, the run list and the photographs). Each spec that opens the screen answers those reads, and
+ * before this file `search-card-pick.spec.ts` was the only one that did.
+ *
+ * A RETURN-READ SPEC NEEDS THE ANSWER TO CHANGE BETWEEN TWO READS. So every handler here reads `store`
+ * when its request arrives, never at the call: a spec that sets `store.cards` or `store.search` after the
+ * first read serves the second read a different answer, which is how a test puts another window between
+ * the two. A spec that never changes its store gets the same answer every time, as before.
+ *
+ * THE RENGAR TRIO is the fixture both specs share: two printings of Rengar, Unseen and one Rengar,
+ * Pouncing in a second section. `RENGAR_BOXES` is the one box that holds them. */
+
+export interface InventoryStore {
+  /** `GET /boxes`: the box roster the screen reads on mount. */
+  boxes: unknown
+  /** `GET /inventory/1`: box 1's cards, keyed `box/index`. */
+  cards: Record<string, unknown>
+  /** `GET /search?q=`: the answer to one query. */
+  search: (query: string) => unknown
+}
+
+/** A one-pixel photograph for any `/photo/<box>/<index>` read: a case that draws a tile needs a frame, not a picture. */
+export const PHOTO_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>'
+
+export const RENGAR_BOXES = {
+  boxes: [
+    {
+      box: 1, bid: 1, name: null, sections: [], state: 'open', capacity: 100, fill: 3,
+      next_index: 4, cards: 3, on_hand: 3, sold: 0, retired: 0, moved: 0, listed: 0,
+      sections_detail: [
+        { section: 1, start: 1, end: 2, count: 2 },
+        { section: 2, start: 3, end: 3, count: 1 },
+      ],
+    },
+  ],
+}
+
+export const RENGAR_CARDS = {
+  '1/1': { ...card({ box: 1, index: 1, section: 1, name: 'Rengar, Unseen', number: '024', sku: '9300001', condition: 'Near Mint Foil' }), printed_total: '219' },
+  '1/2': { ...card({ box: 1, index: 2, section: 1, name: 'Rengar, Unseen (Alternate Art)', number: '024a', sku: '9300002', condition: 'Near Mint Foil' }), printed_total: '219' },
+  '1/3': { ...card({ box: 1, index: 3, section: 2, name: 'Rengar, Pouncing', number: '025', sku: '9300003', condition: 'Near Mint' }), printed_total: '221' },
+}
+
+/** One `SearchGroup` per SKU, ranked as a name prefix (the server's `_RANK_NAME_PREFIX`, 1).
+ *  Rank 0 would be an exact-number tie and would open the old chooser on its own. */
+function renGroup(over: {
+  sku: string
+  name: string
+  number: string
+  printedTotal: string
+  condition: string
+  key: string
+  index: number
+  section: number
+}) {
+  return {
+    ...group({
+      sku: over.sku,
+      name: over.name,
+      number: over.number,
+      set: 'Unleashed',
+      rarity: 'Rare',
+      condition: over.condition,
+      key: over.key,
+      box: 1,
+      index: over.index,
+      section: over.section,
+    }),
+    printed_total: over.printedTotal,
+    number_display: `${over.number}/${over.printedTotal}`,
+    rank: 1,
+  }
+}
+
+export const UNSEEN_PLAIN = renGroup({ sku: '9300001', name: 'Rengar, Unseen', number: '024', printedTotal: '219', condition: 'Near Mint Foil', key: '1/1', index: 1, section: 1 })
+export const UNSEEN_ALT = renGroup({ sku: '9300002', name: 'Rengar, Unseen (Alternate Art)', number: '024a', printedTotal: '219', condition: 'Near Mint Foil', key: '1/2', index: 2, section: 1 })
+export const POUNCING = renGroup({ sku: '9300003', name: 'Rengar, Pouncing', number: '025', printedTotal: '221', condition: 'Near Mint', key: '1/3', index: 3, section: 2 })
+
+/** Answers the reads `#/inventory` makes, from `store`. Registered after `sealEveryTest`, so these win over
+ *  the seal's own catch-all (newest first). A spec that needs one read to fail calls `route.fallback()` from
+ *  its own newer handler for the other reads. */
+export async function stubInventoryWire(page: Page, store: InventoryStore): Promise<void> {
+  const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+
+  await page.route(/\/photo\/\d+\/\d+/, (route) =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }),
+  )
+  await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [] }))
+  await page.route(/\/boxes$/, (route) => json(route, store.boxes))
+  await page.route(/\/inventory\/1$/, (route) => json(route, { version: 2, cards: store.cards, listings: {} }))
+  await page.route(/\/search\?/, (route) => {
+    const asked = new URL(route.request().url()).searchParams.get('q') ?? ''
+    return json(route, store.search(asked))
+  })
+  // Inventory's Deleted boxes shelf reads the burial lines; this store has none.
+  await page.route(/\/graveyard(\?.*)?$/, (route) => json(route, { departed: [] }))
+  await page.route(/\/queues$/, (route) => json(route, { review: [], parked: [] }))
+  await page.route(/\/orders$/, (route) => json(route, { orders: [], updated_at: null }))
+}
+
+/** Answers the wire, goes to `#/inventory` and waits for the screen to draw. Call `watchShifts` first when a
+ *  case measures movement, because it must be installed before the navigation. */
+export async function openInventory(page: Page, store: InventoryStore): Promise<void> {
+  await stubInventoryWire(page, store)
+  await page.goto('/#/inventory')
+  await settleFonts(page)
+  await expect(page.locator('main').first()).toBeVisible()
+}
+
+/** Types the query and waits for its answer, then for the walk to draw it. */
+export async function searchFor(page: Page, query: string): Promise<void> {
+  const answered = page.waitForResponse(/\/search\?/)
+  await page.getByPlaceholder('Search').fill(query)
+  await answered
+  // Scope before subject: the answer is on screen before any Enter is pressed.
+  await expect(page.locator('.browse-row, .browse-variants').first(), 'the search answered and the walk drew it').toBeVisible()
+}
