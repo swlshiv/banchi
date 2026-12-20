@@ -1,0 +1,1 @@
+- stale-read-review-reason: a card sent to Review because a newer read changed its finish shows "No finish recorded"; emit of an older run still checks only the name, so it can bind over a changed finish.

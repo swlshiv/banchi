@@ -485,16 +485,17 @@ def newer_read_entry(
     card: master.Card, read: JoinRead, position: join.Position, game_join: GameJoin,
     match: join.SkuMatch,
 ) -> Optional[queues.QueueEntry]:
-    """The Review entry for a card whose read now disagrees, on name or finish, with the read the
-    join matched it on. None when they agree. A blank current name, or a finish missing on one side,
-    disagrees with nothing."""
+    """The Review entry for a card whose read now disagrees, on name or finish, with what the join
+    matched. None when they agree. A newer name agrees when, folded, it is the run's read name or the
+    matched row's name. A blank current name, or a finish missing on one side, disagrees with nothing."""
     reading = card_reading(card)
     name = reading.name if reading.outcome == READING_OK else ""
     finish = _detected(card.detected_finish, game_join.game)
-    # The two reads differ AND the newer one contradicts the row, by the rule `emit` holds this same
-    # race to (`cli/cmd_emit.py` `_withhold_disputed`): a re-read's spelling slip still binds.
-    renamed = join._name_compare_key(name) != join._name_compare_key(read.name)
-    if renamed and join.name_disputes(name, [match.row]):
+    # Stricter than `emit`'s `join.name_disputes`, which lets a near name (`Dunsparce ex`) through.
+    # The same slip read twice binds, and so does a re-read that corrects it to the row's name.
+    folded = join._name_compare_key(name)
+    renamed = folded and folded != join._name_compare_key(read.name)
+    if renamed and not join.name_reads_exactly(name, match.row):
         reason, rows = routing.NAME_DISPUTED, [match.row]
     elif finish and read.finish and finish != read.finish:
         printing = (tcgcsv.SET_COLUMN, tcgcsv.NUMBER_COLUMN, tcgcsv.NAME_COLUMN)
