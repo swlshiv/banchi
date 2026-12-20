@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T20:11:00-06:00",
+  "closed": "2026-12-19T23:59:00-06:00",
   "context": "Goal: An order never asks you for a card you already sent.\nProblem (goal): Mark sold on Inventory does not tell the order, so the order stays owing.\nBased on (notes): the asking session read the server code: the orders view sends no picks, so Inventory sees no claim.\nDeparts from: Mark sold on Inventory is a plain sale \u2014 records the sale on the waiting order.\nWaiting on: the slip fixes wait on your answer; the asking session builds nothing until then.",
   "home": "step capture-and-sale-slips",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "Show a mark only"
     }
   ],
-  "status": "open",
-  "title": "Should Mark Sold on Inventory count toward a waiting order?",
-  "why": "It closes the order without a second step."
+  "status": "closed",
+  "title": "Owed card sale: replaced by question 292",
+  "why": "Replaced: the old recommendation would have broken two recorded rulings, and question 292 has the new options."
 }

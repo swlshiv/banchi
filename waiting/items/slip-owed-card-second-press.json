@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-19T23:59:00-06:00",
+  "context": "Goal: An order never asks you for a card you already sent.\nProblem (goal): marking such a card sold on Inventory does not tell the order, and counting every sale toward it would break two of your recorded rulings.\nBased on (notes): the asking session reports that your ruling treats an Inventory sale as a fact about a card that does not count toward an order; this session did not read it.\nDeparts from: an owed card has one Mark Sold press \u2014 adds a Wanted mark and a second press that sends it for the order.\nWaiting on: this slip fix waits on your answer; the asking session builds nothing until then.",
+  "home": "step capture-and-sale-slips",
+  "kind": "decision",
+  "n": 292,
+  "options": [
+    {
+      "gain": "You say which sales go to an order.",
+      "how": "An owed card is marked Wanted and gets a separate press to send it for that order.",
+      "id": "a-wanted-mark-and-a-second-press",
+      "key": "a",
+      "label": "A Wanted mark and a second press",
+      "lose": "The order closes only if you press it."
+    },
+    {
+      "gain": "There is nothing to choose.",
+      "how": "Any sale of an owed card counts toward the order.",
+      "id": "every-sale-of-an-owed-card-counts",
+      "key": "b",
+      "label": "Every sale of an owed card counts",
+      "lose": "A walk-in sale closes an order whose buyer gets nothing."
+    }
+  ],
+  "owner": "local_20669750-1f8b-47e5-81bc-96eeab1e21ab",
+  "port": false,
+  "rank": 13,
+  "rankWhy": "A running capture session waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Owed card sale",
+  "shown": [
+    {
+      "id": "a-wanted-mark-and-a-second-press",
+      "key": "a",
+      "label": "A Wanted mark and a second press"
+    },
+    {
+      "id": "every-sale-of-an-owed-card-counts",
+      "key": "b",
+      "label": "Every sale of an owed card counts"
+    }
+  ],
+  "status": "open",
+  "title": "How should Inventory handle a card an order is owed?",
+  "why": "It keeps your rulings and never closes an order by accident."
+}
