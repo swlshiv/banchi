@@ -34,6 +34,8 @@ WHAT THIS PROVES, the lane's own "done when" line (§11's table):
      queue under D253's `routing.NAME_DISPUTED` (§4.1's own fallback: Lane 2's own reason,
      if it ever lands on this branch, replaces it). RED on 1b5c90e5 (the position reached
      the CSV and was pushed with no SKU bound); GREEN after `_withhold_disputed`.
+  6. `banchi join` alone binds every matched copy (`bound_by == 'join'`), counts nothing as
+     sent, and a second join re-binds nothing.
 
 NO SQLITE FOR CASE 2 (record_identification/`_read_disputes_for`) — pure `Inventory`/`Skus`
 objects in memory, `scripts/identity-store-selftest.py`'s own style, because that is what is
@@ -474,6 +476,36 @@ def _case_5_dispute_withheld_before_write() -> None:
                "carrying the fresh, disputing read", entry.read)
 
 
+# --------------------------------------------------------------------------------- case 6
+
+
+def _case_6_join_binds_without_emit() -> None:
+    print("\n-- 6. `banchi join` binds each matched card, with no emit (§4.2) --")
+    with _isolated_home():
+        _capture(2)
+        run = runs.create("identity-cli-join-binds")
+        run.write_identifications(_identifications(2, DUNSPARCE_NAME, DUNSPARCE_NUMBER))
+        export_path = run.path("export.csv")
+        export = tcgcsv.read_export(SOURCE_FIXTURE)
+        tcgcsv.write_csv(export_path, export.header, export.rows)
+
+        _command("join", str(run.directory), "--export", str(export_path))
+
+        def bound_events() -> int:
+            return sum(1 for e in Store().read().inventory.events if e.get("event") == "sku_bound")
+
+        cards = Store().read().inventory.cards
+        got = [(cards[master.position_key(BOX, i)].sku,
+                cards[master.position_key(BOX, i)].bound_by) for i in (1, 2)]
+        ok(got == [(DUNSPARCE_SKU, "join")] * 2, "both copies carry the SKU after join alone", got)
+        listing = Store().read().inventory.listings.get(DUNSPARCE_SKU)
+        ok(listing is None or listing.pushed == 0, "join counts nothing as sent", listing)
+
+        first = bound_events()
+        _command("join", str(run.directory), "--export", str(export_path))
+        ok(bound_events() == first, "a second join re-binds nothing", (first, bound_events()))
+
+
 # ------------------------------------------------------------------------------------- main
 
 
@@ -486,6 +518,7 @@ def main() -> int:
     _case_3b_reconcile_live_fills_every_row()
     _case_4_two_game_merged_emit()
     _case_5_dispute_withheld_before_write()
+    _case_6_join_binds_without_emit()
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
