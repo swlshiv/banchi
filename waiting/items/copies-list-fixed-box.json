@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-19T18:31:00-06:00",
+  "context": "Goal: See every copy of a card while Mark sold stays where your hand expects it.\nProblem (goal): the fixed-size box hides some copies, and letting it grow would move the Mark sold button between cards.\nBased on (notes): the asking session reports how the box and the button behave today; this session did not read the screen's code.\nDeparts from: the copies list is a fixed box with no way to open all of it \u2014 adds a press that shows all copies below, or lets the list grow.\nWaiting on: the asking session's Inventory change waits on your answer; it also asks in its own chat.",
+  "home": "step copies-list-fixed-box",
+  "kind": "decision",
+  "n": 279,
+  "options": [
+    {
+      "gain": "Mark sold stays put.",
+      "how": "The box stays, and a show all copies press opens the rest below it.",
+      "id": "keep-the-box-and-add-a-show-all-press",
+      "key": "a",
+      "label": "Keep the box and add a show-all press",
+      "lose": "It takes one more press to see every copy."
+    },
+    {
+      "gain": "You see all copies with no press.",
+      "how": "Every copy shows at once, with no box.",
+      "id": "let-the-list-grow-by-itself",
+      "key": "b",
+      "label": "Let the list grow by itself",
+      "lose": "Mark sold jumps as you step between cards."
+    }
+  ],
+  "owner": "local_5b6cdeb9-961c-4cbb-ae5d-511e5b86f4c9",
+  "port": false,
+  "rank": 7,
+  "rankWhy": "A running design session waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Copies list box",
+  "shown": [
+    {
+      "id": "keep-the-box-and-add-a-show-all-press",
+      "key": "a",
+      "label": "Keep the box and add a show-all press"
+    },
+    {
+      "id": "let-the-list-grow-by-itself",
+      "key": "b",
+      "label": "Let the list grow by itself"
+    }
+  ],
+  "status": "open",
+  "title": "Should the copies list on Inventory keep its fixed-size box?",
+  "why": "It keeps the button you press most in one place, which your rule on things not moving asks for."
+}
