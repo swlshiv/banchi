@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-20T13:50:00-06:00",
+  "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): 38 cards wait in Review and 18 of them are tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review lane counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: the Review lane builds nothing until your answer.",
+  "home": "step review-clarify-control",
+  "kind": "decision",
+  "n": 293,
+  "options": [
+    {
+      "gain": "Many cards are answered in one press, and undo is there.",
+      "how": "You state a fact such as Not Promo, check the count, and every card it decides is answered together. The fact lasts for one sitting.",
+      "id": "build-clarify",
+      "key": "a",
+      "label": "Build Clarify",
+      "lose": "A fact you state wrongly answers many cards wrongly until you undo it."
+    },
+    {
+      "gain": "Nothing new can answer a card wrongly.",
+      "how": "Each card keeps its own answer.",
+      "id": "leave-review-as-is",
+      "key": "b",
+      "label": "Leave Review as it is",
+      "lose": "You answer all 38 cards one by one."
+    }
+  ],
+  "owner": "local_cf3371b9-854a-4573-984e-596ce512e134",
+  "port": false,
+  "rank": 14,
+  "rankWhy": "A Review lane waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Review Clarify control",
+  "shown": [
+    {
+      "id": "build-clarify",
+      "key": "a",
+      "label": "Build Clarify"
+    },
+    {
+      "id": "leave-review-as-is",
+      "key": "b",
+      "label": "Leave Review as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Build a Clarify control on Review?",
+  "why": "The count-and-check step and undo cover the wrong-fact risk."
+}

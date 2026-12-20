@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-20T13:50:00-06:00",
+  "context": "Goal: Every Showcase rune card gets the right set.\nProblem (money): 19 Showcase rune cards fit four sets, and the paid read now reports the printed set code, but it costs money and the real price is unmeasured, so can it be run?\nBased on (notes): the Review lane says the dry run priced it at $0.00 only because it skips cards the free reader answered; this session did not read the run.\nDeparts from: the 19 rune cards wait for you to pick a set \u2014 adds a paid re-read that reports each printed set code.\nWaiting on: the Review lane runs nothing until your answer and a measured price.",
+  "home": "step review-rune-reread",
+  "kind": "decision",
+  "n": 294,
+  "options": [
+    {
+      "gain": "The printed set code settles the cards without your guess.",
+      "how": "The Review lane measures the price on a few cards first, then runs the paid read on all 19.",
+      "id": "yes-reread",
+      "key": "a",
+      "label": "Yes",
+      "lose": "It spends money on a price not yet measured."
+    },
+    {
+      "gain": "No money is spent.",
+      "how": "The 19 cards stay in Review for you to pick by hand.",
+      "id": "no-reread",
+      "key": "b",
+      "label": "No",
+      "lose": "You pick 19 sets by hand."
+    }
+  ],
+  "owner": "local_cf3371b9-854a-4573-984e-596ce512e134",
+  "port": false,
+  "rank": 15,
+  "rankWhy": "A Review lane waits on it.",
+  "recommended": "b",
+  "repo": "swlshiv/banchi",
+  "short": "Paid re-read of runes",
+  "shown": [
+    {
+      "id": "yes-reread",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no-reread",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Re-read the 19 four-set rune cards with the paid read?",
+  "why": "A measured price should come before any spend."
+}
