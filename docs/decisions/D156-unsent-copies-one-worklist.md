@@ -3,7 +3,7 @@
 **`#/pricing`'s default landing is every copy in every joined run that TCGplayer does not hold.** That covers every run and every box. The copies are priced where prices are decided, and one press that already writes one file across runs sends them.
 
 Kind: build
-Plan: D147#the-rule (web)
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 
 The operator reported that the only intuitive way to push supply was when pricing a run. Pushing older inventory from a capped run had no clear path. The operator then chose the shape: runs should be more unified, so unsent copies go on one worklist.
 

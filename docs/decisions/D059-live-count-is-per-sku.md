@@ -3,7 +3,7 @@
 **The live cap is measured against one quantity: what TCGplayer holds for this SKU.** It is never a count of the positions one run sees. Each reading carries the time it was taken.
 
 Kind: build
-Plan: D147#the-rule (web)
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 
 - **One number.** `cli/resolve.py:_copies_out` is `min(live + pushed + staged, max(live, pushed + staged - sold))`. The unsent count is the copies on hand less it (D147), so a run knows how many copies not to re-send. `add_to_quantity` subtracts it from the cap. The old code used two numbers. A SKU split across two boxes had its cap enforced once per box (six rows against a cap of four). A departed copy occupied room forever. `pushed` has no drawdown, so an imported copy was subtracted twice. After a `reconcile`, nothing marked a live copy as held, and 78 duplicate rows across 61 SKUs went back into the file.
 - **The floor is the export.** `Total Quantity` is the authority (D8, D11), so the answer is never below it. The ceiling is the sales count, because a copy cannot sell without being listed. It ages a claim only when the export confirms a live copy. With `Total Quantity` at zero, a sold card did not leave TCGplayer's hands.

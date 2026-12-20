@@ -3,7 +3,7 @@
 **A card gets a sequential position at capture, and positions are never renumbered.** Location is Box N, Section N, Card N. Sold cards leave permanent gaps.
 
 Kind: build
-Plan: D147#the-rule (web)
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 
 ### Sections are per-box and declared at capture time
 

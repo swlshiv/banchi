@@ -3,7 +3,7 @@
 **Copies of one card and variant collapse into ONE fixture row. `Add to Quantity` = copy count.** Inventory keeps each copy as its own position with its own photo. The app maps SKU to all positions holding it.
 
 Kind: build
-Plan: D147#the-rule (web)
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 
 ~~**Live quantity caps at 4 per SKU** (a playset; configurable) regardless of copies owned. Rationale: envelope-buster orders; a price spike sells at most 4 stale-priced copies before repricing. TCGplayer's Buylist Max Listing uses the same rationale.~~
 

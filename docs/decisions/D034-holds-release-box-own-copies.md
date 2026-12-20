@@ -3,7 +3,7 @@
 **A box's listing holds release on the operator's word, and only the shortfall the box leaves.** `staged` is drawn down only by a rise in live quantity, so a staged row deleted on TCGplayer never clears and the box is undeletable forever. `store/master.py:staged_stale` names that case, and a diagnostic needs a remedy.
 
 Kind: build
-Plan: D147#the-rule (web)
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 
 - **A release gives up only what the other boxes cannot cover.** Copies of one SKU are one pool (D147). So each SKU gives up the fewest copies that bring its copies out down to the copies on hand elsewhere, and never more than the calling box holds. A release never zeroes a SKU outright. Where more is out than the box's copies can account for, the remainder keeps the box refused after a release that did what it said. The screen says so before the press.
 - **One shared budget, spent `pushed`, then `staged`, then `live`.** Which stage a copy backs is unrecorded (D7), so the order is a rule: `live` is the costliest to be wrong about and goes last. A sold or retired copy does not count. `staged_at` clears only where `staged` reaches zero. The record survives at zeros (`_stages_held` reads all zeros as not held).

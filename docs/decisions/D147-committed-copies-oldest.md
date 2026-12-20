@@ -3,7 +3,7 @@
 **Copies of one SKU are a fungible pool (D212). No slot and no copy is ever marked, picked or inferred as the listed one.** The store records how many copies of a SKU are out, never which.
 
 Kind: build
-Plan: D147#the-rule (web)
+Plan: docs/decisions/D147-committed-copies-oldest.md#the-rule (web)
 
 ## The rule
 
