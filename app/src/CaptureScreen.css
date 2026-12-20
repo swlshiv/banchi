@@ -1705,9 +1705,17 @@
   }
 }
 @media (max-width: 1279px) {
+  body:has(.capture-shell) { --cap-toast-h: 92px; }
   body:has(.capture-shell) .bn-toasts { top: calc(var(--bn-topbar-h) + var(--bn-1) + env(safe-area-inset-top)); bottom: auto; display: grid; }
   /* One cell, so no second toast reaches down, and no taller than the head: longer words scroll inside. */
-  body:has(.capture-shell) .bn-toast { grid-area: 1 / 1; max-height: 92px; overflow-y: auto; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
+  body:has(.capture-shell) .bn-toast { grid-area: 1 / 1; max-height: var(--cap-toast-h); overflow-y: auto; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
   body:has(.capture-shell) .bn-toast-line { margin-top: var(--bn-1); }
   body:has(.capture-shell) .bn-toast-line-state { flex-direction: row; align-items: center; }
+  /* The halt's buttons stay pressable while a toast stands. The halt starts under the toast's slot, its own
+     scroll into view leaves it there, and on a scrolled page it passes over the toast. */
+  .capture-halt {
+    top: calc(var(--cap-toast-h) + var(--bn-2) + env(safe-area-inset-top));
+    scroll-margin-top: calc(var(--bn-topbar-h) + var(--cap-toast-h) + var(--bn-2) + env(safe-area-inset-top));
+  }
+  body:has(.capture-halt) .bn-toasts { z-index: 4; }
 }
