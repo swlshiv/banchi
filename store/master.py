@@ -656,7 +656,7 @@ class Card:
     read_name: Optional[str] = None
     read_number: Optional[str] = None
     read_printed_total: Optional[str] = None
-    # The set code printed on the card, as the paid read saw it (D-printed-set-code). Riftbound
+    # The set code printed on the card, as the paid read saw it (D332). Riftbound
     # only. Replaced whole by the next identification, as `detected_finish` is.
     read_set_code: Optional[str] = None
     sku: Optional[str] = None
