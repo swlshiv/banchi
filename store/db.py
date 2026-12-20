@@ -62,7 +62,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from store import files
 from store.rows import Rows, payload_text
@@ -2319,6 +2319,21 @@ def events_named(conn: sqlite3.Connection, event: str) -> List[dict]:
                 f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
             ) from exc
     return out
+
+
+def newest_event(conn: sqlite3.Connection, matches: Callable[[dict], bool]) -> Optional[dict]:
+    """The newest event `matches` accepts, or None. It reads newest first and stops there.
+    Same one-bad-row refusal as `history()`: a row it cannot read, it cannot rule out."""
+    for row_id, text in conn.execute("SELECT id, payload FROM events ORDER BY id DESC"):
+        try:
+            event = json.loads(text)
+        except ValueError as exc:
+            raise files.StoreError(
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+            ) from exc
+        if matches(event):
+            return event
+    return None
 
 
 def events_at(conn: sqlite3.Connection, key: str, exact: bool = False) -> List[dict]:

@@ -72,8 +72,8 @@
                                            last and empty, or an empty one S put after a
                                            middle section: the capture screen's `U` after
                                            `S` (UN-15). Moves no other. `&leaving=1`: Capture
-                                           leaving the box, only if no card was ever
-                                           behind it
+                                           leaving the box, only if nothing else happened
+                                           in the box since that divider was added
     POST   /pipeline/preflight             what a run would cost. FREE, creates no run
     POST   /pipeline/waiting               the photographed, unclaimed cards a spend over a
                                            selection would buy. FREE, decodes nothing
@@ -4743,7 +4743,6 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         photo = photo_for(inventory, card)
         sidecar = sidecar_for(inventory, card)
 
-        stood = inventory.standing([key])
         del inventory.cards[key]
         # The next capture takes this index again, so a move link to it must not survive to
         # name that new card (the R5 review).
@@ -4790,7 +4789,6 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
             sku=card.sku,
             run=card.run,
             cache_deleted=cache_deleted,
-            stood=stood,
         )
 
     return {
@@ -4996,7 +4994,6 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         sidecar_deleted = _unlink(target_sidecar)
 
         # ----------------------------------------------------------------- the records
-        stood = inventory.standing([key])
         del inventory.cards[key]
         review_deleted, parked_deleted, cache_deleted = _drop_from_stores(snapshot, key)
 
@@ -5061,7 +5058,6 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             sku=card.sku,
             run=card.run,
             cache_deleted=cache_deleted,
-            stood=stood,
         )
         if movers:
             _history(
@@ -6394,10 +6390,6 @@ def do_undo_section_move(payload: dict) -> dict:
                 f"A paid run ({runs_named}) is reading a card this undo would move back. "
                 f"Undo it after that reading lands. Nothing was put back.",
             )
-        # Where every card this undo moves or deletes stands now, before it does.
-        leaving_place = [new_key for _, new_key, *_ in undo.get("pairs") or []]
-        leaving_place += [k for saved in restores.values() for k in (saved or {}).get("keys") or {}]
-        stood = inventory.standing([k for k in leaving_place if k in inventory.cards])
         for tomb_key, new_key, state, state_at, photo in undo.get("pairs") or []:
             arrived = inventory.cards[new_key]
             tomb = inventory.cards[tomb_key]
@@ -6436,7 +6428,7 @@ def do_undo_section_move(payload: dict) -> dict:
             if created is not None and not inventory.cards.where(box=int(created)):
                 del inventory.boxes[str(int(created))]
         touched_boxes = sorted({int(n) for n in restores} | ({box} if box is not None else set()) | ({to_box} if to_box is not None else set()))
-        inventory._log(SECTIONS_MOVE_UNDONE, None, move=move_id, box=box, to_box=to_box, touched=touched_boxes, stood=stood)
+        inventory._log(SECTIONS_MOVE_UNDONE, None, move=move_id, box=box, to_box=to_box, touched=touched_boxes)
         rows = [_box_row(inventory, n) for n in touched_boxes if inventory.box(n) is not None]
     return {"move": move_id, "undone": True, "boxes": rows}
 
@@ -13382,30 +13374,6 @@ def do_open_section(box: int, payload: dict) -> dict:
     return body
 
 
-def _past_states(box: int) -> List[dict]:
-    """Where box `box`'s cards stood before the writes that took them from there, since a box
-    of that number was last deleted: each `{sections, keys, at}`. Read from a move's own
-    before-state, and from the `stood` of a capture undone, a removal or a move's undo."""
-    store = Store()
-    since = next(
-        (e.get("at", "") for e in store.named_events(BOX_DELETED) if e.get("box") == box), ""
-    )
-    states = []
-    for name in (SECTIONS_MOVED, SECTIONS_MOVE_UNDONE, master.MOVE_UNDONE, REMOVED):
-        for event in store.named_events(name):
-            at = event.get("at", "")
-            if at < since:
-                continue
-            found = [state for state in event.get("stood") or [] if state.get("box") == box]
-            if name == SECTIONS_MOVED:
-                undo = event.get("undo") or {}
-                found.append((undo.get("boxes") or {}).get(str(box)))
-                found.append(undo.get("src") if event.get("box") == box else None)
-                found.append(undo.get("dst") if event.get("to_box") == box else None)
-            states.extend({**state, "at": at} for state in found if state)
-    return states
-
-
 def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dict:
     """`DELETE /boxes/<box>/sections?div=<divider_key>`: take out the divider S made (UN-15).
 
@@ -13416,8 +13384,8 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
     behind it. A missing or non-numeric `div` is a 400 `div_required`, and an unknown box a
     404. Answers with the box row, as `POST` does.
 
-    `&leaving=1` is the Capture screen leaving the box (D10): the divider goes only when it is
-    last, unnamed and no card was ever behind it, else the same 409."""
+    `&leaving=1` is the Capture screen leaving the box (D10): the divider goes only on proof
+    that nothing else happened in the box since it was added, else the same 409."""
     try:
         key = master.as_order(div)
     except (TypeError, ValueError, master.BadSections):
@@ -13429,23 +13397,26 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
         inventory = snapshot.inventory
         if inventory.box(box) is None:
             raise BadRequest(HTTPStatus.NOT_FOUND, "box_not_found", f"No box {box}.")
-        # READ UNDER THE WRITE LOCK: a move that lands before the lock is in the history read.
+        # READ UNDER THE WRITE LOCK: a write that lands before the lock is in the history read.
         # `made` is the event that wrote the current layout, so an undeclared box goes back to
-        # `[]` (`Inventory.close_section` checks that it matches before it uses it).
+        # `[]` (`Inventory.close_section` checks that it matches before it uses it). Leaving
+        # takes the box's newest event of any kind, which proves the drop only when it added `div`.
         # AN UNREADABLE LOG IS A NAMED REFUSAL, never a 500 (the review's fifth finding). U can
         # only prove S added the divider from this line, so without it nothing is taken out.
         try:
-            made = next(
-                (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
-            )
-            past = _past_states(box) if leaving else None
+            if leaving:
+                made = Store().newest_event(lambda event: master.happened_in(event, box))
+            else:
+                made = next(
+                    (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
+                )
         except (files.StoreError, OSError, ValueError, sqlite3.Error):
             raise BadRequest(
                 HTTPStatus.SERVICE_UNAVAILABLE, "history_unreadable",
                 "The store's history could not be read, so the divider stays. Try again.",
             ) from None
         try:
-            inventory.close_section(box, key, made, past)
+            inventory.close_section(box, key, made, leaving)
         except master.DividerBuiltOn as exc:
             raise BadRequest(HTTPStatus.CONFLICT, "divider_built_on", str(exc)) from None
         return _box_row(inventory, box)

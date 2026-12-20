@@ -1,1 +1,0 @@
-- leave-box-rekeyed-divider: Leaving a box matches history by the divider's key, so a write that gives a divider a new key (a section move, a re-space, a card placed in front of its first card) hides older records and an emptied section can be dropped; read from the code, not probed.

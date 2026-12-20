@@ -2430,7 +2430,7 @@ export function CaptureScreen() {
   const boxChangesRef = useRef(0)
 
   /** D10, "Leaving a box drops an empty last section no card was ever in". The screen sees
-   *  only that the last section holds nothing; whether a card EVER stood there is the store's
+   *  only that the last section holds nothing; whether the drop is proved safe is the store's
    *  answer, so every refusal is silent and the section stays. */
   const dropEmptyLastSection = useCallback(
     async (left: BoxRecord, change: number) => {

@@ -2186,7 +2186,8 @@ export async function openSection(box: number, after?: string, layoutToken?: str
  * way this call could silently name a divider the store does not have.
  *
  * `leaving` is Capture leaving the box (D10): the store then also refuses, with the same 409,
- * a divider that any card was ever behind and a named section. */
+ * unless nothing else happened in the box since the divider was added, and it refuses a named
+ * section. */
 export async function closeSection(box: number, div: string, leaving = false): Promise<BoxRecord> {
   return (await request(`/boxes/${box}/sections?div=${encodeURIComponent(div)}${leaving ? '&leaving=1' : ''}`, {
     method: 'DELETE',
