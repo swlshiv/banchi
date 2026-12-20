@@ -39,8 +39,27 @@ function serverRefusals(): Record<string, number> {
   return found
 }
 
+/** The demo routes that name a card by its position: each `return <route>(box, index, body)` in the POST dispatch. */
+function positionRoutes(): string[] {
+  const source = readFileSync(DEMO_SERVER, 'utf8')
+  return [...source.matchAll(/return (\w+)\(box, index, body\)/g)].map((match) => match[1]!)
+}
+
 test('the demo aim refuses with the codes and statuses the server aim answers with', () => {
   const server = serverRefusals()
   expect(Object.keys(server).sort()).toEqual(['card_changed', 'card_not_found', 'card_unnamed', 'cid_required'])
   expect(demoRefusals()).toEqual(server)
+})
+
+test('every demo route that names a card by position calls the aim before its first write', () => {
+  const source = readFileSync(DEMO_SERVER, 'utf8')
+  const routes = positionRoutes()
+  expect(routes.sort()).toEqual(['answer', 'retire', 'sold', 'standDown'])
+  for (const route of routes) {
+    const body = lifted(source, route, 'function')
+    const aimedAt = body.indexOf('aimed(box, index, body)')
+    const writes = [body.indexOf('moveCard('), body.search(/queues\.\w+ = /)].filter((at) => at !== -1)
+    expect(aimedAt, `${route} calls aimed`).toBeGreaterThan(-1)
+    expect(aimedAt, `${route} aims before it writes`).toBeLessThan(Math.min(...writes))
+  }
 })
