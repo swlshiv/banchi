@@ -2140,9 +2140,10 @@ def check_unsent_copies_worklist(checks: Checks) -> None:
             checks, [(4, 1, "Articuno", "161", None), (4, 2, "Articuno", "161", None)]
         )
         with Store().write() as writable:
-            # Box 3's copies carry the SKU, as a match-time bind leaves them (`bound_by` join),
-            # so the store's committed figure sees them. Box 4's are still unstamped.
-            for key in ("3/1", "3/2"):
+            # Every copy carries the SKU, as a match-time bind leaves it (`bound_by` join), so the
+            # pool is the SKU's copies in both boxes. Box 3 holds the oldest captures, and the
+            # offer must not depend on that.
+            for key in ("3/1", "3/2", "4/1", "4/2"):
                 writable.inventory.bind_sku(
                     key, ARTICUNO_SKU, bound_by="join", skus=writable.skus,
                     number_strategy=_STRATEGY_BY_GAME["pokemon"],
