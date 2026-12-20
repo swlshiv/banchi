@@ -540,13 +540,9 @@ test('leaving a box after S on an undeclared box takes the S divider back, and t
   expect(posts[0]?.section).toBeUndefined()
 })
 
-test('leaving a box whose last section goes, with an empty middle section picked, does not say S there puts it back', async ({
-  page,
-}) => {
-  // Box 5's section 2 is empty, between sections that hold cards, and the operator picked it.
-  // S after an empty section refuses (`SectionEmpty`), so the pick must not make the note promise
-  // S. Section 3 still holds cards once section 4 goes, so the note's last-section check alone
-  // would say S works there, and it does not.
+// Box 5 with four sections, where the operator picks `section` and then leaves the box for box 6.
+// The last section (4) is empty and goes, so the note must not promise S for the picked section.
+async function leaveWithSectionPicked(page: Page, section: 1 | 2): Promise<void> {
   const spans: Span[] = [
     { section: 1, start: 1, end: 5, count: 5, name: null, div: '1' },
     { section: 2, start: 6, end: 10, count: 0, name: null, div: '6' },
@@ -555,8 +551,8 @@ test('leaving a box whose last section goes, with an empty middle section picked
   ]
   const wire = await open(page, { spans, six: 'undeclared' })
   await sectionRow(page).click()
-  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
-  await expect(sectionRow(page)).toContainText('Section 2 of 4')
+  await page.locator('.capture-opt').filter({ hasText: new RegExp(`Section ${section} of 4`) }).click()
+  await expect(sectionRow(page)).toContainText(`Section ${section} of 4`)
   const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
   await pickBox(page, 6)
   await answered
@@ -565,18 +561,33 @@ test('leaving a box whose last section goes, with an empty middle section picked
   await expect(note).toContainText('Sub-box test')
   await afterPaint(page)
   await expect(note).not.toContainText('S there puts it back')
-  // The pick of section 2 is still good: it is the empty middle section of three.
+  // The pick is still good: it stays the same section of the three that remain.
   await pickBox(page, 5)
-  await expect(sectionRow(page)).toContainText('Section 2 of 3')
-})
+  await expect(sectionRow(page)).toContainText(`Section ${section} of 3`)
+}
 
-test('a second box change while the divider DELETE is in flight does not show the first box\'s removal note on the new box', async ({
+test('leaving a box whose last section goes, with an empty middle section picked, does not say S there puts it back', async ({
   page,
 }) => {
-  // Leaving box 5 sends the DELETE; the test holds it. Box 2 is the second change, so the note
-  // that the held answer brings belongs to box 5, which is no longer on screen.
-  const second = { ...sixRow('undeclared'), box: 2, bid: 12, name: 'SV commons' }
-  const wire = await open(page, { boxes: [BOX, sixRow('undeclared'), second], six: 'undeclared' })
+  // Box 5's section 2 is empty, between sections that hold cards, and the operator picked it.
+  // S after an empty section refuses (`SectionEmpty`), so the pick must not make the note promise
+  // S. Section 3 still holds cards once section 4 goes, so the note's last-section check alone
+  // would say S works there, and it does not.
+  await leaveWithSectionPicked(page, 2)
+})
+
+test('leaving a box whose last section goes, with a filled earlier section picked, does not say S there puts it back', async ({
+  page,
+}) => {
+  // Box 5's section 1 holds five cards and is the one the operator picked. It is filled, so the
+  // note's check on the picked section is the empty-section check, not the pick's own count.
+  await leaveWithSectionPicked(page, 1)
+})
+
+// Leaving box 5 for box 6 sends the DELETE, and the test holds it. Then the screen moves to `to`
+// (box `to` shows the name `shown`) before the held answer lands. `extra` adds that box to the list.
+async function changeWhileDeleteInFlight(page: Page, extra: object[], to: number, shown: string): Promise<void> {
+  const wire = await open(page, { boxes: [BOX, sixRow('undeclared'), ...extra], six: 'undeclared' })
   let markInFlight: () => void = () => undefined
   const inFlight = new Promise<void>((resolve) => {
     markInFlight = resolve
@@ -594,14 +605,31 @@ test('a second box change while the divider DELETE is in flight does not show th
   })
   await pickBox(page, 6)
   await inFlight
-  await pickBox(page, 2)
-  await expect(page.locator('.capture-box-val')).toContainText('SV commons')
+  await pickBox(page, to)
+  await expect(page.locator('.capture-box-val')).toContainText(shown)
   const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
   releaseAnswer()
   await answered
   await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
   await afterPaint(page)
   await expect(page.locator('.capture-section-note')).not.toContainText('Removed empty')
+}
+
+test('a second box change while the divider DELETE is in flight does not show the first box\'s removal note on the new box', async ({
+  page,
+}) => {
+  // Box 2 is the second change, so the note that the held answer brings belongs to box 5, which
+  // is no longer on screen.
+  const second = { ...sixRow('undeclared'), box: 2, bid: 12, name: 'SV commons' }
+  await changeWhileDeleteInFlight(page, [second], 2, 'SV commons')
+})
+
+test('a change to box 6 and back to box 5 while the divider DELETE is in flight shows no late removal note', async ({
+  page,
+}) => {
+  // The screen is back on box 5, the box that is leaving, when the held answer lands. A note
+  // that the answer brings must not show on it.
+  await changeWhileDeleteInFlight(page, [], 5, 'Sub-box test')
 })
 
 sealEveryTest()
