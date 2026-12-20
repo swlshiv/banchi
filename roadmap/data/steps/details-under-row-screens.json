@@ -1,0 +1,10 @@
+{
+  "title": "Item details open under the pressed row: build the screens as mocked",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "The owner ruled that item details open under the row instead of a side sheet. A session has drawn mockups for the slab screen and the pricing photo on branch details-under-row-mockups and waits for a yes before it builds.",
+  "note": "Waiting page item 280 asks the owner whether to build the screens as mocked.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-19T18:48:00-06:00"
+}
