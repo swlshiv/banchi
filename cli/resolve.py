@@ -34,7 +34,7 @@ from typing import (
 
 from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
-from pipeline import games, join, orders, pricing, routing, tcgcsv, variant
+from pipeline import games, join, orders, pricing, routing, sendguard, tcgcsv, variant
 from store import files, master, photos, queues
 from store.session import Store
 
@@ -685,15 +685,12 @@ def newest_readings(per_export: Sequence[Mapping[str, LiveReading]]) -> Dict[str
 
 
 class _SkuCardRow(NamedTuple):
-    """The handful of a card's indexed columns `_copies_out` and `_committed_keys` need,
+    """The handful of a card's indexed columns `_copies_out` and `unsent_counts` need,
     read without building a `Card` object at all (`Rows.select`).
 
-    `run` is carried even though `_copies_out`/`_committed_keys` themselves do not read it,
-    because `server/pipeline_routes.py:_unsent_ledger` shares this same dict for its own
-    per-SKU walk (see that function's own docstring after this item's rewrite) and needs
-    `run` to decide which run a copy belongs to. Carrying one extra column the two `cli/
-    resolve.py` callers do not read costs nothing extra: `select()` reads it off the same
-    row in the same query.
+    `run` is carried even though neither reads it, because `server/pipeline_routes.py:_unsent_ledger`
+    shares this same dict and needs `run` to decide which run a copy belongs to. Carrying one extra
+    column costs nothing extra: `select()` reads it off the same row in the same query.
     """
 
     key: str
@@ -738,22 +735,29 @@ def _cards_by_sku(inventory: master.Inventory) -> Dict[str, List[_SkuCardRow]]:
     return grouped
 
 
+def _rows_for(inventory: master.Inventory, skus: Iterable[str]) -> Dict[str, List[_SkuCardRow]]:
+    """`_cards_by_sku` for the named SKUs only: one indexed read per SKU, never a walk."""
+    columns = ("state", "box", "idx", "captured_at", "state_at", "run")
+    return {
+        sku: [_SkuCardRow(key, *values) for key, values in inventory.cards.select(columns, sku=sku)]
+        for sku in skus
+    }
+
+
 def _copies_out(
     inventory: master.Inventory,
     live_by_sku: Mapping[str, LiveReading],
     *,
     by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
+    skus: Optional[Iterable[str]] = None,
 ) -> Tuple[Dict[str, int], Dict[str, int]]:
     """Per SKU: how many copies TCGplayer is holding right now, live AND pending (D59) —
     and, beside it, the `live` figure that answer was computed from.
 
-    ONE NUMBER, TWO CONSUMERS, AND THAT IS THE WHOLE OF D59. `_committed_keys` below spends
-    it on positions so a run knows which of its copies not to re-send, and
-    `pipeline/join.py:SkuMatch.add_to_quantity` subtracts it from the cap. They were two
-    different numbers before: the cap was measured against `live_before`, which is global,
-    MINUS `len(committed_positions)`, which is whatever the box in front of the run happens
-    to hold — so a SKU split across two boxes had its cap enforced once per box, and box 1's
-    four pushed copies were invisible to a run over box 3.
+    ONE NUMBER, AND THAT IS THE WHOLE OF D59. It is per SKU and global: the unsent count
+    (`unsent_counts`, D147) is the copies on hand less this figure, and
+    `pipeline/join.py:SkuMatch.add_to_quantity` spends the cap against it. A figure taken off one
+    box's positions would enforce the cap once per box.
 
         min(live + pushed + staged, max(live, copies not sold))
 
@@ -779,245 +783,195 @@ def _copies_out(
     `Listing.held` rather than `pushed + staged` spelled out again. That property is the
     closest thing this pipeline has to a spec for this arithmetic and it had no caller.
     """
-    by_sku = _cards_by_sku(inventory) if by_sku is None else by_sku
+    if by_sku is None:
+        by_sku = _cards_by_sku(inventory) if skus is None else _rows_for(inventory, skus)
     out: Dict[str, int] = {}
     live_now: Dict[str, int] = {}
-    for sku in set(live_by_sku) | set(inventory.listings):
+    for sku in set(live_by_sku) | set(inventory.listings) if skus is None else skus:
         entry = inventory.listings.get(sku)
-        # THE STORE'S OWN `live` IS A SECOND READING, NOT A SECOND FLOOR, AND THE TWO ARE
-        # TOLD APART BY TIME. `max(export, entry.live)` was tried and reverted: it closed
-        # the post-reconcile hazard (pushed and staged both zero, a later under-reporting
-        # export re-opening the cap) and opened its mirror, where a stale-HIGH stored value
-        # outranked a fresh-LOW export and the SKU never refilled after a sale — T7's own
-        # stale-export case went red. Both directions were a `max` over two readings nobody
-        # had dated. `Listing.live_as_of` dates the store's, the file's mtime dates the
-        # export's, and `Listing.live_reading` picks the newer: the D59 hazard ("after a
-        # reconcile nothing is standing") is closed by time rather than by trusting either
-        # side, and the mirror cannot come back because an older store reading loses.
-        #
-        # A SKU absent from every export keeps the store's figure — D87's settlement finally
-        # reaches the cap for the SKUs a run's own export does not cover. A row present with
-        # a BLANK cell is a reading of zero at the file's time, which is the measured defect
-        # (a recorded export fetched fifteen minutes before its emit), and it now loses to
-        # the newer settlement instead of overwriting it.
         reading = live_by_sku.get(sku)
-        offered = reading.quantity if reading else None
-        as_of = reading.as_of if reading else None
-        read = (
-            entry.live_reading(offered, as_of)
-            if entry is not None
-            else (reading.quantity if reading else 0)
-        )
-        read = max(0, int(read))
-        # THE ESTIMATE, ARBITRATED BY THE SAME TWO RULES THE STORE WRITES BY (D115).
-        # `live_reading` picks which READING to believe and `sales_pending` picks which SALES
-        # survive it, so this line and `Listing.observe_live` cannot answer differently about
-        # one file — the property `_copies_out` has shared with the store since D87's
-        # amendment, extended to the second fact rather than abandoned for it.
-        #
-        # THE CAP READS THE ESTIMATE AND NOT THE READING, and `check_listing_commands` pins
-        # why: once an import has landed and `join` has drawn `staged` to zero, `claim` is 0
-        # and the estimate is the ONLY arm of the `max` below that can refill a SKU after a
-        # sale. On the reading alone, four live and two sold gives `max(4, -2) = 4`, no room,
-        # and D7's refill is silently retired.
-        live = max(0, read - (entry.sales_pending(as_of) if entry is not None else 0))
-        live_now[sku] = live
-        claim = entry.held if entry is not None else 0
-        # THE SKIP READS THE READING, SO THIS MAP'S KEY SET DOES NOT MOVE. A SKU whose reading
-        # is 1 and whose estimate is 0 must be RECORDED as zero rather than dropped: absent
-        # from this map, `SkuMatch.held_out` and `live_out` are None and `copies_out`/
-        # `live_now` fall back to the export row's own column — the pre-D87 answer, restored
-        # silently, on exactly the rows a sale just touched.
-        if read <= 0 and claim <= 0:
-            continue
-        # THE CEILING IS THE SALES, NOT THE STAMPED COPIES, AND THAT CHANGED UNDER THIS
-        # BRANCH. It was `max(live, len(copies_not_sold(sku)))`, on the premise that we
-        # cannot have SENT more copies than we own and have not sold — which held only while
-        # `cli/cmd_emit.py` stamped a SKU onto exactly the copies it wrote into a file. D7's
-        # 2026-08-30 amendment moved that stamp to `uncommitted_positions`, correctly: the cap
-        # bounds the LISTING, not the IDENTITY, and copies past the fourth were invisible to
-        # every SKU-keyed surface. A stamp now means MATCHED, so counting stamped copies
-        # counts backstock that was never in any import file, the ceiling stops binding, and
-        # the stuck-`pushed` correction this entry exists for quietly disappears.
-        #
-        # What survives the change is the arithmetic that never needed a stamp. `pushed` is
-        # a count of copies SENT and it has no drawdown; a SALE is the one event that proves
-        # a sent copy has left TCGplayer, because a copy cannot sell without having been
-        # listed. So the claim is aged by the sales rather than bounded by the shelf, and
-        # `live` remains the floor D8 and D11 make it.
-        # AND IT ONLY AGES A CLAIM THE EXPORT CORROBORATES. A sale reduces what TCGplayer
-        # holds only if the copy was THERE, and the export's reading is the only witness this
-        # Mac has to that. What CHANGED is that the reading was being asked one question when
-        # it can answer two (D150):
-        #
-        #   - A reading that reports copies LIVE vouches for every sale of the SKU. Our copies
-        #     reach that shelf, so a copy that sold sold from it, whenever it sold. `sold` is
-        #     every sale ever, which is the arm that has always been here.
-        #   - A reading of NOTHING vouches for exactly the sales it was taken AFTER. A zero
-        #     read on 09-11 against a copy that sold on 09-07 is that sale's own result; it is
-        #     the reading the sale PRODUCED, not evidence the copy was never listed. This is
-        #     D115's rule pointed the other way — that entry clears the store's own counter
-        #     where it adopts a reading taken after the sales — and it is `sales_before`.
-        #
-        # A SALE AFTER A ZERO READING IS STILL NOT AGED, and that is not caution, it is the
-        # arithmetic: the reading said nothing of ours was live at its own time, so a copy
-        # that sold later cannot be shown to have been one of the copies this claim counts.
-        #
-        # NEITHER ARM DOUBLE-COUNTS, AND THE COMMENT THIS REPLACED SAID IT DID. `claim` is
-        # `pushed + staged`, and NOTHING anywhere decrements it on a sale — `cmd_reconcile`
-        # moves copies between its two halves and `cmd_join` draws `staged` down by the RISE
-        # in live quantity, both of which leave a sale untouched. So a sale the reading has
-        # already absorbed is one the claim has NOT, which is exactly why it has to be
-        # subtracted here. The two arms are a `max` over two independent estimates and never a
-        # sum, so a sale reaching both cannot be spent twice: four pushed and live-read four,
-        # two sold, gives `max(4 - 2, 4 - 2)` and not two.
-        #
-        # AND THE CASE THE OLD GATE WAS ACTUALLY PROTECTING KEEPS ITS ANSWER, which is the
-        # reason the fix is a second arm rather than the deletion of the first.
-        # `check_listing_commands`' re-emit idempotence case — four pushed, one sold, export
-        # SILENT — has no reading at all: `live_as_of` is null because an emit takes no
-        # reading (that case asserts it by name), so `read_at` is None, `sales_before` counts
-        # nothing, the claim stands at four and no fifth row is offered. The copies are
-        # sitting in Staged and a card marked sold against that state did not leave
-        # TCGplayer's hands, exactly as before.
-        #
-        # WHAT IS LEFT UNDER IT IS ONE AMBIGUITY AND IT IS NAMED RATHER THAN PAPERED OVER: a
-        # SKU whose import landed in Staged and never went live reads zero too, so a copy sold
-        # by hand against THAT state ages a claim it should not. Telling it from a sold-out
-        # listing needs D59's own reopener — a marker that a copy actually reached an import
-        # file — and a Staged-only listing is out of scope by the owner's choice (D150).
-        #
-        # AND SO DOES THE CORROBORATION GATE. "What did the export report" is a fact about the
-        # FILE, and an estimate is not a file. Driven by the estimate the live arm would switch
-        # off the moment the counted sales met the reading, taking the case above with it.
-        #
-        # `read_at` IS THE STAMP OF THE READING THAT WON, not the file's. `live_reading` may
-        # have refused this export in favour of a newer settlement the store holds, and asking
-        # "was this sale before the reading" of a reading that was not used is how the two
-        # halves of one arbitration come apart. `Listing.reading_taken_at` is the same three
-        # branches, so they cannot.
-        read_at = entry.reading_taken_at(offered, as_of) if entry is not None else as_of
-        # THE SAME TWO ARMS `positions_for_sku`/`copies_not_sold`/`sales_before` COMPUTED,
-        # over the shared one-pass dict (`_cards_by_sku`) instead of three separate per-SKU
-        # store reads each time this loop visits a SKU.
-        rows = by_sku.get(sku, ())
-        if read > 0:
-            # `len(positions_for_sku(sku)) - len(copies_not_sold(sku))` — every row of this
-            # SKU that is SOLD, without building either list twice.
-            sold = sum(1 for row in rows if row.state == master.SOLD)
-        else:
-            # `sales_before(sku, read_at)` exactly: SOLD, and strictly before the reading.
-            sold = sum(
-                1
-                for row in rows
-                if row.state == master.SOLD
-                and master.newer_stamp(read_at, row.state_at) is True
-            )
-        out[sku] = max(live, claim - sold)
+        figure, live = _out_for(entry, reading, by_sku.get(sku, ()))
+        if reading is not None or entry is not None:
+            live_now[sku] = live
+        if figure is not None:
+            out[sku] = figure
     return out, live_now
 
 
-def _oldest_first(copies: Sequence[_SkuCardRow]) -> List[_SkuCardRow]:
-    """This SKU's copies in the order they were CAPTURED, oldest first.
+def _out_for(
+    entry: Optional[master.Listing],
+    reading: Optional[LiveReading],
+    rows: Sequence[_SkuCardRow],
+) -> Tuple[Optional[int], int]:
+    """`_copies_out` for one SKU: `(copies out, live)`. The first is None where nothing was read
+    and nothing was claimed. `entry` may be a detached copy, which is how a release preview asks
+    what the figure would be."""
+    # THE STORE'S OWN `live` IS A SECOND READING, NOT A SECOND FLOOR, AND THE TWO ARE
+    # TOLD APART BY TIME. `max(export, entry.live)` was tried and reverted: it closed
+    # the post-reconcile hazard (pushed and staged both zero, a later under-reporting
+    # export re-opening the cap) and opened its mirror, where a stale-HIGH stored value
+    # outranked a fresh-LOW export and the SKU never refilled after a sale — T7's own
+    # stale-export case went red. Both directions were a `max` over two readings nobody
+    # had dated. `Listing.live_as_of` dates the store's, the file's mtime dates the
+    # export's, and `Listing.live_reading` picks the newer: the D59 hazard ("after a
+    # reconcile nothing is standing") is closed by time rather than by trusting either
+    # side, and the mirror cannot come back because an older store reading loses.
+    #
+    # A SKU absent from every export keeps the store's figure — D87's settlement finally
+    # reaches the cap for the SKUs a run's own export does not cover. A row present with
+    # a BLANK cell is a reading of zero at the file's time, which is the measured defect
+    # (a recorded export fetched fifteen minutes before its emit), and it now loses to
+    # the newer settlement instead of overwriting it.
+    offered = reading.quantity if reading else None
+    as_of = reading.as_of if reading else None
+    read = (
+        entry.live_reading(offered, as_of)
+        if entry is not None
+        else (reading.quantity if reading else 0)
+    )
+    read = max(0, int(read))
+    # THE ESTIMATE, ARBITRATED BY THE SAME TWO RULES THE STORE WRITES BY (D115).
+    # `live_reading` picks which READING to believe and `sales_pending` picks which SALES
+    # survive it, so this line and `Listing.observe_live` cannot answer differently about
+    # one file — the property `_copies_out` has shared with the store since D87's
+    # amendment, extended to the second fact rather than abandoned for it.
+    #
+    # THE CAP READS THE ESTIMATE AND NOT THE READING, and `check_listing_commands` pins
+    # why: once an import has landed and `join` has drawn `staged` to zero, `claim` is 0
+    # and the estimate is the ONLY arm of the `max` below that can refill a SKU after a
+    # sale. On the reading alone, four live and two sold gives `max(4, -2) = 4`, no room,
+    # and D7's refill is silently retired.
+    live = max(0, read - (entry.sales_pending(as_of) if entry is not None else 0))
+    claim = entry.held if entry is not None else 0
+    # THE SKIP READS THE READING, SO THIS MAP'S KEY SET DOES NOT MOVE. A SKU whose reading
+    # is 1 and whose estimate is 0 must be RECORDED as zero rather than dropped: absent
+    # from this map, `SkuMatch.held_out` and `live_out` are None and `copies_out`/
+    # `live_now` fall back to the export row's own column — the pre-D87 answer, restored
+    # silently, on exactly the rows a sale just touched.
+    if read <= 0 and claim <= 0:
+        return None, live
+    # THE CEILING IS THE SALES, NOT THE STAMPED COPIES, AND THAT CHANGED UNDER THIS
+    # BRANCH. It was `max(live, len(copies_not_sold(sku)))`, on the premise that we
+    # cannot have SENT more copies than we own and have not sold — which held only while
+    # `cli/cmd_emit.py` stamped a SKU onto exactly the copies it wrote into a file. D7's
+    # 2026-08-30 amendment moved that stamp to `uncommitted_positions`, correctly: the cap
+    # bounds the LISTING, not the IDENTITY, and copies past the fourth were invisible to
+    # every SKU-keyed surface. A stamp now means MATCHED, so counting stamped copies
+    # counts backstock that was never in any import file, the ceiling stops binding, and
+    # the stuck-`pushed` correction this entry exists for quietly disappears.
+    #
+    # What survives the change is the arithmetic that never needed a stamp. `pushed` is
+    # a count of copies SENT and it has no drawdown; a SALE is the one event that proves
+    # a sent copy has left TCGplayer, because a copy cannot sell without having been
+    # listed. So the claim is aged by the sales rather than bounded by the shelf, and
+    # `live` remains the floor D8 and D11 make it.
+    # AND IT ONLY AGES A CLAIM THE EXPORT CORROBORATES. A sale reduces what TCGplayer
+    # holds only if the copy was THERE, and the export's reading is the only witness this
+    # Mac has to that. What CHANGED is that the reading was being asked one question when
+    # it can answer two (D150):
+    #
+    #   - A reading that reports copies LIVE vouches for every sale of the SKU. Our copies
+    #     reach that shelf, so a copy that sold sold from it, whenever it sold. `sold` is
+    #     every sale ever, which is the arm that has always been here.
+    #   - A reading of NOTHING vouches for exactly the sales it was taken AFTER. A zero
+    #     read on 09-11 against a copy that sold on 09-07 is that sale's own result; it is
+    #     the reading the sale PRODUCED, not evidence the copy was never listed. This is
+    #     D115's rule pointed the other way — that entry clears the store's own counter
+    #     where it adopts a reading taken after the sales — and it is `sales_before`.
+    #
+    # A SALE AFTER A ZERO READING IS STILL NOT AGED, and that is not caution, it is the
+    # arithmetic: the reading said nothing of ours was live at its own time, so a copy
+    # that sold later cannot be shown to have been one of the copies this claim counts.
+    #
+    # NEITHER ARM DOUBLE-COUNTS, AND THE COMMENT THIS REPLACED SAID IT DID. `claim` is
+    # `pushed + staged`, and NOTHING anywhere decrements it on a sale — `cmd_reconcile`
+    # moves copies between its two halves and `cmd_join` draws `staged` down by the RISE
+    # in live quantity, both of which leave a sale untouched. So a sale the reading has
+    # already absorbed is one the claim has NOT, which is exactly why it has to be
+    # subtracted here. The two arms are a `max` over two independent estimates and never a
+    # sum, so a sale reaching both cannot be spent twice: four pushed and live-read four,
+    # two sold, gives `max(4 - 2, 4 - 2)` and not two.
+    #
+    # AND THE CASE THE OLD GATE WAS ACTUALLY PROTECTING KEEPS ITS ANSWER, which is the
+    # reason the fix is a second arm rather than the deletion of the first.
+    # `check_listing_commands`' re-emit idempotence case — four pushed, one sold, export
+    # SILENT — has no reading at all: `live_as_of` is null because an emit takes no
+    # reading (that case asserts it by name), so `read_at` is None, `sales_before` counts
+    # nothing, the claim stands at four and no fifth row is offered. The copies are
+    # sitting in Staged and a card marked sold against that state did not leave
+    # TCGplayer's hands, exactly as before.
+    #
+    # WHAT IS LEFT UNDER IT IS ONE AMBIGUITY AND IT IS NAMED RATHER THAN PAPERED OVER: a
+    # SKU whose import landed in Staged and never went live reads zero too, so a copy sold
+    # by hand against THAT state ages a claim it should not. Telling it from a sold-out
+    # listing needs D59's own reopener — a marker that a copy actually reached an import
+    # file — and a Staged-only listing is out of scope by the owner's choice (D150).
+    #
+    # AND SO DOES THE CORROBORATION GATE. "What did the export report" is a fact about the
+    # FILE, and an estimate is not a file. Driven by the estimate the live arm would switch
+    # off the moment the counted sales met the reading, taking the case above with it.
+    #
+    # `read_at` IS THE STAMP OF THE READING THAT WON, not the file's. `live_reading` may
+    # have refused this export in favour of a newer settlement the store holds, and asking
+    # "was this sale before the reading" of a reading that was not used is how the two
+    # halves of one arbitration come apart. `Listing.reading_taken_at` is the same three
+    # branches, so they cannot.
+    read_at = entry.reading_taken_at(offered, as_of) if entry is not None else as_of
+    # THE SAME TWO ARMS `positions_for_sku`/`copies_not_sold`/`sales_before` COMPUTED,
+    # over the rows the caller read once, instead of three separate per-SKU
+    # store reads each time the SKU is visited.
+    if read > 0:
+        # `len(positions_for_sku(sku)) - len(copies_not_sold(sku))` — every row of this
+        # SKU that is SOLD, without building either list twice.
+        sold = sum(1 for row in rows if row.state == master.SOLD)
+    else:
+        # `sales_before(sku, read_at)` exactly: SOLD, and strictly before the reading.
+        sold = sum(
+            1
+            for row in rows
+            if row.state == master.SOLD
+            and master.newer_stamp(read_at, row.state_at) is True
+        )
+    return max(live, claim - sold), live
 
-    `Inventory.copies_on_hand` answers in box-walk order and keeps it: `pipeline/orders.py`
-    hands that list to the fulfiller and the box walk is the order a hand moves through a
-    drawer. This is the one caller that needs a different question answered — WHICH of these
-    copies are the ones already at TCGplayer — so the re-ordering is local rather than a
-    change to the store method every other reader shares.
 
-    A COPY CAPTURED AFTER THE LAST EMIT CANNOT BE AMONG THE COPIES THAT EMIT SENT, which is
-    what makes capture time the right key rather than a tidier arbitrary one. An emit walks
-    the run's `uncommitted_positions`, a run covers cards photographed at a particular
-    sitting, and cards photographed tonight were in no file written last week. The store
-    cannot name the copy that backs a listing — D7 rules copies fungible and nothing records
-    it — so this is an inference; it is the only one causality permits.
+class Pool(NamedTuple):
+    """One SKU's copies as one pool (D147, D212): the keys on hand, how many TCGplayer holds, and
+    how many of the copies on hand are unsent. No copy is named as sent."""
 
-    A COPY WITH NO STAMP SORTS OLDEST, which is the conservative direction: committing it
-    withholds it from this press rather than sending it, and D7's estimate errs low. It also
-    makes this function identical to the box-walk slice on a store where NO record carries a
-    stamp — the empty string ties every key and `(box, index)` decides — so a store written
-    before the field existed behaves exactly as it did.
-
-    OPERATES ON `_SkuCardRow`, NOT `master.Card`, since the one-pass rewrite: the
-    caller below (`_committed_keys`) reads the same one-pass `_cards_by_sku` dict `_copies_out`
-    reads rather than calling `Inventory.copies_on_hand` per SKU, and `_SkuCardRow` carries the
-    same three fields (`captured_at`, `box`, `index`) this sort has always kept.
-    """
-    return sorted(copies, key=lambda c: (c.captured_at or "", c.box, c.index))
+    keys: frozenset
+    out: int
+    unsent: int
 
 
-def _committed_keys(
+def unsent_counts(
     inventory: master.Inventory,
-    copies_out: Mapping[str, int],
+    live_by_sku: Mapping[str, LiveReading],
     *,
+    matched: Optional[Mapping[str, Iterable[str]]] = None,
     by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
-) -> set:
-    """Positions the join must treat as copies TCGplayer already holds or has pending.
+    skus: Optional[Iterable[str]] = None,
+) -> Dict[str, Pool]:
+    """THE ONE HOME OF THE UNSENT COUNT: per SKU, copies on hand less `copies_out` (D147).
 
-    `SkuMatch.committed_positions` is per-position and the store's counts are per-SKU, so
-    something has to turn one into the other. It is a COUNTING device and not an address:
-    the store records how many copies of a SKU are pushed and staged, and this picks that
-    many of the SKU's unsold copies, OLDEST CAPTURE FIRST.
-
-    IT PICKED IN BOX-WALK ORDER UNTIL 2026-09-11, JUSTIFIED BY A SENTENCE THAT WAS FALSE.
-    This docstring said *"the only thing the join does with them is `len()` and a set
-    subtraction. Any N of them would do — that is the fungibility ruling"*. The `len()` is
-    true and the set subtraction is not: `SkuMatch.uncommitted_positions` subtracts these
-    keys from ONE RUN's positions, so which copies are chosen decides which run may list.
-    D7's fungibility ruling is about the physical cards and is untouched — any three of
-    fifteen identical copies really are the three that are live — but it says nothing about
-    which run gets to send one, and this function was reading it as though it did.
-
-    WHAT THE WRONG ORDER COST, on the operator's store, run `2026-09-11-box1-01`: box 1 is
-    tonight's capture and box 3 is the backstock, box 1 sorts first, so the NEWLY captured
-    copies were marked as the ones TCGplayer already holds and the older backstock — which
-    no run is joining — was left uncommitted and therefore unreachable. **52 of the run's 119
-    matched SKUs offered zero copies and 59 real cards were stranded**, every one of them
-    reported as *"Every copy in this run is already listed or has left the box."*. The
-    operator read that sentence and said it was *"just not true/possible"*. 52 of the 59 are
-    this defect; the other 7 are the stuck claim `_copies_out` could not age, which is
-    D150's Staged case, out of scope by the owner's choice, — `_copies_out` aged them the next day
-    (`D150`), and nothing about this ordering moved.
-
-    PREFERRING COPIES OUTSIDE THE RUN BEING EMITTED WAS THE OTHER CANDIDATE AND IT OVER-SENDS.
-    It makes the committed set a function of which run is emitting, so two runs holding one
-    SKU each exclude themselves and the same claimed copies are subtracted from neither —
-    a global quantity answered by a run-scoped view, which is D59's defect exactly. Measured
-    on the same store: **83 copies across 61 SKUs offered past what exists to offer**, the
-    same register as the 78-rows-across-61-SKUs projection D59 itself published.
-
-    Which is why "any non-zero count commits every copy" is not the rule. Seven copies with
-    two staged would commit all seven, `add_to_quantity` would clamp to zero, and the SKU
-    would never refill to the D7 cap again. Counting them gives the right answer: two
-    committed, room for two more, exactly what the per-position model computed before it was
-    removed.
-
-    `live` USED TO BE DELIBERATELY EXCLUDED HERE, ON A REASON THAT WAS RIGHT ABOUT THE
-    ARITHMETIC AND WRONG ABOUT THE SET (D59). Adding the stored `live` count while
-    `add_to_quantity` was separately subtracting `live_before` really would have subtracted
-    the same copies twice — but the consequence of leaving it out was that no copy TCGplayer
-    had actually LISTED was ever marked as held, so once `pushed` and `staged` reached zero
-    a SKU with fewer copies than the cap had its own live copies handed straight back to the
-    import file. One copy, live, nothing pending: `room = 4 - 1 - 0` offered it again.
-    Measured on the owner's store, one `reconcile` away: 83 rows across 64 SKUs.
-
-    `live` is counted ONCE now, inside `_copies_out`, and this spends that same number.
-
-    REWRITTEN ONTO THE SAME ONE-PASS DICT `_copies_out` READS:
-    `Inventory.copies_on_hand(sku)` per SKU was the identical `Rows.where(sku=sku)`
-    `_loaded`-accumulation cost `_copies_out` used to pay (see `_cards_by_sku`'s docstring),
-    called once per SKU in `copies_out` rather than once per listing — the same shape,
-    one register down. `TERMINAL_STATES` (not `SOLD` alone) is `copies_on_hand`'s own filter
-    and is reproduced here exactly, over `_SkuCardRow.state` instead of `Card.state`.
+    `matched` is SKU -> the positions an act matched to it that the store may not have stamped
+    (`pipeline/sendguard.py:on_hand_keys`). `skus` scopes the answer to those SKUs with indexed
+    reads, for a guard. A whole-store caller passes `_cards_by_sku`'s dict as `by_sku`. A count
+    that will not read raises, and the caller refuses.
     """
-    by_sku = _cards_by_sku(inventory) if by_sku is None else by_sku
-    keys = set()
-    for sku, out in copies_out.items():
-        on_hand = [row for row in by_sku.get(sku, ()) if master.is_on_hand(row)]
-        for row in _oldest_first(on_hand)[:out]:
-            keys.add(row.key)
-    return keys
+    matched = matched or {}
+    wanted = None if skus is None else list(skus)
+    if by_sku is None:
+        by_sku = _cards_by_sku(inventory) if wanted is None else _rows_for(inventory, wanted)
+    out, _ = _copies_out(inventory, live_by_sku, by_sku=by_sku, skus=wanted)
+    pools: Dict[str, Pool] = {}
+    for sku in set(by_sku) | set(matched) if wanted is None else wanted:
+        keys = sendguard.on_hand_keys(
+            by_sku.get(sku, ()), inventory.cards, matched.get(sku, ()), sku
+        )
+        held = out.get(sku, 0)
+        pools[sku] = Pool(frozenset(keys), held, sendguard.room(held, len(keys)))
+    return pools
 
 
 def export_for(run: runs.Run, override: Optional[str]) -> Path:
@@ -2455,7 +2409,7 @@ def _resolve(
     # both cases the identity is settled: re-walking the ladder against it can only re-raise
     # a question that already has an answer, which is how the first real run's sixteen
     # answered cards re-parked on every join. Both writers leave the card in `identified`;
-    # the listing progress lives on the SKU now, which is what `_committed_keys` reads.
+    # the listing progress lives on the SKU now, which is what `_copies_out` reads.
     # Read here rather than in the loop so the store is opened once.
     # THE EXPORTS, READ ONCE AND UP FRONT (D59). `parsed` used to fill lazily inside the join
     # loop, and `_copies_out` below needs every file's `Total Quantity` before the first card
@@ -2481,15 +2435,9 @@ def _resolve(
                 export_cache[_path] = (parsed[_path], sources[_path])
 
     held_cards = snapshot.inventory.cards
-    # Read the store's SKU-grouped columns ONCE and hand the same
-    # dict to both `_copies_out` and `_committed_keys`, rather than each rebuilding it.
     by_sku = _cards_by_sku(snapshot.inventory)
-    copies_out, live_now = _copies_out(
-        snapshot.inventory,
-        _live_by_sku(parsed, {p: str(src["mtime"]) for p, src in sources.items()}),
-        by_sku=by_sku,
-    )
-    committed_keys = _committed_keys(snapshot.inventory, copies_out, by_sku=by_sku)
+    readings = _live_by_sku(parsed, {p: str(src["mtime"]) for p, src in sources.items()})
+    copies_out, live_now = _copies_out(snapshot.inventory, readings, by_sku=by_sku)
     # D58's label coordinates, off the same snapshot for the same reason — one read, and
     # every position this run renders counted against the box as it stands right now.
     # Bounded to exactly the boxes THIS RUN'S OWN positions name —
@@ -2608,14 +2556,11 @@ def _resolve(
         # through. That mattered enough to be worth restating: an answer that does not
         # outlive its question is not an answer, which is what sixteen re-parked cards cost.
         answered = held is not None and bool(held.sku) and bool(held.condition)
-        # A copy TCGplayer already has, or already has pending. Sold is per-copy and stays
-        # per-copy — a sold card is gone, whatever any count says — and since D26 so is
-        # retired: both terminal states mean this physical copy has left inventory, and a
-        # join that re-listed a retired copy would sell a card that is no longer in the
-        # box. Everything else is a per-SKU quantity resolved into positions once, above.
-        committed = held is not None and (
-            held.state in master.TERMINAL_STATES or key in committed_keys
-        )
+        # A COPY THAT HAS LEFT, AND NOTHING ELSE. Sold is per-copy and stays per-copy — a sold
+        # card is gone, whatever any count says — and since D26 so is retired. What TCGplayer
+        # already holds is never pinned to a copy: it is a count per SKU, spent off
+        # `SkuMatch.unsent` (D147).
+        committed = held is not None and held.state in master.TERMINAL_STATES
         grouped.setdefault(str(game), []).append(
             join.IdentifiedCard(
                 position=views.get(int(box), join.BoxView()).at(box, index),
@@ -2708,6 +2653,7 @@ def _resolve(
             threshold=threshold,
             live_now=live_now,
         )
+        _fill_pools(report, snapshot.inventory, by_sku, readings)
         joins_out[game] = GameJoin(
             game=game,
             export=catalog.export,
@@ -2730,6 +2676,24 @@ def _resolve(
         gone=list(payload.get("gone") or []),
         unverified_boxes=unverified,
     )
+
+
+def _fill_pools(
+    report: join.JoinReport,
+    inventory: master.Inventory,
+    by_sku: Mapping[str, Sequence[_SkuCardRow]],
+    readings: Mapping[str, LiveReading],
+) -> None:
+    """Give every match the pool it shares with every other run and box of its SKU (D147):
+    the copies on hand, as keys, so a merged send can union them."""
+    for sku, match in report.matches.items():
+        matched = [_key(position) for position in match.uncommitted_positions]
+        match.pool_keys = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, matched, sku)
+        # A READABLE READING WITH NOTHING OUT IS ZERO OUT, not an unanswered figure: without
+        # this the row's own column would answer (`SkuMatch.copies_out`). A cell nobody could
+        # read stays unanswered, and `live_before` refuses it.
+        if match.held_out is None and sku in readings:
+            match.held_out = 0
 
 
 # ------------------------------------------------------------------------ queue entries

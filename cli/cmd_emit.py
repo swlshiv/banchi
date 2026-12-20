@@ -106,7 +106,7 @@ def _skus_stamp(source: dict) -> Tuple[int, str]:
 
 
 def _withhold_disputed(resolved, snapshot) -> List[dict]:
-    """Pull every UNCOMMITTED position whose LIVE card's read disputes its matched row out
+    """Pull every ON-HAND matched position whose LIVE card's read disputes its matched row out
     of `resolved` — BEFORE the CSV is priced or written, and before anything reaches the
     store — and return what was pulled, one dict per position, for the caller to report and
     queue.
@@ -130,8 +130,9 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     once per `_resolve_one()` in `run_merged`, before `merge.plan` runs, reaches the merged
     path the identical way.
 
-    A COMMITTED POSITION IS NEVER TOUCHED, dispute or not — it is not this run's to withhold;
-    a copy already pushed is copy already out.
+    A DEPARTED POSITION IS NEVER TOUCHED, dispute or not — a sold or retired card is not this
+    run's to withhold. A withheld copy leaves the SKU's pool too (D147), so it cannot back a
+    row.
 
     THE REASON IS D253's `routing.NAME_DISPUTED`, THE EXISTING VOCABULARY, NAMED HERE RATHER
     THAN A NEW ONE INVENTED FOR IT: Lane 2 (parallel to this lane, not yet landed on this
@@ -224,6 +225,8 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     )
                     continue
                 keep.append(position)
+            if match.pool_keys is not None:
+                match.pool_keys -= {item["key"] for item in disputed_positions if item["sku"] == sku}
             if keep:
                 match.positions = keep
             else:
@@ -306,6 +309,27 @@ def _left(inventory, key: str) -> bool:
 
 def _tombstone(inventory, key: str) -> bool:
     return _state(inventory, key) == master.MOVED
+
+
+def _pool_rooms(inventory, matches_by_sku) -> Dict[str, int]:
+    """SKU -> the copies this press may count as sent, on the store as it stands under the write
+    lock (D147): the copies on hand less `copies_out`. A copy that sold, was retired or moved
+    between the plan and the write is off the pool here.
+
+    `matches_by_sku` is SKU -> the match that sends it. A moved card is counted at its new
+    position, where its record now is."""
+    by_sku = resolve._cards_by_sku(inventory)
+    rooms = {}
+    for sku, match in matches_by_sku.items():
+        keys = []
+        for position in match.uncommitted_positions:
+            key = master.position_key(position.box, position.index)
+            if _tombstone(inventory, key):
+                key = inventory.cards.get(key).moved_to or key
+            keys.append(key)
+        here = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, keys, sku)
+        rooms[sku] = sendguard.room(match.copies_out, len(here))
+    return rooms
 
 
 def _drop_departed(matches, inventory) -> List[str]:
@@ -459,8 +483,8 @@ def _listing_basis() -> dict:
     """SKU -> (pushed, staged) as this press's plan will read them. Taken BEFORE the resolve.
 
     THE PLAN IS DECIDED OUTSIDE THE STORE LOCK and written inside it, so a second press can
-    finish deciding before the first has written. `cli/resolve.py:_committed_keys` reads these
-    two counts to decide which copies are still unsent; if either moved between this read and
+    finish deciding before the first has written. `cli/resolve.py:unsent_counts` reads these
+    two counts to decide how many copies are still unsent; if either moved between this read and
     the write, the plan is over copies another press has already sent, and the write refuses
     rather than count them twice. This is D174's "recompute inside the transaction", reduced to
     the two figures the recompute would read.
@@ -579,7 +603,7 @@ def _apply_guard(guard, matches_by_sku, inventory):
 
     IT WRITES `asked`, THE SEND QUANTITY `--quantity` ALREADY SETS, AND ONLY EVER LOWERS IT.
     That is the existing primitive for "fewer copies of this card this press"
-    (`pipeline/join.py:SkuMatch.add_to_quantity`), so `live_keys` and `pushed` below read the
+    (`pipeline/join.py:SkuMatch.add_to_quantity`), so the file and `pushed` below read the
     trimmed figure with no second code path.
     """
     if guard is None:
@@ -595,7 +619,7 @@ def _apply_guard(guard, matches_by_sku, inventory):
                 for position in match.positions
             }
         )
-        held[sku] = sendguard.on_hand(inventory.copies_on_hand(sku), inventory.cards, keys)
+        held[sku] = sendguard.on_hand(inventory.copies_on_hand(sku), inventory.cards, keys, sku)
         rooms[sku] = sendguard.room(live.get(sku, 0), held[sku])
         for match in matches:
             # THE GUARD'S READING NO LONGER FEEDS THE CAP (D7, the owner's ruling of
@@ -1923,6 +1947,7 @@ def run(args, say) -> int:
             pushed, pushed_skus, unstamped = _stamp_single(
                 writable, resolved, emitted, priced_flat, run_dir, sku_game, sku_source,
                 skipped, moved, ahead,
+                _pool_rooms(writable.inventory, {sku: resolved.matches[sku] for sku in going}),
             )
             _record_prices(writable, changes, run_dir.name)
             queue_line = writable.queue_summary
@@ -1936,11 +1961,34 @@ def run(args, say) -> int:
     )
 
 
+def _settled(inventory, key: str, sku: str) -> bool:
+    """Whether the card at `key` already carries this SKU. A send never rebinds it: who bound it
+    (a review answer, a correction, a confirm) stays on the record."""
+    card = inventory.cards.get(key)
+    return card is not None and card.sku == sku and bool(card.condition)
+
+
+def _count_sent(match, rooms, present, gone, stamped: int, ahead: List[str]) -> int:
+    """The copies of one SKU this press counts as sent: the file's quantity, never more than the
+    copies stamped or the pool's `rooms` (`_pool_rooms`). Where a copy left the shelf or the pool
+    shrank since the file was written, the shortfall is named in `ahead`, one item per copy."""
+    listed = len(match.live_positions)
+    room = listed if rooms is None else rooms.get(match.sku, listed)
+    short = listed - min(listed, len(present), room)
+    ahead.extend(f"{key} {match.sku}" for key in (gone + present)[:short])
+    return min(listed, stamped, room)
+
+
 def _stamp_single(
-    writable, resolved, emitted, priced_flat, run_dir, sku_game, sku_source, skipped=None, moved=None, ahead=None
+    writable, resolved, emitted, priced_flat, run_dir, sku_game, sku_source, skipped=None, moved=None, ahead=None,
+    rooms=None,
 ):
     """The single-run write: stamp every matched copy, count the sent ones. `(pushed, skus, unstamped)`.
     `skipped` and `moved` are lists the caller passes to hear which copies left (see `_left`).
+    `rooms` is `_pool_rooms`, the most each SKU may count; `None` for a SKU is no bound.
+
+    THE COUNT IS A COUNT (D147). Which copy went is not chosen: every on-hand matched copy is
+    stamped, and `pushed` rises by the file's quantity, less what the pool no longer holds.
 
     `sku_game` and `sku_source` are `run`'s per-SKU game and export source, which `bind_sku`
     needs (identity-follows-sku.md §4.1)."""
@@ -1969,8 +2017,8 @@ def _stamp_single(
         #
         # WHAT MUST NOT MOVE, and why this loop is worth reading twice: `pushed` is a
         # commitment that a CSV was written, `docs/GATES.md` records a real post-import
-        # re-emit that double-counted staged copies, and `cli/resolve.py:_committed_keys`
-        # reads `pushed + staged` back as `committed` — which is where this command's
+        # re-emit that double-counted staged copies, and `cli/resolve.py:unsent_counts`
+        # takes `pushed + staged` off the copies on hand — which is where this command's
         # idempotence actually lives. The bump below is gated on `emitted` and the stamp
         # above it is not.
         #
@@ -1996,20 +2044,11 @@ def _stamp_single(
         # different seam: identity is known, and only the COUNT waits on a file.
         #
         # UNCOMMITTED AND NOT `positions`, WHICH IS THE ONE PLACE THIS COULD DESTROY DATA.
-        # `match.positions` includes `committed_positions`, and `cli/resolve.py` commits a
-        # copy on either of two grounds — a count read back off the `Listing`, or the copy
-        # being in a TERMINAL state. So every sold and retired copy of a matched SKU is in
-        # `positions`, and `set_state` has no terminal guard: it would move a sold card to
-        # `identified`, wiping D10's permanent gap and D26's terminal state. Measured on
-        # the owner's box-3 run, EIGHT of its 33 matched positions are sold today, so a
-        # re-emit would have resurrected all eight. `uncommitted_positions` is the honest
-        # set — every copy this run may still list, live and backstock together — and it
-        # cannot contain a departed card by construction.
-        #
-        # Nothing is lost by excluding the committed ones: a copy committed by COUNT was
-        # picked by `_committed_keys` out of `copies_on_hand`, which selects on `sku`, so
-        # it is already stamped. A copy committed by having LEFT is not this command's to
-        # relabel.
+        # `match.positions` includes the departed copies in `committed_positions`, and
+        # `set_state` has no terminal guard: it would move a sold card to `identified`, wiping
+        # D10's permanent gap and D26's terminal state. Measured on the owner's box-3 run,
+        # EIGHT of its 33 matched positions were sold, so a re-emit would have resurrected all
+        # eight. `uncommitted_positions` cannot contain a departed card by construction.
         # THE SKU TABLE FILL, ONCE PER MATCH (identity-follows-sku.md §4.2's own row:
         # "upsert the matched rows, then bind_sku(bound_by=join)"). `match.row` is the
         # export row this SKU resolved to — the row `bind_sku` below is about to read
@@ -2026,19 +2065,18 @@ def _stamp_single(
                 skus=writable.skus, events=writable.inventory.events,
             )
 
-        copies = 0
-        live_keys = {
-            master.position_key(p.box, p.index) for p in match.live_positions
-        }
+        stamped_count = 0
+        present: List[str] = []
+        gone: List[str] = []
         for position in match.uncommitted_positions:
             key = master.position_key(position.box, position.index)
             # A COPY THAT LEFT BETWEEN THE LAST READ AND THIS LOCK IS NOT RELABELLED, and not
             # counted: `set_state` has no terminal guard and would flip it back to identified.
             if _left(writable.inventory, key):
                 skipped.append(key)
-                if key in live_keys:
-                    ahead.append(f"{key} {match.sku}")
+                gone.append(key)
                 continue
+            present.append(key)
             # `set_state(key, IDENTIFIED)` rather than assigning `sku` and `condition`
             # straight onto the record, and the choice is not style. It is the only
             # writer that returns False for a position with no record, which is what
@@ -2057,15 +2095,10 @@ def _stamp_single(
             # through `store/numbers.strip_name_suffix`), so there is nothing left for
             # a near-miss correction to do.
             #
-            # THE RETURN VALUE IS COUNTED ONLY FOR A COPY THAT REACHED THE FILE. The
-            # stamp now runs over a wider set than the count does, so the two can no
-            # longer share one increment: `pushed` is a commitment that a CSV row was
-            # written, and a backstock copy has no row. Bumping it here would push the
-            # count past `add_to_quantity` and double-stage on the next import, which is
-            # the failure `docs/GATES.md` records from the first real post-import
-            # re-emit. The membership test is what keeps the two apart, and it is on the
-            # key rather than on the index because `live_positions` is a slice of the
-            # same objects — identity would work and would break the day it is rebuilt.
+            # THE STAMP RUNS OVER A WIDER SET THAN THE COUNT, so the two do not share one
+            # increment: `pushed` is a commitment that a CSV row was written, and a copy past
+            # the file's quantity has no row. Bumping it here would double-stage on the next
+            # import, the failure `docs/GATES.md` records from the first post-import re-emit.
             if _tombstone(writable.inventory, key):
                 moved.append(key)
                 stamped = True
@@ -2082,7 +2115,7 @@ def _stamp_single(
             # finding, HIGH, on 1b5c90e5) already pulled it out of `match.positions`
             # before the CSV was even written, so every position seen here is one this
             # SKU's own evidence already agrees with.
-            if entry is not None:
+            if entry is not None and not _settled(writable.inventory, key, match.sku):
                 writable.inventory.bind_sku(
                     key,
                     match.sku,
@@ -2093,15 +2126,18 @@ def _stamp_single(
                 )
             if not stamped:
                 unstamped.append(key)
-            if stamped and key in live_keys:
-                copies += 1
+            else:
+                stamped_count += 1
+        copies = _count_sent(
+            match, rooms, present, gone, stamped_count, ahead if match.sku in emitted else []
+        )
         if copies and match.sku in emitted:
             # Incremented, not set: two runs can push copies of one SKU, and the second
             # must not erase the first. Re-emitting the SAME run adds nothing because
-            # `cli/resolve.py` reads these counts back as `committed`, so those copies
-            # are no longer in `match.uncommitted_positions` at all — the idempotence
-            # lives there rather than in a special case here, and it is untouched by the
-            # stamp above: `_committed_keys` reads the `Listing`, never `card.sku`.
+            # `cli/resolve.py` takes these counts off the copies on hand (`unsent_counts`),
+            # so those copies are no longer `sendable` at all — the idempotence lives there
+            # rather than in a special case here, and it is untouched by the stamp above:
+            # that count reads the `Listing`, never which card was sent.
             writable.inventory.listing(
                 match.sku, condition=match.condition
             ).bump(master.PUSHED, copies)
@@ -2637,9 +2673,8 @@ def _run_merged(args, say) -> int:
     #
     # ONE PASS OVER THE MERGED PLAN, AND THE COPY BELONGS TO THE RUN THAT HOLDS IT. Every
     # position is in exactly one run, so `set_state` still stamps the run it came from — the
-    # audit trail is unchanged. What is merged is the DECISION about which copies reach the
-    # file: `live_keys` is sliced once over the union, so two runs cannot both count the same
-    # room toward `pushed`.
+    # audit trail is unchanged. What is merged is the COUNT that reaches the file, spent once
+    # over the union, so two runs cannot both count the same room toward `pushed`.
     pushed = 0
     pushed_skus = 0
     # A PRICE-ONLY ROW IS NOT SHIPPED: it adds no copy, so it stamps no copy and raises no
@@ -2657,7 +2692,11 @@ def _run_merged(args, say) -> int:
         with store.write() as writable:
             _claim_or_refuse(writable, going, basis, args, sorted(changed), list(takes))
             pushed, pushed_skus, unstamped = _stamp_merged(
-                writable, merged_plan, shipped, resolved_by_run, skipped, moved, ahead
+                writable, merged_plan, shipped, resolved_by_run, skipped, moved, ahead,
+                _pool_rooms(
+                    writable.inventory,
+                    {row.sku: row.match for row in merged_plan.skus if row.sku in going},
+                ),
             )
             _record_prices(writable, changes, ",".join(d.name for d in dirs))
             queue_line = writable.queue_summary
@@ -2673,8 +2712,9 @@ def _run_merged(args, say) -> int:
     )
 
 
-def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None, moved=None, ahead=None):
-    """The merged write: stamp every copy once, count the sent ones. `(pushed, skus, unstamped)`; `skipped`, `moved` and `ahead` as in `_stamp_single`."""
+def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None, moved=None, ahead=None, rooms=None):
+    """The merged write: stamp every copy once, count the sent ones. `(pushed, skus, unstamped)`;
+    `skipped`, `moved`, `ahead` and `rooms` as in `_stamp_single`."""
     skipped = [] if skipped is None else skipped
     moved = [] if moved is None else moved
     ahead = [] if ahead is None else ahead
@@ -2684,8 +2724,9 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
     for row in merged_plan.skus:
         if row.sku not in shipped:
             continue
-        live_keys = merged_plan.live_keys.get(row.sku, set())
-        copies = 0
+        stamped_count = 0
+        present: List[str] = []
+        gone: List[str] = []
 
         # THE SKU TABLE FILL, ONCE PER SKU (identity-follows-sku.md §4.2's own row for
         # this command). `row.match.row` is the NEWEST leg's export row
@@ -2725,9 +2766,9 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
             # retires with it.
             if _left(writable.inventory, key):
                 skipped.append(key)
-                if key in live_keys:
-                    ahead.append(f"{key} {row.sku}")
+                gone.append(key)
                 continue
+            present.append(key)
             if _tombstone(writable.inventory, key):
                 moved.append(key)
                 stamped = True
@@ -2740,7 +2781,7 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
             # A DISPUTING POSITION NEVER REACHES THIS LOOP EITHER — `_withhold_disputed`
             # already pulled it out of `leg.match.positions` for every leg, before
             # `merge.plan` ever built `row` (review finding, HIGH, on 1b5c90e5).
-            if entry is not None:
+            if entry is not None and not _settled(writable.inventory, key, row.sku):
                 writable.inventory.bind_sku(
                     key,
                     row.sku,
@@ -2751,8 +2792,10 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
                 )
             if not stamped:
                 unstamped.append(key)
-            if stamped and key in live_keys:
-                copies += 1
+            else:
+                stamped_count += 1
+        # THE MERGED MATCH'S QUANTITY IS THE FILE'S, spent once over every leg (`merge.plan`).
+        copies = _count_sent(row.match, rooms, present, gone, stamped_count, ahead)
         if copies:
             writable.inventory.listing(row.sku, condition=row.match.condition).bump(
                 master.PUSHED, copies
