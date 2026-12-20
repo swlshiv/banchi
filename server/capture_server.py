@@ -1291,9 +1291,7 @@ UNDOABLE_STATES = (master.CAPTURED, master.IDENTIFIED)
 # IT IS ALSO WHAT THE REVERSAL READS. `_answer_origin` scans backwards for the newest `answered`
 # line at a position and lifts the pair the card carried BEFORE that answer out of it, which is
 # how a request arriving twenty seconds later knows what to put back — the card itself no longer
-# holds it. `unanswered` is inert to that scan by name and is not consulted by it; what stops a
-# withdrawn answer from being restored twice is the queue entry, which is open again and refuses
-# as `not_answered`.
+# holds it. The scan stops at an `unanswered` line, so a withdrawn answer is never restored twice.
 CORRECTED = "corrected"
 REMOVED = "removed"
 ANSWERED = "answered"
@@ -7504,8 +7502,8 @@ def _valid_identity_restore(raw) -> Optional[Dict[str, object]]:
 
 
 def _answer_before(events: Sequence[dict], key: str) -> Optional[dict]:
-    """The full identity snapshot the card carried before the newest answer here (D28: undo
-    must be exact). None if unknown.
+    """The newest `answered` line here, its `restores_to` validated: the full identity snapshot
+    the card carried before that answer (D28: undo must be exact). None if unknown.
 
     THE PRIOR SNAPSHOT IS NOT ON THE CARD, because the answer overwrote it — that is what an
     answer IS. So the reversal reads it back out of `history.jsonl`, exactly as
@@ -7526,6 +7524,10 @@ def _answer_before(events: Sequence[dict], key: str) -> Optional[dict]:
     ago; restoring that would put back a SKU the operator replaced deliberately, which is worse
     than refusing. So a newest line carrying no snapshot — an answer written by a server that
     predates this field — returns None here rather than falling through to one that does.
+
+    AN `unanswered` LINE IS A HARD STOP TOO: the answer under it is already reversed, and
+    reversing it again would give its released copy back twice. A later closing that wrote no
+    `answered` line (a `listing_disputed` answer) leaves that reversed line the newest one.
 
     A `renumbered` LINE THIS POSITION SITS ABOVE IS A HARD STOP (D10, ruling 1). The mid-box
     delete slides a DIFFERENT physical card into every index above the deleted one, so an
@@ -7551,14 +7553,18 @@ def _answer_before(events: Sequence[dict], key: str) -> Optional[dict]:
             return None
         if event.get("position") != key:
             continue
+        if event.get("event") == UNANSWERED:
+            return None
         if event.get("event") != ANSWERED:
             continue
-        return _valid_identity_restore(event.get("restores_to"))
+        previous = _valid_identity_restore(event.get("restores_to"))
+        return None if previous is None else {**event, "restores_to": previous}
     return None
 
 
 def _answer_origin(store: Store, key: str) -> Tuple[Optional[dict], Optional[str]]:
-    """The pair to put back, or None and the reason it cannot be known. Never raises.
+    """The `answered` line to reverse (`_answer_before`), or None and the reason it cannot be
+    known. Never raises.
 
     `_sale_origin`'s twin, one section down, and the shape is copied on purpose so the two
     reversals in this file fail the same way. What differs is how much a broken log costs, and
@@ -7578,10 +7584,10 @@ def _answer_origin(store: Store, key: str) -> Tuple[Optional[dict], Optional[str
         # bytes are one condition to this route — history cannot say — and the operator needs
         # to be told which file to go and look at rather than handed a 503.
         return None, f"the store's history could not be read ({type(exc).__name__}: {exc})"
-    previous = _answer_before(events, key)
-    if previous is None:
+    line = _answer_before(events, key)
+    if line is None:
         return None, "the store's history records no answer here that says what it replaced"
-    return previous, None
+    return line, None
 
 
 def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
@@ -8459,6 +8465,58 @@ def do_review_catalog(box: int, index: int, query: str) -> dict:
     }
 
 
+def _sent_copy_listing(
+    inventory: master.Inventory,
+    key: str,
+    card: master.Card,
+    sku: str,
+    *,
+    then: str,
+    leaving: int = 1,
+) -> Optional[master.Listing]:
+    """The old SKU's listing where it must give up a copy before `card` takes `sku`, or None.
+    Writes nothing. Refuses `old_sku_still_live`, whose sentence ends on `then`.
+
+    THE OWNER'S WORD: a SENT card takes no other SKU while the old SKU still has a copy live on
+    TCGplayer, or one physical card would stand under two SKUs. Read off `live` alone, so a
+    pushed or staged copy is released instead. A copy counts as sent only where its SKU has
+    fewer copies unsent than are `leaving` it (D147): nothing says which copy went, so while
+    enough are unsent the act takes those. `leaving` is more than one only for an act that moves
+    several copies off one SKU. An unreadable count raises.
+    """
+    if not card.sku or str(card.sku) == str(sku) or not master.is_on_hand(card):
+        return None
+    entry = inventory.listings.get(card.sku)
+    if entry is None:
+        return None
+    if run_resolve.unsent_counts(inventory, {}, skus=[card.sku])[card.sku].unsent >= leaving:
+        return None
+    if entry.live >= 1:
+        box, index = (int(part) for part in key.split("/"))
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "old_sku_still_live",
+            f"{join.said_place(inventory, box, index)} still has a copy live on TCGplayer "
+            f"under its current listing. Take that listing down on TCGplayer. Then on the Runs "
+            f"screen press Refresh, and in the sheet that opens press Match the store. "
+            f"Then {then}.",
+        )
+    return entry
+
+
+def _release_sent_copy(
+    inventory: master.Inventory, key: str, card: master.Card, sku: str, *, then: str,
+) -> Tuple[Dict[str, int], Optional[dict]]:
+    """Give up the sent copy `_sent_copy_listing` names (D34), before the card is rebound.
+    Returns what went and the listing's stamps from before it: `_give_back_listing`'s two inputs.
+    """
+    entry = _sent_copy_listing(inventory, key, card, sku, then=then)
+    if entry is None:
+        return {}, None
+    stamps = {"staged_at": entry.staged_at, "live_as_of": entry.live_as_of}
+    return entry.release(1), stamps
+
+
 def _apply_correction(
     snapshot,
     key: str,
@@ -8473,7 +8531,7 @@ def _apply_correction(
     """The D252 write, shared by `do_correct_answer` (`#/inventory`) and
     `do_review_answer`'s own `listing_disputed` branch (`#/review`,
     identity-follows-sku.md §8.1: "the listing is the wrong card... the D252 correction,
-    unchanged in meaning"): release the old SKU's listing (D34, `Listing.release`) and bind
+    unchanged in meaning"): release the old SKU's sent copy (`_release_sent_copy`) and bind
     the new one, `bound_by=correction`.
 
     THE CALLER STILL OWNS ITS OWN WIRE SHAPE AND ITS OWN `sku_corrected` HISTORY LINE — the
@@ -8493,25 +8551,6 @@ def _apply_correction(
     must be exact" over every field `bind_sku` can touch, not only the seven this route has
     always shown on screen).
     """
-    # THE OWNER'S WORD, for both callers: a SENT card is not corrected while the old SKU still
-    # has a copy live on TCGplayer, or one physical card would stand under two SKUs. Read off
-    # `live` alone, so a pushed or staged copy still corrects. Before any write below.
-    # A copy counts as sent only where its SKU has NO copy unsent (D147): nothing says which copy
-    # went, so while one is unsent the correction takes that one. An unreadable count raises.
-    old_listing = snapshot.inventory.listings.get(card.sku) if card.sku else None
-    sent = False
-    if old_listing is not None and master.is_on_hand(card):
-        sent = run_resolve.unsent_counts(snapshot.inventory, {}, skus=[card.sku])[card.sku].unsent < 1
-    if sent and old_listing.live >= 1:
-        box, index = (int(part) for part in key.split("/"))
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "old_sku_still_live",
-            f"{join.said_place(snapshot.inventory, box, index)} still has a copy live on TCGplayer "
-            f"under its current listing. Take that listing down on TCGplayer. Then on the Runs "
-            f"screen press Refresh, and in the sheet that opens press Match the store. "
-            f"Then correct again.",
-        )
     full_snapshot = snapshot.inventory.identity_snapshot(key)
     previous = {
         "sku": card.sku,
@@ -8523,14 +8562,9 @@ def _apply_correction(
         "printed_total": card.printed_total,
     }
     old_sku = card.sku
-    old_entry = snapshot.inventory.listings.get(old_sku) if old_sku else None
-    stamps_before = (
-        {"staged_at": old_entry.staged_at, "live_as_of": old_entry.live_as_of}
-        if old_entry is not None
-        else None
+    released, stamps_before = _release_sent_copy(
+        snapshot.inventory, key, card, sku, then="correct again",
     )
-    # An unsent copy backs no listing, so a twin's live copy is not given up for it.
-    released: Dict[str, int] = old_entry.release(1) if sent and old_entry is not None else {}
 
     _bind_identity(
         snapshot, key, sku, bound_by="correction", number_strategy=number_strategy,
@@ -8694,6 +8728,9 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
     one no screen ever showed for the row being answered, and afterwards it is
     indistinguishable from one the pipeline proposed. See the code for which entry governs.
 
+    A SENT CARD ANSWERED WITH ANOTHER SKU releases one copy from the old SKU's listing, or
+    refuses `old_sku_still_live` while TCGplayer still shows it live (`_sent_copy_listing`).
+
     IT APPENDS AN `answered` EVENT, and the reason is that the card record is the only place
     the human's choice lands — and it is not this route's to keep. `Inventory.set_state`
     takes a `sku` and writes it, and a later `emit` re-derives its own join and writes the
@@ -8712,10 +8749,8 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
 
       it does not change state   The card stays `identified`. A state written here would be
                                  a second owner of a transition (`app/src/types.ts`: the app
-                                 reads state and never sets it), and since v2 there is no
-                                 listing state left for it to write anyway — `pushed`,
-                                 `staged` and `live` are counts on the SKU, moved by the
-                                 commands that learn them. The event name above is outside
+                                 reads state and never sets it). The one listing count it
+                                 moves is the release above. The event name is outside
                                  `master.STATES` for the same reason.
       it does not touch the      `store/cache.py` says the review screen writes
       identification cache       `cleared_by_human` there too, and this route does not.
@@ -8865,6 +8900,13 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
         # stays the narrow four-field shape a screen has always read, unchanged.
         full_snapshot = snapshot.inventory.identity_snapshot(key)
 
+        # BEFORE THE BIND, while the card still carries the old SKU. A refusal here writes
+        # nothing.
+        old_sku = card.sku
+        released, stamps = _release_sent_copy(
+            snapshot.inventory, key, card, sku, then="answer again",
+        )
+
         # identity-follows-sku.md §4.1/§4.2: THE ONE WRITER. `bind_sku` sets `sku`,
         # `condition`, `set_name`, `rarity` — this route's own old fields — AND `name`,
         # `number`, `printed_total`, `bound_by`, `bound_at`, `identity_source` beside them,
@@ -8907,6 +8949,10 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
             queue=offering.name,
             reason=governing.reason,
             restores_to=full_snapshot,
+            # The sent copy the old SKU gave up, for `_reverse_answer` to give back.
+            released=released or None,
+            old_sku=old_sku if released else None,
+            stamps=stamps,
             # D77. Present only when it is true, because `_history` drops a None extra — so
             # every line already on disk keeps its exact shape and a reader can tell a row the
             # PIPELINE offered from a row a HUMAN went and found. Those are different claims
@@ -9244,10 +9290,10 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
 
     IT UNDOES EXACTLY WHAT THE ANSWER DID AND NOTHING ELSE: every identity and binding
     bookkeeping field `bind_sku` can touch, through `Inventory.restore_identity` (D28: undo
-    must be exact, review round — no field-by-field code left here), and `cleared_by_human`
-    on every queue entry the answer cleared. `do_review_answer` moves no listing count and
-    does not touch `store/cache.py` — it says so in its own docstring and each of those is
-    argued there — so there is nothing else here to put back. A reversal that reached
+    must be exact), `cleared_by_human` on every queue entry the answer cleared, and the sent
+    copy the answer released from the old SKU, up to the copies not sold (D59): a retired copy
+    still counts as sent, and a card sold since gets no copy back. `do_review_answer` does not
+    touch `store/cache.py`, so there is nothing else here to put back. A reversal that reached
     further than the write it reverses would be a second opinion about what an answer is.
 
     THE WINDOW IS THE SCREEN'S AND THERE IS NO CLOCK HERE. That is the owner's ruling, taken on
@@ -9274,10 +9320,10 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
       not_in_queue           no entry in either queue file. The question is gone entirely — a
                              later run released it, or the client is asking about another card.
       not_answered           the entry is there and open. Nothing cleared it, so there is no
-                             answer standing. This is also what a SECOND undo gets, and that is
-                             the guard rather than a coincidence: the first reversal reopened
-                             the entry, so the second finds it open and stops. Nothing has to
-                             remember that a reversal happened.
+                             answer standing. This is also what a SECOND undo gets: the first
+                             reversal reopened the entry, so the second finds it open and stops.
+                             An entry closed again without an `answered` line is stopped by
+                             `_answer_before` instead.
       undo_too_late          the SKU is already out of this Mac. Not a new code and not a new
                              fact: `_listing_hold` is `do_delete_card`'s guard and its argument
                              transfers whole — an import file, and then TCGplayer, would be left
@@ -9351,8 +9397,8 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
                 "The question stays as it is.",
             )
 
-        previous, origin_unknown = _answer_origin(store, key)
-        if previous is None:
+        answered, origin_unknown = _answer_origin(store, key)
+        if answered is None:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "answer_origin_unknown",
@@ -9372,7 +9418,26 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
         # line, carrying `withdrew`/`restored`/`queues`, is written separately below —
         # `bind_sku`'s own forward-write pattern, mirrored for the reversal.
         withdrawn = snapshot.inventory.identity_snapshot(key)
+        previous = answered["restores_to"]
         snapshot.inventory.restore_identity(key, previous, event=IDENTITY_RESTORED)
+
+        # The sent copy the answer released goes back onto the old SKU's listing, never past
+        # the copies not sold: a retired copy still counts as sent (D59). AFTER THE RESTORE, so
+        # this card counts unless it has sold.
+        released, old_sku = answered.get("released"), answered.get("old_sku")
+        stamps = answered.get("stamps")
+        if isinstance(released, dict) and old_sku:
+            entry = snapshot.inventory.listings.get(old_sku)
+            out = 0 if entry is None else entry.held + entry.live
+            room = len(snapshot.inventory.copies_not_sold(old_sku)) - out
+            released = {stage: min(count, room) for stage, count in released.items() if room > 0}
+            _give_back_listing(
+                snapshot.inventory,
+                old_sku,
+                previous.get("condition"),
+                released,
+                stamps=stamps if isinstance(stamps, dict) else None,
+            )
 
         reopened = {queues.MAIN: False, queues.PARKED: False}
         for queue in cleared:
@@ -9402,6 +9467,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
             key,
             withdrew=withdrawn,
             restored=previous,
+            reclaimed=released or None,
             queues=", ".join(queue.name for queue in cleared),
         )
 
@@ -9439,7 +9505,7 @@ def _correction_event(events, key: str) -> Optional[dict]:
     tell apart here the way `stood_down` and `answered` are: the ground truth for whether a
     correction is still standing is the CARD itself — `_reverse_correction` checks that its
     `sku`/`condition` still match what this line wrote — not a flag on a queue entry, because
-    a corrected card holds no queue entry to carry one. So this scan answers one question
+    a correction from `#/inventory` has no queue entry to carry one. So this scan answers one question
     only: which correction, if any, would `{"undo": true}` be undoing.
 
     A `renumbered` LINE THIS POSITION SITS ABOVE IS A HARD STOP, `_answer_before`'s rule and
@@ -9541,8 +9607,8 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
     physical copy is never listed under two SKUs. A sent copy cannot be released from here
     while its SKU's `live` is 1 or more, because TCGplayer still shows it. The refusal reads
     `live` alone, never `pushed`, and it ends by itself once a newer reading puts `live` at
-    zero. A live twin never blocks a correction while a copy is unsent. The refusal lives in `_apply_correction`,
-    so `do_review_answer`'s `listing_disputed` branch waits too.
+    zero. A live twin never blocks a correction while a copy is unsent. The refusal lives in
+    `_sent_copy_listing`, so the review answers wait too.
 
     THE NEW SKU GETS NO LISTING WRITE. Choosing a catalog row is not pushing one — that stays
     `emit`'s job (D54) — so nothing here touches the new SKU's `pushed`/`staged`/`live`.
@@ -10201,12 +10267,16 @@ def do_review_group_answer(payload: dict) -> dict:
     neither queue file matches and the operator a question — which eleven? — that nothing
     on his screen can answer.
 
+    A SENT MEMBER releases its old copy as the single route does. The copies that leave one
+    SKU are summed over the group (D147), so a group that needs a release from a SKU still
+    live refuses in `group_entry_refused` before anything is written.
+
     THREE GROUP REFUSALS ON TOP OF THE SHAPE ERRORS, and they send the operator three
     different ways:
 
       group_entry_refused    one or more positions fail the single answer's own checks —
                              `already_answered`, `sku_not_a_candidate`, `sku_unknown`,
-                             `condition_mismatch` and the rest. The group may well have
+                             `condition_mismatch`, `old_sku_still_live` and the rest. The group may well have
                              qualified when the screen drew it; the store has moved past
                              that screen. Every failing position is named WITH ITS OWN CODE
                              in the message, so one 409 still reports per position. Reload
@@ -10253,6 +10323,7 @@ def do_review_group_answer(payload: dict) -> dict:
         # `Store.write()` to commit.
         targets: List[dict] = []
         refused: List[Tuple[str, BadRequest]] = []
+        leaving: Counter = Counter()  # old SKU -> the members that move off it (D147)
         # EVERY AIM BEFORE ANY STATE REFUSAL: one stale card refuses the whole group.
         for box, index, _sku, _condition, _key, cid in parsed:
             snapshot.inventory.aimed_card(box, index, cid)
@@ -10266,6 +10337,15 @@ def do_review_group_answer(payload: dict) -> dict:
                 # more per-position failure `group_entry_refused` reports by name, and
                 # never a partial write PHASE TWO would otherwise have to roll back.
                 row = _row_for_bind(snapshot, sku)
+                # A sent copy still live refuses here, before any member is written. A
+                # `listing_disputed` member is refused below, by name.
+                if governing.reason != routing.LISTING_DISPUTED:
+                    if card.sku and card.sku != sku and master.is_on_hand(card):
+                        leaving[card.sku] += 1
+                    _sent_copy_listing(
+                        snapshot.inventory, key, card, sku, then="answer again",
+                        leaving=leaving[card.sku],
+                    )
             except BadRequest as exc:
                 refused.append((key, exc))
                 continue
@@ -10402,6 +10482,12 @@ def do_review_group_answer(payload: dict) -> dict:
             catalog_game, game_entry = _game_lookup(card)
             number_strategy = game_entry["join_key"]
             expected_product_line = game_entry.get("product_line")
+            # One member at a time: each rebind takes its card off the old SKU, so the next
+            # member reads the unsent count that is left.
+            old_sku = card.sku
+            released, stamps = _release_sent_copy(
+                snapshot.inventory, target["key"], card, target["sku"], then="answer again",
+            )
             _bind_identity(
                 snapshot, target["key"], target["sku"], bound_by="group_answer",
                 number_strategy=number_strategy, expected_product_line=expected_product_line,
@@ -10422,6 +10508,9 @@ def do_review_group_answer(payload: dict) -> dict:
                 queue=target["offering"].name,
                 reason=target["governing"].reason,
                 restores_to=full_snapshot,
+                released=released or None,
+                old_sku=old_sku if released else None,
+                stamps=stamps,
                 group=len(targets),
             )
 
