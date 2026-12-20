@@ -1,5 +1,4 @@
 {
-  "keepBranches": ["pages"],
   "defaultBranch": "main",
   "regenerate": "python3 scripts/index-decisions.py --write && python3 scripts/index-decisions.py --debts --write && python3 scripts/tests_page.py --write",
   "kinds": [
@@ -139,6 +138,7 @@
   ],
   "merge": {
     "ignoreChecks": [{"name": "pages", "reason": "The pages workflow writes the records page to the pages branch after each push to main. It is no merge gate."}],
+    "keepBranches": ["pages"],
     "method": "merge",
     "requiredChecks": [
       "all-jobs-passed"
