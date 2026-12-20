@@ -3175,12 +3175,16 @@ const STATES = [
   ['notmac', 'Not the Mac'],
 ]
 const VIEWS = ['board', 'orders', 'pricing', 'runs', 'sheet', 'palette']
+const THEMES = ['light', 'dark']
+const OPTIONS = ['row', 'palette', 'detail', 'remember', 'clipboard', 'maclink']
 function readHash() {
   const q = new URLSearchParams(location.hash.slice(1))
-  const v = VIEWS.includes(q.get('v')) ? q.get('v') : 'board'
-  const s = STATES.some(([k]) => k === q.get('s')) ? q.get('s') : 'idle'
-  const t = q.get('t') === 'dark' || q.get('t') === 'light' ? q.get('t') : null
-  const h = new Set((q.get('h') || '').split(',').filter(Boolean))
+  /* Every value handed on is one of this file's own ids, never the hash's string. */
+  const v = VIEWS.find((id) => id === q.get('v')) || 'board'
+  const s = (STATES.find(([k]) => k === q.get('s')) || STATES[0])[0]
+  const t = THEMES.find((id) => id === q.get('t')) || null
+  const asked = (q.get('h') || '').split(',')
+  const h = new Set(OPTIONS.filter((id) => asked.includes(id)))
   const r = q.get('r') === '1'
   return { v, s, t, h, r }
 }
