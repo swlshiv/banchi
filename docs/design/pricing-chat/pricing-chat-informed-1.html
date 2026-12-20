@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pricing chat</title>
+<!-- The mockup builds on the product's own design files, and nothing else. It opens from disk. -->
+<link rel="stylesheet" href="../../../app/src/fonts.css" />
+<link rel="stylesheet" href="../../../app/src/tokens.css" />
+<link rel="stylesheet" href="../../../app/src/base.css" />
+<link rel="stylesheet" href="../../../app/src/kit.css" />
+<link rel="stylesheet" href="../../../app/src/kit/data.css" />
+<script>
+  /* Hash keys, joined by &:
+       s=closed | filter | explain | draft | applied   the state (default: closed)
+       t=dark | t=light                                 the theme (default: prefers-color-scheme)
+       f=1440 | f=820                                   one frame, edge to edge (default: both, stacked)
+       hide=key,ctx,...                                 options the owner culled (the cull strip)
+       notes=off                                        hides the dashed Today: and New: tags
+     Every value is matched against a constant list. Only the constant reaches the page. */
+  const RAW = new Map(location.hash.slice(1).split('&').filter(Boolean).map((p) => {
+    const i = p.indexOf('=')
+    return i < 0 ? [p, ''] : [p.slice(0, i), p.slice(i + 1)]
+  }))
+  const pick = (list, raw, fallback) => { const i = list.indexOf(raw); return i < 0 ? fallback : list[i] }
+  const THEMES = ['light', 'dark']
+  let theme = pick(THEMES, RAW.get('t'), matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  document.documentElement.setAttribute('data-theme', theme)
+</script>
+<style>
+  /* Mockup-local rules. Every colour is a --bn-* token. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui);
+         font-size: var(--bn-fs-base); line-height: 1.5; padding: var(--bn-6); }
+  body.one { padding: 0; }
+  .frames { display: flex; flex-direction: column; gap: var(--bn-10); align-items: flex-start; }
+  .frame-cap { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+  .frame { flex: none; display: flex; flex-direction: column; gap: var(--bn-2); background: var(--bn-bg); }
+  .frame.w1440 { width: 1440px; }
+  .frame.w820 { width: 820px; }
+  body.one .frame { width: 100%; gap: 0; }
+  body.one .frame-cap { display: none; }
+  .shell { background: var(--bn-bg); box-shadow: 0 0 0 1px var(--bn-line); }
+  body.one .shell { box-shadow: none; }
+
+  /* ---------- mockup-only layer: the sample ribbon, the state switch, the cull strip, the tags ---------- */
+  .mock-ribbon { position: sticky; top: 0; z-index: 8; height: 40px; display: flex; align-items: center; gap: var(--bn-3);
+                 padding: 0 var(--bn-6); background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-bg);
+                 font-size: var(--bn-fs-sm); font-weight: 600; box-shadow: 0 1px 0 var(--bn-line); white-space: nowrap; overflow: hidden; }
+  .mock-ribbon .bn-pill { flex: none; }
+  .mock-ribbon .kind { margin-left: auto; font-weight: 500; color: var(--bn-ink-2); }
+  .w820 .mock-ribbon { padding: 0 var(--bn-3); gap: var(--bn-2); }
+  .w820 .mock-ribbon .says { display: none; }
+  .states { display: flex; gap: var(--bn-1); }
+  .states .bn-btn { --btn-h: 28px; padding: 0 var(--bn-2); font-size: var(--bn-fs-xs); }
+  .states .state[aria-pressed='true'] { background: var(--bn-accent-tint); color: var(--bn-accent-hover); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+  .mock-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-4); padding: var(--bn-3) var(--bn-6);
+              border-top: 1px dashed var(--bn-line-strong); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .mock-ctl .grp { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1-5); }
+  .mock-ctl .bn-btn { --btn-h: 32px; }
+  .mock-ctl .cull[aria-pressed='true'] { text-decoration: line-through; color: var(--bn-ink-4); }
+  .mark { position: relative; }
+  .tag { position: absolute; z-index: 3; bottom: calc(100% + 2px); right: 0; padding: 0 var(--bn-1-5);
+         font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); line-height: 16px; color: var(--bn-accent);
+         background: var(--bn-bg); border: 1px dashed var(--bn-accent); border-radius: var(--bn-r-xs);
+         white-space: nowrap; pointer-events: none; font-weight: 500; }
+  .tag.new { color: var(--bn-warn); border-color: var(--bn-warn); }
+  .tag.in { bottom: auto; top: var(--bn-1); right: 56px; }
+  .tag.below { bottom: auto; top: calc(100% + 2px); right: auto; left: 0; }
+  .tag.below-r { bottom: auto; top: calc(100% + 2px); right: 0; }
+  .tag.left { right: auto; left: 0; }
+  body.nonotes .tag { display: none; }
+  [data-opt][hidden], [hidden] { display: none !important; }
+
+  /* ---------- the shell: sidebar at 1440, rail at 820 ---------- */
+  .app { display: flex; align-items: stretch; }
+  .side { position: sticky; top: 40px; height: calc(100vh - 40px); height: calc(100dvh - 40px); align-self: flex-start; flex: none;
+          width: 236px; background: var(--bn-surface); border-right: 1px solid var(--bn-line);
+          padding: var(--bn-4) var(--bn-3); display: flex; flex-direction: column; gap: var(--bn-1); }
+  .w820 .side { width: 64px; align-items: center; }
+  .brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-lg); padding: 0 var(--bn-2) var(--bn-4); }
+  .w820 .brand { padding: 0 0 var(--bn-4); }
+  .nav { height: 40px; display: flex; align-items: center; gap: var(--bn-3); padding: 0 var(--bn-2); border-radius: var(--bn-r);
+         color: var(--bn-ink-2); font-weight: 500; text-decoration: none; }
+  .nav svg { width: 20px; height: 20px; flex: none; }
+  .nav[aria-current='page'] { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; }
+  .w820 .nav { width: 40px; justify-content: center; padding: 0; }
+  .w820 .nav span { display: none; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  /* ---------- the page: a query container, so the list takes its narrow row shape from its own width ---------- */
+  .pg { container: list / inline-size; padding: var(--bn-6) var(--bn-8) var(--bn-10); display: flex; flex-direction: column; gap: var(--bn-4); flex: 1; }
+  .w820 .pg { padding: var(--bn-6) var(--bn-6) var(--bn-8); }
+  .pg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--bn-4); }
+  .pg-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); font-weight: 800;
+              letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); }
+  .pg-acts { display: flex; align-items: center; gap: var(--bn-1); }
+  .pg-acts .iconb { width: 40px; height: 40px; color: var(--bn-ink-3); }
+  .pg-acts .iconb:disabled { opacity: var(--bn-disabled); }
+  .ask { --btn-h: 40px; gap: var(--bn-2); }
+  .ask[aria-pressed='true'] { background: var(--bn-accent-tint); color: var(--bn-accent-hover); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+  .ask .bn-kbd { margin-left: var(--bn-0-5); }
+  .lines { display: flex; flex-direction: column; gap: var(--bn-1); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .lines p { display: flex; align-items: center; gap: var(--bn-2); flex-wrap: wrap; min-height: 32px; }
+  .lines .bn-btn { --btn-h: 32px; }
+  .lines .when { color: var(--bn-ink-3); }
+
+  /* The send bar: sticky under the ribbon, as in the signed-off list. */
+  .send { position: sticky; top: 40px; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+          gap: var(--bn-4); padding: var(--bn-3) var(--bn-5); border-radius: var(--bn-r-xl); background: var(--bn-surface); box-shadow: var(--bn-shadow-2); }
+  .send-says { display: flex; flex-direction: column; gap: var(--bn-1); min-width: 0; }
+  .send-head { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; }
+  .send-parts { display: flex; flex-wrap: wrap; gap: var(--bn-0-5) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .send-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .send-parts .up b { color: var(--bn-ok); }
+  .send-act { display: flex; align-items: center; gap: var(--bn-2); }
+  .send-press { --btn-h: 48px; min-width: 248px; }
+
+  /* The filter bar: today's kit pieces. */
+  .filters { display: flex; align-items: center; gap: var(--bn-2); flex-wrap: wrap; }
+  .filters .bn-input { height: var(--bn-control-h); width: 260px; }
+  .filters .count { margin-left: auto; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .filters .bn-fchip-clear { width: 28px; height: 28px; color: var(--bn-accent-hover); }
+  .filters .bn-fchip-clear svg { width: 14px; height: 14px; }
+  .bn-pick-chev svg { width: 14px; height: 14px; display: block; }
+  .filters .kept { --btn-h: var(--bn-control-h); }
+  .pick-new { outline: 1px dashed var(--bn-warn); outline-offset: 2px; border-radius: var(--bn-r); }
+
+  /* ---------- the one list ---------- */
+  .list { display: flex; flex-direction: column; }
+  .cols { display: grid; column-gap: var(--bn-3);
+          grid-template-columns: 40px 36px minmax(0, 1fr) 72px 84px 108px 204px 84px 40px 40px; }
+  .caption { align-items: end; padding-bottom: var(--bn-2); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3);
+             border-bottom: 1px solid var(--bn-line); line-height: 1.3; }
+  .caption .num { text-align: right; }
+  .group { padding-top: var(--bn-5); }
+  .group-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--bn-1) var(--bn-2); padding-bottom: var(--bn-2); }
+  .group-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-h3); font-weight: 800; }
+  .group-count { font-size: var(--bn-fs-sm); font-weight: 700; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+  .group-lede { font-family: var(--bn-font-ui); font-size: var(--bn-fs-sm); font-weight: 400; letter-spacing: normal; word-spacing: normal; color: var(--bn-ink-3); }
+  .group[data-g='needs'] .group-title { color: var(--bn-warn); }
+  .group[data-empty] .group-title { color: var(--bn-ink-3); }
+  .cut { padding: var(--bn-2) 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); border-bottom: 1px dashed var(--bn-line-strong); }
+
+  .row { grid-template-rows: auto auto; align-items: center; padding: var(--bn-2) 0; border-bottom: 1px solid var(--bn-line); position: relative; }
+  .row:hover { background: var(--bn-hover); }
+  .row > * { grid-row: 1 / 3; }
+  .row > .item, .row > .c-market, .row > .c-low, .row > .c-trend { grid-row: 1; }
+  .row > .why { grid-row: 2; grid-column: 3 / 7; }
+  /* The row the owner stands on: today's focus ring on its price field, and the row's own wash. */
+  .row.on { background: var(--bn-surface-2); box-shadow: inset 3px 0 0 var(--bn-line-focus); }
+  .tick { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .thumb { width: 36px; aspect-ratio: 5 / 7; border-radius: var(--bn-r-xs); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
+  .item { min-width: 0; display: flex; flex-direction: column; }
+  .name { min-height: 32px; display: flex; align-items: center; font-weight: 600; color: var(--bn-ink); text-decoration: none;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: flex-start; max-width: 100%; }
+  .meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .meta > span + span::before { content: ''; display: inline-block; width: 3px; height: 3px; border-radius: var(--bn-r-full);
+           background: var(--bn-ink-4); margin: 0 var(--bn-2); vertical-align: middle; }
+  .meta .numb { font-family: var(--bn-font-mono); }
+  .why { font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); padding-top: var(--bn-0-5); }
+  .why[data-tone='warn'] { color: var(--bn-warn); }
+  .why .bn-money { font-size: inherit; color: inherit; }
+  .why .draftnote { font-weight: 500; color: var(--bn-ink-3); }
+  .refs-inline { display: none; }
+  .ref { text-align: right; font-size: var(--bn-fs-md); }
+  .dash { color: var(--bn-ink-4); }
+  .trend { display: flex; align-items: center; gap: var(--bn-1-5); justify-content: flex-end; font-size: var(--bn-fs-xs);
+           font-variant-numeric: tabular-nums; color: var(--bn-ink-3); }
+  .trend svg { width: 52px; height: 20px; }
+
+  .price { display: flex; align-items: center; justify-content: flex-end; gap: var(--bn-2); }
+  .price-line { display: contents; }
+  .was { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+  .was .bn-money { color: var(--bn-ink-3); font-weight: 500; }
+  .to { width: 14px; height: 14px; color: var(--bn-ink-4); flex: none; }
+  .field { display: inline-flex; align-items: center; gap: 2px; height: 40px; width: 96px; padding: 0 var(--bn-2);
+           border-radius: var(--bn-r); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-field-edge);
+           font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .field > span { color: var(--bn-ink-3); }
+  .field input { all: unset; width: 100%; min-width: 0; color: var(--bn-money); }
+  .field input::placeholder { color: var(--bn-ink-4); font-family: var(--bn-font-ui); font-weight: 500; }
+  .field svg { flex: none; width: 14px; height: 14px; color: var(--bn-ok); }
+  .row.on .field { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+  .row[data-src='Suggested'] .field { box-shadow: inset 0 0 0 1px var(--bn-accent); background: var(--bn-accent-tint); }
+  .row[data-src='You'] .field { box-shadow: inset 0 0 0 1px var(--bn-ok); background: var(--bn-ok-tint); }
+  /* NEW: a drafted price. A dashed edge (an outline, so a contrast theme keeps it), and the money ink
+     stays, because the figure is a real proposal on the real row. */
+  .row[data-src='Draft'] .field { box-shadow: none; outline: 1.5px dashed var(--bn-ink-2); outline-offset: -1.5px; background: var(--bn-surface-2); }
+  .row.on[data-src='Suggested'] .field { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+
+  .src { justify-self: start; }
+  .src .bn-pill { height: var(--bn-pill-h-sm); }
+  .src[data-src='Suggested'] .bn-pill { color: var(--bn-pill-ink-accent); background: var(--bn-accent-tint); box-shadow: none; }
+  .src[data-src='You'] .bn-pill { color: var(--bn-pill-ink-ok); background: var(--bn-ok-tint); box-shadow: none; }
+  .src[data-src='Draft'] .bn-pill { color: var(--bn-ink); background: var(--bn-surface-2); box-shadow: none; outline: 1px dashed var(--bn-ink-2); outline-offset: -1px; }
+  .src[data-src='none'] .bn-pill { color: var(--bn-ink-3); }
+  .src-inline { display: none; }
+  .iconb { width: 40px; height: 40px; color: var(--bn-ink-3); }
+  .iconb svg { width: 18px; height: 18px; }
+
+  /* ---------- the list in its narrow shape: refs fold under the name, the price keeps its column ---------- */
+  @container list (max-width: 899px) {
+    .cols { grid-template-columns: 40px 36px minmax(0, 1fr) 176px 40px 40px; }
+    .c-market, .c-low, .c-trend, .c-src { display: none; }
+    .row > .price, .row > .iconb { grid-row: 1; }
+    .row > .refs-inline { grid-row: 2; grid-column: 3 / -1; display: block; }
+    .row > .why { grid-row: 3; grid-column: 3 / -1; }
+    .row > .tick, .row > .thumb { grid-row: 1 / 4; }
+    .price { flex-direction: column; align-items: flex-end; gap: var(--bn-1); }
+    .price .to { display: none; }
+    .price-line { display: flex; align-items: center; gap: var(--bn-2); }
+    .src-inline { display: inline-flex; }
+    .send { padding: var(--bn-3) var(--bn-4); gap: var(--bn-3); }
+    .send-head { display: none; }
+    .send-parts { gap: 0 var(--bn-4); }
+    .send-press { min-width: 0; }
+    .filters .bn-input { width: 220px; }
+    .group-lede { flex-basis: 100%; }
+  }
+
+  /* ---------- NEW: the chat. A side panel at 1440; a sheet under the list at 820. ---------- */
+  .chat { display: flex; flex-direction: column; background: var(--bn-surface); min-height: 0; }
+  .w1440 .chat { position: sticky; top: 40px; align-self: flex-start; flex: none; width: 384px;
+                 height: calc(100vh - 40px); height: calc(100dvh - 40px); border-left: 1px solid var(--bn-line); }
+  .w820 .chat { position: sticky; bottom: 0; z-index: 6; height: 40vh; height: 40dvh; max-height: 400px; min-height: 320px;
+                border-top: 1px solid var(--bn-line-strong); box-shadow: var(--bn-shadow-3); border-radius: var(--bn-r-xl) var(--bn-r-xl) 0 0; }
+  .chat-head { flex: none; display: flex; align-items: center; gap: var(--bn-2); padding: var(--bn-2) var(--bn-2) var(--bn-2) var(--bn-5);
+               border-bottom: 1px solid var(--bn-line); min-height: 56px; }
+  .chat-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; }
+  .chat-scope { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+  .chat-head .iconb { margin-left: auto; }
+  .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--bn-4) var(--bn-5);
+          display: flex; flex-direction: column; gap: var(--bn-4); }
+  .said { align-self: flex-end; max-width: 88%; padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r-lg);
+          background: var(--bn-accent-tint); color: var(--bn-ink); font-size: var(--bn-fs-md); }
+  .said .about { display: block; font-size: var(--bn-fs-xs); color: var(--bn-accent-hover); font-weight: 600; }
+  .ans { display: flex; flex-direction: column; gap: var(--bn-2); font-size: var(--bn-fs-md); color: var(--bn-ink); }
+  .ans p { line-height: var(--bn-lh-snug, 1.45); }
+  .ans .bn-money { font-size: inherit; }
+  .ans .quiet { color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
+  /* What the answer changed on the list, one chip per control, each one press away from undone. */
+  .did { display: flex; flex-wrap: wrap; gap: var(--bn-1-5); }
+  .did-chip { display: inline-flex; align-items: center; gap: var(--bn-1); height: 32px; padding: 0 var(--bn-1) 0 var(--bn-2);
+              border-radius: var(--bn-r); background: var(--bn-surface-2); box-shadow: inset 0 0 0 1px var(--bn-line-strong);
+              font-size: var(--bn-fs-sm); font-weight: 500; color: var(--bn-ink-2); }
+  .did-chip b { font-weight: 600; color: var(--bn-ink); }
+  .did-chip button { all: unset; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--bn-r-sm); color: var(--bn-ink-3); cursor: pointer; }
+  .did-chip button:hover { background: var(--bn-hover); color: var(--bn-ink); }
+  .did-chip button:focus-visible { outline: 2px solid var(--bn-line-focus); }
+  .did-chip svg { width: 14px; height: 14px; }
+  .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--bn-1) var(--bn-3); font-size: var(--bn-fs-sm);
+           padding: var(--bn-3); border-radius: var(--bn-r-lg); background: var(--bn-surface-2); }
+  .facts dt { color: var(--bn-ink-3); }
+  .facts dd { color: var(--bn-ink); }
+  .reply { align-self: flex-start; }
+  .reply .bn-btn { --btn-h: 32px; }
+  /* The draft card: the one home of Apply and Discard. */
+  .draft { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-4); border-radius: var(--bn-r-lg);
+           background: var(--bn-bg); outline: 1.5px dashed var(--bn-ink-2); outline-offset: -1.5px; }
+  .draft-head { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-lg); }
+  .draft-sum { display: flex; flex-wrap: wrap; gap: var(--bn-0-5) var(--bn-4); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+  .draft-sum b { color: var(--bn-ink); font-variant-numeric: tabular-nums; }
+  .draft-acts { display: flex; gap: var(--bn-2); padding-top: var(--bn-1); }
+  .draft-acts .bn-btn { --btn-h: 40px; }
+  .receipt { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-4); border-radius: var(--bn-r-lg);
+             background: var(--bn-ok-tint); box-shadow: inset 0 0 0 1px var(--bn-ok); }
+  .receipt-head { display: flex; align-items: center; gap: var(--bn-2); font-weight: 700; }
+  .receipt-head svg { width: 18px; height: 18px; color: var(--bn-ok); flex: none; }
+  .receipt .bn-btn { --btn-h: 40px; align-self: flex-start; }
+  .compose { flex: none; display: flex; flex-direction: column; gap: var(--bn-1-5); padding: var(--bn-3) var(--bn-4) var(--bn-3); border-top: 1px solid var(--bn-line); }
+  .ctx { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--bn-1); height: 28px; padding: 0 var(--bn-1) 0 var(--bn-2);
+         border-radius: var(--bn-r-full); background: var(--bn-surface-2); font-size: var(--bn-fs-xs); color: var(--bn-ink-2); font-weight: 600; }
+  .ctx button { all: unset; width: 20px; height: 20px; display: grid; place-items: center; color: var(--bn-ink-3); cursor: pointer; border-radius: var(--bn-r-full); }
+  .ctx svg { width: 12px; height: 12px; }
+  .box { display: flex; align-items: flex-end; gap: var(--bn-2); padding: var(--bn-1-5) var(--bn-1-5) var(--bn-1-5) var(--bn-3); border-radius: var(--bn-r-lg);
+         background: var(--bn-bg); box-shadow: inset 0 0 0 1px var(--bn-field-edge); }
+  .box:focus-within { box-shadow: inset 0 0 0 2px var(--bn-line-focus); }
+  .box textarea { all: unset; flex: 1; min-height: 40px; padding: var(--bn-2) 0; font-size: var(--bn-fs-md); line-height: 1.4; color: var(--bn-ink); }
+  .box textarea::placeholder { color: var(--bn-ink-3); }
+  .box .bn-btn { --btn-h: 40px; width: 40px; padding: 0; justify-content: center; }
+  .trust { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+</style>
+</head>
+<body>
+<div class="frames" id="frames"></div>
+
+<script>
+  /* ---------------------------------------------------------------- constants the page may show */
+  const STATES = [
+    ['closed', 'Closed'], ['filter', 'Ask and filter'], ['explain', 'Explain'], ['draft', 'Draft'], ['applied', 'Applied'], ['noguess', 'Won’t guess'],
+  ]
+  const STATE_KEYS = STATES.map(([k]) => k)
+  const FRAMES = ['1440', '820']
+  /* The options the owner judges. One press hides one. */
+  const OPTIONS = [
+    ['key', 'Keycap A on Ask'],
+    ['did', 'Chips for what it changed'],
+    ['facets', 'New Rarity and Unsold filters (state 2)'],
+    ['ctx', 'Focused row as context'],
+    ['deeper', 'Offer to keep deeper suggestions'],
+  ]
+  const OPTION_KEYS = OPTIONS.map(([k]) => k)
+  /* Each state's focus element, for the waiting page. */
+  const FOCUS = { closed: 'ask-open', filter: 'chat', explain: 'explain-answer', draft: 'draft-card', applied: 'receipt', noguess: 'noguess-answer' }
+
+  let state = pick(STATE_KEYS, RAW.get('s'), 'closed')
+  const one = pick(FRAMES, RAW.get('f'), null)
+  const rawHide = (RAW.get('hide') || '').split(',')
+  const hidden = new Set(OPTION_KEYS.filter((k) => rawHide.includes(k)))
+  let nonotes = RAW.get('notes') === 'off'
+
+  /* ---------------------------------------------------------------- icons */
+  const PATH = {
+    history: 'M3 3v18h18 M7 15l4-4 3 3 6-6',
+    lock: 'M6 11h12v9H6z M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11',
+    download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
+    send: 'M4 12l16-8-6 16-2.5-6.5z',
+    arrow: 'M4 12h14 M13 7l5 5-5 5',
+    check: 'M5 12.5l4.5 4.5L19 7',
+    home: 'M4 11l8-7 8 7v9H4z',
+    camera: 'M4 8h4l2-3h4l2 3h4v11H4z M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    review: 'M5 4h14v16H5z M9 12l2 2 4-4',
+    box: 'M4 7h16v13H4z M4 7l2-3h12l2 3 M10 11h4',
+    tag: 'M3 12V4h8l10 10-8 8z M8 8h.01',
+    truck: 'M3 6h11v10H3z M14 10h4l3 3v3h-7 M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    chart: 'M4 20V10 M10 20V4 M16 20v-7 M22 20H2',
+    undo: 'M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+    eraser: 'M7 20h13 M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 18H7.5z M9 11l5 5',
+    refresh: 'M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7',
+    chat: 'M4 5h16v11H10l-5 4v-4H4z',
+    x: 'M6 6l12 12 M18 6L6 18',
+    chev: 'M6 9l6 6 6-6',
+    arrowUp: 'M12 19V5 M6 11l6-6 6 6',
+  }
+  const svg = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH[n]}"/></svg>`
+  const $ = (c) => `<span class="bn-money">$${(c / 100).toFixed(2)}</span>`
+  const tag = (words, kind = '', extra = '') => `<span class="tag ${kind} ${extra}">${words}</span>`
+  const NAV = [['home', 'Home'], ['camera', 'Capture'], ['review', 'Review'], ['box', 'Inventory'], ['tag', 'Pricing'], ['truck', 'Orders'], ['chart', 'Sales']]
+
+  /* ---------------------------------------------------------------- sample rows (cents). None is real. */
+  const FLOOR = 49
+  /* Today's list, before any ask: the three groups as they stand. */
+  const TODAY = [
+    { g: 'needs', count: 23, rows: [
+      { name: 'Mew ex', set: 'Paldean Fates', no: '232/091', rar: 'Special Illustration Rare', kind: 'new', market: null, low: null, price: null, src: 'none',
+        why: 'No market price yet. Type a price to send it.', tone: 'warn', tick: null },
+      { name: 'Iono', set: 'Paldea Evolved', no: '254/193', rar: 'Ultra Rare', kind: 'live', market: 1241, low: 1295, now: 880, price: 1100, src: 'Suggested',
+        why: 'Market up 41% since listed, capped at your 25%.', tone: 'warn', tick: false, spark: [5, 5, 6, 6, 7, 8, 9, 9], pct: '+22.4%' },
+    ] },
+    { g: 'suggested', count: 61, rows: [
+      { name: 'Gardevoir ex', set: 'Scarlet and Violet', no: '086/198', rar: 'Double Rare', kind: 'live', market: 422, low: 435, now: 340, price: 401, src: 'Suggested',
+        why: 'Market up 18% since listed.', tick: true, spark: [4, 4, 5, 5, 6, 6, 7, 7], pct: '+9.8%' },
+      { name: 'Fidough', set: 'Paldea Evolved', no: '064/193', rar: 'Common', kind: 'live', market: 74, low: 79, now: 89, price: 70, src: 'Suggested',
+        why: `Unsold 38 days, and ${$(15)} above market.`, tick: true, spark: [5, 5, 5, 4, 4, 4, 4, 4], pct: '−6.3%' },
+      { name: 'Roaring Moon ex', set: 'Paradox Rift', no: '124/182', rar: 'Double Rare', kind: 'live', market: 574, low: 549, now: 625, price: 545, src: 'Suggested',
+        why: `Others list it from ${$(549)} with shipping, under your ${$(625)}.`, tick: true, spark: [6, 6, 5, 5, 5, 5, 5, 5], pct: '−3.4%' },
+    ] },
+    { g: 'rule', count: 130, rows: [
+      { name: 'Pecharunt ex', set: 'Shrouded Fable', no: '039/064', rar: 'Double Rare', kind: 'new', market: 749, low: 780, price: 711, src: 'Rule', tick: null, spark: [7, 7, 7, 6, 7, 7, 7, 7], pct: '+0.4%' },
+      { name: 'Nidoran', set: '151', no: '029/165', rar: 'Common', kind: 'new', market: 6, low: 99, price: 49, src: 'Floor', tick: null, spark: null },
+      { name: 'Professor’s Research', set: 'Scarlet and Violet', no: '189/198', rar: 'Uncommon', kind: 'new', market: 152, low: 169, price: 175, src: 'You', tick: null, spark: [5, 5, 5, 5, 4, 5, 5, 5], pct: '−0.7%' },
+      { name: 'Wooper', set: 'Paldea Evolved', no: '137/193', rar: 'Common', kind: 'live', market: 64, low: 69, now: 62, price: 62, src: 'Live', still: true, tick: null,
+        why: 'Live at the price it listed at. Nothing to change.', spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '0.0%' },
+    ] },
+  ]
+  /* The twelve rows the ask in state 2 finds: live commons under $1 with no sale here in 30 days. */
+  const sug = (name, set, no, market, now, days) => ({ name, set, no, rar: 'Common', kind: 'live', market, low: market + 6, now,
+    price: Math.max(FLOOR, Math.floor(market * 95 / 100)), src: 'Suggested', tick: true, days,
+    why: `Unsold ${days} days, and ${$(now - market)} above market.`, spark: [5, 5, 5, 5, 4, 4, 4, 4], pct: '−4.1%' })
+  const live = (name, set, no, market, now, days) => ({ name, set, no, rar: 'Common', kind: 'live', market, low: market + 5, now, price: now,
+    src: 'Live', still: true, tick: null, days, why: 'Live at the price it listed at. Nothing to change.', spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '+0.6%' })
+  const FOUND = [
+    { g: 'needs', count: 0, rows: [] },
+    { g: 'suggested', count: 5, rows: [
+      sug('Fidough', 'Paldea Evolved', '064/193', 74, 89, 38),
+      sug('Tandemaus', 'Scarlet and Violet', '097/198', 58, 72, 41),
+      sug('Smoliv', 'Scarlet and Violet', '022/198', 52, 66, 33),
+      sug('Nymble', 'Scarlet and Violet', '010/198', 81, 95, 36),
+      sug('Wattrel', 'Paldea Evolved', '079/193', 47, 58, 44),
+    ] },
+    { g: 'rule', count: 7, rows: [
+      live('Wooper', 'Paldea Evolved', '137/193', 64, 62, 39),
+      live('Skwovet', 'Scarlet and Violet', '151/198', 57, 55, 31),
+      live('Lechonk', 'Scarlet and Violet', '156/198', 31, 49, 40),
+      live('Pawmi', 'Scarlet and Violet', '074/198', 82, 79, 35),
+      live('Tarountula', 'Scarlet and Violet', '016/198', 55, 52, 42),
+      live('Shroodle', 'Paldea Evolved', '128/193', 73, 71, 37),
+      live('Bramblin', 'Paldea Evolved', '011/193', 46, 49, 43),
+    ] },
+  ]
+  /* With the new filters culled, the chat sets only Market price: Under $1, and more rows show. */
+  const EXTRA = [
+    { name: 'Crabominable', set: 'Paldea Evolved', no: '061/193', rar: 'Uncommon', kind: 'live', market: 84, low: 90, now: 82, price: 82, src: 'Live', still: true, tick: null,
+      why: 'Live at the price it listed at. Nothing to change.', spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '+0.2%' },
+    { name: 'Gimmighoul', set: 'Paradox Rift', no: '087/182', rar: 'Common', kind: 'live', market: 92, low: 99, now: 90, price: 90, src: 'Live', still: true, tick: null,
+      why: 'Live at the price it listed at. Nothing to change.', spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '+0.9%' },
+    { name: 'Lokix', set: 'Scarlet and Violet', no: '011/198', rar: 'Uncommon', kind: 'live', market: 41, low: 55, now: 49, price: 49, src: 'Live', still: true, tick: null,
+      why: 'Live at the price it listed at. Nothing to change.', spark: [5, 5, 5, 5, 5, 5, 5, 5], pct: '−1.0%' },
+  ]
+
+  /* The draft: 10% off each live price, to the nearest cent, never under the floor. */
+  const FOUND_ROWS = FOUND.flatMap((g) => g.rows)
+  for (const r of FOUND_ROWS) {
+    const cut = Math.round(r.now * 90 / 100)
+    r.draft = Math.max(FLOOR, cut)
+    r.atFloor = r.now <= FLOOR
+    r.stops = !r.atFloor && cut < FLOOR
+    r.changes = r.draft !== r.now
+  }
+  const changed = FOUND_ROWS.filter((r) => r.changes)
+  const DRAFT = {
+    n: changed.length,
+    down: changed.reduce((s, r) => s + (r.now - r.draft), 0),
+    stops: FOUND_ROWS.filter((r) => r.stops).length,
+    already: FOUND_ROWS.filter((r) => r.atFloor).length,
+    deeper: changed.filter((r) => r.src === 'Suggested' && r.price < r.draft).length,
+  }
+
+  /* The send bar's figures before any ask, and after Apply. A sample, not a tally of the drawn rows. */
+  const BASE = { fresh: 18, freshCash: 6420, up: 6, upCash: 385, down: 14, downCash: 410, typed: 3, typedCash: 725, kept: 2 }
+  function figures() {
+    const f = { ...BASE }
+    if (state === 'applied') {
+      for (const r of changed) {
+        if (r.src === 'Suggested') { f.down -= 1; f.downCash -= r.now - r.price }
+        f.typed += 1; f.typedCash += r.draft
+      }
+    }
+    f.units = f.fresh + f.up + f.down + f.typed
+    return f
+  }
+
+  const SRC_WORD = { Rule: 'Rule', You: 'You', Floor: 'Floor', Suggested: 'Suggested', Live: 'Live', Draft: 'Draft', none: 'No price yet' }
+  const GROUP = {
+    needs: ['Needs you', 'Nothing here goes until you tick it or type a price.'],
+    suggested: ['Suggested changes', 'Ticked rows go with the next send. Untick one to keep its live price.'],
+    rule: ['Going at the rule', 'These go at your rule, at the floor, or at a price you typed.'],
+  }
+
+  /* ---------------------------------------------------------------- one row, as the state shows it */
+  function view(r) {
+    const v = { ...r }
+    if ((state === 'explain' && r.name === 'Fidough') || (state === 'noguess' && r.name === 'Mew ex')) v.on = true
+    if ((state === 'draft' || state === 'applied') && r.changes) {
+      v.price = r.draft
+      v.src = state === 'draft' ? 'Draft' : 'You'
+      v.still = false
+      if (r.stops) v.note = `Stops at your ${$(FLOOR)} floor.`
+    }
+    if ((state === 'draft') && r.atFloor) v.note = 'At your floor already. Not in the draft.'
+    return v
+  }
+
+  function spark(points) {
+    if (!points) return '<span class="dash">—</span>'
+    const max = Math.max(...points) + 1, min = Math.min(...points) - 1
+    const d = points.map((p, i) => `${(i / (points.length - 1)) * 52},${20 - ((p - min) / (max - min)) * 20}`).join(' ')
+    return `<svg viewBox="0 0 52 20" aria-hidden="true"><polyline points="${d}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`
+  }
+
+  function row(r0, i) {
+    const r = view(r0)
+    const ref = (c) => (c === null ? '<span class="dash">—</span>' : $(c))
+    const tick = r.tick === null ? '<span></span>'
+      : `<label class="tick bn-check" title="Send this price"><input type="checkbox" ${r.tick ? 'checked' : ''} aria-label="Send the new price for ${r.name}" /></label>`
+    const was = r.kind === 'live' && !r.still && r.price !== r.now
+      ? `<span class="was">Now ${$(r.now)}</span><svg class="to" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATH.arrow}"/></svg>` : ''
+    const what = r.kind === 'live' ? '1 listed' : 'New'
+    const chip = `<span class="bn-pill bn-pill-outline">${SRC_WORD[r.src]}</span>`
+    const draftTag = r.src === 'Draft' && i === 0 ? tag('New: Draft source', 'new', 'left') : ''
+    const why = r.why || r.note ? `<span class="why" data-tone="${r.tone || ''}">${r.why || ''}${r.note ? ` <span class="draftnote">${r.note}</span>` : ''}</span>` : ''
+    return `<div class="cols row${r.on ? ' on' : ''}" data-src="${r.src}"${r.on ? ' id="row-on"' : ''}>
+      ${tick}
+      <span class="thumb" aria-hidden="true"></span>
+      <div class="item">
+        <a class="name" href="#" onclick="return false" title="Open its price history">${r.name}</a>
+        <span class="meta"><span>Near Mint</span><span>${r.set}</span><span class="numb">${r.no}</span><span>${r.rar}</span><span>${what}</span></span>
+      </div>
+      <span class="meta refs-inline"><span>Market ${ref(r.market)}</span><span>Lowest ${ref(r.low)}</span>${r.pct ? `<span>${r.pct} in 30 days</span>` : ''}</span>
+      <span class="ref c-market">${ref(r.market)}</span>
+      <span class="ref c-low">${ref(r.low)}</span>
+      <span class="trend c-trend">${spark(r.spark)}${r.pct || ''}</span>
+      <div class="price mark">${draftTag}<span class="price-line">${was}<label class="field"><span>$</span><input type="text" inputmode="decimal" aria-label="Price for ${r.name}" value="${r.price === null ? '' : (r.price / 100).toFixed(2)}" placeholder="${r.price === null ? 'Price' : ''}" />${r.src === 'You' ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-label="Your price"><path d="${PATH.check}"/></svg>` : ''}</label></span><span class="src src-inline" data-src="${r.src}">${chip}</span></div>
+      <span class="src c-src" data-src="${r.src}">${chip}</span>
+      <button class="bn-icon-btn iconb" type="button" aria-label="Price history for ${r.name}" title="Price history">${svg('history')}</button>
+      <button class="bn-icon-btn iconb" type="button" aria-label="Keep ${r.name} off TCGplayer" title="Keep off TCGplayer">${svg('lock')}</button>
+      ${why}
+    </div>`
+  }
+
+  function groups() {
+    const found = state !== 'closed' && state !== 'noguess'
+    const fallback = state === 'filter' && hidden.has('facets')
+    const src = found ? FOUND : TODAY
+    let drawIndex = 0
+    return src.map((g) => {
+      let rows = g.rows
+      if (fallback && g.g === 'rule') rows = [...rows, ...EXTRA]
+      const n = found ? rows.length : g.count
+      const [title, lede] = GROUP[g.g]
+      const body = rows.map((r) => {
+        const first = (state === 'draft') && r.changes && drawIndex === 0
+        if (first) drawIndex += 1
+        return row(r, first ? 0 : 1)
+      }).join('')
+      const cut = found ? '' : `<p class="cut">Sample: the list is cut short here. ${n - rows.length} more rows.</p>`
+      return `<section class="group" data-g="${g.g}"${n === 0 ? ' data-empty' : ''}><h2 class="group-head"><span class="group-title">${title}</span><span class="group-count">${n}</span><span class="group-lede">${lede}</span></h2>${body}${cut}</section>`
+    }).join('')
+  }
+
+  /* ---------------------------------------------------------------- the filter bar */
+  function fchip(label, value, active, isNew) {
+    const chev = `<span class="bn-pick-chev">${svg('chev', 14)}</span>`
+    const clear = active ? `<button class="bn-icon-btn bn-fchip-clear" type="button" aria-label="Clear ${label}">${svg('x', 14)}</button>` : ''
+    return `<span class="bn-fchip${isNew ? ' mark pick-new' : ''}" ${active ? 'data-active="true"' : ''}><button class="bn-pick" type="button" ${active ? 'data-active="true"' : ''}><span class="bn-pick-label">${label}</span><span class="bn-pick-slot"><span class="bn-pick-value">${value}</span></span>${chev}</button>${clear}</span>`
+  }
+  function filterBar() {
+    const found = state !== 'closed' && state !== 'noguess'
+    /* The new filters show only once the chat set them, so the closed screen stays as today.
+       Their cull changes state 2 alone: states 3 to 5 are drawn on the twelve rows they found. */
+    const facets = found && !(state === 'filter' && hidden.has('facets'))
+    const shown = !found ? 214 : (state === 'filter' && hidden.has('facets')) ? 15 : 12
+    const count = found ? `${shown} of 214 items` : '214 items'
+    return `<div class="filters mark">${tag('Today: FilterBar', '', 'left')}${facets ? tag('New: Rarity and Unsold filters, dashed', 'new', 'below-r') : ''}
+      <input class="bn-input" type="search" placeholder="Name, set, number or SKU…" aria-label="Search this list" />
+      ${fchip('Game', 'Any', false)}${fchip('Set', 'Any', false)}${fchip('Market price', found ? 'Under $1' : 'Any', found)}
+      ${facets ? fchip('Rarity', 'Common', true, true) + fchip('Unsold', '30 days or more', true, true) : ''}
+      <span class="bn-fchip"><button class="bn-pick" type="button"><span class="bn-pick-label">Sort</span><span class="bn-pick-slot"><span class="bn-pick-value">Suggested</span></span><span class="bn-pick-chev">${svg('chev', 14)}</span></button></span>
+      <button class="bn-btn bn-btn-sm kept" type="button">${svg('lock', 16)}Show kept off (2)</button>
+      <span class="count">${count}</span>
+    </div>`
+  }
+
+  /* ---------------------------------------------------------------- the chat */
+  const did = (parts) => hidden.has('did')
+    ? ''
+    : `<div class="did" aria-label="Changed on the list">${parts.map(([k, v]) => `<span class="did-chip">${k}: <b>${v}</b><button type="button" aria-label="Take off ${k}">${svg('x', 14)}</button></span>`).join('')}</div>`
+
+  function talk() {
+    const parts = []
+    const past = (s) => STATE_KEYS.indexOf(state) > STATE_KEYS.indexOf(s)
+    /* 6. A later visit: asked for a price it has no ground for, it says so and points at the row. */
+    if (state === 'noguess') {
+      const ctx = !hidden.has('ctx')
+      return `<p class="said">${ctx ? '<span class="about">About Mew ex, the row you are on</span>What should this one sell for?' : 'What should Mew ex sell for?'}</p>
+        <div class="ans" id="noguess-answer">
+          <p>I won’t put a price on Mew ex. It has no market price yet, and no sale on TCGplayer in the last 30 days, so any figure from me would be a guess.</p>
+          <dl class="facts">
+            <dt>Market</dt><dd>None in this morning’s read.</dd>
+            <dt>Lowest</dt><dd>None listed.</dd>
+            <dt>Sold here</dt><dd>Never.</dd>
+          </dl>
+          <p class="quiet">It waits in Needs you until you type a price on its row.</p>
+          <div class="reply"><button class="bn-btn bn-btn-sm" type="button">Go to its price</button></div>
+        </div>`
+    }
+    /* 1. Ask and filter */
+    parts.push(`<p class="said">Commons under $1 that haven’t sold in 30 days</p>`)
+    if (hidden.has('facets')) {
+      parts.push(`<div class="ans${past('filter') ? ' past' : ''}">
+        <p>I set Market price to Under $1. This list has no rarity or unsold filter, so I stopped there. 15 rows show, and 12 of them match.</p>
+        ${did([['Market price', 'Under $1']])}
+        ${hidden.has('did') ? '<p class="quiet">Changed on the list: Market price, Under $1.</p>' : ''}
+        <p class="quiet">I can name the 12 here, but I can’t narrow the list to them.</p>
+      </div>`)
+    } else {
+      parts.push(`<div class="ans${past('filter') ? ' past' : ''}" id="ans-filter">
+        <p>12 live listings match. I set three filters on the list.</p>
+        ${did([['Market price', 'Under $1'], ['Rarity', 'Common'], ['Unsold', '30 days or more']])}
+        ${hidden.has('did') ? '<p class="quiet">Changed on the list: Market price, Under $1. Rarity, Common. Unsold, 30 days or more.</p>' : ''}
+        <p class="quiet">5 already have a suggested cut. 7 sit at or under market. None needs you.</p>
+      </div>`)
+    }
+    if (state === 'filter') return parts.join('')
+
+    /* 2. Explain one row */
+    const ctx = !hidden.has('ctx')
+    parts.push(`<p class="said">${ctx ? '<span class="about">About Fidough, the row you are on</span>Why is this one suggested?' : 'Why is Fidough suggested?'}</p>`)
+    parts.push(`<div class="ans${past('explain') ? ' past' : ''}" id="explain-answer">
+      <p>Fidough is suggested at ${$(70)}, down from its live ${$(89)}. The reason on its row: unsold 38 days, and ${$(15)} above market.</p>
+      <dl class="facts">
+        <dt>Live price</dt><dd>${$(89)}, live 38 days. No sale here since.</dd>
+        <dt>Market</dt><dd>${$(74)}, read today at 7:02.</dd>
+        <dt>Your rule</dt><dd>Market less 5% gives ${$(70)}. The ${$(FLOOR)} floor does not bind.</dd>
+        <dt>The move</dt><dd>Down 21%. Inside your 25% limit, so it sits in Suggested changes, ticked.</dd>
+      </dl>
+      <p class="quiet">Not known here: sales on other sites.</p>
+    </div>`)
+    if (state === 'explain') return parts.join('')
+
+    /* 3. Draft */
+    parts.push(`<p class="said">Lower those 10%</p>`)
+    const head = state === 'applied'
+      ? `<div class="receipt" id="receipt" role="status">
+          <p class="receipt-head">${svg('check')}Applied ${DRAFT.n} prices.</p>
+          <p>They are your typed prices now, and go with your next send. Nothing went to TCGplayer.</p>
+          <button class="bn-btn" type="button">${svg('undo', 16)}Undo <kbd class="bn-kbd">U</kbd></button>
+        </div>`
+      : `<div class="draft" id="draft-card">
+          <p class="draft-head">Draft: ${DRAFT.n} new prices</p>
+          <p class="draft-sum"><span>Down <b>${$(DRAFT.down)}</b> in all</span><span><b>${DRAFT.stops}</b> stops at your ${$(FLOOR)} floor</span><span><b>${DRAFT.already}</b> at the floor already, left as they are</span></p>
+          <p class="quiet">10% off each live price, to the nearest cent. ${DRAFT.deeper} rows had a deeper suggested cut, and this draft replaces it.</p>
+          <div class="draft-acts">
+            <button class="bn-btn bn-btn-primary" type="button">${svg('check', 16)}Apply ${DRAFT.n} prices</button>
+            <button class="bn-btn" type="button">Discard</button>
+          </div>
+        </div>
+        <div class="reply" data-opt="deeper"><button class="bn-btn bn-btn-sm" type="button">Keep the deeper suggestions on those ${DRAFT.deeper}</button></div>`
+    parts.push(`<div class="ans"><p>Here is the draft. The rows show it as Draft, with the live price beside it.</p>${head}</div>`)
+    return parts.join('')
+  }
+
+  function chat() {
+    return `<aside class="chat mark" id="chat" aria-label="Pricing chat">
+      ${tag('New: chat panel', 'new', 'in')}
+      <header class="chat-head">
+        <div><p class="chat-title">Pricing chat</p><p class="chat-scope">Reads this list and your store.</p></div>
+        <button class="bn-icon-btn iconb" type="button" aria-label="Close the chat" title="Close (Esc)">${svg('x')}</button>
+      </header>
+      <div class="talk" data-talk>${talk()}</div>
+      <div class="compose">
+        <div class="box"><textarea rows="1" aria-label="Ask about this list" placeholder="Ask, or say what to change"></textarea>
+          <button class="bn-btn bn-btn-primary" type="button" aria-label="Send to the chat">${svg('arrowUp', 18)}</button></div>
+        <p class="trust">It sets filters and drafts prices. You apply. It sends nothing to TCGplayer.</p>
+      </div>
+    </aside>`
+  }
+
+  /* ---------------------------------------------------------------- the page */
+  function page(w) {
+    const open = state !== 'closed'
+    const f = figures()
+    const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`
+    const kbd = hidden.has('key') ? '' : '<kbd class="bn-kbd" data-opt="key">A</kbd>'
+    const pg = `<main class="pg">
+      <header class="pg-head">
+        <h1 class="pg-title">Pricing</h1>
+        <div class="pg-acts mark">${tag(open ? 'Today: page actions' : 'New: Ask, beside today’s actions', open ? '' : 'new')}
+          <button class="bn-btn ask" id="ask-open" type="button" aria-pressed="${open}" aria-controls="chat">${svg('chat', 18)}Ask${kbd}</button>
+          <button class="bn-icon-btn iconb" type="button" aria-label="Clear typed prices" title="Clear typed prices">${svg('eraser')}</button>
+          <button class="bn-icon-btn iconb" type="button" aria-label="Undo" title="${state === 'applied' ? 'Undo (U)' : 'Nothing to undo yet'}" ${state === 'applied' ? '' : 'disabled'}>${svg('undo')}</button>
+          <button class="bn-icon-btn iconb" type="button" aria-label="Reload" title="Reload (R)">${svg('refresh')}</button>
+        </div>
+      </header>
+      <aside class="send mark" aria-label="Send to TCGplayer">${tag('Today: send bar', '', 'below')}
+        <div class="send-says">
+          <p class="send-head">${copies(f.units)} ready to send.</p>
+          <p class="send-parts"><span><b>${f.fresh}</b> new, listing for ${$(f.freshCash)}</span><span><b>${f.up}</b> rises, up ${$(f.upCash)} in all</span><span><b>${f.down}</b> falls, down ${$(f.downCash)} in all</span><span class="${state === 'applied' ? 'up' : ''}"><b>${f.typed}</b> typed by you, listing for ${$(f.typedCash)}</span><span><b>${f.kept}</b> kept off TCGplayer</span></p>
+        </div>
+        <div class="send-act">
+          <button class="bn-btn bn-btn-primary bn-btn-lg send-press" type="button">${svg('send')}Send ${copies(f.units)} to TCGplayer</button>
+          <button class="bn-icon-btn iconb" type="button" aria-label="Download the file" title="Download the file">${svg('download')}</button>
+        </div>
+      </aside>
+      <div class="lines">
+        <p><span>Prices read this morning at 7:02.</span></p>
+        <p><span>Market less 5%, ${$(FLOOR)} floor.</span><button class="bn-btn bn-btn-quiet bn-btn-sm" type="button">Change</button><span class="when">Value line ${$(2500)}. A card worth this or more waits for you.</span></p>
+      </div>
+      ${filterBar()}
+      <div class="list mark">${tag('Today: PricingRow, one per row', '', 'left')}
+        <div class="cols caption" role="row">
+          <span>Send</span><span></span><span>Item</span><span class="num c-market">Market</span><span class="num c-low">Lowest</span>
+          <span class="num c-trend">Trend</span><span class="num">Price</span><span class="c-src">From</span><span></span><span></span>
+        </div>
+        ${groups()}
+      </div>
+    </main>`
+    return open && w === '820' ? `<div class="main">${pg}${chat()}</div>` : `<div class="main">${pg}</div>${open ? chat() : ''}`
+  }
+
+  function stateButtons() {
+    return `<span class="states" role="group" aria-label="State">${STATES.map(([k, label], i) =>
+      `<button class="bn-btn bn-btn-sm state" type="button" data-state="${i}" aria-pressed="${state === k}">${label}</button>`).join('')}</span>`
+  }
+  function controls() {
+    const cu = OPTIONS.map(([k, label], i) => `<button class="bn-btn bn-btn-sm cull" type="button" data-cull="${i}" aria-pressed="${hidden.has(k)}">${label}</button>`).join('')
+    return `<div class="mock-ctl">
+      <div class="grp"><span>Options, one press hides one</span>${cu}</div>
+      <div class="grp"><button class="bn-btn bn-btn-sm" type="button" data-theme-toggle>${theme === 'dark' ? 'Light' : 'Dark'} theme</button>
+        <button class="bn-btn bn-btn-sm" type="button" data-notes aria-pressed="${nonotes}">${nonotes ? 'Show tags' : 'Hide tags'}</button></div>
+    </div>`
+  }
+
+  function build() {
+    document.documentElement.setAttribute('data-theme', theme)
+    document.body.classList.toggle('one', one !== null)
+    document.body.classList.toggle('nonotes', nonotes)
+    const frames = document.getElementById('frames')
+    frames.textContent = ''
+    for (const w of one === null ? FRAMES : [one]) {
+      const f = document.createElement('div')
+      f.className = w === '820' ? 'frame w820' : 'frame w1440'
+      const cap = document.createElement('p')
+      cap.className = 'frame-cap'
+      cap.textContent = w === '820' ? 'Frame 820' : 'Frame 1440'
+      f.appendChild(cap)
+      const shell = document.createElement('div')
+      shell.className = 'shell'
+      shell.innerHTML = `<div class="mock-ribbon"><span class="bn-pill bn-pill-warn">Sample</span><span class="says">No figure on this page is real.</span>${stateButtons()}<span class="kind">Designer kind: informed</span></div>
+        <div class="app"><nav class="side" aria-label="Main"><span class="brand">${w === '820' ? 'B' : 'Banchi'}</span>${NAV.map(([i, label]) =>
+          `<a class="nav" href="#" onclick="return false" ${label === 'Pricing' ? 'aria-current="page"' : ''} title="${label}">${svg(i, 20)}<span>${label}</span></a>`).join('')}</nav>${page(w)}</div>
+        ${controls()}`
+      f.appendChild(shell)
+      for (const el of f.querySelectorAll('[data-opt]')) el.hidden = hidden.has(el.dataset.opt)
+      frames.appendChild(f)
+    }
+    for (const t of document.querySelectorAll('[data-talk]')) t.scrollTop = t.scrollHeight
+    /* At 820 the sheet covers the foot of the page, so a single 820 frame opens scrolled to the list,
+       where the owner stands when he asks. */
+    if (one === '820' && state !== 'closed') {
+      requestAnimationFrame(() => {
+        const bar = document.querySelector('.list')
+        const send = document.querySelector('.send')
+        if (bar && send) window.scrollTo(0, bar.getBoundingClientRect().top + window.scrollY - 40 - send.offsetHeight - 24)
+      })
+    } else window.scrollTo(0, 0)
+  }
+
+  function setHash() {
+    const parts = [`s=${state}`, `t=${theme}`]
+    if (one !== null) parts.push(`f=${one}`)
+    if (hidden.size) parts.push(`hide=${OPTION_KEYS.filter((k) => hidden.has(k)).join(',')}`)
+    if (nonotes) parts.push('notes=off')
+    history.replaceState(null, '', '#' + parts.join('&'))
+  }
+
+  document.addEventListener('click', (e) => {
+    const s = e.target.closest('[data-state]')
+    const c = e.target.closest('[data-cull]')
+    if (s) state = STATE_KEYS[Number(s.dataset.state)] || 'closed'
+    else if (c) { const k = OPTION_KEYS[Number(c.dataset.cull)]; if (k) hidden.has(k) ? hidden.delete(k) : hidden.add(k) }
+    else if (e.target.closest('[data-theme-toggle]')) theme = theme === 'dark' ? 'light' : 'dark'
+    else if (e.target.closest('[data-notes]')) nonotes = !nonotes
+    else if (e.target.closest('#ask-open')) state = state === 'closed' ? 'filter' : 'closed'
+    else return
+    setHash(); build()
+  })
+  build()
+</script>
+</body>
+</html>
