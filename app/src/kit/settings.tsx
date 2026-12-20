@@ -289,7 +289,7 @@ export function CardPicker({
                         if (node !== null) node.indeterminate = n > 0 && n < indices.length
                       }}
                       aria-label={`All of ${section.title}`}
-                      onChange={(event) => toggle(indices, event.target.checked, indices)}
+                      onChange={(event) => toggle(indices, event.target.checked, event.target.checked ? indices : undefined)}
                     />
                     <span>{section.title}</span>
                   </label>

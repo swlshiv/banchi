@@ -396,7 +396,8 @@ export function BoxOps({
     ticks === null || (ticks.size === onScreen.size && [...onScreen].every(([index, cid]) => ticks.get(index) === cid))
   const selection = whole ? [] : [...ticks.keys()]
   const emptyPick = narrowed !== null && narrowed.length === 0
-  /* Every ticked card goes, gone or changed ones too: the server then refuses the whole write. */
+  /* Every ticked card goes, gone or changed ones too: the server refuses the whole write for a card that is gone or
+   * changed. A sold card keeps its `cid`, so Claims takes the write, skips that card and says so. */
   const picked = () => selection.map((index) => cardAim({ box: record.box, index, cid: ticks?.get(index) }))
   const picker =
     pool.length === 0 ? null : <CardPicker
