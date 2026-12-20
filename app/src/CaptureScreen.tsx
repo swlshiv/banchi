@@ -1530,10 +1530,9 @@ export function CaptureScreen() {
   const [halt, setHalt] = useState<Halt | null>(null)
   const haltRef = useRef<HTMLElement>(null)
   /* Display only. When a halt lands the keyboard goes to Resume — `role="alert"` already
-   * speaks it; this is for the hands. The halt is an absolute overlay (CaptureScreen.css,
-   * D313), so it no longer needs to hand its height to the page for the stage to shrink
-   * around — it just needs to be scrolled into view, at any width, since nothing else moves
-   * to bring it there any more. */
+   * speaks it; this is for the hands. The halt is an overlay out of the flow (CaptureScreen.css,
+   * D313). From 1280 it is absolute and scrolls with the page, so it is scrolled into view here,
+   * since nothing else moves to bring it there. Below 1280 it is fixed and already on screen. */
   useEffect(() => {
     if (halt === null) return
     const node = haltRef.current
