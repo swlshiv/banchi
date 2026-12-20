@@ -6,6 +6,7 @@ The owner's answers to the plan's three questions:
 
 - S after a picked section goes right after that section. This was the recommended option.
 - The pick lasts until the sitting ends.
+- When the pick expires, Capture stops until the operator chooses a section, on a press and on a page load. Not built.
 - Move to box has no default destination. The operator names the destination each time.
 
 `docs/specs/subbox-capture.md` holds the wire contract and the screen's rules.
