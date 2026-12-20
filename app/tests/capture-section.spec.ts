@@ -987,6 +987,22 @@ test('a press after the pick expires stops Capture at the section halt, and take
   expect(posts).toEqual([])
 })
 
+test('S after an expired pick raises the same halt and opens no section, and a press after Keep does', async ({ page }) => {
+  const wire = await pickRaresThenExpire(page)
+  await page.keyboard.press('s')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  expect(wire.opens, 'the stopped S sent nothing').toEqual([])
+
+  await page.getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  expect(wire.opens, 'Keep does not re-run the stopped S').toEqual([])
+
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/boxes\/5\/sections/.test(r.url()))
+  await page.keyboard.press('s')
+  await answered
+  expect(wire.opens, 'a new press opens the section after the kept pick').toHaveLength(1)
+})
+
 test('Keep after an expired pick restores that section, and the next capture sends it', async ({ page }) => {
   await pickRaresThenExpire(page)
   const posts = capturePosts(page)

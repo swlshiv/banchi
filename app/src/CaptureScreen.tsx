@@ -2166,8 +2166,20 @@ export function CaptureScreen() {
             },
       )
     },
-    [sectionPickKey, sectionsDetail],
+    [sectionsDetail],
   )
+
+  /** THE ONE EXPIRY STOP, called by a capture and by S alike (D300): true when the stored pick for
+   *  this box ran out and the halt is now up, so the caller does nothing. S on a stale pick would
+   *  otherwise re-stamp it fresh through `pickSection`, and the stop would never fire. After Keep
+   *  or Use the operator presses again; neither press re-runs the one that was stopped. */
+  const haltIfPickExpired = useCallback((): boolean => {
+    if (box === null) return false
+    const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
+    if (stored === undefined || Date.now() - stored.at <= GAP_MINUTES * 60_000) return false
+    haltOnExpiredPick(box, boxBid, stored)
+    return true
+  }, [box, boxBid, haltOnExpiredPick, sectionPickKey])
 
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
   useEffect(() => {
@@ -3429,21 +3441,10 @@ export function CaptureScreen() {
     // with a note rather than bouncing off a 409 the screen could see coming.
     // It reads the stored pick even before the restore effect has answered (`selectedDiv` still
     // null): an expired pick stops a press that lands in that window too (D300).
-    if (box !== null) {
+    if (haltIfPickExpired()) return
+    if (box !== null && selectedDiv !== null) {
       const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
-      const verdict =
-        selectedDiv === null
-          ? stored !== undefined && Date.now() - stored.at > GAP_MINUTES * 60_000
-            ? 'expired'
-            : 'fresh'
-          : stored === undefined
-            ? 'gone'
-            : pickVerdict(stored, sectionsDetail, layoutToken)
-      if (verdict === 'expired' && stored !== undefined) {
-        haltOnExpiredPick(box, boxBid, stored)
-        return
-      }
-      if (verdict !== 'fresh') {
+      if (stored === undefined || pickVerdict(stored, sectionsDetail, layoutToken) !== 'fresh') {
         forgetSectionPick(sectionPickKey(box, boxBid))
         setSelectedDiv(null)
         setSectionPickNote(STALE_PICK_NOTE.gone)
@@ -3681,7 +3682,7 @@ export function CaptureScreen() {
     layoutToken,
     patchOnHand,
     patchSectionCount,
-    haltOnExpiredPick,
+    haltIfPickExpired,
     pickVerdict,
     product,
     rarityClaim,
@@ -4032,6 +4033,7 @@ export function CaptureScreen() {
   const sectionBusyRef = useRef(false)
   const doSection = useCallback(async () => {
     if (box === null || sectionBusyRef.current || photoHeld()) return // Retry saving first
+    if (haltIfPickExpired()) return
     sectionBusyRef.current = true
     setSectionBusy(true)
     setSectionNote(null)
@@ -4151,7 +4153,7 @@ export function CaptureScreen() {
     })()
     sectionInFlightRef.current = run
     await run
-  }, [box, lastSection, layoutToken, photoHeld, pickSection, pickedSection, refreshShotLabels, selectedDiv])
+  }, [box, haltIfPickExpired, lastSection, layoutToken, photoHeld, pickSection, pickedSection, refreshShotLabels, selectedDiv])
 
   /* The seam, with both implementations behind it now. The key trigger is Gate B's; the
    * motion trigger is Gate C's, and the screen still does not know which one is armed —
