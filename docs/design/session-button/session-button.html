@@ -3059,6 +3059,9 @@ body { margin: 0; background: var(--bn-bg); color: var(--bn-ink); }
 .mk-main .bn-sheet { position: absolute; animation: none; }
 .mk-sheet-body { display: flex; flex-direction: column; gap: var(--bn-6); }
 .mk-sheet-group { display: flex; flex-direction: column; gap: var(--bn-3); }
+.mk-step { display: flex; flex-direction: column; gap: var(--bn-3); }
+.mk-step .bn-h3 { margin: 0; }
+.mk-main .mk-runs { width: min(560px, 100%); }
 
 /* The command palette, drawn open (an option). */
 .mk-palette-wrap { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: var(--bn-10) var(--bn-4); }
@@ -3097,6 +3100,7 @@ body { margin: 0; background: var(--bn-bg); color: var(--bn-ink); }
     <button class="bn-btn bn-btn-sm" data-view="board">Every State</button>
     <button class="bn-btn bn-btn-sm" data-view="orders">Orders</button>
     <button class="bn-btn bn-btn-sm" data-view="pricing">Pricing</button>
+    <button class="bn-btn bn-btn-sm" data-view="runs">Runs Sheet</button>
     <button class="bn-btn bn-btn-sm" data-view="sheet" data-opt="row">Add Orders Sheet</button>
     <button class="bn-btn bn-btn-sm" data-view="palette" data-opt="palette">Command Palette</button>
   </div>
@@ -3151,6 +3155,7 @@ const PATHS = {
   dollar: 'M12 2v20 M17 6.5H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6',
   box: 'M21 8l-9-4-9 4v9l9 4 9-4z M3 8l9 4 9-4 M12 12v9',
   chevronRight: 'M9 6l6 6-6 6',
+  history: 'M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 2',
   layers: 'M12 2.6l9 5 -9 5 -9 -5z M3 12.6l9 5 9 -5 M3 16.6l9 5 9 -5',
   /* NEW: a key. One meaning: take the TCGplayer sign-in from Chrome. Icon.tsx needs this path. */
   key: 'M7 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M12 12h9 M17.5 12v3.5 M21 12v2.5 M7 11.2v1.6',
@@ -3169,7 +3174,7 @@ const STATES = [
   ['unreadable', 'Chrome folder unreadable'],
   ['notmac', 'Not the Mac'],
 ]
-const VIEWS = ['board', 'orders', 'pricing', 'sheet', 'palette']
+const VIEWS = ['board', 'orders', 'pricing', 'runs', 'sheet', 'palette']
 function readHash() {
   const q = new URLSearchParams(location.hash.slice(1))
   const v = VIEWS.includes(q.get('v')) ? q.get('v') : 'board'
@@ -3209,24 +3214,27 @@ function notice({ tone = 'info', title, body = '', code = '', action = '', compa
   const cls = ['bn-notice', tone !== 'info' ? `bn-notice-${tone}` : '', compact ? 'bn-notice-compact' : ''].filter(Boolean).join(' ')
   return `<div class="${cls}" role="${tone === 'danger' ? 'alert' : 'status'}">${icon(ic, 16)}<div class="bn-notice-text"><div class="bn-notice-title">${title}</div>${body ? `<div class="bn-notice-body">${body}</div>` : ''}</div>${code ? said(code) : ''}${action ? `<div class="bn-notice-action">${action}</div>` : ''}</div>`
 }
-const newWrap = (html, label = 'New') => `<div class="mk-new mk-inline" data-label="${label}">${html}</div>`
+const newWrap = (html, label = 'New: Use Chrome\u2019s Sign-in') => `<div class="mk-new mk-inline" data-label="${label}">${html}</div>`
 
 /* After a save, the press the refusal stopped, under its own name. */
 const AGAIN = {
   orders: `<button type="button" class="bn-btn bn-btn-sm bn-btn-primary">${icon('refresh', 14)}Fetch from TCGplayer</button>`,
   pricing: `<button type="button" class="bn-btn bn-btn-sm">${icon('refresh', 14)}Try again</button>`,
+  runs: `<button type="button" class="bn-btn bn-btn-sm bn-btn-primary">${icon('refresh', 14)}Fetch from TCGplayer</button>`,
   sheet: '',
 }
 const STOPPED = {
   orders: 'The TCGplayer sign-in has expired, so no orders were read.',
   pricing: 'The TCGplayer sign-in has expired, so Banchi could not read what is live.',
+  runs: 'The TCGplayer sign-in has expired, so the export was not fetched.',
 }
-const CODE = { orders: 'order_session_expired', pricing: 'tcg_session_expired', sheet: 'tcg_session_expired' }
+const CODE = { orders: 'order_session_expired', pricing: 'tcg_session_expired', runs: 'tcg_session_expired', sheet: 'tcg_session_expired' }
 
 /* One function draws every state for each place. `place` is orders, pricing or sheet. */
 function sessionNotice(state, place, h) {
   const compact = place !== 'orders'
   const sheet = place === 'sheet'
+  const kid = `session-button-${state}-${place}`
   switch (state) {
     case 'idle':
       if (sheet) return ''
@@ -3234,14 +3242,14 @@ function sessionNotice(state, place, h) {
         tone: 'warn', compact, code: CODE[place],
         title: STOPPED[place],
         body: 'Banchi can take a fresh sign-in from Chrome on the Mac.',
-        action: newWrap(keyButton()),
+        action: newWrap(keyButton({ id: kid })),
       })
     case 'working':
       return notice({
         tone: sheet ? 'info' : 'warn', compact, code: sheet ? '' : CODE[place],
-        title: sheet ? 'If the Mac asks to let Banchi use Chrome\u2019s key, choose Allow.' : STOPPED[place],
-        body: sheet ? '' : '<span class="mk-status">Reading Chrome on the Mac. If the Mac asks to let Banchi use Chrome\u2019s key, choose Allow.</span>',
-        action: sheet ? '' : newWrap(keyButton({ busy: true })),
+        title: sheet ? 'If the Mac asks about Chrome Safe Storage, enter the Mac\u2019s password and choose Allow.' : STOPPED[place],
+        body: sheet ? '' : '<span class="mk-status">Reading Chrome on the Mac. If the Mac asks about Chrome Safe Storage, enter the Mac\u2019s password and choose Allow.</span>',
+        action: sheet ? '' : newWrap(keyButton({ busy: true, id: kid })),
       })
     case 'saved':
       return notice({
@@ -3262,30 +3270,30 @@ function sessionNotice(state, place, h) {
         tone: 'warn', compact, code: CODE[place],
         title: 'Chrome\u2019s TCGplayer sign-in has expired too. Nothing was saved.',
         body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.',
-        action: newWrap(`<a class="bn-btn bn-btn-sm" href="#" target="_blank" rel="noreferrer">${icon('external', 14)}Open TCGplayer</a>${sheet ? '' : keyButton()}`),
+        action: newWrap(`<a class="bn-btn bn-btn-sm" href="#" target="_blank" rel="noreferrer">${icon('external', 14)}Open TCGplayer</a>${sheet ? '' : keyButton({ id: kid })}`, 'New: Open TCGplayer, then the press'),
       })
     case 'profiles':
       return notice({
         tone: 'info', compact, code: 'needs_profile',
         title: 'Two Chrome profiles are signed in to TCGplayer. Which one is the store?',
         body: `Press the profile to take its sign-in.${h.has('remember') ? '' : `<br><label class="mk-check"><input type="checkbox"> Use this profile next time</label>`}`,
-        action: newWrap(`<span class="mk-pick" role="group" aria-label="Chrome profile"><button type="button" class="bn-btn bn-btn-sm" id="session-profile" data-typed>Work</button><button type="button" class="bn-btn bn-btn-sm" data-typed>Person 1</button></span>`),
+        action: newWrap(`<span class="mk-pick" role="group" aria-label="Chrome profile"><button type="button" class="bn-btn bn-btn-sm" id="session-profile-${place}" data-typed>Work</button><button type="button" class="bn-btn bn-btn-sm" data-typed>Person 1</button></span>`, 'New: profile pick'),
       })
     case 'unreadable':
       return notice({
         tone: 'warn', compact, code: 'chrome_db_unreadable',
         title: 'Banchi could not read Chrome\u2019s folder on the Mac. Nothing was saved.',
         body: 'Check that Chrome is installed for this Mac user and signed in to TCGplayer, then press this again.',
-        action: newWrap(`${sheet ? '' : keyButton()}${h.has('clipboard') ? '' : `<button type="button" class="bn-btn bn-btn-sm bn-btn-quiet">${icon('paste', 14)}Use a Copied Header</button>`}`),
+        action: newWrap(`${sheet ? '' : keyButton({ id: kid })}${h.has('clipboard') ? '' : `<button type="button" class="bn-btn bn-btn-sm bn-btn-quiet">${icon('paste', 14)}Use a Copied Header</button>`}`, h.has('clipboard') ? undefined : 'New: the press and the copied-header fallback'),
       })
     case 'notmac': {
       const link = h.has('maclink') ? '' : `<button type="button" class="bn-btn bn-btn-sm bn-btn-ghost">${icon('copy', 14)}Copy Link for the Mac</button>`
-      const press = sheet ? '' : keyButton({ disabled: true, why: 'Works on the Mac only, where Chrome holds the sign-in.' })
+      const press = sheet ? '' : keyButton({ id: kid, disabled: true, why: 'Works on the Mac only, where Chrome holds the sign-in.' })
       return notice({
         tone: sheet ? 'info' : 'warn', compact, code: sheet ? '' : CODE[place],
         title: sheet ? 'This works on the Mac only.' : STOPPED[place],
         body: 'Open Banchi on the Mac and press Use Chrome\u2019s Sign-in there. The Mac may ask to allow it.',
-        action: press + link === '' ? '' : newWrap(press + link),
+        action: press + link === '' ? '' : newWrap(press + link, sheet ? 'New: copy link' : 'New: the press, off on this device'),
       })
     }
   }
@@ -3302,7 +3310,7 @@ function sessionRow(state, h) {
     : state === 'saved' || state === 'unverified' ? 'Saved just now'
     : h.has('detail') ? null : 'Saved 12 days ago'
   const label = detail === null ? ACT : `${ACT}, ${detail}`
-  return `<section class="bn-set-group mk-new" data-label="New">
+  return `<section class="bn-set-group mk-new" data-label="New: sign-in row">
     <h3 class="bn-label">TCGplayer Sign-in</h3>
     <div class="bn-set-ops">
       <button class="bn-set-op" type="button" id="session-row" aria-label="${label}"${running ? ' aria-busy="true" data-running="true"' : ''}${off ? ' disabled title="Works on the Mac only, where Chrome holds the sign-in."' : ''}>
@@ -3364,6 +3372,36 @@ function viewPricing(s, h) {
     <p class="mk-ctx">The status slot. For an expired sign-in, the failure names the sign-in, and the new press takes the place of Try again until a save lands.</p>
   </div>`)
 }
+function viewRuns(s, h) {
+  /* Review's runs sheet, step 2 (Match). The fetch refusal draws in the state picked above; the
+     match problem below it is the other notice that shows this code, with its own Try again. */
+  const matchProblem = notice({
+    tone: 'warn', compact: true, code: 'tcg_session_expired',
+    title: 'The TCGplayer sign-in has expired, so the cards were not matched.',
+    action: `${newWrap(keyButton({ id: 'session-button-match' }))}<button type="button" class="bn-btn bn-btn-sm">${icon('refresh', 14)}Try again</button>`,
+  })
+  return shell('review', `<div class="mk-page">${head('inbox', 'Review')}<p class="mk-rule">Sample questions wait here.</p></div>
+    <div class="mk-scrim"></div>
+    <aside class="bn-sheet bn-overlay mk-runs" role="dialog" aria-labelledby="mk-runs-title">
+      <div class="bn-overlay-head">
+        <span class="bn-overlay-icon">${icon('history', 16)}</span>
+        <h2 class="bn-overlay-title" id="mk-runs-title">Runs</h2>
+        <button class="bn-btn bn-icon-btn bn-overlay-close" type="button" aria-label="Close">${icon('x', 16)}</button>
+      </div>
+      <div class="bn-overlay-body mk-sheet-body">
+        <section class="mk-step" aria-label="Step 2, Match">
+          <h3 class="bn-h3">2. Match</h3>
+          <p class="mk-ctx">Fetch this run\u2019s export from TCGplayer, then match the cards to it.</p>
+          <div class="orders-paste-row"><button class="bn-btn bn-btn-primary" type="button">${icon('refresh', 16)}Fetch from TCGplayer</button></div>
+          ${sessionNotice(s, 'runs', h)}
+        </section>
+        <section class="mk-step" aria-label="When the automatic match stopped">
+          <p class="mk-ctx">When the automatic match stopped for the same cause:</p>
+          ${matchProblem}
+        </section>
+      </div>
+    </aside>`)
+}
 function viewSheet(s, h, r) {
   /* r: a fetch pressed in this sheet was just refused. The refusal draws here too, under the
      row, because the page behind the sheet is under its scrim. */
@@ -3400,7 +3438,7 @@ function viewPalette() {
   return shell('orders', `<div class="mk-page">${head('cart', 'Orders')}${filterBar()}${buyerRows()}</div>
     <div class="mk-scrim"></div>
     <div class="mk-palette-wrap">
-      <div class="mk-palette mk-new" data-label="New" role="dialog" aria-label="Command palette">
+      <div class="mk-palette mk-new" data-label="New: palette entry" role="dialog" aria-label="Command palette">
         <div class="mk-palette-in">${icon('search', 18)}<span>sign</span></div>
         <div class="mk-palette-cap">Actions</div>
         <div class="mk-palette-row" id="session-palette" role="option" aria-selected="true">${icon('key', 16)}<span>${ACT}</span><span class="mk-sub">TCGplayer</span></div>
@@ -3442,7 +3480,7 @@ function render() {
   if (t) document.documentElement.dataset.theme = t
   const view = (v === 'palette' && h.has('palette')) || (v === 'sheet' && h.has('row')) ? 'board' : v
   document.getElementById('mk-root').innerHTML =
-    view === 'orders' ? viewOrders(s, h) : view === 'pricing' ? viewPricing(s, h) : view === 'sheet' ? viewSheet(s, h, r) : view === 'palette' ? viewPalette() : viewBoard(h)
+    view === 'orders' ? viewOrders(s, h) : view === 'pricing' ? viewPricing(s, h) : view === 'runs' ? viewRuns(s, h) : view === 'sheet' ? viewSheet(s, h, r) : view === 'palette' ? viewPalette() : viewBoard(h)
   sel.value = s
   sel.disabled = view === 'board' || view === 'palette'
   document.querySelectorAll('[data-view]').forEach((b) => {

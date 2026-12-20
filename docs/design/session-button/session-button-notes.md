@@ -7,7 +7,10 @@ DEBT135 (no screen control reaches the session refresh) closes when this is buil
 Deep links take `#v=<view>&s=<state>&t=<light|dark>`, plus `r=1` (a fetch in the sheet was just refused) and
 `h=<ids>` (hidden options, comma-separated).
 
-- Views: `board` (every state, as Orders draws it), `orders`, `pricing`, `sheet` (the Add Orders sheet), `palette`.
+- Views: `board` (every state, as Orders draws it), `orders`, `pricing`, `runs` (Review's runs sheet), `sheet` (the
+  Add Orders sheet), `palette`.
+- Focus ids for the waiting page: `session-button-<state>-<place>` (place is `orders`, `pricing` or `runs`),
+  `session-button-match`, `session-row`, `session-profile-<place>` and `session-palette`.
 - States: `idle`, `working`, `saved`, `unverified`, `refused`, `profiles`, `unreadable`, `notmac`.
 - Options you can hide: `row`, `palette`, `detail`, `remember`, `clipboard`, `maclink`.
 
@@ -38,8 +41,13 @@ this folder are named `<view>-<width>-<theme>.png`, and the extra state shots ad
    - Pricing (`tcg_session_expired`). The live read ("read what is live", `readLive` in `app/src/Pricing.tsx`) fetches
      the price export. Its failure draws as the compact `Retry` in the status slot. For an expired sign-in, the title
      names the sign-in, and the new press takes the place of Try again. Try again comes back after a save.
-   - Review's runs sheet (`app/src/RunPanel.tsx`) shows `tcg_session_expired` in two notices: the fetch refusal and
-     the match problem. Neither is drawn. The same press goes in each, in the notice's action slot.
+   - Review's runs sheet (`app/src/RunPanel.tsx`), the price export fetch (`fetchExport`). It shows
+     `tcg_session_expired` in two notices, and the `runs` view draws both. The fetch refusal (`fetchRefusal`) takes the
+     press and every state. The match problem (`matchProblemTitle` in `app/src/RunsStage.tsx`) takes the press before
+     its Try again, because Try again fails the same way until a save lands. `fetchRefusal` is hard-coded
+     `tone="danger"` today. The mockup draws it in the refusal tone (`failureTone` gives warn for this code).
+   - Pricing's send (`RETRYABLE` in `app/src/SendCard.tsx`) also retries on `tcg_session_expired`. Not drawn. The
+     same press goes beside its retry.
    - Not on the capture hint field (`hintReason` in `app/src/CaptureScreen.tsx`). Its comment rules that that field
      carries no verb, because the operator is capturing and the field still works typed by hand.
    Gain: the fix sits where the failure is read (`ux-no-dead-end`). Loss: none found. Pick: as drawn.
@@ -63,8 +71,11 @@ this folder are named `<view>-<width>-<theme>.png`, and the extra state shots ad
    Pick: keep it. Owner grant: yes. Hide it with "Saved-When Detail", and the row then shows no detail.
 
 7. **Working.** The press keeps its box while it runs (the kit's busy ring, D313). The notice says what it does:
-   "Reading Chrome on the Mac. If the Mac asks to let Banchi use Chrome's key, choose Allow." No Stop control: the
-   wait is macOS's own dialog, and its Deny ends the run. Pick: as drawn.
+   "Reading Chrome on the Mac. If the Mac asks about Chrome Safe Storage, enter the Mac's password and choose
+   Allow." macOS's dialog names the Keychain item "Chrome Safe Storage", not Banchi, so the copy names what the owner
+   will see. It advises Allow, not Always Allow: Always Allow lets any program that runs the same Keychain tool read
+   Chrome's key with no question. No Stop control: the wait is macOS's own dialog, and its Deny ends the run.
+   Pick: as drawn.
 
 8. **Saved has two outcomes, as the CLI has** (`_verify` in `cli/cmd_session.py`).
    - Accepted: the ok notice, "Saved. TCGplayer accepted the new sign-in.", and the profile it came from.
