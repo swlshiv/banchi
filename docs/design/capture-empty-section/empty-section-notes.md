@@ -13,7 +13,7 @@ the divider clause; `tone=quiet|ok`; `tags=0` hides the Today and New tags. Exam
 Drawn at 1440 and 820, light and dark. At 820 the rail sits right of the viewfinder, as today.
 
 1. **Where the receipt shows.** In the existing section note line under the Section button
-   (`app/src/CaptureScreen.tsx` `sectionNote`, the `.capture-section` block). Gain: the one place
+   (`app/src/CaptureScreen.tsx` `CaptureScreen`, the `.capture-section` block). Gain: the one place
    section receipts already live, next to the key that puts the section back. Loss: none found.
    Pick: this line.
 
