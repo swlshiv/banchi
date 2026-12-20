@@ -231,10 +231,15 @@ def _preview(args, run_dir, plan, resolved, say, *, keys=None) -> int:
     return 0
 
 
-def _bind_matched(writable, resolved) -> None:
+def _bind_matched(writable, resolved) -> list:
     """Bind each matched card that has no SKU yet (identity-follows-sku.md §4.2), so copies of one
     card group together before any listing file exists. Nothing is counted as sent here. A card that
-    already has a SKU keeps it and its `bound_by`. A card that left or moved is not identified, so it is skipped."""
+    already has a SKU keeps it and its `bound_by`. A card that left is not identified, so it is skipped.
+
+    The store can have changed since the join read it. A position that no longer holds the card the
+    join read (`cid`) is skipped. A card whose read now disagrees with the one matched is not bound;
+    its Review entry is returned."""
+    disputed: list = []
     for game_join in resolved.joins.values():
         entry = games.get(game_join.game)
         for match in game_join.report.matches.values():
@@ -242,6 +247,13 @@ def _bind_matched(writable, resolved) -> None:
                 key = master.position_key(position.box, position.index)
                 card = writable.inventory.cards.get(key)
                 if card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
+                    continue
+                read = resolved.join_reads[key]
+                if card.cid != read.cid:
+                    continue
+                queued = resolve.newer_read_entry(card, read, position, game_join, match)
+                if queued is not None:
+                    disputed.append(queued)
                     continue
                 # A card with no stored read reads as its identity, which the bind replaces.
                 # Keep it, or the next join finds no reading (`cli/resolve.py` `card_reading`).
@@ -263,6 +275,7 @@ def _bind_matched(writable, resolved) -> None:
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
                 )
+    return disputed
 
 
 def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dict[Path, dict]):
@@ -283,11 +296,11 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     # re-routed position leaves behind in the OTHER queue, which the two independent
     # release calls that used to sit here could not see. Found by a real run: 16
     # positions moved review -> parked and every stale review entry survived.
+    disputed = _bind_matched(writable, resolved)  # needs the rows folded above
     added_main, added_parked, released = queues.apply_run(
-        writable.review, writable.parked, main, parked, freed
+        writable.review, writable.parked, main + disputed, parked,
+        freed - {entry.position for entry in disputed},
     )
-
-    _bind_matched(writable, resolved)
 
     # `live` is refreshed here and costs nothing new: the export's `Total Quantity` is
     # already read for D7's refill math (`SkuMatch.live_before`). A SKU that now shows
