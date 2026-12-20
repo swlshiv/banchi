@@ -503,10 +503,10 @@ JPEG_MAGIC = b"\xff\xd8\xff"
 # narrowing the read side would break the two screens the photo service exists for while
 # protecting nothing — a read of a photo of a card is not a write.
 #
-# THE ONE EXCEPTION IS THE LABEL READS (`_PRIVATE_READ_RES`), and the reason is that a label is
+# THE EXCEPTIONS ARE `_PRIVATE_READ_RES`: the label reads and the sign-in status. A label is
 # not a photo of a card: it is a buyer's name and street address. Under `*`, a page in another
 # tab could read `GET /shipping/labels`, take a `pdf_token` from it and read the label PDF. Those
-# three GETs answer `Access-Control-Allow-Origin` for an allowed origin only (the app's own
+# three label GETs, and `GET /session`, answer `Access-Control-Allow-Origin` for an allowed origin only (the app's own
 # pages, which read them) and none for any other, so the browser keeps the answer from the page
 # that asked. A client with no `Origin` is untouched, as everywhere above.
 #
@@ -834,6 +834,7 @@ _PRIVATE_READ_RES = (
     re.compile(r"^/shipping/labels$"),
     _SHIPPING_LABEL_PDF_RE,
     _SHIPPING_BATCH_LABELS_PDF_RE,
+    re.compile(r"^/session$"),
 )
 # One slab, by grader and cert. Both are percent-decoded by the route. `/slabs/sweep` matches nothing: the owner deferred the sweep.
 _SLABS_ITEM_RE = re.compile(r"^/slabs/([^/]+)/([^/]+)$")

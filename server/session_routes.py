@@ -20,6 +20,7 @@ the last save replaced, so it is written to no file, works once, and goes with a
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import ipaddress
 import socket
@@ -27,7 +28,7 @@ import sys
 import threading
 from datetime import datetime, timezone
 from http import HTTPStatus
-from typing import Optional, Sequence, Tuple
+from typing import Iterator, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
 
 import envfile
@@ -38,10 +39,35 @@ SOURCES = ("chrome", "clipboard")
 
 _LOOPBACK_PEERS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 _LOOPBACK_NAMES = ("localhost", "127.0.0.1", "::1")
-_FORWARDED = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP")
+_FORWARDED = (
+    "Forwarded",
+    "Via",
+    "X-Forwarded-For",
+    "X-Forwarded-Host",
+    "X-Forwarded-Proto",
+    "X-Real-IP",
+    "CF-Connecting-IP",
+    "True-Client-IP",
+    "X-Client-IP",
+)
 
 #: One press at a time: a second one would ask the Keychain again while the first still waits.
 _press = threading.Lock()
+
+
+@contextlib.contextmanager
+def _one_press() -> Iterator[None]:
+    """A save or an undo, alone. A second press is refused at once, never queued behind the Keychain dialog."""
+    if not _press.acquire(blocking=False):
+        raise _refused(
+            "session_busy",
+            "The sign-in is already being saved. Wait for that press to finish.",
+            "busy",
+        )
+    try:
+        yield
+    finally:
+        _press.release()
 
 # A `SessionProblem` code, as the state the screen draws. A code not here is `unreadable`, or
 # `clipboard_refused` on the clipboard press.
@@ -189,14 +215,9 @@ def do_save(server, peer: str, headers, payload: dict, origins: Sequence[str]) -
         raise BadRequest(
             HTTPStatus.BAD_REQUEST, "body_invalid", "The request content was not in a shape the server reads."
         )
-    if not _press.acquire(blocking=False):
-        raise _refused(
-            "session_busy",
-            "The sign-in is already being saved. Wait for that press to finish.",
-            "busy",
-        )
     try:
-        return _save(server, source, wanted)
+        with _one_press():
+            return _save(server, source, wanted)
     except BadRequest:
         raise
     except tcg_session.SessionProblem as problem:
@@ -216,8 +237,6 @@ def do_save(server, peer: str, headers, payload: dict, origins: Sequence[str]) -
             "The sign-in could not be saved. The settings file may or may not have changed.",
             data={"state": "unexpected", "cause": type(caught).__name__},
         ) from None
-    finally:
-        _press.release()
 
 
 def _save(server, source: str, wanted: str) -> dict:
@@ -262,7 +281,7 @@ def do_undo(server, peer: str, headers, origins: Sequence[str]) -> dict:
     """`POST /session/undo`: put back the `.env` the last save replaced, once, and only while the
     file is still as that save left it."""
     _require_mac(peer, headers, origins)
-    with _press:
+    with _one_press():
         slot = server.session_undo
         if slot is None:
             raise _refused("nothing_to_undo", "There is no save to undo.", "nothing_to_undo")

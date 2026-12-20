@@ -285,8 +285,9 @@ carries over is the shape and not the auth.
 copies it by hand. Sign in to TCGplayer in Chrome, then run it. It writes `TCGPLAYER_STORE_COOKIE`
 by default and has no preview step. `--dry-run` writes nothing. The app rereads `.env` through
 `envfile.get_live`, so nothing restarts. The screens do the same act with a press, **Use Chrome's
-Sign-in** (`docs/design/session-button/`): on the expired sign-in's refusal on Orders, on Pricing,
-on the send card (Send, Download and Refresh) and in Review's runs sheet, and before one, in the Add
+Sign-in** (`docs/design/session-button/`, the mockup of that press, which the owner approved): on
+the expired sign-in's refusal on Orders, on Pricing, on the send card (Send, Download and Refresh)
+and in Review's runs sheet, and before one, in the Add
 Orders sheet, which shows how many days ago the sign-in was saved.
 
 - **The source is Chrome.** `server/tcg_session.py` reads every unexpired cookie on

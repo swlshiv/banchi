@@ -672,7 +672,7 @@ def _check_status(status: int, headers: dict, body: bytes) -> None:
             raise FetchRefusal(
                 "order_session_expired",
                 "TCGplayer sent the request to its sign-in page, so the saved session has expired. Sign in again "
-                "in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was read." + portal_http.SESSION_HINT,
+                "in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was read.",
             )
         raise FetchRefusal(
             "order_unexpected_response",

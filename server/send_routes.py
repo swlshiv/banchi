@@ -795,10 +795,11 @@ def _release(stamp: str, by: str) -> None:
 def _fetch_live(step: str) -> Tuple[str, Path]:
     """Fetch the live export, or refuse by name. `step` says which press is asking.
 
-    A FAILURE HERE IS "Banchi could not read what is live" from the screen's side, with
-    TCGplayer's own reason carried beside it, and the screen offers "Try again". An expired
-    sign-in alone keeps its own code, so the screen offers the press that answers it. A send
-    never goes ahead blind (D273).
+    EVERY FAILURE HERE CARRIES THE SENTENCE "Banchi could not read what is live", with
+    TCGplayer's own reason beside it, and refuses as `live_check_failed`. An expired sign-in
+    alone keeps its own code, `tcg_session_expired`: the send card answers it with the Use
+    Chrome's Sign-in press beside "Try again". The take-off and the mark-down send word their
+    failure the same for either code. A send never goes ahead blind (D273).
     """
     try:
         fetched = pipeline_routes.do_live_export()
