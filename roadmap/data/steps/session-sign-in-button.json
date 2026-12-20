@@ -1,0 +1,10 @@
+{
+  "title": "Refresh the TCGplayer sign-in from the app with a button",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "Refreshing the TCGplayer sign-in takes a typed command today. A session has drawn a mockup of a button that uses the Chrome sign-in, on branch session-button-mockup, and waits for a yes before it builds.",
+  "note": "Waiting page item 286 asks the owner whether to build the button as mocked. Whether macOS lets the app's server read Chrome's folder is untested.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-19T20:27:00-06:00"
+}
