@@ -139,8 +139,9 @@ takes the common variant. The budget bounds the rest.
 **NOT MECHANIZED:** the rule that a fix leaves the loaded screen unchanged. A machine cannot tell
 a loaded frame that changed from one that only loads differently.
 
-**NOT MECHANIZED:** that nothing covers a control, and where a warning
-sits. A machine would need every screen state drawn and each control hit-tested in it.
+**NOT MECHANIZED:** that nothing covers a control, and where a warning sits, outside the Section row.
+Only the Section row's warning is checked, by a hit-test of the Capture button. A machine would need
+every screen state drawn and each control hit-tested in it. The gap is `DEBT-warning-covers-control`.
 
 **NOT MECHANIZED:** that the next button of a repeated task stays still when a press opens content.
 `docs/notes/next-press-still-unchecked.md` holds the gap.
