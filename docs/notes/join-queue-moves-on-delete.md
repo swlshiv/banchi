@@ -1,0 +1,1 @@
+- join-queue-moves-on-delete: The join reads the store (`cli/resolve.py` `load`) before `store.write()` in `cli/cmd_join.py` `run`. `apply_join` then writes Review entries and releases them by `box/index` (`cli/resolve.py` `_key`). A mid-box delete slides the cards behind it down a slot, so an entry can name the wrong card. The bind checks the `cid`; the queue does not.

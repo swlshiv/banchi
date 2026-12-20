@@ -143,6 +143,14 @@ class GameJoin:
     source: Dict[str, object]
 
 
+class JoinRead(NamedTuple):
+    """The card one join matched at one position: who it was, and the read it was matched on."""
+
+    cid: Optional[str]
+    name: str
+    finish: Optional[str]  # as the ladder saw it (`_detected`)
+
+
 @dataclass
 class Resolved:
     """Everything `join` reports and `emit` writes from.
@@ -172,6 +180,9 @@ class Resolved:
     # identifications file has no capture record behind it, and a state transition that
     # silently lands nowhere is exactly what this pipeline must not do.
     photos: Dict[str, Optional[str]] = field(default_factory=dict)
+    # position key -> `JoinRead`. The store can change before the join writes, so the bind checks
+    # each card against this (`cli/cmd_join.py` `_bind_matched`).
+    join_reads: Dict[str, JoinRead] = field(default_factory=dict)
     # D36 — positions this run's records were re-bound to, because the photograph they were
     # identified from has since moved slot. `old key -> new key`, empty on a healthy run.
     # Carried so the run report can SAY it happened: a silent correction to a position is
@@ -468,6 +479,50 @@ def card_reading(card: master.Card) -> CardReading:
     if not name and not number:
         return CardReading(READING_NONE)
     return CardReading(READING_OK, name, number, total if number else None)
+
+
+def newer_read_entry(
+    card: master.Card, read: JoinRead, position: join.Position, game_join: GameJoin,
+    match: join.SkuMatch,
+) -> Optional[queues.QueueEntry]:
+    """The Review entry for a card whose read now disagrees, on name or finish, with what the join
+    matched. None when they agree. A newer name agrees when, folded, it is the run's read name or the
+    matched row's name. A blank current name, or a finish missing on one side, disagrees with nothing."""
+    reading = card_reading(card)
+    name = reading.name if reading.outcome == READING_OK else ""
+    finish = _detected(card.detected_finish, game_join.game)
+    # Stricter than `emit`'s `join.name_disputes`, which lets a near name (`Dunsparce ex`) through.
+    # The same slip read twice binds, and so does a re-read that corrects it to the row's name.
+    folded = join._name_compare_key(name)
+    renamed = folded and folded != join._name_compare_key(read.name)
+    if renamed and not join.name_reads_exactly(name, match.row):
+        reason, rows = routing.NAME_DISPUTED, [match.row]
+    elif finish and read.finish and finish != read.finish:
+        printing = (tcgcsv.SET_COLUMN, tcgcsv.NUMBER_COLUMN, tcgcsv.NAME_COLUMN)
+        reason = variant.AMBIGUOUS_NO_SIGNAL
+        rows = [
+            row for row in game_join.export.rows
+            if all(row.get(column) == match.row.get(column) for column in printing)
+        ]
+    else:
+        return None
+    return queues.QueueEntry(
+        position=_key(position),
+        box=position.box,
+        index=position.index,
+        label=join.place_text(game_join.game, position),
+        photo=card.photo,
+        read={
+            "name": name,
+            "number": reading.number,
+            "printed_total": reading.printed_total,
+            "detected_finish": finish,
+        },
+        confidence=card.confidence,
+        reason=reason,
+        candidates=_candidate_rows(rows, game=game_join.game),
+        market=None,
+    )
 
 
 def box_views(
@@ -2458,6 +2513,7 @@ def _resolve(
     failures: List[PreJoinFailure] = []
     not_joined: List[NotJoined] = []
     photos: Dict[str, Optional[str]] = {}
+    join_reads: Dict[str, JoinRead] = {}
 
     for key, record in sorted((payload.get("cards") or {}).items()):
         identification = record.get("identification")
@@ -2561,6 +2617,11 @@ def _resolve(
         # already holds is never pinned to a copy: it is a count per SKU, spent off
         # `SkuMatch.unsent` (D147).
         committed = held is not None and held.state in master.TERMINAL_STATES
+        join_reads[f"{int(box)}/{int(index)}"] = JoinRead(
+            cid=held.cid if held is not None else None,
+            name=identification.get("name") or "",
+            finish=_detected(finish, game),
+        )
         grouped.setdefault(str(game), []).append(
             join.IdentifiedCard(
                 position=views.get(int(box), join.BoxView()).at(box, index),
@@ -2671,6 +2732,7 @@ def _resolve(
         threshold=pricing.check_threshold(threshold),
         not_joined=not_joined,
         photos=photos,
+        join_reads=join_reads,
         realigned=realigned,
         departed=departed,
         gone=list(payload.get("gone") or []),

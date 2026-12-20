@@ -1,0 +1,1 @@
+- join-binds-captured-card: `cli/cmd_join.py` `_bind_matched` accepts a card in state `captured`. `store/master.py` `Inventory`'s `bind_sku` does not move state, and `record_identification` is what moves a card from captured to identified. So a run-directory join can leave a card with a SKU that stays captured.

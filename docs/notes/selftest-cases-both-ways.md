@@ -1,0 +1,1 @@
+- selftest-cases-both-ways: Cases 10 and 11 of `scripts/identity-cli-selftest.py` run `join` only, so neither stamps a copy (a copy an emit has written). The step to run each new case both ways, stamped and unstamped, was not done.

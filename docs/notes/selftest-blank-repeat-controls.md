@@ -1,0 +1,1 @@
+- selftest-blank-repeat-controls: Case 10 of `scripts/identity-cli-selftest.py` has no green control for a blank newer name, which binds because a blank name disputes nothing in `newer_read_entry`. It has none for the same spelling slip read twice, which also binds by design.
