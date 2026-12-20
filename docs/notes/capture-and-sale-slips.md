@@ -37,7 +37,8 @@ Each test fails on the code above.
 ## Open picks
 
 - Auto-remove: add only the idea 8 control, not a prompt on next open. The control covers the closed tab.
-- Pause before the new-section line: 30 seconds. Unmeasured.
+
+The pause before the new-section line is settled at 30 seconds (a refuter's read of the owner's store). After more than 10 cards, a pause of 30 seconds to 2 minutes came before 49 section starts and 21 other captures, and a pause of 2 to 30 minutes before 22 and 17. The pauses are `captured_at` gaps. Section starts are `boxes.sections`, editor-made ones included.
 - Idea 1: a halt, not a note.
 - Idea 3: record the pull, not only a warning.
 - Idea 7: a report, not a take-off offer on each sale, so D100 stays.
