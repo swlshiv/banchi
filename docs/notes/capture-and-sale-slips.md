@@ -42,7 +42,6 @@ Each test fails on the code above.
 
 ## Open picks
 
-- Idea 1: a halt, not a note.
 - Idea 3: a second press, not counting every sale toward an order.
 
 The pause before the new-section line is 10 seconds, the owner's ruling. It applies after more than 10 cards in one section.
