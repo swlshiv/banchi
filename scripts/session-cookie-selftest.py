@@ -1671,7 +1671,8 @@ def an_unexpected_error_names_its_class_and_no_value() -> None:
             ctx.tcg_session.read_chrome = real
         error = error_of(body)
         ok(status == 500 and error.get("code") == "unexpected", "an unexpected error answers 500 unexpected", f"status {status}")
-        ok("RuntimeError" in str(error.get("message", "")), "its message names the exception class", "")
+        data = error.get("data") if isinstance(error.get("data"), dict) else {}
+        ok(data.get("cause") == "RuntimeError", "its data names the exception class in cause", f"cause {data.get('cause')!r}")
         ok(not answers_leak(ctx), "and no value reaches the answer, its headers or the log", f"{len(answers_leak(ctx))} leaked")
 
 
