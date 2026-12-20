@@ -2,7 +2,7 @@
 
 Mockup: `session-button.html` in this folder. Designer kind: informed. It opens from disk, with no server and no network.
 It does what `./banchi session` does (`cli/cmd_session.py`), from a press, so the owner never types a command.
-DEBT135 (no screen control reaches the session refresh) closes when this is built.
+It closes the known gap that no screen control reaches the session refresh.
 
 Deep links take `#v=<view>&s=<state>&t=<light|dark>`, plus `r=1` (a fetch in the sheet was just refused) and
 `h=<ids>` (hidden options, comma-separated).
@@ -127,4 +127,4 @@ this folder are named `<view>-<width>-<theme>.png`, and the extra state shots ad
     behind the disclosure.
 
 16. **The spec changes.** `docs/specs/order-pipeline.md` "Refreshing the session" says the command has no screen
-    control. Built, that sentence and DEBT135 go, and the new route joins the section. Owner grant: yes.
+    control. Built, that sentence and the gap's record go, and the new route joins the section. Owner grant: yes.

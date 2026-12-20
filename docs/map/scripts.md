@@ -253,7 +253,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/serve.py` — `make up` / `make down` / `make launch-agent`.
   - Decisions: `D43`, `D138`, `D176`, `D70`, `D47`, `D158`, `D261`, `D13`, `D18`, `D127`
   - Tested by: `harness/tests/t7/pipeline_fetch.py`, `harness/tests/t7/server_lanes.py`, `harness/tests/t7/store_core.py`
-- `scripts/session-cookie-selftest.py` — Proves `banchi session` and `envfile.set_value` against a synthetic Chrome cookie database and a throwaway settings file: both v10 shapes decrypt, two signed-in profiles need `--profile`, the write replaces one line and keeps every other byte, and no cookie value or full header is printed.
+- `scripts/session-cookie-selftest.py` — Proves `banchi session` and `envfile.set_value` against a synthetic Chrome cookie database and a throwaway settings file: both v10 shapes decrypt, two signed-in profiles need `--profile`, the write replaces one line and keeps every other byte, and no cookie value or full header is printed. Its S cases drive the Session button's routes over real HTTP.
   - Decisions: `D069`, `D138`
 - `scripts/session-teardown-selftest.sh` — `make session-teardown-selftest`: session-teardown.sh's branch step in a throwaway repo.
   - Decisions: `D18`, `D138`
