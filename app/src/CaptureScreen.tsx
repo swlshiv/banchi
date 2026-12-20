@@ -2260,8 +2260,8 @@ export function CaptureScreen() {
   const touchSectionPick = useCallback(
     (div: string, token: string | null) => {
       if (box === null) return
-      // An expired pick is never revived by a late answer (D300): only a press on the halt
-      // re-stamps it.
+      // A late answer never revives an expired pick (D300): the halt's buttons, a step key
+      // and U are the operator's own acts and still re-stamp it.
       const held = storedSectionPicks()[sectionPickKey(box, boxBid)]
       if (held !== undefined && Date.now() - held.at > GAP_MINUTES * 60_000) return
       rememberSectionPick(sectionPickKey(box, boxBid), { div, at: Date.now(), token })
@@ -3435,7 +3435,7 @@ export function CaptureScreen() {
       if (verdict !== 'fresh') {
         forgetSectionPick(sectionPickKey(box, boxBid))
         setSelectedDiv(null)
-        setSectionPickNote(STALE_PICK_NOTE[verdict === 'expired' ? 'gone' : verdict])
+        setSectionPickNote(STALE_PICK_NOTE.gone)
         return
       }
     }
