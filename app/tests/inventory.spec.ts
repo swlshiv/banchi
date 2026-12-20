@@ -289,6 +289,11 @@ function card(input: {
  *  key union closing the door on it. */
 type Cards = Record<string, ReturnType<typeof card>>
 
+/* The fixture's cards carry no `cid` (`card()` leaves the key off), and `cardAim` sends the empty
+   string for a card with none, so a position write in this file names such a card as ''. The
+   stubs answer as they would for a named card; the pins that read this value hold the wire. */
+const NO_CID = ''
+
 const CARDS: Cards = {
   '2/1': card({ index: 1, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3 }),
   /* THE MISC-SHAPED CARD: no name, no SKU, and the two claims that are the only thing telling it
@@ -1902,7 +1907,7 @@ test('one press marks a copy sold, with no panel in between', async ({ page }) =
   await expect(page.locator('.inventory-receipt').getByRole('button', { name: 'Undo' })).toBeVisible()
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
   expect(sales.map((call) => [call.method, call.path, call.body])).toEqual([
-    ['POST', '/inventory/2/1/sold', {}],
+    ['POST', '/inventory/2/1/sold', { cid: NO_CID }],
   ])
 
   /* AND ASSERTED AS AN ABSENCE, which is the discipline the run panel's spend button already
@@ -2359,7 +2364,7 @@ test('the row that sold the copy becomes the way to take it back', async ({ page
 
   await rowUndo.click()
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{}, { undo: true }])
+  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true }])
 
   // And the copy is sellable again, which is what a reversal means on this screen.
   await expect(row.getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
@@ -2415,9 +2420,9 @@ test('undoing the newer sale leaves the older Marked sold receipt\'s Undo spent 
      press the older receipt's state is measured against. */
   await newer.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((call) => call.path.endsWith('/sold')).map((call) => call.body)).toEqual([
-    {},
-    {},
-    { undo: true },
+    { cid: NO_CID },
+    { cid: NO_CID },
+    { cid: NO_CID, undo: true },
   ])
 
   await expect(older.locator('button.bn-toast-action'), 'the older receipt\'s Undo is still spent after the newer sale is undone').toHaveCount(0)
@@ -2597,7 +2602,7 @@ test('U undoes the newest sale, wherever the hand is', async ({ page }) => {
   await page.keyboard.press('u')
 
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{}, { undo: true }])
+  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true }])
   await expect(row.getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 })
 
@@ -2616,7 +2621,7 @@ test('u typed into the search field does not undo the sale', async ({ page }) =>
 
   // No second `/sold` call — the field ate the key, the card is still sold, still reversible.
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{}])
+  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }])
   await expect(rowUndo).toBeVisible()
   await expect(page.getByRole('searchbox')).toHaveValue('u')
 })
@@ -2714,7 +2719,11 @@ test('control: a U pressed while the reversal is out sends nothing, and the next
 
   await copyRow(page, CARD_3).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => sold().length, 'the next write is the third one on the wire').toBe(3)
-  expect(sold().map((call) => call.body), 'the second U reversed nothing: sale, reversal, then the next sale alone').toEqual([{}, { undo: true }, {}])
+  expect(sold().map((call) => call.body), 'the second U reversed nothing: sale, reversal, then the next sale alone').toEqual([
+    { cid: NO_CID },
+    { cid: NO_CID, undo: true },
+    { cid: NO_CID },
+  ])
 })
 
 test('control (D57): a Mark sold on another copy stays refused while a sale is out, and sends nothing', async ({ page }) => {
@@ -2731,7 +2740,7 @@ test('control (D57): a Mark sold on another copy stays refused while a sale is o
 
   held.release()
   await expect(copyRow(page, CARD_3).locator('.card-locations-undo'), 'the held sale landed').toBeVisible()
-  expect(sold().map((call) => call.body), 'the refused press sent nothing: one sale on the wire').toEqual([{}])
+  expect(sold().map((call) => call.body), 'the refused press sent nothing: one sale on the wire').toEqual([{ cid: NO_CID }])
 })
 
 test('the receipt is the undo that survives the rows being replaced', async ({ page }) => {
@@ -2760,8 +2769,8 @@ test('the receipt is the undo that survives the rows being replaced', async ({ p
   await expect(receiptUndo).toBeVisible()
   await receiptUndo.click()
   expect(wire.filter((call) => call.path.endsWith('/sold')).map((call) => call.body)).toEqual([
-    {},
-    { undo: true },
+    { cid: NO_CID },
+    { cid: NO_CID, undo: true },
   ])
 })
 
@@ -4059,7 +4068,7 @@ test('the box claim sends only the switched-on fields, over only the cards picke
   expect(put?.path).toBe('/inventory/2')
   /* Exactly one claim and the two indices. `game`, `variant`, `rarity_claim` and `note` are
      ABSENT rather than null — absent leaves a claim alone and null clears it. */
-  expect(put?.body).toEqual({ set_hint: 'SV09', indices: [1, 2] })
+  expect(put?.body).toEqual({ set_hint: 'SV09', indices: [1, 2], cid: [NO_CID, NO_CID] })
 })
 
 test('Claims can fix one departed card alone, and Move never lists it', async ({ page }) => {
@@ -4076,7 +4085,7 @@ test('Claims can fix one departed card alone, and Move never lists it', async ({
   await page.getByRole('textbox', { name: 'Note' }).fill('sold copy')
   await page.getByRole('button', { name: /^Apply to/ }).click()
   const put = wire.find((sent) => sent.method === 'PUT')
-  expect(put?.body).toEqual({ note: 'sold copy', indices: [4] })
+  expect(put?.body).toEqual({ note: 'sold copy', indices: [4], cid: [NO_CID] })
 
 })
 
@@ -4185,7 +4194,7 @@ for (const width of [1440, 820]) {
       await page.getByRole('textbox', { name: 'Note' }).fill('wb1 r1')
       await page.getByRole('button', { name: /^Apply to/ }).click()
       const put = wire.find((sent) => sent.method === 'PUT')
-      expect(put?.body).toEqual({ note: 'wb1 r1', indices: SECTION_TWO })
+      expect(put?.body).toEqual({ note: 'wb1 r1', indices: SECTION_TWO, cid: SECTION_TWO.map(() => NO_CID) })
     })
 
     test("whole box keeps today's behavior: no indices key", async ({ page }) => {
@@ -4445,10 +4454,16 @@ test('a product claim armed against the code game leaves with it, rather than ri
 
 // ---------------------------------------------------------------- the destructive controls
 
-test('the mid-box delete aims with the target’s own capture id and reports the shift', async ({
+test('the mid-box delete aims with the target’s own cid and reports the shift', async ({
   page,
 }) => {
-  const wire = await open(page)
+  /* THE AIM IS THE CID, so the target has to carry one: a card with none would send the empty
+     string and assert nothing about which card it is. */
+  const cards: Cards = {
+    ...CARDS,
+    '2/3': card({ index: 3, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3, cid: 'd3'.repeat(32) }),
+  }
+  const wire = await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE)
 
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
@@ -4461,7 +4476,7 @@ test('the mid-box delete aims with the target’s own capture id and reports the
   expect(removed?.path).toBe('/inventory/2/3/remove')
   /* The aim. The operation is not idempotent — after the shift a different physical card sits
      at that index — so a replay must refuse rather than delete the neighbour that slid in. */
-  expect(removed?.body).toEqual({ capture_id: 'cap-3' })
+  expect(removed?.body).toEqual({ cid: 'd3'.repeat(32) })
 
   /* `shifted > 0` means every label above the deleted card has changed, and the receipt has to
      say so: it is the one operation in the product that renumbers. */
@@ -5440,7 +5455,7 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   await expect(toast).not.toContainText('B2 #4')
 
   const sent = wire.find((entry) => entry.path === '/inventory/2/4/sold')
-  expect(sent?.body).toEqual({ undo: true })
+  expect(sent?.body).toEqual({ cid: NO_CID, undo: true })
 })
 
 test('the card Actions menu takes focus, moves by arrow keys, and Escape returns it', async ({ page }) => {
@@ -5519,8 +5534,8 @@ test('UN-7 — a sale built on is refused, and "This card is still here" is a di
 
   const calls = wire.filter((entry) => entry.path === '/inventory/2/4/sold')
   expect(calls).toHaveLength(2)
-  expect(calls[0]?.body).toEqual({ undo: true })
-  expect(calls[1]?.body).toEqual({ still_here: true })
+  expect(calls[0]?.body).toEqual({ cid: NO_CID, undo: true })
+  expect(calls[1]?.body).toEqual({ cid: NO_CID, still_here: true })
 })
 
 test('UN-7 finding #4 — "still here" reads the server\'s own order_effect, never one guessed sentence for all three facts', async ({
@@ -5902,7 +5917,7 @@ test('UN-14 — a move gets an undo, the same fast path a sale gets, and it neve
   expect(sent).toHaveLength(2)
   expect(sent[0]?.body).toMatchObject({ to_box: 7 })
   expect(sent[1]?.path).toBe('/inventory/2/1/move')
-  expect(sent[1]?.body).toEqual({ undo: true })
+  expect(sent[1]?.body).toEqual({ cid: NO_CID, undo: true })
 })
 
 test('UN-14 — a move built on is refused, and "Move back" is an ordinary move in the other direction', async ({
@@ -5990,7 +6005,7 @@ test('UN-14 — a move built on is refused, and "Move back" is an ordinary move 
   await expect(backToast).toContainText('ME01 commons, Section 4, Card 9')
   expect(sent).toHaveLength(3)
   expect(sent[1]?.path).toBe('/inventory/2/1/move')
-  expect(sent[1]?.body).toEqual({ undo: true })
+  expect(sent[1]?.body).toEqual({ cid: NO_CID, undo: true })
   expect(sent[2]?.path).toBe('/inventory/7/41/move')
   expect(sent[2]?.body).toMatchObject({ to_box: 2 })
 })
@@ -6262,8 +6277,8 @@ test('UN-14 — Move to box gets a real Undo, wired into the receipt like every 
   await expect(page.locator('.bn-toast-ok')).toContainText('ME01 commons, Section 1, Card 1')
   await expect(page.locator('.bn-toast-ok')).not.toContainText('ME01 spares')
   expect(sent.map((call) => call.body)).toEqual([
-    { to_box: 7, section: '1', layout_token: 'tok-7-a' },
-    { undo: true },
+    { to_box: 7, section: '1', layout_token: 'tok-7-a', cid: NO_CID },
+    { cid: NO_CID, undo: true },
   ])
   expect(sent.map((call) => call.path)).toEqual(['/inventory/2/1/move', '/inventory/2/1/move'])
 })
@@ -9668,11 +9683,15 @@ test('a retire the server fails with a 5xx says the retirement is unconfirmed, w
  *  is a sample: the real one is `pipeline/join.py`'s `said_place`, and `harness/tests/t7/undo_built_on.py` pins the whole sentence. */
 const MOVED_AIM_REFUSAL =
   'ME01 spares, Section 1, Card 39 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
+/* The copy Box 7 holds at Card 39 names its cid, so the aim of each press has a value to check. */
+const STACKED_39_CID = 'e7'.repeat(32)
 
 /** THE MOVE THE STACKED 5XX CASES START FROM: a copy leaves Box 7 for Box 2, and the server fails after the commit. Returns the
  *  wire and the order the search took before the press. */
 async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: string[] }> {
   const { store, moveOut } = stackedStore()
+  const copy39 = store.cards['7/39']
+  if (copy39 !== undefined) store.cards['7/39'] = { ...copy39, cid: STACKED_39_CID }
   /* A COMMITTED MOVE LEAVES A TOMBSTONE AT ITS SOURCE (`moveCard`'s own doc: `undoMove` is aimed at it) AND THE COPY AT ITS
      NEW PLACE. The copy's new place is what re-ranks the search, so a case that did not add it could not go red. */
   /* THE TARGET BOX NAMES A SECTION AND A LAYOUT TOKEN, or its Move never enables (D300, `Inventory.tsx`'s target sections
@@ -9769,7 +9788,7 @@ test('a move the server fails with a 5xx says the move is unconfirmed, with no T
 
 
 test('a move the server fails with a 5xx, pressed again in the dialog, is refused on its aim and the refusal reaches the person', async ({ page }) => {
-  /* THE DIALOG STAYS OPEN AFTER A 5XX, so its own Move is the second press. That press goes out with the copy's own capture_id, which the
+  /* THE DIALOG STAYS OPEN AFTER A 5XX, so its own Move is the second press. That press goes out with the copy's own cid, which the
      committed move cleared from the tombstone, so the server refuses on the aim. The toast carries the server's sentence as it words it. */
   const { wire } = await openStackedMove(page)
   await pressStackedMove(page)
@@ -9780,15 +9799,16 @@ test('a move the server fails with a 5xx, pressed again in the dialog, is refuse
   await move.click()
 
   await expect(
-    page.locator('.bn-toast-refusal .bn-toast-title', { hasText: 'is not the one this request was aimed at' }),
+    page.locator('.bn-toast-refusal .bn-toast-title', { hasText: 'holds a different card than the one on your screen' }),
     'the refusal reaches the person, as the server words it',
-  ).toHaveText(/^The card at .+ is not the one this request was aimed at\. The box has probably shifted since it was loaded\. Reload the box and try again; nothing was moved\.$/)
+  ).toHaveText(MOVED_AIM_REFUSAL)
   const moves = wire.filter((entry) => entry.path.endsWith('/move'))
   expect(moves, 'the first press and the second both reach the move route').toHaveLength(2)
-  expect(moves[1], 'the second press is aimed at the copy, with the capture id the first one sent').toMatchObject({
+  expect(moves[1], 'the second press is aimed at the copy, with the cid the first one sent').toMatchObject({
     path: '/inventory/7/39/move',
-    body: { capture_id: 'cap-39' },
+    body: { cid: STACKED_39_CID },
   })
+  expect(moves[0]?.body, 'the first press names the same cid').toMatchObject({ cid: STACKED_39_CID })
 })
 
 test('the receipt has no clock (UN-5): a sale still offers Undo a faked minute later, and a newer sale keeps its own row too', async ({ page }) => {
