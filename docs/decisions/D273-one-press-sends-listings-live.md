@@ -160,6 +160,8 @@ deleted to lower a price, and the quantity is not a variable.
 - **One-card undo.** The owner ruled that a one-card price change has an Undo. It is a second
   one-card press at the receipt's old price. The owner confirms it, and the press refuses if
   TCGplayer moved the price since (`docs/specs/pricing-suggest.md`, section 11).
+- **One-card price change: no cap.** The owner ruled that the price cap does not hold for a
+  one-card press. A batch Post and suggestions keep it.
 - **Nothing beside Send.** The caps (at most N per card, only above the cut-off) are removed
   from beside Send. "Split in two files" moves under "Download the file instead". Where the caps
   live now is not ruled.
