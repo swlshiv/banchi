@@ -1291,9 +1291,7 @@ UNDOABLE_STATES = (master.CAPTURED, master.IDENTIFIED)
 # IT IS ALSO WHAT THE REVERSAL READS. `_answer_origin` scans backwards for the newest `answered`
 # line at a position and lifts the pair the card carried BEFORE that answer out of it, which is
 # how a request arriving twenty seconds later knows what to put back — the card itself no longer
-# holds it. `unanswered` is inert to that scan by name and is not consulted by it; what stops a
-# withdrawn answer from being restored twice is the queue entry, which is open again and refuses
-# as `not_answered`.
+# holds it. The scan stops at an `unanswered` line, so a withdrawn answer is never restored twice.
 CORRECTED = "corrected"
 REMOVED = "removed"
 ANSWERED = "answered"
@@ -7527,6 +7525,10 @@ def _answer_before(events: Sequence[dict], key: str) -> Optional[dict]:
     than refusing. So a newest line carrying no snapshot — an answer written by a server that
     predates this field — returns None here rather than falling through to one that does.
 
+    AN `unanswered` LINE IS A HARD STOP TOO: the answer under it is already reversed, and
+    reversing it again would give its released copy back twice. A later closing that wrote no
+    `answered` line (a `listing_disputed` answer) leaves that reversed line the newest one.
+
     A `renumbered` LINE THIS POSITION SITS ABOVE IS A HARD STOP (D10, ruling 1). The mid-box
     delete slides a DIFFERENT physical card into every index above the deleted one, so an
     `answered` line older than the shift belongs to the position's previous occupant, and
@@ -7551,6 +7553,8 @@ def _answer_before(events: Sequence[dict], key: str) -> Optional[dict]:
             return None
         if event.get("position") != key:
             continue
+        if event.get("event") == UNANSWERED:
+            return None
         if event.get("event") != ANSWERED:
             continue
         previous = _valid_identity_restore(event.get("restores_to"))
@@ -9287,7 +9291,8 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
     IT UNDOES EXACTLY WHAT THE ANSWER DID AND NOTHING ELSE: every identity and binding
     bookkeeping field `bind_sku` can touch, through `Inventory.restore_identity` (D28: undo
     must be exact), `cleared_by_human` on every queue entry the answer cleared, and the sent
-    copy the answer released from the old SKU, if it released one. `do_review_answer` does not
+    copy the answer released from the old SKU, up to the copies on hand: a sale does not draw
+    `pushed` down (D59), so a card sold since gets no copy back. `do_review_answer` does not
     touch `store/cache.py`, so there is nothing else here to put back. A reversal that reached
     further than the write it reverses would be a second opinion about what an answer is.
 
@@ -9315,10 +9320,10 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
       not_in_queue           no entry in either queue file. The question is gone entirely — a
                              later run released it, or the client is asking about another card.
       not_answered           the entry is there and open. Nothing cleared it, so there is no
-                             answer standing. This is also what a SECOND undo gets, and that is
-                             the guard rather than a coincidence: the first reversal reopened
-                             the entry, so the second finds it open and stops. Nothing has to
-                             remember that a reversal happened.
+                             answer standing. This is also what a SECOND undo gets: the first
+                             reversal reopened the entry, so the second finds it open and stops.
+                             An entry closed again without an `answered` line is stopped by
+                             `_answer_before` instead.
       undo_too_late          the SKU is already out of this Mac. Not a new code and not a new
                              fact: `_listing_hold` is `do_delete_card`'s guard and its argument
                              transfers whole — an import file, and then TCGplayer, would be left
@@ -9414,18 +9419,24 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
         # `bind_sku`'s own forward-write pattern, mirrored for the reversal.
         withdrawn = snapshot.inventory.identity_snapshot(key)
         previous = answered["restores_to"]
-        # The sent copy the answer released goes back onto the old SKU's listing.
-        released = answered.get("released")
+        snapshot.inventory.restore_identity(key, previous, event=IDENTITY_RESTORED)
+
+        # The sent copy the answer released goes back onto the old SKU's listing, never past
+        # the copies on hand. AFTER THE RESTORE, so this card counts where it is still here.
+        released, old_sku = answered.get("released"), answered.get("old_sku")
         stamps = answered.get("stamps")
-        if isinstance(released, dict) and answered.get("old_sku"):
+        if isinstance(released, dict) and old_sku:
+            entry = snapshot.inventory.listings.get(old_sku)
+            out = 0 if entry is None else entry.held + entry.live
+            room = len(snapshot.inventory.copies_on_hand(old_sku)) - out
+            released = {stage: min(count, room) for stage, count in released.items() if room > 0}
             _give_back_listing(
                 snapshot.inventory,
-                answered["old_sku"],
+                old_sku,
                 previous.get("condition"),
                 released,
                 stamps=stamps if isinstance(stamps, dict) else None,
             )
-        snapshot.inventory.restore_identity(key, previous, event=IDENTITY_RESTORED)
 
         reopened = {queues.MAIN: False, queues.PARKED: False}
         for queue in cleared:
@@ -9455,7 +9466,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
             key,
             withdrew=withdrawn,
             restored=previous,
-            reclaimed=released if isinstance(released, dict) else None,
+            reclaimed=released or None,
             queues=", ".join(queue.name for queue in cleared),
         )
 
