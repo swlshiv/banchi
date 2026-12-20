@@ -22,7 +22,7 @@ None.
 
 | File | Protects | Governs |
 | --- | --- | --- |
-| `app/tests/capture-changed-elsewhere.spec.ts` | The Capture rail says a window changed under it in a toast when the person comes back, at the last-capture column's width at 1440 and at the top right at 820, clear of the camera, the shutter and the Recent tiles, and nothing on screen moves until the press. | D313 |
+| `app/tests/capture-changed-elsewhere.spec.ts` | The Capture rail says a window changed under it in a toast when the person comes back, at the last-capture column's width at 1440 and at the top right at 820, clear of the camera, the Capture button, the Recent tiles and the note field, with a second toast up or the page scrolled, and a label-only change on the rail shows it too. Nothing on screen moves until the press. | D313 |
 | `app/tests/capture-claims.spec.ts` | Every claim control on the Capture screen (box, game, set hint, finish, rarity) works in a real browser. | D3, D10, D27, D65, D313, D142, D145, D218 |
 | `app/tests/capture-freeze.spec.ts` | The Capture screen stays responsive as a sitting grows: while the dispenser deals, the Recent rail pauses and the Last capture panel stays live, and a hand-fed sitting never stalls. | D10, D164, D313, D316 |
 | `app/tests/capture-section.spec.ts` | The Capture section picker fills its row, steps with the bracket keys, sends S with the right section, falls back plainly on a stale pick, and never moves the shutter. | D313, D128, D164, D260, D264 |
