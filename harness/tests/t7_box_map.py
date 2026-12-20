@@ -3040,9 +3040,8 @@ def check_leaving_box_keeps_a_card_behind(checks: Checks) -> None:
             "a divider key reused after U then S: the new empty section goes, as the card U took out stood before this S",
         )
 
-    # KEEP ROWS. Each leave below follows a change to the box after its card left, and the
-    # drop needs the box to hold nothing since the divider was made. Each one is red on the head,
-    # which drops the section.
+    # KEEP ROWS. Each leave below follows a change to the box after its card left. The drop
+    # needs the box to hold nothing since the divider was made, so each of these keeps the section.
     with isolated_home():
         # Reorder: the card behind the middle divider is removed, leaving that section empty, and the
         # last section moves in front of it, so the emptied section is last again. (A move to the
