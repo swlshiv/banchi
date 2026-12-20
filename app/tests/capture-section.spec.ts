@@ -406,17 +406,45 @@ async function open(
   }).toPass({ timeout: 15_000 })
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')
+  await connectCanvasCamera(page)
+
+  return wire
+}
+
+/** Connects the canvas camera on the Rig. `open` does it once on first load; a case that reloads
+ *  the page loses the live camera, so it calls this again before it presses Capture. */
+async function connectCanvasCamera(page: Page): Promise<void> {
   await page.keyboard.press('v')
   await page.getByLabel('Rig').getByRole('button', { name: 'Connect' }).click()
   await page.locator('.capture-opt').filter({ hasText: /Canvas Cam Link/ }).click()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
-
-  return wire
 }
 
 function sectionRow(page: Page) {
   return page.locator('.capture-section-slot .capture-row').first()
+}
+
+/** Every capture POST this page sends, in order. Registered before the press under test, so a
+ *  capture that goes out is seen, and the array stays empty when none does. */
+function capturePosts(page: Page): unknown[] {
+  const posts: unknown[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/capture$/.test(r.url())) posts.push(r.postDataJSON())
+  })
+  return posts
+}
+
+/** Box 5 with section 2 (Rares) picked, then the sitting ends with the page still open. Nothing
+ *  navigates after this, so only Capture's own live check can see that the pick has expired. */
+async function pickRaresThenExpire(page: Page, options: { holdGrab?: boolean } = {}) {
+  await page.clock.install()
+  const wire = await open(page, options)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+  await expect(sectionRow(page)).toContainText('Rares')
+  await page.clock.runFor(31 * 60_000)
+  return wire
 }
 
 /** Document-relative, never `boundingBox()` — D313's own measure (`capture-undo.spec.ts`
@@ -877,7 +905,7 @@ test('S at the back is the ordinary S, and sends no `after`', async ({ page }) =
   await expect(page.locator('.capture-quiet').filter({ hasText: /is now/ })).toHaveCount(0)
 })
 
-test('a stale pick falls back to the last section, with one plain sentence', async ({ page }) => {
+test('a stale pick on page load stops Capture at the section halt, and a press under it sends no capture', async ({ page }) => {
   await page.clock.install()
   await open(page)
   await sectionRow(page).click()
@@ -908,29 +936,100 @@ test('a stale pick falls back to the last section, with one plain sentence', asy
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')
 
+  // THE RESTORE RAISES THE SECTION HALT ON THE LOAD, before any press: the pick is not dropped to
+  // the last section behind a note. Nothing is taken until one of the halt's two buttons is pressed.
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Keep Rares' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use the last section' })).toBeVisible()
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  expect(posts).toEqual([])
+
+  await page.getByRole('button', { name: 'Use the last section' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  for (const { width, height } of WARNING_SIZES) {
-    await setViewport(page, { width, height })
-    await expectWarningClearOfCapture(page, 'Your pick expired')
-  }
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+})
+
+test('a press after the pick expires stops Capture at the section halt, and takes no photo', async ({ page }) => {
+  const wire = await pickRaresThenExpire(page, { holdGrab: true })
+  const posts = capturePosts(page)
+
+  await page.keyboard.press('c')
+
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Keep Rares' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use the last section' })).toBeVisible()
+  // The halt is raised before the frame is grabbed: no grab began and no capture was sent.
+  expect(await wire.grabHeld()).toBe(false)
+  expect(posts).toEqual([])
+})
+
+test('Keep after an expired pick restores that section, and the next capture sends it', async ({ page }) => {
+  await pickRaresThenExpire(page)
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+
+  // KEEP STARTS THE PICK'S CLOCK AGAIN, so this capture is not expired a second time.
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
+    'aria-label',
+    /Box 5, Section 2, Card 11$/,
+  )
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0]).toMatchObject({ section: '6', layout_token: 'tok1' })
+})
+
+test('Use the last section after an expired pick sends the last section', async ({ page }) => {
+  await pickRaresThenExpire(page)
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Use the last section' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  await expect(sectionRow(page)).toContainText('Section 3 of 3')
+
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
+    'aria-label',
+    /Box 5, Section 3, Card 11$/,
+  )
+  await expect.poll(() => posts.length).toBe(1)
+  // The default sends no `section` field at all (I1).
+  expect(posts[0]).not.toHaveProperty('section')
 })
 
 test('a saved capture clears the dropped-pick warning from the Section row', async ({ page }) => {
-  await page.clock.install()
   await open(page)
-  await sectionRow(page).click()
-  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
-  await expect(sectionRow(page)).toContainText('Rares')
+  // A PICK MADE AGAINST AN OLDER LAYOUT TOKEN, seeded as the token case further down seeds it: the
+  // restore reads it as gone, a key a re-space took away. That keeps its own sentence and never halts.
+  await page.evaluate(() => {
+    // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST (finding 1's own token field).
+    localStorage.setItem(
+      'banchi.capture.sections',
+      JSON.stringify({ 'bid:15': { div: '6', at: Date.now(), token: 'tok-old' } }),
+    )
+  })
+  await page.reload()
+  await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
+  await expect(async () => {
+    await page.keyboard.press('b')
+    await expect(page.locator('.capture-opt').filter({ hasText: /Sub-box test/ })).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+  await page.keyboard.type('5')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick is gone')
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  await connectCanvasCamera(page)
 
-  // PAST THE SITTING, THE PAGE STILL OPEN — the first press drops the pick, names it and is
-  // refused, so the warning is on the row before the capture this case is about.
-  await page.clock.runFor(31 * 60_000)
-  await page.keyboard.press('c')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
-
-  // THE SECOND PRESS IS A SAVED CAPTURE into the last section, which is the only thing that
-  // clears the warning here. The label proves the write landed, so the clear is not vacuous.
+  // THE FIRST PRESS IS A SAVED CAPTURE into the last section, which is the only thing that clears
+  // the warning here. The label proves the write landed, so the clear is not vacuous.
   await page.keyboard.press('c')
   await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
     'aria-label',
@@ -939,7 +1038,9 @@ test('a saved capture clears the dropped-pick warning from the Section row', asy
   await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
 })
 
-test('a divider undo clears the dropped-pick warning from the Section row', async ({ page }) => {
+test('a divider undo after an expired pick is answered restores the prior pick, with no halt left', async ({
+  page,
+}) => {
   await page.clock.install()
   const wire = await open(page)
   await sectionRow(page).click()
@@ -951,15 +1052,18 @@ test('a divider undo clears the dropped-pick warning from the Section row', asyn
   await expect.poll(() => wire.opens).toHaveLength(1)
   await expect(sectionRow(page)).toContainText('Section 3 of 4')
 
-  // PAST THE SITTING: the press drops the pick S just made, names it and is refused.
+  // PAST THE SITTING: the press raises the section halt over the pick S just made.
   await page.clock.runFor(31 * 60_000)
   await page.keyboard.press('c')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  await page.getByRole('button', { name: 'Use the last section' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
 
-  // U CLOSES THE DIVIDER S OPENED and restores the pick the owner had before it. The
-  // restore is what clears the note; the row's own pick proves the undo landed.
+  // U CLOSES THE DIVIDER S OPENED and restores the pick the owner had before it. The row's own
+  // pick proves the undo landed, and no halt or note is left on the screen.
   await page.keyboard.press('u')
   await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
   await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
 })
 
