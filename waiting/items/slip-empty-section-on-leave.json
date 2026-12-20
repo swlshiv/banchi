@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T20:32:00-06:00",
+  "closed": "2026-12-19T21:28:00-06:00",
   "context": "Goal: No stray empty section, and no section you meant to keep is removed.\nProblem (rule): leaving the box would remove an empty last section, but your recorded ruling keeps an empty section until you drop it.\nBased on (notes): the asking session reports that the ruling makes dropping an empty section your act; this session did not read it.\nDeparts from: only the undo key removes a section divider \u2014 leaving the box removes it, and a line says which key puts it back.\nWaiting on: the empty-section fix waits on your answer; the asking session builds nothing until then.",
   "home": "step capture-and-sale-slips",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "Any empty last section"
     }
   ],
-  "status": "open",
-  "title": "When you leave a box, which empty last section should be removed?",
-  "why": "It keeps a section that a sale emptied."
+  "status": "closed",
+  "title": "Empty section: you picked A, only never-used ones",
+  "why": "You approved option A in the asking session's chat at 21:25 CST Dec 19: remove only an empty last section that no card was ever in."
 }

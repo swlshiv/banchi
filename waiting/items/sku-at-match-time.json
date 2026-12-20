@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T20:38:00-06:00",
+  "closed": "2026-12-19T20:40:00-06:00",
   "context": "Goal: See every copy of a card together on the inventory screens as soon as it is identified.\nProblem (goal): a card gets its ID only when a listing file is built, so a matched but unsent copy shows apart.\nBased on (notes): the asking session counted 624 of 999 ID-less identified cards in matched runs with no listing file built; this session did not recount.\nDeparts from: the ID is written when the listing file is built \u2014 the ID is written when the run's match finishes.\nWaiting on: the inventory change waits on your answer; you also have the question in that session's chat.",
   "home": "step sku-at-match-time",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "Keep it at listing time and label the second row"
     }
   ],
-  "status": "open",
-  "title": "Should a card get its TCGplayer ID as soon as it is matched?",
-  "why": "It gets you one row per card without building a listing file."
+  "status": "closed",
+  "title": "TCGplayer ID timing: you said yes, at match time",
+  "why": "You typed 'Yes, at match time' in the asking session's chat at 20:40 CST Dec 19. That session is building it."
 }
