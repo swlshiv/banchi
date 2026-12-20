@@ -854,7 +854,7 @@ def _out_for(
     # BRANCH. It was `max(live, len(copies_not_sold(sku)))`, on the premise that we
     # cannot have SENT more copies than we own and have not sold — which held only while
     # `cli/cmd_emit.py` stamped a SKU onto exactly the copies it wrote into a file. D7's
-    # 2026-08-30 amendment moved that stamp to `uncommitted_positions`, correctly: the cap
+    # amendment moved that stamp to `uncommitted_positions`, correctly: the cap
     # bounds the LISTING, not the IDENTITY, and copies past the fourth were invisible to
     # every SKU-keyed surface. A stamp now means MATCHED, so counting stamped copies
     # counts backstock that was never in any import file, the ceiling stops binding, and

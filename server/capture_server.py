@@ -6514,7 +6514,7 @@ def _release_plan(inventory: master.Inventory, box: int) -> Tuple[List[dict], di
                 "after": {k: v for k, v in after.items() if v},
                 # THE FIELD THE WHOLE PREFLIGHT EXISTS FOR. A release bounded by this box's
                 # copies can leave more out than the other boxes hold, and the box stays
-                # refused. Discovering that at the press is what the owner's ruling asked to fix.
+                # refused, and the screen says so before the press.
                 "still_held": (run_resolve._out_for(trial, None, cards)[0] or 0) > spare,
                 "also_in_boxes": [
                     {"box": at, "copies": n}
