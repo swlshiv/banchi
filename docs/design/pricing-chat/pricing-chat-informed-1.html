@@ -294,9 +294,9 @@
   const FRAMES = ['1440', '820']
   /* The options the owner judges. One press hides one. */
   const OPTIONS = [
-    ['key', 'Keycap A on Ask'],
+    ['key', 'Keycap on Ask'],
     ['did', 'Chips for what it changed'],
-    ['facets', 'New Rarity and Unsold filters (state 2)'],
+    ['facets', 'New Rarity and Unsold filters'],
     ['ctx', 'Focused row as context'],
     ['deeper', 'Offer to keep deeper suggestions'],
   ]
@@ -491,7 +491,7 @@
 
   function groups() {
     const found = state !== 'closed' && state !== 'noguess'
-    const fallback = state === 'filter' && hidden.has('facets')
+    const fallback = state !== 'closed' && state !== 'noguess' && hidden.has('facets')
     const src = found ? FOUND : TODAY
     let drawIndex = 0
     return src.map((g) => {
@@ -518,9 +518,9 @@
   function filterBar() {
     const found = state !== 'closed' && state !== 'noguess'
     /* The new filters show only once the chat set them, so the closed screen stays as today.
-       Their cull changes state 2 alone: states 3 to 5 are drawn on the twelve rows they found. */
-    const facets = found && !(state === 'filter' && hidden.has('facets'))
-    const shown = !found ? 214 : (state === 'filter' && hidden.has('facets')) ? 15 : 12
+       Culled, the chat sets Market price alone, in every state that asks. */
+    const facets = found && !hidden.has('facets')
+    const shown = !found ? 214 : hidden.has('facets') ? 15 : 12
     const count = found ? `${shown} of 214 items` : '214 items'
     return `<div class="filters mark">${tag('Today: FilterBar', '', 'left')}${facets ? tag('New: Rarity and Unsold filters, dashed', 'new', 'below-r') : ''}
       <input class="bn-input" type="search" placeholder="Name, set, number or SKU…" aria-label="Search this list" />

@@ -16,21 +16,25 @@ the brief's 1440 height; no 820 height is written anywhere.
 1. **Opener in the page actions.** An "Ask" button sits beside today's Clear typed prices, Undo and Reload
    (`Pricing.tsx` `actions`). It is always drawn and shows pressed while the chat is open. Gain: the closed
    screen is today's screen plus one button. Loss: one more control in the header. Pick: as drawn.
-2. **Keycap A** (`key`). A opens and closes the chat. Free today: `PRICING_KEYS` in `app/src/App.tsx` uses
+2. **Keycap on Ask** (`key`). The A key opens and closes the chat. Free today: `PRICING_KEYS` in `app/src/App.tsx` uses
    R, T, M, L, N, H, P, U, B, and the route letters sit behind the leader key (`App.tsx`, `LEADER`). Gain: no
    mouse trip. Loss: one more key to learn. Pick: keep.
 3. **A side panel at 1440.** 384 px on the right, full height under the ribbon. The list keeps working beside
    it. With the panel open the list is about 760 px wide, so it takes its narrow row shape: Market, Lowest and
-   Trend fold under the name. The real list already reshapes by its own measured width (`Pricing.tsx`
-   `NARROW_PX`); the mockup does it with a container query. Gain: the chat's effect shows on rows beside it.
+   Trend fold under the name. The real rows already fold by the page's own width
+   (`app/src/Pricing.css`, `@container bn-page (max-width: 899px)`), and `Pricing.tsx` `NARROW_PX` reads the
+   list's measured width, not the window's. So the panel must sit outside `.bn-page`, and the fold then comes
+   free. The mockup does the same with a container query. Gain: the chat's effect shows on rows beside it.
    Loss: the reference columns fold while the chat is open. Pick: as drawn.
 4. **A sheet under the list at 820.** No room for a side panel (the list would be about 420 px). The sheet
    holds the foot of the screen, 40% of its height, up to 400 px, and the list scrolls above it. Gain: the
    price column stays in view, so a draft shows on the rows. Loss: about three rows show above the sheet.
    Pick: as drawn. Open: should the sheet shrink to its draft card alone once a draft lands?
 5. **Not modal.** The panel and the sheet trap no focus. The list, the filters and the send bar stay live
-   beside them. Esc in the composer closes the chat. Departs from: nothing; UX-090 (only the top layer
-   listens) covers layers over the page, and this one sits beside it. Pick: not modal.
+   beside them. Esc in the composer closes the chat. At 1440 the panel sits beside the page, so UX-090 (only
+   the top layer listens) does not reach it. At 820 the sheet lies over the foot of the list, so UX-090 does
+   reach it. Open: at 820, does the sheet join the layer stack (trap focus, take Esc), or stay a docked part
+   of the page that only covers rows? Pick: docked, not in the stack, so a tap on a row above it still works.
 6. **Closing keeps the talk and any open draft.** A draft stays on its rows until Apply or Discard. The Ask
    button then needs a mark that a draft waits. Not drawn. Pick: keep, and draw the mark in the build review.
 
@@ -44,7 +48,7 @@ the brief's 1440 height; no 820 height is written anywhere.
    the ask in state 2 cannot be met with today's bar. Rarity is on every row already (`pricing-rarity`). Unsold
    reads the last `sold` event, as the unsold trigger does (spec section 4b). The two chips show only once set,
    so the closed screen stays as today. Culled, the chat sets Market price alone and says in plain words
-   that it cannot narrow further. Gain: the owner can make the same filter by hand. Loss: two more chips.
+   that it cannot narrow further; 15 rows show, and the draft covers the 12 it named. Gain: the owner can make the same filter by hand. Loss: two more chips.
    Pick: add them. Owner grant: yes. Departs from: today's FilterBar facets.
 9. **Chips for what it changed** (`did`). Each answer lists the controls it set, each with its own ×. Gain:
    the owner sees each change and takes one back. Loss: a second × beside the filter bar's own clear for the
@@ -69,7 +73,8 @@ the brief's 1440 height; no 820 height is written anywhere.
 
 14. **A draft sits on the real rows** (state 4). Each changed row shows "Now $0.89" and the drafted price in its
     own field, with a dashed edge and a new source word, **Draft** (today's words come from `Pricing.tsx` `fromWord`). The dashed edge is an outline,
-    so a contrast theme keeps it. The send bar does not move until Apply. Pick: as drawn.
+    so a contrast theme keeps it. The send bar does not move until Apply. Pick: as drawn. Owner grant: yes.
+    Departs from: spec section 2, which names five sources (Rule, You, Floor, Suggested, Live).
 15. **10% off the live price, to the nearest cent, never under the floor.** One row stops at the $0.49 floor and
     says so on its row. Two rows at the floor already stay as they are. Pick: as drawn.
 16. **A deeper suggestion is named** (`deeper`). Five of the rows had a suggested cut deeper than 10%. The draft
@@ -80,8 +85,10 @@ the brief's 1440 height; no 820 height is written anywhere.
     draft and changes nothing. Pick: as drawn.
 18. **The receipt lands in the chat, with Undo** (state 5). "Applied 10 prices." The rows turn to You, the send
     bar's "typed by you" rises, and the header Undo turns on. Undo and U take back the whole write. Apply can be
-    undone, so it asks nothing first (UX-099, ask first or undo after). Departs from: `recordUndo`, which shows
-    its receipt as a toast; here the chat holds it, where the press was (UX-058). Pick: the chat, no toast.
+    undone, so it asks nothing first (UX-099, ask first or undo after). Today's way is a receipt toast with
+    Undo (`Pricing.tsx` `recordUndo`). Here the chat holds the receipt, where the press was (UX-058), and no
+    toast shows. Pick: the chat, no toast. Owner grant: yes. Departs from: UX-099's receipt toast and
+    `recordUndo`. Kept as today, the toast shows as well, and the chat line drops its Undo.
 
 ## Open questions for the owner
 
