@@ -45,6 +45,10 @@ The owner asked for sectioning the operator can create from the capture screen, 
 
 **The owner ruled which sections go.** When Capture changes box, the box left behind loses its last section if no card was ever behind that divider, departed ones included. A section that a sale or a move emptied stays (D294, the divider order key). A divider typed ahead in Manage box also goes. A named section stays, and a line on Capture says that `S` there puts it back. Not built.
 
+### Capture asks about a new section after a pause
+
+**The owner ruled the pause: 10 seconds.** After more than 10 cards in one section and that pause, Capture asks whether to start a new section. It never presses `S`. Not built.
+
 ### The rule governs the INDEX; the label is a view
 
 **The index is the identity.** It is assigned once and survives a sale as a permanent gap. Nothing renumbers it. Section and Card are a rendering of that index against the box's current divider layout. Moving a divider relabels every card behind it without touching an index.
