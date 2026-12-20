@@ -798,7 +798,7 @@ def _fetch_live(step: str) -> Tuple[str, Path]:
     A FAILURE HERE IS "Banchi could not read what is live" from the screen's side, with
     TCGplayer's own reason carried beside it, and the screen offers "Try again". An expired
     sign-in alone keeps its own code, so the screen offers the press that answers it. A send
-    never goes ahead blind (the owner's ruling).
+    never goes ahead blind (D273).
     """
     try:
         fetched = pipeline_routes.do_live_export()
