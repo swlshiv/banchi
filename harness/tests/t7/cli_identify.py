@@ -1874,7 +1874,14 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
       not sent              answers, and no count moves: an unsent copy backs no listing (D147).
 
     THE UNDO, plain path only. `{"undo": true}` gives the released copy back (pushed rises by one)
-    and puts the old SKU on the card again.
+    and puts the old SKU on the card again, on two conditions the undo keeps:
+
+      sold since the answer   the undo never raises pushed above the copies on hand. A sale does
+                              not draw `pushed` down (D59), so the old SKU still reads one pushed
+                              with no copy here, and giving the copy back would overstate it.
+      answer already undone   a second undo gives nothing back. The reversed answer's line is
+                              still the newest `answered` line at the position, so only the
+                              reversal itself can stop a second one.
     """
     checks.note("")
     checks.note("ANSWER A SENT CARD WITH ANOTHER SKU — the old copy is released, or the answer waits")
@@ -1999,6 +2006,96 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
                     Store().read().inventory.cards[key].sku,
                     disputed_sku,
                     f"{tag} and the old sku is on the card again",
+                )
+
+            with isolated_home():
+                key = _disputed_card(70, disputed_sku, other_sku, reason=reason, pushed=1, live=0)
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(70, 1, dict(answer, cid=cid_at(70, 1))),
+                    f"{tag} setup: the sent copy is answered away before the card is sold",
+                )
+                answers(
+                    checks,
+                    lambda: capture_server.do_mark_sold(70, 1, {"cid": cid_at(70, 1)}),
+                    f"{tag} setup: the answered card is sold",
+                )
+                checks.equal(
+                    Store().read().inventory.cards[key].state,
+                    master.SOLD,
+                    f"{tag} scope: the card is sold",
+                )
+                checks.equal(
+                    Store().read().inventory.listings[disputed_sku].pushed,
+                    0,
+                    f"{tag} scope: the old sku has no pushed copy before the undo",
+                )
+                try:
+                    capture_server.do_review_answer(70, 1, {"undo": True, "cid": cid_at(70, 1)})
+                except capture_server.BadRequest:
+                    pass  # a refused undo gives nothing back, and the check below accepts that
+                inventory = Store().read().inventory
+                pushed_after = inventory.listings[disputed_sku].pushed
+                on_hand = len(inventory.copies_on_hand(disputed_sku))
+                checks.ok(
+                    pushed_after <= on_hand,
+                    f"{tag} the undo of a sold answer never raises pushed above the copies on hand",
+                    f"pushed is {pushed_after} with {on_hand} copies on hand",
+                )
+
+            # The spare copy is what keeps the pool's unsent count above zero, so the second undo
+            # gets past `undo_too_late` and only the reversal itself can stop it.
+            with isolated_home():
+                spare_sku = "7100003"
+                key = _disputed_card(71, disputed_sku, other_sku, reason=reason, pushed=1, live=0)
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(71, 1, dict(answer, cid=cid_at(71, 1))),
+                    f"{tag} setup: the sent copy is answered away",
+                )
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(71, 1, {"undo": True, "cid": cid_at(71, 1)}),
+                    f"{tag} setup: the first undo goes through",
+                )
+                _disputed_card(72, spare_sku, disputed_sku, reason=reason)
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(
+                        72, 1, {"sku": disputed_sku, "condition": "Near Mint", "cid": cid_at(72, 1)}
+                    ),
+                    f"{tag} setup: a spare copy is bound to the disputed sku",
+                )
+                # A later run asks the same question again, as a listing dispute.
+                with Store().write() as snapshot:
+                    snapshot.review.upsert(
+                        dataclasses.replace(snapshot.review.entries[key], reason=routing.LISTING_DISPUTED)
+                    )
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(
+                        71, 1, {"sku": disputed_sku, "condition": "Near Mint", "cid": cid_at(71, 1)}
+                    ),
+                    f"{tag} setup: the listing dispute is confirmed on the card's own sku",
+                )
+                checks.equal(
+                    last_event(key).get("event"),
+                    "identity_confirmed",
+                    f"{tag} scope: the confirm writes no answer line",
+                )
+                checks.equal(
+                    Store().read().inventory.listings[disputed_sku].pushed,
+                    1,
+                    f"{tag} scope: the old sku still has one pushed copy before the second undo",
+                )
+                try:
+                    capture_server.do_review_answer(71, 1, {"undo": True, "cid": cid_at(71, 1)})
+                except capture_server.BadRequest:
+                    pass  # a refused second undo gives nothing back, and the check below accepts that
+                checks.equal(
+                    Store().read().inventory.listings[disputed_sku].pushed,
+                    1,
+                    f"{tag} the second undo of one answer gives nothing back: pushed stays at one",
                 )
 
 
