@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-19T20:11:00-06:00",
+  "context": "Goal: An order never asks you for a card you already sent.\nProblem (goal): Mark sold on Inventory does not tell the order, so the order stays owing.\nBased on (notes): the asking session read the server code: the orders view sends no picks, so Inventory sees no claim.\nDeparts from: Mark sold on Inventory is a plain sale \u2014 records the sale on the waiting order.\nWaiting on: the slip fixes wait on your answer; the asking session builds nothing until then.",
+  "home": "step capture-and-sale-slips",
+  "kind": "decision",
+  "n": 284,
+  "options": [
+    {
+      "gain": "The order closes.",
+      "how": "The sale is counted against the waiting order.",
+      "id": "record-it-on-the-order",
+      "key": "a",
+      "label": "Record it on the order",
+      "lose": "A true walk-in sale of that copy needs an undo."
+    },
+    {
+      "gain": "The sale behaves as today.",
+      "how": "The copy shows that an order waits for it, and the sale works as now.",
+      "id": "show-a-mark-only",
+      "key": "b",
+      "label": "Show a mark only",
+      "lose": "You must remember to pull it on the order."
+    }
+  ],
+  "owner": "local_20669750-1f8b-47e5-81bc-96eeab1e21ab",
+  "port": false,
+  "rank": 13,
+  "rankWhy": "A running capture session waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Selling an order's copy",
+  "shown": [
+    {
+      "id": "record-it-on-the-order",
+      "key": "a",
+      "label": "Record it on the order"
+    },
+    {
+      "id": "show-a-mark-only",
+      "key": "b",
+      "label": "Show a mark only"
+    }
+  ],
+  "status": "open",
+  "title": "When you mark sold a copy that an order waits for, should it go on that order?",
+  "why": "It closes the order without a second step."
+}

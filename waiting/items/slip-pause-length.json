@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-19T20:11:00-06:00",
+  "context": "Goal: You are reminded to start a section without being interrupted mid-stack.\nProblem (goal): the pause length is not chosen, and it decides whether the question helps or nags.\nBased on (notes): the asking session assumes a half-minute pause means you stopped feeding cards.\nDeparts from: Capture never asks about a new section \u2014 adds a line after more than 10 cards and a pause.\nWaiting on: the slip fixes wait on your answer; the asking session builds nothing until then.",
+  "home": "step capture-and-sale-slips",
+  "kind": "decision",
+  "n": 282,
+  "options": [
+    {
+      "gain": "It asks while your hand is still at the box.",
+      "how": "The line appears after 30 seconds of no cards.",
+      "id": "30-seconds",
+      "key": "a",
+      "label": "30 seconds",
+      "lose": "It may ask during a short break."
+    },
+    {
+      "gain": "Fewer false asks.",
+      "how": "The line appears after 2 minutes of no cards.",
+      "id": "2-minutes",
+      "key": "b",
+      "label": "2 minutes",
+      "lose": "You may already have fed the next cards."
+    }
+  ],
+  "owner": "local_20669750-1f8b-47e5-81bc-96eeab1e21ab",
+  "port": false,
+  "rank": 11,
+  "rankWhy": "A running capture session waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Pause before asking",
+  "shown": [
+    {
+      "id": "30-seconds",
+      "key": "a",
+      "label": "30 seconds"
+    },
+    {
+      "id": "2-minutes",
+      "key": "b",
+      "label": "2 minutes"
+    }
+  ],
+  "status": "open",
+  "title": "How long a pause should come before Capture asks about a new section?",
+  "why": "It asks early enough to act on."
+}
