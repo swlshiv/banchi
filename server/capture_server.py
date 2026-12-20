@@ -4743,6 +4743,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         photo = photo_for(inventory, card)
         sidecar = sidecar_for(inventory, card)
 
+        stood = inventory.standing([key])
         del inventory.cards[key]
         # The next capture takes this index again, so a move link to it must not survive to
         # name that new card (the R5 review).
@@ -4789,6 +4790,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
             sku=card.sku,
             run=card.run,
             cache_deleted=cache_deleted,
+            stood=stood,
         )
 
     return {
@@ -4994,6 +4996,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         sidecar_deleted = _unlink(target_sidecar)
 
         # ----------------------------------------------------------------- the records
+        stood = inventory.standing([key])
         del inventory.cards[key]
         review_deleted, parked_deleted, cache_deleted = _drop_from_stores(snapshot, key)
 
@@ -5058,6 +5061,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             sku=card.sku,
             run=card.run,
             cache_deleted=cache_deleted,
+            stood=stood,
         )
         if movers:
             _history(
@@ -6390,6 +6394,10 @@ def do_undo_section_move(payload: dict) -> dict:
                 f"A paid run ({runs_named}) is reading a card this undo would move back. "
                 f"Undo it after that reading lands. Nothing was put back.",
             )
+        # Where every card this undo moves or deletes stands now, before it does.
+        leaving_place = [new_key for _, new_key, *_ in undo.get("pairs") or []]
+        leaving_place += [k for saved in restores.values() for k in (saved or {}).get("keys") or {}]
+        stood = inventory.standing([k for k in leaving_place if k in inventory.cards])
         for tomb_key, new_key, state, state_at, photo in undo.get("pairs") or []:
             arrived = inventory.cards[new_key]
             tomb = inventory.cards[tomb_key]
@@ -6428,7 +6436,7 @@ def do_undo_section_move(payload: dict) -> dict:
             if created is not None and not inventory.cards.where(box=int(created)):
                 del inventory.boxes[str(int(created))]
         touched_boxes = sorted({int(n) for n in restores} | ({box} if box is not None else set()) | ({to_box} if to_box is not None else set()))
-        inventory._log(SECTIONS_MOVE_UNDONE, None, move=move_id, box=box, to_box=to_box, touched=touched_boxes)
+        inventory._log(SECTIONS_MOVE_UNDONE, None, move=move_id, box=box, to_box=to_box, touched=touched_boxes, stood=stood)
         rows = [_box_row(inventory, n) for n in touched_boxes if inventory.box(n) is not None]
     return {"move": move_id, "undone": True, "boxes": rows}
 
@@ -13374,21 +13382,28 @@ def do_open_section(box: int, payload: dict) -> dict:
     return body
 
 
-def _states_before_moves(box: int) -> List[dict]:
-    """Box `box`'s saved state from before each move since a box of that number was deleted."""
+def _past_states(box: int) -> List[dict]:
+    """Where box `box`'s cards stood before the writes that took them from there, since a box
+    of that number was last deleted: each `{sections, keys, at}`. Read from a move's own
+    before-state, and from the `stood` of a capture undone, a removal or a move's undo."""
     store = Store()
     since = next(
         (e.get("at", "") for e in store.named_events(BOX_DELETED) if e.get("box") == box), ""
     )
     states = []
-    for event in store.named_events(SECTIONS_MOVED):
-        if event.get("at", "") < since:
-            continue
-        undo = event.get("undo") or {}
-        states.append((undo.get("boxes") or {}).get(str(box)))
-        states.append(undo.get("src") if event.get("box") == box else None)
-        states.append(undo.get("dst") if event.get("to_box") == box else None)
-    return [state for state in states if state]
+    for name in (SECTIONS_MOVED, SECTIONS_MOVE_UNDONE, master.MOVE_UNDONE, REMOVED):
+        for event in store.named_events(name):
+            at = event.get("at", "")
+            if at < since:
+                continue
+            found = [state for state in event.get("stood") or [] if state.get("box") == box]
+            if name == SECTIONS_MOVED:
+                undo = event.get("undo") or {}
+                found.append((undo.get("boxes") or {}).get(str(box)))
+                found.append(undo.get("src") if event.get("box") == box else None)
+                found.append(undo.get("dst") if event.get("to_box") == box else None)
+            states.extend({**state, "at": at} for state in found if state)
+    return states
 
 
 def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dict:
@@ -13410,26 +13425,27 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
             HTTPStatus.BAD_REQUEST, "div_required",
             "Name the divider to take out, as ?div=<its key> from the answer that added it.",
         ) from None
-    # THE EVENT THAT WROTE THE CURRENT LAYOUT, so an undeclared box goes back to `[]`
-    # (`Inventory.close_section` checks that it matches before it uses it).
-    # AN UNREADABLE LOG IS A NAMED REFUSAL, never a 500 (the review's fifth finding). U can
-    # only prove S added the divider from this line, so without it nothing is taken out.
-    try:
-        made = next(
-            (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
-        )
-        moved_from = _states_before_moves(box) if leaving else None
-    except (files.StoreError, OSError, ValueError, sqlite3.Error):
-        raise BadRequest(
-            HTTPStatus.SERVICE_UNAVAILABLE, "history_unreadable",
-            "The store's history could not be read, so the divider stays. Try again.",
-        ) from None
     with Store().write() as snapshot:
         inventory = snapshot.inventory
         if inventory.box(box) is None:
             raise BadRequest(HTTPStatus.NOT_FOUND, "box_not_found", f"No box {box}.")
+        # READ UNDER THE WRITE LOCK: a move that lands before the lock is in the history read.
+        # `made` is the event that wrote the current layout, so an undeclared box goes back to
+        # `[]` (`Inventory.close_section` checks that it matches before it uses it).
+        # AN UNREADABLE LOG IS A NAMED REFUSAL, never a 500 (the review's fifth finding). U can
+        # only prove S added the divider from this line, so without it nothing is taken out.
         try:
-            inventory.close_section(box, key, made, moved_from)
+            made = next(
+                (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
+            )
+            past = _past_states(box) if leaving else None
+        except (files.StoreError, OSError, ValueError, sqlite3.Error):
+            raise BadRequest(
+                HTTPStatus.SERVICE_UNAVAILABLE, "history_unreadable",
+                "The store's history could not be read, so the divider stays. Try again.",
+            ) from None
+        try:
+            inventory.close_section(box, key, made, past)
         except master.DividerBuiltOn as exc:
             raise BadRequest(HTTPStatus.CONFLICT, "divider_built_on", str(exc)) from None
         return _box_row(inventory, box)

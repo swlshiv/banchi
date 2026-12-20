@@ -1564,7 +1564,7 @@ export function CaptureScreen() {
       /** A normal no-op (an empty section), drawn quiet rather than as an error. */
       quiet?: boolean
       /** The empty last section a box change took out, and the box it was in (D10).
-       *  `back` is false where `S` there would refuse. */
+       *  `back` is true only where `S` there would put it back. */
       removed?: { section: number; box: string; back: boolean }
     }) | null
   >(null)
@@ -2430,7 +2430,7 @@ export function CaptureScreen() {
    *  only that the last section holds nothing; whether a card EVER stood there is the store's
    *  answer, so every refusal is silent and the section stays. */
   const dropEmptyLastSection = useCallback(
-    async (left: BoxRecord) => {
+    async (left: BoxRecord, to: number) => {
       const spans = left.sections_detail ?? []
       const last = spans[spans.length - 1]
       if (spans.length < 2 || last === undefined || last.count !== 0 || last.name !== null) return
@@ -2454,6 +2454,15 @@ export function CaptureScreen() {
         rememberSectionPick(key, { ...stored, token: record.layout_token ?? null })
       // Back on that box before the answer: the pick on screen may still name what went.
       if (boxNowRef.current === left.box) setSelectedDiv((pick) => (pick === div ? null : pick))
+      // A later box change took the operator elsewhere: this note is not about that box.
+      if (boxNowRef.current !== to && boxNowRef.current !== left.box) return
+      // `S` on a return goes after the restored pick, so it puts the section back only when
+      // that pick is the last one, and it refuses while that one holds nothing.
+      const now = record.sections_detail ?? []
+      const end = now[now.length - 1]
+      const kept = storedSectionPicks()[key]
+      const earlier =
+        kept !== undefined && pickVerdict(kept, now, record.layout_token) === 'fresh' && kept.div !== end?.div
       setSectionNote({
         done: false,
         quiet: true,
@@ -2464,12 +2473,11 @@ export function CaptureScreen() {
         removed: {
           section: last.section,
           box: captureBoxLabel(left.box, left.name),
-          // `S` refuses while the section now last holds nothing.
-          back: (record.sections_detail?.at(-1)?.count ?? 0) > 0,
+          back: !earlier && (end?.count ?? 0) > 0,
         },
       })
     },
-    [sectionPickKey],
+    [pickVerdict, sectionPickKey],
   )
 
   /*  THE ID IS TAKEN AT THE PICK, AND THE PICK IS THE ONLY PLACE IT CAN BE TAKEN (D145). The
@@ -2485,7 +2493,7 @@ export function CaptureScreen() {
       setSectionNote(null)
       // Not with a photo still saving: its card may be bound for that last section.
       const left = value === box || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
-      if (left !== undefined) void dropEmptyLastSection(left)
+      if (left !== undefined) void dropEmptyLastSection(left, value)
       setBox(value)
       setBoxBid(bid)
       setRecency(touchBox(value))

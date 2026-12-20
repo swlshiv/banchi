@@ -2272,6 +2272,18 @@ class Inventory:
             sections[at]["slots"].append(index)
         return sections
 
+    def standing(self, keys: Sequence[str]) -> List[dict]:
+        """Where the records at `keys` stand now, one `{box, sections, keys}` state per record:
+        the shape `_stood_behind` reads. A write that takes a record out of its place logs
+        this as `stood` first, or nothing says afterwards which divider it was behind."""
+        out = []
+        for key in keys:
+            card = self.cards[key]
+            entry = self.box(card.box)
+            sections = list(entry.layout()) if entry is not None else []
+            out.append({"box": int(card.box), "sections": sections, "keys": {key: card.order_key}})
+        return out
+
     def _key_of(self, box, index) -> float:
         return float(self.cards[position_key(box, index)].order_key)
 
@@ -3345,9 +3357,10 @@ class Inventory:
             transplant, box=card.box, index=card.index, moved_to=None,
             moved_from=card.moved_from, order=card.order,
         )
+        stood = self.standing([new_key])
         del self.cards[new_key]
         self.cards[key] = restored
-        self._log(MOVE_UNDONE, new_key, moved_back_to=key, run=restored.run)
+        self._log(MOVE_UNDONE, new_key, moved_back_to=key, run=restored.run, stood=stood)
         self._log(str(restored.state), key, moved_back_from=new_key, run=restored.run)
         return restored, new_key
 
@@ -3946,9 +3959,12 @@ class Inventory:
         `div`, or `[]` where that is `[1]`. Otherwise the layout less `div` is written.
 
         LEAVING THE BOX (D10, "Leaving a box drops an empty last section no card was ever
-        in") is on when `leaving` is a list, and asks more. The divider must be the last one,
-        unnamed, with no record of any state behind it. `leaving` holds the box's saved state
-        from before each move: a move inside one box leaves no record where the card stood.
+        in") is on when `leaving` is a list, and asks more. The divider must be the last one
+        and unnamed, with no record behind it now and none in `leaving`. `leaving` holds the
+        states the history kept of cards that have since gone from where they stood (`standing`
+        for a capture undone, a removal or a move's undo, and a move's own before-state), each
+        with its event's `at`. Where `made` proves when S added `div`, a state from before then
+        belongs to an earlier divider of the same key and is not counted.
         """
         entry = self.ensure_box(number)
         layout = list(entry.layout())
@@ -3958,12 +3974,17 @@ class Inventory:
         want = as_order(div)
         before = layout_before_s(made, layout, want)
         if leaving is not None:
+            since = str(made.get("at") or "") if before is not None else ""
             if (
                 len(layout) < 2
                 or float(layout[-1]) != float(want)
                 or entry.section_names.get(divider_key(want))
                 or self.layout_of(entry.box)[-1]["slots"]
-                or any(_stood_behind(state, float(want)) for state in leaving)
+                or any(
+                    _stood_behind(state, float(want))
+                    for state in leaving
+                    if str(state.get("at") or "") >= since
+                )
             ):
                 raise DividerBuiltOn(f"The divider stays in {title}.")
             return self.set_sections(entry.box, before if before is not None else layout[:-1])
