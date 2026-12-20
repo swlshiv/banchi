@@ -1098,6 +1098,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   matchProblemSignedOut(detail.match_problem.code) ? (
                     <SignInNotice
                       signIn={matchSignIn}
+                      compact={false}
                       className="run-match-problem"
                       title="The TCGplayer sign-in has expired, so the cards were not matched."
                       code={detail.match_problem.code}
@@ -1333,6 +1334,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     {fetchExpired !== null ? (
                       <SignInNotice
                         signIn={fetchSignIn}
+                        compact={false}
                         title="The TCGplayer sign-in has expired, so the export was not fetched."
                         code={fetchExpired.code}
                         detail={fetchExpired.message}

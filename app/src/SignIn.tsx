@@ -244,7 +244,8 @@ export function SignInNotice({
   readonly className?: string
 }) {
   const { phase, off } = signIn
-  const shared = { compact, className }
+  /* A sheet is narrow: the compact grid would squeeze the sentence to a word a line. */
+  const shared = { compact: compact && !sheet, className }
 
   if (phase.kind === 'done') {
     const { answer } = phase

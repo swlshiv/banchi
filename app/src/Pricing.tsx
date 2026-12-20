@@ -3757,7 +3757,7 @@ export function Pricing() {
         failure={liveFailure}
         signInRefusal={
           liveExpired === null ? null : (
-            <SignInNotice signIn={signIn} title={LIVE_EXPIRED} code={liveExpired.code} detail={liveExpired.message} />
+            <SignInNotice signIn={signIn} title={LIVE_EXPIRED} code={liveExpired.code} detail={liveExpired.message} compact={false} />
           )
         }
         cheap={cheapRows.length}
