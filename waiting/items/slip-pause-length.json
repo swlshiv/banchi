@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T20:11:00-06:00",
+  "closed": "2026-12-19T20:15:00-06:00",
   "context": "Goal: You are reminded to start a section without being interrupted mid-stack.\nProblem (goal): the pause length is not chosen, and it decides whether the question helps or nags.\nBased on (notes): the asking session assumes a half-minute pause means you stopped feeding cards.\nDeparts from: Capture never asks about a new section \u2014 adds a line after more than 10 cards and a pause.\nWaiting on: the slip fixes wait on your answer; the asking session builds nothing until then.",
   "home": "step capture-and-sale-slips",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "2 minutes"
     }
   ],
-  "status": "open",
-  "title": "How long a pause should come before Capture asks about a new section?",
-  "why": "It asks early enough to act on."
+  "status": "closed",
+  "title": "Pause before asking: you said 10 seconds",
+  "why": "You answered 10 seconds in the asking session's chat at 20:19 CST Dec 19; this replaces its earlier 30."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T20:11:00-06:00",
+  "closed": "2026-12-19T20:20:00-06:00",
   "context": "Goal: Nothing you no longer have stays listed.\nProblem (money): the listing stays up after such a sale, and the current check covers only cards with no box.\nBased on (notes): the asking session read the reconcile command: its list covers only cards with no box.\nDeparts from: a command lists cards with no box \u2014 lists every sold or retired card still listed on a screen.\nWaiting on: the slip fixes wait on your answer; the asking session builds nothing until then.",
   "home": "step capture-and-sale-slips",
   "kind": "decision",
@@ -41,7 +42,7 @@
       "label": "Offer a take-off on each sale"
     }
   ],
-  "status": "open",
-  "title": "How should cards sold or retired outside an order come off your listings?",
-  "why": "It fixes the gap and keeps your existing rule."
+  "status": "closed",
+  "title": "Sold cards still listed: withdrawn, already ruled",
+  "why": "Withdrawn: you asked in chat if this was settled, and it was. A sale in the app never lowers the listing; a session clears the excess."
 }
