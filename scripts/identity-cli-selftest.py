@@ -38,6 +38,9 @@ WHAT THIS PROVES, the lane's own "done when" line (§11's table):
      sent, and a second join re-binds nothing.
   7. A human's answer survives its own send: the next join still places the card.
   8. `banchi emit` binds a card its join left unbound.
+  9. A card identified before reads were stored (identity and confidence, no `read_*`) keeps
+     its match through a join bind: a second `join --keys` still matches it and queues no
+     `identification_failed`. The bind keeps the read that the identity would otherwise lose.
 
 NO SQLITE FOR CASE 2 (record_identification/`_read_disputes_for`) — pure `Inventory`/`Skus`
 objects in memory, `scripts/identity-store-selftest.py`'s own style, because that is what is
@@ -85,7 +88,7 @@ def ok(condition: bool, label: str, detail: str = "") -> None:
         print(f"  ok     {label}")
     else:
         FAIL += 1
-        print(f"  FAIL   {label}")
+        print(f"FAIL   {label}")
         if detail:
             for line in str(detail).splitlines()[:8]:
                 print(f"         {line}")
@@ -555,6 +558,40 @@ def _case_8_emit_binds_an_unbound_card() -> None:
            (card.sku, card.bound_by))
 
 
+# --------------------------------------------------------------------------------- case 9
+
+
+def _case_9_legacy_identity_keeps_its_match_through_a_bind() -> None:
+    print("\n-- 9. a card identified before reads were stored keeps its match through a bind --")
+    with _isolated_home():
+        _capture(1)
+        key = master.position_key(BOX, 1)
+        export = tcgcsv.read_export(SOURCE_FIXTURE)
+        export_path = runs.create("identity-cli-legacy").path("export.csv")
+        tcgcsv.write_csv(export_path, export.header, export.rows)
+        # Identity and confidence, no `read_*` fields: the shape a card had before reads were stored.
+        with Store().write() as writable:
+            card = writable.inventory.cards[key]
+            card.name, card.number, card.printed_total = DUNSPARCE_NAME, DUNSPARCE_NUMBER, "159"
+            card.confidence, card.detected_finish = "high", "normal"
+            card.state = master.IDENTIFIED
+        legacy = Store().read().inventory.cards[key]
+        ok(legacy.state == master.IDENTIFIED and legacy.read_name is None,
+           "the fixture is an IDENTIFIED card with no stored read", (legacy.state, legacy.read_name))
+
+        first = _command("join", "--keys", key, "--export", str(export_path))
+        ok("SKUs matched: 1" in first, "the first join matches the legacy card", first)
+        bound = Store().read().inventory.cards[key]
+        ok(bound.sku == DUNSPARCE_SKU, "the first join binds the legacy card's SKU", bound.sku)
+
+        second = _command("join", "--keys", key, "--export", str(export_path))
+        ok("SKUs matched: 1" in second, "a second join still matches the bound legacy card", second)
+        queued = Store().read().review.entries.get(key)
+        ok(queued is None or queued.reason != routing.IDENTIFICATION_FAILED,
+           "a second join queues no identification_failed",
+           None if queued is None else queued.reason)
+
+
 # ------------------------------------------------------------------------------------- main
 
 
@@ -570,6 +607,7 @@ def main() -> int:
     _case_6_join_binds_without_emit()
     _case_7_a_sent_answer_is_still_an_answer()
     _case_8_emit_binds_an_unbound_card()
+    _case_9_legacy_identity_keeps_its_match_through_a_bind()
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
