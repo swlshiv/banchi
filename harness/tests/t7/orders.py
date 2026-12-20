@@ -123,44 +123,40 @@ def _stages(inventory) -> str:
 
 
 def check_committed_copies_are_the_oldest(checks: Checks) -> None:
-    """The copies held back as already-at-TCGplayer are the OLDEST CAPTURES, not the first box.
+    """Tonight's copy is one unsent copy of the SKU, and the backstock run must offer it.
 
-    THE OPERATOR'S OWN SHAPE, 2026-09-11, and the reason this case exists rather than a
-    tidier one: their backstock is box 3 and tonight's capture is box 1. `_committed_keys`
-    picked out of `copies_on_hand`, which answers in BOX-WALK order, so box 1 sorted first
-    and the copies photographed an hour ago were marked as the ones TCGplayer already holds.
-    The older backstock stayed uncommitted — and no run is joining box 3, so nobody could
-    list it either. **52 of run `2026-09-11-box1-01`'s 119 matched SKUs offered zero copies
-    and 59 real cards were stranded**, under the sentence *"Every copy in this run is already
-    listed or has left the box."* The operator's words were that this is *"just not
-    true/possible"*.
+    Copies of one SKU are a fungible pool (D212, D147). Three copies on hand and two out leave
+    one unsent, and that one unsent copy is the offer, whichever box holds the oldest capture.
+    The old rule spent the two sent copies on the two OLDEST captures, so with the backstock
+    captured first the backstock run had nothing left to offer, and the copy photographed tonight
+    stood in for a copy sent last week.
 
-    SO THE FIXTURE INVERTS THE TWO ORDERS DELIBERATELY: the LOWER-numbered box is the NEWER
-    capture. A case where box order and capture order agree passes under either rule and
-    proves nothing — which is how the old order survived every emit case in this file.
+    THE TWO ORDERS. `check_committed_copies_are_the_oldest` runs the same history twice. With the
+    backstock older, the offer is the case that was wrong. With tonight's copy older, the offer
+    was already right and is the control. The offer has to be one copy in both.
 
-    AND TONIGHT'S COPY IS STAMPED BY A REVIEW ANSWER, WHICH IS NOT DECORATION. `copies_on_hand`
-    selects on `card.sku`, so a copy the store has not stamped is invisible to it, can never be
-    committed, and is offerable whatever the order — a fixture that stamps the new copy by
-    EMITTING it is therefore blind to this defect, and the first draft of this case was, passing
-    under the old order. The operator's box 1 has never been emitted: its manifest carries no
-    `emitted` key, and **158 `answered` events** stamped those SKUs. D59 names the mechanism in
-    passing — *"a review answer stamps a SKU without sending anything"* — and that is precisely
-    the copy this defect strands.
+    TONIGHT'S COPY IS STAMPED BY A REVIEW ANSWER, WHICH IS NOT DECORATION. Its SKU comes from the
+    answer, and it is never sent, so it is the copy a fixture must not leave unstamped.
 
-    THE STAMPS ARE WRITTEN, NOT WAITED FOR. `master.now()` is millisecond-resolution and
-    captures in a loop can share a millisecond, which would leave the tie broken by
-    `(box, index)` — the very order under test — and the case would go green for the wrong
-    reason on a fast machine and red on a slow one. Writing them states the premise instead.
+    THE STAMPS ARE WRITTEN, NOT WAITED FOR. `master.now()` is millisecond-resolution and captures
+    in a loop can share a millisecond, which would leave the order to a tie-break. Writing the
+    stamps states the order under test instead.
 
-    Its own isolated home, this file's own lesson yet again: it emits, which writes `pushed`
-    counts that `check_listing_commands` and `check_cli_seams` assert over their own fixtures.
+    Its own isolated home for each order, since it emits and writes `pushed` counts.
     """
     checks.note("")
-    checks.note("COMMITTED COPIES — the oldest captures back the claim, not the lowest box")
+    checks.note("UNSENT POOL — the backstock run offers the unsent copy, whichever capture is older")
+    for tonight_older in (False, True):
+        _backstock_then_tonight(checks, tonight_older=tonight_older)
 
+
+def _backstock_then_tonight(checks: Checks, *, tonight_older: bool) -> None:
+    """One history: backstock in box 3 sent, tonight's copy in box 1 answered and not sent."""
     backstock = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")]
     tonight = [(1, 1, "Dunsparce", "120", "normal")]
+    older = ("2026-09-01T10:00:00.000+00:00", "2026-09-01T10:00:01.000+00:00")
+    newer = ("2026-09-11T22:38:00.000+00:00", "2026-09-11T22:38:01.000+00:00")
+    backstock_at, tonight_at = (newer, older[0]) if tonight_older else (older, newer[0])
 
     with isolated_home():
         # Captured in real order too — box 3 first — so the fixture is not relying on the
@@ -171,9 +167,9 @@ def check_committed_copies_are_the_oldest(checks: Checks) -> None:
 
         with Store().write() as writable:
             for key, stamp in (
-                (master.position_key(3, 1), "2026-09-01T10:00:00.000+00:00"),
-                (master.position_key(3, 2), "2026-09-01T10:00:01.000+00:00"),
-                (master.position_key(1, 1), "2026-09-11T22:38:00.000+00:00"),
+                (master.position_key(3, 1), backstock_at[0]),
+                (master.position_key(3, 2), backstock_at[1]),
+                (master.position_key(1, 1), tonight_at),
             ):
                 writable.inventory.cards[key].captured_at = stamp
 
@@ -231,29 +227,20 @@ def check_committed_copies_are_the_oldest(checks: Checks) -> None:
             "could not be wrongly committed and the defect would be unreachable from here",
         )
 
-        # --- the claim is spent on the OLDER copies --------------------------------------
-        inventory = Store().read().inventory
+        # --- the backstock run offers the pool's unsent copy ---------------------------------
+        # Joined again, not emitted: the join writes the offer a press on box 3 would send.
+        # Three on hand and two out leave one copy unsent, and it is the same copy whichever
+        # capture is older, so the offer does not move with the stamps.
+        command(checks, "join", str(first.directory), "--export", str(export))
+        table = json.loads(first.path(runs.PRICING).read_text())
+        offer = {row["sku"]: row["add_to_quantity"] for row in table["skus"]}.get(DUNSPARCE_SKU, 0)
         checks.equal(
-            [c.key for c in inventory.copies_on_hand(DUNSPARCE_SKU)],
-            ["1/1", "3/1", "3/2"],
-            "and all three copies are on hand in BOX-WALK order, tonight's first — which is "
-            "the list the claim used to be spent down",
-        )
-        copies_out, _ = resolve._copies_out(inventory, {})
-        committed = resolve._committed_keys(inventory, copies_out)
-        checks.equal(
-            sorted(committed),
-            ["3/1", "3/2"],
-            "THE TWO COPIES THAT BACK THE CLAIM ARE THE TWO OLDEST CAPTURES. Box-walk order "
-            "spent it on `1/1` and `3/1` — a copy photographed tonight standing in for one "
-            "sent last week, which is a thing causality forbids: an emit walks the run's "
-            "own positions, so a card captured after that emit was in no file it wrote",
-        )
-        checks.ok(
-            master.position_key(1, 1) not in committed,
-            "and TONIGHT'S copy is NOT among them, which is the whole defect: committed is "
-            "subtracted per-run by `SkuMatch.uncommitted_positions`, so marking the new "
-            "copy as held is what left the run in front of the operator with nothing to send",
+            offer,
+            1,
+            "THE BACKSTOCK RUN OFFERS THE ONE UNSENT COPY. Three on hand, two out: the offer "
+            "is the pool's unsent count, not the copies left after the oldest captures were "
+            f"marked sent. Tonight's copy is {'older' if tonight_older else 'newer'} than "
+            "the backstock here",
         )
 
         # --- and the run in front of the operator can list it -----------------------------
