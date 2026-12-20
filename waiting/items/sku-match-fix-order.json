@@ -1,7 +1,7 @@
 {
   "added": "2026-12-19T22:36:00-06:00",
+  "closed": "2026-12-19T22:39:00-06:00",
   "context": "Goal: Copies of a card combine at match time without ever listing more than you hold.\nProblem (money): correcting an unsent copy can release a sent copy's listed count, so the earlier statement that listings never pass your copies was wrong.\nBased on (notes): the asking session reports a review found this; this session did not read the code.\nDeparts from: correcting or undoing a card with an ID releases or keeps the listed count by the ID alone \u2014 it releases only when too few copies would remain.\nWaiting on: the merge of PR 1222 waits on your answer; you also have the question in that session's chat.",
-  "holds": "The merge of the match-time ID fix, PR 1222, waits on your answer.",
   "home": "step sku-at-match-time",
   "kind": "decision",
   "n": 290,
@@ -42,7 +42,7 @@
       "label": "Hold it for the whole pool change"
     }
   ],
-  "status": "open",
-  "title": "Fix the listed count inside PR 1222, or hold it for the whole pool change?",
-  "why": "It closes the over-listing path without waiting for the larger change."
+  "status": "closed",
+  "title": "Listed count fix: the session took option A",
+  "why": "Closed without your answer: the asking session took option A, fix the count inside PR 1222 before merge, after a refuter agreed. Say so in its chat to change it."
 }
