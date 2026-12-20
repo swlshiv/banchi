@@ -1693,7 +1693,9 @@
   /* Without anchor positioning: the top of the last-capture column, never narrower than 250px (`--cap-last-w`). */
   body:has(.capture-shell) .bn-toasts { position: absolute; top: var(--bn-2); right: var(--bn-6); bottom: auto; width: 250px; flex-direction: column; }
   @supports (anchor-name: --a) {
-    body:has(.capture-shell) .capture-frame-last { anchor-name: --capture-photo; }
+    /* No `body:has()` here: on an element the screen always draws, it makes every DOM change on the page
+       restyle the whole screen, which each capture pays for. The stack below exists only with a toast up. */
+    .capture-frame-last { anchor-name: --capture-photo; }
     body:has(.capture-shell) .bn-toasts {
       position: fixed;
       position-anchor: --capture-photo;
