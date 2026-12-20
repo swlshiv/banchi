@@ -2108,6 +2108,10 @@ def _group_answer_sent_copies(checks: Checks) -> None:
     with it, and one member's own undo gives its copy back. A group with one sent copy still live
     refuses as a whole and writes nothing: the passing member keeps its copy, its SKU and its
     queue entry, and gets no answer line.
+
+    TWO MEMBERS ON ONE OLD SKU share its pool (D147), so the release follows the copies, not the
+    order the members come in. With both copies sent, the group releases two. With one copy unsent,
+    the first member takes that copy and releases nothing, and the second releases the one sent copy.
     """
     checks.note("")
     checks.note("GROUP ANSWER OVER SENT COPIES — each old copy is released, or the group waits")
@@ -2203,6 +2207,75 @@ def _group_answer_sent_copies(checks: Checks) -> None:
         checks.ok(
             last_event("75/1").get("event") != "answered",
             "and the passing member has no answer line",
+        )
+
+    # Two members whose old copies are one SKU share its pool, so what each one releases
+    # follows the copies on hand, not the order the members are answered in.
+    with isolated_home():
+        _disputed_card(
+            77, "7500001", "7500011", reason=routing.FREE_READER_DISAGREES,
+            offers_disputed=False, pushed=2,
+        )
+        _disputed_card(
+            78, "7500001", "7500011", reason=routing.FREE_READER_DISAGREES,
+            offers_disputed=False,
+        )
+        inventory = Store().read().inventory
+        checks.equal(
+            (inventory.listings["7500001"].pushed, len(inventory.copies_on_hand("7500001"))),
+            (2, 2),
+            "scope: two copies of the shared old sku are on hand, and both are pushed",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_review_group_answer(
+                {"answers": [member(77, "7500011"), member(78, "7500011")]}
+            ),
+            "two members sharing a sent old sku answer as a group",
+        )
+        inventory = Store().read().inventory
+        checks.equal(
+            inventory.listings["7500001"].pushed,
+            0,
+            "both sent copies are released: pushed falls from two to none",
+        )
+        checks.equal(
+            (inventory.cards["77/1"].sku, inventory.cards["78/1"].sku),
+            ("7500011", "7500011"),
+            "and both cards carry the new sku",
+        )
+
+    # One copy of the shared old sku is unsent, and the card holding it is not in the group.
+    # The first member takes the unsent copy and releases nothing; the second releases the one
+    # sent copy. Pushed falls from two to one, not to none.
+    with isolated_home():
+        _disputed_card(
+            79, "7600001", "7600011", reason=routing.FREE_READER_DISAGREES,
+            offers_disputed=False, pushed=2,
+        )
+        _disputed_card(
+            80, "7600001", "7600011", reason=routing.FREE_READER_DISAGREES,
+            offers_disputed=False,
+        )
+        _disputed_card(81, "7600001", "7600012", reason=routing.FREE_READER_DISAGREES)
+        inventory = Store().read().inventory
+        checks.equal(
+            (inventory.listings["7600001"].pushed, len(inventory.copies_on_hand("7600001"))),
+            (2, 3),
+            "scope: three copies of the shared old sku are on hand, two of them pushed, so one is unsent",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_review_group_answer(
+                {"answers": [member(79, "7600011"), member(80, "7600011")]}
+            ),
+            "two members sharing an old sku with one unsent copy answer as a group",
+        )
+        inventory = Store().read().inventory
+        checks.equal(
+            inventory.listings["7600001"].pushed,
+            1,
+            "one sent copy is released and the unsent one is taken, not released: pushed falls from two to one",
         )
 
 
