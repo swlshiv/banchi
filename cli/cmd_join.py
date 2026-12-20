@@ -237,8 +237,8 @@ def _bind_matched(writable, resolved) -> list:
     already has a SKU keeps it and its `bound_by`. A card that left is not identified, so it is skipped.
 
     The store can have changed since the join read it. A position that no longer holds the card the
-    join read (`cid`) is skipped. A card whose read now disagrees with the one matched is not bound;
-    its Review entry is returned."""
+    join read (`cid`) is skipped. A card whose newer read disagrees with the join is not bound; its
+    Review entry is returned (`cli/resolve.py` `newer_read_entry` holds the rule)."""
     disputed: list = []
     for game_join in resolved.joins.values():
         entry = games.get(game_join.game)
