@@ -76,6 +76,8 @@ A sale is the opposite case. `sold` is a state. The record stays, and the gap is
 
 ### Three owner rulings, each narrowing a line above
 
+The owner's pool ruling (D147) covers the listing bound in each of the three.
+
 1. **Mid-box delete with contiguous shift exists, bounded.** The rule "Nothing that renumbers may exist" is overruled for one case: deleting a junk capture mid-box. No higher-index card in that box may be sold, retired or moved. The cards behind it slide forward, as in a contiguous stack. The boundary keeps the old rule's reason alive. A sold or retired gap above the deleted index refuses (`renumber_blocked`). Shifting across it would close a gap that means something. A listed copy above is no gap and does not block: an import file holds a SKU and a quantity, never a position. Photos and sidecars are renamed in the same locked operation. A `renumbered` history event maps every old index to its new one, so the log stays true across the shift.
 
    The reason weakened with D58. The refusal stands anyway. The box already closes up over a departed card on every screen, so no gap is left for a shift to close. But this route moves the STORED index. The records it would move across are departures. Relaxing the refusal needs its own decision, not yet argued. The sentence the screen recites was corrected. A refusal that explains itself with something no one can check teaches an operator to read past it.

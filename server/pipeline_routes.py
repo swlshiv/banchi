@@ -3110,7 +3110,7 @@ class UnsentLedger(NamedTuple):
         if not mine:
             return 0
         pool = self.stamped.get(sku, set()) | mine
-        return min(len(mine), sendguard.room(self.held_out.get(sku, 0), len(pool)))
+        return min(len(mine), sendguard.unsent(self.held_out.get(sku, 0), pool))
 
 
 def _run_live_by_sku(
@@ -3217,8 +3217,8 @@ def _unsent_ledger(
     IT IS `cli/resolve.py`'s OWN FUNCTIONS AND NOT A RESTATEMENT OF THEM. `_live_by_sku`
     reads each run's recorded export the way `load` reads it and keeps the NEWEST reading of
     a SKU across every file, which is D87's rule; `_copies_out` answers what TCGplayer holds
-    per SKU off that reading and the store's own; `pipeline/sendguard.py:on_hand_keys` and
-    `room` take that off the copies on hand, as `SkuMatch.unsent` does (D147). A copy in a
+    per SKU off that reading and the store's own; `pipeline/sendguard.py:unsent` takes that off
+    the copies `on_hand_keys` names, as `SkuMatch.unsent` does (D147). A copy in a
     TERMINAL state is off the pool by the same arm `load` uses for one. Nothing here is a third
     implementation of the claim, which is what would have let the two figures drift again.
 

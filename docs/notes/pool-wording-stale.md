@@ -1,0 +1,1 @@
+- pool-wording-stale: after the pool change (D147), the GLOSSARY.md term "Counted as listed" and the box panel text "Cards believed live at TCGplayer" (`app/src`) no longer say what the figure is (on-hand copies a box delete would leave short), and undoing several captures in one press can now stop partway once a SKU has no unsent copy.

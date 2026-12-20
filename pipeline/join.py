@@ -2296,7 +2296,7 @@ class SkuMatch:
         if self.pool_keys is None:
             return len(self.uncommitted_positions)
         gone = {f"{p.box}/{p.index}" for p in self.committed_positions}
-        return sendguard.room(self.copies_out, len(self.pool_keys - gone))
+        return sendguard.unsent(self.copies_out, self.pool_keys - gone)
 
     @property
     def sendable(self) -> int:

@@ -110,7 +110,7 @@ The owner ruled that the cap was meant as a gentle heads-up to list four by defa
 
 **Excluding the committed ones loses nothing.** A copy committed by having LEFT is not this command's to relabel.
 
-**Idempotence is untouched.** It lives in `cli/resolve.py` `unsent_counts`, which takes the `Listing` counts off the copies on hand and never asks which card was sent. Widening what gets stamped cannot change what gets pushed. D54's rule that a re-emit adds and never subtracts still holds.
+**Idempotence is untouched.** It lives in `pipeline/sendguard.py` `unsent`, which takes what the `Listing` counts say is out off the copies on hand and never asks which card was sent. Widening what gets stamped cannot change what gets pushed. D54's rule that a re-emit adds and never subtracts still holds.
 
 **What it recovers is small today and structural from here.** Three cards on the owner's store, Rengar's backstock. Only two runs were ever emitted, and only one SKU in them holds more copies than the cap. Of the 715 records, 502 carry `sku: null`. They are overwhelmingly not this gap: **498 of them are box 2, whose run was joined and never emitted.** That is a different gap with a different remedy.
 

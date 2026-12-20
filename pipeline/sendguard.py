@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Collection, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from pipeline import tcgcsv
 from store import master, postings
@@ -140,9 +140,14 @@ def on_hand(
 
 
 def room(live: int, held: int) -> int:
-    """The copies a send may still add: what is on hand, less what TCGplayer already holds.
-    With `copies_out` in place of `live` it is the SKU's unsent count (D147)."""
+    """The copies a send may still add: what is on hand, less what TCGplayer already holds."""
     return max(0, int(held) - max(0, int(live)))
+
+
+def unsent(copies_out: int, keys: Collection[str]) -> int:
+    """THE ONE HOME OF THE UNSENT COUNT (D147): one SKU's copies on hand less `copies_out`.
+    `keys` are those copies' position keys, as the caller gathered them (`on_hand_keys`)."""
+    return room(copies_out, len(keys))
 
 
 def trims(

@@ -755,7 +755,7 @@ def _copies_out(
     and, beside it, the `live` figure that answer was computed from.
 
     ONE NUMBER, AND THAT IS THE WHOLE OF D59. It is per SKU and global: the unsent count
-    (`unsent_counts`, D147) is the copies on hand less this figure, and
+    (`pipeline/sendguard.py:unsent`, D147) is the copies on hand less this figure, and
     `pipeline/join.py:SkuMatch.add_to_quantity` spends the cap against it. A figure taken off one
     box's positions would enforce the cap once per box.
 
@@ -952,7 +952,7 @@ def unsent_counts(
     by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
     skus: Optional[Iterable[str]] = None,
 ) -> Dict[str, Pool]:
-    """THE ONE HOME OF THE UNSENT COUNT: per SKU, copies on hand less `copies_out` (D147).
+    """Per SKU, off the store: the copies on hand, `copies_out`, and `sendguard.unsent` of the two.
 
     `matched` is SKU -> the positions an act matched to it that the store may not have stamped
     (`pipeline/sendguard.py:on_hand_keys`). `skus` scopes the answer to those SKUs with indexed
@@ -970,7 +970,7 @@ def unsent_counts(
             by_sku.get(sku, ()), inventory.cards, matched.get(sku, ()), sku
         )
         held = out.get(sku, 0)
-        pools[sku] = Pool(frozenset(keys), held, sendguard.room(held, len(keys)))
+        pools[sku] = Pool(frozenset(keys), held, sendguard.unsent(held, keys))
     return pools
 
 

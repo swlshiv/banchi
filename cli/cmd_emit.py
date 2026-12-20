@@ -328,7 +328,7 @@ def _pool_rooms(inventory, matches_by_sku) -> Dict[str, int]:
                 key = inventory.cards.get(key).moved_to or key
             keys.append(key)
         here = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, keys, sku)
-        rooms[sku] = sendguard.room(match.copies_out, len(here))
+        rooms[sku] = sendguard.unsent(match.copies_out, here)
     return rooms
 
 
@@ -480,17 +480,17 @@ class SendClaimRefused(Exception):
 
 
 def _listing_basis() -> dict:
-    """SKU -> (pushed, staged) as this press's plan will read them. Taken BEFORE the resolve.
+    """SKU -> (pushed, staged, live) as this press's plan will read them. Taken BEFORE the resolve.
 
     THE PLAN IS DECIDED OUTSIDE THE STORE LOCK and written inside it, so a second press can
-    finish deciding before the first has written. `cli/resolve.py:unsent_counts` reads these
-    two counts to decide how many copies are still unsent; if either moved between this read and
-    the write, the plan is over copies another press has already sent, and the write refuses
-    rather than count them twice. This is D174's "recompute inside the transaction", reduced to
-    the two figures the recompute would read.
+    finish deciding before the first has written. `cli/resolve.py:_copies_out` reads these
+    three counts to decide what is out; if one moved between this read and the write, the plan is
+    over copies another writer has already counted, and the write refuses rather than count them
+    twice. This is D174's "recompute inside the transaction", reduced to the three figures the
+    recompute would read.
     """
     listings = Store().read().inventory.listings
-    return {sku: (int(entry.pushed), int(entry.staged)) for sku, entry in listings.items()}
+    return {sku: (int(e.pushed), int(e.staged), int(e.live)) for sku, e in listings.items()}
 
 
 def _out(run_dir, name, args):
@@ -519,8 +519,8 @@ def _claim_or_refuse(writable, going, basis, args, priced=(), takes=()) -> None:
     stale = []
     for sku in sorted(set(going) | set(takes)):
         entry = writable.inventory.listings.get(sku)
-        now = (int(entry.pushed), int(entry.staged)) if entry is not None else (0, 0)
-        if now != basis.get(sku, (0, 0)):
+        now = (int(entry.pushed), int(entry.staged), int(entry.live)) if entry is not None else (0, 0, 0)
+        if now != basis.get(sku, (0, 0, 0)):
             stale.append(sku)
     if conflicts or stale:
         raise SendClaimRefused(conflicts, stale)
@@ -552,8 +552,8 @@ def _say_claim_refusal(refusal, args, say) -> None:
         )
     if refusal.stale:
         say(
-            f"REFUSING: another press sent {len(refusal.stale)} of these card(s) while this one "
-            f"was deciding: {', '.join(refusal.stale[:6])}. Press again to send what is left."
+            f"REFUSING: the listing counts of {len(refusal.stale)} of these card(s) moved while this "
+            f"one was deciding: {', '.join(refusal.stale[:6])}. Press again to send what is left."
         )
     if not getattr(args, "send_dir", None):
         say("The file written above was NOT counted as sent. Do not upload it.")
@@ -2024,7 +2024,7 @@ def _stamp_single(
         #
         # WHAT MUST NOT MOVE, and why this loop is worth reading twice: `pushed` is a
         # commitment that a CSV was written, `docs/GATES.md` records a real post-import
-        # re-emit that double-counted staged copies, and `cli/resolve.py:unsent_counts`
+        # re-emit that double-counted staged copies, and `pipeline/sendguard.py:unsent`
         # takes `pushed + staged` off the copies on hand — which is where this command's
         # idempotence actually lives. The bump below is gated on `emitted` and the stamp
         # above it is not.
@@ -2144,7 +2144,7 @@ def _stamp_single(
         if copies and match.sku in emitted:
             # Incremented, not set: two runs can push copies of one SKU, and the second
             # must not erase the first. Re-emitting the SAME run adds nothing because
-            # `cli/resolve.py` takes these counts off the copies on hand (`unsent_counts`),
+            # `pipeline/sendguard.py:unsent` takes these counts off the copies on hand,
             # so those copies are no longer `sendable` at all — the idempotence lives there
             # rather than in a special case here, and it is untouched by the stamp above:
             # that count reads the `Listing`, never which card was sent.
