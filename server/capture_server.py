@@ -1383,12 +1383,12 @@ LISTINGS_RELEASED = "listings_released"
 #                            that unknown.
 #   sku_correction_undone    the reversal: the new pair comes off, the old pair goes back on,
 #                            and `released` is given back to the old SKU's listing record.
-#                            Ground truth for "is there something to reverse" is the CARD
-#                            itself — its `sku`/`condition` must still match what the newest
-#                            `sku_corrected` line wrote — so unlike `stood_down` this pair
-#                            needs no `undone` flag riding one event name: a second undo, or
-#                            an undo after the card moved on again, finds no match and refuses
-#                            rather than reading a flag.
+#                            "Is there something to reverse" needs two things: the CARD's
+#                            `sku`/`condition` must still match what the newest `sku_corrected`
+#                            line wrote, and no `sku_correction_undone` line may sit above it.
+#                            The card alone is not enough: undone and then rebound to the
+#                            corrected SKU, it matches again, and a repeat undo would give the
+#                            released copy back twice.
 SKU_CORRECTED = "sku_corrected"
 SKU_CORRECTION_UNDONE = "sku_correction_undone"
 
@@ -9425,7 +9425,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
         # unless it has sold.
         released, old_sku = answered.get("released"), answered.get("old_sku")
         if isinstance(released, dict) and old_sku:
-            _give_back_unsold(
+            released = _give_back_unsold(
                 snapshot.inventory, old_sku, previous.get("condition"), released, answered.get("stamps")
             )
 
@@ -9492,11 +9492,11 @@ def _correction_event(events, key: str) -> Optional[dict]:
     """The newest `sku_corrected` line at this position, or None. D252.
 
     `_clearing_event`'s shape, narrowed to one event name. There is no companion event to
-    tell apart here the way `stood_down` and `answered` are: the ground truth for whether a
-    correction is still standing is the CARD itself — `_reverse_correction` checks that its
-    `sku`/`condition` still match what this line wrote — not a flag on a queue entry, because
-    a correction from `#/inventory` has no queue entry to carry one. So this scan answers one question
-    only: which correction, if any, would `{"undo": true}` be undoing.
+    tell apart here the way `stood_down` and `answered` are: whether a correction is still
+    standing is read off the CARD — `_reverse_correction` checks that its `sku`/`condition`
+    still match what this line wrote — and off a `sku_correction_undone` line above it, which
+    stops this scan. A correction from `#/inventory` has no queue entry to carry a flag. So this
+    scan answers one question only: which correction, if any, would `{"undo": true}` be undoing.
 
     A `renumbered` LINE THIS POSITION SITS ABOVE IS A HARD STOP, `_answer_before`'s rule and
     for the identical reason: the mid-box delete slides a DIFFERENT physical card into every
@@ -9798,11 +9798,12 @@ def _reverse_correction(box: int, index: int, cid) -> dict:
     `undo_too_late` (the corrected SKU is already out of this Mac — `_listing_hold`'s own
     guard, checked on the card exactly as `do_review_answer`'s reversal checks it).
 
-    THE GROUND TRUTH FOR "IS THERE SOMETHING TO REVERSE" IS THE CARD ITSELF, not a flag on an
-    event. `sku_corrected` carries no companion "undone" flag the way `stood_down` rides one
-    name in both directions, because there is no queue entry here whose `cleared_by_human` bit
-    could already answer the question. The card's own `sku`/`condition` matching the newest
-    correction line IS the answer, and it composes for free: a second correction on top, or a
+    "IS THERE SOMETHING TO REVERSE" IS READ OFF THE CARD AND THE LOG. `sku_corrected` carries
+    no companion "undone" flag the way `stood_down` rides one name in both directions, because
+    there is no queue entry here whose `cleared_by_human` bit could already answer the
+    question. The card's own `sku`/`condition` matching the newest correction line is the first
+    test, and `_correction_event` stops at a `sku_correction_undone` line, so a card rebound to
+    the corrected SKU after an undo cannot be undone a second time. The card test composes for free: a second correction on top, or a
     fresh answer, changes those fields, and this reversal then correctly finds nothing of ITS
     OWN to put back rather than guessing which of two corrections was meant.
 
