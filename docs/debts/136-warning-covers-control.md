@@ -1,8 +1,8 @@
 ---
-id:
+id: DEBT136
 title: No check fails when a warning covers a control
 ---
-## DEBT-warning-covers-control — No check fails when a warning covers a control
+## DEBT136 — No check fails when a warning covers a control
 
 **What.** No check fails when a floating warning covers a control, except on the Section row.
 

@@ -122,4 +122,5 @@ DEBT132 One byte that is not UTF-8 in .env stops every read of the file
 DEBT133 The live export follows a same-host redirect to plain http with the cookie
 DEBT134 No TCGplayer login-page sample tells a login page from a maintenance page
 DEBT135 The sign-in press has had no live run
+DEBT136 No check fails when a warning covers a control
 ```
