@@ -1,7 +1,7 @@
 {
   "added": "2026-12-19T21:44:00-06:00",
+  "closed": "2026-12-19T22:24:00-06:00",
   "context": "Goal: Ship the match-time ID fix without any copy being listed twice.\nProblem (money): a matched but never-sent older copy can now count as already listed, so re-sending an old batch can offer copies.\nBased on (notes): the asking session reports that the reviewer wants your acceptance before the merge; this session did not read the code.\nDeparts from: an unsent matched copy has no ID and never counts as already sent \u2014 it has an ID from match time and can count.\nWaiting on: the merge of PR 1222 waits on your answer; you also have the question in that session's chat.",
-  "holds": "The merge of the match-time ID fix, PR 1222, waits on your answer.",
   "home": "step sku-at-match-time",
   "kind": "decision",
   "n": 289,
@@ -42,7 +42,7 @@
       "label": "Fix the count first"
     }
   ],
-  "status": "open",
-  "title": "Merge the match-time ID fix now, or fix the sent-copy count first?",
-  "why": "It never offers more copies than you hold."
+  "status": "closed",
+  "title": "Match-time ID merge: you said merge, then pool",
+  "why": "You typed 'Merge, then pool' in the asking session's chat at 22:23 CST Dec 19."
 }
