@@ -293,6 +293,18 @@ def from_chrome(ctx: Ctx, *args: str) -> Tuple[int, str]:
     return session(ctx, "--chrome-dir", str(ctx.chrome), *args)
 
 
+def raised_code(call: Callable[[], object]) -> Tuple[str, str]:
+    """(code, message) of what `call` raises. A SessionProblem gives its code; any other exception gives
+    "raised <class>", so a crash fails an assert in the case instead of ending the run. A call that
+    returns gives ("returned", "")."""
+    try:
+        call()
+    except Exception as caught:
+        code = getattr(caught, "code", None)
+        return (code if isinstance(code, str) else f"raised {type(caught).__name__}"), str(caught)
+    return "returned", ""
+
+
 def written_header(ctx: Ctx) -> str:
     """The value on the `TCGPLAYER_STORE_COOKIE=` line of `.env`, read here without the product's parser."""
     for line in ctx.env.read_text("utf-8").splitlines():
@@ -407,14 +419,6 @@ def profile_flag_picks_by_name() -> None:
 
 @case("a4")
 def unreadable_chrome_folder_is_not_no_chrome() -> None:
-    def refusal_of(ctx: Ctx, folder: Path) -> Optional[Exception]:
-        """What `choose_profile` raises for `folder`, or None when it picks a profile."""
-        try:
-            ctx.tcg_session.choose_profile(folder)
-        except ctx.tcg_session.SessionProblem as problem:
-            return problem
-        return None
-
     @contextlib.contextmanager
     def locked(folder: Path):
         """`folder` at mode 000, so this run cannot list it. The mode comes back on exit."""
@@ -431,31 +435,30 @@ def unreadable_chrome_folder_is_not_no_chrome() -> None:
         finally:
             os.chmod(folder, mode)
 
-    with fixture(profiles=()) as empty:
-        control = refusal_of(empty, empty.chrome)
-    ok(
-        control is not None and control.code == "no_chrome",
-        "a Chrome folder that is missing still says no_chrome",
-        f"got {getattr(control, 'code', 'a profile')}",
-    )
-    control_text = str(control) if control is not None else ""
+    with fixture(profiles=()) as missing:
+        control_code, control_text = raised_code(lambda: missing.tcg_session.choose_profile(missing.chrome))
+    ok(control_code == "no_chrome", "a Chrome folder that is missing still says no_chrome", f"got {control_code}")
     clipboard = f"{TICKET}={TICKET_VALUE}; SessB={SESS_B}"
 
     with fixture() as ctx, locked(ctx.chrome):
-        problem = refusal_of(ctx, ctx.chrome)
-        code = problem.code if problem is not None else "a profile"
+        code, reason = raised_code(lambda: ctx.tcg_session.choose_profile(ctx.chrome))
         ok(code == "chrome_unreadable", "a Chrome folder this terminal cannot read is chrome_unreadable", f"got {code}")
         ctx.clipboard = clipboard
         _code, text = from_chrome(ctx)
         ok(ctx.clipboard_reads == 1, "without --profile the clipboard is read once", f"read {ctx.clipboard_reads} time(s)")
-        ok(problem is not None and str(problem) in text, "without --profile the run prints the unreadable reason", "")
+        ok(bool(reason) and reason in text, "without --profile the run prints the unreadable reason", "")
         ok(control_text not in text, "without --profile the run does not print the no-profile sentence", "")
 
     with fixture() as ctx, locked(ctx.chrome):
+        from cli import cmd_session
+
         ctx.clipboard = clipboard
         before = ctx.env.read_bytes()
         code, _text = from_chrome(ctx, "--profile", "person 1")
         ok(code == 2, "--profile with an unreadable Chrome folder exits 2", f"exit {code}")
+        args = types.SimpleNamespace(clipboard=False, chrome_dir=str(ctx.chrome), profile="person 1")
+        profile_code, _message = raised_code(lambda: cmd_session._source(args, lambda text: None))
+        ok(profile_code == "chrome_unreadable", "--profile carries chrome_unreadable, not another code", f"got {profile_code}")
         ok(ctx.clipboard_reads == 0, "--profile never reads the clipboard", f"read {ctx.clipboard_reads} time(s)")
         ok(not ctx.seen, "--profile sends no header to a host", f"{len(ctx.seen)} host call(s)")
         ok(ctx.env.read_bytes() == before, "the refused --profile run writes nothing", "")
