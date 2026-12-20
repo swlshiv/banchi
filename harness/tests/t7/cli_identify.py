@@ -1569,8 +1569,11 @@ def check_correct_answer_live_release(checks: Checks) -> None:
         )
 
     # The undo gives the released copy back up to the copies not sold (D59), and only once.
-    undo = lambda: capture_server.do_correct_answer(7, 1, {"undo": True, "cid": cid_at(7, 1)})
-    correct = lambda: capture_server.do_correct_answer(7, 1, {"sku": new_sku, "cid": cid_at(7, 1)})
+    def undo():
+        return capture_server.do_correct_answer(7, 1, {"undo": True, "cid": cid_at(7, 1)})
+
+    def correct():
+        return capture_server.do_correct_answer(7, 1, {"sku": new_sku, "cid": cid_at(7, 1)})
 
     with isolated_home() as home:
         _sent_wrong_card(home, 7, old_sku, pushed=1)
