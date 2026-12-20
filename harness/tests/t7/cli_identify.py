@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from decimal import Decimal
 from unittest import mock
 from pathlib import Path
@@ -2030,10 +2030,9 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
                     0,
                     f"{tag} scope: the old sku has no pushed copy before the undo",
                 )
-                try:
+                # A refused undo gives nothing back, and the check below accepts that.
+                with suppress(capture_server.BadRequest):
                     capture_server.do_review_answer(70, 1, {"undo": True, "cid": cid_at(70, 1)})
-                except capture_server.BadRequest:
-                    pass  # a refused undo gives nothing back, and the check below accepts that
                 inventory = Store().read().inventory
                 pushed_after = inventory.listings[disputed_sku].pushed
                 on_hand = len(inventory.copies_on_hand(disputed_sku))
@@ -2088,10 +2087,9 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
                     1,
                     f"{tag} scope: the old sku still has one pushed copy before the second undo",
                 )
-                try:
+                # A refused second undo gives nothing back, and the check below accepts that.
+                with suppress(capture_server.BadRequest):
                     capture_server.do_review_answer(71, 1, {"undo": True, "cid": cid_at(71, 1)})
-                except capture_server.BadRequest:
-                    pass  # a refused second undo gives nothing back, and the check below accepts that
                 checks.equal(
                     Store().read().inventory.listings[disputed_sku].pushed,
                     1,
