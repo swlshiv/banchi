@@ -125,12 +125,16 @@ takes the common variant. The budget bounds the rest.
   the sold row in its own place", "and the re-rank is what moves it — the same sale, with the order
   taken again", "a new search takes a new order, so the staleness never carries across answers" and
   "the control that re-ranks appearing moves no copy row".
-- A drawer in flight. `app/tests/stability.spec.ts` guards the held box and the held copies: "held
-  frame: switching the box holds the old box until its read lands" and "held frame: stepping to the
-  next card holds the copies until their read lands". The dimmed, `inert` and empty-sentence half is
-  unguarded. Its two cases in `app/tests/inventory.spec.ts` are skipped (DEBT30): "the copies list
-  holds while a new answer moves the walk to another drawer" and "a press to another drawer dims its
-  predecessor’s rows rather than drawing them as the new box’s, or drawing nothing".
+- A drawer in flight. `app/tests/stability.spec.ts` guards the held box and the held copies against
+  layout shift while a box switch or a card step waits on its read: "held frame: switching the box
+  holds the old box until its read lands" and "held frame: stepping to the next card holds the copies
+  until their read lands". Two cases in `app/tests/inventory.spec.ts` are skipped (DEBT30, the
+  copies-panel flash guard shelved by owner ruling). "the copies list holds while a new answer moves
+  the walk to another drawer" checks, frame by frame, that the copies never blank, never tear down and
+  never turn into a skeleton while a search moves the walk. So the never-blank half is unguarded for a
+  search. "a press to another drawer dims its predecessor’s rows rather than drawing them as the new
+  box’s, or drawing nothing" checks the dimmed, `inert` and empty-sentence half: the old rows stay drawn
+  and dimmed, the card is `inert`, and no false empty sentence shows. That half is unguarded.
 
 **NOT MECHANIZED:** the rule that a fix leaves the loaded screen unchanged. A machine cannot tell
 a loaded frame that changed from one that only loads differently.
