@@ -7,6 +7,7 @@ the order `CHECK_ORDER` runs them.
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 import hashlib
 import re
@@ -1254,6 +1255,29 @@ def check_queue_refresh_reading(checks: Checks) -> None:
                     "Read off the stale entry instead it would say `reverse_holo`, which "
                     "IS stocked, and the card would resolve to the wrong SKU",
                 )
+
+        # ---------------------- the printed set code is part of the card's reading too
+        # (D-printed-set-code). It goes through the store and comes back out of it, so the refresh
+        # reads what the store kept. It is passed only where the store takes it, so a build without
+        # the field fails these asserts by name, never with a TypeError.
+        capture_server.do_capture(capture_payload(1))
+        coded_key = master.position_key(1, 5)
+        code_kw = (
+            {"set_code": "VEN"}
+            if "set_code" in inspect.signature(master.Inventory.record_identification).parameters
+            else {}
+        )
+        coded = reading(5, name="Calm Rune", number="R02a", printed_total=None, **code_kw)
+        checks.equal(
+            getattr(Store().read().inventory.cards.get(coded_key), "read_set_code", "<absent>"),
+            "VEN",
+            "the store keeps the printed set code the paid read saw, and reads it back",
+        )
+        checks.equal(
+            getattr(coded, "set_code", "<absent>"),
+            "VEN",
+            "and the queue refresh hands the join the code the store kept",
+        )
 
 
 def check_remove_and_box_delete(checks: Checks) -> None:
