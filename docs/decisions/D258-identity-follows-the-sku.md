@@ -49,6 +49,8 @@ commit that assigns `sku`, `condition`, `name`, `number`, `printed_total`, `rari
 pinned two entries there, both `cli/cmd_cards.py`'s `_variants`. That press is now retired,
 as the spec's own plan said. It refuses, names `cards identity`, and writes nothing.
 
+**When the SKU is written (owner ruling).** A card's TCGplayer SKU is written when its match finishes, and cards the match already found are filled too. No listing file is needed, and nothing is counted as sent. The join's commit makes the write: `cli/cmd_join.py` `apply_join` binds, through `bind_sku`, each card the match found that has no SKU yet. The other writers are listed in `docs/specs/identity-follows-sku.md` §4.2.
+
 **`read_*` is evidence, and only evidence.** `read_name`, `read_number`, `read_printed_total`
 hold what the camera saw. They are written unconditionally, on every identification. They are
 never searched. They are never shown as the card's identity once a binding exists. Only the

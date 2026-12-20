@@ -1,0 +1,1 @@
+- resolve-two-writers-comment: The comment in `cli/resolve.py` `_resolve` says `sku` and `condition` come from exactly two writers. `cli/cmd_join.py` `_bind_matched` is a third, because the join's commit binds too.
