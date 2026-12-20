@@ -330,7 +330,7 @@ press only after his yes on that card and price. It never presses alone.
 ### Parked work
 
 None of this is on main. Commit `5a6721c10`, on a local branch only, holds the server flag, the
-receipt fields, the `repriceCard` client call and `harness/tests/t7/reprice_one.py`. No screen is built.
+receipt fields, the `repriceCard` client call and their checks. No screen is built.
 A mockup of the control is commit `15246ea2d`, also local only. It puts the Reprice
 button in `PriceFactsBlock` (`app/src/PriceFacts.tsx`), which both the product page and the sheet draw.
 
