@@ -79,15 +79,17 @@ export function stageOf(row: RunSummary): Stage {
   }
 }
 
+/** Did the automatic match stop because TCGplayer holds no good sign-in? */
+export function matchProblemSignedOut(code: string): boolean {
+  return code === 'tcg_session_expired' || code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed'
+}
+
 /** A match problem in two words, for the pill. The sentence is the detail panel's. */
 export function matchProblemLabel(code: string): string {
+  if (matchProblemSignedOut(code)) return 'Sign in again'
   switch (code) {
     case 'export_needs_set_hint':
       return 'Needs sets'
-    case 'tcg_session_expired':
-    case 'tcg_cookie_missing':
-    case 'tcg_cookie_malformed':
-      return 'Sign in again'
     default:
       return 'Match stopped'
   }
@@ -95,13 +97,10 @@ export function matchProblemLabel(code: string): string {
 
 /** The problem as one sentence and the one thing to do about it. */
 export function matchProblemTitle(code: string): string {
+  if (matchProblemSignedOut(code)) return 'The TCGplayer sign-in has expired. Sign in again, then try again.'
   switch (code) {
     case 'export_needs_set_hint':
       return 'Some cards need a set before they can be matched. Add the sets, then try again.'
-    case 'tcg_session_expired':
-    case 'tcg_cookie_missing':
-    case 'tcg_cookie_malformed':
-      return 'The TCGplayer sign-in has expired. Sign in again, then try again.'
     case 'tcg_unreachable':
       return 'TCGplayer did not answer, so the cards were not matched.'
     default:

@@ -148,6 +148,7 @@ import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { SendCard, useOwedTakeOffs } from './SendCard'
 import { useLeaveWarning } from './useLeaveWarning'
+import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
 /* #/pricing — THE HAND-PRICING WORKLIST (D86), REBUILT TO THE OWNER'S RE-INTERVIEW (D277).
@@ -2949,6 +2950,9 @@ export function Pricing() {
   const [liveSettings, setLiveSettings] = useState(false)
   const [liveBusy, setLiveBusy] = useState(false)
   const [liveFailure, setLiveFailure] = useState<Failure | null>(null)
+  /* An expired TCGplayer sign-in stops the live read, and one press answers it (`SignIn.tsx`). */
+  const liveExpired = liveFailure !== null && isSignInExpired(liveFailure.code) ? liveFailure : null
+  const signIn = useSignIn(liveFailure, liveExpired !== null)
   const newest = markdowns?.find((one) => one.stamp === stamp) ?? markdowns?.[0] ?? null
 
   /** READ WHAT IS LIVE AGAIN: fetch the live export, then write a new read with these settings.
@@ -3406,7 +3410,19 @@ export function Pricing() {
       {queued === 0 ? null : (
         <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review, and a send now leaves them out.`} />
       )}
-      {liveFailure === null ? null : (
+      {liveFailure === null ? null : liveExpired !== null ? (
+        <SignInNotice
+          signIn={signIn}
+          title={LIVE_EXPIRED}
+          code={liveExpired.code}
+          detail={liveExpired.message}
+          again={
+            <Button size="sm" icon="refresh" onClick={() => setLiveSettings(true)}>
+              Try again
+            </Button>
+          }
+        />
+      ) : (
         <Retry compact title="Banchi could not read what is live." code={liveFailure.code} detail={liveFailure.message} busy={liveBusy} onRetry={() => setLiveSettings(true)} />
       )}
     </>
@@ -3739,6 +3755,11 @@ export function Pricing() {
         asked={newest?.asked}
         busy={liveBusy}
         failure={liveFailure}
+        signInRefusal={
+          liveExpired === null ? null : (
+            <SignInNotice signIn={signIn} title={LIVE_EXPIRED} code={liveExpired.code} detail={liveExpired.message} />
+          )
+        }
         cheap={cheapRows.length}
         cut={cut}
         note={note !== null && note.sku === '' ? note.text : null}
@@ -4527,12 +4548,15 @@ function RuleSheet({
 type LiveAsk = { days: string; percent: string; match: boolean; cap: string }
 
 /** THE LIVE TAB'S SETTINGS (D277, Q6): the Mark-down sheet's form, as one short sheet. */
+const LIVE_EXPIRED = 'The TCGplayer sign-in has expired, so Banchi could not read what is live.'
+
 function LiveSheet({
   open,
   onClose,
   asked,
   busy,
   failure,
+  signInRefusal,
   cheap,
   cut,
   note,
@@ -4540,6 +4564,8 @@ function LiveSheet({
   onPreset,
   onRead,
 }: {
+  /** An expired sign-in's refusal with its press, drawn in place of the plain line. */
+  signInRefusal: ReactNode
   open: boolean
   onClose: () => void
   asked: Record<string, unknown> | undefined
@@ -4640,7 +4666,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />}
+      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />)}
     </Sheet>
   )
 }

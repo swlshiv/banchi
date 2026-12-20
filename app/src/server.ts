@@ -131,6 +131,8 @@ import type {
   PricesRefreshState,
   SavedTrendsPayload,
   RunMatchAnswer,
+  SessionSaved,
+  SessionStatus,
 } from './types'
 
 /* The only module in this app that talks to the capture server.
@@ -4816,4 +4818,32 @@ export async function removeSlab(grader: string, cert: string): Promise<SlabRemo
   return (await request(`/slabs/${encodeURIComponent(grader)}/${encodeURIComponent(cert)}`, {
     method: 'DELETE',
   })) as SlabRemoved
+}
+
+/** When the TCGplayer sign-in was saved, and whether this device may save it. */
+export async function getSession(): Promise<SessionStatus> {
+  return (await request('/session')) as SessionStatus
+}
+
+/**
+ * Take the TCGplayer sign-in from Chrome on the Mac, or from a header copied on the Mac, and save it.
+ * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; two signed-in
+ * profiles list their names in `data.profiles`. No client timeout: the Mac's Keychain may be waiting
+ * for a person.
+ */
+export async function saveSession(source: 'chrome' | 'clipboard', profile?: string): Promise<SessionSaved> {
+  return (await request('/session/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, ...(profile === undefined ? {} : { profile }) }),
+  })) as SessionSaved
+}
+
+/** Put back what the last save replaced. Once, and only while the settings file is as that save left it. */
+export async function undoSession(): Promise<{ state: 'undone'; saved_at: string | null; saved_days_ago: number | null }> {
+  return (await request('/session/undo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })) as { state: 'undone'; saved_at: string | null; saved_days_ago: number | null }
 }

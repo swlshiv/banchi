@@ -211,6 +211,11 @@ const CANNOT: ReadonlyArray<readonly [string, string, string]> = [
     'Fetching the live export needs a signed-in TCGplayer session. Frozen in this demo.',
   ],
   [
+    '/session',
+    'demo_no_session',
+    'Saving a TCGplayer sign-in reads Chrome on the machine at the rig. This demo has none.',
+  ],
+  [
     '/orders/fetch',
     'demo_no_session',
     'Fetching orders needs a signed-in TCGplayer session. The orders already in this ' +
@@ -803,6 +808,8 @@ function read(path: string): unknown {
   if (route === '/pipeline/price-now') return priceNow(params.getAll('sku').filter((s) => s !== ''))
   if (route === '/skus/photos') return skuPhotos(params.getAll('sku').filter((s) => s !== ''))
   if (route === '/search') return search(params.get('q') ?? '')
+  /* No sign-in is saved on a published page: the answer the real server gives before any save. */
+  if (route === '/session') return { on_mac: true, saved_at: null, saved_days_ago: null }
   /* The free reader is never set up on a published page: the answer the real server gives on a
    * fresh checkout (`model_bytes` is `identify/matchconst.py:MODEL_BYTES`), so Photos shows its first-run card and Prepare is refused above. */
   if (route === '/pipeline/match') {

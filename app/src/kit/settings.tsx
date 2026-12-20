@@ -121,8 +121,11 @@ export function SettingsOp({
   runningLabel = 'writing…',
   chevron = true,
   disabled = false,
+  why,
   onClick,
 }: {
+  /** Why a `disabled` row is off, shown on hover and on focus. */
+  why?: string
   icon: IconName
   label: string
   detail?: string
@@ -151,6 +154,7 @@ export function SettingsOp({
       aria-expanded={expanded}
       aria-busy={running ? true : undefined}
       data-running={running ? 'true' : undefined}
+      title={why}
       disabled={busy || disabled}
       onClick={onClick}
     >

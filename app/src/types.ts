@@ -5119,3 +5119,24 @@ export type SlabDetail = {
   ladder: Array<{ grade: string; label: string; cl_value: string | null; cl_confidence: number | null }>
   note: 'no sales' | null
 }
+
+/** `GET /session`: whether this device may press Use Chrome's Sign-in (the Mac only), and when the
+ *  TCGplayer sign-in was last saved. Both times are null when no save is recorded. */
+export type SessionStatus = {
+  on_mac: boolean
+  saved_at: string | null
+  saved_days_ago: number | null
+}
+
+/** `POST /session/save`, when it wrote. `unverified`: a host did not confirm the sign-in. */
+export type SessionSaved = {
+  state: 'saved' | 'unverified'
+  source: 'chrome' | 'clipboard'
+  /** The Chrome profile it came from, or null for a copied header. */
+  profile: string | null
+  checks: { host: string; verdict: string; code: string }[]
+  /** A variable of the same name in the server's own environment wins over the saved value. */
+  shadowed: boolean
+  saved_at: string | null
+  saved_days_ago: number | null
+}

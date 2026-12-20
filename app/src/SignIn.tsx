@@ -1,0 +1,390 @@
+/* USE CHROME'S SIGN-IN: the one press that takes the TCGplayer sign-in from Chrome on the Mac and saves it
+ * (`docs/design/session-button/`, `server/session_routes.py`). One home for the press, its states and its
+ * receipt: every expiry refusal and the Add Orders sheet draw these.
+ *
+ * A screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place is
+ * answered in every place on that screen. No sign-in value ever reaches this file. */
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+
+import { Button, Notice } from './kit'
+import { Icon } from './kit/Icon'
+import { SettingsGroup, SettingsOp } from './kit/settings'
+import { count } from './kit/dataRules'
+import { clearToastAction, toast } from './kit/toast'
+import {
+  describeFailure,
+  failureGotNoAnswer,
+  getSession,
+  noAnswerToast,
+  saveSession,
+  undoSession,
+  unconfirmedWrite,
+  type Failure,
+} from './server'
+import type { SessionSaved, SessionStatus } from './types'
+
+const ACT = 'Use Chrome’s Sign-in'
+const COPIED = 'Use a Copied Header'
+const MAC_ONLY = 'Works on the Mac only, where Chrome holds the sign-in.'
+const KEYCHAIN = 'If the Mac asks about Chrome Safe Storage, enter the Mac’s password and choose Allow.'
+const TCGPLAYER = 'https://store.tcgplayer.com/'
+
+/** The two codes that mean the saved TCGplayer sign-in has expired. */
+export function isSignInExpired(code: string): boolean {
+  return code === 'order_session_expired' || code === 'tcg_session_expired'
+}
+
+type Source = 'chrome' | 'clipboard'
+
+type Phase =
+  | { kind: 'idle' }
+  | { kind: 'working' }
+  | { kind: 'done'; answer: SessionSaved }
+  | { kind: 'failed'; failure: Failure; source: Source }
+
+export type SignIn = {
+  phase: Phase
+  /** What `GET /session` said, or null while unread. */
+  status: SessionStatus | null
+  /** This device cannot press: it is not the Mac. */
+  off: boolean
+  working: boolean
+  press: (source?: Source, profile?: string) => void
+  /** Back to idle: for a refusal that is read again under the same key, such as a match's Try again. */
+  reset: () => void
+}
+
+/* The standing receipt's toast. The server keeps one undo, so an older receipt loses its press. */
+let receipt: number | null = null
+
+function savedToast(answer: SessionSaved, undo: () => void): void {
+  if (receipt !== null) clearToastAction(receipt)
+  receipt = toast({
+    kind: 'receipt',
+    icon: 'check',
+    title: 'Saved the TCGplayer sign-in',
+    body: answer.profile === null ? 'Taken from the copied header.' : `Taken from the Chrome profile ${answer.profile}.`,
+    action: { label: 'Undo', onPress: undo },
+  })
+}
+
+/** `failure` is the screen's own refusal: a new one puts the press back to idle. `wanted` says a place
+ *  that draws this is on screen, so the status is read then and not on every page load. */
+export function useSignIn(failure: unknown, wanted: boolean): SignIn {
+  const [status, setStatus] = useState<SessionStatus | null>(null)
+  const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
+  const [seen, setSeen] = useState(failure)
+  const busy = useRef(false)
+
+  if (seen !== failure) {
+    setSeen(failure)
+    if (failure !== null && phase.kind !== 'working') setPhase({ kind: 'idle' })
+  }
+
+  useEffect(() => {
+    if (!wanted) return
+    let live = true
+    getSession()
+      .then((read) => {
+        if (live) setStatus(read)
+      })
+      /* Unread is not "not the Mac": the press stays, and the server refuses it if it must. */
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [wanted])
+
+  const undo = useCallback(async () => {
+    try {
+      const answer = await undoSession()
+      setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
+      setPhase({ kind: 'idle' })
+      toast({ kind: 'ok', icon: 'undo', title: 'Put the earlier sign-in back' })
+    } catch (err) {
+      toast(noAnswerToast(err, () => unconfirmedWrite('undo', `If the next read is refused, press ${ACT} again.`)))
+    }
+  }, [])
+
+  const press = useCallback(
+    (source: Source = 'chrome', profile?: string) => {
+      if (busy.current) return
+      busy.current = true
+      setPhase({ kind: 'working' })
+      void (async () => {
+        try {
+          const answer = await saveSession(source, profile)
+          setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
+          setPhase({ kind: 'done', answer })
+          savedToast(answer, () => void undo())
+        } catch (err) {
+          setPhase({ kind: 'failed', failure: describeFailure(err), source })
+        } finally {
+          busy.current = false
+        }
+      })()
+    },
+    [undo],
+  )
+
+  const reset = useCallback(() => {
+    setPhase((was) => (was.kind === 'working' ? was : { kind: 'idle' }))
+  }, [])
+
+  const off = status?.on_mac === false || (phase.kind === 'failed' && phase.failure.code === 'not_the_mac')
+  return { phase, status, off, working: phase.kind === 'working', press, reset }
+}
+
+function KeyPress({ signIn }: { readonly signIn: SignIn }) {
+  const why = useId()
+  if (signIn.off) {
+    return (
+      <>
+        <Button size="sm" icon="key" aria-disabled="true" title={MAC_ONLY} aria-describedby={why}>
+          {ACT}
+        </Button>
+        <span className="bn-sr" id={why}>
+          {MAC_ONLY}
+        </span>
+      </>
+    )
+  }
+  return (
+    <Button size="sm" icon="key" busy={signIn.working} disabled={signIn.working} aria-busy={signIn.working ? 'true' : undefined} onClick={() => signIn.press('chrome')}>
+      {ACT}
+    </Button>
+  )
+}
+
+function CopiedPress({ signIn }: { readonly signIn: SignIn }) {
+  return (
+    <Button size="sm" variant="quiet" icon="paste" onClick={() => signIn.press('clipboard')}>
+      {COPIED}
+    </Button>
+  )
+}
+
+function OpenTcgplayer() {
+  return (
+    <a className="bn-btn bn-btn-sm" href={TCGPLAYER} target="_blank" rel="noreferrer">
+      <Icon name="external" size={14} />
+      Open TCGplayer
+    </a>
+  )
+}
+
+type Refused = { title: string; body?: string; presses: 'key' | 'signed-out' | 'copied' | 'profiles' | 'none' }
+
+/* What each refusal of a save says, in the app's words. The server's sentence stays behind the disclosure. */
+function refused(failure: Failure, source: Source): Refused {
+  const state = (failure.data as { state?: string } | undefined)?.state
+  if (failureGotNoAnswer(failure)) {
+    const said = unconfirmedWrite('sign-in save', 'Press it again.')
+    return { title: said.title, body: said.body, presses: 'key' }
+  }
+  switch (state) {
+    case 'refused':
+      return {
+        title: source === 'clipboard' ? 'The copied sign-in has expired too. Nothing was saved.' : 'Chrome’s TCGplayer sign-in has expired too. Nothing was saved.',
+        body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.',
+        presses: 'signed-out',
+      }
+    case 'no_login':
+      return { title: 'Chrome holds no TCGplayer sign-in. Nothing was saved.', body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.', presses: 'signed-out' }
+    case 'profiles':
+      return { title: 'More than one Chrome profile is signed in to TCGplayer. Which one is the store?', body: 'Press the profile to take its sign-in.', presses: 'profiles' }
+    case 'keychain_refused':
+      return { title: 'The Mac did not let Banchi read Chrome’s key. Nothing was saved.', body: 'Press this again, and choose Allow when the Mac asks.', presses: 'key' }
+    case 'clipboard_refused':
+      return {
+        title: 'The Mac’s clipboard holds no TCGplayer sign-in. Nothing was saved.',
+        body: `Copy the header from your browser on the Mac, then press ${COPIED}.`,
+        presses: 'copied',
+      }
+    case 'busy':
+      return { title: 'The sign-in is already being read. Wait for that press to finish.', presses: 'none' }
+  }
+  if (failure.code === 'chrome_unreadable' || failure.code === 'chrome_db_unreadable' || failure.code === 'no_chrome') {
+    return {
+      title: 'Banchi could not read Chrome’s folder on the Mac. Nothing was saved.',
+      body: 'Check that Chrome is installed for this Mac user and signed in to TCGplayer, then press this again.',
+      presses: 'copied',
+    }
+  }
+  return { title: 'Banchi could not use Chrome’s sign-in. Nothing was saved.', presses: 'copied' }
+}
+
+/**
+ * One expiry refusal and every state of the press that answers it. `sheet` is the Add Orders sheet, where
+ * the row is the press: nothing draws until a press answers, or `title` says a fetch there was refused.
+ */
+export function SignInNotice({
+  signIn,
+  title,
+  code,
+  detail,
+  again,
+  beside,
+  sheet = false,
+  compact = true,
+  className,
+}: {
+  readonly signIn: SignIn
+  /** What the expiry stopped, or undefined where nothing was refused yet. */
+  readonly title?: string
+  readonly code?: string
+  readonly detail?: string
+  /** The press the refusal stopped, under its own name, offered once a save lands. */
+  readonly again?: ReactNode
+  /** A press that stays beside this one before a save: a send's or a match's Try again. */
+  readonly beside?: ReactNode
+  readonly sheet?: boolean
+  readonly compact?: boolean
+  readonly className?: string
+}) {
+  const { phase, off } = signIn
+  const shared = { compact, className }
+
+  if (phase.kind === 'done') {
+    const { answer } = phase
+    const from = answer.profile === null ? 'Taken from the copied header.' : `Taken from the Chrome profile ${answer.profile}.`
+    const confirmed = answer.state === 'saved'
+    return (
+      <Notice
+        {...shared}
+        tone={answer.shadowed ? 'warn' : confirmed ? 'ok' : 'info'}
+        title={confirmed ? 'Saved. TCGplayer accepted the new sign-in.' : 'Saved, but TCGplayer did not confirm it.'}
+        action={again}
+      >
+        {answer.shadowed
+          ? 'The Mac also has a sign-in set outside the app, and that one is still used.'
+          : confirmed
+            ? from
+            : 'If the next read is refused, sign in to TCGplayer in Chrome again.'}
+      </Notice>
+    )
+  }
+
+  if (off) {
+    return (
+      <Notice
+        {...shared}
+        tone={sheet ? 'info' : 'warn'}
+        title={sheet ? 'This works on the Mac only.' : title}
+        code={sheet ? undefined : code}
+        detail={sheet ? undefined : detail}
+        action={
+          sheet ? undefined : (
+            <>
+              <KeyPress signIn={signIn} />
+              {beside}
+            </>
+          )
+        }
+      >
+        Open Banchi on the Mac and press {ACT} there. The Mac may ask to allow it.
+      </Notice>
+    )
+  }
+
+  if (phase.kind === 'working') {
+    if (sheet) return <Notice {...shared} tone="info" title={KEYCHAIN} />
+    return (
+      <Notice {...shared} tone="warn" title={title} code={code} detail={detail} action={<KeyPress signIn={signIn} />}>
+        Reading Chrome on the Mac. {KEYCHAIN}
+      </Notice>
+    )
+  }
+
+  if (phase.kind === 'failed') {
+    const said = refused(phase.failure, phase.source)
+    const names = (phase.failure.data as { profiles?: string[] } | undefined)?.profiles ?? []
+    const key = sheet ? null : <KeyPress signIn={signIn} />
+    const presses =
+      said.presses === 'profiles' ? (
+        <span className="bn-row-wrap" role="group" aria-label="Chrome profile">
+          {names.map((name) => (
+            <Button key={name} size="sm" onClick={() => signIn.press('chrome', name)}>
+              {name}
+            </Button>
+          ))}
+        </span>
+      ) : said.presses === 'signed-out' ? (
+        <>
+          <OpenTcgplayer />
+          {key}
+        </>
+      ) : said.presses === 'copied' ? (
+        <>
+          {key}
+          <CopiedPress signIn={signIn} />
+        </>
+      ) : said.presses === 'key' ? (
+        key
+      ) : null
+    return (
+      <Notice
+        {...shared}
+        tone={said.presses === 'profiles' ? 'info' : 'warn'}
+        title={said.title}
+        code={phase.failure.code}
+        detail={phase.failure.message}
+        action={presses === null ? undefined : presses}
+      >
+        {said.body}
+      </Notice>
+    )
+  }
+
+  if (title === undefined) return null
+  return (
+    <Notice
+      {...shared}
+      tone="warn"
+      title={title}
+      code={code}
+      detail={detail}
+      action={
+        sheet ? undefined : (
+          <>
+            <KeyPress signIn={signIn} />
+            {beside}
+          </>
+        )
+      }
+    >
+      {sheet ? `Press ${ACT} above.` : 'Banchi can take a fresh sign-in from Chrome on the Mac.'}
+    </Notice>
+  )
+}
+
+/** The row in the Add Orders sheet: the press before anything expires, and how old the sign-in is. */
+export function SignInRow({ signIn }: { readonly signIn: SignIn }) {
+  const days = signIn.status?.saved_days_ago ?? null
+  const detail = signIn.off
+    ? 'On the Mac only'
+    : signIn.phase.kind === 'done'
+      ? 'Saved just now'
+      : days === null
+        ? undefined
+        : days === 0
+          ? 'Saved today'
+          : `Saved ${count(days, 'day')} ago`
+  return (
+    <SettingsGroup title="TCGplayer Sign-in">
+      <SettingsOp
+        icon="key"
+        label={ACT}
+        detail={detail}
+        busy={signIn.working}
+        running={signIn.working}
+        runningLabel="reading Chrome…"
+        chevron={false}
+        disabled={signIn.off}
+        why={signIn.off ? MAC_ONLY : undefined}
+        onClick={() => signIn.press('chrome')}
+      />
+    </SettingsGroup>
+  )
+}

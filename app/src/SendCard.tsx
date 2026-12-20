@@ -30,6 +30,7 @@ import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry } from './kit'
+import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
@@ -1122,6 +1123,9 @@ export function SendCard({
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'sending' | 'downloading'>('idle')
   const [intent, setIntent] = useState<'send' | 'download'>('send')
   const [failure, setFailure] = useState<(Failure & { readonly noAnswer?: boolean }) | null>(null)
+  /* An expired TCGplayer sign-in stops a send, and one press answers it beside Try again (`SignIn.tsx`). */
+  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
+  const signIn = useSignIn(failure, expired !== null)
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)
@@ -1503,7 +1507,25 @@ export function SendCard({
 
       {offered.length > 0 ? (
         <ResendPrices rows={offered} busy={busy} onSend={() => resend(offered)} />
-      ) : failure === null ? null : RETRYABLE.has(failure.code) ? (
+      ) : failure === null ? null : expired !== null ? (
+        <SignInNotice
+          signIn={signIn}
+          className="send-failure"
+          title={refusalTitle(expired.code, expired.data, expired.noAnswer)}
+          code={expired.code}
+          detail={expired.message}
+          beside={
+            <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={() => press(intent, only)}>
+              Try again
+            </Button>
+          }
+          again={
+            <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={() => press(intent, only)}>
+              Try again
+            </Button>
+          }
+        />
+      ) : RETRYABLE.has(failure.code) ? (
         <Retry
           compact
           className="send-failure"
