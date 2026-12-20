@@ -146,6 +146,48 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
  * read is out, the press is busy and the old rows stay. A read that fails says so in the toast and draws nothing. */
 const pouncingRows = (page: Page) => page.locator('.browse-row', { hasText: 'Rengar, Pouncing' })
 
+/** Records what the changed toast's press does, in the page, so a case waits for the press to end with no clock:
+ *  `pressFinished` turns true once the press has gone busy and come back. */
+async function recordPress(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const press = { wentBusy: false, finished: false }
+    ;(window as unknown as { __press: typeof press }).__press = press
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('.bn-toast-action[data-busy="true"]') !== null) press.wentBusy = true
+      else if (press.wentBusy) press.finished = true
+    })
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-busy'] })
+  })
+}
+const pressFinished = (page: Page) => page.evaluate(() => (window as unknown as { __press?: { finished: boolean } }).__press?.finished === true)
+
+/** A standing status toast that stays until it is dismissed, added by the case as the other toasts are. */
+async function addStatusToast(page: Page, title: string): Promise<void> {
+  await page.evaluate(async (words) => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as {
+      toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
+    }
+    kit.toast({ kind: 'status', title: words, ttlMs: 0 })
+  }, title)
+}
+const dismissStatusToast = (page: Page, title: string) =>
+  page.locator('.bn-toast', { hasText: title }).getByRole('button', { name: 'Dismiss', exact: true }).click()
+
+/** The server's answer to marking Box 1 Card 1 sold. The store takes the sale when the request comes, and the answer
+ *  goes out when `hold` opens, or at once when no hold is given. */
+async function answerSale(page: Page, store: InventoryStore, hold: ReturnType<typeof gate> | null): Promise<void> {
+  await page.route(/\/inventory\/1\/1\/sold$/, async (route) => {
+    store.cards = { ...store.cards, '1/1': { ...store.cards['1/1']!, state: 'sold' } }
+    store.search = (query) => ({ query, groups: [UNSEEN_ALT, POUNCING] })
+    if (hold !== null) await hold.promise
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ position: '1/1', box: 1, index: 1, undone: false, state: 'sold', previous_state: 'identified', restores_to: 'identified', listing: null, card: null }),
+    })
+  })
+}
+
 /* A SALE IN THIS WINDOW. The person marks a copy sold on this screen, which draws its own answer. A return that
  * then reads the same answer shows no toast: the only thing that changed is this window's own write. */
 test.describe('a sale in this window, at 1440', () => {
@@ -156,15 +198,7 @@ test.describe('a sale in this window, at 1440', () => {
     await openInventory(page, store)
     await searchFor(page, 'rengar')
 
-    await page.route(/\/inventory\/1\/1\/sold$/, (route) => {
-      store.cards = { ...store.cards, '1/1': { ...store.cards['1/1']!, state: 'sold' } }
-      store.search = (query) => ({ query, groups: [UNSEEN_ALT, POUNCING] })
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ position: '1/1', box: 1, index: 1, undone: false, state: 'sold', previous_state: 'identified', restores_to: 'identified', listing: null, card: null }),
-      })
-    })
+    await answerSale(page, store, null)
     const sold = page.waitForResponse(/\/inventory\/1\/1\/sold$/)
     await page.getByRole('button', { name: 'Mark Sold: Box 1, Section 1, Card 1', exact: true }).click()
     await sold
@@ -196,18 +230,36 @@ test.describe('dismissing other toasts while the changed toast stands, at 1440',
     await returnToWindow(page)
     await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
 
-    await page.evaluate(async () => {
-      const kit = (await import('/src/kit/toast.tsx' as string)) as {
-        toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
-      }
-      kit.toast({ kind: 'status', title: 'Another toast 1', ttlMs: 0 })
-      kit.toast({ kind: 'status', title: 'Another toast 2', ttlMs: 0 })
-    })
-    for (const n of [1, 2]) {
-      await page.locator('.bn-toast', { hasText: `Another toast ${n}` }).getByRole('button', { name: 'Dismiss', exact: true }).click()
-    }
+    await addStatusToast(page, 'Another toast 1')
+    await addStatusToast(page, 'Another toast 2')
+    for (const n of [1, 2]) await dismissStatusToast(page, `Another toast ${n}`)
     await expect(page.locator('.bn-toast'), 'the dismissed toasts leave their boxes behind while the changed toast stands').toHaveCount(1)
     await expect(changedToast(page), 'the changed toast still stands').toBeVisible()
+  })
+
+  /* A DISMISSED TOAST BENEATH THE CHANGED ONE. The stack grows up from the bottom, so a toast made before the
+   * changed one stands below it. When that toast fades it keeps its box, so the changed toast does not move. */
+  test('a dismissed toast beneath the changed toast leaves the changed toast where it stands', async ({ page }) => {
+    const store = rengarStore()
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+    await addStatusToast(page, 'Earlier toast')
+    store.search = withoutPouncing
+    await returnToWindow(page)
+    await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
+    await addStatusToast(page, 'Later toast')
+    await expect(page.locator('.bn-toast', { hasText: 'Later toast' }), 'the later toast is drawn').toBeVisible()
+    await settleAnimations(page)
+    const before = await rectOf(changedToast(page), 'the changed toast')
+
+    await dismissStatusToast(page, 'Earlier toast')
+    await dismissStatusToast(page, 'Later toast')
+    // The earlier toast's fade runs first, so once the later toast's box has gone, both fades have run. The wait is
+    // on that box, not on a count, because a count can pass through a state that holds only for a moment.
+    await expect(page.locator('.bn-toast', { hasText: 'Later toast' }), 'the later toast fades away').toHaveCount(0)
+    const after = await rectOf(changedToast(page), 'the changed toast')
+    const moved = Math.max(Math.abs(after.top - before.top), Math.abs(after.bottom - before.bottom))
+    expect(moved, `the changed toast moved by ${moved}px when a dismissed toast faded beneath it: before ${before.top}-${before.bottom}, after ${after.top}-${after.bottom}`).toBeLessThan(0.5)
   })
 })
 
@@ -271,6 +323,30 @@ test.describe('the press on the changed search toast, at 1440', () => {
     await changedToast(page).getByRole('button', { name: 'Try again', exact: true }).click()
     await expect(pouncingRows(page), '"Try again" draws the new answer').toHaveCount(0)
     await expect(changedToast(page), 'a try that drew the answer dismisses the toast').toHaveCount(0)
+  })
+
+  /* A PRESS DURING THIS WINDOW'S OWN WRITE. While a write of this window's is out, the press reads nothing: it is
+   * refused and stays a press, so "Show it again" stays and nothing says it did not load. */
+  test('a press during this window\'s own write keeps "Show it again"', async ({ page }) => {
+    const store = rengarStore()
+    await openChangedSearch(page, store)
+
+    const hold = gate()
+    await answerSale(page, store, hold)
+    const sent = page.waitForRequest(/\/inventory\/1\/1\/sold$/)
+    const answered = page.waitForResponse(/\/inventory\/1\/1\/sold$/)
+    answered.catch(() => undefined)
+    await page.getByRole('button', { name: 'Mark Sold: Box 1, Section 1, Card 1', exact: true }).click()
+    await sent
+    await recordPress(page)
+
+    await showAgain(page).click()
+    await expect.poll(() => pressFinished(page), 'the press runs to its end while the write is out').toBe(true)
+    await expect(showAgain(page), 'a press during a write keeps "Show it again"').toBeVisible()
+    await expect(changedToast(page).getByText('It did not load.', { exact: true }), 'a press during a write does not say it did not load').toBeHidden()
+
+    hold.open()
+    await answered
   })
 
   test('dismissing the toast with x, then a later return with the same change, shows it again', async ({ page }) => {
