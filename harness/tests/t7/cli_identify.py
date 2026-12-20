@@ -1882,6 +1882,8 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
       answer already undone   a second undo gives nothing back. The reversed answer's line is
                               still the newest `answered` line at the position, so only the
                               reversal itself can stop a second one.
+      retired copy counted    the undo gives the copy back up to the copies not sold, which counts
+                              a retired copy as sent (D59), not up to the copies on hand.
     """
     checks.note("")
     checks.note("ANSWER A SENT CARD WITH ANOTHER SKU — the old copy is released, or the answer waits")
@@ -2094,6 +2096,46 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
                     Store().read().inventory.listings[disputed_sku].pushed,
                     1,
                     f"{tag} the second undo of one answer gives nothing back: pushed stays at one",
+                )
+
+            # A retired copy is still counted as sent (D59: `copies_not_sold` keeps a retirement,
+            # because TCGplayer was never told). The undo gives the released copy back up to the
+            # copies not sold, so a retired copy does not leave a sent copy with no room.
+            with isolated_home():
+                key = _disputed_card(93, disputed_sku, other_sku, reason=reason, pushed=2, live=0)
+                _disputed_card(94, disputed_sku, other_sku, reason=reason)
+                with Store().write() as snapshot:
+                    snapshot.inventory.set_state("94/1", master.RETIRED)
+                capture_server.do_capture(capture_payload(95))
+                inventory = Store().read().inventory
+                checks.equal(
+                    (
+                        inventory.listings[disputed_sku].pushed,
+                        len(inventory.copies_on_hand(disputed_sku)),
+                        len(inventory.copies_not_sold(disputed_sku)),
+                    ),
+                    (2, 1, 2),
+                    f"{tag} scope: two copies pushed, one on hand and two not sold, the retired copy among them",
+                )
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(93, 1, dict(answer, cid=cid_at(93, 1))),
+                    f"{tag} setup: the sent copy is answered to the other sku",
+                )
+                checks.equal(
+                    Store().read().inventory.listings[disputed_sku].pushed,
+                    1,
+                    f"{tag} scope: the release takes one, so pushed falls from two to one",
+                )
+                answers(
+                    checks,
+                    lambda: capture_server.do_review_answer(93, 1, {"undo": True, "cid": cid_at(93, 1)}),
+                    f"{tag} the undo goes through",
+                )
+                checks.equal(
+                    Store().read().inventory.listings[disputed_sku].pushed,
+                    2,
+                    f"{tag} the undo gives the released copy back up to the copies not sold: pushed rises to two",
                 )
 
 
