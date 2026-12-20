@@ -1,5 +1,6 @@
 import { expect, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
+import { settleAnimations } from './shell'
 import { card, group } from './cardFixtures'
 
 /* THE INVENTORY SCREEN'S WIRE, ONE HOME for the specs that open `#/inventory` over a small answered store.
@@ -117,9 +118,15 @@ export async function openInventory(page: Page, store: InventoryStore): Promise<
 
 /** Types the query and waits for its answer, then for the walk to draw it. */
 export async function searchFor(page: Page, query: string): Promise<void> {
-  const answered = page.waitForResponse(/\/search\?/)
+  // THE TYPED QUERY'S OWN ANSWER. Another read of `/search?` (a return's, a press's) can land first, so a wait on
+  // any `/search` answer can return before the rows for this query are drawn.
+  const answered = page.waitForResponse(
+    (response) => response.url().includes('/search?') && new URL(response.url()).searchParams.get('q') === query,
+  )
   await page.getByPlaceholder('Search').fill(query)
   await answered
   // Scope before subject: the answer is on screen before any Enter is pressed.
   await expect(page.locator('.browse-row, .browse-variants').first(), 'the search answered and the walk drew it').toBeVisible()
+  // The rows stagger in: a case that measures movement after this must start from a settled walk.
+  await settleAnimations(page)
 }

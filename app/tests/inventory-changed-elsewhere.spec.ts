@@ -89,8 +89,13 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
     await openInventory(page, store)
     await searchFor(page, 'rengar')
 
-    // The return's read lands after the 300ms debounce, so the case waits for that read and not for a clock.
-    const matched = page.waitForResponse(/\/search\?/)
+    // A return reads the search, then the box on the walk and the box roster, in that order, each after the last.
+    // The reads land after the 300ms debounce, so the case waits for each one and not for a clock.
+    const matched = Promise.all([
+      page.waitForResponse(/\/search\?q=rengar/),
+      page.waitForResponse(/\/inventory\/1$/),
+      page.waitForResponse(/\/boxes$/),
+    ])
     await returnToWindow(page)
     await matched
     await afterPaint(page)
@@ -140,6 +145,71 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
 /* THE PRESS, AT 1440. "Show it again" reads the answer again and draws it only when that read lands. While the
  * read is out, the press is busy and the old rows stay. A read that fails says so in the toast and draws nothing. */
 const pouncingRows = (page: Page) => page.locator('.browse-row', { hasText: 'Rengar, Pouncing' })
+
+/* A SALE IN THIS WINDOW. The person marks a copy sold on this screen, which draws its own answer. A return that
+ * then reads the same answer shows no toast: the only thing that changed is this window's own write. */
+test.describe('a sale in this window, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('a sale in this window, then a return, shows no toast', async ({ page }) => {
+    const store = rengarStore()
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+
+    await page.route(/\/inventory\/1\/1\/sold$/, (route) => {
+      store.cards = { ...store.cards, '1/1': { ...store.cards['1/1']!, state: 'sold' } }
+      store.search = (query) => ({ query, groups: [UNSEEN_ALT, POUNCING] })
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ position: '1/1', box: 1, index: 1, undone: false, state: 'sold', previous_state: 'identified', restores_to: 'identified', listing: null, card: null }),
+      })
+    })
+    const sold = page.waitForResponse(/\/inventory\/1\/1\/sold$/)
+    await page.getByRole('button', { name: 'Mark Sold: Box 1, Section 1, Card 1', exact: true }).click()
+    await sold
+    await expect(page.getByRole('button', { name: 'Mark Sold: Box 1, Section 1, Card 1', exact: true }), 'the screen shows the copy sold').toHaveCount(0)
+
+    const matched = Promise.all([
+      page.waitForResponse(/\/search\?q=rengar/),
+      page.waitForResponse(/\/inventory\/1$/),
+      page.waitForResponse(/\/boxes$/),
+    ])
+    await returnToWindow(page)
+    await matched
+    await afterPaint(page)
+    await expect(changedToast(page), 'a return after this window\'s own sale shows no toast').toHaveCount(0)
+  })
+})
+
+/* NO LEFTOVER BOXES. The changed toast stands, so the stack never empties on its own. Two other toasts are dismissed
+ * while it stands; each keeps its box until the stack empties, so once they have faded they must take their boxes
+ * away, or they hold the rail's space for as long as the changed toast stands. */
+test.describe('dismissing other toasts while the changed toast stands, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('dismissing other toasts while the changed toast stands leaves no leftover boxes', async ({ page }) => {
+    const store = rengarStore()
+    await openInventory(page, store)
+    await searchFor(page, 'rengar')
+    store.search = withoutPouncing
+    await returnToWindow(page)
+    await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
+
+    await page.evaluate(async () => {
+      const kit = (await import('/src/kit/toast.tsx' as string)) as {
+        toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
+      }
+      kit.toast({ kind: 'status', title: 'Another toast 1', ttlMs: 0 })
+      kit.toast({ kind: 'status', title: 'Another toast 2', ttlMs: 0 })
+    })
+    for (const n of [1, 2]) {
+      await page.locator('.bn-toast', { hasText: `Another toast ${n}` }).getByRole('button', { name: 'Dismiss', exact: true }).click()
+    }
+    await expect(page.locator('.bn-toast'), 'the dismissed toasts leave their boxes behind while the changed toast stands').toHaveCount(1)
+    await expect(changedToast(page), 'the changed toast still stands').toBeVisible()
+  })
+})
 
 test.describe('the press on the changed search toast, at 1440', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
