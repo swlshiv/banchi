@@ -1705,9 +1705,13 @@
   }
 }
 @media (max-width: 1279px) {
-  body:has(.capture-shell) .bn-toasts { position: absolute; top: calc(var(--bn-topbar-h) + var(--bn-1) + env(safe-area-inset-top)); bottom: auto; display: grid; z-index: 25; /* under the phone's top bar, which it scrolls behind */ }
-  /* One cell, so no second toast reaches down to the camera, and no taller than the head. */
-  body:has(.capture-shell) .bn-toast { grid-area: 1 / 1; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
+  body:has(.capture-shell) .bn-toasts { position: absolute; top: calc(var(--bn-topbar-h) + var(--bn-1) + env(safe-area-inset-top)); bottom: auto; display: grid; }
+  /* One cell, so no second toast reaches down, and no taller than the head: longer words scroll inside. */
+  body:has(.capture-shell) .bn-toast { grid-area: 1 / 1; max-height: 92px; overflow-y: auto; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
   body:has(.capture-shell) .bn-toast-line { margin-top: var(--bn-1); }
   body:has(.capture-shell) .bn-toast-line-state { flex-direction: row; align-items: center; }
+}
+/* The phone's top bar is pressable, so the page's toast scrolls behind it. */
+@media (max-width: 639px) {
+  body:has(.capture-shell) .bn-toasts { z-index: 25; }
 }

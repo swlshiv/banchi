@@ -1493,9 +1493,14 @@ export function BoxBrowse({
     [onListings],
   )
 
+  /* The box and roster reads this screen still waits on: until they land, the rows are behind this window's own
+     write, and the return read says nothing. */
+  const loadsOut = useRef(0)
+
   useEffect(() => {
     if (typeof shelf !== 'number') return
     let live = true
+    loadsOut.current += 1
     getInventoryBox(shelf)
       .then((inventory) => {
         if (live) takeBox(shelf, inventory)
@@ -1504,6 +1509,9 @@ export function BoxBrowse({
         if (!live) return
         setRows(null)
         setFailure(describeFailure(err))
+      })
+      .finally(() => {
+        loadsOut.current -= 1
       })
     return () => {
       live = false
@@ -1545,6 +1553,7 @@ export function BoxBrowse({
 
   useEffect(() => {
     let live = true
+    loadsOut.current += 1
     getBoxes()
       .then((summary) => {
         if (live) takeBoxes(summary)
@@ -1553,6 +1562,7 @@ export function BoxBrowse({
         // Deliberately nothing: the walk is whole without this.
       })
       .finally(() => {
+        loadsOut.current -= 1
         /* ANSWERED, NOT SUCCEEDED, AND `finally` FOR EXACTLY THAT REASON. The shelf effect
            below holds the hash's box until this flips, so a `catch` that left it false would
            hold a stale request open for the life of the screen — and this call is allowed to
@@ -1571,7 +1581,7 @@ export function BoxBrowse({
   useChangedElsewhere(async () => {
     const held = drawn.current
     /* A write of this window's own waits on the line or re-shoots a photo (`changedElsewhere.tsx` reads the rest). */
-    if (writeOut('inventory') !== null || held.reshootBusy !== null) throw new WriteOut()
+    if (writeOut('inventory') !== null || held.reshootBusy !== null || loadsOut.current > 0) throw new WriteOut()
     const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
     const inventory = box === null ? null : await getInventoryBox(box)
     const summary = held.boxesAnswered ? await getBoxes() : null
