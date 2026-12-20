@@ -48,7 +48,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from pipeline import games, variant
@@ -552,16 +552,17 @@ _CODE_USER_TEXT_WITH_CROPS = (
 # claim's other two jobs — the ladder cross-check and the chip narrowing — are unaffected
 # and need nothing from this module.
 #
-# TWO FIELDS WERE CONSIDERED FOR THESE SCHEMAS AND ARE DELIBERATELY ABSENT. Both are
-# recorded here rather than left to be re-invented, and both need the owner's ruling before
-# anyone adds them, because each is new surface area rather than a wiring detail:
+# SETS. 174 Riftbound join keys reach rows in more than one set — `247/298` is a $0.29 Origins
+# card AND a $2,739 promo — so neither schema asks the model to NAME a set: that would break
+# the tie by guessing. `RIFTBOUND_SCHEMA` alone asks for `set_code`, the letters printed on
+# the card, which is a transcription (D-printed-set-code). `pipeline/join.py` `Catalog`'s
+# `candidates` reads it against the exact table in `pipeline/games.py` and never lets it
+# settle a key that a promo or bundle set also answers.
 #
-#   `set` / `set_name`   NEVER. 174 Riftbound join keys reach rows in more than one set —
-#                        `247/298` is a $0.29 Origins card AND a $2,739 promo — and the
-#                        catalog already resolves that from the sidecar's set hint or
-#                        reviews it as `set_ambiguous`. A model-volunteered set would break
-#                        that tie by guessing, silently, at three orders of magnitude. This
-#                        one is not an open question; it is a refusal.
+# ONE FIELD WAS CONSIDERED FOR THESE SCHEMAS AND IS DELIBERATELY ABSENT. It is recorded here
+# rather than left to be re-invented, and needs the owner's ruling before anyone adds it,
+# because it is new surface area rather than a wiring detail:
+#
 #   `art_treatment`      OPEN, AND IT IS THE OWNER'S CALL. One Piece's collisions are the
 #                        argument: 197 of 395 distinct printed codes map to 2-3 products,
 #                        103 of them separable by NOTHING in the export but a parenthetical
@@ -645,6 +646,14 @@ RIFTBOUND_SCHEMA: Dict[str, Any] = {
                 "slash. Empty if the card prints none."
             ),
         },
+        # NOT REQUIRED: a missing answer parses as "", which settles nothing.
+        "set_code": {
+            "type": "string",
+            "description": (
+                "The short set code of capital letters, exactly as printed on the card. "
+                "Empty if it is not legible."
+            ),
+        },
         "finish": {
             "type": "string",
             "enum": list(RIFTBOUND_FINISHES) + [UNKNOWN_FINISH],
@@ -703,10 +712,15 @@ number
     - A left number LARGER than the total is correct and ordinary - "303/298" is a real
       card. Never adjust one side to make it agree with the other.
   Do not supply a total the card does not print: "R04" is complete as it stands, and
-  "R04/298" is a card that does not exist. Do not add a set code printed elsewhere on the
-  card. Leading zeros do not matter, so do not add or remove one to make an identifier look
+  "R04/298" is a card that does not exist. Never put the set code in this field, even
+  where the card prints the two side by side; it goes in set_code. Leading zeros do not matter, so do not add or remove one to make an identifier look
   right - report the digits the card shows.
   If the card prints no identifier at all, return "".
+
+set_code
+  The short set code of capital letters, printed in small type, usually near the bottom-left
+  corner. Copy exactly the letters you can read. Never work it out from the artwork, the
+  title or the collector identifier. If you cannot read every letter, return "".
 
 finish
   normal   Flat, non-foil card stock across the entire card.
@@ -1245,6 +1259,7 @@ class Identification:
     detected_finish: Optional[str]  # None == the model saw no foil signal (D3 rung 3)
     confidence: str
     raw: Dict[str, Any]
+    set_code: str = ""  # Riftbound only: the printed code (D-printed-set-code)
 
     @property
     def has_number(self) -> bool:
@@ -1420,8 +1435,12 @@ def _parse_printed_code(payload: Dict[str, Any], finishes: Tuple[str, ...]) -> I
 
 
 def _parse_riftbound(payload: Dict[str, Any]) -> Identification:
-    """`riftbound_card_v1`'s answer, checked against Riftbound's own finish enum."""
-    return _parse_printed_code(payload, RIFTBOUND_FINISHES)
+    """`riftbound_card_v1`'s answer, checked against Riftbound's own finish enum.
+
+    `set_code` is read here and not in the shared body: One Piece is not asked for one.
+    """
+    parsed = _parse_printed_code(payload, RIFTBOUND_FINISHES)
+    return replace(parsed, set_code=str(payload.get("set_code") or "").strip())
 
 
 def _parse_one_piece(payload: Dict[str, Any]) -> Identification:

@@ -2198,7 +2198,7 @@ def store_payload(keys: Sequence[str], inventory: master.Inventory) -> Dict[str,
     `cli/cmd_identify.py:run`'s own payload write field by field, which is the diff PR G's
     plan named as the place this is most likely wrong. `photo`, `box`, `index`, `set_hint`,
     `metadata_finish`, `rarity_claim`, `game`, `identification` (`name`, `number`,
-    `printed_total`, `confidence`, `finish`), `status` and `error` are every key `_resolve`
+    `printed_total`, `confidence`, `finish`, `set_code`), `status` and `error` are every key `_resolve`
     ever calls `record.get` for. What the FILE carries and this does not — `strategy`,
     `note`, `variant_from_flag`, `position_source`, `sidecar_problem`, `cached`,
     `stale_prompt`, `detection`, `retries`, `retry_reasons`, `photo_sha256` — is a run's own
@@ -2293,6 +2293,7 @@ def store_payload(keys: Sequence[str], inventory: master.Inventory) -> Dict[str,
                     "printed_total": reading.printed_total,
                     "confidence": card.confidence,
                     "finish": card.detected_finish,
+                    "set_code": card.read_set_code,
                 }
                 if identified and not unavailable
                 else None
@@ -2641,6 +2642,7 @@ def _resolve(
                 detected_finish=_detected(finish, game),
                 photo=record.get("photo"),
                 set_hint=record.get("set_hint"),
+                set_code=identification.get("set_code"),
                 # Backfilled above, where the catalog partition needed it first. A GAME
                 # STRING NOBODY REGISTERED IS CARRIED THROUGH UNCHANGED, not coerced:
                 # `join.lookup_for` refuses it by name.

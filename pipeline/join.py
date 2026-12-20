@@ -839,6 +839,9 @@ class IdentifiedCard:
     detected_finish: Optional[str] = None
     photo: Optional[str] = None
     set_hint: Optional[str] = None
+    # THE SET CODE THE PAID READ SAW PRINTED ON THE CARD (D-printed-set-code). A reading, never
+    # the operator's claim, so it is not `set_hint`. Read only by `Catalog.candidates`.
+    set_code: Optional[str] = None
     confidence: Optional[str] = None
     # SET ONLY ON A SECOND-LOOK CARD. `default_router` sends such a card to review whatever the
     # paid read's confidence and whatever `review_below` says: the owner's flow never lists a
@@ -2105,8 +2108,19 @@ class Catalog:
         # whether it matches: asked row by row, a hint answering to two of the candidate sets
         # narrowed to BOTH of them and returned that as decisive. `setnames.resolve` answers
         # `None` on a tie, so such a card falls through to rung 4 and faces a human (D2, D3).
+        # THE PRINTED CODE IS AN EXACT TABLE HIT OR NOTHING (D-printed-set-code). Never
+        # `setnames.resolve`: its prefix and abbreviation rules would read a misprint as a set.
+        coded = {
+            code: setnames.fold(name)
+            for code, name in (games.get(card.game).get("set_aliases") or {}).items()
+        }
+        printed = coded.get((card.set_code or "").strip().upper())
+
         if card.set_hint:
             chosen = setnames.resolve(card.set_hint, sets)
+            # A label and a printed code that name different sets face a human.
+            if chosen is not None and printed not in (None, setnames.fold(chosen)):
+                chosen = None
             narrowed = (
                 [row for row in rows if row.get(tcgcsv.SET_COLUMN, "") == chosen]
                 if chosen is not None
@@ -2118,8 +2132,23 @@ class Catalog:
                     lookup=f"{lookup} set:{card.set_hint}",
                     name_inferred=name_inferred,
                 )
+        elif printed in {setnames.fold(name) for name in sets}:
+            # A set the table does not name is a promo or bundle set, which can carry the
+            # same printed code. It stays on offer, and the code settles nothing beside it.
+            kept = [
+                name for name in sets
+                if setnames.fold(name) == printed or setnames.fold(name) not in coded.values()
+            ]
+            rows = [row for row in rows if row.get(tcgcsv.SET_COLUMN, "") in kept]
+            if len(kept) == 1 and all(setnames.fold(name) in coded.values() for name in sets):
+                return Candidates(
+                    rows=tuple(rows),
+                    lookup=f"{lookup} code:{card.set_code}",
+                    name_inferred=name_inferred,
+                )
+            sets = kept
 
-        # Rung 4 — no hint, or a hint naming none of the candidates.
+        # Rung 4 — nothing settled the set.
         return Candidates(
             rows=tuple(rows),
             lookup=lookup,
@@ -2827,7 +2856,8 @@ def _pick_rows(catalog: "Catalog", card: "IdentifiedCard", have) -> Tuple[tcgcsv
     if pick is None or not pick.number:
         return ()
     rows = catalog.candidates(
-        replace(card, name=pick.name or card.name, number=pick.number, set_hint=pick.set or card.set_hint)
+        replace(card, name=pick.name or card.name, number=pick.number, set_hint=pick.set or card.set_hint,
+                set_code=None)  # the paid read's code says nothing about the free reader's pick
     ).rows
     seen = {row[tcgcsv.SKU_COLUMN] for row in have}
     wanted = setnames.fold(pick.set) if pick.set else None

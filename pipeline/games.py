@@ -519,8 +519,16 @@ GAMES = (
         "tcgplayer_category_id": 89,
         # See `pokemon` for what this is. Riftbound's community codes; `UNL` already
         # resolves by prefix and needs no entry.
+        # ALSO THE PRINTED SET CODE TABLE (D-printed-set-code): the paid read reports the code
+        # on the card, and the join looks it up here exactly. A set named here prints that
+        # code. A candidate set NOT named here is treated as a promo or bundle set, which the
+        # code never settles, so never add a typed-only alias for one.
         "set_aliases": {
             "OGN": "Origins",
+            "SFD": "Spiritforged",
+            "UNL": "Unleashed",
+            "VEN": "Vendetta",
+            "RAD": "Radiance",
         },
         # Seven cells; six are claimed. Counts across the whole English catalogue:
         # Common 2850, Uncommon 2625, Rare 1310, Showcase 1305, Promo 1090, Epic 765,
