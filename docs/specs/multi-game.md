@@ -558,3 +558,10 @@ Identification accuracy for either game is unmeasured.
 - **Do not let the rarity claim reach ladder rung 0.** Do not ship a prompt clause in the same
   step as a measurement.
 - **Do not restore `operator_note` or any strategy that no game claims** (section 7).
+
+## 12. The printed set code
+
+D333 holds the limits. Build status: built.
+
+`identify/prompt.py` `RIFTBOUND_SCHEMA` asks for `set_code`, and `pipeline/join.py` `Catalog`'s `candidates` reads it
+against the Riftbound `set_aliases` rows in `pipeline/games.py`. The store keeps it as `read_set_code`.

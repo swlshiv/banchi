@@ -994,6 +994,7 @@ def record_adopted(writable, item: Item, run_name: Optional[str] = None) -> bool
         # whitelist in a second place; `_detected` applies it at the point of
         # use and this line stores the raw answer unchanged.
         detected_finish=(item.identification or {}).get("finish"),
+        set_code=item.parsed.set_code or None,
         read_disputes=_read_disputes_for(
             writable, item.key, item.parsed.name
         ),
