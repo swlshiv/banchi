@@ -3,8 +3,8 @@
   "status": "todo",
   "phase": "Audit: needs owner call",
   "why": "A session found five places where a forgotten step in capture or mark sold leaves a wrong record: an empty section left behind, a missed new section, a card fed during an expired section pick, a sold copy an order still waits for, and a sold card still listed.",
-  "note": "Waiting page items 281 to 285 ask the owner for the five picks. The findings are in docs/notes/capture-and-sale-slips.md on branch worktree-agitated-lamarr-b7be0c. Nothing is built.",
+  "note": "The new-section pause and the expired section pick are ruled and recorded on main by PR #1236, with the findings in docs/notes/capture-and-sale-slips.md. Waiting page item 292 (a copy an order is still owed) is open. What the other picks have built is not confirmed.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-19T20:11:00-06:00"
+  "updatedAt": "2026-12-21T17:08:02-06:00"
 }

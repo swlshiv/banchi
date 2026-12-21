@@ -1,10 +1,10 @@
 {
   "title": "Write a card's TCGplayer ID when it is matched, so copies show together",
-  "status": "todo",
-  "phase": "Audit: needs owner call",
+  "status": "doing",
+  "phase": "Audit: to do",
   "why": "A session reports that a card gets its TCGplayer ID only when a listing file is built, so a matched but unsent copy shows as a separate row on the inventory screens. It counted 624 of 999 ID-less identified cards in matched runs with no listing file.",
-  "note": "Waiting page item 288 asks the owner whether to write the ID at match time and fill the already matched cards. It departs from section 4.2 of the identity-follows-SKU spec. Nothing is built.",
+  "note": "Waiting page item 288, option A. PR #1222 is merged: a match now writes the TCGplayer ID. Cards matched before that change are not filled yet; that fill is still owed.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-19T20:38:00-06:00"
+  "updatedAt": "2026-12-21T17:08:02-06:00"
 }
