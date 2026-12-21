@@ -1,10 +1,10 @@
 {
   "title": "Capture and mark-sold slips: five owner picks",
-  "status": "todo",
-  "phase": "Audit: needs owner call",
+  "status": "doing",
+  "phase": "Audit: to do",
   "why": "A session found five places where a forgotten step in capture or mark sold leaves a wrong record: an empty section left behind, a missed new section, a card fed during an expired section pick, a sold copy an order still waits for, and a sold card still listed.",
-  "note": "The new-section pause and the expired section pick are ruled and recorded on main by PR #1236, with the findings in docs/notes/capture-and-sale-slips.md. Waiting page item 292 (a copy an order is still owed) is open. What the other picks have built is not confirmed.",
+  "note": "Built: Capture drops an empty last section (PR #1230). Ruled and recorded by PR #1236 but no merged pull request found that builds them: the new-section pause and the expired section pick halt. Waiting page item 292 (a copy an order is still owed) is open. Findings: docs/notes/capture-and-sale-slips.md.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-21T17:08:02-06:00"
+  "updatedAt": "2026-12-21T17:09:39-06:00"
 }
