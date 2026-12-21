@@ -1,0 +1,10 @@
+{
+  "title": "Refuse a code search whose folder argument matches nothing",
+  "status": "todo",
+  "phase": "Guards to build",
+  "why": "A search limited to folder names that do not exist under the current folder prints nothing, which reads as proof that the code is absent. A session published a wrong step note that way.",
+  "note": "Candidate check: git grep with a path argument that matches no tracked file is refused or warned. Not built.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-21T17:10:35-06:00"
+}
