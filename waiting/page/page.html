@@ -285,7 +285,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .links a { display: inline-flex; align-items: center; min-height: 44px; }
 .links a [aria-hidden] { margin-inline-start: 4px; }
 /* A block-level .sr (position: absolute is one) gets a space before it in the link's name, so in a link it stays inline and takes no room. */
-.links a .sr { position: static; display: inline; font-size: 0; }
+.links a .sr, .bar .st .sr { position: static; display: inline; font-size: 0; }
 /* Links on a ranked card: one more row than the ranked rows above. The label's ::after overlay covers the card, so the links row sits above it as .rank and .opic do. */
 .opt.ranked .links { position: relative; z-index: 2; }
 /* A press anywhere on a ranked card ticks it, so only the link itself is raised above the overlay. */
@@ -545,6 +545,10 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
    Beside an ask receipt the send receipts take at most a quarter of the screen, 5rem where that is less: tuned on the "ask receipt" page tests' screens. */
 @media (max-height: 500px) {
   .bar { max-height: max(40vh, 9.5rem); max-height: max(40dvh, 9.5rem); }
+  /* The open copy box (a refused clipboard, the owner's last way to get the answers out; owner, 13:43 CST Dec 20) lifts only the floor, from 9.5rem to 15rem; the 40% share stays. So the box, the Send row and the ask receipt's first line stay in view.
+     5.5rem = 88px: the box under the Send row added 85px at 360 by 300 (a Send row of 137px against 52px), the widest of the sizes measured (480 by 320 added 85px too, 568 by 320 added 56px). The bar takes only what its content needs.
+     These are outsider-fixed numbers (the screens measured), not derived. */
+  .bar:has(> .in > #copyBox:not([hidden])) { max-height: max(40vh, calc(9.5rem + 5.5rem)); max-height: max(40dvh, calc(9.5rem + 5.5rem)); }
   .bar > .in { padding-block: 8px; }
   .bar .btn.send { min-height: 44px; }
   .bar:has(> #askRcpt:not([hidden])) > #sent { max-height: max(5rem, 25vh); max-height: max(5rem, 25dvh); }
@@ -591,7 +595,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar:has(> #askRcpt:not([hidden])) .sent-list li { min-height: 24px; padding-inline: 5px; }
 }
 /* 500px high or less, an ask receipt beside send receipts: the ask receipt's first line and the newest send receipt's headline stay in view (owner, 13:56 CST Dec 19, 2026).
-   A failed Send is not covered: its taller Send row can run off the screen (note failed-send-runs-off-short).
+   A failed Send's taller Send row takes its short form (.crowded, below). The open copy box lifts the floor by 5.5rem (owner, 13:43 CST Dec 20, 2026).
    The headline leads the items, which can then be cut: with the items first, a headline on two lines does not fit. The space above it shrinks: the "earlier" row is 18px (its 16px line, 1px above and the 1px rule),
    and each receipt starts 4px down, its rule included, not 16px: 4px is what the 152px sum below has left for it. The sticky row's upper shadow is as tall as that 3px of padding, so it leaves the rule in sight.
    The send receipts' floor is then those 4px, the 44px Undo button (a headline on two lines, 39px, fits beside it) and the box's 1px rule. */
@@ -646,6 +650,13 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 @media (max-width: 520px) { .bar .st { flex-basis: 0; font-size: 13.5px; } .btn.send { padding-inline: 12px; } }
 /* With Copy answers shown on a phone, two buttons leave the status too narrow to read, so it takes its own row. */
 @media (max-width: 520px) { .bar .brow:has(> #copy:not([hidden])) > .st { flex-basis: 100%; } }
+/* On a short screen that row can push the Send row off the bar, or squeeze the ask receipt's first line away. Only then does fitBarNote set .crowded, and the note goes back beside the buttons.
+   The buttons take 8px sides there, as the short bar's receipt buttons do, so "Copied. Paste it in chat." keeps to two lines beside them in a wide font (checked with DejaVu Sans at 360 by 300). */
+@media (max-height: 500px) and (max-width: 520px) {
+  .bar.crowded .brow:has(> #copy:not([hidden])) > .st { flex-basis: 0; }
+  .bar.crowded .brow:has(> #copy:not([hidden])) > .btn { padding-inline: 8px; }
+  .bar.crowded .brow:has(> #copy:not([hidden])) { column-gap: 8px; } /* DejaVu Sans at 360 by 300: with 12px gaps "Not saved (denied)." wraps to 3 lines and the row grows to 71px */
+}
 
 /* Designs: a mockup shows in a sandboxed frame on its card, and a sheet pages through all of them. */
 .dprev { display: grid; gap: 8px; }
@@ -2172,7 +2183,8 @@ function choiceLabel(it, choice, picked) {
   const one = (k) => picked && picked[k] ? picked[k].label : optionLabelOf(it, k);
   return choice === NONE ? "none of these" : Array.isArray(choice) ? choice.map(one) : one(choice);
 }
-const edited = () => { state.barNote = ""; state.copyOffer = false; };
+// The copy box closes with its note: a Send or a change to the answers makes its words stale, and the bar's raised floor with it.
+const edited = () => { state.barNote = ""; state.copyOffer = false; $("copyBox").hidden = true; };
 
 /* ---------- Cards ---------- */
 const glyph = (k) => h("span", { class: "g " + k, "aria-hidden": "true" });
@@ -3647,7 +3659,7 @@ function renderBar() {
   const st = staged(), adds = pendingAdds(), ready = st.length + adds.length, open = state.items.filter((i) => !isAnswered(i)), sa = $("send");
   const over = st.filter(isRuling).length, pks = st.filter((i) => i.park).length, toPark = st.filter((i) => !i.park && (eff(i) || {}).act === "park").length, left = open.length - (st.length - over - pks);
   const parts = [];
-  if (state.barNote) parts.push(state.barNote);
+  if (state.barNote) parts.push(...[state.barNote].flat());
   else if (strip.nudge) parts.push(h("span", { class: "nudge" }, h("span", { class: "newmark dot", "aria-hidden": "true" }), "A reply came from " + strip.nudge.by,
     h("button", { class: "morebtn", type: "button", onclick: readReplies }, "Read it")));
   else {
@@ -3664,7 +3676,29 @@ function renderBar() {
   sa.disabled = !state.db || state.sending || holdingForMeta() || !(ready || wd);
   sa.textContent = !ready && wd ? (wd === 1 ? "Withdraw answer" : "Withdraw " + wd + " answers") : ready > 1 ? "Send all " + ready : ready ? "Send 1" : "Send";
   $("copy").hidden = !(state.db === false || state.copyOffer);
+  fitBarNote();
 }
+// On a screen 500px high or less, a note's full words can push the Send row off the bar, or squeeze the ask receipt's first line (decision page-ask-sheet-bar). Only then does the bar take
+// .crowded, and the words marked "rest" are left to a screen reader (.sr). Each call measures the full form first. With the copy box open, nothing changes.
+function fitBarNote() {
+  const bar = $("bar"), rest = $("barStatus").querySelectorAll(".rest");
+  const crowd = (on) => { bar.classList.toggle("crowded", on); rest.forEach((e) => e.classList.toggle("sr", on)); };
+  crowd(false);
+  if (!state.barNote || !$("copyBox").hidden || !matchMedia("(max-height: 500px)").matches) return;
+  const line = $("askLine"), words = !$("askRcpt").hidden && line.querySelector(".sline > span:not(.g)");
+  let cut = false;
+  if (words) {
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    const first = range.getClientRects()[0];
+    cut = !!first && first.bottom - line.getBoundingClientRect().top + line.scrollTop > line.clientHeight + 1;
+  }
+  if (cut || bar.scrollHeight > bar.clientHeight + 1) crowd(true);
+}
+// A receipt that shows, leaves or changes size, and a resized or turned screen, change the room the note has.
+const queueFitBarNote = () => requestAnimationFrame(fitBarNote);
+if (window.ResizeObserver) { const ro = new ResizeObserver(queueFitBarNote); ro.observe($("askRcpt")); ro.observe($("sent")); }
+addEventListener("resize", queueFitBarNote);
 
 // Each says only what the page knows. The comment send is "a wake was sent": no session is known to have woken, and only a
 // record's `read` confirms a read. The writer reads asks/ at each wake and turn start (SKILL.md), so the unsent case says that.
@@ -3748,7 +3782,12 @@ async function sendAll(list, solo) {
     for (const it of st) {
       const d = eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
       try { await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body)); }
-      catch (e) { state.barNote = "Not saved (" + (e && e.code || "error") + ")" + (wrote.length ? " from " + nList([it.n]) : "") + ". Copy the answers and paste them in chat."; state.copyOffer = true; refused = true; break; }
+      catch (e) {
+        // In parts, so a crowded bar can keep the first words alone (fitBarNote).
+        const rest = (text) => h("span", { class: "rest" }, text);
+        state.barNote = ["Not saved (" + (e && e.code || "error") + ")", wrote.length ? rest(" from " + nList([it.n])) : "", ".", rest(" Copy the answers and paste them in chat.")];
+        state.copyOffer = true; refused = true; break;
+      }
       // A close leaves at once: it folds nowhere, joins no section, and its Undo brings back no draft.
       const closes = body.act === "close", folds = !!solo && it.id === solo.id && !it.park && !closes && !("waits" in it) && !asksBack(it, body);
       const wait = !it.park && asksBack(it, body) ? (body.followup === true ? "kept" : body.commentOnly === true ? "comment" : "note") : "";
@@ -4426,9 +4465,11 @@ function seatBox() {
 }
 // The box's first line is the fields' least height. When a change of room leaves it out of sight below the window it shows in, the box is seated again. A scroll
 // the owner made up to the About choices stays, since it leaves the box above the window, not below it.
+// The foot of the band a person sees in a part of the sheet: its own box, or, when the sheet scrolls as one (.tight), down to the top of the stuck button row.
+const sheetFoot = (sc, tight) => tight ? Math.min(sc.getBoundingClientRect().bottom, $("askForm").querySelector(".askrow").getBoundingClientRect().top) : sc.getBoundingClientRect().bottom;
 function keepBoxLine() {
   const tight = $("askSheet").classList.contains("tight"), sc = tight ? $("askForm") : $("askFields"), fr = sc.getBoundingClientRect(), tr = $("askText").getBoundingClientRect();
-  const foot = tight ? Math.min(fr.bottom, document.querySelector(".askrow").getBoundingClientRect().top) : fr.bottom;
+  const foot = sheetFoot(sc, tight);
   const line = tight ? parseFloat(getComputedStyle($("askText")).lineHeight) || 24 : parseFloat(getComputedStyle(sc).minHeight);
   if (fr.height > 0 && tr.top + line > foot + 1) seatBox();
 }
@@ -4444,6 +4485,14 @@ function landStack() {
   paintStackEarlier();
 }
 let landedAsk = null;
+// The control that answers a press in the queued list sits whole in the band the person sees: the list's box, or the form when the sheet scrolls as one.
+// A control taller than the band shows its top, where an edit box's caret is. The move is the least that does it, up or down.
+function revealAnswer(el) {
+  const tight = $("askSheet").classList.contains("tight"), sc = tight ? $("askForm") : el.closest(".stack");
+  const top = sc.getBoundingClientRect().top, foot = sheetFoot(sc, tight), r = el.getBoundingClientRect();
+  const d = r.top < top || r.height > foot - top ? r.top - top : Math.max(0, r.bottom - foot);
+  sc.scrollTop += d > 0 ? Math.ceil(d) : Math.floor(d);
+}
 function renderStack() {
   const s = askState, box = $("askStack"), want = s.focus;
   const sig = s.busy + "|" + s.copyBox + "|" + JSON.stringify(s.stack.map((r) => [r.k, r.text, r.edit != null, r.editErr, r.gone, r.state, r.err]));
@@ -4479,6 +4528,7 @@ function renderStack() {
   const k = s.stack[s.stack.length - 1].k;
   if (k !== landedAsk) { landedAsk = k; landStack(); }
   else { list.scrollTop = kept; paintStackEarlier(); }
+  if (want && f) revealAnswer(f); // last, after both scrolls above are set
 }
 // The words in an open edit go to their rows, as Done does. One that cannot (empty, over the limit) stays open and says why.
 function commitEdits() {
