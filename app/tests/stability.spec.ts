@@ -1771,13 +1771,14 @@ for (const width of [1440, 820]) {
 
 
 /* Two buyers want the last copy and neither line is short. A press sells it to one, which (with `leavesShort`) makes the
-   other's line short, so the count pill and the missing card arrive after the press. Answers the walk's Mark Sold press. */
-async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean, closes = false): Promise<Locator> {
+   other's line short, so the count pill and the missing card arrive after the press. With `oneBuyer` both orders are one
+   buyer's. An undo puts the copy back. Answers the walk's Mark Sold press. */
+async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean, closes = false, oneBuyer = false): Promise<Locator> {
   let sold = false
   const base = severalOrders()
   const stop = severalOrdersWalkPlan().stops[0]!
   const keys = ['TCGplayer:ORD-A', 'TCGplayer:ORD-B']
-  const buyers = ['Ada Lovelace', 'Ben Franklin']
+  const buyers = ['Ada Lovelace', oneBuyer ? 'Ada Lovelace' : 'Ben Franklin']
   const world = () => {
     const resolved = keys.map((key, at) => {
       const number = key.split(':')[1]!
@@ -1808,13 +1809,16 @@ async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean
     return json(route, { ...severalOrdersWalkPlan(), stops: [{ ...stop, takes: [take] }], shortfall: [] })
   })
   await page.route(/\/orders\/pull$/, (route) => {
-    sold = true
-    return json(route, { undone: false, order_key: keys[0], sku: '9191486', newly: 1, recorded: 1, outstanding: 0, places: [], sales: [] })
+    const undo = (route.request().postDataJSON() as { undo?: boolean } | null)?.undo === true
+    sold = !undo
+    return json(route, { undone: undo, order_key: keys[0], sku: '9191486', newly: undo ? -1 : 1, recorded: undo ? 0 : 1, outstanding: undo ? 1 : 0, places: [], sales: [] })
   })
 
   await setViewport(page, { width, height: 1000 })
   await page.goto(screen('orders'))
-  await page.getByRole('button', { name: /^start walk/i }).click()
+  /* One buyer draws no Start Walk: opening them starts the walk. */
+  if (oneBuyer) await page.getByRole('button', { name: 'Ada Lovelace' }).first().click()
+  else await page.getByRole('button', { name: /^start walk/i }).click()
   await expect(page.locator('.orders-walk-list')).toBeVisible()
   const sale = page.locator('.orders-cardcol .card-locations-row').getByRole('button', { name: /^Mark Sold/ }).first()
   await expect(sale).toBeVisible()
@@ -1847,17 +1851,20 @@ for (const width of [1440, 820]) {
    a sale that leaves no line short. Each of the two shapes, nothing short and one line short, is also run with the
    sold order closing, as `GET /orders` says it does once every copy is recorded. Only a push down is read: the sold walk row is itself 4px shorter than the
    unsold one, so every sale pulls the list up by that much. The card pane's head is read too, and no sale moves it at all. */
-for (const [what, leavesShort, closes] of [
+for (const [what, leavesShort, closes, oneBuyer] of [
   ['control: a sale that leaves no line missing', false, false],
   ['a sale that adds a missing card at the walk list’s end', true, false],
   ['a sale that closes its order and adds a missing card', true, true],
   ['a sale that closes its order with nothing short', false, true],
+  ['a sale that closes one of one buyer’s two orders', false, true, true],
 ] as const) {
   for (const width of [1440, 820]) {
     test(`held frame: ${what} does not push the buyer list down, at ${width}`, async ({ page }) => {
-      const sale = await saleOfTheLastCopy(page, width, leavesShort, closes)
+      const sale = await saleOfTheLastCopy(page, width, leavesShort, closes, oneBuyer)
       const buyers = page.locator('.orders-buyers')
-      await expect(buyers, 'the buyer list is on the screen before the sale').toBeVisible()
+      /* One buyer at 820 is walking with no list beside the walk, so only the pane is read there. */
+      const listStands = !(oneBuyer && width === 820)
+      await expect(buyers, 'the buyer list stands or not before the sale').toBeVisible({ visible: listStands })
       /* Page coordinates: the rail is sticky and the press may scroll. */
       const top = () => buyers.evaluate((node) => Math.round(node.getBoundingClientRect().y + window.scrollY))
       const head = page.locator('.orders-cardcol .browse-hero-head')
@@ -1870,8 +1877,44 @@ for (const [what, leavesShort, closes] of [
       if (leavesShort) await expect(page.getByRole('region', { name: 'Missing cards' })).toContainText('Ben Franklin')
       await settleMotion(page)
       await afterPaint(page)
-      expect((await top()) - before, 'pixels the buyer list moved down').toBeLessThanOrEqual(0)
+      if (listStands) expect((await top()) - before, 'pixels the buyer list moved down').toBeLessThanOrEqual(0)
       expect((await headTop()) - headBefore, 'pixels the card pane moved').toBe(0)
     })
   }
+}
+
+/* THE UNDO OF A CLOSING SALE REOPENS THE ORDER (D313). The walk plan for the reopened order is out for a moment, and the
+   card pane stands where it was, while the plan is out and after it lands. */
+for (const width of [1440, 820]) {
+  test(`held frame: the undo of a closing sale does not move the card pane, at ${width}`, async ({ page }) => {
+    const sale = await saleOfTheLastCopy(page, width, false, true)
+    const head = page.locator('.orders-cardcol .browse-hero-head')
+    await expect(head, 'the card pane is on the screen before the sale').toBeVisible()
+    const headTop = () => head.evaluate((node) => Math.round(node.getBoundingClientRect().y + window.scrollY))
+    await sale.click()
+    await expect(sale, 'the sale reached the walk').toHaveCount(0)
+    await settleMotion(page)
+    await afterPaint(page)
+    const before = await headTop()
+
+    let asked = 0
+    let release = () => {}
+    const released = new Promise<void>((resolve) => { release = resolve })
+    await page.route(/\/orders\/walk-plan$/, async (route) => {
+      asked += 1
+      await released
+      await route.fallback()
+    })
+    await page.getByRole('button', { name: /^Undo/ }).first().click()
+    await expect.poll(() => asked, { message: 'the undo asked for no walk plan' }).toBeGreaterThan(0)
+    await settleMotion(page)
+    await afterPaint(page)
+    expect((await headTop()) - before, 'pixels the card pane moved while the plan was out').toBe(0)
+
+    release()
+    await expect(sale, 'the undo reached the walk').toBeVisible()
+    await settleMotion(page)
+    await afterPaint(page)
+    expect((await headTop()) - before, 'pixels the card pane moved once the plan landed').toBe(0)
+  })
 }

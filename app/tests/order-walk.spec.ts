@@ -2746,7 +2746,8 @@ test('a multi-buyer walk ends on the done state once every ticked buyer\u2019s l
   await sell()
   await expect(done, 'the walk ends on the done state').toBeVisible()
   await expect(walk, 'the walk head does not count no cards').not.toContainText('0 cards to pick')
-  await expect(page.locator('.orders-filterbar'), 'the filter bar is on the screen').toBeVisible()
+  await expect(page.locator('.orders-walkall'), 'the Stop button is on the screen').toHaveText('Stop')
+  await expect(page.locator('.orders-walkall-caption'), 'the Start Walk caption is on the screen').toBeVisible()
   await expect(page.locator('.orders-walkall-caption', { hasText: /\b0 buyers\b/ }), 'no caption counts no buyers').toHaveCount(0)
 })
 
