@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { lineReason, walkableOf, type BuyerGroup } from './orderBuyers'
 import { missingReason } from './orderReasons'
+import { WalkGroupHead } from './OrdersWalkPane'
 import { buyerLabel } from './orderView'
 import { CardThumb, CardLine } from './kit'
 import { getSkuPhotosSettled, photoUrl } from './server'
@@ -105,14 +106,26 @@ export function MissingCards({
   readonly className?: string
 }) {
   const late = useLatePictures(cards)
+  const [open, setOpen] = useState(true)
   return (
     <section
       className={['orders-missing', place === 'pane' ? 'bn-panel' : '', className ?? ''].filter(Boolean).join(' ')}
       aria-label="Missing cards"
       data-place={place}
     >
-      <h3 className="orders-missing-head">Missing Cards</h3>
-      <ul className="orders-missing-list">
+      {place === 'pane' ? (
+        <h3 className="orders-missing-head">Missing Cards</h3>
+      ) : (
+        <h3 className="orders-missing-grouphead">
+          <WalkGroupHead
+            parts={{ head: 'Not in Boxes', count: null }}
+            count={cards.reduce((sum, card) => sum + card.count, 0)}
+            open={open}
+            onToggle={() => setOpen(!open)}
+          />
+        </h3>
+      )}
+      <ul className="orders-missing-list" hidden={place === 'walk' && !open}>
         {cards.map((card) => (
           <li className="orders-missing-card" key={card.key}>
             <CardThumb

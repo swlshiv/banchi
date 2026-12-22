@@ -1390,6 +1390,27 @@ export function takeBuyers(take: WalkPlanTake): string {
   return names.join(', ')
 }
 
+/** The head of one group in the walk list: it folds the group and says how many it holds. */
+export function WalkGroupHead({
+  parts,
+  count,
+  open,
+  onToggle,
+}: {
+  readonly parts: SectionTitleParts
+  readonly count: number
+  readonly open: boolean
+  readonly onToggle: () => void
+}) {
+  return (
+    <button type="button" className="orders-walk-sect" aria-expanded={open} onClick={onToggle}>
+      <Icon name="chevronDown" size={14} className="orders-walk-chev" />
+      <SectionTitle parts={parts} />
+      <span className="orders-walk-sectcount">{count}</span>
+    </button>
+  )
+}
+
 /** THE WALK IS A PICK COUNT, NOT A LIST OF CHOSEN COPIES (D212, D279,
  *  UX-198). A row is one card in one section: where it is, what it is, how many to pick here of
  *  how many the walk's orders want, and, when the walk holds more than one buyer, for whom. The
@@ -1467,11 +1488,7 @@ export function WalkList({
         const isFolded = folded.has(section.key)
         return (
           <li className="orders-walk-group" key={section.key}>
-            <button type="button" className="orders-walk-sect" aria-expanded={!isFolded} onClick={() => onToggleSection(section.key)}>
-              <Icon name="chevronDown" size={14} className="orders-walk-chev" />
-              <SectionTitle parts={section.parts} />
-              <span className="orders-walk-sectcount">{shown.length}</span>
-            </button>
+            <WalkGroupHead parts={section.parts} count={shown.length} open={!isFolded} onToggle={() => onToggleSection(section.key)} />
             {isFolded ? null : <ul className="orders-walk-rows">
               {shown.map((line) => {
                 const done = pickedAllOf(line, walk.soldKeys, walk.homedKeys)

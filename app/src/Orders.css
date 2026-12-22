@@ -1272,8 +1272,11 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-missing { min-width: 0; }
 .orders-missing[data-place='pane'] { padding: var(--bn-4); }
 .orders-missing-head { margin: 0 0 var(--bn-3); font-size: var(--bn-fs-sm); font-weight: 700; color: var(--bn-ink-2); }
-.orders-missing[data-place='walk'] { margin-top: var(--bn-3); padding-top: var(--bn-3); border-top: 1px solid var(--bn-line); }
+.orders-missing[data-place='walk'] { margin-top: var(--bn-1); } /* with the column's gap, the space between walk groups */
+.orders-missing-grouphead { margin: 0; font: inherit; }
+.orders-missing[data-place='walk'] .orders-missing-list { padding: var(--bn-1) var(--bn-2); }
 .orders-missing-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--bn-3); }
+.orders-missing-list[hidden] { display: none; }
 .orders-missing-card { display: flex; align-items: flex-start; gap: var(--bn-3); min-width: 0; }
 .orders-missing-facts { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; overflow-wrap: anywhere; }
 .orders-missing-count { font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1282,6 +1285,13 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-missing[data-place='pane'] .orders-missing-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); }
 .orders-missing[data-place='pane'] .orders-missing-card { flex-direction: column; align-items: stretch; }
 .orders-missing[data-place='pane'] .bn-thumb { width: 100%; }
+/* ONE CARD ON THE WIDE LAYOUT takes the photograph's column of the card pane (`.browse-band`), facts beside it. */
+@container orders (min-width: 1000px) {
+  .orders-missing[data-place='pane'] .orders-missing-list:has(> .orders-missing-card:only-child) { grid-template-columns: minmax(0, 1fr); }
+  .orders-missing[data-place='pane'] .orders-missing-card:only-child { display: grid; grid-template-columns: minmax(10rem, 34%) minmax(0, 1fr); align-items: start; gap: var(--bn-5); }
+  .orders-missing[data-place='pane'] .orders-missing-card:only-child .bn-cardline-name { font-size: var(--bn-fs-lg); }
+  .orders-missing[data-place='pane'] .orders-missing-card:only-child .orders-missing-facts { gap: var(--bn-2); }
+}
 /* Where the pane is hidden the walk column draws them instead, in place of its empty line. */
 @container orders (min-width: 560px) { .orders-missing.is-fallback { display: none; } }
 @container orders (max-width: 559px) { .orders-walk:has(.orders-missing) .orders-walk-empty { display: none; } }
