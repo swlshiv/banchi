@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-22T04:09:40-06:00",
+  "context": "Goal: you never overlook a buyer whose cards are all missing.\nProblem (goal): Orders hides buyers with nothing on hand to pull when it opens, so a buyer whose whole order is missing is out of sight until you turn that filter off.\nBased on (notes): a search of the Orders screen code on main shows the hiding filter is on when the screen opens plainly.\nDeparts from: buyers with nothing to pull are hidden with no notice \u2014 either they show by default, or a line says how many are hidden.\nWaiting on: nothing stopped; the missing-cards lane makes the change.",
+  "home": "step orders-missing-buyers-default",
+  "kind": "decision",
+  "n": 296,
+  "options": [
+    {
+      "gain": "No buyer is out of sight.",
+      "how": "Every open buyer shows when Orders opens, and Start Walk still ticks only buyers with something to pick.",
+      "id": "show-by-default",
+      "key": "a",
+      "label": "Show them by default",
+      "lose": "The list is longer, with buyers you cannot pull for now."
+    },
+    {
+      "gain": "The list stays short and tells you something is hidden.",
+      "how": "Orders opens as it does now, with a line such as 2 buyers hidden and a Show button.",
+      "id": "keep-hidden-with-count",
+      "key": "b",
+      "label": "Keep hiding them, with a count",
+      "lose": "Seeing those buyers takes one more press."
+    }
+  ],
+  "owner": "local_fca16b56-4970-424b-b09c-ff7e5fcbccce",
+  "port": false,
+  "rank": 17,
+  "rankWhy": "It blocks nothing.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Missing buyers on Orders",
+  "shown": [
+    {
+      "id": "show-by-default",
+      "key": "a",
+      "label": "Show them by default"
+    },
+    {
+      "id": "keep-hidden-with-count",
+      "key": "b",
+      "label": "Keep hiding them, with a count"
+    }
+  ],
+  "status": "open",
+  "title": "Should a buyer whose whole order is missing show on Orders without changing a filter?",
+  "why": "The lane leans this way, and a missing order is the one you most need to see."
+}

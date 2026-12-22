@@ -1358,9 +1358,11 @@ body.sheet-open { overflow: hidden; }
 .rs-you { padding: 8px 12px; border-radius: 8px; background: var(--acc-soft); }
 .rs-reply { white-space: pre-line; }
 .rs-who { font-size: 13.5px; color: var(--muted); white-space: normal; }
+.rs-who.await { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
 .rs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .rs-acts .rs-where { margin-inline-end: auto; font-size: 14px; color: var(--muted); }
-.rs-body .sline { grid-template-columns: auto minmax(0, 1fr); }
+.rs-body .replyform, .rs-body .replyform textarea { scroll-margin-top: 64px; }
+.rs-line:empty { display: none; }
 .nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
 @media (max-width: 520px) {
   .rs-btn { grid-template-columns: 34px minmax(0, 1fr) 14px; align-items: start; padding-block: 10px; }
@@ -1369,6 +1371,7 @@ body.sheet-open { overflow: hidden; }
   .rs-when { grid-column: 2; grid-row: 2; }
   .rs-chev { grid-column: 3; grid-row: 1; }
   .rs-body { padding-inline-start: 16px; }
+  .rs-acts:has(.rs-where) .rs-where { flex-basis: 100%; }
 }
 @media (forced-colors: active) { .rstrip { border-color: CanvasText; } }
 .askc.rline.ropen .ahead .fno { font: 600 13.5px var(--mono); color: var(--acc); }
@@ -1969,8 +1972,8 @@ const withTriage = (it) => { const a = savedOf(it); return !!a && !isRuling(it) 
 // A linked group stays whole while a member is still open, so a waiting question leaves its group's tier only when none is. A member the owner is
 // changing in the Answered section is not open: it stays there.
 const inWait = (it) => withTriage(it) && mates(it).every((x) => isAnswered(x) || (!!state.sunk && state.sunk.has(x.id)));
-// The messages of an answer, oldest first: its `messages` list once the owner has added to it, else its note.
-const messagesOf = (a) => (Array.isArray(a.messages) && a.messages.length ? a.messages.filter((m) => m && typeof m.text === "string") : [{ text: a.note, at: a.at }]);
+// The messages of an answer, oldest first: its `messages` list once the owner has added to it, else its note. An answer with no note has none.
+const messagesOf = (a) => (Array.isArray(a.messages) && a.messages.length ? a.messages.filter((m) => m && typeof m.text === "string") : typeof a.note === "string" && a.note.trim() ? [{ text: a.note, at: a.at }] : []);
 // An item the owner answered that now waits on a CI run or a PR: `waits` and `lastAnswer` are both set. The page keeps no answers record for it.
 // savedOf and isSaved stay out of this on purpose (Withdraw and the receipts read them), so each place that counts it asks here too.
 const waitsOf = (it) => {
@@ -2409,7 +2412,7 @@ function answerParts(it, la) {
   return [what ? h("div", { class: "line" }, h("b", {}, what)) : null,
     picks,
     typeof la.note === "string" && la.note && la.note !== LEGACY_NOTE ? h("p", { class: "rnote" }, "Note: " + la.note) : null,
-    ...messagesOf(la).slice(1).map((m) => h("p", { class: "rnote" }, "Added" + (validT(m.at) ? " " + fmt(m.at) : "") + ": " + m.text))];
+    ...messagesOf(la).slice(la.note ? 1 : 0).map((m) => h("p", { class: "rnote" }, "Added" + (validT(m.at) ? " " + fmt(m.at) : "") + ": " + m.text))];
 }
 // Words with a time behind them: hover, focus or a tap shows it over them, and a second tap hides it.
 function tapTip(id, words, detail) {
@@ -2744,24 +2747,74 @@ function lineBody(it, a, msgs, kept) {
     go);
 }
 const typedAdd = (it) => String(state.add[it.id] || "").trim();
-// Text typed under a waiting question and not yet sent. The page's Send takes it with the ready answers.
-const pendingAdds = () => state.items.filter((it) => (withTriage(it) || (keptBack(it) && !state.changing[it.id] && (state.draft[it.id] || {}).act !== "close")) && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
+// What a box holds beyond the words that were sent from it: what he typed while the write ran.
+const typedSince = (now, sent) => { const cur = String(now || "").trim(), was = String(sent || "").trim(); return cur === was ? "" : cur.startsWith(was) ? cur.slice(was.length).trim() : now; };
+// A row's box keeps an item's words where its route sends them: a message on the saved answer (`add`), the card's comment (`draft`) or the ask's reply
+// draft (`about`). When the route changes, the words move with it, so the box still shows them and Send takes them. A comment moves to `about` only as
+// the row typed it: one typed on the card stays there. An Undo under way puts its own drafts back first.
+const rowNote = (() => { try { return JSON.parse(localStorage.getItem("waiting.rowNote") || "{}"); } catch (e) { return {}; } })();
+const setRowNote = (id, note) => { if (note) rowNote[id] = note; else delete rowNote[id]; try { localStorage.setItem("waiting.rowNote", JSON.stringify(rowNote)); } catch (e) {} };
+function carryWords() {
+  if (!(feed.items && feed.answers && feed.receipts) || holdingForMeta() || state.sending || state.sentPanels.some((p) => p.busy)) return false;
+  let carried = false;
+  state.items.forEach((it) => {
+    if (state.adding[it.id]) return;
+    const route = stripRoute(it), key = "i-" + it.id, rp = repOf(key), note = (state.draft[it.id] || {}).note || "";
+    const joined = (words) => words.filter((t) => String(t || "").trim()).join("\n\n");
+    if (route === "about") {
+      const mine = note === rowNote[it.id] ? note : "", moved = joined([mine, state.add[it.id]]);
+      if (!moved) return;
+      carried = true;
+      rp.text = joined([rp.text, moved]); saveReplyDraft(key);
+      delete state.add[it.id]; saveAdd();
+      if (mine) { setDraft(it, { note: "" }); mirrorTo("n-" + it.id, ""); }
+      return;
+    }
+    const asked = askState.busy ? "" : rp.text.trim() ? rp.text : "";
+    if (route === "add") {
+      if (!asked) return;
+      carried = true;
+      state.add[it.id] = joined([state.add[it.id], asked]); saveAdd();
+      mirrorTo("add-" + it.id, state.add[it.id]);
+    } else {
+      if (!asked && !typedAdd(it)) return;
+      carried = true;
+      const next = joined([note, state.add[it.id], asked]);
+      setDraft(it, { note: next }); setRowNote(it.id, next);
+      delete state.add[it.id]; saveAdd();
+      mirrorTo("n-" + it.id, next); // a card that is not rebuilt for this keeps its old box
+    }
+    if (asked) { rp.text = ""; saveReplyDraft(key); }
+  });
+  return carried;
+}
+// An answer in Sent takes a reply too: a saved answer that waits on nobody, on an item that no run or PR holds, and is no park.
+const sentAnswer = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && a.act !== "park" && a.act !== "close" && !withTriage(it); };
+// Text typed under a waiting question, or on an answer in Sent, and not yet sent. The page's Send takes it with the ready answers.
+// On an answer in Sent the words are taken only while the row's box shows them, so no unseen text is sent.
+const pendingAdds = () => state.items.filter((it) => (withTriage(it) || (sentAnswer(it) && stripBox("i-" + it.id).open && strip.open["i-" + it.id]) || (keptBack(it) && !state.changing[it.id] && (state.draft[it.id] || {}).act !== "close")) && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
 const addedEntry = (it, text) => ({ n: it.n, act: "added", note: text, owner: it.owner });
 const notAdded = (e) => "Not added (" + (e && e.code || "error") + "). Your text is still in the box: copy it and paste it in chat.";
 // Re-read the answer, keep every message the owner sent, each with its own time, and write them back. The answer keeps its `at`. A pinned
 // delete (a close, or a reply to a question with no kept pick) catches an add that lands between the writer's read and its write. A reply to a kept pick deletes
 // nothing: the message is newer than every time in `lastAnswer`, so the writer has not read it and the question stays waiting (unreadByWriter). Gives the record it replaced, or null when the question changed and nothing was written.
+// A reply to an answer in Sent keeps its pick and marks it `followup`, so the question waits on triage. It writes only on the record the page shows.
+// A staged withdraw would delete the message, so the write ends that Change, and its Undo stages it again.
 async function writeAdd(it, text) {
+  const sent = sentAnswer(it), shownAt = sent && savedOf(it).at;
   const ref = state.db.collection("answers").doc(it.id), cur = await ref.get(), prior = cur.exists ? cur.data() : null;
   // A kept pick may hold no record, only `lastAnswer`: the message then writes one.
   const base = prior || (keptOf(it) && { item: it.id, n: it.n, ...keptOf(it) });
-  if (!base || !asksBack(it, base)) { state.notice[it.id] = "This question changed since this page read it, so nothing was added. Reload before you add to it."; return null; }
-  const body = { ...base, messages: [...messagesOf(base), { text, at: new Date().toISOString() }] };
+  if (!base || (sent ? base.at !== shownAt || base.act === "park" || base.act === "close" : !asksBack(it, base))) { state.notice[it.id] = "This question changed since this page read it, so nothing was added. Reload before you add to it."; return null; }
+  const body = { ...base, ...(sent ? { followup: true } : {}), messages: [...messagesOf(base), { text, at: new Date().toISOString() }] };
   await overAnswer(it.id, () => ref.set(body));
   state.answers[it.id] = body;
+  const changing = withdrawing(it);
+  if (changing) delete state.changing[it.id];
   if (typedAdd(it) === text) { delete state.add[it.id]; saveAdd(); }
   delete state.replying[it.id];
-  return { prior };
+  shutStripBox(it.id);
+  return { prior, changing };
 }
 // Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
@@ -3452,7 +3505,8 @@ const routedWatch = new IntersectionObserver((es) => es.forEach((e) => {
 /* ---------- Replies strip: each reply he has not read, one row, above the tiers ---------- */
 // kept: rows opened this visit, each drawn until Close. open: rows shown open. gone: the strip's own writes by record id, apart from the line's and the ask's presses.
 // known: the replies already drawn, so one that lands out of view nudges once. nudge: that reply, until its row is read. all: the whole list was asked for.
-const strip = { kept: {}, open: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, all: false };
+// box: each row's reply box, by row key: { open, err, note }.
+const strip = { kept: {}, open: {}, box: {}, gone: { items: {}, asks: {} }, known: new Set(), nudge: null, all: false };
 const stripHead = h("div", { class: "rs-h" }), stripList = h("ul", { class: "rs-list" });
 // stripRoom is 60svh tall, which only the layout can read.
 const stripRoom = h("i", { class: "rs-room", "aria-hidden": "true" });
@@ -3504,6 +3558,83 @@ function stripMark(r, to) {
   return writeRead(r.coll, r.id, to, strip.gone[r.coll], { read: head, undo: () => "rsu-" + r.key, row: head },
     () => { const m = askState.map; if (r.coll === "asks" && m && m[r.id]) m[r.id] = { ...m[r.id], dismissed: to }; }, () => { render(); renderAskList(); });
 }
+/* The row's reply box. An item's reply takes one of three routes. "add": a message on its saved answer. "draft": the card's own comment. "about": an ask about
+   the item, for one that waits on a run or a PR, or that he parked, since no reply brings those back. A reply sends his words alone: a press staged on the card stays there, unsent. */
+const stripBox = (key) => strip.box[key] || (strip.box[key] = { open: false, err: "", note: "" });
+const shutStripBox = (id) => { const b = stripBox("i-" + id); b.open = false; b.err = ""; b.note = ""; };
+function stripRoute(it) {
+  if ("waits" in it || (savedOf(it) || {}).act === "park") return "about";
+  return withTriage(it) || keptBack(it) || sentAnswer(it) ? "add" : "draft";
+}
+// A card's own box for the same draft, when it is drawn: what is typed in the row shows there, and the card runs its own updates.
+function mirrorTo(id, value) { const el = $(id); if (el && el.value !== value) { el.value = value; el.dispatchEvent(new Event("input")); } }
+// The words about a refused message name a box. When a row closes, the bar drops its own on that item, and so does an answer in Sent, which has no other box.
+function dropBoxNote(it) {
+  const names = (t) => typeof t === "string" && t.includes("still in the box");
+  if (names(state.barNote) && state.barNote.includes(" " + nList([it.n]) + ". ")) state.barNote = "";
+  if (sentAnswer(it) && names(state.notice[it.id])) delete state.notice[it.id];
+}
+function stripTarget(r) {
+  const key = r.key, box = stripBox(key);
+  const shut = () => { box.open = false; if (r.it) dropBoxNote(r.it); render(); const b = $("rsreply-" + key); if (b) b.focus({ preventScroll: true }); };
+  if (r.t) return repTarget("sr", key, r.t.id, { send: () => sendAsk(r.t.id, { key }), close: shut, answer: () => { const t = threadOf(r.t.id); return t && askLatest(t); } });
+  const it = r.it, route = stripRoute(it);
+  if (route === "about") return repTarget("sr", key, key, { send: () => sendAsk(key, { key, about: it.n }), close: shut, lead: () => "Your reply goes to " + askWriter() + " as an ask about No. " + it.n + ".", prefix: "No. " + it.n + ": " });
+  const stands = () => { const rec = state.answers[it.id] || lastOf(it); return !!rec && pickMade(it, rec); };
+  const add = route === "add", text = () => (add ? state.add[it.id] : (state.draft[it.id] || {}).note) || "";
+  return {
+    p: "sr", k: key, close: shut, prefix: () => "No. " + it.n + ": ",
+    state: () => ({ text: text(), err: box.err, note: box.note, max: Infinity, hold: "", busy: state.sending || !!state.adding[it.id],
+      why: blocked(it) ? "Cannot be sent." : "",
+      lead: add ? (stands() ? "Your pick stands. " : "") + "Your reply goes to " + askWriter() + ", and No. " + it.n + " waits for its answer."
+        : "Your reply goes to " + askWriter() + " as a comment. No. " + it.n + " is still yours to answer when it comes back." }),
+    input: (v) => {
+      box.err = ""; box.note = ""; delete state.notice[it.id];
+      if (add) { state.add[it.id] = v; saveAdd(); } else { edited(); setDraft(it, { note: v }); setRowNote(it.id, v); }
+      mirrorTo((add ? "add-" : "n-") + it.id, v); renderRail(); renderBar();
+    },
+    setNote: (n) => { box.note = n; },
+    send: async () => {
+      box.err = ""; box.note = "";
+      await sendAll([it], it, true);
+      const a = document.activeElement;
+      if (!a || a === document.body) { const b = $("rsreply-" + key) || $("srt-" + key); if (b) b.focus({ preventScroll: true }); }
+    },
+  };
+}
+function openStripBox(r) {
+  const s = askState, a = s.sent, box = stripBox(r.key);
+  // As openReply does: a result line that is over, or an Undo that is not live, is dropped at the next Reply press.
+  if (!(a && (undoLeft(a) > 0 || a.busy))) { if (a && a.where !== "box") s.sent = null; if (s.line && s.line.where !== "box") s.line = null; }
+  box.open = true; box.note = "";
+  render(); renderAskList();
+  const ta = $("srt-" + r.key);
+  if (!ta) return;
+  ta.focus({ preventScroll: true });
+  // The whole form shows above the bar when it fits under the header, else the box alone.
+  const room = innerHeight - parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) - 64;
+  (ta.form.offsetHeight <= room ? ta.form : ta).scrollIntoView({ block: "nearest" });
+  // The Ask button floats above the bar: scroll on until it covers no part of Send reply.
+  const go = ta.form.querySelector(".askgo").getBoundingClientRect(), fab = $("askFab").getBoundingClientRect();
+  if (ta.form.offsetHeight <= room && go.bottom > fab.top && go.top < fab.bottom && go.right > fab.left && go.left < fab.right) window.scrollBy(0, Math.ceil(go.bottom - fab.top));
+}
+// What he wrote on an item: the last message at or before the reply goes above it, each later one below it.
+function stripWords(it) {
+  const rec = savedOf(it) || supersededOf(it) || lastOf(it), replied = ts(it.replied);
+  const msgs = rec ? messagesOf(rec).filter((m) => m.text && m.text.trim() && m.text !== LEGACY_NOTE) : [];
+  const before = msgs.filter((m) => !(ts(m.at) > replied)), after = msgs.filter((m) => ts(m.at) > replied);
+  const asks = stripRoute(it) === "about" && askKnown() ? askAll().filter((a) => a.about === it.n && !askReply(a)).reverse() : [];
+  const last = before[before.length - 1], withAnswer = !!last && last.text === rec.note && last.at === rec.at;
+  const who = !withAnswer ? "You replied" : pickMade(it, rec) ? "You wrote with your pick" : "You commented";
+  return { last, who, after: [...after, ...asks], waiting: withTriage(it) || asks.length > 0 };
+}
+const wroteWho = (at, who = "You replied") => h("span", { class: "rs-who" }, who + (fmt(at) ? ", " + fmt(at) : ""));
+// `waiting` is what the writer has still to do: "reply" to a message, "read it" for an ask.
+const wroteEl = (words, at, waiting) => h("p", { class: "rs-you" }, wroteWho(at), words, waiting ? h("span", { class: "rs-who await" }, glyph("wait"), "Waiting for " + askWriter() + " to " + waiting + ".") : null);
+// The row's own line for an ask sent from it, with its Undo.
+function paintStripLines(sp = lineSpec()) {
+  stripList.querySelectorAll(".rs-line").forEach((el) => paintLine(el, sp && sp.where === el.dataset.end ? sp : null, true, el.dataset.uid));
+}
 // `named` puts the sender on the row: the first row of each run from one sender. A sender that every row shares is named in the strip's head instead.
 function replyRow(r, named) {
   const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
@@ -3522,10 +3653,14 @@ function replyRow(r, named) {
   // Focus goes to the row that takes the closed row's place, so the list stays where it was read. With no row left the strip leaves, and focus goes to the tab above it.
   const close = () => {
     const at = [...stripList.children].indexOf($("rsb-" + key).parentNode);
-    delete strip.open[key]; delete strip.kept[key]; render();
+    delete strip.open[key]; delete strip.kept[key]; if (it) dropBoxNote(it); render();
     const left = stripEl.isConnected ? [...stripList.querySelectorAll(".rs-btn")].filter((b) => !b.parentNode.hidden) : [], b = left[Math.min(at, left.length - 1)];
     focusRow(b ? b.id : "tabQ");
   };
+  const words = it ? stripWords(it) : null, pending = it ? words.after : t.reps.filter((a) => !askReply(a));
+  const off = !!it && blocked(it), boxOpen = open && !off && stripBox(key).open;
+  // A refused send whose box is shut is told on the row.
+  const err = boxOpen ? "" : it && stripRoute(it) !== "about" ? stripBox(key).err : repOf(t ? t.id : key).err;
   return h("li", { class: "rs-row" + (r.unread ? "" : " read") },
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
@@ -3533,13 +3668,19 @@ function replyRow(r, named) {
         h("span", { class: "rs-lead" }, named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply))),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
-      it ? (pick ? h("p", { class: "rs-you" }, pick) : null)
+      pick ? h("p", { class: "rs-you" }, pick) : null,
+      it ? (words.last ? h("p", { class: "rs-you" }, wroteWho(words.last.at, words.who), words.last.text) : null)
         : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), l.text),
       h("p", { class: "rs-reply" }, h("span", { class: "rs-who" }, by + (r.at ? ", " + fmt(it ? it.replied : l.answered) : "")), reply),
-      h("div", { class: "rs-acts" }, onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+      ...pending.map((m) => wroteEl(m.text, m.at, !it || m.about != null ? "read it" : words.waiting ? "reply" : "")),
+      h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
+      err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
+        : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
+      boxOpen ? replyForm(stripTarget(r)) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+        h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
         kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
-        h("button", { class: kept ? "btn quiet" : "btn alt", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
-        h("button", { class: kept ? "btn quiet" : "btn", type: "button", onclick: close }, "Close")),
+        h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
+        h("button", { class: kept ? "btn quiet" : "btn", type: "button", id: "rsx-" + key, onclick: close }, "Close")),
       g && g.state === "fail" ? markRowLine(g) : null) : null);
 }
 // The strip is out of view while its foot is above the header's, or its tab is hidden.
@@ -3550,13 +3691,15 @@ function renderStrip() {
   if (strip.nudge && !rows.some((r) => r.unread && r.key === strip.nudge.key)) strip.nudge = null;
   if (!rows.length) { stripEl.remove(); return; }
   const a0 = document.activeElement, focusId = a0 && a0.id && stripEl.contains(a0) ? a0.id : "";
+  const caret = focusId && a0.tagName === "TEXTAREA" ? [a0.selectionStart, a0.selectionEnd] : null;
   const shared = rows.length > 1 && rows.every((r) => replyFrom(r) === replyFrom(rows[0])) ? replyFrom(rows[0]) : "";
   const run = (list) => list.map((r, i) => replyRow(r, !shared && (!i || replyFrom(list[i - 1]) !== replyFrom(r))));
   stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it."));
   stripList.replaceChildren(...run(rows));
   stripAll.textContent = "Show all " + rows.length + " replies";
   if (!stripEl.isConnected) $("replies").append(stripEl);
-  if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
+  stripList.querySelectorAll(".replyform").forEach(syncReplyForm); paintStripLines(); syncUndo();
+  if (focusId && $(focusId)) { $(focusId).focus({ preventScroll: true }); if (caret) $(focusId).setSelectionRange(caret[0], caret[1]); }
   fitStrip();
   if (fresh.length && stripOut()) strip.nudge = { key: fresh[0].key, by: replyFrom(fresh[0]) };
 }
@@ -3764,44 +3907,55 @@ async function notifyClaude(text, can) {
 
 // One home for sending. The page's Send takes every ready answer and every typed add; a card's own Send takes its card alone.
 // `solo` is the card whose own Send this is: unless its answer asks something back, it folds in its slot instead of moving to Answered at once.
-async function sendAll(list, solo) {
+// `words` is a strip row's Send: it takes what he typed on that one item and nothing staged beside it.
+async function sendAll(list, solo, words) {
   if (!state.db || state.sending) return;
   const only = list && new Set(list.map((it) => it.id)), mine = (it) => !only || only.has(it.id);
-  const st = staged().filter(mine), adds = pendingAdds().filter(mine), off = withdrawn().filter(mine);
+  const said = (route) => (words ? list.filter((it) => stripRoute(it) === route && !blocked(it) && !state.adding[it.id] && !!String(route === "add" ? typedAdd(it) : (state.draft[it.id] || {}).note || "").trim()) : null);
+  const st = said("draft") || staged().filter(mine), adds = said("add") || pendingAdds().filter(mine), off = words ? [] : withdrawn().filter(mine);
   if (!st.length && !adds.length && !off.length) return;
   state.sending = true; edited(); renderBar();
   const gone = off.length ? await withdrawAll(off) : [];
   if (!st.length && !adds.length) { if (gone.length) openSent(gone, new Date().toISOString(), null, !solo); render(); state.sending = false; renderBar(); return; }
   const wrote = [...gone], entries = [], typed = new Map(adds.map((it) => [it.id, typedAdd(it)]));
   adds.forEach((it) => { state.adding[it.id] = true; delete state.notice[it.id]; });
+  // The rows whose box this Send closes, so its Undo opens them again.
+  const boxed = new Set([...st, ...adds].filter((it) => stripBox("i-" + it.id).open).map((it) => it.id));
   const idle = () => adds.forEach((it) => { delete state.adding[it.id]; });
   try {
     const can = await canTell();
     const at = new Date().toISOString();
     let refused = false;
     for (const it of st) {
-      const d = eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
+      const d = words ? { note: state.draft[it.id].note } : eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
       try { await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body)); }
       catch (e) {
         // In parts, so a crowded bar can keep the first words alone (fitBarNote).
         const rest = (text) => h("span", { class: "rest" }, text);
         state.barNote = ["Not saved (" + (e && e.code || "error") + ")", wrote.length ? rest(" from " + nList([it.n])) : "", ".", rest(" Copy the answers and paste them in chat.")];
-        state.copyOffer = true; refused = true; break;
+        // A row's Copy holds what its Send took: his words, and nothing staged on the card.
+        state.copyOffer = words ? it.n + (it.kind === "task" ? " note, not done (" : " comment (") + d.note + ")" : true; refused = true; if (words || boxed.has(it.id)) stripBox("i-" + it.id).err = (e && e.code) || "error"; break;
       }
       // A close leaves at once: it folds nowhere, joins no section, and its Undo brings back no draft.
       const closes = body.act === "close", folds = !!solo && it.id === solo.id && !it.park && !closes && !("waits" in it) && !asksBack(it, body);
       const wait = !it.park && asksBack(it, body) ? (body.followup === true ? "kept" : body.commentOnly === true ? "comment" : "note") : "";
-      wrote.push({ it, prior, draft: closes ? null : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
-      state.answers[it.id] = body; delete state.draft[it.id]; delete state.changing[it.id]; delete state.notice[it.id];
+      // A row's box takes words while the write runs. Undo puts back the words that were sent, and what he typed since stays, as a message on the answer now saved.
+      const live = words || boxed.has(it.id), more = live ? typedSince((state.draft[it.id] || {}).note, d.note) : "";
+      wrote.push({ it, prior, boxed: boxed.has(it.id), draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
+      state.answers[it.id] = body; delete state.notice[it.id];
+      if (words) setDraft(it, { note: "" }); else delete state.draft[it.id];
+      delete state.changing[it.id];
+      if (more) { state.add[it.id] = more; saveAdd(); }
+      shutStripBox(it.id);
       entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : closes ? { n: it.n, act: "close", owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
     for (const it of refused ? [] : adds) {
       const text = typed.get(it.id);
       let done = null;
       try { done = await writeAdd(it, text); }
-      catch (e) { state.notice[it.id] = notAdded(e); state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
+      catch (e) { state.notice[it.id] = notAdded(e); stripBox("i-" + it.id).err = (e && e.code) || "error"; state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
-      wrote.push({ it, prior: done.prior, added: text, wait: "added" });
+      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), changing: done.changing, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
     }
     idle();
@@ -3820,7 +3974,7 @@ async function sendAll(list, solo) {
       const told = await notifyClaude(noticeText(entries, "Saved on the waiting page."), can);
       setSentStatus(panel, told === true ? TOLD : ANSWER_NOT_TOLD(told));
     }
-  } finally { idle(); state.sending = false; renderBar(); }
+  } finally { idle(); state.sending = false; if (carryWords()) renderStrip(); renderBar(); syncReplyForms(); } // a route that changed during the write moves its words now
 }
 
 // Each write of an answer that is not an Undo goes through here. It first retires each older receipt's Undo for that item, which would else take the newer write back.
@@ -4118,6 +4272,7 @@ async function undoSend(p) {
     if (w.prior) state.answers[w.it.id] = w.prior; else delete state.answers[w.it.id];
     if (w.draft) { state.draft[w.it.id] = w.draft; if (isRuling(w.it)) state.rulingsOpen = true; } if (w.changing) state.changing[w.it.id] = true;
     if (w.added) state.add[w.it.id] = w.added;
+    if (w.boxed) { const k = "i-" + w.it.id; stripBox(k).open = true; strip.open[k] = strip.kept[k] = true; }
     undone.push(w);
     // A stale receipt must not show on a re-sent answer, but a failed delete here stops nothing else, and the old receipt leaves the page state either way.
     if (!w.prior && !w.added && w.act !== "close" && state.receipts[w.it.id]) { try { await state.db.collection("receipts").doc(w.it.id).delete(); } catch (e) {} delete state.receipts[w.it.id]; }
@@ -4133,6 +4288,8 @@ async function undoSend(p) {
   }
   saveDraft(); saveAdd(); closeSent(p); render();
   hold();
+  const back = undone.find((w) => w.boxed), box = back && $("srt-i-" + back.it.id);
+  if (box) box.focus({ preventScroll: true });
   const told = undone.filter((w) => !w.withdrawn); // a withdraw told no session, so its undo tells none
   if (told.length) {
     const can = await canTell();
@@ -4170,7 +4327,7 @@ function answerLine() {
 // One home for the clipboard write. A frame without permission refuses it, so each caller shows its own fallback.
 async function copyText(text) { try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; } }
 $("copy").addEventListener("click", async () => {
-  const text = answerLine() || "No answers yet.", box = $("copyBox");
+  const text = (typeof state.copyOffer === "string" && state.copyOffer) || answerLine() || "No answers yet.", box = $("copyBox");
   if (await copyText(text)) { state.barNote = "Copied. Paste it in chat."; box.hidden = true; }
   else { box.hidden = false; box.value = text; box.select(); state.barNote = "Select and copy the text in the box."; }
   renderBar();
@@ -4296,31 +4453,52 @@ const repOf = (k) => {
 };
 const saveReplyDraft = (k) => { try { const v = repOf(k).text; if (v) localStorage.setItem(replyDraftKey(k), v); else localStorage.removeItem(replyDraftKey(k)); } catch (e) {} };
 const threadOf = (k) => askThreads().find((t) => t.id === k) || null;
+// A reply box has a target: its ids (`p` and `k`), state(), input(), setNote(), send() and close(), and the words Copy reply puts before the text.
+// repTarget is the target that sends an ask: the draft is repOf(rk), sent through sendAsk. `answer` gives the ask it replies to; with none, `lead` says where it goes.
+function repTarget(p, k, rk, o) {
+  const rp = repOf(rk), answer = o.answer || (() => null);
+  return {
+    p, k, send: o.send, close: o.close,
+    prefix: () => { const re = answer(); return re ? "re " + re.id + ": " : o.prefix || ""; },
+    state: () => {
+      const { counting, holding } = askHold();
+      return { text: rp.text, err: rp.err, note: rp.note, max: ASK_MAX, busy: askState.busy, why: "",
+        hold: holding ? "Send reply turns on " + (counting ? "when the Undo count ends." : "when Undo is done.") : "",
+        lead: o.lead ? o.lead() : "Your reply goes to " + askWriter() + ", which passes it to the session that answered, or answers here." };
+    },
+    input: (v) => { rp.text = v; rp.err = ""; rp.note = ""; saveReplyDraft(rk); if (p === "sr") mirrorTo("rt-" + rk, v); },
+    setNote: (n) => { rp.note = n; },
+  };
+}
+const askTarget = (k) => repTarget("r", k, k, { send: () => sendAsk(k), close: () => closeReply(k), answer: () => { const t = threadOf(k); return t && askLatest(t); } });
 // Its hint says why Send reply is off, or where the reply goes. A refused save keeps the words and offers Copy reply.
 function syncReplyForm(form) {
-  const k = form.id.slice(3), rp = repOf(k), typed = rp.text.trim(), over = typed.length > ASK_MAX, { counting, holding } = askHold(), hint = $("rh-" + k), slot = form.querySelector(".slot");
-  const words = (t) => [h("span", {}, t, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
+  const t = form.tgt, s = t.state(), typed = s.text.trim(), over = typed.length > s.max, hint = form.querySelector(".askhint"), slot = form.querySelector(".slot");
+  const words = (w) => [h("span", {}, w, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
   let cls = "askhint", kids;
-  if (rp.note) kids = [rp.note];
-  else if (rp.err) { cls += " bad"; kids = ["Not saved (" + rp.err + "). Your reply is still in the box: copy it and paste it in chat."]; }
-  else if (over) { cls += " bad"; kids = ["Your reply is " + typed.length + " characters. The limit is " + ASK_MAX + ". Shorten it, then send. Nothing was cut."]; }
-  else if (holding) kids = words("Send reply turns on " + (counting ? "when the Undo count ends." : "when Undo is done."));
-  else kids = words((typed ? "" : "Send reply turns on once you type. ") + "Your reply goes to " + askWriter() + ", which passes it to the session that answered, or answers here.");
+  if (s.note) kids = [s.note];
+  else if (s.err) { cls += " bad"; kids = ["Not saved (" + s.err + "). Your reply is still in the box: copy it and paste it in chat."]; }
+  else if (over) { cls += " bad"; kids = ["Your reply is " + typed.length + " characters. The limit is " + s.max + ". Shorten it, then send. Nothing was cut."]; }
+  else if (s.hold) kids = words(s.hold);
+  else if (s.why) kids = [s.why];
+  else kids = words((typed ? "" : "Send reply turns on once you type. ") + s.lead);
   const sig = cls + "|" + kids.map((x) => (x && x.nodeType ? x.textContent : x)).join("");
   if (hint.dataset.sig !== sig) { hint.dataset.sig = sig; hint.className = cls; hint.replaceChildren(...kids); }
-  const copy = rp.err ? [$("rc-" + k) || h("button", { class: "btn alt", type: "button", id: "rc-" + k, onclick: () => copyReply(k) }, "Copy reply")] : [];
+  const copy = s.err ? [slot.firstElementChild || h("button", { class: "btn alt", type: "button", id: t.p + "c-" + t.k, onclick: () => copyReply(form) }, "Copy reply")] : [];
   if (copy.length !== slot.children.length || copy[0] !== slot.firstElementChild) slot.replaceChildren(...copy);
-  $("rs-" + k).disabled = !state.db || askState.busy || holding || !typed || over;
+  form.querySelector(".askgo").disabled = !state.db || s.busy || !!s.hold || !!s.why || !typed || over;
 }
 const syncReplyForms = () => document.querySelectorAll(".replyform").forEach(syncReplyForm);
-function replyForm(k) {
-  const rp = repOf(k);
-  const ta = h("textarea", { id: "rt-" + k, rows: 3, "aria-describedby": "rh-" + k, oninput: (e) => { rp.text = e.target.value; rp.err = ""; rp.note = ""; saveReplyDraft(k); syncReplyForms(); } });
-  ta.value = rp.text;
-  return h("form", { class: "askform replyform", id: "rf-" + k, onsubmit: (e) => e.preventDefault() }, h("label", { for: "rt-" + k }, "Your reply"), ta,
-    h("div", { class: "askrow" }, h("p", { class: "askhint", id: "rh-" + k, "aria-live": "polite" }), h("span", { class: "slot" }),
-      h("button", { class: "btn quiet rx", type: "button", id: "rx-" + k, onclick: () => closeReply(k) }, "Close"),
-      h("button", { class: "btn askgo", type: "button", id: "rs-" + k, onclick: () => sendAsk(k) }, "Send reply")));
+function replyForm(t) {
+  const { p, k } = t;
+  const ta = h("textarea", { id: p + "t-" + k, rows: 3, "aria-describedby": p + "h-" + k, oninput: (e) => { t.input(e.target.value); syncReplyForms(); } });
+  ta.value = t.state().text;
+  const form = h("form", { class: "askform replyform", id: p + "f-" + k, onsubmit: (e) => e.preventDefault() }, h("label", { for: p + "t-" + k }, "Your reply"), ta,
+    h("div", { class: "askrow" }, h("p", { class: "askhint", id: p + "h-" + k, "aria-live": "polite" }), h("span", { class: "slot" }),
+      h("button", { class: "btn quiet rx", type: "button", id: p + "x-" + k, onclick: () => t.close() }, "Close"),
+      h("button", { class: "btn askgo", type: "button", id: p + "s-" + k, onclick: () => t.send() }, "Send reply")));
+  form.tgt = t;
+  return form;
 }
 // A result line that is over, or an Undo that is not live, is dropped at the next Reply press. A live count stays, so its Undo stays.
 function openReply(k) {
@@ -4335,12 +4513,13 @@ function closeReply(k) {
   repOf(k).open = false; saveReplyDraft(k); renderAskList();
   const b = $("reply-" + k); if (b) b.focus({ preventScroll: true });
 }
-// The words with the ask they follow, for a person to paste in chat when the store refused them. A refused clipboard leaves them selected in the box.
-async function copyReply(k) {
-  const rp = repOf(k), t = threadOf(k), re = t && askLatest(t), words = (re ? "re " + re.id + ": " : "") + rp.text.trim();
-  if (await copyText(words)) rp.note = "Copied. Paste it in chat."; else rp.note = "Select and copy the text in the box" + (re ? ", and start it with “re " + re.id + ":”." : ".");
+// The words with what they follow, for a person to paste in chat when the store refused them. A refused clipboard leaves them selected in the box.
+async function copyReply(form) {
+  const t = form.tgt, pre = t.prefix(), words = pre + t.state().text.trim();
+  const copied = await copyText(words);
+  t.setNote(copied ? "Copied. Paste it in chat." : "Select and copy the text in the box" + (pre ? ", and start it with “" + pre.trim() + "”." : "."));
   syncReplyForms();
-  const ta = $("rt-" + k); if (ta && !(rp.note.startsWith("Copied"))) { ta.focus({ preventScroll: true }); ta.select(); }
+  const ta = $(t.p + "t-" + t.k); if (ta && !copied) { ta.focus({ preventScroll: true }); ta.select(); }
 }
 // The hint row: the words say why Send is off, or what Send takes. The result of a send or an Undo is on the line under the buttons.
 function renderAskForm() {
@@ -4392,25 +4571,33 @@ function sentWords(a) {
     ...(about ? [h("span", { class: "nobr" }, "No. " + about)] : []), ". The " + (one ? "reply shows" : "replies show") + " at the top of the page."];
 }
 // Paints the line in its holder: the bar's #askLine or a thread's .replyend, where it comes first. The holder keeps its last words, so a repaint with the same words changes nothing.
-function paintLine(box, sp, reply) {
+function paintLine(box, sp, reply, uid = "askUndo") {
   const sig = sp ? sp.g + "|" + sp.cls + "|" + sp.undo + "|" + sp.words.map((k) => (k && k.nodeType ? k.textContent : k)).join("") : "";
   if (box.dataset.sig === sig) return;
-  const fa = document.activeElement, hadUndo = fa && fa.id === "askUndo";
+  const fa = document.activeElement, hadUndo = fa && fa.id === uid;
   box.dataset.sig = sig;
   const old = box.querySelector(":scope > .sline:not(.dline)"); if (old) old.remove();
-  if (sp) box.prepend(h("p", { class: "sline", ...(reply ? { role: "status" } : {}) }, glyph(sp.g), h("span", { class: sp.cls }, ...sp.words), sp.undo ? h("button", { class: "btn alt", type: "button", id: "askUndo", onclick: undoAsk }, h("span", {}, reply ? "Undo send" : "Undo"), h("span", reply ? {} : { "aria-hidden": "true" })) : null));
-  if (hadUndo && $("askUndo")) $("askUndo").focus({ preventScroll: true });
+  if (sp) box.prepend(h("p", { class: "sline", ...(reply ? { role: "status" } : {}) }, glyph(sp.g), h("span", { class: sp.cls }, ...sp.words), sp.undo ? h("button", { class: "btn alt", type: "button", id: uid, onclick: undoAsk }, h("span", {}, reply ? "Undo send" : "Undo"), h("span", reply ? {} : { "aria-hidden": "true" })) : null));
+  if (hadUndo && $(uid)) $(uid).focus({ preventScroll: true });
 }
 function renderLine() {
   const sp = lineSpec();
   paintLine($("askLine"), sp && sp.where === "box" ? sp : null, false);
   document.querySelectorAll(".replyend").forEach((end) => paintLine(end, sp && sp.where === end.dataset.end ? sp : null, true));
+  paintStripLines(sp);
   syncUndo();
 }
 // The count and the hidden state are set in place each second, so the button under the pointer is never rebuilt.
 function syncUndo() {
-  const b = $("askUndo"), a = askState.sent; if (!b) { showTray(); return; }
-  const left = a ? undoLeft(a) : 0, count = b.lastElementChild;
+  const a = askState.sent, left = a ? undoLeft(a) : 0;
+  // A row's Undo leaves with its count.
+  stripList.querySelectorAll(".rs-line .btn").forEach((u) => {
+    if (left > 0 && !a.busy) { u.lastElementChild.textContent = " (" + left + ")"; return; }
+    const back = document.activeElement === u && $(u.id.replace("rsundo-", "rsreply-"));
+    u.remove(); if (back) back.focus({ preventScroll: true });
+  });
+  const b = $("askUndo"); if (!b) { showTray(); return; }
+  const count = b.lastElementChild;
   // While Undo's deletes run, the button is spent as after the count, so a second press cannot start.
   if (left > 0 && !a.busy) { count.textContent = " (" + left + ")"; b.classList.remove("spent"); b.removeAttribute("aria-hidden"); b.removeAttribute("tabindex"); }
   else if (!b.classList.contains("spent")) {
@@ -4675,7 +4862,7 @@ const restoreAsk = (k) => writeDismissed(k, null);
 // The thread's end: Reply, and Mark unread on a read ask, or the reply box. It shows where the line of Send reply and Undo goes.
 function askReplyEnd(t) {
   const k = t.id;
-  return h("div", { class: "replyend", "data-end": k }, askRowLine(t), repOf(k).open ? replyForm(k)
+  return h("div", { class: "replyend", "data-end": k }, askRowLine(t), repOf(k).open ? replyForm(askTarget(k))
     : h("div", { class: "endrow" }, h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, "aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply"),
       askRead(t) ? restoreBtn(t) : null));
 }
@@ -4797,11 +4984,16 @@ function addAsk() {
 // Send writes every ask in the list, and the typed box as the last one, with one `at`, in order. Each is tried: one that fails stays in the list.
 // Given a thread's root id, it sends that thread's reply box instead: one record that also carries `re`, through the same lock, Undo and wake comment.
 // A reply's words stay in its box until the write succeeds, and a refused write is told in its own hint.
-async function sendAsk(rk) {
+// `row` names the strip row the reply was sent from: { key, about }. With `about`, rk is that row's own draft and the ask is about an item, with no `re`.
+async function sendAsk(rk, row) {
   const s = askState, box = $("askText"), rp = typeof rk === "string" ? repOf(rk) : null;
   if (!state.db || s.busy || (s.sent && (undoLeft(s.sent) > 0 || s.sent.busy))) return;
   let batch;
-  if (rp) {
+  if (rp && row && row.about != null) {
+    const text = rp.text.trim();
+    if (!text || text.length > ASK_MAX) { syncReplyForms(); return; }
+    batch = [{ text, about: row.about }];
+  } else if (rp) {
     const t = threadOf(rk), re = t && askLatest(t), text = rp.text.trim();
     if (!re || !text || text.length > ASK_MAX) { syncReplyForms(); return; } // its hint says why; the words stay in the box
     batch = [{ text, re: re.id, by: ownerId(re).slice(0, MAX_OWNER) }];
@@ -4815,7 +5007,7 @@ async function sendAsk(rk) {
     if (!batch.length) { renderAsks(); return; }
     clearAskNotes();
   }
-  const where = rp ? rk : "box";
+  const where = row ? "@" + row.key : rp ? rk : "box";
   s.sent = null; s.line = null; s.busy = true; s.busyN = batch.length; s.busyAt = where;
   batch.forEach((r) => { r.state = "saving"; delete r.err; });
   saveAskStack(); renderAsks();
@@ -4839,16 +5031,17 @@ async function sendAsk(rk) {
   } else if (rp) rp.err = batch[0].err;
   else s.line = { kind: "allfail", code: batch.find((r) => r.err).err, n: batch.length, where };
   // Only the words that were sent leave the box: words typed while the write ran stay as the draft.
-  if (rp && sent) { const cur = rp.text.trim(), was = batch[0].text; rp.open = false; rp.text = cur === was ? "" : cur.startsWith(was) ? cur.slice(was.length).trim() : rp.text; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
+  if (rp && sent) { const was = batch[0].text; if (row) stripBox(row.key).open = false; else rp.open = false; rp.text = typedSince(rp.text, was); rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
+  carryWords(); // a route that changed during the write moves its words now
   renderAsks();
   // A send that saved every ask closes the sheet, so the receipt in the bar covers no card. Words typed during the write keep it open.
   if (!rp && sent && wrote.length === batch.length && !box.value.trim() && !s.stack.length) closeSheet();
   // The form was rebuilt under the focus (closed on success, its Send off while it saved on failure): focus goes to Reply or the box, unless the owner has moved on.
-  if (rp && (!document.activeElement || document.activeElement === document.body)) { const b = $(sent ? "reply-" + rk : "rt-" + rk); if (b) b.focus({ preventScroll: true }); }
+  if (rp && (!document.activeElement || document.activeElement === document.body)) { const b = $(row ? (sent ? "rsreply-" : "srt-") + row.key : (sent ? "reply-" : "rt-") + rk); if (b) b.focus({ preventScroll: true }); }
   if (!sent) return;
   const cut = (t) => { const c = plain(t); return c.slice(0, ASK_NOTICE) + (c.length > ASK_NOTICE ? "…" : ""); };
   const w0 = wrote[0];
-  const note = rp ? "Replied on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". Ask " + w0.id + " re " + w0.re + ", answered by " + plain(w0.by) + ": " + cut(w0.text) + "."
+  const note = w0.re ? "Replied on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". Ask " + w0.id + " re " + w0.re + ", answered by " + plain(w0.by) + ": " + cut(w0.text) + "."
     : "Asked on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". " + (wrote.length === 1 ? "Ask " + w0.id + ": " + cut(w0.text) + "." : wrote.length + " asks: " + wrote.map((w) => w.id + ": " + cut(w.text)).join("; ") + ".");
   const told = await notifyClaude(fitBytes(note), can);
   if (s.sent === sent) { sent.told = told === true ? TOLD : NOT_TOLD(told); renderLine(); }
@@ -4859,7 +5052,9 @@ async function sendAsk(rk) {
 // A reply has no list: its record is deleted, and its words go back in its thread's reply box, ahead of any typed there since.
 async function undoAsk() {
   const s = askState, a = s.sent; if (!a || a.busy || undoLeft(a) <= 0) return;
-  const rk = a.where === "box" ? null : a.where;
+  // "@<row key>" is a reply sent from a strip row. An item row's draft key is its row key, an ask row's is its thread id.
+  const row = a.where.startsWith("@") ? a.where.slice(1) : null;
+  const rk = a.where === "box" ? null : !row ? a.where : row.startsWith("a-") ? row.slice(2) : row;
   if (!rk) showSheet();
   a.busy = true; renderAskForm(); renderLine();
   const ids = a.ids.slice(), texts = a.texts.slice(), abouts = rk ? [] : a.abouts.slice(), gone = [], mine = [];
@@ -4881,11 +5076,11 @@ async function undoAsk() {
   if (a.ids.length) { s.line = late ? { kind: "late", n: a.ids.length, where: a.where } : { kind: "undofail", code: code || "error", where: a.where }; if (late && !rk) $("askText").focus({ preventScroll: true }); }
   else if (s.sent === a) {
     clearInterval(askTimer); s.sent = null; s.line = { kind: "undone", n: gone.length, where: a.where };
-    if (rk) { const rp = repOf(rk); rp.text = rp.text.trim() ? texts[0] + "\n\n" + rp.text : texts[0]; rp.open = true; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
+    if (rk) { const rp = repOf(rk); rp.text = rp.text.trim() ? texts[0] + "\n\n" + rp.text : texts[0]; if (row) { stripBox(row).open = true; strip.open[row] = strip.kept[row] = true; } else rp.open = true; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
     else $("askText").focus({ preventScroll: true });
   }
-  saveAskStack(); renderAsks();
-  if (rk && s.line && s.line.kind === "undone") { const ta = $("rt-" + rk); if (ta) ta.focus({ preventScroll: true }); }
+  saveAskStack(); carryWords(); renderAsks();
+  if (rk && s.line && s.line.kind === "undone") { const ta = $(row ? "srt-" + row : "rt-" + rk); if (ta) ta.focus({ preventScroll: true }); }
   if (gone.length) notifyClaude(fitBytes("Undone on the waiting page. " + (gone.length === 1 ? "Ask " + gone[0].id + " is withdrawn." : "Asks " + gone.map((g) => g.id).join(", ") + " are withdrawn.")), await canTell());
 }
 // Copy ask copies the words of one row, or every ask in the list and the box. A refused clipboard leaves them in a box to select.
@@ -5133,11 +5328,19 @@ $("tabs").addEventListener("keydown", (e) => {
 });
 
 /* ---------- Keys: A to C pick on the focused card, Ctrl or Cmd+Enter sends. Nothing on screen teaches them. ---------- */
+// Words typed in a card's box, or in the Ask area's reply box, show in a row's box for the same draft.
+document.addEventListener("input", (e) => {
+  const at = e.target.id && /^(n|add|rt)-(.+)$/.exec(e.target.id); if (!at) return;
+  stripList.querySelectorAll(".replyform").forEach((form) => {
+    const ta = form.querySelector("textarea"), k = form.tgt.k;
+    if ((at[1] === "rt" ? k === "a-" + at[2] : k === "i-" + at[2]) && ta.value !== form.tgt.state().text) { ta.value = form.tgt.state().text; syncReplyForm(form); }
+  });
+});
 let hoverItem = null;
 document.addEventListener("mouseover", (e) => { const c = e.target.closest && e.target.closest(".card"); if (c) hoverItem = c.id.replace("item-", ""); });
 document.addEventListener("keydown", (e) => {
   if (!$("dsheet").hidden) { if (e.key === "Escape") closeDesign(); else if (e.key === "ArrowLeft") showDesign(dAt - 1); else if (e.key === "ArrowRight") showDesign(dAt + 1); return; }
-  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); const rf = e.target.closest && e.target.closest(".replyform"); if (rf) sendAsk(rf.id.slice(3)); else if (e.target.closest && e.target.closest("#askSheet")) sendAsk(); else sendAll(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); const rf = e.target.closest && e.target.closest(".replyform"); if (rf) { if (!rf.querySelector(".askgo").disabled) rf.tgt.send(); } else if (e.target.closest && e.target.closest("#askSheet")) sendAsk(); else sendAll(); return; }
   if (e.key === "Escape" && !$("askSheet").hidden) { closeSheet(); return; }
   if (e.target.closest && e.target.closest("#askSheet")) return;
   if (e.target.closest && e.target.closest("textarea,input[type=text]")) return;
@@ -5150,7 +5353,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function render() {
-  settleItems(); renderList(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
+  settleItems(); carryWords(); renderList(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
   paintAskLines(); watchCards();
   FITS = FITS.filter((x) => x.f.isConnected); // frames of rebuilt cards are gone from the page
   const nd = allDesigns().length;
