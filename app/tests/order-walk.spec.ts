@@ -2457,12 +2457,19 @@ interface Missing {
   readonly owed: number
   readonly outstanding: number
   readonly reason: 'sku_unseen' | 'no_copies_on_hand' | 'short'
+  /** The feed's own shape: this whole title, and no number, set or condition beside it. */
+  readonly title?: string
 }
 
 const UNSEEN: Missing = { sku: '9400001', name: 'Lantern Warden', number: '090/166', condition: 'Near Mint', image: PIC_A, owed: 3, outstanding: 3, reason: 'sku_unseen' }
 const PART: Missing = { sku: '9400004', name: 'Tide Caller', number: '071/166', condition: 'Near Mint', image: null, owed: 5, outstanding: 3, reason: 'short' }
 const NONE_LEFT: Missing = { sku: '9400002', name: 'Harbor Sprite', number: '044/166', condition: 'Lightly Played', image: null, owed: 1, outstanding: 1, reason: 'no_copies_on_hand' }
 const SEALED: Missing = { sku: '9400003', name: 'Vendetta Booster Box - Unopened', number: null, condition: 'Unopened', image: PIC_B, owed: 2, outstanding: 2, reason: 'sku_unseen' }
+
+const TITLE_LEAD = 'Riftbound League of Legends Trading Card Game - Vendetta: '
+const TITLED: Missing = { ...UNSEEN, sku: '9400005', name: 'Ash Warden', number: '118a/221', image: null, owed: 1, outstanding: 1, title: `${TITLE_LEAD}Ash Warden - #118a/221 - Near Mint` }
+/* A sealed title carries a bare "#". */
+const TITLED_SEALED: Missing = { ...SEALED, sku: '9400006', name: 'Vendetta Champion Deck - Unopened', image: null, owed: 1, outstanding: 1, title: `${TITLE_LEAD}Vendetta Champion Deck - # - Unopened` }
 
 /** One open order per buyer: the missing lines, and (with `onHand`) the two-copy Volcanion line that is all on hand. */
 function missingWorld(buyers: readonly { buyer: string; number: string; missing: readonly Missing[]; onHand?: boolean }[]): OrdersPayload {
@@ -2473,6 +2480,7 @@ function missingWorld(buyers: readonly { buyer: string; number: string; missing:
       : []
     const short = missing.map((one) => {
       const sealed = one.condition === 'Unopened'
+      const titled = one.title !== undefined
       return line({
         order: number,
         order_key: key,
@@ -2485,12 +2493,13 @@ function missingWorld(buyers: readonly { buyer: string; number: string; missing:
         on_hand: one.owed - one.outstanding,
         picks: [],
         /* The resolver's line is the feed's own: a sealed one carries no condition there. */
-        line: { sku: one.sku, quantity: one.owed, name: one.name, number: one.number, printing: null, condition: sealed ? null : one.condition, rarity: null, unit_price: '1.24', kind: 'single', image_url: one.image } as never,
+        line: { sku: one.sku, quantity: one.owed, name: one.title ?? one.name, number: titled ? null : one.number, printing: null, condition: sealed || titled ? null : one.condition, rarity: null, unit_price: '1.24', kind: 'single', image_url: one.image } as never,
       })
     })
     const lines = [...stocked, ...short]
     const rowLines = lines.map((one) => {
       const own = missing.find((m) => m.sku === one.sku)
+      if (own?.title !== undefined) return { ...one.line, image_url: own.image } as never
       return own === undefined ? one.line : ({ ...one.line, condition: own.condition, set_name: 'Vendetta', product_line: 'Riftbound League of Legends Trading Card Game', image_url: own.image } as never)
     })
     const wanted = lines.reduce((sum, one) => sum + one.owed, 0)
@@ -2518,11 +2527,11 @@ const missingRow = (page: Page, name: string) => missingRegion(page).getByRole('
 test('the missing cards name every short line with its count, facts, reason and picture, and no line that is all on hand', async ({ page }) => {
   await stubStock(page, PIC_A)
   await stubStock(page, PIC_B)
-  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN, NONE_LEFT, SEALED, PART], onHand: true }])
+  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN, NONE_LEFT, SEALED, PART, TITLED, TITLED_SEALED], onHand: true }])
   await open(page, { orders })
 
   await expect(missingRegion(page), 'a region named Missing cards is on the screen, with no sheet opened').toBeVisible()
-  await expect(missingRegion(page).getByRole('listitem'), 'one row for each short line').toHaveCount(4)
+  await expect(missingRegion(page).getByRole('listitem'), 'one row for each short line').toHaveCount(6)
   await expect(missingRegion(page), 'a line with nothing outstanding is not listed').not.toContainText('Volcanion')
 
   const unseen = missingRow(page, UNSEEN.name)
@@ -2547,8 +2556,17 @@ test('the missing cards name every short line with its count, facts, reason and 
   await expect(part, 'the count is what is missing').toContainText(alone(3))
   await expect(part, 'the count is not what the order owes').not.toContainText(alone(5))
 
-  /* The rows add up to the figure the strip says: 3 + 1 + 2 + 3. */
-  await expect(page.locator('.orders-strip-missing')).toContainText('9 not in boxes')
+  /* A title is all the feed sends: its name, set, number and condition are read out of it. */
+  const titled = missingRow(page, TITLED.name)
+  for (const fact of ['Vendetta', '118a/221', 'Near Mint']) await expect(titled, `the titled row says ${fact}`).toContainText(fact)
+  await expect(titled, 'the title is not drawn whole').not.toContainText(/Riftbound|#118a| - /)
+  const titledSealed = missingRow(page, 'Vendetta Champion Deck')
+  await expect(titledSealed, 'a sealed title says it is sealed').toContainText(/sealed/i)
+  await expect(titledSealed, 'a sealed title is not a card never in the store').not.toContainText(/never/i)
+  await expect(titledSealed, 'its bare # and title lead are not drawn').not.toContainText(/Riftbound|#/)
+
+  /* The rows add up to the figure the strip says: 3 + 1 + 2 + 3 + 1 + 1. */
+  await expect(page.locator('.orders-strip-missing')).toContainText('11 not in boxes')
 })
 
 test('with two buyers walked, each missing row names its buyer', async ({ page }) => {
@@ -2621,4 +2639,28 @@ test('with the card pane hidden by a narrow column, the missing cards are in the
 
   await expect(missingRegion(page), 'the missing cards are still on the screen, once').toHaveCount(1)
   await expect(page.locator('.orders-walk').getByRole('region', { name: 'Missing cards' })).toBeVisible()
+})
+
+test('a missing card whose picture is still pending is asked for again, and draws it when it arrives', async ({ page }) => {
+  const late: Missing = { ...UNSEEN, image: null }
+  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [late], onHand: true }])
+  orders.orders[0]!.lines = orders.orders[0]!.lines.map((one) => (one.sku === late.sku ? { ...one, image_pending: true } : one))
+  await stubStock(page, PIC_A)
+  let asks = 0
+  let release = () => {}
+  const catalogue = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/skus\/photos\?/, async (route) => {
+    asks += 1
+    const first = asks === 1
+    if (!first) await catalogue
+    const body = first ? { photos: {}, stock_photos: {}, pending: [late.sku] } : { photos: {}, stock_photos: { [late.sku]: PIC_A }, pending: [] }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await open(page, { orders })
+
+  const row = missingRow(page, late.name)
+  await expect.poll(() => asks, { message: 'the screen asks /skus/photos again after a pending answer' }).toBeGreaterThanOrEqual(2)
+  await expect(row.locator('.bn-thumb'), 'the slot waits, and does not say there is no photo').toHaveAttribute('data-pending', 'true')
+  release()
+  await expect(row.locator('img'), 'the late picture is drawn').toHaveAttribute('src', PIC_A)
 })
