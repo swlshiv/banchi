@@ -9,6 +9,7 @@ import { heldFocus } from './focusHeld'
 import { storeReadsAfter } from './storeReads'
 
 import { afterPaint, settleMotion } from './motionSettled'
+import { setViewport } from './phoneSwitch'
 import type {
   OrderRow,
   OrdersPayload,
@@ -2435,4 +2436,186 @@ test('a copy another Orders tab already pulled leaves its row Sold with no Mark 
   await expect(rows.nth(0), 'the row reads Sold once the refusal lands').toContainText('Sold')
 
   await expect(rows.nth(0), 'focus lands on the copy’s own row, the button it began from being gone').toBeFocused()
+})
+
+/* ------------------------------------------------- the missing cards
+
+   Every line of the walked orders with `outstanding > 0` is named, with its picture, in a region
+   "Missing cards". The walk sections pick its place, not the copies left to pick. `image_url` is
+   set on the order's line and on the resolver's line, so the screen may read either. */
+
+const PIC_A = 'https://tcgplayer-cdn.tcgplayer.com/product/700118_200w.jpg'
+const PIC_B = 'https://tcgplayer-cdn.tcgplayer.com/product/700900_200w.jpg'
+
+interface Missing {
+  readonly sku: string
+  readonly name: string
+  readonly number: string | null
+  readonly condition: string
+  readonly image: string | null
+  /** What the order still wants. Above `outstanding` where some copies are on hand. */
+  readonly owed: number
+  readonly outstanding: number
+  readonly reason: 'sku_unseen' | 'no_copies_on_hand' | 'short'
+}
+
+const UNSEEN: Missing = { sku: '9400001', name: 'Lantern Warden', number: '090/166', condition: 'Near Mint', image: PIC_A, owed: 3, outstanding: 3, reason: 'sku_unseen' }
+const PART: Missing = { sku: '9400004', name: 'Tide Caller', number: '071/166', condition: 'Near Mint', image: null, owed: 5, outstanding: 3, reason: 'short' }
+const NONE_LEFT: Missing = { sku: '9400002', name: 'Harbor Sprite', number: '044/166', condition: 'Lightly Played', image: null, owed: 1, outstanding: 1, reason: 'no_copies_on_hand' }
+const SEALED: Missing = { sku: '9400003', name: 'Vendetta Booster Box - Unopened', number: null, condition: 'Unopened', image: PIC_B, owed: 2, outstanding: 2, reason: 'sku_unseen' }
+
+/** One open order per buyer: the missing lines, and (with `onHand`) the two-copy Volcanion line that is all on hand. */
+function missingWorld(buyers: readonly { buyer: string; number: string; missing: readonly Missing[]; onHand?: boolean }[]): OrdersPayload {
+  const made = buyers.map(({ buyer, number, missing, onHand }) => {
+    const key = `TCGplayer:${number}`
+    const stocked = onHand
+      ? [line({ order: number, order_key: key, wanted: 2, owed: 2, fulfilled: 2, outstanding: 0, on_hand: 2, picks: [pick(), pick({ index: 22 })] })]
+      : []
+    const short = missing.map((one) => {
+      const sealed = one.condition === 'Unopened'
+      return line({
+        order: number,
+        order_key: key,
+        sku: one.sku,
+        reason: one.reason,
+        wanted: one.owed,
+        owed: one.owed,
+        fulfilled: one.owed - one.outstanding,
+        outstanding: one.outstanding,
+        on_hand: one.owed - one.outstanding,
+        picks: [],
+        /* The resolver's line is the feed's own: a sealed one carries no condition there. */
+        line: { sku: one.sku, quantity: one.owed, name: one.name, number: one.number, printing: null, condition: sealed ? null : one.condition, rarity: null, unit_price: '1.24', kind: 'single', image_url: one.image } as never,
+      })
+    })
+    const lines = [...stocked, ...short]
+    const rowLines = lines.map((one) => {
+      const own = missing.find((m) => m.sku === one.sku)
+      return own === undefined ? one.line : ({ ...one.line, condition: own.condition, set_name: 'Vendetta', product_line: 'Riftbound League of Legends Trading Card Game', image_url: own.image } as never)
+    })
+    const wanted = lines.reduce((sum, one) => sum + one.owed, 0)
+    return {
+      row: order({
+        key,
+        number,
+        buyer,
+        wanted,
+        lines: rowLines,
+        progress: lines.map((one) => ({ sku: one.sku, wanted: one.owed, recorded: 0, outstanding: one.owed, over: 0, copies: [], at: null, by_hand: 0, reason: null, declared_kind: null, closed_at: null, closed_reason: null })),
+      }),
+      resolved: { key, number, complete: false, outstanding: missing.reduce((sum, one) => sum + one.outstanding, 0), lines },
+    }
+  })
+  return payloadOf(made.map((one) => one.row), made.map((one) => one.resolved))
+}
+
+/** A count standing alone: `textContent` joins neighbours with no space, so a word boundary is not enough. */
+const alone = (n: number) => new RegExp(`(?<![\\d/])${n}(?![\\d/])`)
+
+const missingRegion = (page: Page) => page.getByRole('region', { name: 'Missing cards' })
+const missingRow = (page: Page, name: string) => missingRegion(page).getByRole('listitem').filter({ hasText: name })
+
+test('the missing cards name every short line with its count, facts, reason and picture, and no line that is all on hand', async ({ page }) => {
+  await stubStock(page, PIC_A)
+  await stubStock(page, PIC_B)
+  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN, NONE_LEFT, SEALED, PART], onHand: true }])
+  await open(page, { orders })
+
+  await expect(missingRegion(page), 'a region named Missing cards is on the screen, with no sheet opened').toBeVisible()
+  await expect(missingRegion(page).getByRole('listitem'), 'one row for each short line').toHaveCount(4)
+  await expect(missingRegion(page), 'a line with nothing outstanding is not listed').not.toContainText('Volcanion')
+
+  const unseen = missingRow(page, UNSEEN.name)
+  for (const fact of ['Vendetta', '090/166', 'Near Mint']) await expect(unseen, `the row says ${fact}`).toContainText(fact)
+  await expect(unseen, 'the count is what is missing').toContainText(alone(3))
+  await expect(unseen, 'a single never captured says so').toContainText(/never/i)
+  await expect(unseen.locator('img'), "the line's own picture").toHaveAttribute('src', PIC_A)
+
+  const gone = missingRow(page, NONE_LEFT.name)
+  await expect(gone).toContainText('Lightly Played')
+  await expect(gone).toContainText(alone(1))
+  await expect(gone, 'a card with no copy left says so').toContainText(/none left/i)
+  await expect(gone.getByRole('img', { name: /no photo/i }), 'no picture draws the placeholder').toBeVisible()
+
+  const sealed = missingRow(page, SEALED.name)
+  await expect(sealed).toContainText(alone(2))
+  await expect(sealed, 'a sealed product is not called a card never in the store').not.toContainText(/never/i)
+  await expect(sealed, 'a sealed product says it is sealed').toContainText(/sealed/i)
+  await expect(sealed.locator('img')).toHaveAttribute('src', PIC_B)
+
+  const part = missingRow(page, PART.name)
+  await expect(part, 'the count is what is missing').toContainText(alone(3))
+  await expect(part, 'the count is not what the order owes').not.toContainText(alone(5))
+
+  /* The rows add up to the figure the strip says: 3 + 1 + 2 + 3. */
+  await expect(page.locator('.orders-strip-missing')).toContainText('9 not in boxes')
+})
+
+test('with two buyers walked, each missing row names its buyer', async ({ page }) => {
+  const orders = missingWorld([
+    { buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN], onHand: true },
+    { buyer: 'Ben Franklin', number: 'ORD-B1', missing: [NONE_LEFT], onHand: true },
+  ])
+  await open(page, { orders })
+  await page.getByRole('button', { name: /^start walk/i }).click()
+
+  await expect(missingRegion(page)).toBeVisible()
+  await expect(missingRow(page, UNSEEN.name)).toContainText('Ada Lovelace')
+  await expect(missingRow(page, NONE_LEFT.name)).toContainText('Ben Franklin')
+})
+
+for (const width of [1440, 820]) {
+  test(`with no walk section the missing cards fill the card pane with large pictures, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await stubStock(page, PIC_A)
+    await stubStock(page, PIC_B)
+    const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN, SEALED] }])
+    await open(page, { plan: walkPlanOf([]), orders })
+
+    await expect(missingRegion(page), 'the region is on the screen').toBeVisible()
+    await expect(page.locator('.orders-cardcol').getByRole('region', { name: 'Missing cards' }), 'and it is in the card pane').toHaveCount(1)
+    for (const one of [UNSEEN, SEALED]) {
+      const picture = missingRow(page, one.name).locator('img')
+      await expect.poll(async () => (await picture.boundingBox())?.width ?? 0, { message: `${one.name}: the picture is at least 160px wide` }).toBeGreaterThanOrEqual(160)
+    }
+  })
+}
+
+/** The region stands in the walk column, after the walk list, and the count pill still ends the strip. */
+async function expectAtEndOfWalk(page: Page, pill: string): Promise<void> {
+  await expect(missingRegion(page), 'the region is on the screen').toBeVisible()
+  const inWalk = page.locator('.orders-walk').getByRole('region', { name: 'Missing cards' })
+  await expect(inWalk, 'it is in the walk column').toHaveCount(1)
+  const after = await inWalk.evaluate((node) => {
+    const last = [...document.querySelectorAll('.orders-walk .orders-walk-press')].at(-1)
+    return last !== undefined && (last.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  })
+  expect(after, 'it comes after the last walk row').toBe(true)
+  await expect(page.locator('.orders-strip > :last-child'), 'the count pill ends the strip').toHaveText(pill)
+}
+
+test('with a walk section the missing cards are the end of the walk list, and stay there once every copy is sold', async ({ page }) => {
+  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN], onHand: true }])
+  const wire = await open(page, { orders })
+  await expectAtEndOfWalk(page, '3 not in boxes')
+
+  /* The walk keeps its section after the sales: nothing is left to pick, and the region does not jump to the pane. */
+  const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  for (const sales of [1, 2]) {
+    await rows.getByRole('button', { name: /^Mark Sold/ }).first().click()
+    await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(sales)
+  }
+  await expect(rows.getByRole('button', { name: /^Mark Sold/ })).toHaveCount(0)
+  await expectAtEndOfWalk(page, '3 not in boxes')
+})
+
+test('with the card pane hidden by a narrow column, the missing cards are in the walk column', async ({ page }) => {
+  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN] }])
+  await open(page, { plan: walkPlanOf([]), orders })
+  /* Phone-width specs are off, so the column is narrowed instead: the same container query hides the pane. */
+  await page.addStyleTag({ content: '.orders-body { width: 500px !important; }' })
+  await expect(page.locator('.orders-cardcol'), 'the narrow column hides the card pane').toBeHidden()
+
+  await expect(missingRegion(page), 'the missing cards are still on the screen, once').toHaveCount(1)
+  await expect(page.locator('.orders-walk').getByRole('region', { name: 'Missing cards' })).toBeVisible()
 })
