@@ -5858,12 +5858,13 @@ function frame(st, o, w) {
     </div></div></div>`
 }
 
-const has = (map, key) => key !== null && Object.hasOwn(map, key)
+/* Returns the list's own entry, never the hash string, so no text from the URL reaches innerHTML. */
+const known = (list, raw) => list.find((k) => k === raw)
 function read() {
-  const p = new URLSearchParams(location.hash.slice(1)), hidden = (p.get('h') || '').split(',').filter((k) => has(OPTS, k))
-  const open = Object.keys(OPTS).filter((k) => !hidden.includes(k)), o = p.get('o'), w = p.get('w'), t = p.get('t')
-  return { s: has(STATES, p.get('s')) ? p.get('s') : 'unseen', o: o === 'today' || open.includes(o) ? o : (open[0] ?? 'today'),
-    w: ['1440', '820', '820walk'].includes(w) ? w : innerWidth < 1100 ? '820' : '1440', t: ['light', 'dark'].includes(t) ? t : null, h: hidden, tags: p.get('tags') !== 'off' }
+  const p = new URLSearchParams(location.hash.slice(1)), asked = (p.get('h') || '').split(','), hidden = Object.keys(OPTS).filter((k) => asked.includes(k))
+  const open = Object.keys(OPTS).filter((k) => !hidden.includes(k))
+  return { s: known(Object.keys(STATES), p.get('s')) ?? 'unseen', o: known(['today', ...open], p.get('o')) ?? open[0] ?? 'today',
+    w: known(['1440', '820', '820walk'], p.get('w')) ?? (innerWidth < 1100 ? '820' : '1440'), t: known(['light', 'dark'], p.get('t')) ?? null, h: hidden, tags: p.get('tags') !== 'off' }
 }
 function go(patch) {
   const n = { ...read(), ...patch }, p = new URLSearchParams({ s: n.s, o: n.o, w: n.w })
