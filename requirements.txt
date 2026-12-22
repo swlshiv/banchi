@@ -54,7 +54,7 @@ onnxruntime==1.30.0
 #        label PDFs. Pure Python, no system library, and the newest release that passes the checks;
 #        it is imported inside that handler only, so a server run without the venv answers a named
 #        refusal there and nothing else.
-pypdf==6.21.4
+pypdf==7.2.0
 
 # cryptography  `banchi session` (`server/tcg_session.py`): AES-128-CBC to decrypt the TCGplayer cookies
 #               Chrome stores. No other package here does AES and the standard library has none.
