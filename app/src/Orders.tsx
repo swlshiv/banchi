@@ -3710,6 +3710,20 @@ function PullStage({
   const shownKey = useHeld(selectedKey, walk.pending)
   const shownTicked = useHeld(walkTicked, walk.pending)
   const shownKeys = useHeld(walkedKeys, walk.pending)
+  /* A SALE THAT CLOSES ONE OF SEVERAL ORDERS KEEPS THE CARD STRIP (D313). The last several-order walk is
+     remembered, and it holds while every order that left it has closed. A closed order is then forgotten,
+     so an undo that reopens it releases nothing. Any other change releases it. */
+  const [severalSig, setSeveralSig] = useState('')
+  const several = severalSig === '' ? [] : severalSig.split('\n')
+  const openKeys = new Set([...walkableByGroup.values()].flat().map((order) => order.key))
+  const holdsStrip =
+    shownKeys.size > 1 ||
+    (several.length > 0 &&
+      [...shownKeys].every((key) => several.includes(key)) &&
+      several.every((key) => shownKeys.has(key) || walkedKeys.has(key) || !openKeys.has(key)))
+  const stillOpen = several.filter((key) => openKeys.has(key) || shownKeys.has(key)).join('\n')
+  const nextSig = shownKeys.size > 1 ? [...shownKeys].join('\n') : holdsStrip ? stillOpen || severalSig : ''
+  if (nextSig !== severalSig) setSeveralSig(nextSig)
   /* MEMOIZED ON ITS INPUTS: `OrderPickPane` derives its chip reserve from this map once per plan, so a
      fresh map every render would rerun that derivation every render. It sits above `PullStage`'s early
      returns, which a hook may not follow. */
@@ -3887,7 +3901,7 @@ function PullStage({
   const walkAllCaption =
     walkAll === null ? null : (
       <span className="orders-walkall-caption" data-room={countOf(tickableKeys.size, 'buyer')}>
-        <span>{countOf(openTickable, 'buyer')}</span>
+        <span>{openTickable === 0 ? null : countOf(openTickable, 'buyer')}</span>
       </span>
     )
 
@@ -4206,7 +4220,7 @@ function PullStage({
               the press asks the width once, in `openCardSheet`. At 560px of column and up the pane
               is its usual sticky column beside the walk. */}
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
-            <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={shownKeys.size > 1} />
+            <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={holdsStrip} />
             {missingInPane ? <MissingCards cards={missing} late={latePictures} place="pane" /> : null}
             <OrderPickPane walk={walk} owedBySku={owedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
           </div>

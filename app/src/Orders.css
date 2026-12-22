@@ -145,7 +145,8 @@
    the Filters sheet. The kit's own default is one line plus the popover (D270 amended by
    kit-tighten), so this file only sizes ITS OWN row: the trigger's own `flex: none` and how the
    search field and the count line share the rest. */
-.orders-filterbar { flex-direction: row; align-items: center; gap: var(--bn-3); }
+/* The bar keeps the walk button's height when no button is drawn, so an undo that brings it back moves nothing (D313). */
+.orders-filterbar { flex-direction: row; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-lg); }
 .orders-filterbar .bn-filterbar-controls { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
 .orders-filterbar .bn-filterbar-lead { flex: 0 1 28rem; min-width: 10rem; max-width: 28rem; }
 .orders-filterbar .bn-filterbar-compact { flex: none; }

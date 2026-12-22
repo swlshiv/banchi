@@ -227,7 +227,7 @@ function pullResult(over: Partial<PullResult> = {}, targets: readonly PullTarget
   }
 }
 
-function oneOpenOrder(): OrdersPayload {
+function oneOpenOrder(notInBoxes = 2): OrdersPayload {
   return payloadOf(
     [order({ wanted: 2 })],
     [
@@ -235,8 +235,8 @@ function oneOpenOrder(): OrdersPayload {
         key: `TCGplayer:${ORDER_NUMBER}`,
         number: ORDER_NUMBER,
         complete: false,
-        outstanding: 2,
-        lines: [line({ wanted: 2, owed: 2, fulfilled: 0, outstanding: 2, on_hand: 2, picks: [pick(), pick({ index: 22 })] })],
+        outstanding: notInBoxes,
+        lines: [line({ wanted: 2, owed: 2, fulfilled: 0, outstanding: notInBoxes, on_hand: 2, picks: [pick(), pick({ index: 22 })] })],
       },
     ],
   )
@@ -598,7 +598,7 @@ test('a walk row fills the pane with the hero head, the photo, and every on-hand
    * Q6 (the owner: "we don't need details on this screen") rather than PLAN.md's own
    * recommendation — the whole Details fold is never drawn here. `twoCopyPlan()` puts two
    * on-hand copies on the current row's take, both `here: true`, `3/21` first. */
-  await open(page)
+  await open(page, { orders: oneOpenOrder(0) })
 
   // The hero head — `CardHero.tsx:CardHeroHead`, reused whole.
   await expect(page.getByRole('heading', { name: 'Volcanion' })).toBeVisible()
@@ -613,6 +613,9 @@ test('a walk row fills the pane with the hero head, the photo, and every on-hand
 
   // No Details fold on this screen.
   await expect(page.locator('.browse-details')).toHaveCount(0)
+
+  // One card for one buyer: there is nothing to choose between, so no strip stands above the pane.
+  await expect(page.locator('.orders-strip')).toHaveCount(0)
 })
 
 /* -------------------------------------------------------------------------------------- 7 */
@@ -2743,6 +2746,9 @@ test('a multi-buyer walk ends on the done state once every ticked buyer\u2019s l
   await sell()
   await expect(done, 'the walk ends on the done state').toBeVisible()
   await expect(walk, 'the walk head does not count no cards').not.toContainText('0 cards to pick')
+  await expect(page.locator('.orders-walkall'), 'the Stop button is on the screen').toHaveText('Stop')
+  await expect(page.locator('.orders-walkall-caption'), 'the Start Walk caption is on the screen').toBeVisible()
+  await expect(page.locator('.orders-walkall-caption', { hasText: /\b0 buyers\b/ }), 'no caption counts no buyers').toHaveCount(0)
 })
 
 test('a ticked buyer whose last order closed leaves every "N buyers" count', async ({ page }) => {
