@@ -204,6 +204,29 @@ def stock_image_url(images: "Optional[stockimages.StockImages]", game, set_name,
     return images.url_for(str(game), str(set_name), str(number))
 
 
+def sku_stock_photo(
+    images: "stockimages.StockImages", sku_row, line_name: str, line_number: Optional[str]
+) -> Tuple[Optional[str], bool]:
+    """`(url, pending)` for one SKU with no card in hand: its `skus` row where the table holds
+    one, else what an order line says of it. `pending` is true while the catalogue group has
+    not answered, so a `None` url means "ask again". `/skus/photos` and `GET /orders` both use it."""
+    if sku_row is None:
+        url = images.url_for_line_name(line_name, line_number)
+        return url, url is None and images.line_name_pending(line_name, line_number)
+    game = game_registry.game_for_product_line(sku_row.product_line)
+    if sku_row.number:
+        url = images.url_for(game, sku_row.set_name, sku_row.number) if game else None
+    else:
+        url = images.url_for_product(sku_row.product_line, sku_row.set_name, sku_row.product_name)
+    pending = (
+        url is None
+        and game is not None
+        and not (sku_row.number and game == stockimages.POKEMON_KEY)
+        and images.group_pending(game, sku_row.set_name)
+    )
+    return url, pending
+
+
 def warm_stock_images() -> None:
     """Prime `STOCK_IMAGES` with every `(game, set_name)` pair the store holds — the
     background-warm's other trigger, called once by `server/capture_server.py:serve` at

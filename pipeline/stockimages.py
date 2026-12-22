@@ -573,22 +573,25 @@ class StockImages:
         with self._lock:
             return (game, set_name) not in self._cache
 
-    def line_name_pending(self, line_name: str) -> bool:
+    def line_name_pending(self, line_name: str, number: Optional[str] = None) -> bool:
         """`url_for_line_name`'s twin: True when some candidate set split is still cold."""
         line, sep, rest = str(line_name or "").partition(" - ")
         game = game_registry.game_for_product_line(line) if sep else None
-        if game is None:
-            return False
+        if game is None or (number and game == POKEMON_KEY):
+            return False  # a Pokemon card reads the vendored tree, which is never loading
         return any(
             self.group_pending(game, rest[:i])
             for i in range(len(rest))
             if rest[i : i + 2] == ": "
         )
 
-    def url_for_line_name(self, line_name: str) -> Optional[str]:
-        """The image for a SOLD order line whose SKU the `skus` table no longer holds (a
-        delisted product leaves the export), from the line's own name alone:
-        "<Product Line> - <Set>: <Product> [- <Condition or Unopened>]".
+    def url_for_line_name(self, line_name: str, number: Optional[str] = None) -> Optional[str]:
+        """The image for an order line whose SKU the `skus` table does not hold (never
+        captured, or delisted), from the line's own name and number:
+        "<Product Line> - <Set>: <Product> [- #<number>] [- <Condition or Unopened>]".
+
+        WITH A `number` IT IS A SINGLE, and the product must agree on BOTH the number and the
+        name, with no fallback to either alone: "118a" never takes 118's picture.
 
         Every ": " is a candidate set/product split. The product must match the catalogue
         EXACTLY (a trailing " - Unopened" is the only suffix dropped, it is no variant), or
@@ -601,6 +604,8 @@ class StockImages:
         game = game_registry.game_for_product_line(line) if sep else None
         if game is None:
             return None
+        if number:
+            return self._url_for_line_card(game, rest, str(number))
         product_names = lambda product: (product, product.removesuffix(" - Unopened"))  # noqa: E731
         splits = [
             (rest[:i], rest[i + 2 :]) for i in range(len(rest)) if rest[i : i + 2] == ": "
@@ -617,6 +622,41 @@ class StockImages:
                 if product_id is not None and product_id in entry[1].urls_by_product_id:
                     return entry[1].urls_by_product_id[product_id]
         if cold:
+            threading.Thread(target=self._warm_until_known, args=(game, cold), daemon=True).start()
+        return None
+
+    def _url_for_line_card(self, game: str, rest: str, number: str) -> Optional[str]:
+        """The single-card half of `url_for_line_name`. Splits that answer two different
+        pictures are no answer."""
+        key = join.number_index_key(number)
+        found: Set[str] = set()
+        cold: List[str] = []
+        for i in range(len(rest)):
+            if rest[i : i + 2] != ": ":
+                continue
+            set_name, name = rest[:i], join.name_index_key(rest[i + 2 :].split(" - #", 1)[0])
+            if game == POKEMON_KEY:
+                # The vendored tree's numbers are bare, so "161/131" is also asked as "161".
+                keys = (key, join.number_index_key(number.split("/", 1)[0]))
+                for product in self._pokemon.products(set_name) or ():
+                    if join.number_index_key(product.number) in keys and join.name_index_key(product.name) == name:
+                        if product.url:
+                            found.add(product.url)
+                continue
+            with self._lock:
+                entry = self._cache.get((game, set_name))
+            if entry is None:
+                cold.append(set_name)
+                continue
+            products = entry[1].products
+            hits = set(products.by_number.get(key, ())) & set(products.by_name.get(name, ()))
+            if len(hits) == 1:
+                url = entry[1].urls_by_product_id.get(hits.pop())
+                if url:
+                    found.add(url)
+        if len(found) == 1:
+            return found.pop()
+        if cold and not found:
             threading.Thread(target=self._warm_until_known, args=(game, cold), daemon=True).start()
         return None
 
