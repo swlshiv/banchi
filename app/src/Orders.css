@@ -1265,7 +1265,26 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-strip-card.is-current { box-shadow: 0 0 0 2px var(--bn-accent); }
 .orders-strip-card.is-done { opacity: var(--bn-disabled); }
 .orders-strip-count { position: absolute; right: var(--bn-1); bottom: var(--bn-1); display: inline-flex; align-items: center; gap: var(--bn-0-5); padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-surface); font-size: var(--bn-fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
-.orders-strip-missing { flex: none; }
+.orders-strip-missing { flex: none; margin-inline-start: auto; }
+.orders-strip-missing.is-held { visibility: hidden; }
+
+/* ---- the missing cards: large in the card pane, or the walk list's last group ---- */
+.orders-missing { min-width: 0; }
+.orders-missing[data-place='pane'] { padding: var(--bn-4); }
+.orders-missing-head { margin: 0 0 var(--bn-3); font-size: var(--bn-fs-sm); font-weight: 700; color: var(--bn-ink-2); }
+.orders-missing[data-place='walk'] { margin-top: var(--bn-3); padding-top: var(--bn-3); border-top: 1px solid var(--bn-line); }
+.orders-missing-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--bn-3); }
+.orders-missing-card { display: flex; align-items: flex-start; gap: var(--bn-3); min-width: 0; }
+.orders-missing-facts { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; overflow-wrap: anywhere; }
+.orders-missing-count { font-weight: 700; font-variant-numeric: tabular-nums; }
+.orders-missing-why { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* IN THE PANE THE PICTURE LEADS: at least 160px wide, and as wide as its column. */
+.orders-missing[data-place='pane'] .orders-missing-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); }
+.orders-missing[data-place='pane'] .orders-missing-card { flex-direction: column; align-items: stretch; }
+.orders-missing[data-place='pane'] .bn-thumb { width: 100%; }
+/* Where the pane is hidden the walk column draws them instead, in place of its empty line. */
+@container orders (min-width: 560px) { .orders-missing.is-fallback { display: none; } }
+@container orders (max-width: 559px) { .orders-walk:has(.orders-missing) .orders-walk-empty { display: none; } }
 
 /* ---- a stood-down order says so ---- */
 .orders-order-stood { display: flex; align-items: center; gap: var(--bn-1); margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }

@@ -1,0 +1,134 @@
+/* app/src/OrdersMissing.tsx — the walked orders' cards that no box holds, each with its picture
+ * (`docs/specs/order-walk-plan.md` §13). `Orders.tsx` picks where it stands. */
+import { useEffect, useState } from 'react'
+import { lineReason, walkableOf, type BuyerGroup } from './orderBuyers'
+import { missingReason } from './orderReasons'
+import { buyerLabel } from './orderView'
+import { CardThumb, CardLine } from './kit'
+import { getSkuPhotosSettled, photoUrl } from './server'
+import type { ResolvedOrder } from './types'
+
+/** One missing order line. `count` is the line's `outstanding`, so the rows add up to "not in boxes". */
+export type MissingCard = {
+  readonly key: string
+  readonly sku: string
+  readonly name: string | null
+  readonly set: string | null
+  readonly number: string | null
+  readonly condition: string | null
+  readonly imageUrl: string | null
+  /** The catalogue has not answered for this picture yet. */
+  readonly pending: boolean
+  readonly count: number
+  readonly reason: string
+  /** "For Ada Lovelace", only where the walk holds more than one buyer. */
+  readonly buyer: string | null
+}
+
+/** A TCGplayer line title, "<Product Line> - <Set>: <Product> [- #<number>] [- <Condition>]". Its set and
+ *  product are read only from that whole shape; any other name is drawn as it is. */
+const TITLE = /^[^:]+? - (.+): (.+?)(?: - #\S+)?(?: - (?:Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged|Unopened)\b.*)?$/
+
+export function missingCards(
+  keys: ReadonlySet<string>,
+  groups: readonly BuyerGroup[],
+  answers: ReadonlyMap<string, ResolvedOrder>,
+  manyBuyers: boolean,
+): MissingCard[] {
+  const out: MissingCard[] = []
+  for (const group of groups) {
+    for (const order of group.orders) {
+      if (!keys.has(order.key)) continue
+      for (const line of answers.get(order.key)?.lines ?? []) {
+        if (line.outstanding <= 0) continue
+        const row = order.lines.find((one) => one.sku === line.sku)
+        const name = row?.name ?? line.line.name
+        const title = name === null ? null : TITLE.exec(name)
+        const condition = row?.condition ?? line.line.condition
+        const reason = lineReason(order, line)
+        const many = walkableOf(group).length > 1
+        out.push({
+          key: `${order.key}/${line.sku}`,
+          sku: line.sku,
+          name: title?.[2] ?? name,
+          set: row?.set_name ?? title?.[1] ?? null,
+          number: row?.number ?? line.line.number,
+          condition,
+          imageUrl: row?.image_url ?? null,
+          pending: row?.image_pending === true,
+          count: line.outstanding,
+          reason: missingReason(reason, {
+            sealed: condition === 'Unopened',
+            onHand: line.on_hand,
+            sold: line.sold,
+            retired: line.retired,
+            recorded: order.progress.find((one) => one.sku === line.sku)?.recorded ?? 0,
+          }),
+          buyer: manyBuyers ? `For ${buyerLabel(group)}${many ? `, order ${order.number}` : ''}` : null,
+        })
+      }
+    }
+  }
+  return out
+}
+
+/** The pictures the orders read had no answer for yet, asked again until the catalogue does. */
+function useLatePictures(cards: readonly MissingCard[]): ReadonlyMap<string, string | null> {
+  const [found, setFound] = useState<ReadonlyMap<string, string | null>>(new Map())
+  const asked = [...new Set(cards.filter((card) => card.pending && card.imageUrl === null).map((card) => card.sku))].sort().join(' ')
+  useEffect(() => {
+    if (asked === '') return
+    return getSkuPhotosSettled(asked.split(' '), (answer, covered) => {
+      setFound((held) => {
+        const next = new Map(held)
+        for (const sku of covered) {
+          if (answer.pending.includes(sku)) continue
+          const own = answer.photos[sku]
+          next.set(sku, answer.stockPhotos[sku] ?? (own === undefined ? null : photoUrl(own.box, own.index, own)))
+        }
+        return next
+      })
+    })
+  }, [asked])
+  return found
+}
+
+/** `pane`: large pictures where the card to pick would be. `walk`: the walk list's last group. */
+export function MissingCards({
+  cards,
+  place,
+  className,
+}: {
+  readonly cards: readonly MissingCard[]
+  readonly place: 'pane' | 'walk'
+  readonly className?: string
+}) {
+  const late = useLatePictures(cards)
+  return (
+    <section
+      className={['orders-missing', place === 'pane' ? 'bn-panel' : '', className ?? ''].filter(Boolean).join(' ')}
+      aria-label="Missing cards"
+      data-place={place}
+    >
+      <h3 className="orders-missing-head">Missing Cards</h3>
+      <ul className="orders-missing-list">
+        {cards.map((card) => (
+          <li className="orders-missing-card" key={card.key}>
+            <CardThumb
+              src={card.imageUrl ?? late.get(card.sku) ?? null}
+              pending={card.pending && !late.has(card.sku)}
+              alt={card.name ?? 'Not Identified Yet'}
+              size={place === 'pane' ? 'lg' : 'md'}
+            />
+            <span className="orders-missing-facts">
+              <CardLine name={card.name} set={card.set} number={card.number} condition={card.condition} />
+              <span className="orders-missing-count">{card.count} missing</span>
+              <span className="orders-missing-why">{card.reason}</span>
+              {card.buyer === null ? null : <span className="orders-missing-why">{card.buyer}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

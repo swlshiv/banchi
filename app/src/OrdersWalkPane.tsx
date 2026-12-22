@@ -1583,10 +1583,14 @@ export function RowAction({ walk, copy, take, hint }: { readonly walk: OrderWalk
 
 /** The open buyer's whole order as one strip of
  *  photographs above Inventory's hero, in the walk's order. A press shows that card in the hero.
- *  A picked card is ticked. What no box holds closes the strip as one count. */
-export function WalkStrip({ walk, notInBoxes }: { readonly walk: OrderWalk; readonly notInBoxes: number }) {
+ *  A picked card is ticked. What no box holds closes the strip as one count. The cards themselves are
+ *  `OrdersMissing.tsx`'s.
+ *
+ *  `holds` draws the strip and the count's space before there is anything to count (D313): in a walk of
+ *  several orders, a sale to one can leave another's line short. */
+export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWalk; readonly notInBoxes: number; readonly holds: boolean }) {
   const lines = allTakeLinesOf(walk.sections)
-  if (lines.length < 2 && notInBoxes === 0) return null
+  if (lines.length < 2 && notInBoxes === 0 && !(holds && lines.length > 0)) return null
   return (
     <div className="orders-strip" aria-label="Every card in this order">
       <ol className="orders-strip-row">
@@ -1621,7 +1625,13 @@ export function WalkStrip({ walk, notInBoxes }: { readonly walk: OrderWalk; read
           )
         })}
       </ol>
-      {notInBoxes === 0 ? null : (
+      {notInBoxes === 0 ? (
+        holds ? (
+          <span className="orders-strip-missing is-held" aria-hidden="true">
+            <Pill tone="warn" icon="box">0 not in boxes</Pill>
+          </span>
+        ) : null
+      ) : (
         <span className="orders-strip-missing">
           <Pill tone="warn" icon="box">{notInBoxes} not in boxes</Pill>
         </span>

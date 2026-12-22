@@ -116,6 +116,7 @@ import type { Failure } from './server'
 import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
+import { MissingCards, missingCards } from './OrdersMissing'
 import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, stepPickAndReveal, takeBuyers, useOrderWalk, useWalkKeys, inWalkLine, newestWalkSale, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
@@ -3905,6 +3906,8 @@ function PullStage({
   /* ONE EMPTY STATE, AND NOTHING UNDER IT (UX-234): no buyer panel, no walk, until a row shows. */
   if (shownGroups.length === 0) {
     const searched = query.trim() !== ''
+    /* A buyer the search finds and a filter or a hide toggle keeps off the list: say so, never "no match". */
+    const hiddenMatches = searched ? allGroups.filter(passesSearch).length : 0
     const nothingOwed = shows.every((value) => value === 'open') && statuses.length === 0 && !hideUnknown && !allGroups.some(inOpenBase)
     return (
       <div className="orders-stage">
@@ -3914,7 +3917,26 @@ function PullStage({
         {/* An expired sign-in stops the fetch whatever the filter shows, so its press is drawn here too. */}
         {signInRefused ? fetchTrouble : null}
         <div className="bn-panel">
-          {searched ? (
+          {hiddenMatches > 0 ? (
+            <EmptyState
+              icon="search"
+              title={hiddenMatches === 1 ? 'That buyer is hidden' : 'Those buyers are hidden'}
+              body={`${countOf(hiddenMatches, 'buyer matches', 'buyers match')} “${query.trim()}” and your filters hide ${hiddenMatches === 1 ? 'them' : 'all of them'}.`}
+              actions={
+                <Button
+                  variant="primary"
+                  icon="list"
+                  onClick={() => {
+                    setPicked({})
+                    setHideUnpullable(false)
+                    setHideUnknown(false)
+                  }}
+                >
+                  {hiddenMatches === 1 ? 'Show buyer' : 'Show buyers'}
+                </Button>
+              }
+            />
+          ) : searched ? (
             <EmptyState
               icon="search"
               title="No buyer matches"
@@ -4031,6 +4053,13 @@ function PullStage({
   let notInBoxes = 0
   for (const key of shownKeys) for (const line of answers.get(key)?.lines ?? []) notInBoxes += Math.max(0, line.outstanding)
 
+  /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
+     moves nothing. No sections: large in the card pane (in the walk column where the pane is hidden).
+     Sections: the walk list's last group. Neither until the plan has answered. */
+  const missing = missingCards(shownKeys, walkedGroups, answers, walkedGroups.length > 1)
+  const missingPlaced = missing.length > 0 && (walk.plan !== null || walk.failure !== null)
+  const missingInPane = missingPlaced && walk.sections.length === 0
+
   const walkHead =
     walkedGroups.length > 1 ? (
       <div className="orders-walk-crowd">
@@ -4089,6 +4118,7 @@ function PullStage({
             folded={foldedSections}
             onToggleSection={toggleSection}
           />
+          {missingPlaced ? <MissingCards cards={missing} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
         </>
       )}
     </section>
@@ -4151,7 +4181,8 @@ function PullStage({
               the press asks the width once, in `openCardSheet`. At 560px of column and up the pane
               is its usual sticky column beside the walk. */}
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
-            <WalkStrip walk={walk} notInBoxes={notInBoxes} />
+            <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={shownKeys.size > 1} />
+            {missingInPane ? <MissingCards cards={missing} place="pane" /> : null}
             <OrderPickPane walk={walk} owedBySku={owedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
           </div>
         </div>
