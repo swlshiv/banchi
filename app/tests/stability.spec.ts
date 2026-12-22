@@ -1772,13 +1772,14 @@ for (const width of [1440, 820]) {
 
 /* Two buyers want the last copy and neither line is short. A press sells it to one, which (with `leavesShort`) makes the
    other's line short, so the count pill and the missing card arrive after the press. With `oneBuyer` both orders are one
-   buyer's. An undo puts the copy back. Answers the walk's Mark Sold press. */
-async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean, closes = false, oneBuyer = false): Promise<Locator> {
+   buyer's. An undo puts the copy back. With `loner` a third buyer wants one card, the walk plan is for the orders asked,
+   and Ada is opened with no Start Walk. Answers the walk's Mark Sold press. */
+async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean, closes = false, oneBuyer = false, loner = false): Promise<Locator> {
   let sold = false
   const base = severalOrders()
   const stop = severalOrdersWalkPlan().stops[0]!
-  const keys = ['TCGplayer:ORD-A', 'TCGplayer:ORD-B']
-  const buyers = ['Ada Lovelace', oneBuyer ? 'Ada Lovelace' : 'Ben Franklin']
+  const keys = ['TCGplayer:ORD-A', 'TCGplayer:ORD-B', ...(loner ? ['TCGplayer:ORD-C'] : [])]
+  const buyers = ['Ada Lovelace', oneBuyer ? 'Ada Lovelace' : 'Ben Franklin', 'Cara Nguyen']
   const world = () => {
     const resolved = keys.map((key, at) => {
       const number = key.split(':')[1]!
@@ -1798,14 +1799,16 @@ async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean
       return order({ key, number: key.split(':')[1]!, buyer: buyers[at]!, lines: [line().line], recorded: done ? 1 : 0, open: !done, progress })
     })
     const open = resolved.filter((_, at) => rows[at]!.open)
-    return { ...base, summary: '2 orders', orders: rows, resolution: { ...base.resolution, orders: open } }
+    return { ...base, summary: `${keys.length} orders`, orders: rows, resolution: { ...base.resolution, orders: open } }
   }
   const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   await seedPopulatedOrders(page)
   await page.route(/\/orders$/, (route) => json(route, world()))
   await page.route(/\/orders\/picks$/, (route) => json(route, { orders: world().resolution.orders }))
   await page.route(/\/orders\/walk-plan$/, (route) => {
-    const take = { ...stop.takes[0]!, wanted: 1, for: keys.map((key, at) => ({ key, number: key.split(':')[1]!, buyer: buyers[at]!, owed: 1 })) }
+    const asked = loner ? (route.request().postDataJSON() as { keys: string[] }).keys : keys
+    const wants = keys.map((key, at) => ({ key, number: key.split(':')[1]!, buyer: buyers[at]!, owed: 1 }))
+    const take = { ...stop.takes[0]!, wanted: 1, for: wants.filter((one) => asked.includes(one.key)) }
     return json(route, { ...severalOrdersWalkPlan(), stops: [{ ...stop, takes: [take] }], shortfall: [] })
   })
   await page.route(/\/orders\/pull$/, (route) => {
@@ -1817,7 +1820,7 @@ async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean
   await setViewport(page, { width, height: 1000 })
   await page.goto(screen('orders'))
   /* One buyer draws no Start Walk: opening them starts the walk. */
-  if (oneBuyer) await page.getByRole('button', { name: 'Ada Lovelace' }).first().click()
+  if (oneBuyer || loner) await page.getByRole('button', { name: 'Ada Lovelace' }).first().click()
   else await page.getByRole('button', { name: /^start walk/i }).click()
   await expect(page.locator('.orders-walk-list')).toBeVisible()
   const sale = page.locator('.orders-cardcol .card-locations-row').getByRole('button', { name: /^Mark Sold/ }).first()
@@ -1918,3 +1921,54 @@ for (const width of [1440, 820]) {
     expect((await headTop()) - before, 'pixels the card pane moved once the plan landed').toBe(0)
   })
 }
+
+/* THE UNDO REOPENS AN ORDER THE WALK NO LONGER HOLDS (D313). Ada's order closed on the sale, then Ben is opened and Ada
+   is unticked. The Undo moves no card pane, and the card strip it stands under stays. */
+for (const width of [1440, 820]) {
+  test(`held frame: the undo of a closing sale does not move the card pane once that buyer is unticked, at ${width}`, async ({ page }) => {
+    const sale = await saleOfTheLastCopy(page, width, false, true)
+    await sale.click()
+    await expect(sale, 'the sale reached the walk').toHaveCount(0)
+    const benRow = page.locator('.orders-buyers').getByRole('button', { name: /^Ben Franklin/ })
+    await benRow.click()
+    await expect(page.locator('.orders-buyers .is-selected'), 'Ben is the open buyer').toContainText('Ben Franklin')
+    /* A done buyer's tick box leaves with the tick, so this is a click and a count, not `uncheck`. */
+    /* At 820 opening a buyer enters walk mode, which draws no list. Leaving it brings the list back. */
+    if (width === 820) await page.getByRole('button', { name: 'Leave the walk' }).click()
+    const ada = page.getByRole('checkbox', { name: 'Walk Ada Lovelace' })
+    await ada.click()
+    await expect(ada, 'Ada is unticked').toHaveCount(0)
+    await settleMotion(page)
+    await afterPaint(page)
+
+    const head = page.locator('.orders-cardcol .browse-hero-head')
+    await expect(head, 'the card pane is on the screen before the undo').toBeVisible()
+    await expect(page.locator('.orders-strip'), 'the card strip stands before the undo').toHaveCount(1)
+    const headTop = () => head.evaluate((node) => Math.round(node.getBoundingClientRect().y + window.scrollY))
+    const before = await headTop()
+
+    const reread = page.waitForResponse((response) => response.request().method() === 'GET' && /\/orders$/.test(response.url()))
+    await page.getByRole('button', { name: /^Undo/ }).first().click()
+    await reread
+    await expect(ada, 'the undo reopened Ada').toHaveCount(1)
+    await settleMotion(page)
+    await afterPaint(page)
+    await expect.soft(page.locator('.orders-strip'), 'the card strip stands after the undo').toHaveCount(1)
+    expect((await headTop()) - before, 'pixels the card pane moved on the undo').toBe(0)
+  })
+}
+
+/* THE HELD STRIP IS LET GO (D313). Ada owns two orders, so opening her walks both. Cara, who wants one card, is opened
+   next. One card for one buyer draws no strip. */
+test('the card strip of a several-order walk is gone on an unrelated one-card buyer', async ({ page }) => {
+  await saleOfTheLastCopy(page, 1440, false, false, true, true)
+  const strip = page.locator('.orders-strip')
+  await expect(strip, 'the walk of two orders draws the strip').toHaveCount(1)
+  const caraRow = page.locator('.orders-buyers').getByRole('button', { name: /^Cara Nguyen/ })
+  await caraRow.click()
+  await expect(page.locator('.orders-buyers .is-selected'), 'Cara is the open buyer').toContainText('Cara Nguyen')
+  await expect(page.locator('.orders-cardcol .browse-hero-head'), 'the card pane is on the screen').toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+  await expect(strip, 'one card for one buyer draws no strip').toHaveCount(0)
+})
