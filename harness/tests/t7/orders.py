@@ -12,6 +12,7 @@ import json
 import hashlib
 import os
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -2958,14 +2959,17 @@ def check_order_line_images(checks: Checks) -> None:
         "9300003": ("Vendetta Booster Box", "", "Unopened", sealed),
         "9300004": ("Lantern Warden", "118/221", "Near Mint", single),
         "9300005": ("Lantern Warden", "118a/221", "Near Mint", None),
+        "9300006": ("Lantern Warden", "118/221", "Near Mint", single),
+        "9300007": ("Lantern Warden", "118a/221", "Near Mint", None),
     }
-    held = ("9300001", "9300002", "9300003")  # the last two are in no `skus` table
+    held = ("9300001", "9300002", "9300003")  # the rest are in no `skus` table
+    titled = ("9300006", "9300007")  # the feed's own shape: the number is in the title, with no `number` key
 
     def line(sku) -> dict:
         name, number, condition, _ = asked[sku]
         rest = " - ".join(part for part in (name, f"#{number}" if number else "", condition) if part)
         row = {"sku": sku, "quantity": 1, "name": title(rest)}
-        if number:
+        if number and sku not in titled:
             row["number"] = number
         return row
 
@@ -2984,7 +2988,7 @@ def check_order_line_images(checks: Checks) -> None:
                 "source": "TCGplayer", "number": "T-IMG", "placed_at": "2026-08-27T10:00:00.000+00:00",
                 "lines": [line(sku) for sku in asked],
             }]}),
-            "an order of five lines ingests",
+            "an order of seven lines ingests",
         )
         pipeline_routes.STOCK_IMAGES = images
         try:
@@ -3001,9 +3005,40 @@ def check_order_line_images(checks: Checks) -> None:
         finally:
             pipeline_routes.STOCK_IMAGES = previous
 
+        # A COLD CATALOGUE: `/orders` answers at once and says the picture is still out, and
+        # `/skus/photos` has it once the fetch lands. The gate keeps the fetch out until then.
+        gate = threading.Event()
+
+        def gated(url: str):
+            gate.wait(timeout=30)
+            return fetcher(url)
+
+        cold = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=gated, courtesy_delay=0.0))
+        late = ["9300001", "9300006"]  # one with a `skus` row, one known only by its title
+        try:
+            early = {row["sku"]: row for row in capture_server.do_orders(images=cold)["orders"][0]["lines"]}
+            for sku in late:
+                checks.equal(
+                    (early[sku].get("image_url"), early[sku].get("image_pending")),
+                    (None, True),
+                    f"{sku}: a catalogue that has not answered yet says image_pending",
+                )
+        finally:
+            gate.set()
+        deadline = time.monotonic() + 30
+        while cold.group_pending("riftbound", "Vendetta") and time.monotonic() < deadline:
+            time.sleep(0.01)
+        again = capture_server.do_skus_photos(late, images=cold)
+        checks.equal(
+            (again["stock_photos"], again["pending"]),
+            ({sku: single for sku in late}, []),
+            "asked again once the catalogue has answered, /skus/photos has both pictures",
+        )
+
     wire = {row["sku"]: row for row in body["orders"][0]["lines"]}
     for sku, (name, number, _, expected) in asked.items():
         what = f"{name} {number or '(sealed)'}" + ("" if sku in held else ", no skus row")
+        what += ", number only in the title" if sku in titled else ""
         checks.equal(
             ("image_url" in wire[sku], wire[sku].get("image_url")),
             (True, expected),
