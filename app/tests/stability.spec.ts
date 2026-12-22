@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { test, expect, type Page, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { card, sealEveryTest } from './shell'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
@@ -1770,52 +1770,58 @@ for (const width of [1440, 820]) {
 }
 
 
-/* A SALE THAT CREATES A MISSING LINE MOVES NOTHING ABOVE IT (D313). Two buyers want the last copy and neither line is
-   short. The sale to one makes the other's line short, so the count pill and the missing card arrive after the press. */
+/* Two buyers want the last copy and neither line is short. A press sells it to one, which (with `leavesShort`) makes the
+   other's line short, so the count pill and the missing card arrive after the press. Answers the walk's Mark Sold press. */
+async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean): Promise<Locator> {
+  let sold = false
+  const base = severalOrders()
+  const stop = severalOrdersWalkPlan().stops[0]!
+  const keys = ['TCGplayer:ORD-A', 'TCGplayer:ORD-B']
+  const buyers = ['Ada Lovelace', 'Ben Franklin']
+  const world = () => {
+    const resolved = keys.map((key, at) => {
+      const number = key.split(':')[1]!
+      const short = sold && at === 1 && leavesShort ? 1 : 0
+      return {
+        key,
+        number,
+        complete: false,
+        outstanding: short,
+        lines: [line({ order: number, order_key: key, reason: short ? 'no_copies_on_hand' : 'resolved', wanted: 1, owed: sold && at === 0 ? 0 : 1, fulfilled: sold ? 0 : 1, outstanding: short, on_hand: sold ? 0 : 1 })],
+      }
+    })
+    const rows = keys.map((key, at) => order({ key, number: key.split(':')[1]!, buyer: buyers[at]!, lines: [line().line] }))
+    return { ...base, summary: '2 orders', orders: rows, resolution: { ...base.resolution, orders: resolved } }
+  }
+  const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  await seedPopulatedOrders(page)
+  await page.route(/\/orders$/, (route) => json(route, world()))
+  await page.route(/\/orders\/picks$/, (route) => json(route, { orders: world().resolution.orders }))
+  await page.route(/\/orders\/walk-plan$/, (route) => {
+    const take = { ...stop.takes[0]!, wanted: 1, for: keys.map((key, at) => ({ key, number: key.split(':')[1]!, buyer: buyers[at]!, owed: 1 })) }
+    return json(route, { ...severalOrdersWalkPlan(), stops: [{ ...stop, takes: [take] }], shortfall: [] })
+  })
+  await page.route(/\/orders\/pull$/, (route) => {
+    sold = true
+    return json(route, { undone: false, order_key: keys[0], sku: '9191486', newly: 1, recorded: 1, outstanding: 0, places: [], sales: [] })
+  })
+
+  await setViewport(page, { width, height: 1000 })
+  await page.goto(screen('orders'))
+  await page.getByRole('button', { name: /^start walk/i }).click()
+  await expect(page.locator('.orders-walk-list')).toBeVisible()
+  const sale = page.locator('.orders-cardcol .card-locations-row').getByRole('button', { name: /^Mark Sold/ }).first()
+  await expect(sale).toBeVisible()
+  await settleFonts(page)
+  await settleMotion(page)
+  await afterPaint(page)
+  return sale
+}
+
+/* A SALE THAT CREATES A MISSING LINE MOVES NOTHING ABOVE IT (D313). */
 for (const width of [1440, 820]) {
   test(`held frame: a sale that leaves another buyer's line missing moves nothing above it, at ${width}`, async ({ page }) => {
-    let sold = false
-    const base = severalOrders()
-    const stop = severalOrdersWalkPlan().stops[0]!
-    const keys = ['TCGplayer:ORD-A', 'TCGplayer:ORD-B']
-    const buyers = ['Ada Lovelace', 'Ben Franklin']
-    const world = () => {
-      const resolved = keys.map((key, at) => {
-        const number = key.split(':')[1]!
-        const short = sold && at === 1 ? 1 : 0
-        return {
-          key,
-          number,
-          complete: false,
-          outstanding: short,
-          lines: [line({ order: number, order_key: key, reason: short ? 'no_copies_on_hand' : 'resolved', wanted: 1, owed: sold && at === 0 ? 0 : 1, fulfilled: sold ? 0 : 1, outstanding: short, on_hand: sold ? 0 : 1 })],
-        }
-      })
-      const rows = keys.map((key, at) => order({ key, number: key.split(':')[1]!, buyer: buyers[at]!, lines: [line().line] }))
-      return { ...base, summary: '2 orders', orders: rows, resolution: { ...base.resolution, orders: resolved } }
-    }
-    const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
-    await seedPopulatedOrders(page)
-    await page.route(/\/orders$/, (route) => json(route, world()))
-    await page.route(/\/orders\/picks$/, (route) => json(route, { orders: world().resolution.orders }))
-    await page.route(/\/orders\/walk-plan$/, (route) => {
-      const take = { ...stop.takes[0]!, wanted: 1, for: keys.map((key, at) => ({ key, number: key.split(':')[1]!, buyer: buyers[at]!, owed: 1 })) }
-      return json(route, { ...severalOrdersWalkPlan(), stops: [{ ...stop, takes: [take] }], shortfall: [] })
-    })
-    await page.route(/\/orders\/pull$/, (route) => {
-      sold = true
-      return json(route, { undone: false, order_key: keys[0], sku: '9191486', newly: 1, recorded: 1, outstanding: 0, places: [], sales: [] })
-    })
-
-    await setViewport(page, { width, height: 1000 })
-    await page.goto(screen('orders'))
-    await page.getByRole('button', { name: /^start walk/i }).click()
-    await expect(page.locator('.orders-walk-list')).toBeVisible()
-    const sale = page.locator('.orders-cardcol .card-locations-row').getByRole('button', { name: /^Mark Sold/ }).first()
-    await expect(sale).toBeVisible()
-    await settleFonts(page)
-    await settleMotion(page)
-    await afterPaint(page)
+    const sale = await saleOfTheLastCopy(page, width, true)
     const above = ['.orders-walk-head', '.orders-walk-list', '.orders-cardcol .browse-hero-head', '.orders-cardcol .card-locations-row']
     const corners = () =>
       page.evaluate((sels) => sels.map((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? [s, Math.round(r.x), Math.round(r.y)] : [s] }), above)
@@ -1829,4 +1835,27 @@ for (const width of [1440, 820]) {
     expect(await corners(), 'these moved when the missing line arrived').toEqual(before)
     await expect(page.getByRole('region', { name: 'Missing cards' }), 'the new missing line is listed').toContainText('Ben Franklin')
   })
+}
+
+/* THE BUYER LIST STANDS UNDER THE WALK, AND THE WALK ENDS WITH THE MISSING CARDS (D313). The first case is the control:
+   the same sale with no line going short. Only a push down is read: the sold walk row is itself 4px shorter than the
+   unsold one, so every sale pulls the list up by that much. */
+for (const leavesShort of [false, true]) {
+  for (const width of [1440, 820]) {
+    const what = leavesShort ? 'a sale that adds a missing card at the walk list’s end' : 'control: a sale that leaves no line missing'
+    test(`held frame: ${what} does not push the buyer list down, at ${width}`, async ({ page }) => {
+      const sale = await saleOfTheLastCopy(page, width, leavesShort)
+      const buyers = page.locator('.orders-buyers')
+      await expect(buyers, 'the buyer list is on the screen before the sale').toBeVisible()
+      /* Page coordinates: the rail is sticky and the press may scroll. */
+      const top = () => buyers.evaluate((node) => Math.round(node.getBoundingClientRect().y + window.scrollY))
+      const before = await top()
+      await sale.click()
+      await expect(sale, 'the sale reached the walk').toHaveCount(0)
+      if (leavesShort) await expect(page.getByRole('region', { name: 'Missing cards' })).toContainText('Ben Franklin')
+      await settleMotion(page)
+      await afterPaint(page)
+      expect((await top()) - before, 'pixels the buyer list moved down').toBeLessThanOrEqual(0)
+    })
+  }
 }
