@@ -16,13 +16,17 @@ A line under the controls checks each state: the rows add up to the "not in boxe
      Loss: the card pane starts lower when cards are missing (item 4 has the figures).
    - In the walk list: the missing cards are the last group of the walk. Gain: the card pane does not move, and it works at
      phone width as it is. Loss: the picture stays 64px wide, the large pane stays blank, and a long walk puts the group far down.
+     At 820 in walk mode the group is below the card pane and every row to pick, so it takes a scroll to see.
    Pick: In the card pane.
    Departs from: `app/src/OrdersWalkPane.tsx` `WalkStrip`, which closes the strip with a count and names no card.
+   Owner grant: yes. `docs/specs/order-walk-plan.md` says the strip "ends with" the count, and that the rail's walk is one line
+   a card. The first option changes the strip's sentence. The second changes the rail's.
 2. **What a row says.** The picture, the name, then set, number and condition (the kit's `CardLine`), then the copies missing and
    one short reason. The count is the line's `outstanding`, never `owed`, so the rows add up to the figure on the screen.
    Gain: one look answers which card, how many and why. Loss: a row is four or five lines tall. Pick: this.
 3. **The count pill leads the group.** Today's "N not in boxes" pill moves from the end of the strip to the head of the missing
-   cards. Gain: no new label. Loss: none. Pick: this.
+   cards. Gain: no new label. Loss: the pill is no longer at the strip's end. Pick: this. It applies to the first option only.
+   Owner grant: yes, the same sentence of the spec as item 1.
 4. **A long list scrolls in place while there are cards to pick.** It stops at 16rem, and its edge shades while more rows are
    below. With nothing to pick, there is no limit. Measured in the mockup, the card pane starts at:
    - 1440: 313px today, 339px with two missing, 506px with nine lines missing.
@@ -30,6 +34,7 @@ A line under the controls checks each state: the rows add up to the "not in boxe
    - 820, walking: 203px today, 331px with two missing, 396px with nine.
    Gain: the card to pick stays near the top on a long walk. Loss: past about four rows, the rest need a scroll.
    Pick: scroll in place. The list takes keyboard focus only when it scrolls.
+   The spec's "The pane never scrolls inside itself" is about `CardPane`, which does not change. This scroll is in the strip above it.
 5. **Nothing to pick: the picture is as wide as the card pane's own.** One missing card takes a 34% column, which is the
    photograph's column in `app/src/BoxBrowse.css` `.browse-band`. Two or more share the pane at 160px or wider.
    Gain: the picture is easy to see, in the place the eye already goes. Loss: many missing cards make a long page. Pick: this.
