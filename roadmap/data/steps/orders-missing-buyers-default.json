@@ -1,0 +1,10 @@
+{
+  "title": "Decide how Orders shows buyers whose whole order is missing",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "Orders hides buyers with no card on hand to pull, so a buyer whose whole order is missing does not show until the filter is turned off.",
+  "note": "Asked by the missing-cards lane. Blocks nothing. D270 sets the current default.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-22T04:09:28-06:00"
+}
