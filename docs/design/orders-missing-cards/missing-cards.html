@@ -5691,7 +5691,7 @@ const icon = (n, s = 16, c = '') => `<svg class="bn-icon ${c}" width="${s}" heig
 const pill = (tone, i, t) => `<span class="bn-pill bn-pill-${tone}">${icon(i, 12)}${t}</span>`
 const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`
 
-/* The sample catalogue. `art: false` is a printing the catalogue has no picture of. */
+/* The sample catalog. `art: false` is a printing the catalog has no picture of. */
 const C = {
   sprite: { name: 'Tidewater Sprite', set: 'Ember Coast', num: '212/198', cond: 'Near Mint Foil', hue: 205, shape: 0 },
   spritePlain: { name: 'Tidewater Sprite', set: 'Ember Coast', num: '041/198', cond: 'Near Mint', hue: 190, shape: 1 },
@@ -5721,7 +5721,7 @@ const STATES = {
     B('Ada Lovelace', O('SAMPLE00-000000-00054', L('otter', 1, 2, 'resolved'), L('sprite', 1, 0, 'sku_unseen'))),
     B('Bob Babbage', O('SAMPLE00-000000-00031', L('badger', 1, 1, 'resolved'), L('sprite', 1, 0, 'sku_unseen'), L('heron', 1, 0, 'no_copies_on_hand', { sold: 1 }))),
     B('Grace Hopper', O('SAMPLE00-000000-00077', L('fern', 3, 2, 'short')))] },
-  noimage: { name: 'No picture', say: 'The catalogue has no picture for this exact printing. The row says so and keeps the name. It never borrows the picture of another printing: the plain card beside it has its own.', buyers: [B('Ada Lovelace', O('SAMPLE00-000000-00054', L('spriteAlt', 1, 0, 'sku_unseen'), L('spritePlain', 1, 0, 'no_copies_on_hand', { sold: 1 })))] },
+  noimage: { name: 'No picture', say: 'The catalog has no picture for this exact printing. The row says so and keeps the name. It never borrows the picture of another printing: the plain card beside it has its own.', buyers: [B('Ada Lovelace', O('SAMPLE00-000000-00054', L('spriteAlt', 1, 0, 'sku_unseen'), L('spritePlain', 1, 0, 'no_copies_on_hand', { sold: 1 })))] },
   long: { name: 'Many missing', say: 'A long list beside cards to pick, with a sealed product, a line already partly sent, and a buyer with two orders. The list scrolls in place, so the card pane stays on the screen.', buyers: [
     B('Ada Lovelace', O('SAMPLE00-000000-00054', L('otter', 1, 2, 'resolved'), L('sprite', 1, 0, 'sku_unseen'), L('warden', 2, 0, 'no_copies_on_hand', { sold: 3 })), O('SAMPLE00-000000-00060', L('sprite', 1, 0, 'sku_unseen'))),
     B('Bob Babbage', O('SAMPLE00-000000-00031', L('badger', 1, 1, 'resolved'), L('heron', 1, 0, 'no_copies_on_hand', { sold: 1 }), L('pack', 1, 0, 'not_a_single'), L('spriteAlt', 1, 0, 'sku_unknown'))),
@@ -5744,7 +5744,7 @@ function why(l) {
   }[l.reason]
 }
 
-/* Stand-in art, drawn here: the built screen draws the catalogue's picture. */
+/* Stand-in art, drawn here: the built screen draws the catalog's picture. */
 const SHAPES = ['<circle cx="31" cy="34" r="13"/><path d="M8 52q12-12 24 0t24 0v6H8z"/>', '<path d="M31 18l14 24H17z"/><circle cx="46" cy="22" r="5"/>', '<rect x="19" y="20" width="24" height="26" rx="6"/><path d="M8 56l12-14 10 10 9-12 16 16z"/>', '<path d="M31 16q18 16 0 38q-18-22 0-38z"/><circle cx="16" cy="24" r="4"/>', '<path d="M14 24l17-7 17 7v24l-17 8-17-8z"/>']
 function art(c) {
   const h = c.hue

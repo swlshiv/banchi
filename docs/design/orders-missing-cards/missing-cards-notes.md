@@ -7,7 +7,7 @@ Options: `pane` (the pick), `list`, and `today` (the screen now, for comparison)
 `820` is the screen with the buyer list open. `820walk` is the same width in walk mode, which folds the header and the list away.
 The sizes come from the brief: `layout.py devices` answers "unknown" for this repo.
 Every buyer, order number, card and price is made up. The card pictures are stand-ins drawn in the page. The built screen draws
-the catalogue's picture. The `PROPOSED` block at the foot of the CSS is the part a builder copies.
+the catalog's picture. The `PROPOSED` block at the foot of the CSS is the part a builder copies.
 A line under the controls checks each state: the rows add up to the "not in boxes" figure, and nothing runs off the frame.
 
 1. **Where the missing cards go.** Two options, each with a Hide control.
@@ -50,7 +50,7 @@ A line under the controls checks each state: the rows add up to the "not in boxe
    order. Two buyers who want the same card get two rows. Gain: each row stands alone. Loss: a card can show twice.
    Pick: one row per order line.
 8. **No picture.** The slot draws the kit's "No photo found" state, and the name stays beside it. A picture is matched on the
-   exact set and number. A foil and a plain printing can share one catalogue picture (D301, stock photos are hotlinked), so the
+   exact set and number. A foil and a plain printing can share one catalog picture (D301, stock photos are hotlinked), so the
    condition always shows. While the answer is out, the slot holds its size (`CardThumb` `pending`). Pick: this.
 9. **What does not change.** Which cards the walk holds, the walk list, the card pane, Manage, and the line "No copy of these
    cards is on hand." An order with nothing missing draws exactly as it does today. A missing card is not a button.
@@ -60,7 +60,7 @@ A line under the controls checks each state: the rows add up to the "not in boxe
 - **The pictures already have a route.** `app/src/server.ts` `getSkuPhotosSettled` answers a picture, "still loading" or none for each
   SKU. `app/src/Revenue.tsx` uses it. No new route is needed.
 - **A never-seen single may still get no picture.** For a SKU the `skus` table does not hold, the route calls
-  `pipeline/stockimages.py` `url_for_line_name`. That method matches the product name exactly and drops only " - Unopened". A
+  `pipeline/stockimages.py` `StockImages`'s `url_for_line_name`. That method matches the product name exactly and drops only " - Unopened". A
   single's line name also carries "- #090/166 - Near Mint Foil", so it would miss. Read from the code, not run. The fix is to
   read the set and the number out of the line and call `url_for`. Without it, the case that started this work can show "No photo found".
 - **A shortage shared by two buyers is not in these rows.** Each line counts its own `outstanding` against every copy on hand
