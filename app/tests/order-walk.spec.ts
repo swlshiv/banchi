@@ -2738,6 +2738,7 @@ test('a multi-buyer walk ends on the done state once every ticked buyer\u2019s l
   const walk = page.locator('.orders-walk')
   const done = walk.getByRole('link', { name: 'Go to Shipping' })
   await sell()
+  await expect(page.locator('.orders-buyerchip-text'), 'the first close is on the screen').toContainText('1 card to pick')
   await expect(done, 'control: one buyer still owes a card, so the walk is not done').toHaveCount(0)
   await sell()
   await expect(done, 'the walk ends on the done state').toBeVisible()
