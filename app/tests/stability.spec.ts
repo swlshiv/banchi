@@ -1843,14 +1843,18 @@ for (const width of [1440, 820]) {
   })
 }
 
-/* THE BUYER LIST STANDS UNDER THE WALK, AND THE WALK ENDS WITH THE MISSING CARDS (D313). The first case is the control:
-   the same sale with no line going short. Only a push down is read: the sold walk row is itself 4px shorter than the
+/* THE BUYER LIST STANDS UNDER THE WALK, AND THE WALK ENDS WITH THE MISSING CARDS (D313). The first row is the control:
+   a sale that leaves no line short. The last two differ only in whether the sold order closes, as `GET /orders`
+   says it does once every copy is recorded. Only a push down is read: the sold walk row is itself 4px shorter than the
    unsold one, so every sale pulls the list up by that much. */
-for (const leavesShort of [false, true]) {
+for (const [what, leavesShort, closes] of [
+  ['control: a sale that leaves no line missing', false, false],
+  ['a sale that adds a missing card at the walk list’s end', true, false],
+  ['a sale that closes its order and adds a missing card', true, true],
+] as const) {
   for (const width of [1440, 820]) {
-    const what = leavesShort ? 'a sale that adds a missing card at the walk list’s end' : 'control: a sale that leaves no line missing'
     test(`held frame: ${what} does not push the buyer list down, at ${width}`, async ({ page }) => {
-      const sale = await saleOfTheLastCopy(page, width, leavesShort, leavesShort)
+      const sale = await saleOfTheLastCopy(page, width, leavesShort, closes)
       const buyers = page.locator('.orders-buyers')
       await expect(buyers, 'the buyer list is on the screen before the sale').toBeVisible()
       /* Page coordinates: the rail is sticky and the press may scroll. */

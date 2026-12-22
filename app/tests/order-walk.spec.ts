@@ -2476,6 +2476,8 @@ const TITLED_SEALED: Missing = { ...SEALED, sku: '9400006', name: 'Vendetta Cham
 /* Names that hold ": " of their own. */
 const TYPE_NULL: Missing = { ...TITLED, sku: '9400007', name: 'Type: Null', number: '089/111', set: 'SM - Crimson Invasion', title: 'Pokemon - SM - Crimson Invasion: Type: Null - #089/111 - Near Mint' }
 const DECKS: Missing = { ...TITLED_SEALED, sku: '9400008', name: 'Vendetta - Showdown Decks: Zed vs Shen', set: 'Vendetta', title: `${TITLE_LEAD}Vendetta - Showdown Decks: Zed vs Shen - # - Unopened` }
+/* The set's own name holds ": " too, so only the server's set says where the name starts. */
+const BOTH: Missing = { ...TITLED, sku: '9400010', name: 'Type: Zero', number: '183/165', set: 'SV: Prismatic Evolutions', title: 'Pokemon - SV: Prismatic Evolutions: Type: Zero - #183/165 - Near Mint' }
 /* The catalogue matched no set for this one. */
 const UNMATCHED: Missing = { ...TITLED, sku: '9400009', name: 'Silvally: Alpha', number: '090/111', set: undefined, title: 'Pokemon - SM - Crimson Invasion: Silvally: Alpha - #090/111 - Near Mint' }
 
@@ -2535,11 +2537,11 @@ const missingRow = (page: Page, name: string) => missingRegion(page).getByRole('
 test('the missing cards name every short line with its count, facts, reason and picture, and no line that is all on hand', async ({ page }) => {
   await stubStock(page, PIC_A)
   await stubStock(page, PIC_B)
-  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN, NONE_LEFT, SEALED, PART, TITLED, TITLED_SEALED, TYPE_NULL, DECKS, UNMATCHED], onHand: true }])
+  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN, NONE_LEFT, SEALED, PART, TITLED, TITLED_SEALED, TYPE_NULL, DECKS, UNMATCHED, BOTH], onHand: true }])
   await open(page, { orders })
 
   await expect(missingRegion(page), 'a region named Missing cards is on the screen, with no sheet opened').toBeVisible()
-  await expect(missingRegion(page).getByRole('listitem'), 'one row for each short line').toHaveCount(9)
+  await expect(missingRegion(page).getByRole('listitem'), 'one row for each short line').toHaveCount(10)
   await expect(missingRegion(page), 'a line with nothing outstanding is not listed').not.toContainText('Volcanion')
 
   const unseen = missingRow(page, UNSEEN.name)
@@ -2575,11 +2577,15 @@ test('the missing cards name every short line with its count, facts, reason and 
 
   /* A name keeps its own ": ". */
   for (const one of [TYPE_NULL, DECKS, UNMATCHED]) {
-    await expect.soft(missingRegion(page), `the whole name ${one.name} is drawn`).toContainText(one.name)
+    await expect.soft(missingRegion(page), `the whole name ${one.name} is drawn`).toContainText(one.name, { timeout: 500 })
   }
 
-  /* The rows add up to the figure the strip says: 3 + 1 + 2 + 3 + 1 + 1 + 1 + 1 + 1. */
-  await expect(page.locator('.orders-strip-missing')).toContainText('14 not in boxes')
+  const both = missingRow(page, '183/165')
+  await expect.soft(both.locator('.bn-cardline-name'), 'the name is the whole card name').toHaveText(BOTH.name, { timeout: 500 })
+  await expect.soft(both.locator('.bn-cardline-set'), 'the set is the set the server matched').toHaveText(BOTH.set!, { timeout: 500 })
+
+  /* The rows add up to the figure the strip says: 3 + 1 + 2 + 3 + 1 + 1 + 1 + 1 + 1 + 1. */
+  await expect(page.locator('.orders-strip-missing')).toContainText('15 not in boxes')
 })
 
 test('with two buyers walked, each missing row names its buyer', async ({ page }) => {
