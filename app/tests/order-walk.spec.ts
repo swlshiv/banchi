@@ -2556,6 +2556,7 @@ test('with two buyers walked, each missing row names its buyer', async ({ page }
     { buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN], onHand: true },
     { buyer: 'Ben Franklin', number: 'ORD-B1', missing: [NONE_LEFT], onHand: true },
   ])
+  await stubStock(page, PIC_A)
   await open(page, { orders })
   await page.getByRole('button', { name: /^start walk/i }).click()
 
@@ -2596,6 +2597,7 @@ async function expectAtEndOfWalk(page: Page, pill: string): Promise<void> {
 
 test('with a walk section the missing cards are the end of the walk list, and stay there once every copy is sold', async ({ page }) => {
   const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN], onHand: true }])
+  await stubStock(page, PIC_A)
   const wire = await open(page, { orders })
   await expectAtEndOfWalk(page, '3 not in boxes')
 
@@ -2611,6 +2613,7 @@ test('with a walk section the missing cards are the end of the walk list, and st
 
 test('with the card pane hidden by a narrow column, the missing cards are in the walk column', async ({ page }) => {
   const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN] }])
+  await stubStock(page, PIC_A)
   await open(page, { plan: walkPlanOf([]), orders })
   /* Phone-width specs are off, so the column is narrowed instead: the same container query hides the pane. */
   await page.addStyleTag({ content: '.orders-body { width: 500px !important; }' })
