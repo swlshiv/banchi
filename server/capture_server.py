@@ -12221,7 +12221,7 @@ SKUS_PHOTOS_LIMIT = 40
 
 
 def do_skus_photos(
-    skus: Sequence[str], images: Optional["stockimages.StockImages"] = None
+    skus: Sequence[str], images: Optional["stockimages.StockImages"] = None, exact: bool = False
 ) -> dict:
     """The first on-hand copy WITH a photograph, for each named SKU — `#/revenue`'s
     thumbnail lookup (D298). A sold card's own photograph is usually gone
@@ -12251,6 +12251,9 @@ def do_skus_photos(
 
     `pending` NAMES A SKU WITH NO URL WHOSE CATALOGUE GROUP HAS NOT ANSWERED YET: the
     client asks again, capped. A SKU absent from all three is a final "no photo".
+
+    `exact` (`?exact=1`) is the order screen's late re-ask of a missing card's picture: it
+    matches as `GET /orders` does, by number AND name.
 
     REFUSES OVER `SKUS_PHOTOS_LIMIT` (round 2 review): the client's own cap bounds what it
     SENDS, never what this route would do with a longer list a different caller sent.
@@ -12294,7 +12297,7 @@ def do_skus_photos(
             }
         line = None if sku_row is not None else order_lines.get(sku)
         url, waiting, _ = pipeline_routes.sku_stock_photo(
-            images, sku_row, line.name if line else "", line.number if line else None
+            images, sku_row, line.name if line else "", line.number if line else None, exact
         )
         if url:
             stock[sku] = url
@@ -14180,7 +14183,9 @@ def do_orders(images: Optional["stockimages.StockImages"] = None) -> dict:
 
     def photos_of(line, sku_row) -> tuple:
         if line.sku not in memo:
-            memo[line.sku] = pipeline_routes.sku_stock_photo(images, sku_row, line.name, line.number)
+            memo[line.sku] = pipeline_routes.sku_stock_photo(
+                images, sku_row, line.name, line.number, exact=True
+            )
         return memo[line.sku]
 
     return {
@@ -16786,10 +16791,14 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 # `#/revenue`'s thumbnail lookup — see `do_skus_photos`'s own header.
                 # `pipeline_routes.STOCK_IMAGES`, the one resolver instance, same as
                 # `do_pipeline_sets`/`do_pipeline_worklist` above — never a second one.
-                asked = parse_qs(parsed.query, keep_blank_values=True).get("sku") or []
+                query = parse_qs(parsed.query, keep_blank_values=True)
                 return self._json(
                     HTTPStatus.OK,
-                    do_skus_photos(asked, images=pipeline_routes.STOCK_IMAGES),
+                    do_skus_photos(
+                        query.get("sku") or [],
+                        images=pipeline_routes.STOCK_IMAGES,
+                        exact=query.get("exact") == ["1"],
+                    ),
                 )
             # D34's preflight. Matched BEFORE `_BOXES_ITEM_RE`'s explainer below, which
             # would otherwise answer a real route with "there is no GET /boxes/<n>" — that

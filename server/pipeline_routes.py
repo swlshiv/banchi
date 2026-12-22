@@ -205,23 +205,26 @@ def stock_image_url(images: "Optional[stockimages.StockImages]", game, set_name,
 
 
 def sku_stock_photo(
-    images: "stockimages.StockImages", sku_row, line_name: str, line_number: Optional[str]
+    images: "stockimages.StockImages", sku_row, line_name: str, line_number: Optional[str], exact: bool
 ) -> Tuple[Optional[str], bool, Optional[str]]:
     """`(url, pending, set_name)` for one SKU with no card in hand: its `skus` row where the table
     holds one, else what an order line says of it. `pending` is true while the catalogue group has
-    not answered, so a `None` url means "ask again". A single is found by its number AND its name.
+    not answered, so a `None` url means "ask again".
     `set_name` is the set a title-only line matched in, else `None`.
-    `/skus/photos` and `GET /orders` both use it."""
+    `/skus/photos` and `GET /orders` both use it. `exact` is for an order's missing cards: a
+    single in the `skus` table needs its number AND its name. Every other caller takes the
+    number alone."""
     if sku_row is None:
         url, set_name = images.match_line_name(line_name, line_number)
         return url, url is None and images.line_name_pending(line_name, line_number), set_name
     game = game_registry.game_for_product_line(sku_row.product_line)
     if sku_row.number:
-        url = (
-            images.url_for_card(game, sku_row.set_name, sku_row.number, sku_row.product_name)
-            if game
-            else None
-        )
+        if not game:
+            url = None
+        elif exact:
+            url = images.url_for_card(game, sku_row.set_name, sku_row.number, sku_row.product_name)
+        else:
+            url = images.url_for(game, sku_row.set_name, sku_row.number)
     else:
         url = images.url_for_product(sku_row.product_line, sku_row.set_name, sku_row.product_name)
     pending = (

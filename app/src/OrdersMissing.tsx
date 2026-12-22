@@ -103,7 +103,7 @@ export function useLatePictures(cards: readonly MissingCard[]): ReadonlyMap<stri
         }
         return next
       })
-    })
+    }, true)
   }, [asked])
   return found
 }
