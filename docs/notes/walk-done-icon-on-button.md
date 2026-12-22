@@ -1,0 +1,1 @@
+- walk-done-icon-on-button: on the walk's done state, the `.orders-walk-done .bn-icon` rule in `app/src/Orders.css` also colors the truck icon inside the primary button, so the icon is green on the button's fill and hard to see.
