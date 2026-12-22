@@ -29,7 +29,8 @@ export type MissingCard = {
 /** A TCGplayer line title, "<Product Line> - <Set>: <Product> [- #<number>] [- <Condition>]". The order feed
  *  sends a title and no set, number or condition, so those are read from this whole shape only; any other
  *  name is drawn as it is. The set and the product may each hold ": ", so the cut is after the set the
- *  server matched (`set_name`), and at the first ": " where it matched none. */
+ *  server knows (`set_name`, or `matched_set` for a title-only line), and at the first ": " where it
+ *  knows none. */
 const TITLE_BODY = /^[^:]+? - (.+)$/
 /* Groups: product, number, condition. */
 const TITLE_TAIL = /^(.+?)(?: - #(.*?))?(?: - ((?:Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged|Unopened)\b.*))?$/
@@ -57,7 +58,8 @@ export function missingCards(
         if (line.outstanding <= 0) continue
         const row = order.lines.find((one) => one.sku === line.sku)
         const name = row?.name ?? line.line.name
-        const title = name === null ? null : readTitle(name, row?.set_name ?? null)
+        const set = row?.set_name ?? row?.matched_set ?? null
+        const title = name === null ? null : readTitle(name, set)
         const condition = row?.condition ?? line.line.condition ?? title?.condition ?? null
         const reason = lineReason(order, line)
         const many = walkableOf(group).length > 1
@@ -65,7 +67,7 @@ export function missingCards(
           key: `${order.key}/${line.sku}`,
           sku: line.sku,
           name: title?.product ?? name,
-          set: row?.set_name ?? title?.set ?? null,
+          set: set ?? title?.set ?? null,
           number: row?.number ?? line.line.number ?? title?.number ?? null,
           condition,
           imageUrl: row?.image_url ?? null,

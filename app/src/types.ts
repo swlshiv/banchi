@@ -3772,6 +3772,8 @@ export type OrderLineWire = {
    *  `image_pending` says the catalogue has not answered yet. */
   image_url?: string | null
   image_pending?: boolean
+  /** The set the server matched a title-only line in; absent otherwise. `OrdersMissing.tsx` alone reads it. */
+  matched_set?: string
 }
 
 /** What WE have recorded against one line — the ledger's own half, beside the feed's.

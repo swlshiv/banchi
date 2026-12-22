@@ -13880,9 +13880,10 @@ def _order_line_wire(line, skus: "Skus", photos_of=None) -> dict:  # noqa: F821 
         photos_of(line, sku_row) if photos_of is not None else (None, False, None)
     )
     row["image_url"] = url
-    # A title-only line has no `set_name`, and a set or a name may hold ": " itself.
-    if matched_set and not row.get("set_name"):
-        row["set_name"] = matched_set
+    # The set a title-only line matched in: a set or a name may hold ": " itself, so the Orders screen
+    # cannot cut it out alone. Its own field, because `#/revenue` cuts `set_name` out of the title.
+    if matched_set:
+        row["matched_set"] = matched_set
     if waiting:
         row["image_pending"] = True
     return row

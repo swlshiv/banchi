@@ -3882,7 +3882,14 @@ function PullStage({
         {allTicked ? 'Stop' : 'Start Walk'}
       </Button>
     )
-  const walkAllCaption = walkAll === null ? null : <span className="orders-walkall-caption">{`${tickableKeys.size} ${tickableKeys.size === 1 ? 'buyer' : 'buyers'}`}</span>
+  /* A ticked buyer whose last order closed keeps the tick and leaves every "N buyers" count. */
+  const openTickable = [...tickableKeys].filter((key) => (walkableByGroup.get(key)?.length ?? 0) > 0).length
+  const walkAllCaption =
+    walkAll === null ? null : (
+      <span className="orders-walkall-caption" data-room={countOf(tickableKeys.size, 'buyer')}>
+        <span>{countOf(openTickable, 'buyer')}</span>
+      </span>
+    )
 
   const filterBar = (
     <FilterBar<OrderSortKey>
@@ -4063,19 +4070,25 @@ function PullStage({
   const missingPlaced = missing.length > 0 && (walk.plan !== null || walk.failure !== null)
   const missingInPane = missingPlaced && walk.sections.length === 0
 
+  /* The buyers the shown walk still picks for, off the held keys so the count swaps with the rows. */
+  const openBuyers = walkedGroups.filter((group) => group.orders.some((one) => shownKeys.has(one.key))).length
+  const walkDone = walkedGroups.length > 0 && walkedGroups.every((group) => walkableOf(group).length === 0)
+  const doneSay = walkDone ? buyerDoneSay(walkedGroups.flatMap((group) => group.orders)) : null
+
+  /* A finished walk of several buyers has no one buyer to head it, and no count worth saying. */
   const walkHead =
     walkedGroups.length > 1 ? (
-      <div className="orders-walk-crowd">
-        <h2 className="orders-walk-title">{walkedGroups.length} buyers</h2>
-        <p className="orders-walk-sub">
-          {countOf(cardsToPull, 'card')} to pick
-        </p>
-      </div>
+      walkDone ? null : (
+        <div className="orders-walk-crowd">
+          <h2 className="orders-walk-title">{countOf(openBuyers, 'buyer')}</h2>
+          <p className="orders-walk-sub">
+            {countOf(cardsToPull, 'card')} to pick
+          </p>
+        </div>
+      )
     ) : shownGroup === null ? null : (
       <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} onManage={() => setManageOpen(true)} />
     )
-
-  const buyerDone = walkedGroups.length === 1 && shownGroup !== null && walkableOf(shownGroup).length === 0
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
   const walkColumn = (
@@ -4093,10 +4106,10 @@ function PullStage({
           {walkNote}
         </p>
       )}
-      {buyerDone ? (
+      {doneSay !== null ? (
         <div className="orders-walk-done">
           <p>
-            <Icon name="check" size={16} /> {buyerDoneSay(shownGroup)}
+            <Icon name="check" size={16} /> {doneSay}
           </p>
           <a className="bn-btn bn-btn-primary" href="#/shipping">
             <Icon name="truck" size={16} />
@@ -4138,11 +4151,14 @@ function PullStage({
      a width read here. */
   const nextRow = walk.rows.find((row) => !walk.soldKeys.has(row.copy.key)) ?? null
 
-  const chipWords = [
-    walkedGroups.length > 1 ? `${walkedGroups.length} buyers` : shownGroup === null ? 'Choose a buyer' : buyerLabel(shownGroup),
-    `${countOf(cardsToPull, 'card')} to pick`,
-    ...(nextRow === null || nextRow.copy.place.label === null ? [] : [`next: ${sayPlace(nextRow.copy.place.label)}`]),
-  ]
+  const chipWords =
+    walkedGroups.length > 1 && doneSay !== null
+      ? [doneSay]
+      : [
+          walkedGroups.length > 1 ? countOf(openBuyers, 'buyer') : shownGroup === null ? 'Choose a buyer' : buyerLabel(shownGroup),
+          `${countOf(cardsToPull, 'card')} to pick`,
+          ...(nextRow === null || nextRow.copy.place.label === null ? [] : [`next: ${sayPlace(nextRow.copy.place.label)}`]),
+        ]
 
   return (
     <div className={shownWalking ? 'orders-stage is-walking' : 'orders-stage'}>
@@ -4411,21 +4427,21 @@ function ManagePanel({
 /* ================================================================== a buyer, in the list */
 
 
-/** What a buyer with no open orders reads in the walk. "All N Sold" only where N is above zero:
+/** What a walk with no open order left reads, over the walked buyers' orders. "All N Sold" only where N is above zero:
  *  a buyer whose orders were all canceled sold nothing, and "All 0 Sold" says the opposite of why
  *  the walk is empty. With nothing recorded, "Shipped" reads only when an order is terminal and
  *  not canceled (the feed shipped it, nothing was recorded here); otherwise the orders were stood
  *  down (`not_shipping`) and nothing shipped, so it reads "Not Shipping". `status` is the feed's
  *  own word, as `store/orders.py`'s `is_canceled_status` spells canceled; `terminal` is
  *  `is_terminal_status`. */
-function buyerDoneSay(group: BuyerGroup): string {
-  const sold = group.orders.reduce((sum, one) => sum + one.recorded, 0)
+function buyerDoneSay(orders: BuyerGroup['orders']): string {
+  const sold = orders.reduce((sum, one) => sum + one.recorded, 0)
   if (sold > 0) return `All ${sold} Sold`
   const canceled = (one: BuyerGroup['orders'][number]) => isCanceled(one.status)
-  if (group.orders.length > 0 && group.orders.every(canceled)) {
-    return group.orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
+  if (orders.length > 0 && orders.every(canceled)) {
+    return orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
   }
-  if (group.orders.some((one) => one.terminal && !canceled(one))) return 'Shipped'
+  if (orders.some((one) => one.terminal && !canceled(one))) return 'Shipped'
   return 'Not Shipping'
 }
 

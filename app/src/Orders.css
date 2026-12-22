@@ -444,8 +444,12 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-walkall,
 .orders-walk-tools .bn-btn { min-height: var(--bn-control-h-lg); }
 
-/* The buyer count beside the walk button: a caption, so a count that changes width moves nothing before it. */
-.orders-walkall-caption { margin-inline-end: var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The buyer count beside the walk button: a caption. It holds the room of every ticked row (`data-room`),
+   so a sale that closes a buyer moves neither it nor the button. */
+.orders-walkall-caption { display: inline-grid; justify-items: end; margin-inline-end: var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-walkall-caption > span,
+.orders-walkall-caption::after { grid-area: 1 / 1; }
+.orders-walkall-caption::after { content: attr(data-room); visibility: hidden; }
 
 /* ---- the stand-down legend, said once per sheet (UX-240) ------------------------------ */
 .orders-manage-legend {
