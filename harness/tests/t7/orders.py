@@ -23,14 +23,14 @@ from pathlib import Path
 from typing import Tuple
 from harness.tests import Checks
 from cli import resolve, runs
-from pipeline import join, orders, tcgcsv
+from pipeline import join, orders, pricehistory, stockimages, tcgcsv
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
 # `store.skus`'s `Skus`/`SkuRow` classes imported right below, and both are used by
 # `_seed_sku_table` (identity-follows-sku.md §4.2's review round: a review answer now
 # refuses a SKU the `skus` table does not already hold, so fixtures that answer a
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
-from server import capture_server, order_transport
+from server import capture_server, order_transport, pipeline_routes
 from store import db, files, master
 # `orders` is already `pipeline.orders` above. The store's ledger is a DIFFERENT module
 # — the resolver computes and stores nothing, this one persists — so it takes an alias
@@ -42,7 +42,10 @@ from harness.tests.t7.common import (
     ARTICUNO_SKU,
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
+    QuietHandler,
     _refusal_text,
+    _seed_sku_table,
+    _spawn_server,
     answers,
     attempt,
     capture_payload,
@@ -2916,6 +2919,98 @@ def check_order_line_sealed_from_title(checks: Checks) -> None:
     checks.equal(rarity_of("DON!!", OnePieceSkus()), "DON!!", "a code no ruling names stays verbatim")
     checks.equal(rarity_of("SR", NoSkus()), "SR", "with no game known, a code is never guessed")
 
+def check_order_line_images(checks: Checks) -> None:
+    """`GET /orders` carries each line's stock picture, so `#/orders` can show a card no box holds.
+
+    EXACT PRODUCT ONLY: the catalogue here holds 118 and not 118a, so 118a answers null and never
+    118's picture. A sealed box is found by its name, and a SKU the `skus` table does not hold is
+    found by what its own line says. Asked over HTTP, so the dispatch's resolver is the one used.
+    """
+    checks.note("")
+    checks.note("ORDER LINE PICTURES")
+    product_line = "Riftbound League of Legends Trading Card Game"
+    single = "https://tcgplayer-cdn.tcgplayer.com/product/700118_200w.jpg"
+    sealed = "https://tcgplayer-cdn.tcgplayer.com/product/700900_200w.jpg"
+
+    def fetcher(url: str):
+        if url.endswith("/categories"):
+            return {"results": [{"name": product_line, "categoryId": 89}]}
+        if url.endswith("/89/groups"):
+            return {"results": [{"name": "Vendetta", "groupId": 24698}]}
+        if url.endswith("/89/24698/products"):
+            return {"results": [
+                {"productId": 700118, "name": "Lantern Warden", "imageUrl": single,
+                 "extendedData": [{"name": "Number", "value": "118/221"}]},
+                {"productId": 700900, "name": "Vendetta Booster Box", "imageUrl": sealed, "extendedData": []},
+            ]}
+        raise AssertionError(f"unexpected fetch: {url}")
+
+    images = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=fetcher, courtesy_delay=0.0))
+    for thread in images.warm([("riftbound", "Vendetta")]):
+        thread.join(timeout=30)
+
+    def title(rest: str) -> str:
+        return f"{product_line} - Vendetta: {rest}"
+
+    asked = {
+        "9300001": ("Lantern Warden", "118/221", "Near Mint", single),
+        "9300002": ("Lantern Warden", "118a/221", "Near Mint", None),
+        "9300003": ("Vendetta Booster Box", "", "Unopened", sealed),
+        "9300004": ("Lantern Warden", "118/221", "Near Mint", single),
+        "9300005": ("Lantern Warden", "118a/221", "Near Mint", None),
+    }
+    held = ("9300001", "9300002", "9300003")  # the last two are in no `skus` table
+
+    def line(sku) -> dict:
+        name, number, condition, _ = asked[sku]
+        rest = " - ".join(part for part in (name, f"#{number}" if number else "", condition) if part)
+        row = {"sku": sku, "quantity": 1, "name": title(rest)}
+        if number:
+            row["number"] = number
+        return row
+
+    previous = pipeline_routes.STOCK_IMAGES
+    with isolated_home():
+        with Store().write() as snapshot:
+            _seed_sku_table(
+                snapshot,
+                [{"sku": sku, "name": asked[sku][0], "set": "Vendetta", "number": asked[sku][1],
+                  "condition": asked[sku][2]} for sku in held],
+                product_line=product_line,
+            )
+        answers(
+            checks,
+            lambda: capture_server.do_order_ingest({"orders": [{
+                "source": "TCGplayer", "number": "T-IMG", "placed_at": "2026-08-27T10:00:00.000+00:00",
+                "lines": [line(sku) for sku in asked],
+            }]}),
+            "an order of five lines ingests",
+        )
+        pipeline_routes.STOCK_IMAGES = images
+        try:
+            httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+            thread = _spawn_server(httpd)
+            try:
+                url = f"http://127.0.0.1:{httpd.server_address[1]}/orders"
+                with urllib.request.urlopen(url, timeout=30) as answered:
+                    body = json.loads(answered.read())
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                thread.join(timeout=5)
+        finally:
+            pipeline_routes.STOCK_IMAGES = previous
+
+    wire = {row["sku"]: row for row in body["orders"][0]["lines"]}
+    for sku, (name, number, _, expected) in asked.items():
+        what = f"{name} {number or '(sealed)'}" + ("" if sku in held else ", no skus row")
+        checks.equal(
+            ("image_url" in wire[sku], wire[sku].get("image_url")),
+            (True, expected),
+            f"{what}: the line carries image_url {'of its own product' if expected else 'as null'}",
+        )
+
+
 # ---------------------------------------------------------------- the order screen
 
 
@@ -5655,6 +5750,7 @@ CHECKS = (
     check_order_ledger,
     check_order_reconcile_backlog,
     check_order_line_sealed_from_title,
+    check_order_line_images,
     check_order_screen,
     check_order_walk_plan_route,
     check_order_places_scoped,
