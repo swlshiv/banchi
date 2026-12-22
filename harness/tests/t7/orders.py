@@ -2924,7 +2924,7 @@ def check_order_line_images(checks: Checks) -> None:
     """`GET /orders` carries each line's stock picture, so `#/orders` can show a card no box holds.
 
     EXACT PRODUCT ONLY: the catalogue here holds 118 and not 118a, so 118a answers null and never
-    118's picture. A sealed box is found by its name, and a SKU the `skus` table does not hold is
+    118's picture. Two products share number 118, so a number alone names neither of them. A sealed box is found by its name, and a SKU the `skus` table does not hold is
     found by what its own line says. Asked over HTTP, so the dispatch's resolver is the one used.
     """
     checks.note("")
@@ -2932,6 +2932,8 @@ def check_order_line_images(checks: Checks) -> None:
     product_line = "Riftbound League of Legends Trading Card Game"
     single = "https://tcgplayer-cdn.tcgplayer.com/product/700118_200w.jpg"
     sealed = "https://tcgplayer-cdn.tcgplayer.com/product/700900_200w.jpg"
+    alternate = "https://tcgplayer-cdn.tcgplayer.com/product/700119_200w.jpg"
+    colon = "https://tcgplayer-cdn.tcgplayer.com/product/700089_200w.jpg"
 
     def fetcher(url: str):
         if url.endswith("/categories"):
@@ -2942,6 +2944,10 @@ def check_order_line_images(checks: Checks) -> None:
             return {"results": [
                 {"productId": 700118, "name": "Lantern Warden", "imageUrl": single,
                  "extendedData": [{"name": "Number", "value": "118/221"}]},
+                {"productId": 700119, "name": "Lantern Warden (Alternate Art)", "imageUrl": alternate,
+                 "extendedData": [{"name": "Number", "value": "118/221"}]},
+                {"productId": 700089, "name": "Type: Null", "imageUrl": colon,
+                 "extendedData": [{"name": "Number", "value": "089/221"}]},
                 {"productId": 700900, "name": "Vendetta Booster Box", "imageUrl": sealed, "extendedData": []},
             ]}
         raise AssertionError(f"unexpected fetch: {url}")
@@ -2961,9 +2967,12 @@ def check_order_line_images(checks: Checks) -> None:
         "9300005": ("Lantern Warden", "118a/221", "Near Mint", None),
         "9300006": ("Lantern Warden", "118/221", "Near Mint", single),
         "9300007": ("Lantern Warden", "118a/221", "Near Mint", None),
+        "9300008": ("Lantern Warden (Alternate Art)", "118/221", "Near Mint", alternate),
+        "9300009": ("Lantern Warden (Signature)", "118/221", "Near Mint", None),
+        "9300010": ("Type: Null", "089/221", "Near Mint", colon),
     }
-    held = ("9300001", "9300002", "9300003")  # the rest are in no `skus` table
-    titled = ("9300006", "9300007")  # the feed's own shape: the number is in the title, with no `number` key
+    held = ("9300001", "9300002", "9300003", "9300008", "9300009")  # the rest are in no `skus` table
+    titled = ("9300006", "9300007", "9300010")  # the feed's own shape: the number is in the title, with no `number` key
 
     def line(sku) -> dict:
         name, number, condition, _ = asked[sku]
@@ -2988,7 +2997,7 @@ def check_order_line_images(checks: Checks) -> None:
                 "source": "TCGplayer", "number": "T-IMG", "placed_at": "2026-08-27T10:00:00.000+00:00",
                 "lines": [line(sku) for sku in asked],
             }]}),
-            "an order of seven lines ingests",
+            "an order of ten lines ingests",
         )
         pipeline_routes.STOCK_IMAGES = images
         try:
@@ -3044,6 +3053,12 @@ def check_order_line_images(checks: Checks) -> None:
             (True, expected),
             f"{what}: the line carries image_url {'of its own product' if expected else 'as null'}",
         )
+    # A name may hold ": " itself, so the screen cannot cut the set out of the title alone.
+    checks.equal(
+        wire["9300010"].get("set_name"),
+        "Vendetta",
+        "a title-only line the catalogue matched carries the set it was matched in",
+    )
 
 
 # ---------------------------------------------------------------- the order screen

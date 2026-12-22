@@ -2459,6 +2459,8 @@ interface Missing {
   readonly reason: 'sku_unseen' | 'no_copies_on_hand' | 'short'
   /** The feed's own shape: this whole title, and no number, set or condition beside it. */
   readonly title?: string
+  /** The set the server matched a titled line in, sent as `set_name`. */
+  readonly set?: string
 }
 
 const UNSEEN: Missing = { sku: '9400001', name: 'Lantern Warden', number: '090/166', condition: 'Near Mint', image: PIC_A, owed: 3, outstanding: 3, reason: 'sku_unseen' }
@@ -2470,6 +2472,12 @@ const TITLE_LEAD = 'Riftbound League of Legends Trading Card Game - Vendetta: '
 const TITLED: Missing = { ...UNSEEN, sku: '9400005', name: 'Ash Warden', number: '118a/221', image: null, owed: 1, outstanding: 1, title: `${TITLE_LEAD}Ash Warden - #118a/221 - Near Mint` }
 /* A sealed title carries a bare "#". */
 const TITLED_SEALED: Missing = { ...SEALED, sku: '9400006', name: 'Vendetta Champion Deck - Unopened', image: null, owed: 1, outstanding: 1, title: `${TITLE_LEAD}Vendetta Champion Deck - # - Unopened` }
+
+/* Names that hold ": " of their own. */
+const TYPE_NULL: Missing = { ...TITLED, sku: '9400007', name: 'Type: Null', number: '089/111', set: 'SM - Crimson Invasion', title: 'Pokemon - SM - Crimson Invasion: Type: Null - #089/111 - Near Mint' }
+const DECKS: Missing = { ...TITLED_SEALED, sku: '9400008', name: 'Vendetta - Showdown Decks: Zed vs Shen', set: 'Vendetta', title: `${TITLE_LEAD}Vendetta - Showdown Decks: Zed vs Shen - # - Unopened` }
+/* The catalogue matched no set for this one. */
+const UNMATCHED: Missing = { ...TITLED, sku: '9400009', name: 'Silvally: Alpha', number: '090/111', set: undefined, title: 'Pokemon - SM - Crimson Invasion: Silvally: Alpha - #090/111 - Near Mint' }
 
 /** One open order per buyer: the missing lines, and (with `onHand`) the two-copy Volcanion line that is all on hand. */
 function missingWorld(buyers: readonly { buyer: string; number: string; missing: readonly Missing[]; onHand?: boolean }[]): OrdersPayload {
@@ -2499,7 +2507,7 @@ function missingWorld(buyers: readonly { buyer: string; number: string; missing:
     const lines = [...stocked, ...short]
     const rowLines = lines.map((one) => {
       const own = missing.find((m) => m.sku === one.sku)
-      if (own?.title !== undefined) return { ...one.line, image_url: own.image } as never
+      if (own?.title !== undefined) return { ...one.line, image_url: own.image, ...(own.set === undefined ? {} : { set_name: own.set }) } as never
       return own === undefined ? one.line : ({ ...one.line, condition: own.condition, set_name: 'Vendetta', product_line: 'Riftbound League of Legends Trading Card Game', image_url: own.image } as never)
     })
     const wanted = lines.reduce((sum, one) => sum + one.owed, 0)
@@ -2527,11 +2535,11 @@ const missingRow = (page: Page, name: string) => missingRegion(page).getByRole('
 test('the missing cards name every short line with its count, facts, reason and picture, and no line that is all on hand', async ({ page }) => {
   await stubStock(page, PIC_A)
   await stubStock(page, PIC_B)
-  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN, NONE_LEFT, SEALED, PART, TITLED, TITLED_SEALED], onHand: true }])
+  const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [UNSEEN, NONE_LEFT, SEALED, PART, TITLED, TITLED_SEALED, TYPE_NULL, DECKS, UNMATCHED], onHand: true }])
   await open(page, { orders })
 
   await expect(missingRegion(page), 'a region named Missing cards is on the screen, with no sheet opened').toBeVisible()
-  await expect(missingRegion(page).getByRole('listitem'), 'one row for each short line').toHaveCount(6)
+  await expect(missingRegion(page).getByRole('listitem'), 'one row for each short line').toHaveCount(9)
   await expect(missingRegion(page), 'a line with nothing outstanding is not listed').not.toContainText('Volcanion')
 
   const unseen = missingRow(page, UNSEEN.name)
@@ -2565,8 +2573,13 @@ test('the missing cards name every short line with its count, facts, reason and 
   await expect(titledSealed, 'a sealed title is not a card never in the store').not.toContainText(/never/i)
   await expect(titledSealed, 'its bare # and title lead are not drawn').not.toContainText(/Riftbound|#/)
 
-  /* The rows add up to the figure the strip says: 3 + 1 + 2 + 3 + 1 + 1. */
-  await expect(page.locator('.orders-strip-missing')).toContainText('11 not in boxes')
+  /* A name keeps its own ": ". */
+  for (const one of [TYPE_NULL, DECKS, UNMATCHED]) {
+    await expect.soft(missingRegion(page), `the whole name ${one.name} is drawn`).toContainText(one.name)
+  }
+
+  /* The rows add up to the figure the strip says: 3 + 1 + 2 + 3 + 1 + 1 + 1 + 1 + 1. */
+  await expect(page.locator('.orders-strip-missing')).toContainText('14 not in boxes')
 })
 
 test('with two buyers walked, each missing row names its buyer', async ({ page }) => {

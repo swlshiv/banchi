@@ -8,7 +8,7 @@ import { card, sealEveryTest } from './shell'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { routesFromNav } from './routes'
-import { POPULATED_ROUTE_SEEDS, PRODUCT_ROUTE, line, order, pricingRow, seedPopulatedOrders, seedPopulatedPricing, severalOrders, severalOrdersWalkPlan } from './routeFixtures'
+import { POPULATED_ROUTE_SEEDS, PRODUCT_ROUTE, line, order, pricingRow, progressOf, seedPopulatedOrders, seedPopulatedPricing, severalOrders, severalOrdersWalkPlan } from './routeFixtures'
 import { EXCLUDED_FROM_SWEEP } from './routeExclusions'
 import { setViewport } from './phoneSwitch'
 import { stubMatched } from './routeFixtures'
@@ -1772,7 +1772,7 @@ for (const width of [1440, 820]) {
 
 /* Two buyers want the last copy and neither line is short. A press sells it to one, which (with `leavesShort`) makes the
    other's line short, so the count pill and the missing card arrive after the press. Answers the walk's Mark Sold press. */
-async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean): Promise<Locator> {
+async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean, closes = false): Promise<Locator> {
   let sold = false
   const base = severalOrders()
   const stop = severalOrdersWalkPlan().stops[0]!
@@ -1785,13 +1785,19 @@ async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean
       return {
         key,
         number,
-        complete: false,
+        complete: closes && sold && at === 0,
         outstanding: short,
-        lines: [line({ order: number, order_key: key, reason: short ? 'no_copies_on_hand' : 'resolved', wanted: 1, owed: sold && at === 0 ? 0 : 1, fulfilled: sold ? 0 : 1, outstanding: short, on_hand: sold ? 0 : 1 })],
+        lines: [line({ order: number, order_key: key, reason: short ? 'no_copies_on_hand' : 'resolved', wanted: 1, owed: sold && at === 0 ? 0 : 1, fulfilled: closes && sold && at === 0 ? 1 : sold ? 0 : 1, outstanding: short, on_hand: sold ? 0 : 1 })],
       }
     })
-    const rows = keys.map((key, at) => order({ key, number: key.split(':')[1]!, buyer: buyers[at]!, lines: [line().line] }))
-    return { ...base, summary: '2 orders', orders: rows, resolution: { ...base.resolution, orders: resolved } }
+    /* `GET /orders`: with `closes`, the order whose every copy is recorded is `open: false` and is not resolved. */
+    const rows = keys.map((key, at) => {
+      const done = closes && sold && at === 0
+      const progress = progressOf({ wanted: 1, recorded: done ? 1 : 0 })
+      return order({ key, number: key.split(':')[1]!, buyer: buyers[at]!, lines: [line().line], recorded: done ? 1 : 0, open: !done, progress })
+    })
+    const open = resolved.filter((_, at) => rows[at]!.open)
+    return { ...base, summary: '2 orders', orders: rows, resolution: { ...base.resolution, orders: open } }
   }
   const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   await seedPopulatedOrders(page)
@@ -1844,7 +1850,7 @@ for (const leavesShort of [false, true]) {
   for (const width of [1440, 820]) {
     const what = leavesShort ? 'a sale that adds a missing card at the walk list’s end' : 'control: a sale that leaves no line missing'
     test(`held frame: ${what} does not push the buyer list down, at ${width}`, async ({ page }) => {
-      const sale = await saleOfTheLastCopy(page, width, leavesShort)
+      const sale = await saleOfTheLastCopy(page, width, leavesShort, leavesShort)
       const buyers = page.locator('.orders-buyers')
       await expect(buyers, 'the buyer list is on the screen before the sale').toBeVisible()
       /* Page coordinates: the rail is sticky and the press may scroll. */
