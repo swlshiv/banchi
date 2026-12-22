@@ -1831,6 +1831,16 @@ async function saleOfTheLastCopy(page: Page, width: number, leavesShort: boolean
   return sale
 }
 
+/* A SALE THAT CLOSES ADA'S ORDER IS DONE once the walk has drawn the plan asked for without it. The button gone is no
+   proof: this mock's plan offers the sold copy again, so the press is back as soon as that plan lands. */
+async function sellAndClose(page: Page, sale: Locator): Promise<void> {
+  const replanned = page.waitForResponse((response) => /\/orders\/walk-plan$/.test(response.url()) && !(response.request().postDataJSON() as { keys: string[] }).keys.includes('TCGplayer:ORD-A'))
+  await sale.click()
+  await expect(page.getByText(/^Marked sold:/).first(), 'the sale reached the walk').toBeVisible()
+  await replanned
+  await expect(page.locator('.orders-cardcol'), 'the walk drew the plan without the closed order').not.toHaveAttribute('aria-busy', 'true')
+}
+
 /* A SALE THAT CREATES A MISSING LINE MOVES NOTHING ABOVE IT (D313). */
 for (const width of [1440, 820]) {
   test(`held frame: a sale that leaves another buyer's line missing moves nothing above it, at ${width}`, async ({ page }) => {
@@ -1875,8 +1885,11 @@ for (const [what, leavesShort, closes, oneBuyer] of [
       const headTop = () => head.evaluate((node) => Math.round(node.getBoundingClientRect().y + window.scrollY))
       const before = await top()
       const headBefore = await headTop()
-      await sale.click()
-      await expect(sale, 'the sale reached the walk').toHaveCount(0)
+      if (closes) await sellAndClose(page, sale)
+      else {
+        await sale.click()
+        await expect(sale, 'the sale reached the walk').toHaveCount(0)
+      }
       if (leavesShort) await expect(page.getByRole('region', { name: 'Missing cards' })).toContainText('Ben Franklin')
       await settleMotion(page)
       await afterPaint(page)
@@ -1894,8 +1907,7 @@ for (const width of [1440, 820]) {
     const head = page.locator('.orders-cardcol .browse-hero-head')
     await expect(head, 'the card pane is on the screen before the sale').toBeVisible()
     const headTop = () => head.evaluate((node) => Math.round(node.getBoundingClientRect().y + window.scrollY))
-    await sale.click()
-    await expect(sale, 'the sale reached the walk').toHaveCount(0)
+    await sellAndClose(page, sale)
     await settleMotion(page)
     await afterPaint(page)
     const before = await headTop()
@@ -1914,7 +1926,10 @@ for (const width of [1440, 820]) {
     await afterPaint(page)
     expect((await headTop()) - before, 'pixels the card pane moved while the plan was out').toBe(0)
 
+    const reopened = page.waitForResponse(/\/orders\/walk-plan$/)
     release()
+    await reopened
+    await expect(page.locator('.orders-cardcol'), 'the walk drew the reopened plan').not.toHaveAttribute('aria-busy', 'true')
     await expect(sale, 'the undo reached the walk').toBeVisible()
     await settleMotion(page)
     await afterPaint(page)
@@ -1927,8 +1942,7 @@ for (const width of [1440, 820]) {
 for (const width of [1440, 820]) {
   test(`held frame: the undo of a closing sale does not move the card pane once that buyer is unticked, at ${width}`, async ({ page }) => {
     const sale = await saleOfTheLastCopy(page, width, false, true)
-    await sale.click()
-    await expect(sale, 'the sale reached the walk').toHaveCount(0)
+    await sellAndClose(page, sale)
     const benRow = page.locator('.orders-buyers').getByRole('button', { name: /^Ben Franklin/ })
     await benRow.click()
     await expect(page.locator('.orders-buyers .is-selected'), 'Ben is the open buyer').toContainText('Ben Franklin')
