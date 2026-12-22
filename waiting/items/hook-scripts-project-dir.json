@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-21T23:14:08-06:00",
+  "context": "Goal: Banchi's safety checks run wherever a session is working.\nProblem (rule): another lane reports that some checks are skipped when a session works below the project's top folder; do you want the settings that start them changed, given that they control what is checked before a command runs?\nBased on (notes): a lane saw the checks fail to start on Dec 20 and Dec 21; this session read the settings and saw short paths, and did not reproduce the failure.\nDeparts from: checks are started by a short path from the current folder \u2014 each check is started from the project's top folder.\nWaiting on: nothing stopped; this session makes the change and you see it merged.",
+  "home": "step hook-scripts-project-dir",
+  "kind": "decision",
+  "n": 295,
+  "options": [
+    {
+      "gain": "The checks run wherever a session stands.",
+      "how": "The change goes in by a pull request.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "One more change to the settings that guard your commands."
+    },
+    {
+      "gain": "No change to the guard settings now.",
+      "how": "The settings stay as they are.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The checks can still be skipped in some sessions."
+    }
+  ],
+  "owner": "local_1c34a229-213f-4fcf-a5cc-d06af8a4bca1",
+  "port": false,
+  "rank": 16,
+  "rankWhy": "Some safety checks are being skipped today.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Safety check paths",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Change the settings so Banchi's safety checks run from any folder?",
+  "why": "It is a small change and it restores checks that should already run."
+}
