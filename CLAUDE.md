@@ -137,9 +137,8 @@ whole repo:
 - Read `docs/decisions/` before you propose an architecture change (`scripts/decision-context.py` finds the entry,
   `ls docs/decisions/` lists them).
 - A design lands in `docs/specs/`, or in the decision that owns it.
-- The waiting page's writer copies the page's data to `waiting/` on the record branch at each wake and before
-  any republish, with the shared skill `waiting-page` (D327, the waiting page is a committed record; parent record
-  `waiting-data-in-repo`, waiting data copies).
+- The page writer copies the page's data to `waiting/` on the record branch (D327, the waiting page is committed). Shared record
+  `waiting-data-in-repo` and skill `waiting-page` give the rest.
 - When compacting, also keep the fixture schema facts.
 - The session that merges or closes a lane's PR archives that lane once it is idle, without asking the owner (claude-settings decision `session-tiers`, the session roles).
 
