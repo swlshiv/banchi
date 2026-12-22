@@ -7386,3 +7386,20 @@ test('a buyer with two orders draws no parcel name line on the panel, because on
   await expect(page.locator('.orders-panel-order')).toHaveText('2 orders')
   await expect(page.locator('.orders-panel .bn-shipto')).toHaveCount(0)
 })
+
+/* A SEARCH THAT MATCHES ONLY A HIDDEN BUYER. Bob has nothing on hand, so Hide unpullable hides him. */
+test('a search that matches only a hidden buyer says he is hidden and shows him on a press', async ({ page }) => {
+  await open(page, { orders: restWorld(), landing: true })
+  await expect(restRows(page)).toHaveCount(1)
+  const empty = page.locator('.orders-stage > .bn-panel')
+  await searchBox(page).fill('zebedee')
+  await expect(empty, 'control: a name nobody has still matches no buyer').toContainText('No buyer matches')
+
+  await searchBox(page).fill('bob')
+  await expect(restRows(page)).toHaveCount(0)
+  await expect(empty, 'the empty state says the buyer is hidden').toContainText(/hidden/i)
+  await expect(empty).not.toContainText('No buyer matches')
+  await empty.getByRole('button', { name: /^show/i }).click()
+  await expect(restRows(page)).toHaveCount(1)
+  await expect(restRows(page)).toContainText('Bob')
+})

@@ -3838,14 +3838,14 @@ const SKU_PHOTO_BATCH = 40
  *  never the one that actually sold — and past that, a stock photo off the same catalogue
  *  Sets and Pricing already read. A plain read, costs nothing, so this screen calls it on
  *  arrival rather than gating it behind a press. */
-export async function getSkuPhotos(skus: string[]): Promise<SkuPhotos> {
+export async function getSkuPhotos(skus: string[], exact = false): Promise<SkuPhotos> {
   const out: SkuPhotos = { photos: {}, stockPhotos: {}, pending: [] }
   const pending: string[] = []
   // In turns of SKU_PHOTO_BATCH, one after another: a long list stays under the request-line
   // limit and never lands on the server as a burst.
   for (let at = 0; at < skus.length; at += SKU_PHOTO_BATCH) {
     const query = skus.slice(at, at + SKU_PHOTO_BATCH).map((sku) => `sku=${encodeURIComponent(sku)}`).join('&')
-    const body = (await request(`/skus/photos?${query}`, NO_CACHE)) as {
+    const body = (await request(`/skus/photos?${query}${exact ? '&exact=1' : ''}`, NO_CACHE)) as {
       photos: Record<string, SkuPhotoEntry>
       stock_photos: Record<string, string>
       pending?: string[]
@@ -3875,14 +3875,19 @@ let skuPhotoLine: Promise<unknown> = Promise.resolve()
  *  server may be busy, and the owner's open screen is the reason to keep asking. Every ask, the
  *  first pass and each retry, waits its turn on one line that every caller shares, so at most
  *  one photo call is in flight however many rows are shown. The one client path for a SKU's
- *  photo, so no screen keeps its own retry. */
-export function getSkuPhotosSettled(skus: string[], onAnswer: (answer: SkuPhotos, covered: string[]) => void): () => void {
+ *  photo, so no screen keeps its own retry. `exact` asks for an order line's own product:
+ *  number AND name. */
+export function getSkuPhotosSettled(
+  skus: string[],
+  onAnswer: (answer: SkuPhotos, covered: string[]) => void,
+  exact = false,
+): () => void {
   let stopped = false
   let timer: number | undefined
   const none: SkuPhotos = { photos: {}, stockPhotos: {}, pending: [] }
   // One call, in line. A turn that comes up after the stop asks nothing.
   const inLine = (wanted: string[]): Promise<SkuPhotos | null> => {
-    const turn = skuPhotoLine.then(() => (stopped ? null : getSkuPhotos(wanted)))
+    const turn = skuPhotoLine.then(() => (stopped ? null : getSkuPhotos(wanted, exact)))
     skuPhotoLine = turn.catch(() => undefined)
     return turn
   }

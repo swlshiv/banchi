@@ -75,6 +75,27 @@ export const ORDER_REASON_LABELS: Record<OrderLineReason, string> = {
   not_a_single: 'Not a single — the boxes do not hold it',
 }
 
+/** The few words `OrdersMissing.tsx` says under a missing card, with the counts that are above zero.
+ *  The long label and the remedy stay in Manage. Sealed is read first: a sealed product the store never
+ *  captured is not "a card never in this store". */
+export function missingReason(
+  reason: OrderLineReason,
+  counts: { readonly sealed: boolean; readonly onHand: number; readonly sold: number; readonly retired: number; readonly recorded: number },
+): string {
+  const { sealed, onHand, sold, retired, recorded } = counts
+  if (sealed || reason === 'not_a_single') return 'Sealed, picked by hand'
+  if (reason === 'sku_unseen') return 'Never in this store'
+  if (reason === 'sku_unknown') return 'Priced once, but no copy is on record'
+  if (onHand > 0) return `Only ${onHand} on hand`
+  if (reason === 'short' && recorded > 0) return `None left, ${recorded} already sold to this buyer`
+  const gone = [
+    [sold, 'sold'],
+    [retired, 'retired'],
+  ] as const
+  const said = gone.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`)
+  return said.length === 0 ? 'None left' : `None left: ${said.join(', ')}`
+}
+
 /** All six get a remedy because an empty result has several causes with different repairs,
  *  and one blank row for all of them throws away the resolver's best work.
  *

@@ -12221,7 +12221,7 @@ SKUS_PHOTOS_LIMIT = 40
 
 
 def do_skus_photos(
-    skus: Sequence[str], images: Optional["stockimages.StockImages"] = None
+    skus: Sequence[str], images: Optional["stockimages.StockImages"] = None, exact: bool = False
 ) -> dict:
     """The first on-hand copy WITH a photograph, for each named SKU — `#/revenue`'s
     thumbnail lookup (D298). A sold card's own photograph is usually gone
@@ -12252,6 +12252,9 @@ def do_skus_photos(
     `pending` NAMES A SKU WITH NO URL WHOSE CATALOGUE GROUP HAS NOT ANSWERED YET: the
     client asks again, capped. A SKU absent from all three is a final "no photo".
 
+    `exact` (`?exact=1`) is the order screen's late re-ask of a missing card's picture: it
+    matches as `GET /orders` does, by number AND name.
+
     REFUSES OVER `SKUS_PHOTOS_LIMIT` (round 2 review): the client's own cap bounds what it
     SENDS, never what this route would do with a longer list a different caller sent.
     """
@@ -12267,7 +12270,7 @@ def do_skus_photos(
     out: Dict[str, dict] = {}
     stock: Dict[str, str] = {}
     pending: List[str] = []
-    line_names: Optional[Dict[str, str]] = None
+    order_lines: Optional[dict] = None
     for sku in skus:
         if not sku or sku in out or sku in stock:
             continue
@@ -12287,35 +12290,19 @@ def do_skus_photos(
         if found or images is None:
             continue
         sku_row = snapshot.skus.entries.get(sku)
-        if sku_row is None:
-            # The export dropped this SKU (sold out, delisted). The order line still names it.
-            if line_names is None:
-                line_names = {
-                    str(line.sku): line.name
-                    for record in snapshot.ledger.orders.values()
-                    for line in record.lines
-                }
-            url = images.url_for_line_name(line_names.get(sku, ""))
-            if url:
-                stock[sku] = url
-            elif images.line_name_pending(line_names.get(sku, "")):
-                pending.append(sku)
-            continue
-        if sku_row.number:
-            game = games.game_for_product_line(sku_row.product_line)
-            url = images.url_for(game, sku_row.set_name, sku_row.number) if game else None
-        else:
-            url = images.url_for_product(
-                sku_row.product_line, sku_row.set_name, sku_row.product_name
-            )
+        if sku_row is None and order_lines is None:
+            # No `skus` row (never captured, or the export dropped it). The order line still names it.
+            order_lines = {
+                str(line.sku): line for record in snapshot.ledger.orders.values() for line in record.lines
+            }
+        line = None if sku_row is not None else order_lines.get(sku)
+        url, waiting, _ = pipeline_routes.sku_stock_photo(
+            images, sku_row, line.name if line else "", line.number if line else None, exact
+        )
         if url:
             stock[sku] = url
-        else:
-            game = games.game_for_product_line(sku_row.product_line)
-            if game and not (sku_row.number and game == stockimages.POKEMON_KEY) and images.group_pending(
-                game, sku_row.set_name
-            ):
-                pending.append(sku)
+        elif waiting:
+            pending.append(sku)
     return {"photos": out, "stock_photos": stock, "pending": pending}
 
 
@@ -13843,7 +13830,7 @@ def _order_progress(
     return rows
 
 
-def _order_line_wire(line, skus: "Skus") -> dict:  # noqa: F821 - store.skus.Skus, duck-typed
+def _order_line_wire(line, skus: "Skus", photos_of=None) -> dict:  # noqa: F821 - store.skus.Skus, duck-typed
     """One order line, as the feed said it, with `condition`/`rarity` FILLED IN FROM THE `skus`
     TABLE where the feed's own line said nothing, and the SKU's `product_line`/`set_name`
     carried alongside for a screen to build a short display name from (Sales review, findings
@@ -13888,6 +13875,17 @@ def _order_line_wire(line, skus: "Skus") -> dict:  # noqa: F821 - store.skus.Sku
     # play grade. Without it a sold sealed box drew on `#/revenue`'s Singles tab.
     if not row.get("condition") and str(row.get("name") or "").endswith(f" - {tcgcsv.SEALED_CONDITION}"):
         row["condition"] = tcgcsv.SEALED_CONDITION
+    # THE STOCK PICTURE (D301), so `#/orders` can show a card no box holds. Null on a miss.
+    url, waiting, matched_set = (
+        photos_of(line, sku_row) if photos_of is not None else (None, False, None)
+    )
+    row["image_url"] = url
+    # The set a title-only line matched in: a set or a name may hold ": " itself, so the Orders screen
+    # cannot cut it out alone. Its own field, because `#/revenue` cuts `set_name` out of the title.
+    if matched_set:
+        row["matched_set"] = matched_set
+    if waiting:
+        row["image_pending"] = True
     return row
 
 
@@ -13896,6 +13894,7 @@ def _order_row(
     record: order_store.OrderRecord,
     is_open: bool,
     skus: "Skus",  # noqa: F821 - store.skus.Skus, duck-typed
+    photos_of=None,
 ) -> dict:
     """One order as the feed said it, with our own progress beside it.
 
@@ -13935,7 +13934,7 @@ def _order_row(
         "recorded": sum(row["recorded"] for row in progress),
         "open": bool(is_open),
         "terminal": order_store.is_terminal_status(record.status),
-        "lines": [_order_line_wire(line, skus) for line in record.lines],
+        "lines": [_order_line_wire(line, skus, photos_of) for line in record.lines],
         "progress": progress,
     }
 
@@ -14101,7 +14100,7 @@ def _resolve_records(
     return answered, resolution
 
 
-def do_orders() -> dict:
+def do_orders(images: Optional["stockimages.StockImages"] = None) -> dict:
     """`GET /orders` — every order, and its per-line verdict, with NO PICKS AND NO PLACES.
 
     ONE SNAPSHOT, NO LOCK. This route writes nothing, so `Store().read()` answers a snapshot
@@ -14179,10 +14178,27 @@ def do_orders() -> dict:
         snapshot.inventory, ledger, open_records, include_picks=False
     )
 
+    # PICTURES ONLY FOR AN ORDER THAT STILL OWES COPIES, one lookup per SKU: filled history is
+    # never drawn with them, and a cold lookup starts a fetch.
+    memo: Dict[str, tuple] = {}
+
+    def photos_of(line, sku_row) -> tuple:
+        if line.sku not in memo:
+            memo[line.sku] = pipeline_routes.sku_stock_photo(
+                images, sku_row, line.name, line.number, exact=True
+            )
+        return memo[line.sku]
+
     return {
         "summary": ledger.summary,
         "orders": [
-            _order_row(ledger, record, record.key in open_keys, snapshot.skus)
+            _order_row(
+                ledger,
+                record,
+                record.key in open_keys,
+                snapshot.skus,
+                photos_of if images is not None and record.key in resolve_keys else None,
+            )
             for record in sequence
         ],
         "resolution": {
@@ -16754,7 +16770,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # read: it takes no lock, writes nothing, and resolves the open orders in one
             # pass so no two of them are offered the same physical card.
             if path == "/orders":
-                return self._json(HTTPStatus.OK, do_orders())
+                return self._json(HTTPStatus.OK, do_orders(images=pipeline_routes.STOCK_IMAGES))
             if path == "/slabs":
                 return self._json(HTTPStatus.OK, slabs_routes.do_slabs())
             match = _SLABS_ITEM_RE.match(path)
@@ -16776,10 +16792,14 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 # `#/revenue`'s thumbnail lookup — see `do_skus_photos`'s own header.
                 # `pipeline_routes.STOCK_IMAGES`, the one resolver instance, same as
                 # `do_pipeline_sets`/`do_pipeline_worklist` above — never a second one.
-                asked = parse_qs(parsed.query, keep_blank_values=True).get("sku") or []
+                query = parse_qs(parsed.query, keep_blank_values=True)
                 return self._json(
                     HTTPStatus.OK,
-                    do_skus_photos(asked, images=pipeline_routes.STOCK_IMAGES),
+                    do_skus_photos(
+                        query.get("sku") or [],
+                        images=pipeline_routes.STOCK_IMAGES,
+                        exact=query.get("exact") == ["1"],
+                    ),
                 )
             # D34's preflight. Matched BEFORE `_BOXES_ITEM_RE`'s explainer below, which
             # would otherwise answer a real route with "there is no GET /boxes/<n>" — that

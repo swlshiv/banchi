@@ -3768,6 +3768,12 @@ export type OrderLineWire = {
    *  matches the shape — a screen reading it falls back to `null`, same as an absent SKU. */
   product_line?: string | null
   set_name?: string | null
+  /** The exact product's stock picture (D301), null on a miss, only on an order that still owes copies.
+   *  `image_pending` says the catalogue has not answered yet. */
+  image_url?: string | null
+  image_pending?: boolean
+  /** The set the server matched a title-only line in; absent otherwise. `OrdersMissing.tsx` alone reads it. */
+  matched_set?: string
 }
 
 /** What WE have recorded against one line — the ledger's own half, beside the feed's.
