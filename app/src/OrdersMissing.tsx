@@ -28,8 +28,20 @@ export type MissingCard = {
 
 /** A TCGplayer line title, "<Product Line> - <Set>: <Product> [- #<number>] [- <Condition>]". The order feed
  *  sends a title and no set, number or condition, so those are read from this whole shape only; any other
- *  name is drawn as it is. Groups: set, product, number, condition. */
-const TITLE = /^[^:]+? - (.+): (.+?)(?: - #(.*?))?(?: - ((?:Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged|Unopened)\b.*))?$/
+ *  name is drawn as it is. The set and the product may each hold ": ", so the cut is after the set the
+ *  server matched (`set_name`), and at the first ": " where it matched none. */
+const TITLE_BODY = /^[^:]+? - (.+)$/
+/* Groups: product, number, condition. */
+const TITLE_TAIL = /^(.+?)(?: - #(.*?))?(?: - ((?:Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged|Unopened)\b.*))?$/
+
+function readTitle(name: string, set: string | null) {
+  const body = TITLE_BODY.exec(name)?.[1]
+  if (body === undefined) return null
+  const cut = set !== null && body.startsWith(`${set}: `) ? set.length : body.indexOf(': ')
+  const tail = cut < 0 ? null : TITLE_TAIL.exec(body.slice(cut + 2))
+  if (tail === null) return null
+  return { set: body.slice(0, cut), product: tail[1]!, number: tail[2] || null, condition: tail[3] ?? null }
+}
 
 export function missingCards(
   keys: ReadonlySet<string>,
@@ -45,16 +57,16 @@ export function missingCards(
         if (line.outstanding <= 0) continue
         const row = order.lines.find((one) => one.sku === line.sku)
         const name = row?.name ?? line.line.name
-        const title = name === null ? null : TITLE.exec(name)
-        const condition = row?.condition ?? line.line.condition ?? title?.[4] ?? null
+        const title = name === null ? null : readTitle(name, row?.set_name ?? null)
+        const condition = row?.condition ?? line.line.condition ?? title?.condition ?? null
         const reason = lineReason(order, line)
         const many = walkableOf(group).length > 1
         out.push({
           key: `${order.key}/${line.sku}`,
           sku: line.sku,
-          name: title?.[2] ?? name,
-          set: row?.set_name ?? title?.[1] ?? null,
-          number: row?.number ?? line.line.number ?? (title?.[3] || null),
+          name: title?.product ?? name,
+          set: row?.set_name ?? title?.set ?? null,
+          number: row?.number ?? line.line.number ?? title?.number ?? null,
           condition,
           imageUrl: row?.image_url ?? null,
           pending: row?.image_pending === true,
@@ -74,8 +86,9 @@ export function missingCards(
   return out
 }
 
-/** The pictures the orders read had no answer for yet, asked again until the catalogue does. */
-function useLatePictures(cards: readonly MissingCard[]): ReadonlyMap<string, string | null> {
+/** The pictures the orders read had no answer for yet, asked again until the catalogue does. The
+ *  screen calls it once and hands the answers to each place it draws the cards. */
+export function useLatePictures(cards: readonly MissingCard[]): ReadonlyMap<string, string | null> {
   const [found, setFound] = useState<ReadonlyMap<string, string | null>>(new Map())
   const asked = [...new Set(cards.filter((card) => card.pending && card.imageUrl === null).map((card) => card.sku))].sort().join(' ')
   useEffect(() => {
@@ -98,14 +111,16 @@ function useLatePictures(cards: readonly MissingCard[]): ReadonlyMap<string, str
 /** `pane`: large pictures where the card to pick would be. `walk`: the walk list's last group. */
 export function MissingCards({
   cards,
+  late,
   place,
   className,
 }: {
   readonly cards: readonly MissingCard[]
+  /** `useLatePictures`' answers. */
+  readonly late: ReadonlyMap<string, string | null>
   readonly place: 'pane' | 'walk'
   readonly className?: string
 }) {
-  const late = useLatePictures(cards)
   const [open, setOpen] = useState(true)
   return (
     <section
@@ -153,12 +168,13 @@ type HoldProps = {
   readonly cards: readonly MissingCard[]
   /** A copy has been sold in this walk, so a card that arrives now arrived by a write. */
   readonly sold: boolean
-  /** What the person chose to see. A change to it lets the column take its own height again. */
+  /** What the person chose to see. A change to it lets the column take its own height again. A sale
+   *  that closes an order is not a choice, so the walked orders are not part of it. */
   readonly scope: string
 }
 
 /** A SALE MOVES NOTHING (D313). A card a sale makes missing joins the end of the walk list, and the buyer list
- *  stands under the walk, so the walk column keeps the height it had and scrolls to the new row. A class for
+ *  stands under the walk, so the walk column keeps the height it had and scrolls in place. A class for
  *  `getSnapshotBeforeUpdate`, which reads that height before the row is drawn. */
 export class HoldWalkHeight extends Component<HoldProps> {
   /** The cards that arrived by a sale. The column stays held while one of them is still listed. */
@@ -173,9 +189,11 @@ export class HoldWalkHeight extends Component<HoldProps> {
     if (column === null) return
     if (before.scope !== this.props.scope) this.arrived.clear()
     else {
-      /* A sale starts a hold. Only its card leaving ends it: an undo forgets the sale before the card goes. */
+      /* A sale starts a hold. Only its card leaving ends it: an undo forgets the sale before the card goes.
+         `before.sold` too: a sale that closes an order changes the walked set, and the walk forgets the
+         sale in the same update that brings the card. */
       const known = new Set(before.cards.map((card) => card.key))
-      if (this.props.sold || this.arrived.size > 0) {
+      if (this.props.sold || before.sold || this.arrived.size > 0) {
         for (const card of this.props.cards) if (!known.has(card.key)) this.arrived.add(card.key)
       }
     }

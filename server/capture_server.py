@@ -12293,7 +12293,7 @@ def do_skus_photos(
                 str(line.sku): line for record in snapshot.ledger.orders.values() for line in record.lines
             }
         line = None if sku_row is not None else order_lines.get(sku)
-        url, waiting = pipeline_routes.sku_stock_photo(
+        url, waiting, _ = pipeline_routes.sku_stock_photo(
             images, sku_row, line.name if line else "", line.number if line else None
         )
         if url:
@@ -13873,8 +13873,13 @@ def _order_line_wire(line, skus: "Skus", photos_of=None) -> dict:  # noqa: F821 
     if not row.get("condition") and str(row.get("name") or "").endswith(f" - {tcgcsv.SEALED_CONDITION}"):
         row["condition"] = tcgcsv.SEALED_CONDITION
     # THE STOCK PICTURE (D301), so `#/orders` can show a card no box holds. Null on a miss.
-    url, waiting = photos_of(line, sku_row) if photos_of is not None else (None, False)
+    url, waiting, matched_set = (
+        photos_of(line, sku_row) if photos_of is not None else (None, False, None)
+    )
     row["image_url"] = url
+    # A title-only line has no `set_name`, and a set or a name may hold ": " itself.
+    if matched_set and not row.get("set_name"):
+        row["set_name"] = matched_set
     if waiting:
         row["image_pending"] = True
     return row

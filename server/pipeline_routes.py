@@ -206,16 +206,22 @@ def stock_image_url(images: "Optional[stockimages.StockImages]", game, set_name,
 
 def sku_stock_photo(
     images: "stockimages.StockImages", sku_row, line_name: str, line_number: Optional[str]
-) -> Tuple[Optional[str], bool]:
-    """`(url, pending)` for one SKU with no card in hand: its `skus` row where the table holds
-    one, else what an order line says of it. `pending` is true while the catalogue group has
-    not answered, so a `None` url means "ask again". `/skus/photos` and `GET /orders` both use it."""
+) -> Tuple[Optional[str], bool, Optional[str]]:
+    """`(url, pending, set_name)` for one SKU with no card in hand: its `skus` row where the table
+    holds one, else what an order line says of it. `pending` is true while the catalogue group has
+    not answered, so a `None` url means "ask again". A single is found by its number AND its name.
+    `set_name` is the set a title-only line matched in, else `None`.
+    `/skus/photos` and `GET /orders` both use it."""
     if sku_row is None:
-        url = images.url_for_line_name(line_name, line_number)
-        return url, url is None and images.line_name_pending(line_name, line_number)
+        url, set_name = images.match_line_name(line_name, line_number)
+        return url, url is None and images.line_name_pending(line_name, line_number), set_name
     game = game_registry.game_for_product_line(sku_row.product_line)
     if sku_row.number:
-        url = images.url_for(game, sku_row.set_name, sku_row.number) if game else None
+        url = (
+            images.url_for_card(game, sku_row.set_name, sku_row.number, sku_row.product_name)
+            if game
+            else None
+        )
     else:
         url = images.url_for_product(sku_row.product_line, sku_row.set_name, sku_row.product_name)
     pending = (
@@ -224,7 +230,7 @@ def sku_stock_photo(
         and not (sku_row.number and game == stockimages.POKEMON_KEY)
         and images.group_pending(game, sku_row.set_name)
     )
-    return url, pending
+    return url, pending, None
 
 
 def warm_stock_images() -> None:

@@ -602,8 +602,16 @@ class StockImages:
         )
 
     def url_for_line_name(self, line_name: str, number: Optional[str] = None) -> Optional[str]:
-        """The image for an order line whose SKU the `skus` table does not hold (never
-        captured, or delisted), from the line's own name and number:
+        """`match_line_name`'s picture alone."""
+        return self.match_line_name(line_name, number)[0]
+
+    def match_line_name(
+        self, line_name: str, number: Optional[str] = None
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """`(picture, set name)`: the image for an order line whose SKU the `skus` table does not
+        hold (never captured, or delisted), from the line's own name and number. The set is the
+        split that matched the picture; on a miss it is the one split the catalogue knows as a
+        set, else `None`. The line is:
         "<Product Line> - <Set>: <Product> [- #<number>] [- <Condition or Unopened>]".
         The order feed sends no number field, so the title's "#" segment is read first.
 
@@ -620,10 +628,33 @@ class StockImages:
         line, sep, rest = str(line_name or "").partition(" - ")
         game = game_registry.game_for_product_line(line) if sep else None
         if game is None:
-            return None
+            return None, None
         number = _title_number(rest) or number
         if number:
-            return self._url_for_line_card(game, rest, str(number))
+            url, set_name = self._url_for_line_card(game, rest, str(number))
+        else:
+            url, set_name = self._url_for_line_product(game, rest)
+        return url, set_name or self._line_set(game, rest)
+
+    def _line_set(self, game: str, rest: str) -> Optional[str]:
+        """The one `<Set>: ` split of a line that names a set the catalogue knows, else `None`.
+        Reads the vendored tree and the cache only."""
+        known = []
+        for i in range(len(rest)):
+            if rest[i : i + 2] != ": ":
+                continue
+            set_name = rest[:i]
+            if game == POKEMON_KEY and self._pokemon.products(set_name) is not None:
+                known.append(set_name)
+                continue
+            with self._lock:
+                entry = self._cache.get((game, set_name))
+            if entry is not None and entry[1].urls_by_product_id:
+                known.append(set_name)
+        return known[0] if len(known) == 1 else None
+
+    def _url_for_line_product(self, game: str, rest: str) -> Tuple[Optional[str], Optional[str]]:
+        """The sealed half of `match_line_name`."""
         product_names = lambda product: (product, product.removesuffix(" - Unopened"))  # noqa: E731
         splits = [
             (rest[:i], rest[i + 2 :]) for i in range(len(rest)) if rest[i : i + 2] == ": "
@@ -638,48 +669,66 @@ class StockImages:
             for name in dict.fromkeys(product_names(product)):
                 product_id = entry[1].products.find("", name)
                 if product_id is not None and product_id in entry[1].urls_by_product_id:
-                    return entry[1].urls_by_product_id[product_id]
+                    return entry[1].urls_by_product_id[product_id], set_name
         if cold:
             threading.Thread(target=self._warm_until_known, args=(game, cold), daemon=True).start()
-        return None
+        return None, None
 
-    def _url_for_line_card(self, game: str, rest: str, number: str) -> Optional[str]:
-        """The single-card half of `url_for_line_name`. Splits that answer two different
-        pictures are no answer."""
+    def url_for_card(self, game: str, set_name: str, number: str, product_name: str) -> Optional[str]:
+        """The single card that agrees on BOTH number and name, or `None`. A number alone
+        names neither of two products that share it. A cold set is warmed, as `url_for` does."""
+        if not game or not set_name or not number:
+            return None
+        self.warm([(game, set_name)])
+        urls = self._card_urls(game, set_name, number, product_name)
+        return urls.pop() if urls and len(urls) == 1 else None
+
+    def _card_urls(self, game: str, set_name: str, number: str, product_name: str) -> Optional[Set[str]]:
+        """The pictures of a set's products that carry this number AND this name; `None` while
+        the set is cold. Reads the cache only."""
         key = join.number_index_key(number)
-        found: Set[str] = set()
+        name = join.name_index_key(product_name)
+        if game == POKEMON_KEY:
+            # The vendored tree's numbers are bare, so "161/131" is also asked as "161".
+            keys = (key, join.number_index_key(number.split("/", 1)[0]))
+            return {
+                product.url
+                for product in self._pokemon.products(set_name) or ()
+                if product.url
+                and join.number_index_key(product.number) in keys
+                and join.name_index_key(product.name) == name
+            }
+        with self._lock:
+            entry = self._cache.get((game, set_name))
+        if entry is None:
+            return None
+        products = entry[1].products
+        hits = set(products.by_number.get(key, ())) & set(products.by_name.get(name, ()))
+        url = entry[1].urls_by_product_id.get(hits.pop()) if len(hits) == 1 else None
+        return {url} if url else set()
+
+    def _url_for_line_card(
+        self, game: str, rest: str, number: str
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """The single-card half of `match_line_name`. Splits that answer two different
+        pictures are no answer."""
+        found: Dict[str, str] = {}
         cold: List[str] = []
         for i in range(len(rest)):
             if rest[i : i + 2] != ": ":
                 continue
-            set_name, name = rest[:i], join.name_index_key(rest[i + 2 :].split(" - #", 1)[0])
-            if game == POKEMON_KEY:
-                # The vendored tree's numbers are bare, so "161/131" is also asked as "161".
-                keys = (key, join.number_index_key(number.split("/", 1)[0]))
-                for product in self._pokemon.products(set_name) or ():
-                    if (
-                        product.url
-                        and join.number_index_key(product.number) in keys
-                        and join.name_index_key(product.name) == name
-                    ):
-                        found.add(product.url)
-                continue
-            with self._lock:
-                entry = self._cache.get((game, set_name))
-            if entry is None:
+            set_name = rest[:i]
+            urls = self._card_urls(game, set_name, number, rest[i + 2 :].split(" - #", 1)[0])
+            if urls is None:
                 cold.append(set_name)
                 continue
-            products = entry[1].products
-            hits = set(products.by_number.get(key, ())) & set(products.by_name.get(name, ()))
-            if len(hits) == 1:
-                url = entry[1].urls_by_product_id.get(hits.pop())
-                if url:
-                    found.add(url)
+            for url in urls:
+                found[url] = set_name
         if len(found) == 1:
-            return found.pop()
+            return next(iter(found.items()))
         if cold and not found:
             threading.Thread(target=self._warm_until_known, args=(game, cold), daemon=True).start()
-        return None
+        return None, None
 
     def _warm_until_known(self, game: str, set_names: List[str]) -> None:
         for set_name in set_names:

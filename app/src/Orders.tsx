@@ -116,7 +116,7 @@ import type { Failure } from './server'
 import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
-import { HoldWalkHeight, MissingCards, missingCards } from './OrdersMissing'
+import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
 import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, stepPickAndReveal, takeBuyers, useOrderWalk, useWalkKeys, inWalkLine, newestWalkSale, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
@@ -3621,8 +3621,10 @@ function PullStage({
   /* Keyed by the keys drawn, not by the array's identity: the list is rebuilt every render. */
   const shownSig = shownGroups.map((group) => group.key).join('\n')
   const tickableKeys = useMemo(
-    () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkableByGroup.get(key)?.length ?? 0) > 0)),
-    [shownSig, walkableByGroup],
+    /* A ticked buyer whose last order a sale closed keeps the tick while the row is drawn, so the
+       walk's head, the bar and the list stay where they are (D313). */
+    () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkTicked.has(key) || (walkableByGroup.get(key)?.length ?? 0) > 0))),
+    [shownSig, walkableByGroup, walkTicked],
   )
   /* A TICK DOES NOT SURVIVE A FILTER THAT HIDES ITS ROW, AND FILTERING BACK DOES NOT BRING IT
    * BACK (§12 answer 1, the owner's ruling 2026-09-18): a real prune of the stored set, never a
@@ -3734,6 +3736,12 @@ function PullStage({
   const shownWalking = useHeld(walking, walk.pending)
   const shownGroup = allGroups.find((group) => group.key === shownKey) ?? null
   const walkHeld = walk.held
+  /* WHO THE WALK IS FOR: the selected buyer and every ticked one. */
+  const walkedGroups = allGroups.filter(
+    (group) => group.key === shownKey || shownTicked.has(group.key),
+  )
+  const missing = missingCards(shownKeys, walkedGroups, answers, walkedGroups.length > 1)
+  const latePictures = useLatePictures(missing)
 
   /* THE SKIP LINK'S LANDING SPOT (interaction review, "32 tab stops"). A Tab-only pass has to
    *  cross the filter bar and the buyer list before it reaches the walk. A skip link, one press
@@ -4039,11 +4047,7 @@ function PullStage({
 
   /* ---------------------------------------------------------------------- the walk */
 
-  /* WHO THE WALK IS FOR, AND WHAT IT STILL WANTS OF EACH CARD. `walkedBuyers` counts the
-     selected buyer and every ticked one; `owedBySku` is the "of N" on every walk row. */
-  const walkedGroups = allGroups.filter(
-    (group) => group.key === shownKey || shownTicked.has(group.key),
-  )
+  /* WHAT THE WALK STILL WANTS. `owedBySku` is the "of N" on every walk row. */
   const cardsToPull = [...shownKeys].reduce(
     (sum, key) => sum + (answers.get(key)?.lines ?? []).reduce((s, line) => s + pickOf(line), 0),
     0,
@@ -4056,7 +4060,6 @@ function PullStage({
   /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
      moves nothing. No sections: large in the card pane (in the walk column where the pane is hidden).
      Sections: the walk list's last group. Neither until the plan has answered. */
-  const missing = missingCards(shownKeys, walkedGroups, answers, walkedGroups.length > 1)
   const missingPlaced = missing.length > 0 && (walk.plan !== null || walk.failure !== null)
   const missingInPane = missingPlaced && walk.sections.length === 0
 
@@ -4081,7 +4084,7 @@ function PullStage({
         column={walkRef}
         cards={missing}
         sold={walk.soldKeys.size > 0}
-        scope={[...shownKeys, '', ...foldedSections, String(hideSold)].join(' ')}
+        scope={[String(shownKey), ...shownTicked, '', ...foldedSections, String(hideSold)].join(' ')}
       />
       <header className="orders-walk-head">{walkHead}</header>
       {walkNote === null ? null : (
@@ -4124,7 +4127,7 @@ function PullStage({
             folded={foldedSections}
             onToggleSection={toggleSection}
           />
-          {missingPlaced ? <MissingCards cards={missing} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
+          {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
         </>
       )}
     </section>
@@ -4188,7 +4191,7 @@ function PullStage({
               is its usual sticky column beside the walk. */}
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
             <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={shownKeys.size > 1} />
-            {missingInPane ? <MissingCards cards={missing} place="pane" /> : null}
+            {missingInPane ? <MissingCards cards={missing} late={latePictures} place="pane" /> : null}
             <OrderPickPane walk={walk} owedBySku={owedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
           </div>
         </div>
