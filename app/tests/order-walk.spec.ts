@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { showDoneOnly, showOpenOnly } from './ordersFilterSheet'
-import { line, order, payloadOf, pick, place } from './routeFixtures'
+import { line, order, payloadOf, pick, place, progressOf } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { heldFocus } from './focusHeld'
 import { storeReadsAfter } from './storeReads'
@@ -301,7 +301,7 @@ async function open(
     orders?: Served<OrdersPayload>
     cards?: Served<Record<string, object>>
     /** Runs when the walk posts a pull, before the answer goes back: a test counts its own sales here. */
-    onPull?: () => void
+    onPull?: (body: unknown) => void
     /** `PullResult.refreshed` for the cards a press asked the server to refresh (`body.refresh`). Absent: the answer has none. */
     refreshed?: (refresh: readonly PullRefresh[], undone: boolean) => Place[]
     /** A refusal the server gives this pull or undo, as `{ error: { code, message } }` at `status`. Null: the write goes through. */
@@ -329,7 +329,7 @@ async function open(
     }
     // The places are read before the write, as the server answers them: a sale takes its copy out of the plan.
     const places = pullResult({ undone: body.undo === true }, body.targets ?? [], planAt())
-    if (body.undo !== true) options.onPull?.()
+    if (body.undo !== true) options.onPull?.(body)
     const held = options.holdPull?.(body)
     if (held) await held
     const refusal = options.refuse?.(body) ?? null
@@ -2459,7 +2459,7 @@ interface Missing {
   readonly reason: 'sku_unseen' | 'no_copies_on_hand' | 'short'
   /** The feed's own shape: this whole title, and no number, set or condition beside it. */
   readonly title?: string
-  /** The set the server matched a titled line in, sent as `set_name`. */
+  /** The set the server matched a titled line in, sent as `matched_set`; its `set_name` is null. */
   readonly set?: string
 }
 
@@ -2509,7 +2509,7 @@ function missingWorld(buyers: readonly { buyer: string; number: string; missing:
     const lines = [...stocked, ...short]
     const rowLines = lines.map((one) => {
       const own = missing.find((m) => m.sku === one.sku)
-      if (own?.title !== undefined) return { ...one.line, image_url: own.image, ...(own.set === undefined ? {} : { set_name: own.set }) } as never
+      if (own?.title !== undefined) return { ...one.line, image_url: own.image, set_name: null, ...(own.set === undefined ? {} : { matched_set: own.set }) } as never
       return own === undefined ? one.line : ({ ...one.line, condition: own.condition, set_name: 'Vendetta', product_line: 'Riftbound League of Legends Trading Card Game', image_url: own.image } as never)
     })
     const wanted = lines.reduce((sum, one) => sum + one.owed, 0)
@@ -2665,11 +2665,13 @@ test('a missing card whose picture is still pending is asked for again, and draw
   const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [late], onHand: true }])
   orders.orders[0]!.lines = orders.orders[0]!.lines.map((one) => (one.sku === late.sku ? { ...one, image_pending: true } : one))
   await stubStock(page, PIC_A)
+  const asked: string[] = []
   let asks = 0
   let release = () => {}
   const arrived = new Promise<void>((resolve) => (release = resolve))
   await page.route(/\/skus\/photos\?/, async (route) => {
     asks += 1
+    asked.push(new URL(route.request().url()).searchParams.get('exact') ?? 'absent')
     const first = asks === 1
     if (!first) await arrived
     const body = first ? { photos: {}, stock_photos: {}, pending: [late.sku] } : { photos: {}, stock_photos: { [late.sku]: PIC_A }, pending: [] }
@@ -2682,4 +2684,75 @@ test('a missing card whose picture is still pending is asked for again, and draw
   await expect(row.locator('.bn-thumb'), 'the slot waits, and does not say there is no photo').toHaveAttribute('data-pending', 'true')
   release()
   await expect(row.locator('img'), 'the late picture is drawn').toHaveAttribute('src', PIC_A)
+  expect([...new Set(asked)], 'every re-ask matches the exact product, by number and name').toEqual(['1'])
+})
+
+/* ------------------------------------------------- a sale that closes a ticked buyer's order */
+
+/** One open order per buyer, one copy of the same card each. A sale closes the order it names, as `GET /orders` says
+ *  once every copy is recorded: `open: false`, and no longer resolved. Answers a press that sells the next copy. */
+async function openClosingWalk(page: Page, buyers: readonly string[]): Promise<() => Promise<void>> {
+  const closed = new Set<string>()
+  const all = buyers.map((buyer, at) => ({ buyer, number: `ORD-C${at + 1}`, key: `TCGplayer:ORD-C${at + 1}`, index: 21 + at }))
+  const openOnes = () => all.filter((one) => !closed.has(one.number))
+  const orders = () => {
+    const rows = all.map(({ buyer, number, key }) => {
+      const sold = closed.has(number) ? 1 : 0
+      return order({ key, number, buyer, open: sold === 0, recorded: sold, progress: progressOf({ wanted: 1, recorded: sold }) })
+    })
+    const resolved = openOnes().map(({ number, key, index }) => ({
+      key,
+      number,
+      complete: false,
+      outstanding: 0,
+      lines: [line({ order: number, order_key: key, picks: [pick({ index })] })],
+    }))
+    return payloadOf(rows, resolved)
+  }
+  const plan = () => {
+    const left = openOnes()
+    if (left.length === 0) return walkPlanOf([])
+    const copies = left.map(({ index }) => walkPlanCopy({ index, key: `3/${index}` }))
+    const owers = left.map(({ buyer, number, key }) => ({ key, number, buyer, owed: 1 }))
+    return walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: left.length, for: owers, copies })] })])
+  }
+  await open(page, {
+    orders,
+    plan,
+    onPull: (body) => {
+      const sold = all.find((one) => JSON.stringify(body).includes(one.number))
+      if (sold !== undefined) closed.add(sold.number)
+    },
+  })
+  await page.getByRole('button', { name: /^start walk/i }).click()
+  await expect(page.locator('.orders-walk-title'), 'the walk starts over every buyer').toHaveText(`${buyers.length} buyers`)
+  return async () => {
+    const before = closed.size
+    await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
+    await expect.poll(() => closed.size, { message: 'the sale names one order, and closes it' }).toBe(before + 1)
+  }
+}
+
+test('a multi-buyer walk ends on the done state once every ticked buyer\u2019s last order closes', async ({ page }) => {
+  const sell = await openClosingWalk(page, ['Ada Lovelace', 'Ben Franklin'])
+  const walk = page.locator('.orders-walk')
+  const done = walk.getByRole('link', { name: 'Go to Shipping' })
+  await sell()
+  await expect(done, 'control: one buyer still owes a card, so the walk is not done').toHaveCount(0)
+  await sell()
+  await expect(done, 'the walk ends on the done state').toBeVisible()
+  await expect(walk, 'the walk head does not count no cards').not.toContainText('0 cards to pick')
+})
+
+test('a ticked buyer whose last order closed leaves every "N buyers" count', async ({ page }) => {
+  const sell = await openClosingWalk(page, ['Ada Lovelace', 'Ben Franklin', 'Cy Young'])
+  const caption = page.locator('.orders-walkall-caption')
+  const chip = page.locator('.orders-buyerchip-text')
+  await expect(caption).toHaveText('3 buyers')
+  await expect(chip).toContainText('3 buyers')
+  await sell()
+  await expect(page.locator('.orders-walk-sub'), 'the sale reached the walk').toContainText('2 cards to pick')
+  await expect.soft(page.locator('.orders-walk-title'), 'the walk head').toHaveText('2 buyers')
+  await expect.soft(chip, 'the buyer chip').toContainText('2 buyers')
+  await expect.soft(caption, 'the Start Walk caption').toHaveText('2 buyers')
 })

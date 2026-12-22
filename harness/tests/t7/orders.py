@@ -3063,15 +3063,16 @@ def check_order_line_images(checks: Checks) -> None:
             f"{what}: the line carries image_url {'of its own product' if expected else 'as null'}",
         )
     # A name may hold ": " itself, so the screen cannot cut the set out of the title alone.
+    # `#/revenue` cuts `set_name` out of a title, so the matched set travels in its own field.
     checks.equal(
-        wire["9300010"].get("set_name"),
-        "Vendetta",
-        "a title-only line the catalogue matched carries the set it was matched in",
+        ("set_name" in wire["9300010"], wire["9300010"].get("set_name"), wire["9300010"].get("matched_set")),
+        (True, None, "Vendetta"),
+        "a title-only line the catalogue matched carries matched_set, and its set_name stays null",
     )
     checks.equal(
-        wire["9300011"].get("set_name"),
-        colon_set,
-        "a title-only line whose picture misses still carries its set, \": \" and all",
+        ("set_name" in wire["9300011"], wire["9300011"].get("set_name"), wire["9300011"].get("matched_set")),
+        (True, None, colon_set),
+        "a title-only line whose picture misses still carries matched_set, \": \" and all",
     )
 
 
