@@ -358,7 +358,8 @@ and may re-route. That is a new plan over what is left, not a plan that changed 
 ### The shortfall
 
 The plan reports the SKUs the store cannot fill, in `shortfall`. `#/orders` draws that state per line,
-as reason chips and in the buyer's own figures (section 14). It does not draw a separate block.
+as reason chips and in the buyer's own figures (section 14). It also names each missing line with its picture, without
+opening any sheet (section 18, "The missing cards").
 `Fulfillment.tsx` counts `plan.shortfall`, so its empty state never claims that nothing waits.
 
 ## 9. What is deleted
@@ -632,8 +633,9 @@ Inventory never has to: what does this buyer get.
 
 ### What C is, as built
 
-- **The rail** holds the walk, then the buyers. The walk is the open buyer's panel and one line a card. It sits above the
-  buyer list at 1440 and 820. The line carries no copies.
+- **The rail** holds the walk, then the buyers. The walk is the open buyer's panel and one line a card to pick. Where
+  cards are missing too, they end the walk list. It sits above the buyer list at 1440 and 820. A walk line carries no
+  copies.
 - **The fold is back.** The strip shows one buyer's cards, not the sections to hunt across checked buyers. A button in
   `.orders-walk-tools` reads "Fold N sections", or "Open N sections" while any section is folded. It sets every section at
   once. A press on a section header toggles that one. Folded, every header shows at once.
@@ -648,7 +650,13 @@ Inventory never has to: what does this buyer get.
   then the opened spares. They do nothing while a read is out (`OrderWalk.held`).
 - **The strip** is `WalkStrip` in `OrdersWalkPane.tsx`. It draws one photograph per take in walk order, rings the current
   one, ticks a picked one and ends with "N not in boxes". A press shows that card in the pane. A one-card order with nothing
-  missing draws no strip. A card the inventory read has not answered draws the no-photo state.
+  missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
+  sale to one order can leave another's line short. A card the inventory read has not answered draws the no-photo state.
+- **The missing cards** are `OrdersMissing.tsx`: one row per order line with `outstanding > 0`, so the rows add up to "N
+  not in boxes". A row has the line's stock picture, name, set, number, condition, the count and a short reason, and the
+  buyer where the walk holds more than one. The walk's sections pick the place, never the copies left to pick. With no
+  section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
+  last group of the walk list.
 - **The pane never scrolls inside itself.** Its band keeps Inventory's height as a floor and grows past it. From 1000px the
   column is sticky. A column taller than the window turns sticky off (`data-tall`), so the page's own scroll reaches every copy.
 - **A digit sells only what can be seen.** Below the pane's breakpoint the pane is hidden until the card sheet opens. The
