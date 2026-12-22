@@ -64,6 +64,8 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from pipeline import games as game_registry
 from pipeline import join
+# The one parser of TCGplayer's "<Product> [- #<Number>] - <Condition>" line title.
+from pipeline.pricearchive import _split_ledger_tail
 from pipeline.pricehistory import (
     CATALOG_HOST,
     Blocked,
@@ -110,6 +112,12 @@ _CODE_PREFIX = re.compile(r"^[^:]+:\s*")
 # the slash-only fold this module used to do. Call it directly.
 
 
+def _title_number(rest: str) -> str:
+    """The number an order line's title carries, "" for a sealed product (no "#" segment, or a bare "#")."""
+    split = _split_ledger_tail(rest)
+    return split[1] if split else ""
+
+
 class _PokemonImages:
     """`set_name` -> `number` -> image URL, off the vendored pokemon-tcg-data tree (D15).
 
@@ -132,6 +140,7 @@ class _PokemonImages:
         self._printed_by_id: Dict[str, str] = {}
         self._numbers: Dict[str, Dict[str, str]] = {}
         self._numbers_mtime: Dict[str, float] = {}
+        self._products: Dict[str, Tuple[float, List["CatalogProduct"]]] = {}
 
     def _set_ids_by_name(self) -> Dict[str, str]:
         if self._set_ids is None:
@@ -211,11 +220,15 @@ class _PokemonImages:
         self._set_ids_by_name()
         path = self._root / "cards" / "en" / f"{set_id}.json"
         try:
+            mtime = path.stat().st_mtime
+            held = self._products.get(set_id)
+            if held is not None and held[0] == mtime:
+                return held[1]
             rows = json.loads(path.read_text("utf-8"))
         except (OSError, ValueError):
             return None
         printed = self._printed_by_id.get(set_id, "")
-        return [
+        found = [
             CatalogProduct(
                 product_id=str(row["id"]),
                 name=str(row.get("name") or ""),
@@ -226,6 +239,8 @@ class _PokemonImages:
             for row in rows
             if row.get("number") and row.get("id")
         ]
+        self._products[set_id] = (mtime, found)
+        return found
 
     def display_name(self, set_name: str) -> Optional[str]:
         """The vendored tree's OWN name for `set_name`, resolved the SAME two-try order
@@ -577,6 +592,7 @@ class StockImages:
         """`url_for_line_name`'s twin: True when some candidate set split is still cold."""
         line, sep, rest = str(line_name or "").partition(" - ")
         game = game_registry.game_for_product_line(line) if sep else None
+        number = _title_number(rest) or number
         if game is None or (number and game == POKEMON_KEY):
             return False  # a Pokemon card reads the vendored tree, which is never loading
         return any(
@@ -589,6 +605,7 @@ class StockImages:
         """The image for an order line whose SKU the `skus` table does not hold (never
         captured, or delisted), from the line's own name and number:
         "<Product Line> - <Set>: <Product> [- #<number>] [- <Condition or Unopened>]".
+        The order feed sends no number field, so the title's "#" segment is read first.
 
         WITH A `number` IT IS A SINGLE, and the product must agree on BOTH the number and the
         name, with no fallback to either alone: "118a" never takes 118's picture.
@@ -604,6 +621,7 @@ class StockImages:
         game = game_registry.game_for_product_line(line) if sep else None
         if game is None:
             return None
+        number = _title_number(rest) or number
         if number:
             return self._url_for_line_card(game, rest, str(number))
         product_names = lambda product: (product, product.removesuffix(" - Unopened"))  # noqa: E731
@@ -639,9 +657,12 @@ class StockImages:
                 # The vendored tree's numbers are bare, so "161/131" is also asked as "161".
                 keys = (key, join.number_index_key(number.split("/", 1)[0]))
                 for product in self._pokemon.products(set_name) or ():
-                    if join.number_index_key(product.number) in keys and join.name_index_key(product.name) == name:
-                        if product.url:
-                            found.add(product.url)
+                    if (
+                        product.url
+                        and join.number_index_key(product.number) in keys
+                        and join.name_index_key(product.name) == name
+                    ):
+                        found.add(product.url)
                 continue
             with self._lock:
                 entry = self._cache.get((game, set_name))

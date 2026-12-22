@@ -25,9 +25,10 @@ export type MissingCard = {
   readonly buyer: string | null
 }
 
-/** A TCGplayer line title, "<Product Line> - <Set>: <Product> [- #<number>] [- <Condition>]". Its set and
- *  product are read only from that whole shape; any other name is drawn as it is. */
-const TITLE = /^[^:]+? - (.+): (.+?)(?: - #\S+)?(?: - (?:Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged|Unopened)\b.*)?$/
+/** A TCGplayer line title, "<Product Line> - <Set>: <Product> [- #<number>] [- <Condition>]". The order feed
+ *  sends a title and no set, number or condition, so those are read from this whole shape only; any other
+ *  name is drawn as it is. Groups: set, product, number, condition. */
+const TITLE = /^[^:]+? - (.+): (.+?)(?: - #(.*?))?(?: - ((?:Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged|Unopened)\b.*))?$/
 
 export function missingCards(
   keys: ReadonlySet<string>,
@@ -44,7 +45,7 @@ export function missingCards(
         const row = order.lines.find((one) => one.sku === line.sku)
         const name = row?.name ?? line.line.name
         const title = name === null ? null : TITLE.exec(name)
-        const condition = row?.condition ?? line.line.condition
+        const condition = row?.condition ?? line.line.condition ?? title?.[4] ?? null
         const reason = lineReason(order, line)
         const many = walkableOf(group).length > 1
         out.push({
@@ -52,7 +53,7 @@ export function missingCards(
           sku: line.sku,
           name: title?.[2] ?? name,
           set: row?.set_name ?? title?.[1] ?? null,
-          number: row?.number ?? line.line.number,
+          number: row?.number ?? line.line.number ?? (title?.[3] || null),
           condition,
           imageUrl: row?.image_url ?? null,
           pending: row?.image_pending === true,
