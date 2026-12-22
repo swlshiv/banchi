@@ -1846,7 +1846,7 @@ for (const width of [1440, 820]) {
 /* THE BUYER LIST STANDS UNDER THE WALK, AND THE WALK ENDS WITH THE MISSING CARDS (D313). The first row is the control:
    a sale that leaves no line short. Each of the two shapes, nothing short and one line short, is also run with the
    sold order closing, as `GET /orders` says it does once every copy is recorded. Only a push down is read: the sold walk row is itself 4px shorter than the
-   unsold one, so every sale pulls the list up by that much. */
+   unsold one, so every sale pulls the list up by that much. The card pane's head is read too, and no sale moves it at all. */
 for (const [what, leavesShort, closes] of [
   ['control: a sale that leaves no line missing', false, false],
   ['a sale that adds a missing card at the walk list’s end', true, false],
@@ -1860,13 +1860,18 @@ for (const [what, leavesShort, closes] of [
       await expect(buyers, 'the buyer list is on the screen before the sale').toBeVisible()
       /* Page coordinates: the rail is sticky and the press may scroll. */
       const top = () => buyers.evaluate((node) => Math.round(node.getBoundingClientRect().y + window.scrollY))
+      const head = page.locator('.orders-cardcol .browse-hero-head')
+      await expect(head, 'the card pane is on the screen before the sale').toBeVisible()
+      const headTop = () => head.evaluate((node) => Math.round(node.getBoundingClientRect().y + window.scrollY))
       const before = await top()
+      const headBefore = await headTop()
       await sale.click()
       await expect(sale, 'the sale reached the walk').toHaveCount(0)
       if (leavesShort) await expect(page.getByRole('region', { name: 'Missing cards' })).toContainText('Ben Franklin')
       await settleMotion(page)
       await afterPaint(page)
       expect((await top()) - before, 'pixels the buyer list moved down').toBeLessThanOrEqual(0)
+      expect((await headTop()) - headBefore, 'pixels the card pane moved').toBe(0)
     })
   }
 }
