@@ -1844,13 +1844,14 @@ for (const width of [1440, 820]) {
 }
 
 /* THE BUYER LIST STANDS UNDER THE WALK, AND THE WALK ENDS WITH THE MISSING CARDS (D313). The first row is the control:
-   a sale that leaves no line short. The last two differ only in whether the sold order closes, as `GET /orders`
-   says it does once every copy is recorded. Only a push down is read: the sold walk row is itself 4px shorter than the
+   a sale that leaves no line short. Each of the two shapes, nothing short and one line short, is also run with the
+   sold order closing, as `GET /orders` says it does once every copy is recorded. Only a push down is read: the sold walk row is itself 4px shorter than the
    unsold one, so every sale pulls the list up by that much. */
 for (const [what, leavesShort, closes] of [
   ['control: a sale that leaves no line missing', false, false],
   ['a sale that adds a missing card at the walk list’s end', true, false],
   ['a sale that closes its order and adds a missing card', true, true],
+  ['a sale that closes its order with nothing short', false, true],
 ] as const) {
   for (const width of [1440, 820]) {
     test(`held frame: ${what} does not push the buyer list down, at ${width}`, async ({ page }) => {

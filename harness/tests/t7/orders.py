@@ -2935,11 +2935,18 @@ def check_order_line_images(checks: Checks) -> None:
     alternate = "https://tcgplayer-cdn.tcgplayer.com/product/700119_200w.jpg"
     colon = "https://tcgplayer-cdn.tcgplayer.com/product/700089_200w.jpg"
 
+    colon_set = "Echoes: Second Dawn"
+
     def fetcher(url: str):
         if url.endswith("/categories"):
             return {"results": [{"name": product_line, "categoryId": 89}]}
         if url.endswith("/89/groups"):
-            return {"results": [{"name": "Vendetta", "groupId": 24698}]}
+            return {"results": [{"name": "Vendetta", "groupId": 24698}, {"name": colon_set, "groupId": 24700}]}
+        if url.endswith("/89/24700/products"):
+            return {"results": [
+                {"productId": 700011, "name": "Dawn Herald", "imageUrl": single,
+                 "extendedData": [{"name": "Number", "value": "011/099"}]},
+            ]}
         if url.endswith("/89/24698/products"):
             return {"results": [
                 {"productId": 700118, "name": "Lantern Warden", "imageUrl": single,
@@ -2953,11 +2960,11 @@ def check_order_line_images(checks: Checks) -> None:
         raise AssertionError(f"unexpected fetch: {url}")
 
     images = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=fetcher, courtesy_delay=0.0))
-    for thread in images.warm([("riftbound", "Vendetta")]):
+    for thread in images.warm([("riftbound", "Vendetta"), ("riftbound", colon_set)]):
         thread.join(timeout=30)
 
-    def title(rest: str) -> str:
-        return f"{product_line} - Vendetta: {rest}"
+    def title(rest: str, set_name: str = "Vendetta") -> str:
+        return f"{product_line} - {set_name}: {rest}"
 
     asked = {
         "9300001": ("Lantern Warden", "118/221", "Near Mint", single),
@@ -2970,14 +2977,16 @@ def check_order_line_images(checks: Checks) -> None:
         "9300008": ("Lantern Warden (Alternate Art)", "118/221", "Near Mint", alternate),
         "9300009": ("Lantern Warden (Signature)", "118/221", "Near Mint", None),
         "9300010": ("Type: Null", "089/221", "Near Mint", colon),
+        "9300011": ("Type: Zero", "012/099", "Near Mint", None),  # its set holds ": " and has no such card
     }
+    sets = {"9300011": colon_set}
     held = ("9300001", "9300002", "9300003", "9300008", "9300009")  # the rest are in no `skus` table
-    titled = ("9300006", "9300007", "9300010")  # the feed's own shape: the number is in the title, with no `number` key
+    titled = ("9300006", "9300007", "9300010", "9300011")  # the feed's own shape: the number is in the title, with no `number` key
 
     def line(sku) -> dict:
         name, number, condition, _ = asked[sku]
         rest = " - ".join(part for part in (name, f"#{number}" if number else "", condition) if part)
-        row = {"sku": sku, "quantity": 1, "name": title(rest)}
+        row = {"sku": sku, "quantity": 1, "name": title(rest, sets.get(sku, "Vendetta"))}
         if number and sku not in titled:
             row["number"] = number
         return row
@@ -2997,7 +3006,7 @@ def check_order_line_images(checks: Checks) -> None:
                 "source": "TCGplayer", "number": "T-IMG", "placed_at": "2026-08-27T10:00:00.000+00:00",
                 "lines": [line(sku) for sku in asked],
             }]}),
-            "an order of ten lines ingests",
+            "an order of eleven lines ingests",
         )
         pipeline_routes.STOCK_IMAGES = images
         try:
@@ -3058,6 +3067,11 @@ def check_order_line_images(checks: Checks) -> None:
         wire["9300010"].get("set_name"),
         "Vendetta",
         "a title-only line the catalogue matched carries the set it was matched in",
+    )
+    checks.equal(
+        wire["9300011"].get("set_name"),
+        colon_set,
+        "a title-only line whose picture misses still carries its set, \": \" and all",
     )
 
 
