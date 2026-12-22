@@ -161,6 +161,9 @@ type HoldProps = {
  *  stands under the walk, so the walk column keeps the height it had and scrolls to the new row. A class for
  *  `getSnapshotBeforeUpdate`, which reads that height before the row is drawn. */
 export class HoldWalkHeight extends Component<HoldProps> {
+  /** The cards that arrived by a sale. The column stays held while one of them is still listed. */
+  private arrived = new Set<string>()
+
   getSnapshotBeforeUpdate(): number {
     return this.props.column.current?.getBoundingClientRect().height ?? 0
   }
@@ -168,12 +171,18 @@ export class HoldWalkHeight extends Component<HoldProps> {
   componentDidUpdate(before: HoldProps, _state: unknown, height: number) {
     const column = this.props.column.current
     if (column === null) return
-    if (!this.props.sold || before.scope !== this.props.scope) {
-      delete column.dataset.held
-      return
+    if (before.scope !== this.props.scope) this.arrived.clear()
+    else {
+      /* A sale starts a hold. Only its card leaving ends it: an undo forgets the sale before the card goes. */
+      const known = new Set(before.cards.map((card) => card.key))
+      if (this.props.sold || this.arrived.size > 0) {
+        for (const card of this.props.cards) if (!known.has(card.key)) this.arrived.add(card.key)
+      }
     }
-    const known = new Set(before.cards.map((card) => card.key))
-    if (column.dataset.held === undefined && this.props.cards.some((card) => !known.has(card.key))) {
+    if (!this.props.cards.some((card) => this.arrived.has(card.key))) {
+      this.arrived.clear()
+      delete column.dataset.held
+    } else if (column.dataset.held === undefined) {
       column.style.setProperty('--orders-walk-held', `${height}px`)
       column.dataset.held = ''
     }

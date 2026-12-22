@@ -1301,7 +1301,6 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   .orders-walk[data-held] {
     height: var(--orders-walk-held);
     overflow-y: auto;
-    overscroll-behavior: contain;
     background:
       linear-gradient(var(--bn-surface), var(--bn-surface)) bottom / 100% var(--bn-6) no-repeat local,
       linear-gradient(transparent, var(--bn-line-strong)) bottom / 100% var(--bn-4) no-repeat scroll,
