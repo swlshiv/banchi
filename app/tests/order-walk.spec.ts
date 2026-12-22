@@ -2648,11 +2648,11 @@ test('a missing card whose picture is still pending is asked for again, and draw
   await stubStock(page, PIC_A)
   let asks = 0
   let release = () => {}
-  const catalogue = new Promise<void>((resolve) => (release = resolve))
+  const arrived = new Promise<void>((resolve) => (release = resolve))
   await page.route(/\/skus\/photos\?/, async (route) => {
     asks += 1
     const first = asks === 1
-    if (!first) await catalogue
+    if (!first) await arrived
     const body = first ? { photos: {}, stock_photos: {}, pending: [late.sku] } : { photos: {}, stock_photos: { [late.sku]: PIC_A }, pending: [] }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   })
