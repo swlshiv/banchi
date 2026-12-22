@@ -116,7 +116,7 @@ import type { Failure } from './server'
 import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
-import { MissingCards, missingCards } from './OrdersMissing'
+import { HoldWalkHeight, MissingCards, missingCards } from './OrdersMissing'
 import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, stepPickAndReveal, takeBuyers, useOrderWalk, useWalkKeys, inWalkLine, newestWalkSale, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
@@ -4077,6 +4077,12 @@ function PullStage({
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
   const walkColumn = (
     <section className="bn-panel orders-walk" aria-label="The walk" ref={walkRef} tabIndex={-1} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
+      <HoldWalkHeight
+        column={walkRef}
+        cards={missing}
+        sold={walk.soldKeys.size > 0}
+        scope={[...shownKeys, '', ...foldedSections, String(hideSold)].join(' ')}
+      />
       <header className="orders-walk-head">{walkHead}</header>
       {walkNote === null ? null : (
         <p className="orders-walk-note" role="status">

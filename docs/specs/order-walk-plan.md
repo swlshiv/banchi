@@ -656,7 +656,8 @@ Inventory never has to: what does this buyer get.
   not in boxes". A row has the line's stock picture, name, set, number, condition, the count and a short reason, and the
   buyer where the walk holds more than one. The walk's sections pick the place, never the copies left to pick. With no
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
-  last group of the walk list.
+  last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. The walk
+  column then keeps its height and scrolls in place, so the buyer list under it holds still (`HoldWalkHeight`, D313).
 - **The pane never scrolls inside itself.** Its band keeps Inventory's height as a floor and grows past it. From 1000px the
   column is sticky. A column taller than the window turns sticky off (`data-tall`), so the page's own scroll reaches every copy.
 - **A digit sells only what can be seen.** Below the pane's breakpoint the pane is hidden until the card sheet opens. The

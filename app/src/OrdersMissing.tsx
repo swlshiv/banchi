@@ -1,6 +1,6 @@
 /* app/src/OrdersMissing.tsx — the walked orders' cards that no box holds, each with its picture
  * (`docs/specs/order-walk-plan.md` §13). `Orders.tsx` picks where it stands. */
-import { useEffect, useState } from 'react'
+import { Component, useEffect, useState, type RefObject } from 'react'
 import { lineReason, walkableOf, type BuyerGroup } from './orderBuyers'
 import { missingReason } from './orderReasons'
 import { WalkGroupHead } from './OrdersWalkPane'
@@ -145,4 +145,41 @@ export function MissingCards({
       </ul>
     </section>
   )
+}
+
+type HoldProps = {
+  readonly column: RefObject<HTMLElement | null>
+  /** The missing cards' keys. */
+  readonly cards: readonly MissingCard[]
+  /** A copy has been sold in this walk, so a card that arrives now arrived by a write. */
+  readonly sold: boolean
+  /** What the person chose to see. A change to it lets the column take its own height again. */
+  readonly scope: string
+}
+
+/** A SALE MOVES NOTHING (D313). A card a sale makes missing joins the end of the walk list, and the buyer list
+ *  stands under the walk, so the walk column keeps the height it had and scrolls to the new row. A class for
+ *  `getSnapshotBeforeUpdate`, which reads that height before the row is drawn. */
+export class HoldWalkHeight extends Component<HoldProps> {
+  getSnapshotBeforeUpdate(): number {
+    return this.props.column.current?.getBoundingClientRect().height ?? 0
+  }
+
+  componentDidUpdate(before: HoldProps, _state: unknown, height: number) {
+    const column = this.props.column.current
+    if (column === null) return
+    if (!this.props.sold || before.scope !== this.props.scope) {
+      delete column.dataset.held
+      return
+    }
+    const known = new Set(before.cards.map((card) => card.key))
+    if (column.dataset.held === undefined && this.props.cards.some((card) => !known.has(card.key))) {
+      column.style.setProperty('--orders-walk-held', `${height}px`)
+      column.dataset.held = ''
+    }
+  }
+
+  render() {
+    return null
+  }
 }
