@@ -1,0 +1,10 @@
+{
+  "title": "Start the repo's hook scripts from the project folder",
+  "status": "todo",
+  "phase": "Audit: to do",
+  "why": "Checks on a command do not run when a session's current folder is not the repo root: the script is not found and the command goes ahead.",
+  "note": "Reported by a claude-settings lane (seen 2026-12-20 and 2026-12-21). On main at 16a58bc1f, .claude/settings.json starts the shell guard, silent-write guard, opsec guard, worktree guard, decision context, typecheck and session teardown scripts by a relative path; only worktree-create uses CLAUDE_PROJECT_DIR. Likely fix: prefix each with \"$CLAUDE_PROJECT_DIR\"/. The failure itself was not reproduced here.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-21T23:13:35-06:00"
+}
