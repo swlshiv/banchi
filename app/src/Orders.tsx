@@ -3711,7 +3711,8 @@ function PullStage({
   const shownTicked = useHeld(walkTicked, walk.pending)
   const shownKeys = useHeld(walkedKeys, walk.pending)
   /* A SALE THAT CLOSES ONE OF SEVERAL ORDERS KEEPS THE CARD STRIP (D313). The last several-order walk is
-     remembered, and it holds while every order that left it has closed. Any other change releases it. */
+     remembered, and it holds while every order that left it has closed, or is on its way back in an undo
+     whose plan is still out. Any other change releases it. */
   const [severalSig, setSeveralSig] = useState('')
   const several = severalSig === '' ? [] : severalSig.split('\n')
   const openKeys = new Set([...walkableByGroup.values()].flat().map((order) => order.key))
@@ -3719,7 +3720,7 @@ function PullStage({
     shownKeys.size > 1 ||
     (several.length > 0 &&
       [...shownKeys].every((key) => several.includes(key)) &&
-      several.every((key) => shownKeys.has(key) || !openKeys.has(key)))
+      several.every((key) => shownKeys.has(key) || walkedKeys.has(key) || !openKeys.has(key)))
   const nextSig = shownKeys.size > 1 ? [...shownKeys].join('\n') : holdsStrip ? severalSig : ''
   if (nextSig !== severalSig) setSeveralSig(nextSig)
   /* MEMOIZED ON ITS INPUTS: `OrderPickPane` derives its chip reserve from this map once per plan, so a
