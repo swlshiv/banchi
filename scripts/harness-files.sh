@@ -3,7 +3,9 @@
 # its link to the image mirror, both taken from the main checkout.
 #
 # It runs at every session start, so it never touches a path that is already there: a session
-# may have banked a fresher run. A missing source is a NOTE and not a failure. A copy or a link
+# may have banked a fresher run. The shared command runs it until it leaves
+# `.serve/harness-files.done`; the run by scripts/worktree-guard.sh is what tries a missing source
+# again at the next start. A missing source is a NOTE and not a failure. A copy or a link
 # that fails exits 1, and leaves no partial copy for the next run to take as whole. It writes
 # nothing in the main checkout.
 #
@@ -42,5 +44,9 @@ if [ ! -e harness/images ]; then
     mkdir -p harness && ln -s "$mirror" harness/images \
       || { echo "harness-files: could not link harness/images to $mirror"; failed=1; }
   fi
+fi
+# The step's done file: each source above is in the tree, or was said to be missing.
+if [ "$failed" = 0 ]; then
+  mkdir -p .serve && : > .serve/harness-files.done || failed=1
 fi
 exit "$failed"

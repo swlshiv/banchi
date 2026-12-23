@@ -8,7 +8,7 @@
 # WorktreeCreate hook covers those. Git runs this hook after `git worktree add` (not with
 # --no-checkout), with an all-zero previous HEAD, so this calls the same script for
 # that case and no other. It also claims this tree's port slot, as SessionStart does.
-# The shared setup builds the venv in the foreground, so the add waits for pip once per worktree.
+# The shared setup copies or builds `.venv` in the background, so the add does not wait for it.
 # A branch switch or a file checkout passes a real previous HEAD and runs nothing.
 #
 # Not a gate: post-checkout cannot stop a commit, so D18 (writers never gate) holds.

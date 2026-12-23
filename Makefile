@@ -145,8 +145,9 @@ launch-config:
 # T1 does not need it once the cache is warm.
 # The setup itself is the shared `session-setup` command of claude-settings, from the steps
 # `.session-setup.json` names. `run --wait` returns with every step complete, and fails when one
-# does not. A step's text stays in its log, so the harness step runs once more and says on the
-# terminal which source is missing.
+# does not. `make venv` follows it, never beside its `venv` step, and installs a changed
+# requirements.txt into a tree that had its `.venv` already. A step's text stays in its log, so
+# the harness step runs once more and says on the terminal which source is missing.
 worktree-setup:
 	@[ -x "$$HOME/.claude/bin/session-setup" ] || { \
 		echo "make worktree-setup needs ~/.claude/bin/session-setup, from claude-settings, and it is not on this machine."; \
@@ -160,8 +161,8 @@ worktree-setup:
 		echo "  Fix: make venv"; \
 		exit 1; \
 	fi
-	@$(MAKE) --no-print-directory venv
 	@"$$HOME/.claude/bin/session-setup" run --wait --tree "$(CURDIR)"
+	@$(MAKE) --no-print-directory venv
 	@bash scripts/harness-files.sh
 	@echo "worktree ready. \`make harness\` should now be green without spending anything."
 
