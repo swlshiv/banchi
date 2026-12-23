@@ -170,25 +170,74 @@ type HoldProps = {
   readonly cards: readonly MissingCard[]
   /** A copy has been sold in this walk, so a card that arrives now arrived by a write. */
   readonly sold: boolean
+  /** The card column beside the walk. */
+  readonly beside: RefObject<HTMLElement | null>
+  /** The walk's plan could not be read. */
+  readonly failed: boolean
+  /** A plan is on screen. */
+  readonly drawn: boolean
   /** What the person chose to see. A change to it lets the column take its own height again. A sale
    *  that closes an order is not a choice, so the walked orders are not part of it. */
   readonly scope: string
 }
 
+type Heights = { readonly column: number; readonly beside: number }
+
+/** Keeps `node` at `height`, or lets it take its own again (`null`). `data-held` and the property are what `Orders.css`
+ *  reads; `min-height` holds where its rule sets the held height to `auto`. `as` is the value of `data-held`. */
+function hold(node: HTMLElement | null, height: number | null, as: '' | 'failed' = ''): void {
+  if (node === null) return
+  if (height === null) {
+    node.style.removeProperty('min-height')
+    delete node.dataset.held
+    return
+  }
+  node.style.setProperty('--orders-walk-held', `${height}px`)
+  node.style.minHeight = `${height}px`
+  node.dataset.held = as
+}
+
+/** After a failed read the walk's missing group scrolls in the room left, and `Orders.css` never makes that room less
+ *  than its heading and first card. Measured, since a card's height follows its words. A folded group keeps the last. */
+function floorFirstCard(column: HTMLElement): void {
+  const group = column.querySelector<HTMLElement>(':scope > .orders-missing')
+  const card = group?.querySelector<HTMLElement>('.orders-missing-card')
+  if (!group || !card || card.getClientRects().length === 0) return
+  const end = card.getBoundingClientRect().bottom - group.getBoundingClientRect().top + group.scrollTop
+  group.style.setProperty('--orders-missing-first', `${Math.ceil(end)}px`)
+}
+
 /** A SALE MOVES NOTHING (D313). A card a sale makes missing joins the end of the walk list, and the buyer list
- *  stands under the walk, so the walk column keeps the height it had and scrolls in place. A class for
- *  `getSnapshotBeforeUpdate`, which reads that height before the row is drawn. */
+ *  stands under the walk, so the walk column keeps the height it had and scrolls in place. A FAILED READ MOVES NOTHING
+ *  EITHER: the walk column and the card column keep at least the height of the plan they drew, until a read lands (the
+ *  walk column grows only to show the failure notice and the first missing card whole). A first read that fails has no such frame. A class for
+ *  `getSnapshotBeforeUpdate`, which reads the height before the change is drawn. */
 export class HoldWalkHeight extends Component<HoldProps> {
   /** The cards that arrived by a sale. The column stays held while one of them is still listed. */
   private arrived = new Set<string>()
 
-  getSnapshotBeforeUpdate(): number {
-    return this.props.column.current?.getBoundingClientRect().height ?? 0
+  getSnapshotBeforeUpdate(): Heights {
+    const tall = (ref: RefObject<HTMLElement | null>) => ref.current?.getBoundingClientRect().height ?? 0
+    return { column: tall(this.props.column), beside: tall(this.props.beside) }
   }
 
-  componentDidUpdate(before: HoldProps, _state: unknown, height: number) {
+  componentDidUpdate(before: HoldProps, _state: unknown, heights: Heights) {
     const column = this.props.column.current
     if (column === null) return
+    if (this.props.failed) {
+      if (!before.failed && before.drawn) {
+        hold(column, heights.column, 'failed')
+        hold(this.props.beside.current, heights.beside)
+      }
+      /* On every update while held: a second failed buyer brings other cards. */
+      if (column.dataset.held === 'failed') floorFirstCard(column)
+      return
+    }
+    if (before.failed) {
+      hold(column, null)
+      hold(this.props.beside.current, null)
+      this.arrived.clear()
+    }
     if (before.scope !== this.props.scope) this.arrived.clear()
     else {
       /* A sale starts a hold. Only its card leaving ends it: an undo forgets the sale before the card goes.
@@ -203,7 +252,7 @@ export class HoldWalkHeight extends Component<HoldProps> {
       this.arrived.clear()
       delete column.dataset.held
     } else if (column.dataset.held === undefined) {
-      column.style.setProperty('--orders-walk-held', `${height}px`)
+      column.style.setProperty('--orders-walk-held', `${heights.column}px`)
       column.dataset.held = ''
     }
   }
