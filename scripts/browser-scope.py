@@ -71,7 +71,7 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
         306 s. SPEC ... narrows the universe (the `specs` output); none means every spec.
         Whole files, slowest first, onto the lightest shard, from `scripts/browser-spec-
         times.json` (file name to seconds: each spec's median over the runs given to `shard-refresh`).
-        A spec with no time gets the mean, so a stale table costs balance, never coverage.
+        A spec with no time gets the median, so a stale table costs balance, never coverage.
         A file that costs more than one shard's mean load is the exception: a whole file cannot
         be balanced, so it is cut in two by Playwright's own `--shard=1/2` and `--shard=2/2`,
         and each half gets a shard to itself. The line this prints then ends in that flag.
@@ -1192,8 +1192,8 @@ SPEC_TIMES = ROOT / "scripts" / "browser-spec-times.json"
 
 def spec_cost(specs: Sequence[str], times: Dict[str, float]) -> Dict[str, float]:
     """Seconds per spec. A spec with no measured time is given the MEDIAN of those that have
-    one, so a new spec is packed and never refused. The nightly `shard-refresh --write`
-    replaces the default with a measured time."""
+    one, so a new spec is packed and never refused. Nothing runs `shard-refresh` on its own:
+    the default stands until a person runs `shard-refresh --write` and commits the table."""
     known = sorted(times[Path(s).name] for s in specs if Path(s).name in times)
     median = known[len(known) // 2] if known else 1.0
     return {s: times.get(Path(s).name, median) for s in specs}
@@ -1384,8 +1384,14 @@ def plan_selftest_cases(ok: Callable[[bool, str], None], specs: List[str],
     ok(sorted(whole + sorted(set(cut))) == specs and not set(whole) & set(cut),
        "every spec runs: whole on one shard, or as all of its halves")
     loads = [p.load for p in plan]
-    ok(max(loads) <= mean12 * 1.1,
-       f"slowest shard {max(loads):.0f}s within 10% of the mean {mean12:.0f}s "
+    # The mean can't be the floor: a half holds its shard alone (D328), so a cut takes shard time
+    # that the other files cannot use. Lower bound over every count k of heaviest files cut.
+    heaviest = sorted(cost.values(), reverse=True)
+    floor = min(max(heaviest[0] / 2 if k else 0.0, heaviest[k],
+                    sum(heaviest[k:]) / (12 - 2 * k))
+                for k in range(6))
+    ok(max(loads) <= floor * 1.05,
+       f"slowest shard {max(loads):.0f}s within 5% of the best possible {floor:.0f}s "
        f"(whole files alone: {max(b[0] for b in pack_shards(specs, 12, times)):.0f}s)")
     ok(plan_shards(specs, 12, times) == plan_shards(list(reversed(specs)), 12, times),
        "the plan does not depend on input order")

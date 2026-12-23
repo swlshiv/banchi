@@ -97,10 +97,12 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D16`, `D18`, `D80`, `D160`
 - `scripts/githooks-selftest.sh` — Builds an origin and a clone in a temp directory, points core.hooksPath at the real hook files, and runs the gestures against them. Its cases cover what is refused, what stays open, the legitimate pull, the escape hatch and a fresh clone. One section runs `make hooks` in a tiny repo and reads the armed config back.
   - Decisions: `D18`, `D42`, `D303`, `D312`
+- `scripts/githooks/code_layout.py` — The printed code-card layout, the one pattern the commit hook reads over the staged diff and the write hook reads over a write.
+  - Decisions: `D16`, `D24`
 - `scripts/githooks/post-checkout` — Provisions a worktree that `git worktree add` just made, by calling `scripts/worktree-guard.sh`; it runs only when the previous HEAD is all zeros, and fails open.
   - Decisions: `D18`
 - `scripts/githooks/pre-commit` — The commit gate: fixtures read-only, every staged image decoded for a QR, no printed code-card layout, no symlink that leaves the repository, then the docs audit, whose exit code it maps.
-  - Debts: `002-the-maps-reach`, `008-recorded-and-correctly-unfixed`, `118-commit-hook-skips-map-check`, `126-code-layout-hook-shapes`
+  - Debts: `002-the-maps-reach`, `008-recorded-and-correctly-unfixed`, `118-commit-hook-skips-map-check`
   - Decisions: `D11`, `D14`, `D16`, `D18`, `D24`, `D47`, `D58`, `D70`, `D92`, `D295`, `D303`, `D312`, `D141`, `D171`, `D178`, `D182`, `D304`
 - `scripts/githooks/pre-push` — Refuses any push whose remote ref is main, and runs `scripts/revert-audit.py branch` on a branch push so a stale copy of a file main has moved on is refused.
   - Decisions: `D42`, `D133`, `D176`
