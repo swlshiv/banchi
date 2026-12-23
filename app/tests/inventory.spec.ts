@@ -6562,6 +6562,24 @@ for (const from of ['the list', 'By Set'] as const) {
   })
 }
 
+test('UN-14 back — at 820 wide Show Card brings a row that the window’s foot cuts whole into view', async ({ page }) => {
+  const show = await strandedAmongMany(page, { width: 820, height: 1180 })
+  await page.getByRole('button', { name: `Walk to ${THE_CARD}` }).click()
+  await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+  await settled(page)
+  /* An eighth of the row stands under the window's foot, where its Move button is. */
+  const row = landedRow(page)
+  await row.evaluate((el) => {
+    const at = el.getBoundingClientRect()
+    window.scrollBy(0, at.bottom - at.height / 8 - window.innerHeight)
+  })
+  await settled(page)
+  const cut = await row.evaluate((el) => (el.getBoundingClientRect().bottom - window.innerHeight) / el.getBoundingClientRect().height)
+  expect(cut, 'the row is not cut, so this proves nothing').toBeGreaterThan(0.1)
+  await show.click()
+  await expect(row, 'the card’s row is still cut').toBeInViewport({ ratio: 1 })
+})
+
 test('a later failed read of the boxes keeps the old list and says it is the old list', async ({ page }) => {
   await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
   await expect(page.locator('.browse-boxcell')).toHaveCount(2)
