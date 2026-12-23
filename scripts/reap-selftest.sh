@@ -661,6 +661,8 @@ sleep 1
 kill -0 "$nested_pid" 2>/dev/null \
   && bad "control: the worktree could not stop its own process by name" \
   || ok "control: the worktree stops its own process by name"
+# The later sections run with none of these alive.
+kill "$named_pid" "$matched_pid" "$borrowed_pid" 2>/dev/null
 fi
 
 # --------------------------------------------------------------- ownership: whose, not only where

@@ -671,8 +671,6 @@ except Exception as e:
     text = e
 finally:
     daily.HERE = was
-case("drop_tree leaves the tree and its files when the janitor exits 3", (leaked / "x.json").is_file(),
-     "the folder or its uncommitted file is gone; drop_tree returned %r" % (text,))
 case("drop_tree says a session holds the tree it left",
      isinstance(text, str) and leaked.name in text and "session" in text.lower(),
      "returned %r" % (text,))

@@ -1067,17 +1067,34 @@ def case_a_store_with_photographs_still_to_move_refuses_remove_and_move() -> Non
     def aim():
         return {"to_box": 4, "section": "1", "layout_token": Store().read().inventory.layout_token(4)}
 
+    def map_drop():
+        with Store().write() as snapshot:
+            snapshot.inventory.ensure_box(4)
+        return {"to_box": 4, "layout_token": Store().read().inventory.layout_token(4)}
+
     doors = {
         "remove": lambda cid: capture_server.do_remove_card(3, 2, {"cid": cid}),
         "move one card": lambda cid: capture_server.do_move_card(3, 2, dict(aim(), cid=cid)),
         "move several cards": lambda cid: capture_server.do_move_cards(3, dict(aim(), indices=[2], cid=[cid])),
+        "move a range on the map": lambda cid: capture_server.do_move_range(
+            3, dict(map_drop(), indices=[2], cid=[cid])),
+        "move a section on the map": lambda cid: capture_server.do_move_sections(
+            3, {"first": 1, "last": 1, "new_box": True,
+                "cid": [c.cid for _i, _k, c in Store().read().inventory.records_in(3)]}),
+        # Card 2 is already at its name, and the cards behind it are not: they would still shift.
+        "remove a moved card in front of unmoved ones": lambda cid: capture_server.do_remove_card(
+            3, 2, {"cid": cid}),
     }
     for door, press in doors.items():
         home = fresh_home()
         digests = seed_legacy_store(home, 3, 4)
         open_store(home)
+        if "unmoved ones" in door:
+            old = photos.legacy_path(3, 2, home)
+            photos.adopt_sidecar(old.with_suffix(photos.SIDECAR_SUFFIX), digests["3/2"], home)
+            photos.adopt(old, digests["3/2"], home)
         held = names(home)
-        legacy = [photos.legacy_path(3, i, home) for i in range(1, 5)]
+        legacy = [p for p in (photos.legacy_path(3, i, home) for i in range(1, 5)) if p.is_file()]
         before = [p.read_bytes() for p in legacy]
         try:
             press(digests["3/2"])
