@@ -213,7 +213,7 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string }> = {
   },
   disk_full: {
     headline: 'Captures stopped — the disk on the Mac is full.',
-    resume: 'Free some space, check whether that card was recorded, then resume.',
+    resume: 'Free some space, then press Retry saving.',
   },
 }
 
@@ -4586,12 +4586,17 @@ export function CaptureScreen() {
   /* A halt is an overlay pinned over the page top, so it carries the not-saved notice INSIDE it:
    * no second notice is ever laid where the overlay lands. */
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
+  // With the dispenser a failed save raises no halt banner, so this panel names a full disk itself.
+  const unsavedNext =
+    !haltShown && halt?.code === 'disk_full'
+      ? 'The disk on the Mac is full. Free some space, then press Retry saving.'
+      : 'Press Retry saving.'
   const unsavedPanel = heldView.length === 0 ? null : (
         <section className="capture-unsaved" role="alert">
           <Notice tone="warn" title={`${heldView[0]!.label} was not saved`}>
             {heldView.length === 1
-              ? 'Nothing after it was sent. Press Retry saving.'
-              : `${heldView.length} photos were not saved in all. Nothing after it was sent. Press Retry saving.`}
+              ? `Nothing after it was sent. ${unsavedNext}`
+              : `${heldView.length} photos were not saved in all. Nothing after it was sent. ${unsavedNext}`}
           </Notice>
           <Button variant="primary" size="lg" onClick={() => void retrySaving()}>
             Retry saving

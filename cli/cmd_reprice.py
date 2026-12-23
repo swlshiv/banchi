@@ -45,7 +45,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from cli import runs
+from cli import cmd_prices, runs
 from pipeline import corpus, decisions, pricing, reprice, tcgcsv
 from store import files, master
 from store.session import Store
@@ -708,6 +708,10 @@ def _apply(args, say) -> int:
         entries = manifest["skus"]
     except (OSError, ValueError, KeyError) as exc:
         say(f"{manifest_path} is unusable: {exc}")
+        return 1
+    # A LOST prices.json READS AS NO ANSWERS, and the write below would make a new one.
+    if lost := cmd_prices.lost_prices():
+        say(lost)
         return 1
 
     # THE SURVEY WIDENS WHAT MAY BE PRICED; THE MANIFEST STILL SAYS WHAT WAS OFFERED. A row the

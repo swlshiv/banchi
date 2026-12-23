@@ -132,6 +132,7 @@ sys.path.insert(0, str(REPO_ROOT))
 # `AGENT_ENV`): the caller that knows about `.env` supplies the value, the way this file
 # already supplies `Market` a cache directory it cannot discover for itself.
 import envfile  # noqa: E402
+from cli import cmd_prices  # noqa: E402
 from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
@@ -6431,18 +6432,44 @@ def do_pricing_corpus() -> dict:
     one answers what has been decided, and it is the same document whatever is on screen. Two
     facts, two routes, and the screen holds them apart the same way.
     """
+    _refuse_lost_prices()
     book = corpus.Corpus.read()
     return {
         "corpus": book.to_payload(),
         "path": str(files.prices_path()),
         "revision": _corpus_revision(),
         "clearable": _clearable_block(book),
-        "last_clear": _last_clear_block(),
-        "clears": _clears_block(),
+        "last_clear": _last_clear_block(book),
+        "clears": _clears_block(book),
     }
 
 
-def _last_clear_block() -> Optional[dict]:
+def _refuse_lost_prices() -> None:
+    """The refusal `join` and `emit` give, at the pricing screen's read and its two writers: an empty
+    screen would show no card held, and a save would make a new file that ends the refusal."""
+    if lost := cmd_prices.lost_prices():
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_lost", lost)
+
+
+def _kept_clears(book: Optional[corpus.Corpus] = None) -> List[dict]:
+    """Every kept clear with something to put back, oldest first. One whose every answer is still in
+    the file, as kept, was never removed: a kill landed between the two writes."""
+    clears = corpus.read_clears()
+    if not clears:
+        return clears
+    if book is None:
+        try:
+            book = corpus.Corpus.read()
+        except (decisions.MalformedDecisions, ValueError):
+            return clears
+    return [
+        stored
+        for stored in clears
+        if not stored["cleared"].items() <= corpus.kept_rows(book, stored["cleared"]).items()
+    ]
+
+
+def _last_clear_block(book: corpus.Corpus) -> Optional[dict]:
     """The newest kept clear a restore can still undo, or None (UN-11).
 
     ONE, THE NEWEST, even when several are kept. The notice is one line on the screen, and an
@@ -6450,27 +6477,27 @@ def _last_clear_block() -> Optional[dict]:
     clear a send has built on is never offered: the fix after it is to type the prices again.
     The server decides this, never the screen.
     """
-    stored = _newest_restorable()
+    stored = _newest_restorable(book)
     if stored is None:
         return None
     return {"count": len(stored["cleared"]), "at": stored["at"], "id": stored["id"]}
 
 
-def _clears_block() -> List[dict]:
+def _clears_block(book: corpus.Corpus) -> List[dict]:
     """EVERY kept clear a restore can still undo, newest first (the owner's standing undo
     ruling, "Anytime, from a history"). A kept clear with no control on the screen is not
     reachable, so the notice draws each one with its own Restore. A clear a send has built on
     is left out."""
     return [
         {"count": len(stored["cleared"]), "at": stored["at"], "id": stored["id"]}
-        for stored in reversed(corpus.read_clears())
+        for stored in reversed(_kept_clears(book))
         if not _clear_built_on(stored)
     ]
 
 
-def _newest_restorable() -> Optional[dict]:
+def _newest_restorable(book: Optional[corpus.Corpus] = None) -> Optional[dict]:
     """The newest kept clear no send has built on, or None."""
-    for stored in reversed(corpus.read_clears()):
+    for stored in reversed(_kept_clears(book)):
         if not _clear_built_on(stored):
             return stored
     return None
@@ -6608,6 +6635,7 @@ def do_pricing_corpus_write(payload: dict) -> dict:
     # "before" read that decides what gets stamped, and the write that replaces the file, must
     # happen as one unit or a concurrent writer's edit — `POST /pricing/clear`, `POST
     # /pricing/restore`, or either CLI writer — can land in the gap and be silently discarded.
+    _refuse_lost_prices()
     with files.exclusive(files.inventory_dir()):
         if isinstance(offered, str) and offered:
             current = _corpus_revision()
@@ -6776,24 +6804,13 @@ def do_pricing_clear(payload: dict) -> dict:
             ) from None
         except ValueError:
             raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup with make restore."
+                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
             ) from None
 
         plan = corpus.clearable(
             book, now=master.now(), skus=scope, older_than_days=window
         )
-        cleared = {
-            sku: {
-                "value": book.answers[sku].value,
-                **({"at": book.answers[sku].at} if book.answers[sku].at else {}),
-                **(
-                    {"from_run": book.answers[sku].from_run}
-                    if book.answers[sku].from_run
-                    else {}
-                ),
-            }
-            for sku in plan.skus
-        }
+        cleared = corpus.kept_rows(book, plan.skus)
 
         if plan.skus:
             # WRITTEN ONLY WHEN SOMETHING GOES. A press that selects nothing must not move the
@@ -6867,12 +6884,13 @@ def do_pricing_restore(payload: dict) -> dict:
     # `_clear_revision_guard` runs INSIDE it, for the same reason `do_pricing_clear` moved it
     # in: checked before the wait for another writer's lock, it reads a revision that is
     # stale by the time the wait ends, and passes right past the writer it exists to catch.
+    _refuse_lost_prices()
     with files.exclusive(files.inventory_dir()):
         _clear_revision_guard(payload)
         if payload.get("last_clear") is True and answers is None:
             # THE NEWEST CLEAR NO SEND HAS BUILT ON, READ BACK OFF THE SERVER (UN-11), so a reload
             # or an expired toast does not lose the way back.
-            kept = corpus.read_clears()
+            kept = _kept_clears()
             if not kept:
                 raise PipelineRefusal(
                     HTTPStatus.CONFLICT,
@@ -6940,7 +6958,7 @@ def do_pricing_restore(payload: dict) -> dict:
             ) from None
         except ValueError:
             raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup with make restore."
+                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
             ) from None
 
         # A NEWER KEPT CLEAR THAT TOOK THE SAME SKU HOLDS THE LATER ANSWER ("until it's built

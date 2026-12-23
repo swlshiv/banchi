@@ -41,20 +41,32 @@ def lost_prices() -> Optional[str]:
     """The refusal for a store that has priced before and has no `prices.json`, else None.
 
     `Corpus.read` answers an empty corpus for a missing file, which is right for a new store and
-    releases every held card in any other. A posted price or a listing says the store is not new.
-    ASK BEFORE THIS COMMAND'S OWN STORE WRITE: a join makes listings from the export's live
-    counts, so a new store has some by the time it seeds its first file.
+    releases every held card in any other. ASK BEFORE EVERY WRITE OF THE FILE, since a new one
+    ends this refusal, and before a command's own store write, since a join changes the answer.
+
+    It names no `make restore`: that rolls the store back, and only brings the file back where
+    the backup holds one.
     """
-    if files.prices_path().is_file():
-        return None
-    store = Store()
-    if not (len(store.read().inventory.listings) or store.postings_count()):
+    if files.prices_path().is_file() or not _priced_before(Store()):
         return None
     return (
-        f"REFUSING: {corpus.FILENAME} is missing, and this store has posted prices or listings. "
-        "Every held card would go out at the default price. Restore it from a backup (make "
-        "restore brings back what the backup holds), or accept the default price settings with "
-        f"{ACCEPT_DEFAULTS}. Nothing was written."
+        f"{corpus.FILENAME} is missing, and this store has priced cards before, so every held "
+        "card would go out at the default price. Restore that file from a copy of it, or accept "
+        f"the default price settings with {ACCEPT_DEFAULTS}. Nothing was written."
+    )
+
+
+def _priced_before(store: Store) -> bool:
+    """A posted price, copies sent or staged, or a card a join matched.
+
+    A listing alone is not one: reading what is live records TCGplayer's own listings, which a
+    new seller does before the first join.
+    """
+    if store.postings_count():
+        return True
+    inventory = store.read().inventory
+    return any(entry.pushed or entry.staged for entry in inventory.listings.values()) or any(
+        card.sku for card in inventory.cards.values()
     )
 
 

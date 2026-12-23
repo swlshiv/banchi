@@ -616,7 +616,7 @@ def run(args, say) -> int:
         pricing.InvalidThreshold,
     ) as exc:
         say(f"{corpus.FILENAME} is unusable: {exc}")
-        say("Fix it, or restore it from a backup with make restore.")
+        say(f"Fix it, or move it aside and accept the default price settings with {cmd_prices.ACCEPT_DEFAULTS}.")
         return 1
     try:
         threshold = pricing.check_threshold(book.policy_for(run_dir.name)["threshold"])
@@ -886,7 +886,7 @@ def run(args, say) -> int:
         pricing.InvalidThreshold,
     ) as exc:
         say(f"{corpus.FILENAME} is unusable: {exc}")
-        say("Fix it, or restore it from a backup with make restore.")
+        say(f"Fix it, or move it aside and accept the default price settings with {cmd_prices.ACCEPT_DEFAULTS}.")
         return 1
 
     say(f"prices           {written}")

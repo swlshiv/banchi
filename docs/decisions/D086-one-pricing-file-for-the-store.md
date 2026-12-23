@@ -19,7 +19,7 @@ The per-SKU half is what a price is. TCGplayer prices per SKU globally. D7 state
 
 **A send never prices from an export older than today.** `emit` refuses the old reading and refreshes it first (`refresh_before_send`), because a market price moves between joins. The corpus stays the answer. Only the market reading under it is renewed.
 
-**A lost file is not an empty one.** A missing `prices.json` reads as no holds and the default rule. So `join` and `emit` refuse over a store that has posted prices or listings and has no file (`cli/cmd_prices.py` `lost_prices`). The owner restores the file, or accepts default settings with `banchi prices defaults --write`. A new store still works.
+**A lost file is not an empty one.** A missing `prices.json` reads as no holds and the default rule. So a store that has priced before and has no file refuses `join`, `emit`, `reprice apply` and the pricing screen's read, save and restore (`cli/cmd_prices.py` `lost_prices`). A write would make a new file, which ends the refusal. Priced before is a posted price, copies sent or staged, or a matched card. A listing alone is not, because reading what is live records one in a new store. The owner restores the file, or accepts default settings with `banchi prices defaults --write`.
 
 **Kept whole: the cap.** It is arithmetic over positions, not an answer. Centralizing does not change it. See "The cap is D59's defect one register up" below.
 

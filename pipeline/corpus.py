@@ -182,7 +182,7 @@ class Corpus:
             return cls()
         if not isinstance(payload, dict):
             raise decisions_mod.MalformedDecisions(
-                f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. Restore it from a backup with make restore."
+                f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. Restore it from a backup."
             )
         policy = payload.get("policy") or {}
         answers: Dict[str, Answer] = {}
@@ -286,7 +286,7 @@ class Corpus:
             return cls.parse(json.loads(target.read_text("utf-8")))
         except json.JSONDecodeError as exc:
             raise decisions_mod.MalformedDecisions(
-                f"The store's price settings file ({target.name}) is damaged and could not be read. Restore it from a backup with make restore."
+                f"The store's price settings file ({target.name}) is damaged and could not be read. Restore it from a backup."
             ) from exc
 
     # ------------------------------------------------------------------------ writing
@@ -492,9 +492,25 @@ def _write_clears(clears: List[dict]) -> None:
     files.write_json(last_clear_path(), {"clears": clears})
 
 
+def kept_rows(book: "Corpus", skus: Iterable[str]) -> dict:
+    """The answers `book` holds for `skus`, in the shape a kept clear keeps them."""
+    return {
+        sku: {
+            "value": answer.value,
+            **({"at": answer.at} if answer.at else {}),
+            **({"from_run": answer.from_run} if answer.from_run else {}),
+        }
+        for sku in skus
+        if (answer := book.answers.get(sku)) is not None
+    }
+
+
 def write_last_clear(cleared: dict, at: int) -> str:
     """Keep the answers a clear removed, verbatim, and the unix second it removed them, beside
     every clear kept before it. Returns the new clear's id.
+
+    An older one holding only rows this one holds, as they are, was never removed (a kill landed
+    between the two writes), so this one replaces it.
 
     `at` is on the posted-price clock (`store/postings.py`), because a send is what builds
     on a clear, and the two stamps must compare.
@@ -505,6 +521,7 @@ def write_last_clear(cleared: dict, at: int) -> str:
     while ident in taken:
         n += 1
         ident = f"{int(at)}-{n}"
+    clears = [row for row in clears if not row["cleared"].items() <= cleared.items()]
     clears.append({"id": ident, "at": int(at), "cleared": dict(cleared)})
     _write_clears(clears)
     return ident
