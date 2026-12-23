@@ -1161,9 +1161,9 @@ export function Pricing() {
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
    *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and each live
-   *  listing's suggestion (the server floors both, so a floor saved here moves them), laid on the rows held. It adds, drops
-   *  and moves no row (D313): each is drawn where the load filed it (`Arrival`), and none gains or loses its reason line, which
-   *  would move the rows under it. So a listing the load filed at the rule stays as it was until the next load, and one whose
+   *  listing's suggestion (the server floors both, so a floor saved here moves them), laid on the rows held. It adds and
+   *  drops no row (D313): each stays in the group and the order the load gave it (`Arrival`), and none gains or loses its reason
+   *  line. So a listing the load filed at the rule stays as it was until the next load, and one whose
    *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
@@ -1185,7 +1185,7 @@ export function Pricing() {
       if (now === undefined || filed?.get(one.sku) === 'at_rule') return one
       /* The server's word is taken whole, so a send carries nothing for a listing it has no suggestion for. The line's words
          hold for any write that brings this read, a send that got no answer included. */
-      const reason = now.group === 'at_rule' ? 'Nothing to change at the current floor.' : now.reason
+      const reason = now.group === 'at_rule' ? 'No price change is suggested now.' : now.reason
       const next: LiveListing = {
         ...one,
         ticked: now.ticked,
@@ -2588,9 +2588,9 @@ export function Pricing() {
       }
       const share = rowShare(row, restored)
       if (share.needsPrice) return 'It needs a price before it can go out.'
-      if (!typed && canTick(row) && ticks[row.sku] !== true) return waits
       const asked = askedByHand(row.sku)
-      if (Math.min(asked ?? share.ready, share.ready) > 0) return goes
+      /* A tick sends the copies asked for, so it is asked for only when there are any. */
+      if (Math.min(asked ?? share.ready, share.ready) > 0) return !typed && canTick(row) && ticks[row.sku] !== true ? waits : goes
       /* NO COPY GOES, so only a typed price that moves the live copies does (`priceChanges`). */
       const now = liveOf(row)
       const reprices = typed && (row.at_cap || asked === 0) && now.copies > 0 && (now.price === null || Number(restored) !== Number(now.price))
