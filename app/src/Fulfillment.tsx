@@ -719,9 +719,9 @@ function failureWords(why: Why, at: SaleFace | 'sheet', onCard: boolean, searchi
   /* A changed list: the order may want no copy now, so he is never told to sell it, only to look for it again. */
   if (why === 'changed') {
     if (onCard) return `${what} Go back to the cards and try again.`
-    /* A search result draws Pull for a copy no order may want any more, so he is sent to the list to press it. */
+    /* A search result draws Pull for a copy no order may want any more, so he is sent to the list, never to Pull. */
     if (searching) {
-      return `${what} Clear the search. If the card is still on Cards to Pull, press Pull there. If not, put it back where you found it.`
+      return `${what} Clear the search to see if the card is still needed. If not, put it back where you found it.`
     }
     return `${what} If the card is still on Cards to Pull, press Pull. If not, put it back where you found it.`
   }
@@ -950,6 +950,9 @@ export function Fulfillment() {
   /** A sale with no answer, lost to the network or cut by a reload: the next inventory reads say whether its card left.
    *  `told` once a read has shown the card still on hand, or from the start where the failure was already said. */
   const unanswered = useRef(restored.out === null ? null : { card: restored.out, told: false })
+  /** His last press that got no answer. It outlives the watch above and the next sale: a later "already sold" on the
+   *  same card may be that press. */
+  const lostPress = useRef(restored.out)
   /** Copies sold here, so search results fetched before the sale drop them too. */
   const [soldHere, setSoldHere] = useState<string[]>([])
   const [photoMissing, setPhotoMissing] = useState<string | null>(null)
@@ -1043,6 +1046,7 @@ export function Fulfillment() {
             remember(unprovenSale(pending.card))
           } else if (pending.told) {
             unanswered.current = null
+            if (outSale.current?.key === pending.card.key) outSale.current = null
           } else {
             pending.told = true
             setTrouble({ card: pending.card, why: 'unconfirmed' })
@@ -1264,7 +1268,7 @@ export function Fulfillment() {
       /* His last try at this card has nothing left to say. */
       setSales((held) => held.filter((standing) => standing.receiptOnly !== true || standing.card.key !== card.key))
       /* His last press on this very card got no answer, so an "already sold" now may be that press. */
-      const again = outSale.current?.key === card.key && outSale.current.cid === card.cid
+      const again = lostPress.current?.key === card.key && lostPress.current.cid === card.cid
       /* A new press on this card ends the watch on the last one: its own answer speaks now. */
       if (unanswered.current?.card.key === card.key) unanswered.current = null
       /* Stored before the request leaves: a reload from here on still finds it. */
@@ -1278,6 +1282,7 @@ export function Fulfillment() {
           return pulled.sales.every(canTakeBack)
         })
         outSale.current = null
+        if (lostPress.current?.key === card.key) lostPress.current = null
         drop(card)
         remember({
           card,
@@ -1290,8 +1295,13 @@ export function Fulfillment() {
       } catch (err) {
         /* An answer settles it. With none (the reload itself can cut the request) the sale stays stored, and the read
            this failure starts looks for the card. */
-        if (gotNoAnswer(err)) unanswered.current = { card, told: true }
-        else outSale.current = null
+        if (gotNoAnswer(err)) {
+          unanswered.current = { card, told: true }
+          lostPress.current = card
+        } else {
+          outSale.current = null
+          if (lostPress.current?.key === card.key) lostPress.current = null
+        }
         const code = refusalCode(err)
         if (code === ALREADY_SOLD || code === ALREADY_PULLED) {
           drop(card)
@@ -1527,7 +1537,7 @@ export function Fulfillment() {
       card,
       said: why === 'unconfirmed' ? 'Sale not confirmed.' : 'Not sold.',
       canUndo: false,
-      note: failureWords(why, 'sheet', false),
+      note: failureWords(why, 'sheet', false, chosenKey === null && query.trim() !== ''),
       receiptOnly: true,
     })
     setTrouble(null)
