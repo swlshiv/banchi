@@ -2,7 +2,7 @@
 // Governs: D313, D136, D164, D252
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { showDoneOnly, showOpenOnly } from './ordersFilterSheet'
+import { showDoneOnly } from './ordersFilterSheet'
 import { line, order, payloadOf, pick, place, progressOf } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { heldFocus } from './focusHeld'
@@ -997,9 +997,9 @@ test('a strip press goes to the first unsold copy of the first unpicked take, el
    are owed (`terminal && wanted > recorded`). `recorded` is how many of the four are already sold.
 
    The pick chip, the order panel and the head each read one of these figures. The walk is drawn
-   for the buyer only while the buyer has an open order, so the chip cases hold a second, open order
-   for the same buyer (another SKU, no copies on hand). A lone shipped order draws its done banner
-   instead of the walk, which is the defect the panel case below names. */
+   The chip cases hold a second, open order for the same buyer (another SKU, no copies on hand), so
+   the buyer is under Open. A lone shipped buyer is under Done (D063) and stays walkable from there,
+   which the panel cases below read. */
 
 const SHIPPED_STATUS = 'Shipped - In Transit'
 const SIBLING_NUMBER = 'ORD-OPEN'
@@ -1214,20 +1214,18 @@ test('a copy sold at stop A leaves stop B\'s line and chip unpicked: a sale coun
 
 /* ---------------------------------------------------------------- 2. the order panel does not say Done while copies are owed */
 
-/** The lone shipped buyer (no open sibling), with one of its four copies already sold. F1 lists a
- *  shipped buyer that still owes copies under Open, the default filter, and not under Done: the
- *  comment on `ownsAWalkableBody` in `app/src/orderBuyers.ts` says an order the marketplace calls
- *  done while copies are still owed is opened back up. So the case finds the buyer in the default
- *  list, checks that Done shows no buyer, then opens the buyer's row. */
+/** The lone shipped buyer (no open sibling), with one of its four copies already sold. A shipped
+ *  order that still owes copies is under Done, not under Open (D063), and is walkable from there. So
+ *  the case checks that the default list has no buyer, then opens the buyer's row under Done. */
 async function openLoneShipped(page: Page): Promise<void> {
   const gone = new Set(['3/21'])
   await open(page, { plan: shippedPlan(gone, 2, 1), orders: payloadOf([shippedOrder(1)], [shippedResolved(1)]), cards: shippedCards(gone) })
   const row = page.locator('.orders-index-row', { hasText: 'Ada Lovelace' })
-  await expect(row, 'the buyer lists under Open, the default filter').toHaveCount(1)
+  /* The empty title is drawn only once the ledger is read, so the absence below is a loaded view's. */
+  await expect(page.getByText('No buyer in this view'), 'Open, the default filter, shows no buyer').toBeVisible()
+  await expect(row, 'the shipped buyer is not under Open').toHaveCount(0)
   await showDoneOnly(page)
-  /* The empty title is drawn only for a Done-only view, so it states both the view and the buyer's absence. */
-  await expect(page.getByText('Nothing done yet'), 'Done shows no buyer, so the buyer is not under Done').toBeVisible()
-  await showOpenOnly(page)
+  await expect(row, 'the shipped buyer lists under Done').toHaveCount(1)
   await row.click()
 }
 
@@ -1243,11 +1241,11 @@ test('the order panel shows no Done pill while a shipped order still owes copies
   await expect(panel, 'the status is not Done').not.toContainText('Done')
 })
 
-test('to pick counts the copies still owed on a shipped order, not zero', async ({ page }) => {
+test('a shipped order that still owes copies is never added to "to pick": its panel says only what was sold', async ({ page }) => {
   await openLoneShipped(page)
-  const toPick = page.locator('.orders-panel-figures .bn-stat').nth(0)
-  await expect(toPick.locator('.bn-stat-label')).toHaveText('to pick')
-  await expect(toPick.locator('.bn-stat-value'), 'three of the four are still owed').toHaveText('3')
+  const figures = page.locator('.orders-panel-figures .bn-stat')
+  await expect(figures.filter({ hasText: 'sold' }).locator('.bn-stat-value'), 'control: the panel says the one copy sold').toHaveText('1')
+  await expect(figures.locator('.bn-stat-label'), 'no "to pick" and no "not in boxes" figure').toHaveText(['sold'])
 })
 
 /* ---------------------------------------------------------------- 3. the head keeps the card it stands on after a sale */

@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { sealEveryTest, stubStore } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
-import { closeFilters, openFilters, pickFacet, showDoneOnly, showOpenOnly } from './ordersFilterSheet'
+import { closeFilters, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
 import { recordSent } from './wireOrder'
 
 /** A real, tiny image `route.fulfill` can hand back for a photo read — `inventory.spec.ts`'s
@@ -3980,8 +3980,8 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
       moved: 2,
       lines: 2,
       closed: [
-        { source: 'TCGplayer', number: 'A-1' },
-        { source: 'TCGplayer', number: 'A-2' },
+        { source: 'TCGplayer', number: 'A-1', sku: SKU },
+        { source: 'TCGplayer', number: 'A-2', sku: SKU },
       ],
       reason: 'shipped_elsewhere',
       still_open: 1,
@@ -3998,7 +3998,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
      rather than trusting whatever this screen displayed a moment before the press. */
   expect(Object.keys(press?.body as object)).toEqual(['cutoff'])
 
-  /* THE RECEIPT, AND ITS UNDO. `reconcileBacklog`'s `closed` rides straight into `reopenOrders`
+  /* THE RECEIPT, AND ITS UNDO. `reconcileBacklog`'s `closed` rides straight into `reopenLines`
      — the existing D113 reversal, which needed no new mechanism to put this route's writes
      back. */
   const receipt = page.locator('.bn-toast-receipt')
@@ -4007,9 +4007,9 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
   await receipt.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
-    orders: [
-      { source: 'TCGplayer', number: 'A-1' },
-      { source: 'TCGplayer', number: 'A-2' },
+    lines: [
+      { source: 'TCGplayer', number: 'A-1', sku: SKU },
+      { source: 'TCGplayer', number: 'A-2', sku: SKU },
     ],
     undo: true,
   })
@@ -5632,7 +5632,7 @@ function historyPayload(): OrdersPayload {
 test('the verdict counts copies and buyers over the same open orders (UX-167)', async ({ page }) => {
   /* THE DEFECT: lines over the open orders, buyers over every order in the ledger, so a long
      history read "611 lines across 806 buyers". Thirty done buyers must not reach the count. */
-  /* A SHIPPED ORDER THAT STILL OWES COPIES is not open: it stays listed and counts in no figure. */
+  /* A SHIPPED ORDER THAT STILL OWES COPIES is not open (D063): it is under Done and counts in no figure. */
   const history = historyPayload()
   const shippedLine = line({ order: 'SHIPPED-1', order_key: 'TCGplayer:SHIPPED-1', reason: 'short', owed: 9, wanted: 9, on_hand: 4, outstanding: 5 })
   const shipped = order({ key: 'TCGplayer:SHIPPED-1', number: 'SHIPPED-1', buyer: 'Shipped Buyer', status: 'Shipped - In Transit', open: false, terminal: true, wanted: 9, recorded: 0, progress: progressOf({ wanted: 9, recorded: 0 }), lines: [shippedLine.line] })
@@ -5647,9 +5647,11 @@ test('the verdict counts copies and buyers over the same open orders (UX-167)', 
   const stats = page.locator(`${VIEW} .bn-verdict .bn-stat`)
   await expect(stats.locator('.bn-stat-label')).toHaveText(['copies owed', 'buyers', 'to pick', 'not in boxes'])
   await expect(stats.locator('.bn-stat-value'), 'the headline counts the open orders only').toHaveText(['21', '6', '21', '0'])
-  await expect(page.locator('.orders-index-row'), 'and the shipped order stays in the list').toHaveCount(7)
+  await expect(page.locator('.orders-index-row'), 'the list holds the buyers the headline counts').toHaveCount(6)
   /* THE UNIT IS SAID ONCE: a row carries the number only. */
   await expect(page.locator('.orders-index-figure').first()).toHaveText(/^\d+$/)
+  await showDoneOnly(page)
+  await expect(page.locator('.orders-index-row', { hasText: 'Shipped Buyer' }), 'the shipped order is under Done').toHaveCount(1)
 })
 
 test('not in boxes counts the copies that cannot be pulled, so to pick is the walk (UX-168)', async ({ page }) => {
@@ -5805,15 +5807,13 @@ test('a buyer whose one order shipped in transit and still owes copies draws the
       ],
     ),
   })
-  /* F1 lists this buyer under Open, the default filter, and not under Done: the comment on
-     `ownsAWalkableBody` in `app/src/orderBuyers.ts` says an order the marketplace calls done while
-     copies are still owed is opened back up. */
+  /* A shipped order that still owes copies is under Done, not under Open (D063), and is walkable
+     from there. */
   const row = page.locator('.orders-index-row', { hasText: 'Grace Hopper' })
-  await expect(row, 'the buyer lists under Open by default').toHaveCount(1)
+  await expect(page.locator('.orders-index-row', { hasText: 'Ada Lovelace' }), 'control: the open buyer lists by default').toHaveCount(1)
+  await expect(row, 'the shipped buyer is not under Open').toHaveCount(0)
   await showDoneOnly(page)
-  /* The empty title is drawn only for a Done-only view, so it states both the view and the buyer's absence. */
-  await expect(page.getByText('Nothing done yet'), 'Done shows no buyer, so the buyer is not under Done').toBeVisible()
-  await showOpenOnly(page)
+  await expect(row, 'the shipped buyer lists under Done').toHaveCount(1)
   await row.click()
 
   await expect(page.locator('.orders-walk-done')).toHaveCount(0)
