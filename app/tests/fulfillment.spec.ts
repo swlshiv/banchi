@@ -5059,7 +5059,23 @@ test('after a re-read of the orders fails, a card no order is known to want offe
   await openCard(page, 'Iono')
   await page.getByRole('button', { name: 'Pull' }).click()
   await expect(view(page)).toContainText('Pulled.')
-  await expectNoSaleUntilOrders(view(page).locator('.ff-action'), wire)
+  const action = view(page).locator('.ff-action')
+  await expectNoSaleUntilOrders(action, wire)
+
+  // The press alone reads nothing: the sale stays held until the new read answers.
+  const held = gate()
+  mood.ordersFail = undefined
+  mood.ordersHeld = held.promise
+  const asked = page.waitForRequest(/\/orders$/)
+  await action.getByRole('button', { name: /try again/i }).click()
+  await asked
+  await expect(action.getByRole('button', { name: 'Mark it sold' }), 'Try Again offered the sale before the read answered').toHaveCount(0)
+  expect(wire, 'a sale was sent').toHaveLength(0)
+
+  held.release()
+  await action.getByRole('button', { name: 'Mark it sold' }).click()
+  await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+  expect(wire[0]!.url, 'once the orders are read, the card is sold on its own').toContain('/inventory/1/3/sold')
 })
 
 test('control: with the orders known, a card no order asks for is sold on its own', async ({ page }) => {
@@ -5271,7 +5287,7 @@ test('a refused sale from a Cards to Pull copy says so once, on that copy', asyn
 async function reloadScreen(page: Page): Promise<void> {
   await page.reload()
   await settleFonts(page)
-  await expect(view(page).locator('.ff-box-head, .ff-card').first()).toBeVisible()
+  await expect(view(page).locator('.ff-box-head, .ff-card, .card-locations-copy').first()).toBeVisible()
   await settleLayout(page)
 }
 
@@ -5339,6 +5355,23 @@ test('a copy taken in hand on Cards to Pull is still in hand after a reload', as
   await expect(copy, 'the reload lost the copy in hand').toContainText('Pulled.')
   expect(wire, 'a reload sent a write').toHaveLength(0)
   await expectSoldThroughOrder(copy, wire)
+})
+
+test('a copy taken in hand from a search result is still in hand after a reload', async ({ page }) => {
+  const wire: Wire[] = []
+  // No order asks for Pidgeot, so nothing but the reload's own memory can bring it back.
+  await openSearch(page, 'Pidgeot', 1, wire, OWING)
+  const copy = copyCard(page, 'Box 3, Section 2, Card 1')
+  await copy.getByRole('button', { name: 'Pull' }).click()
+  await expect(copy).toContainText('Pulled.')
+
+  await reloadScreen(page)
+  await expect(view(page), 'the reload lost the copy in hand').toContainText('Pulled.')
+  await expect(view(page)).toContainText('Pidgeot ex')
+  expect(wire, 'a reload sent a write').toHaveLength(0)
+  await view(page).getByRole('button', { name: 'Mark it sold' }).click()
+  await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+  expect(wire[0]!.url).toContain('/inventory/3/26/sold')
 })
 
 test('control: a card he backed out of is not in hand after a reload', async ({ page }) => {
