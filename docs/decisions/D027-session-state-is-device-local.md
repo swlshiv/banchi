@@ -38,7 +38,7 @@ It differs from the other keys in what a reload means. Those exist so a reload d
 
 ### The Fulfiller's sitting
 
-`banchi.session.fulfiller` holds the Fulfiller's undo list and the card in hand, so a reload loses neither. A stored sale keeps the place it was sold from, so its receipt can name the place and its Undo can aim. It keeps the order number and no buyer name. The card in hand is a copy's key, its photo name, and what drew it. It is read against the next inventory read, so the store still decides where a card is: a copy sold elsewhere, or a slot that holds another card, is not in hand. A new tab starts empty.
+`banchi.session.fulfiller` holds the Fulfiller's undo list, the card in hand and the sale being written, so a reload loses none. A sale is stored before its request is sent and dropped when the server answers. After a reload the next inventory read says what became of it: sold, and it has its Undo again. A stored sale keeps the place it was sold from, so its receipt can name the place and its Undo can aim. It keeps the order number and no buyer name. The card in hand is a copy's key, its photo name, and what drew it. It is read against the next inventory read, so the store still decides where a card is: a copy sold elsewhere, or a slot that holds another card, is not in hand. A new tab starts empty.
 
 `useCamera.ts` argues this carve-out informally for the device id and the rotation chip. This entry generalizes that and makes it checkable.
 

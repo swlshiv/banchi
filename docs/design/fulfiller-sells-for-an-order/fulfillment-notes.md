@@ -42,10 +42,10 @@ Nothing here needs an owner grant. Each item is decided from the repo's rules.
    - Pick: as drawn. Words: "Getting the orders. Then you can mark it sold." and
      "The orders did not load. Press Try Again." Try Again calls `tryAgain` in `app/src/Fulfillment.tsx`.
 
-4. **The new button reads "Try Again".** It takes Title Case (`docs/DESIGN.md`, R5).
-   - Gain: it follows the rule.
-   - Loss: the floating notice still reads "Try again", so one screen shows two casings.
-   - Pick: Title Case. The notice is outside this lane.
+4. **Every button reads "Try Again".** It takes Title Case (`docs/DESIGN.md`, R5).
+   - Gain: it follows the rule, and one screen shows one casing.
+   - Loss: none found.
+   - Pick: Title Case, on the floating notice too.
 
 5. **A card opened before the orders were read shows its order line under Mark it sold.**
    Departs from: `OrderEyebrow` in `app/src/Fulfillment.tsx`, which stands above the name.
@@ -95,8 +95,8 @@ Nothing here needs an owner grant. Each item is decided from the repo's rules.
   Mark it sold.
 - Key each refusal to its copy, not to the one `trouble` line. Pull on another copy clears `trouble`. A copy on
   the list shows its refusal once, with no line over the list.
-- A refusal that says to press again stays inside the pulled face, as today, and makes that face taller. This
-  fix does not change that.
+- A refusal that says to press again stays on the copy's cell, under Pull or above the sale, and makes the cell
+  taller. When no cell on screen draws it, the receipt says it.
 - A held copy needs a snapshot: the list drops it (`stillOwed`), and so does the card view after the re-read.
 - A card restored after a reload, taken in hand before the orders are read, shows the waiting face. It needs no
   other state.

@@ -869,6 +869,9 @@
   font-weight: 600;
 }
 .ff-trouble { animation: bn-pop var(--bn-t) var(--bn-ease-spring) backwards; }
+/* In the sale's cell a box is as wide as the faces around it, so their edges line up. */
+.ff-stack .ff-trouble,
+.ff-stack .ff-ghost-boxed { max-width: none; }
 
 /* The one action on this card (system review, 2026-09-20): it used to be the quiet outline
    variant — a 2px inset border, no fill — despite being the largest element on the panel and
@@ -1025,7 +1028,7 @@
   color: var(--bn-ink);
 }
 .ff .card-locations-copy > .card-locations-place-large + .card-locations-say:has(+ .card-locations-say + .position-bar)::before {
-  content: 'The box is labelled ';
+  content: 'The box is labeled ';
   font-weight: 400;
   color: var(--bn-ink-2);
 }
