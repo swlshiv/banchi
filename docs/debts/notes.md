@@ -14,7 +14,6 @@ One line per finding that is not yet a debt. A note becomes a debt after a real 
 - `pipeline/rosterholdings.py` has its own `SkuRow`, beside `store/skus.py`'s; the totals line shows one price date, the newest, so an older price on another line is not shown.
 - `server/send_routes.py`: a typed price with no new copy, on a SKU with no stored reading, skips the stale-reading check. The cap still holds against the live price.
 - `harness/tests/t7/one_list_wire.py` comments near the live-listing fixtures still say "30-day trigger"; the trigger is 14 days.
-- `app/src/HistoryFloat.tsx` `move()`: in a viewport with room neither above nor below, the card can sit under the send bar or over its row.
 - `#/pricing` at 820: a new copy's details take 2 lines ("Near Mint, set" then "number, rarity") where the mockup draws one, so rows are about 101px, not 90.
 - `app/src/Pricing.css` `.pricing-refs .pricing-ref-age` at 820: a stale date pushes Lowest right and can wrap the line on a narrow item column with a $1,000+ price. Unmeasured.
 - `pipeline/rosterholdings.py`'s `build_roster_report`: a product id whose archive SKUs are only partly in `skus` prices from the ones present, so a foil line can take a non-foil price. `no_sku_row` covers only all-missing. `skus` has no delete path today.
