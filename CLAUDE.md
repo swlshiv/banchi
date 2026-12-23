@@ -119,8 +119,8 @@ whole repo:
   `docs/DESIGN.md` is the record. The `design tokens` row of `make docs-audit` locks every name and hex both ways.
 - **Main moves by pull request. A session never commits to main or pushes it** (D42, main moves by pull request; shared rule `git-main-only-by-pr`).
   Who merges: parent decisions `standing-merge-grant` and `session-tiers`. The relayed-yes merge form: parent decision `auto-mode-owner-acts`. Use `make merge ARGS="<n> --confirm"`, never `--admin`.
-  One standing exception (D42, main moves by pull request):
-  the weekly demo-mirror script merges its own `demo/mirror-refresh` PR when the whole diff is under `demo-assets/mirror/`.
+  One standing exception (D042, main moves by pull request): any session may publish a refreshed demo mirror with no ask, buyer full names included.
+  A mirror-only PR (whole diff under `demo-assets/mirror/`) merges with no ask once `assert_scrubbed` passed and CI is green. The weekly job stays on hold (`docs/notes/demo-mirror-frozen.md`).
   GitHub branch protection has 0 reviews and `strict: false`. The one check it is to require is `all-jobs-passed`,
   which rolls up every job, `revert-guard` included (claude-settings decision `same-check-kinds`, one rollup check per repo). Protection holds that one check and no other.
   It catches the remote half. The local hook is the only cover for a local fast-forward.

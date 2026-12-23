@@ -1706,7 +1706,7 @@ pytypes:
 	$(MYPY_GUARD)
 	@$(PYTHON) -m mypy --strict --follow-imports=silent store/orders.py
 
-# The unit tier (docs/TESTS.md): Playwright's runner, no browser, no dev server.
+# The unit tier (docs/TESTS.md): Playwright's runner, no browser, no shared dev server.
 unit:
 	$(NPM_GUARD)
 	@npm --prefix app run unit

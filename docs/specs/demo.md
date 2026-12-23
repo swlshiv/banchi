@@ -132,6 +132,11 @@ resolve against `import.meta.env.BASE_URL`, so `DEMO_BASE` moves them. A key the
 reads first. It also journals each card move. The journal replays over any file that lands later,
 so a document fetched after a sale shows the sale.
 
+The dev server answers the same names from memory, so `VITE_DEMO=1 npm --prefix app run dev` shows
+the demo. It reads the installed recording. With none installed it reads the committed mirror,
+photographs included. A build never falls back. The server splits on the first ask, so restart it after a
+new install. `app/tests/unit/demo-dev-data.unit.ts` starts that command and fails when it has no data or no photograph.
+
 Measured, with the split: Home's first load is 8.32 MB decoded (it was 87.9 MB), under
 `HOME_FIRST_LOAD_BUDGET_BYTES` (8.5 MiB) in `app/tests/demo-coverage.spec.ts`. The budget sits just above
 that measurement, so lower it and never raise it. Of the 8.32 MB, the app shell
@@ -390,15 +395,14 @@ address-shaped field in the bundle, and the export's `Address1`, `Address2`, `Ci
 `PostalCode`, must be blank. The failure never prints a refused value. The workflow does not
 repeat it.
 
-**The mirror refreshes weekly, on the owner's word, and merges itself.** The owner can still
-refresh at any time with `make demo-mirror SOURCE=<checkout>`. `make demo-mirror-agent` installs a
+**The mirror refreshes on demand. The weekly script merges its own PR, and a session merges a mirror PR with the merge tool. The weekly job is on hold.** Any session may
+publish a refreshed mirror with no ask (D295; D042). A refresh on demand runs
+`make demo-mirror SOURCE=<checkout>`. `make demo-mirror-agent` installs a
 launchd job on the owner's Mac (main tree only) that fires once a week, on Sunday at 04:30. `scripts/demo-mirror-daily.py` cuts a throwaway worktree from
 fresh origin/main, runs `demo-mirror`, and stops quietly when `demo-assets/mirror/` is unchanged.
 A scrub failure or any error publishes nothing and logs why to `~/.banchi/demo-mirror-daily.log`.
 Otherwise it opens a PR from `demo/mirror-refresh` and merges it on green CI, with no word asked.
-**A PR auto-merges on green CI only under three conditions** (D295, the public demo is the scrubbed real store; D42, main moves only by pull request). Its head is
-`demo/mirror-refresh`. This script opened it after the scrub assert and the fence. Its whole diff
-is under `demo-assets/mirror/`.
+**A mirror-only PR (whole diff under `demo-assets/mirror/`) merges with no ask once the scrub assert passed and CI is green** (D295, the public demo is the scrubbed real store; D042, main moves only by pull request). The weekly script fences its own PR. Any session that opens one checks its own diff.
 The fence refuses a path outside it, a rename from outside, and a non-regular file. It also refuses
 a PR head that differs from the local HEAD it fenced. A red PR, or one a day old, on that branch
 is closed first. A lock file stops two runs from overlapping.

@@ -204,6 +204,8 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D173`
 - `app/tests/unit/demo-aim.unit.ts` — The demo server's copy of the card aim against the server's: the same refusal codes and statuses, and every demo route that names a card by position calls the aim before it writes.
   - Decisions: `D172`
+- `app/tests/unit/demo-dev-data.unit.ts` — Starts the demo dev server on a free port and fails when it serves no recorded data or no photograph.
+  - Decisions: `D295`
 - `app/tests/unit/dispenser.unit.ts` — `dealer.ts`'s link and paced loop against a fake `navigator.bluetooth` that replays tcg-dealer's recorded sequences (paced loop, empty hopper) plus labeled synthetic ones (fault, silence, lost link, Stop mid-write), and the one-card-one-photo cases: `mayPhotograph` replayed against an owner trace.
   - Decisions: `D316`, `D19`
 - `app/tests/unit/double-fire.fixture.json` — Per deal of an owner motion trace, the ms after START at which the trigger fired; `dispenser.unit.ts` replays it through the dealer.
