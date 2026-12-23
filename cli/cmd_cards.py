@@ -857,18 +857,29 @@ def _photos(args, say) -> int:
     outstanding = census["refused"] + census["no_file"]
     if outstanding and not accept:
         say("")
+        retake = ("Retake the photo of each card named above (Re-Shoot This Photo on the "
+                  "Inventory screen)")
+        if already_relocated:
+            say(f"  {outstanding} card(s) are not at their name. This store is already stamped "
+                "`photos_relocated`, and it stays stamped.")
+            say(f"  {retake}.")
+            return 1
+        # The server refuses a remove and a move on this same test (`_refuse_unmoved_photos`).
+        held = photos.first_at_legacy_address(home) is not None
         say(f"  {outstanding} card(s) are not at their name, so `photos_relocated` is NOT "
-            "stamped and the legacy address is still read. Until it is, a card cannot be "
-            "removed or moved.")
-        say("  Retake the photo of each card named above (Re-Shoot This Photo on the Inventory "
-            "screen), then run this again. For a card that cannot be retaken, `banchi cards "
+            "stamped and the legacy address is still read."
+            + (" Until it is stamped, a card cannot be removed or moved." if held else ""))
+        say(f"  {retake}, then run this again. For a card that cannot be retaken, `banchi cards "
             "photos --write --accept` stamps anyway: a file left at a box-and-number address "
             "is never read again, and none is deleted.")
         return 1
     if stopped_at_limit:
         say("")
-        say("  Stopped at --limit, so `photos_relocated` is NOT stamped and the legacy "
-            "address is still read. Run again to move the rest.")
+        if already_relocated:
+            say("  Stopped at --limit. Run again to move the rest.")
+        else:
+            say("  Stopped at --limit, so `photos_relocated` is NOT stamped and the legacy "
+                "address is still read. Run again to move the rest.")
         return 0
     with files.exclusive(directory):
         conn = db.connect(directory, locked=True)

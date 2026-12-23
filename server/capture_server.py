@@ -3436,8 +3436,8 @@ def do_status() -> dict:
                 "some photographs are still at the legacy (box, index) address rather than "
                 "at the card's own name. `./banchi cards photos` counts them and `--write` "
                 "moves them — it is resumable, and every file is checked against a digest "
-                "before its old copy is removed. That address is still read until it is "
-                "finished, so nothing is broken meanwhile."
+                "before its old copy is removed. That address is still read until the move "
+                "is finished, but a card cannot be removed or moved until then."
             )
 
     # A corrupt record must not take down the health endpoint — that is the one route you
