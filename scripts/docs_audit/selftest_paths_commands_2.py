@@ -234,7 +234,7 @@ def run(ok) -> None:
         doc = Path(tmp) / "fake.md"
         # Built with an f-string on purpose: written as a literal, this line would be a
         # finding against this file. Same trick, same reason, as the code pattern that
-        # scripts/githooks/pre-commit assembles from parts.
+        # scripts/githooks/code_layout.py builds from parts.
         doc.write_text(f"the orphan rule is check {10} here\n", encoding="utf-8")
         report = Report()
         check_positional_references(report, [doc])
