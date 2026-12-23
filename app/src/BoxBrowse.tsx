@@ -1523,11 +1523,14 @@ export function BoxBrowse({
   /* The box and roster reads this screen still waits on: until they land, the rows are behind this window's own
      write, and the return read says nothing. */
   const loadsOut = useRef(0)
+  /* The newest read of the box's cards is still out: a walk-to waits for it, and for no other load. */
+  const rowsReading = useRef(false)
 
   useEffect(() => {
     if (typeof shelf !== 'number') return
     let live = true
     loadsOut.current += 1
+    rowsReading.current = true
     getInventoryBox(shelf)
       .then((inventory) => {
         if (live) takeBox(shelf, inventory)
@@ -1539,9 +1542,11 @@ export function BoxBrowse({
       })
       .finally(() => {
         loadsOut.current -= 1
+        if (live) rowsReading.current = false
       })
     return () => {
       live = false
+      rowsReading.current = false
     }
   }, [shelf, reloads, reloadToken, takeBox])
 
@@ -2276,7 +2281,7 @@ export function BoxBrowse({
        * this check the jump was abandoned right there, before the box it just switched to had
        * any chance to answer. */
       /* AND NO READ IS OUT: a card a write has just put here is in the re-read, not in the rows on screen. */
-      if (rowsShelf !== shelf || loadsOut.current > 0) return
+      if (rowsShelf !== shelf || rowsReading.current) return
       setJump(null)
       return
     }

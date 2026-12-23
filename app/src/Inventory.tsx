@@ -302,6 +302,8 @@ const MOVE_BUILT_ON = 'move_built_on'
 const SECTION_GONE = 'section_gone'
 /* The refusals of a move back that a later press can clear: the sale or the retirement is undone, or the paid read lands. */
 const CLEARS_LATER: ReadonlySet<string> = new Set(['card_sold', 'card_retired', 'card_being_read'])
+/* The refusals of a move back that say the card has left where the move put it: a reply that was lost, or another device. */
+const CARD_LEFT: ReadonlySet<string> = new Set(['card_changed', 'card_not_found', 'card_moved'])
 
 /* THE MOVE BACK (UN-14) is an ordinary move, so the server asks for a section and that box's layout token. It names the
  * section the card came from. When the server says that aim is gone, it names the section that holds the card's old place
@@ -801,6 +803,13 @@ function InventoryWalk({
     [keepUndo, dropReceipt],
   )
 
+  /* The Show Card press moves this screen's walk, so its toast goes when the screen does. */
+  const showCardToasts = useRef<number[]>([])
+  useEffect(() => {
+    const posted = showCardToasts.current
+    return () => posted.forEach(dismissToast)
+  }, [])
+
   /* The card the walk stands on, for an Undo to read when its answer lands. */
   const standingOn = useRef<string | null>(null)
   standingOn.current = selected?.key ?? null
@@ -839,13 +848,14 @@ function InventoryWalk({
                  record, where Move is refused, so the press shows the card where it is. */
               dropReceipt(receipt.key)
               const why = aim === null ? `Undo cannot put it back in ${from}.` : `The sections of ${from} changed, so Undo cannot put it back.`
-              toast({
+              const told = toast({
                 kind: 'refusal',
                 tone: 'warn',
                 title: `${name ?? 'This card'} stays in ${to}.`,
                 body: `${why} Show the card, then use Move.`,
                 action: { label: 'Show Card', onPress: () => goToCard(there, current.box) },
               })
+              showCardToasts.current.push(told)
               setBusyKey(null)
               return
             }
@@ -859,7 +869,12 @@ function InventoryWalk({
                elsewhere stays where it is (D313). */
             if (standingOn.current === receipt.key || standingOn.current === there) goToCard(result.to, receipt.box)
           } catch (remedyErr) {
-            moveUndoFailed(receipt, remedyErr)
+            if (CARD_LEFT.has(describeFailure(remedyErr).code)) {
+              dropReceipt(receipt.key)
+              toast({ kind: 'refusal', tone: 'warn', title: `${name ?? 'This card'} is no longer in ${to}.`, body: `It may already be back in ${from}. This press moved nothing.` })
+            } else {
+              moveUndoFailed(receipt, remedyErr)
+            }
             setBusyKey(null)
             return
           }

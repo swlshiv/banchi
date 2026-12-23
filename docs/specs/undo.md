@@ -39,7 +39,8 @@ only the newest reversible write. Every sold row keeps its own Undo until that w
 holds on Inventory and on Cards to pull. Fulfillment's "Pulled today" list works the same way. Inventory follows the same receipt rule: a newer receipt with an Undo, whether a sale, move or retire, spends the Undo on every older standing receipt (`remember` in `app/src/Inventory.tsx`). A `U` or a toast's Undo
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
-way, as the walk does (§10).
+way, as the walk does (§10). One exception: the Try Again on a move's Undo that did not go through reaches its own
+move, whatever was written since (`keepUndo` in `app/src/Inventory.tsx`).
 
 The walk is short, and a wrong pull is noticed at once. So the fast path undoes the newest pull. Anything
 older belongs to the slow path.
