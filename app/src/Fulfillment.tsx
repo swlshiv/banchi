@@ -12,7 +12,6 @@ import type {
   WalkPlan,
   WalkPlanRef,
   WalkPlanTake,
-  CardAim,
 } from './types'
 import {
   ServerError,
@@ -31,6 +30,8 @@ import {
   ALREADY_SOLD,
   gotNoAnswer,
   cardAim,
+  describeFailure,
+  isFinalUndoRefusal,
 } from './server'
 import { PullConfirm } from './PullConfirm'
 import { shipToOf } from './orderBuyers'
@@ -94,7 +95,6 @@ const SHOWN_OWED = 6
 const NO_NAME = 'This card has no name yet'
 
 const NOT_SOLD = 'not_sold'
-const NO_ORIGIN = 'sold_origin_unknown'
 /** `POST /orders/pull`'s own refusals: the copy is already on the ledger, or the list he is
  *  looking at no longer describes the store. */
 const ALREADY_PULLED = 'copy_already_pulled'
@@ -123,13 +123,24 @@ function refusalCode(err: unknown): string {
   return err instanceof ServerError ? err.code : ''
 }
 
-/** Reverse a sale; a `not_sold` refusal means it already is, which is the outcome he wanted. */
-async function unsell(at: CardAim): Promise<void> {
+/** Reverse a sale, through its order when it has one. A `not_sold` refusal on either route means the card is already
+ *  back, which is the outcome he wanted. */
+async function unsell(card: Sellable): Promise<void> {
+  const at = cardAim(card)
   try {
-    await undoSale(at)
+    if (card.order === null) {
+      await undoSale(at)
+      return
+    }
+    try {
+      await undoPull([at])
+    } catch (err) {
+      /* The ledger never held this pull, so the sale is put back the plain way. */
+      if (refusalCode(err) !== PULL_NOT_RECORDED) throw err
+      await undoSale(at)
+    }
   } catch (err) {
-    if (refusalCode(err) === NOT_SOLD) return
-    throw err
+    if (refusalCode(err) !== NOT_SOLD) throw err
   }
 }
 
@@ -192,6 +203,10 @@ type Sale = {
   said: string
   canUndo: boolean
   note: string | null
+  /** He closed its receipt. The sale stays in this list, so it stands in "Pulled today" and `U` still reaches it. */
+  closed?: boolean
+  /** `note` is what a refused or unanswered Undo said, which a "Pulled today" row draws too. */
+  undoFailed?: boolean
 }
 
 type BoxGroup = { box: number; name: string | null; cards: Sellable[] }
@@ -597,9 +612,9 @@ export function Fulfillment() {
    *  press: after the re-read the box listing still holds the copy, and without this a second press would sell it
    *  plain, as though nothing had changed. Cleared when another card opens. */
   const [notNeededKey, setNotNeededKey] = useState<string | null>(null)
-  /* THE ONE LIST (finding #1): `sales[0]` is the sheet's own receipt, `sales.slice(1)` is
-     "Pulled today" below — no second, parallel `done` array that the sheet's Undo never
-     reached. */
+  /* THE ONE LIST (finding #1): `sales[0]` is the sheet's own receipt until he closes it, and every
+     other sale is a "Pulled today" row below — no second, parallel `done` array that the sheet's
+     Undo never reached. */
   const [sales, setSales] = useState<Sale[]>([])
   /** Copies sold here, so search results fetched before the sale drop them too. */
   const [soldHere, setSoldHere] = useState<string[]>([])
@@ -961,26 +976,15 @@ export function Fulfillment() {
       setTrouble(null)
       try {
         if (waited && (await backOnHand(card))) return
-        await afterWrite(async () => {
-          if (card.order === null) {
-            await unsell(cardAim(card))
-            return
-          }
-          try {
-            await undoPull([cardAim(card)])
-          } catch (err) {
-            /* The ledger never held this pull, so the sale is put back the plain way. */
-            if (refusalCode(err) !== PULL_NOT_RECORDED) throw err
-            await unsell(cardAim(card))
-          }
-        })
+        await afterWrite(() => unsell(card))
         setCards((prev) =>
           prev === null ? prev : inWalkOrder([...prev.filter((row) => row.key !== card.key), card]),
         )
         setSoldHere((held) => held.filter((key) => key !== card.key))
         setSales((held) => held.filter((standing) => standing.card.key !== card.key))
       } catch (err) {
-        const dead = refusalCode(err) === NO_ORIGIN
+        /* A final "no" answers the same way every time, so the Undo goes. */
+        const dead = isFinalUndoRefusal(describeFailure(err))
         setSales((held) =>
           held.map((standing) =>
             standing.card.key !== card.key
@@ -988,6 +992,7 @@ export function Fulfillment() {
               : {
                   ...standing,
                   canUndo: dead ? false : standing.canUndo,
+                  undoFailed: true,
                   note: dead
                     ? 'This card stays sold. Ask for help to put it back.'
                     : gotNoAnswer(err)
@@ -1092,7 +1097,11 @@ export function Fulfillment() {
   /* The page keeps room for the receipt sheet's REAL height, not its cap: a cap-sized room beside the banner's
      leaves too little screen between the sticky bar and the layers at the bottom. Falls back to the cap in CSS. */
   const sheetNode = useRef<HTMLDivElement>(null)
-  const hasSheet = sales.length > 0
+  /** The sale the sheet draws: the newest, until he closes its receipt. No older sale takes its place then. */
+  const newest = sales[0] === undefined || sales[0].closed === true ? null : sales[0]
+  /** "Pulled today" — every sale that is no longer the sheet's own receipt. */
+  const done = newest === null ? sales : sales.slice(1)
+  const hasSheet = newest !== null
   useEffect(() => {
     const el = sheetNode.current
     const root = el?.closest<HTMLElement>('main')
@@ -1128,9 +1137,6 @@ export function Fulfillment() {
    * `Done` list's own rows below (`ff-done`), each with its own Undo where `canUndo` allows
    * one — the door the comment always meant. Dismissible, since NO CLOCK (UN-5) otherwise
    * leaves it on screen until a newer sale bumps it. */
-  const newest = sales[0] ?? null
-  /** "Pulled today" — every sale that is no longer the sheet's own receipt. */
-  const done = sales.slice(1)
   const sheet =
     newest === null ? null : (
       <div className="ff-sheet" role="status" aria-live="polite" ref={sheetNode}>
@@ -1183,7 +1189,11 @@ export function Fulfillment() {
             className="ff-receipt-dismiss"
             type="button"
             aria-label="Dismiss this receipt"
-            onClick={() => setSales((held) => held.filter((standing) => standing.card.key !== newest.card.key))}
+            onClick={() =>
+              setSales((held) =>
+                held.map((standing) => (standing.card.key === newest.card.key ? { ...standing, closed: true } : standing)),
+              )
+            }
           >
             <Icon name="x" size={18} />
           </button>
@@ -1620,9 +1630,9 @@ export function Fulfillment() {
                     <QueuedNote id="ff-queued-note-head">{`Undo waits for the ${wordsFor(queued.ahead)} to save`}</QueuedNote>
                   )}
                 </div>
-                {/* FINDING #1's OTHER HALF: the sheet only ever draws `sales[0]`. Every OLDER
-                    sale still stands here, with its own Undo when `canUndo` allows one — the
-                    door the sheet's own old comment claimed already existed. */}
+                {/* FINDING #1's OTHER HALF: the sheet only ever draws the newest sale. Every OLDER
+                    sale, and a newest one whose receipt he closed, stands here with its own Undo
+                    when `canUndo` allows one. A row says what its own Undo came to. */}
                 <ul className="ff-done-list">
                   {done.map((sale) => (
                     <li className="ff-done-row" key={sale.card.key}>
@@ -1652,6 +1662,7 @@ export function Fulfillment() {
                           Undo
                         </Button>
                       )}
+                      {!sale.undoFailed ? null : <p className="fulfillment-say ff-done-note">{sale.note}</p>}
                     </li>
                   ))}
                 </ul>
@@ -1853,7 +1864,7 @@ export function Fulfillment() {
     <Page
       header={false}
       width={false}
-      className={`fulfillment ff${sales.length === 0 ? '' : ' ff-has-sheet'}`}
+      className={`fulfillment ff${hasSheet ? ' ff-has-sheet' : ''}`}
       data-view={chosen === null ? 'home' : 'card'}
       data-zoom={bigPhoto === null ? 'false' : 'true'}
     >
