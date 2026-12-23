@@ -1165,15 +1165,12 @@ ORDER_WALK_PLAN_FIELDS = ("keys", "cost")
 # A pull renumbers the box behind it (D58), so those rows' neighbours, slot and box total
 # all go stale on the press; this is how they are said correctly instead of said stale.
 # It is optional in both directions, because an undo has to put the same facts back.
+# It has no length limit: a list that only redraws rows never refuses a sale or its undo, and a
+# cut list would leave wrong card numbers on the rows past the cut.
 ORDER_PULL_FIELDS = ("source", "number", "sku", "targets", "undo", "refresh")
 ORDER_PULL_UNDO_FIELDS = ("undo", "targets", "refresh")
 ORDER_PULL_TARGET_FIELDS = ("box", "index", "cid")
 ORDER_PULL_REFRESH_FIELDS = ("box", "index")
-
-# How many positions one press may ask to have re-described. A stop is one drawer and the
-# solver exists to keep a plan's drawers few, so a realistic ask is a handful; this is sized
-# to a whole drawer's worth of walk rows and refuses the script that meant to re-read a box.
-ORDER_PULL_REFRESH_LIMIT = 250
 
 # What `POST /orders/fill` and `POST /orders/line-kind` carry. The fill takes two tuples for
 # `ORDER_PULL_FIELDS`' reason — a body carrying `undo` AND a reason is a client that has
@@ -15215,14 +15212,6 @@ def _pull_refresh(payload: dict) -> List[Tuple[int, int]]:
             "refresh_invalid",
             "`refresh` is a list of {box, index} positions you are still drawing and are "
             "NOT pulling — leave it out to ask for nothing.",
-        )
-    if len(raw) > ORDER_PULL_REFRESH_LIMIT:
-        raise BadRequest(
-            HTTPStatus.BAD_REQUEST,
-            "too_many_refresh",
-            f"{len(raw)} positions to re-describe in one press, and this route takes at "
-            f"most {ORDER_PULL_REFRESH_LIMIT}. A press re-describes the rows still on the "
-            f"screen, never a whole box.",
         )
     out: List[Tuple[int, int]] = []
     for at, entry in enumerate(raw, start=1):

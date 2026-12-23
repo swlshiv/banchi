@@ -57,6 +57,9 @@ here reaches a wire.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest import mock
+
 from harness.tests import Checks, Result
 from pipeline import walkplan
 from server import capture_server
@@ -572,6 +575,24 @@ def _exact(c: Checks) -> None:
     c.equal(proved.counts.exact, True,
             "the same instance under the ordinary budget is proved, so the flag tracks the "
             "budget and not the fixture")
+
+    # A BUDGET THAT RUNS OUT DURING THE SEARCH MUST NOT ANSWER WORSE THAN NO BUDGET AT ALL. Sections
+    # {A D} {E F} {A C F} {B D} {A B} {C D} {F}: the plain greedy takes three drawers, and the greedy
+    # over what the reductions leave takes four. A synthetic clock runs the budget out after the
+    # solver's first two readings, so no real time decides it.
+    inventory = _store([1, 3, 5, 8, 10, 12, 14], list("ADEFACFBDABCDF"))
+    ledger = _ledger({sku: 1 for sku in "ABCDEF"})
+    plain = walkplan.plan(inventory, ledger, ["tcg:1"], budget_s=0.0)
+    c.equal(plain.counts.stops, 3, "control: the plain greedy covers this fixture in three drawers")
+    readings = [0.0, 0.0]
+    clock = SimpleNamespace(monotonic=lambda: readings.pop() if readings else 0.2)
+    with mock.patch.object(walkplan, "time", clock):
+        cut = walkplan.plan(inventory, ledger, ["tcg:1"], budget_s=0.1)
+    c.equal(cut.counts.exact, False, "control: the budget ran out in the search, and the plan says so")
+    c.equal(_taken(cut), {sku: 1 for sku in "ABCDEF"}, "and every wanted copy is still asked for")
+    c.equal(cut.counts.stops <= plain.counts.stops, True,
+            f"a search cut short opens no more drawers than the plain greedy answer: "
+            f"{cut.counts.stops} against {plain.counts.stops}")
 
 
 def _walked(plan, sku):
