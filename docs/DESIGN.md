@@ -358,14 +358,14 @@ carnival-midway
 **The theme is `data-theme` on `<html>`, plus `data-palette` for a palette.** `THEMES` in
 `app/src/deviceMemory.ts` is the one list: light, dark, Abyssal Bloom, Carnival Midway. The
 theme button cycles it in that order. A palette rides on dark, so `data-theme="dark"` stays set and every dark rule keeps working. `tokens.css` carries each palette as a
-`:root[data-theme='dark'][data-palette='...']` block of the same 46 dark tokens plus the palette
-slots above. `app/src/kit/index.tsx` holds `readTheme`/`applyTheme`; `app/src/App.tsx` follows the
+`:root[data-theme='dark'][data-palette='...']` block that redefines the dark tokens, the palette
+slots above and some stage accents. `app/src/kit/index.tsx` holds `readTheme`/`applyTheme`; `app/src/App.tsx` follows the
 system until a choice is stored and remembers the choice (the theme id) in `localStorage` under
 `banchi.theme`. A stored value that names no theme is ignored. That key is device-local by nature, like the camera's `deviceId`. It is not inventory. The rule it must not break is that nothing about a card or the store lives in browser storage.
 
 **Dark redefines the surfaces, the inks, the three lines, the brand, the semantics, the
-shadows and the button ground. It redefines nothing else**, so no component sheet ever learns
-which theme it is in. A rule that needs to know has got the token wrong.
+shadows and the button ground. It redefines nothing else.** Some component sheets set their own
+dark grounds and fills.
 
 **The flip is one crossfade of whole-page snapshots.** The toggle wraps the flip in
 `document.startViewTransition`, and `app/src/base.css` times the fade at `--bn-t`. No color
@@ -378,16 +378,18 @@ shadow separates nothing on a black page.
 
 **The contrast rule is stated per role now, and it is weaker than the one it replaces.** The
 2026-08-12 palette's rule was "every token that carries text clears 7:1 on every ground it
-sits on", and this palette does not. `--bn-ink-4` is 3.6:1 in light, and is the floor a *word* may sit at rather than a caption. `--bn-ok`/`--bn-warn` are 5.0:1 as text on their own tint. What the rule became:
+sits on", and this palette does not. A *word* is `--bn-ink-3` at the faintest. `--bn-ok`/`--bn-warn` are 5.0:1 as text on their own tint. What the rule became:
 
 - **Data-bearing text is `--bn-ink-3` or darker.** A price, a count, a position, a name, a
-  reason code. `--bn-ink-4` is for icons, separators, disabled controls and a word that is
-  decoration.
+  reason code. `--bn-ink-4` is for icons, separators, rules, a field's edge and disabled
+  controls, never a word.
 - **The Fulfiller's 7:1 floor is unchanged and is the one that is asserted.**
-  `app/tests/fulfillment.spec.ts` computes every ratio from the *rendered* colors, so a
-  token edited without being argued here breaks a test rather than a promise.
-- **Nothing measures the owner's screens, in either theme, and nothing measures dark at
-  all.** No Playwright spec sets `data-theme`. That is the honest state of it: dark is first-class in the tokens and unasserted in the suite. A session that adds a dark-theme assertion is closing a real gap rather than gilding one.
+  `app/tests/fulfillment.spec.ts` computes every ratio from the *rendered* colors, and measures
+  the Fulfiller's screen in light only. A light token edit that breaks the floor fails a test.
+  A dark edit does not.
+- **`app/tests/gallery.spec.ts` and `app/tests/themes.spec.ts` measure owner contrast in dark
+  too.** The first reads the kit at `#/gallery` in light and dark. The second reads body text in
+  both palettes.
 
 ## The kit
 
@@ -397,7 +399,7 @@ button and never has to redraw one.**
 
 | Primitive | Use it for | Not for |
 |---|---|---|
-| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` only where the destruction is the screen's whole purpose; `ok` for a confirming verb | a link that navigates and writes nothing |
+| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb | a link that navigates and writes nothing |
 | `Chip` | choose one of a set, or filter a list. Pressed is ink-on-page, not accent | a button with a rounded corner |
 | `Pill` | a state, a count, a lane — something the row IS | anything pressable |
 | `Kbd` | the key that does this thing, owner-side only | the Fulfiller's screens, which are touch |
@@ -415,7 +417,7 @@ button and never has to redraw one.**
 | `KeyHint` | a phrase that names keys. On a touch screen the whole phrase hides | a bare `Kbd` in a sentence, which stays |
 | `Segmented` | two to four exclusive views of the same thing | navigation between screens |
 | `Stat` | one figure with its label, on a dashboard row | a value in a key/value list (`.bn-kv`) |
-| `Logo` | the mark, in the shell and on the crash page | decoration inside a screen |
+| `Logo` | the mark: it heads the Fulfiller's screen and marks this card's spot in Inventory | other decoration inside a screen. The shell draws `Lockup` |
 | `.bn-code` | a machine string under its human label — a reason code, a SKU, a key | a number a person reads, which is `.bn-mono` |
 | `.bn-panel` / `.bn-well` | a raised group / a sunken one (a log, a paste box) | nesting one in itself |
 | `.bn-scrim` + `.bn-dialog` / `.bn-sheet` | something over the page | anything that could be a section of the page |
@@ -423,9 +425,9 @@ button and never has to redraw one.**
 | `useLeave` | keeping an overlay mounted one beat so it can animate out | delaying a write |
 | `cropStyle` | turning `POST /pipeline/crop-preview`'s rectangle into a picture of the card rather than of the stand | deciding WHEN to ask for one — that is a screen's policy |
 
-**The icon set is 73 paths in `app/src/kit/Icon.tsx`**. On a 24-unit grid at 1.75 stroke with round caps and joins, it is drawn in one idiom. So the whole product speaks a single line weight.
+**The icons are the paths in `app/src/kit/Icon.tsx`**. On a 24-unit grid at 1.75 stroke with round caps and joins, they are drawn in one idiom. So the whole product speaks a single line weight.
 They inherit `currentColor` and are `aria-hidden`, so an icon is never the accessible name of
-anything. **Add an icon by adding a path**. A screen that draws its own `<svg>` inline is the drift the file exists to prevent. `ICON_NAMES` is what draws the whole set on `#/gallery`.
+anything. **Add an icon by adding a path**. A screen that draws its own icon `<svg>` inline is the drift the file exists to prevent. The Fulfiller's drawn check (`.ff-check`) is its own svg, for the draw-in. `ICON_NAMES` is what draws the whole set on `#/gallery`.
 
 **One icon, one meaning** (UX-118). `ICON_MEANINGS` in `app/src/kit/Icon.tsx` names what each
 contested icon means. `history` is a log of past events. `headstone` is the graveyard. `chart`
@@ -438,8 +440,9 @@ A screen wraps that phrase in `KeyHint` instead.
 
 **Ask first, or undo after** (UX-099). A press that cannot be undone asks first, in a
 `ConfirmSheet` that names the count. A press that can be undone acts at once, and its receipt
-toast carries Undo. No press does both, except a one-card price change, which asks first and then
-offers Undo (D273, one press sends listings live). No destructive press does neither.
+toast carries Undo. No press does both, except two: a one-card price change (D273, one press
+sends listings live) and Capture's Clear (D142), which ask first and then offer Undo. No
+destructive press does neither.
 
 **The answer to a press lands where the press was** (D313, UX-058). A screen that answers in
 place passes `status` to `Page`. The status slot is at least one notice high, full or empty, so
@@ -454,8 +457,8 @@ phone's tab bar.
 
 **Every primitive is on one page, at `#/gallery`.** It is the kit rather than a component
 sheet now, it is reachable from the command palette (never the nav), and `make screenshot`
-renders it. `app/tests/fulfillment.spec.ts`'s pull-confirm describe block measures three of
-the Fulfillment floors on its pull-confirm specimens.
+renders it. `app/tests/fulfillment.spec.ts`'s pull-confirm describe block holds tap size, label
+size, contrast and gap on its pull-confirm specimens.
 
 **Filters are one kit control** (D311). Every filter and sort row is the
 same width. The sort direction is a segment inside the Sort field. A value reads in `--bn-ink-2` at
@@ -504,20 +507,18 @@ the scale. Fix an off-scale value by moving it to the relation's rung and lookin
 
 ## Motion, and what a control owes the person pressing it
 
-**The motion rule is in `kit.css`'s own header because it is a correctness rule, not a
-taste.** An enter animation ends at the element's OWN resting style and is always
-`backwards` — never `both`, never `forwards`. A finished `both` holds its last frame applied over every author rule. So a `:hover` transform on that element is dead. The element becomes a containing block for `position: fixed` descendants. `forwards` is right in
-exactly one place: `[data-leaving]`, where the node is about to unmount and should hold its
-vanished state until it does.
+**The motion rule is a correctness rule, not a taste.** An enter animation ends at the
+element's OWN resting style. Prefer `backwards`; many sheets use `both`. A finished `both` holds its last frame applied over every author rule. So a `:hover` transform on that element is dead. The element becomes a containing block for `position: fixed` descendants. `forwards` is right for
+`[data-leaving]`, where the node is about to unmount and should hold its vanished state until it
+does. The drain and draw animations run `forwards` too.
 
 - **One cadence for every list.** `.bn-stagger` reads `--i` off each child and waits
   `min(i, 12) × 30ms`, so the arithmetic leaves the JSX and no two lists disagree.
 - **120 / 200 / 280ms.** A hover or a color is `--bn-t-fast`; something that moves is
   `--bn-t`; something that arrives over the page is `--bn-t-slow`.
-- **`prefers-reduced-motion` is honoured, with four exemptions that are named.** The busy
-  ring, the skeleton shimmer, the live dot and the capture spinners keep turning at 1.4s
-  rather than freezing: a ring stopped at a partial arc reads as a disabled button, and a
-  frozen shimmer reads as broken content.
+- **`prefers-reduced-motion` is honoured.** Only the busy ring and the capture and review
+  spinners keep turning, at 1.4s (UX-125): a ring stopped at a partial arc reads as a disabled
+  button.
 - **One focus ring, product-wide** — a 2px accent outline at 2px offset, keyboard only, set
   once in `base.css`. A field takes its own: accent border plus a 3px tint halo.
 - **The cursor floor is in `base.css` and is one specificity**. So every per-screen choice outranks it, and nothing global can take a cursor away from a stylesheet that named one.
@@ -538,24 +539,24 @@ vanished state until it does.
 
 ## Layout, density, and the widths this was drawn at
 
-**One system, two densities.** Owner screens use the small end of the spacing scale; the
-Fulfillment view uses 24-64 and the floors in the constraints table below. Same tokens, same
+**One system, two densities.** Owner screens use the small end of the spacing scale. The
+Fulfillment view holds the floors in the constraints table below, and inside a control or line it
+uses small spacing steps. Same tokens, same
 three faces, same kit. The alternative was two deliberately different visual worlds. It was considered and rejected: it doubles the token surface and gives two components to keep in sync. The Fulfillment constraints are already expressible as a floor applied to a subset of routes.
 
-**Page chrome is the kit's now, and the four numbers this file used to publish are retired.**
-They read: 16px of padding on all four sides, a 20px display title sharing its line with the controls, a one-line lede. And the first row of real content within 150px of the top. What is in the tree instead is `.bn-page` (24px top, 32px sides, 64px foot; 16px sides on a phone) and `PageHeader`. It has an eyebrow, a `--bn-fs-3xl` title, and a one-line lede at the body size. The actions are pinned to the TITLE row by a 19px offset. That offset means that the primary button lands at the same y whether the lede is zero, one or two lines. The half of the old rule that survives is the
-half that paid: **the title, the counts and the controls share one line**. A screen that stacks a title block above a control bar has invented 45px of chrome nobody argued for.
+**Every screen draws its chrome with `Page`** (`app/src/kit/Page.tsx`, D272): title and actions,
+then verdict, toolbar and status. `.bn-page` pads 24px top, 32px sides and 64px foot, and 16px
+top and sides on a phone. The title is `--bn-fs-3xl`.
 
 **Every screen shares one left edge, and only its width may vary** (`D197`).
 `.bn-page`'s `margin` is `0`, never `0 auto`. A screen's own `--bn-page-max` narrows the page from the shell's own left inset. It does not re-center a shrunken column inside a wider one.
 A lower cap used to move a screen's whole gutter toward the middle of the space the shell handed it. That put `#/pricing`'s content some 330px right of `#/review`'s at the same window width. It is asserted now by `app/tests/page-edge.spec.ts`.
 
-**Retiring those numbers is a real loss and it is recorded rather than argued away.** They
-were written after the Inventory screen was measured spending 240px — 27% of a 1440x900
-viewport — on chrome before its first card. Nothing mechanical enforced them then, and nothing does now. `scripts/docs-audit.py` cannot see a padding. The Playwright specs measure the Fulfillment view, which this section does not govern. A screen that drifts back to a 32px
-page header will do it silently.
+**Specs measure the owner's page chrome.** `app/tests/scaffold.spec.ts`,
+`app/tests/page-edge.spec.ts` and `app/tests/wide.spec.ts` hold it in a real browser.
+`scripts/docs-audit.py` cannot see a padding.
 
-**The shell is three shells, one per width (D95), and one of them is nothing at all.** A 236px sidebar at 1024px and up, collapsing to a 64px icon rail on `⌘.` and remembered per device under `banchi.rail`. A device with no stored choice starts railed below the width `--bn-rail-break-px` holds; that token is the one home of the width, and records name the token, never its number. A 52px top bar and a 64px bottom tab bar below 640px. The desktop rail covers 640 to 1023 (`TABLET_RAIL`, set by D276). The tabs are the four routes that carry `tab: true`, and everything else sits behind a left drawer. No chrome at all shows on the Fulfiller's route: not-rendered rather than hidden. `⌘K` opens the command palette over any of them. `?` opens the one keyboard reference sheet, which is where a binding is documented now that the inline key hints are gone.
+**The shell is three shells, one per width (D95), and one of them is nothing at all.** A 236px sidebar at 1024px and up, collapsing to a 64px icon rail on `⌘.` and remembered per device under `banchi.rail`. A device with no stored choice starts railed below the width `--bn-rail-break-px` holds; that token is the one home of the width, and records name the token, never its number. A 52px top bar and a 64px bottom tab bar below 640px. The desktop rail covers 640 to 1023 (`TABLET_RAIL`, set by D276). The tabs are the four routes that carry `tab: true`, and everything else sits behind a left drawer. No chrome at all shows on the Fulfiller's route: not-rendered rather than hidden. `⌘K` opens the command palette over any of them. `?` opens the one keyboard reference sheet, which lists every binding. A control may show its keycap after its label, hidden on touch.
 
 **The widths this build is walked at are 390, 720, 820 and 1440.** They are a phone, the
 owner's half-width Chrome window, an iPad in portrait, and the owner's Mac. **820 is the width that catches the mistake**: it is above every phone breakpoint and all thumb. That is why the control heights follow the pointer instead. **720 is the owner's own second view** (ruling,
@@ -636,7 +637,7 @@ Fulfiller's is drawn inside `.bn-shell-main`, which is the viewport minus 236px 
 64px when the rail is collapsed. Those differ by 172px, wider than the gap between two ladder steps. So a `min-width: 1024px` fires in a 788px column and in a 960px one. It cannot tell them apart. `--bn-page-w` and `--bn-page-w-rows` are the caps; `@container` is the tier
 switch. The `breakpoints` row asks this as a QUESTION rather than blocking on it. It does so because whether a given rule is asking the wrong thing needs a reading of what it does.
 
-**None of this reaches `#/fulfillment`.** That view keeps the 24-64 end of the scale and every floor in the constraints table. Those floors win wherever the two could be read as disagreeing.
+**None of this reaches `#/fulfillment`.** Every floor in the constraints table holds there, and those floors win wherever the two could be read as disagreeing. Inside a control or a line, the view uses small spacing steps.
 
 ## The address is drawn, not printed
 
@@ -647,41 +648,40 @@ divider. They routinely disagree: a card reading `#51 of 53` draws hard right at
 and is `Card 1` of section 3 — the very front — at section scale. Both are true, and a person
 walking to a box needs the first to get near it and the second to land on it.
 
-**THE SECTION IS THE RULER AND THE BOX IS THE MARGIN NOTE, AND THAT ORDER WAS REVERSED ON
-2026-09-11** (D155, on the owner's praise of the box view's structure and ruling that the lens between the scales is noise). The section is a graduated 26px ruler with a fill and a pin that crosses it. Its own bounds are written inside its two ends. The box is an 8px strip of chips beneath it. The argument is resolution. At the 580px bar this screen draws, the box track is **1.45px a card**, and the mark's own footprint covers about 7.6 of them. The caption above it already says `#51 of 53 · 96% in` exactly. The section scale is 6.8 to 82.9px a card.
+**THE SECTION IS THE RULER AND THE BOX IS THE MARGIN NOTE** (D155, D260, D310). The box's
+numbered section strip sits above the card ruler. The ruler marks the card with a filled cell, a
+centred pin, one number chip and ticks. The ruler's own bounds are written inside its two ends. The argument
+is resolution: across a whole box a card is a sliver, and across one section it can be landed on.
+The Fulfiller's bar draws the box strip alone.
 
-Three cues separate them, and none is a new color. The two are **26px against 8px**. A caret on the box chip indents the ruler beneath it. The ruler's caption opens with the section number where the box caption opens with `#`. Each scale keeps exactly one of the two ornaments. The ruler has graduations and no chips. The strip has chips and no graduations. So they cannot be confused at any width. The marker convention is the server's own `fraction`, so a card at the
-front of both sits at the front of both.
+Two cues separate the two scales, and neither is a new color. The ruler is taller than the strip
+(`app/src/PositionBar.css` holds the sizes). The ruler has graduations and one number chip at the
+pin. The strip has section chips. So the scales cannot be confused at
+any width. With the ruler, neither strip has a caption, and there is no caret. Without the ruler, the strip marks the server's
+`fraction`. With it, the strip's bar stands in the card's own section chip, and the ruler marks the
+center of the card's cell.
 
-**This paragraph said "8px against 16px" until that day, and the tree had shipped 12px since the
-rebrand.** `app/tests/inventory.spec.ts` carried the identical stale 16 in its own comment: two
-documents agreeing on a number neither of them read.
-
-**The section denominator says which kind it is** — `slots` for a settled divider, `so far`
-for the growing last section of an open box. That rule is D20's, argued there. It is repeated in the caption because the number is small and the operator is already at the right box. That is exactly when a silently switching denominator is easiest to miss.
+**A section states its count in cards**, with no `slots` or `so far`.
 
 **In an UNDECLARED box the two scales say the same thing, and that is the truth rather than a
-redundancy to design away** (2026-08-29, D10 amended). Such a box has one section — the box —
-so both tracks draw the same marker over the same denominator and both say `so far`. What they said before was worse: the section scale was measured against a divider at every 25th card that nobody had put in. So `Card 6 of 25 slots` was drawn under a box holding 133 cards and no dividers at all. Two tracks agreeing is a box nobody has divided yet; the second track
-earns its height the moment somebody presses `S`.
-
-**AND THIS PARAGRAPH WAS DESCRIBING SOMETHING THE CODE DID NOT DO, FROM THE DAY IT WAS WRITTEN
-UNTIL 2026-09-11** (D155). `PositionBar` gated the second scale on `spans.length > 1`. `spansOf` returns exactly ONE span for an undeclared box. So the box this paragraph is about drew one track, not two. The gate is deleted. It could not survive the flip in any case. With the ruler promoted, keeping it would have left the owner's largest undivided box drawing only the 8px strip. That is the biggest box on the smallest picture. The cost is
-real and is named in the entry: such a box now spends 26px saying one fact twice.
+redundancy to design away** (D10). Such a box has one section, the box, so both scales run over
+the same count. Two scales agreeing is a box nobody has divided yet. The second one earns its
+height the moment somebody presses `S`. The ruler is drawn for a single section too (D155), so
+such a box says one fact twice.
 
 **`pipeline/join.py:Position.label` is the record; HOW A SCREEN DRAWS IT IS A VIEW (D41).**
-The owner disliked the dot separators. The interpuncts are deleted rather than restyled. The box and section become a tracked muted stack, and the card number a figure beside them. The server still emits the identical string, which travels verbatim on `aria-label`.
+Place labels draw no dots. A pooled line draws them in CSS (D218). The box and section are a tracked muted stack, and the card number a figure beside them. `aria-label` speaks the server label as a sentence (`sayPlace` in `app/src/position.ts`), in the past tense once departed.
 
-- **A tracked key is a word, never a figure.** `--bn-tracking-caps` on `BOX` / `SECTION` /
-  `CARD`. Every NUMBER keeps `letter-spacing: 0`, because the mono face is fixed-advance and
-  tracking a figure is what the mono rule exists to prevent.
+- **A tracked key is a word.** `--bn-tracking-caps` goes on `BOX` / `SECTION` / `CARD`. The box
+  and section values keep `letter-spacing: 0`. The card number on a position label is tracked
+  -0.02em (`.position-num`).
 - **Every owner site sets ONE number, `--pos-slot`, and the path and the key derive from
-  it.** Six sites set it today, and the figures moved with the rebuild: the `#/inventory` band at 40px (36 when the column narrows), the retire dialog at 28, the capture stage at 28, the copies list at 22. An order's pick row at 22, and `#/review`'s caption at 15. The
-  warning this list used to carry is still the reason it is per-site: 44px down a seven-copy
-  list cost +86px and dropped a copy below the fold.
-- **A label with no figure is still ranked, and it is the FIGURE that goes (D41).** A
-  departed card's label ends on a state where a slot number would be (`Box 3 · departed`).
-  The state and the store key ride the path as one more key/value pair. The number column is drawn empty. The reserve holds the whole slot column, so a figure-less row's path starts at the same x as every other. As a singleton the path re-ranks to
+  it.** Each site sets it in its own stylesheet. It is per-site because 44px down a seven-copy
+  list costs 86px more and drops a copy below the fold.
+- **A departed card keeps its card figure, struck through and muted** (D260). A label that names
+  no card is still ranked, and it is the FIGURE that goes (D41): the number column is drawn empty.
+  The reserve holds the whole slot column, so a figure-less row's path starts at the same x as every
+  other. As a singleton the path re-ranks to
   `clamp(11px, 0.45em, 20px)`, because with no figure the path is the payload. What renders
   whole is a label naming no position at all — the pooled row, where there is no coordinate
   to rank.
@@ -706,7 +706,8 @@ Fraunces — and was rejected as too sanitized-professional for what this is. Th
 tech-forward: mono carrying the metadata, saturated accent rather than muted earth,
 hairlines rather than air.
 
-**No confirm dialog on a reversible action.** No "are you sure", no success acknowledgement
+**No confirm dialog on a reversible action, except Capture's Clear (D142) and a one-card price
+change (D273).** No "are you sure", no success acknowledgement
 to dismiss, no list → detail → back loop in the review queue. Answering a card writes the
 answer and advances. Undo covers the mistake; a dialog only makes the ninety-nine correct
 answers cost two taps each.
@@ -717,14 +718,13 @@ the irreversible one carried none.
 **AND THE OTHER HALF OF THAT CORRECTION LANDED ON 2026-08-30 (D57), WHICH IS WHY THE SENTENCE
 ABOVE IS PAST TENSE ON THE OWNER'S SCREEN.** D28 gave the irreversible action an undo. It left the reversible one carrying three guards, because taking a press off mark-sold was not what it was asked to do. The owner asked for one tap to mark a card sold, with the button changing to undo. On `#/inventory` the sale writes on one press now. The way back is an `Undo` in the copy row plus the receipt that outlives it. That is this rule as written, applied at last to the most reversible write in the product. The
 photograph it used to confirm against is on the same screen, in the card band, at 449x627.
-**`#/fulfillment` keeps all three guards**, and the table below still asserts its undo.
+**`#/fulfillment` keeps the photograph and the two-step pull.** Its sale's Undo has no clock (`docs/specs/undo.md` §11.1), and the table below asserts it.
 
-D28 fixes the premise rather than the rule. The review answer gets the same twenty-second undo. The candidate list stops moving between cards, so the slip is rarer to begin with.
+D28 fixes the premise rather than the rule. The review answer's Undo has no clock. It lasts until the answer is built on, for the last ten answers. The candidate list stops moving between cards, so the slip is rarer to begin with.
 
-**Both halves are built as of 2026-08-23.** The layout half first (a measured 538px round-trip under the finger became zero). Then the undo: the answer route goes both ways with an `undo` flag exactly as mark-sold does. `restores_to` is read off the card inside the lock before the overwrite. The screen draws a per-answer receipt with `U` on the newest. **The receipt is not the "acknowledgement to dismiss" this rule bans**. It demands nothing, blocks nothing, expires by itself at twenty seconds, and answering the next card never waits on it. What the rule banned was a step between the operator and the next card. The receipt is a way back that sits beside the flow rather than in it.
+**Both halves are built as of 2026-08-23.** The layout half first (a measured 538px round-trip under the finger became zero). Then the undo: the answer route goes both ways with an `undo` flag exactly as mark-sold does. `restores_to` is read off the card inside the lock before the overwrite. The screen draws a per-answer receipt with `U` on the newest. **The receipt is not the "acknowledgement to dismiss" this rule bans**. It demands nothing, blocks nothing, has no clock, and answering the next card never waits on it. What the rule banned was a step between the operator and the next card. The receipt is a way back that sits beside the flow rather than in it.
 
-One inherited limit, recorded where a future reader will wonder: **the sixteen Gate B answers predate the route logging `restores_to`, so they are not reversible**. An undo on any of them refuses `answer_origin_unknown` rather than guessing. The window exists for answers written
-from 2026-08-23 on.
+One inherited limit, recorded where a future reader will wonder: **the sixteen Gate B answers predate the route logging `restores_to`, so they are not reversible**. An undo on any of them refuses `answer_origin_unknown` rather than guessing.
 **A confirm dialog was considered and refused again**. One key per card is the property this rule exists to protect. Requiring a modifier or an Enter would have doubled the keystrokes on the screen the owner spends the most hours in. Genuinely destructive actions may still gate — but per the
 table below, none of those are reachable from the Fulfillment view at all.
 
@@ -758,10 +758,12 @@ add one, and do not write a rule about it either.
 **This section specified a screen that now exists, and reads as a description of it.**
 `app/src/ReviewQueue.tsx` and `app/src/ReviewQueue.css` render it at `#/review`.
 
-**WHAT WAS RE-CHECKED AGAINST THE TREE ON 2026-09-03, WHEN THE FRONT END WAS REBUILT, AND WHAT
-WAS NOT.** Re-checked and repaired: the token names this section used to quote, the reason-code
-vocabulary, the price-band citations, and the photograph's cap variable. Read as still true and NOT re-measured: every pixel figure below. All of them were taken at 1440x900 against a populated queue before the rebuild. The screen is one this checkout's empty store cannot draw (D43).
-A session that opens this screen over a real queue should re-measure them and say so here. Read every statement below as *does* and hold it against the screen: one card at a time, photo first, photo beside the choices above 900px. The sentence. The candidate rows with their keys. The human label over the machine string. A type scale that steps down with the price, and a parked row dimmed rather than merely lower. The old header said "NONE OF THIS IS BUILT" and told you to read every line as *shall*. It survived the screen by one commit. That is exactly the drift it was written to prevent, pointing the other way.
+**The pixel figures below measure an earlier layout, not this one.** An empty store cannot draw
+this screen (D43). A session that opens it over a real queue can measure it. Read every statement
+below as *does* and hold it against the screen: one card at a time, photo first, photo beside the
+choices above 900px. The sentence. The candidate rows with their keys. The human reason, with its
+code on hover. A type scale that steps down with the price, and a parked row dimmed rather than
+merely lower.
 
 **Built met a real queue at Gate B (2026-08-22), and this paragraph previously said it
 never had.** The run put real entries in both queue files. The owner answered 16 of them on this screen through the answer route. The §10.2 measurements were taken, and the gates corpus's `GateB` record holds them. What that run could *not* test is the one number called out below. Its queue was uniformly sub-threshold commons. So the price-banded type hierarchy has still never seen the mixed-value list it was designed for. The rest of this section now describes a screen that has done its job once.
@@ -772,8 +774,8 @@ stops short of what this section asks: keys are drawn on the first nine candidat
 The hardest screen in the product is also the one the owner spends hours in. So its shape is part of the design and not left to step 7.
 
 **One card at a time, photo first — with one narrow exception since D29.** A
-queue where every entry shares a reason code AND offers the same single candidate may be
-answered as a group. Gate B is the evidence D4 did not have: 16 of 53 entries, every one the same reason. Detection agreed with itself across every duplicate pair. This was one systematic fact about the rig's lighting: sixteen identical taps. Anything looser stays one card at a time, because a bulk write over cards a human has not compared is what D4 exists to prevent.
+group needs one shared reason, one candidate per card and one grade. SKUs may differ, and
+`name_disputed` never groups (D29). Gate B is the evidence D4 did not have: 16 of 53 entries, every one the same reason. Detection agreed with itself across every duplicate pair. This was one systematic fact about the rig's lighting: sixteen identical taps. Anything looser stays one card at a time, because a bulk write over cards a human has not compared is what D4 exists to prevent.
 
 **The group confirm (D29, built 2026-08-23) is this screen's one solid fill, and the fill
 rule survives it**: the fill means "exactly one thing to do". D29's eligibility (one shared reason, one candidate per card, one condition) is precisely what reduces the state to one action. So there is no second answer for the fill to be biased against. Reason chips in the rail filter the worklist. `G` opens the group offer. Enter confirms over the grid of photographs: the grid IS the confirmation. And `U` reverses the whole group.
@@ -791,7 +793,8 @@ The photograph's height cap exists precisely because everything stacks in one co
 sentence plus the first candidate must stay in view. Put the choices beside the photograph and
 the cap stops having anything to buy.
 
-**The phone keeps the single column, byte for byte.** The split is a desktop layout, and nothing below 900px is re-tuned. That is what preserves the half of the old rule that was actually about the phone. What the old sentence got wrong was treating one layout for both as free. It was being paid for by the laptop, in the currency this screen exists to spend.
+**Below 900px the card stacks in one column with its own sizing.** The split is a desktop layout.
+One layout for both is not free: the laptop pays for it, in the currency this screen exists to spend.
 
 **The height cap is REBASED, not retired.** Retiring it was the instruction, and it is refused. The cap is ONE variable that the photograph's `max-height` and the frame that reserves its space both read. *Their being the same expression is what makes D28's reservation exact*.
 Deleting the variable deletes the reservation. Its value moved from `48vh` to the height that
@@ -801,7 +804,7 @@ rebuild**. It was renamed with the sheet and is still one variable. It is re-bas
 **"As large as the viewport allows" replaced "full width at the top" on 2026-08-13, after
 building it.** Full column width is right on a phone and wrong on a laptop. A card is 63×88, so at a 656px column it draws over 900px tall. The sentence and the first candidate fall off the screen. These are the two things you are comparing the photo *against*. The first implementation instead centred the image inside a full-width panel. It drew a correct photograph beside an equal area of empty surface inside one border, and looked like a bug.
 
-So the rule is a cap on **height**, with width free to bind first. On a phone the column is narrow and the photo is genuinely full width. On a laptop the height cap keeps the sentence and a candidate visible beneath it. The number is a judgement and lives in `app/src/ReviewQueue.css` rather than here. What this section fixes is that the photo is the largest thing on the screen. What you compare it to also stays in view with it. This is a judging screen: the photograph has to be big enough to settle whether the foil matches the toggle. That is the disagreement that put the card in this queue.
+So the rule is a cap on **height**, with width free to bind first. On a phone the photo is capped at 34vh, so the answers stay above the fold (D28). On a laptop the height cap keeps the sentence and a candidate visible beneath it. The number is a judgement and lives in `app/src/ReviewQueue.css` rather than here. What this section fixes is that the photo is the largest thing on the screen. What you compare it to also stays in view with it. This is a judging screen: the photograph has to be big enough to settle whether the foil matches the toggle. That is the disagreement that put the card in this queue.
 
 **Worked expensive-first — and the sentence that used to follow this one was already false
 before the split touched it.** `store/queues.py:sort_key` gained a **starvation tier ahead of price** on 2026-08-24: an entry past `STARVATION_DAYS` outranks every priced card, oldest first. It was needed because an unpriced `no_catalog_row` has no market and sorted last *permanently*. Box 2 left 47 entries queued, counted and unreachable. `bandOf` is price-only and cannot see that
@@ -825,14 +828,16 @@ precondition rather than a pointer: **a mixed-value lot**, not merely another ru
   conflicting claims in the sentence. This is the common case.
 - *Solid fill* — there is exactly one thing to do. Pull-confirm, mark-sold.
 
-**Read that second example as the FULFILLER's mark-sold since 2026-08-30 (D57).** His is a `PullConfirm` and still carries the fill. The owner's writes on one press from a quiet row control. `#/inventory` draws no solid fill at all now that its confirm panel is gone. That is this rule satisfied rather than bent. It says where a fill MAY go, never that a screen must have one. And `#/runs` has drawn none since it existed.
+**Read that second example as the FULFILLER's mark-sold since 2026-08-30 (D57).** His is a `PullConfirm` and still carries the fill. The owner's writes on one press from a quiet row control. `#/inventory` fills the phone's `Mark Sold` bar, the Move dialog, the Manage box sheet's own presses and the empty state. This rule says where a fill MAY go, never that a screen must have one.
 
 **A screen with two answers gets no fill.** This is the rule, and it exists because every
 alternative is biased. Filling the pricier candidate teaches the queue to drift toward over-listing. That is against the whole point of `pipeline/variant.py` treating the capture toggle as a claim worth preserving. Filling the toggle's answer is defensible on D3 grounds but
 makes the fill mean two different things on two screens. Reserving it for single-action screens means that its meaning never has to be learned twice. It is why the Fulfiller's pull-confirm is the loudest thing he ever sees.
 
-**The third fill in the product is the run panel's spend button** (D33, 2026-08-24; on `#/runs` since D39). It is listed here so a later session reading the rule does not find it as an unexplained exception. `app/src/RunPanel.tsx` draws exactly one solid fill: the control
-that starts a paid identification run. **The screen around it draws none**. `Runs.css` says so in its own comment, because a box picker with thirteen chips defines a screen with more than one answer. It satisfies the rule literally rather than by argument. The button **does not exist** until the free preflight has answered. At the moment it is drawn, the card count and the estimate are on screen directly above it. The only remaining action is to spend or not to. Every other control on that panel is an outline, including all three free steps. This is because a free re-runnable step is never the only thing to do.
+**The run's spend button is a solid fill** (D33). It is in `app/src/RunsComposer.tsx`, in Review's
+runs sheet. The button **does not exist** until the free preflight has answered. At the moment it is
+drawn, the card count and the estimate are on screen directly above it. The only remaining action is
+to spend or not to. `app/src/RunPanel.tsx` fills `Fetch from TCGplayer` and the link to Pricing.
 
 **Absent, not disabled, and that distinction is the load-bearing half.** A disabled button is one attribute away from being pressable. That attribute is what a later refactor removes without noticing. An element that is not rendered has to be deliberately re-added.
 `app/tests/run-panel.spec.ts` asserts the absence rather than the disablement for exactly
@@ -851,33 +856,16 @@ sentence is drawn before the press and repeated in the receipt.
 **The panel is NOT folded, and none of the Fulfillment floors reach it.** It is an owner
 surface at the 4–16 end of the scale. This paragraph used to argue the fold on `BoxOps`' measured grounds: ~250px, reached once a box. That sits above the card detail on the screen whose question is *where is this card*. The owner overruled it. Box and run keep their buttons in place, with no click-in function. D33 carries the argument.
 
-**What replaces the fold's saving is the panel's own MEASURE, and this sentence has now been
-rewritten three times.** It first read *the ROW*: `.browse-boxrun` put the run panel and `BoxOps` side by side at `1fr 1fr` beneath the card. So the pair cost one panel's height instead of two.
-Then the pair stood in a third COLUMN beside the card, where it cost the card's column nothing at
-all. Then the BOX left that column for the walk's. It did so because the left column IS the box, and the panel was re-listing sections the walk already draws (D38).
+**`#/inventory` has no run strip.** That screen's question is *where is this card*, and a run panel
+there pushes the card's own copies down the page (D39).
 
-**Then the column itself went (2026-08-26), and the reason is the one axis none of the three
-rewrites had checked.** A grid row is as tall as its tallest cell. This panel shared row 1 with the card, while the card's own copies were row 2. So the copies began wherever the console ended: y=938 with it closed and **y=1599 with a run picked**. That left 1039px of white below the card on a 2214px page. The answer to *where is this card* was positioned by a panel about something else, at an
-unbounded height. The panel became the last row of the content column, at the full width. It drew **625px closed against 799** and **1143px open against 1461**. There was no code change, because 1024px unwraps its head, its notes and its free steps.
+**`#/runs` redirects to Review, where runs draw in a sheet** (D291).
 
-**AND THEN THE PANEL LEFT THE SCREEN (D39, 2026-08-29), WHICH IS WHERE FOUR RELOCATIONS INSIDE
-ONE ROUTE WERE ALWAYS HEADED.** The owner gave the pipeline `#/runs`. Every measurement above stands as evidence about the days it was taken, and none of it is rewritten. What it adds up to is the finding. The tallest thing this product draws was being fitted into a column whose question is *where is this card*. Each fix moved it somewhere that was better on one axis. What
-remains here is `BoxRuns`: one row saying whether anything is running over this box, and the
-control that hands a carried selection over. **It must never become two rows**, for the reason
-the whole sequence above documents.
+**Step titles take the section rank, not a second page title.** Controls sit at the kit's own
+`--bn-control-h`.
 
-**AND ON 2026-08-29 IT MOVED AGAIN, TO THE HEADER ROW, WHICH IS THIS FILE'S OWN RULE APPLIED TO
-IT (D38).** The page-chrome section above says the title "shares a line with the screen's controls
-and counts" and that "the first row of real content sits within 150px of the top of the viewport".
-A box's run state and a link to `#/runs` are a count and a control. In the content column, that line was missing this file's floor by 1014-1422px. Its y was set by the copy count and by whether the claims editor happened to be open. It was measured at 1164 on a six-copy card and 1572 on an eleven-copy one. In the header it is at y=62 on every card. The never-two-rows rule stops being a promise and becomes structural: on a shared line it cannot wrap without moving the whole page. So `BoxRuns.css` sets `flex-wrap: nowrap` there and says why.
-
-**One rule of this section moved with it and one did not.** `#/runs` is a route of its own. It takes the kit's page chrome like every other owner screen: `.bn-page` and `PageHeader`, with the scope and the controls on the title row. That is where the four published numbers this file used to carry went (16px, a 20px title, a one-line lede, first content inside 150px); see
-"Layout, density, and the widths this was drawn at" above for what replaced them and what that
-cost. The density paragraph below is unchanged and still describes the panel.
-
-**The density this section describes is kept and is no longer forced.** Step titles at the section rank rather than a second page title. Controls sit at the kit's own `--bn-control-h` rather than a height this screen invents. All of it was right on its own terms, and none of it was caused only by a 370px track.
-
-**Nothing folds, which is the half the owner ruled on.** No disclosure, no cap, no internal scroller. Every step head and note draws in every state. The spend button is still absent rather than disabled until its preflight has answered. What changed is reading order. `app/tests/run-panel.spec.ts` asserts the ruling as an absence: `<details>` and `<summary>` at zero inside the panel. That is the one form of it no future relocation can quietly falsify.
+**The run panel folds the run's files behind `Files`** (UX-020), and each step opens on its head.
+The spend button is still absent rather than disabled until its preflight has answered.
 
 **Reason codes: Review shows the human reason, and the code is on hover in the queue list**
 (D196). The pipeline defines named strings, and the screen labels every live one. Six come from the variant ladder in
