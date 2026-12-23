@@ -661,9 +661,15 @@ for (const size of SIZES) {
     })
 
     test('with room on neither side, the card still covers neither its row nor the Send bar', async ({ page }) => {
-      await setViewport(page, { width: size.width, height: 600 })
+      const h = await cardHeight(page)
+      /* A short viewport where the whole card fits neither side of the row, and one with a smaller chart fits below it. */
+      await setViewport(page, { width: size.width, height: 660 })
       await settleMotion(page)
       await putRowAt(page, ROW, 260)
+      const at = await boxOf(listRow(page, ROW))
+      const bar = await boxOf(barOf(page))
+      expect(at.y - (bar.y + bar.height) - 2 * GAP_PX, 'the whole card does not fit above the row').toBeLessThan(h)
+      expect(660 - (at.y + at.height) - 2 * GAP_PX, 'the whole card does not fit below the row').toBeLessThan(h)
       await listPrice(page, ROW).focus()
       await expect(card(page)).toHaveAttribute('data-mode', 'focus')
       const c = await boxOf(card(page))
@@ -982,6 +988,8 @@ test.describe('#/pricing card reads', () => {
 test.describe('#/pricing card words', () => {
   const refuse = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
   const SALES_UNREAD = /sales?[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales?/i
+  /* What any route answers when every request slot is taken. `price-facts` swallows a store it cannot read, so this is a failure it can send. */
+  const busy = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_busy', message: 'The server is busy. Nothing was read or written. Try again in a moment.' } }) }
   const factsOf = (route: Route) =>
     route.fulfill({
       status: 200,
@@ -1035,7 +1043,7 @@ test.describe('#/pricing card words', () => {
     let asked = 0
     await page.route(/\/pipeline\/price-facts/, (route) => {
       asked += 1
-      return failing ? route.fulfill(refuse) : factsOf(route)
+      return failing ? route.fulfill(busy) : factsOf(route)
     })
     await openCard(page)
     await expect.poll(() => asked).toBeGreaterThan(0)

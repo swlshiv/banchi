@@ -440,7 +440,7 @@ test.describe('#/product — the per-product view', () => {
     let failing = true
     await page.route(/\/pipeline\/price-facts/, (route) =>
       failing
-        ? refuse(route, 503, 'store_unavailable', 'The store could not be read.')
+        ? refuse(route, 503, 'server_busy', 'The server is busy. Nothing was read or written. Try again in a moment.')
         : json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: { market: '7.77', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
     )
     await page.goto(VIEW_ROUTE)
