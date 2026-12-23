@@ -61,7 +61,10 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   not yet ticked, in its group's own start. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
-  that no run holds. One typed on a card a run holds is saved with that card. So D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
+  that no run holds. One typed on a card a run holds is saved with that card. A later visit draws it in the field and
+  sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. So
+  a price typed over a ticked box forgets the tick. A saved price that is TCGplayer's or the suggestion's changes
+  nothing. So D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
   lapses by price drift and never by a clock. A new copy of a listed card that shows the suggestion takes
   the same kept tick. Not covered: the tick on a new copy under Needs you with no suggestion to hold it against,
   which is still held for the visit.
@@ -72,7 +75,8 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
 ## 3. Groups, top to bottom
 
 1. **Needs you.** No market price, a move past the cap, or a card at or above the value line.
-2. **Suggested changes.** Live listings with a suggestion inside the cap, ticked by default.
+2. **Suggested changes.** Live listings with a suggestion inside the cap, ticked by default (section 2 names the
+   saved price that starts one unticked).
 3. **Going at the rule.** Everything else. It is still on screen, and each row shows its source.
 
 ## 4. Data each trigger reads

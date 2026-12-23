@@ -481,7 +481,8 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
  *  (sent at the fresh one), and a suggestion left out because it changed further or is gone. The sentence counts and the fold
  *  names (`PricesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
  *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both kinds of left-out row: a
- *  Needs-you row is unticked, a Suggested row is ticked again by default at its new price. */
+ *  Needs-you row is unticked, a Suggested row is ticked again by default at its new price unless a saved price
+ *  stands in its field. */
 function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
