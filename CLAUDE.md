@@ -146,7 +146,7 @@ whole repo:
 - One session has full purview over Banchi work: `local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4`. When it needs something that another
   Banchi session is on, it says what that session lands and what it takes over. It is expected to do nearly all of the work itself.
 - When compacting, also keep the fixture schema facts.
-- The session that merges or closes a lane's PR archives that lane, never itself, once it is idle, without asking the owner. A lane that merged its own PR is archived by whoever started it (claude-settings decision `session-tiers`, the session roles).
+- Archive a finished lane with no ask of the owner. Who archives it: claude-settings decision `session-tiers`, Archive.
 
 ### Writing a brief
 
