@@ -1,0 +1,1 @@
+- strip-press-lands-on-sold-row: In `app/src/OrdersWalkPane.tsx` `WalkStrip`, after a spare copy is sold every take can read picked while the card does not tick. A strip press then lands on the first row, which may be sold although unsold copies remain.

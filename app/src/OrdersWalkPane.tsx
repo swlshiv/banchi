@@ -1380,6 +1380,13 @@ function allTakeLinesOf(sections: readonly WalkSection[]): WalkTakeLine[] {
   return sections.flatMap((section) => takeLinesOf(section.rows))
 }
 
+/** One card (one SKU) across every section: its takes, in the order the walk first meets them. */
+function cardLinesOf(lines: readonly WalkTakeLine[]): WalkTakeLine[][] {
+  const bySku = new Map<string, WalkTakeLine[]>()
+  for (const line of lines) bySku.set(line.take.sku, [...(bySku.get(line.take.sku) ?? []), line])
+  return [...bySku.values()]
+}
+
 /** Who a take is for, in words: the buyers' names, once each. */
 export function takeBuyers(take: WalkPlanTake): string {
   const names: string[] = []
@@ -1599,35 +1606,42 @@ export function RowAction({ walk, copy, take, hint }: { readonly walk: OrderWalk
 /* ------------------------------------------------------------- design pass C: the strip */
 
 /** The open buyer's whole order as one strip of
- *  photographs above Inventory's hero, in the walk's order. A press shows that card in the hero.
- *  A picked card is ticked. What no box holds closes the strip as one count. The cards themselves are
+ *  photographs above Inventory's hero, one per card (SKU), in the walk's order. A press shows the card's first
+ *  section that still has a copy to pick. A card is ticked once as many copies are sold as every section wants. What no box holds closes the strip as one count. The cards themselves are
  *  `OrdersMissing.tsx`'s.
  *
  *  `holds` draws the strip and the count's space before there is anything to count (D313): in a walk of
  *  several orders, a sale to one can leave another's line short. */
 export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWalk; readonly notInBoxes: number; readonly holds: boolean }) {
-  const lines = allTakeLinesOf(walk.sections)
-  if (lines.length < 2 && notInBoxes === 0 && !(holds && lines.length > 0)) return null
+  const cards = cardLinesOf(allTakeLinesOf(walk.sections))
+  if (cards.length < 2 && notInBoxes === 0 && !(holds && cards.length > 0)) return null
   return (
     <div className="orders-strip" aria-label="Every card in this order">
       <ol className="orders-strip-row">
-        {lines.map((line) => {
+        {cards.map((lines) => {
+          const line = lines[0]!
           const first = line.rows[0]
           const name = line.take.name ?? 'Not Identified Yet'
-          const done = pickedAllOf(line, walk.soldKeys, walk.homedKeys)
-          const current = line.rows.some((row) => row.rowKey === walk.current)
+          const wanted = lines.reduce((sum, one) => sum + one.take.wanted, 0)
+          /* EVERY TAKE LISTS EVERY COPY ON HAND (D212), so the sold ones are collected as a set: adding up each take's
+             picked figure would count one sold spare once per take. */
+          const sold = new Set(lines.flatMap((one) => one.take.copies).filter((copy) => walk.soldKeys.has(copy.key)).map((copy) => copy.key))
+          const done = sold.size >= wanted
+          const current = lines.some((one) => one.rows.some((row) => row.rowKey === walk.current))
+          const unpicked = lines.find((one) => !pickedAllOf(one, walk.soldKeys, walk.homedKeys))
+          const target = unpicked === undefined ? first : firstUnsoldRowOf(unpicked.rows, walk.soldKeys)
           /* THE PANE'S OWN LOOKUP: a card the inventory read has not answered draws no photograph, a pooled
              copy never does (D24, opsec). */
           const place = first === undefined ? null : (walk.facts.get(first.copy.key) ?? first.copy.place)
           const card = place === null ? null : (walk.rawCards.get(`${place.box}/${place.index}`) ?? null)
           return (
-            <li key={line.takeKey}>
+            <li key={line.take.sku}>
               <button
                 type="button"
                 className={['orders-strip-card', current ? 'is-current' : '', done ? 'is-done' : ''].filter(Boolean).join(' ')}
                 aria-current={current ? 'true' : undefined}
                 title={name}
-                onClick={() => first !== undefined && walk.select(first.rowKey)}
+                onClick={() => target !== undefined && walk.select(target.rowKey)}
               >
                 {/* THE STOCK IMAGE (D301), falling back to the owner's photograph on a join miss or a load failure. */}
                 <CardThumb
@@ -1636,7 +1650,7 @@ export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWal
                   alt={name}
                   size="md"
                 />
-                <span className="orders-strip-count">{done ? <Icon name="check" size={12} /> : null}{line.take.wanted}</span>
+                <span className="orders-strip-count">{done ? <Icon name="check" size={12} /> : null}{wanted}</span>
               </button>
             </li>
           )

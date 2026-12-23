@@ -1145,6 +1145,21 @@ CHECKS = (
         "governed_by": ("D18",),
     },
     {
+        "target": "cloud-setup-selftest",
+        "shard": "guards-1",
+        "runs": "bash scripts/cloud-setup-selftest.sh",
+        "asserts": "scripts/worktree-guard.sh run in a throwaway primary clone, with npm and "
+                   "python3.12 stubbed: with CLAUDE_CODE_REMOTE=true it installs the Python and "
+                   "app packages once and arms the git hooks, and a failed download still exits "
+                   "0. Without it, as on the owner's Mac, it installs and arms nothing.",
+        "needs": ("python3", "bash", "git"),
+        "writes": "three throwaway clones, all under `mktemp -d`.",
+        "commit_path": False,
+        "why_off_commit_path": "D18 — it writes temp repos.",
+        "gates": True,
+        "governed_by": ("D18", "D257"),
+    },
+    {
         "target": "session-teardown-selftest",
         "shard": "guards-1",
         "runs": "bash scripts/session-teardown-selftest.sh",
