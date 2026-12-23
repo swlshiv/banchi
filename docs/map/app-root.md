@@ -6,7 +6,7 @@ The app's build, dev-server and test-runner setup.
 
 - `app/checkoutIdentity.ts` — A reused dev server must name this checkout.
   - Decisions: `D261`, `D43`
-- `app/demoSplit.ts` — The demo build's split of the recorded responses (DEBT84): a Vite plugin loaded only when `VITE_DEMO=1`, writing `demo-data/` beside the app, one file per small route family or per large response, and an index of key to file.
+- `app/demoSplit.ts` — The demo build's split of the recorded responses (DEBT84): a Vite plugin loaded only when `VITE_DEMO=1`, writing `demo-data/` beside the app, one file per small route family or per large response, and an index of key to file. Under `npm run dev` it answers the same files from memory.
   - Decisions: `D172`
 - `app/design-check-reporter.ts` — THE VERDICT, AS ONE SMALL FILE.
   - Decisions: `D43`, `D16`

@@ -132,6 +132,10 @@ resolve against `import.meta.env.BASE_URL`, so `DEMO_BASE` moves them. A key the
 reads first. It also journals each card move. The journal replays over any file that lands later,
 so a document fetched after a sale shows the sale.
 
+The dev server answers the same names from memory, so `VITE_DEMO=1 npm --prefix app run dev` shows
+the demo after `make demo-mirror-install`. It splits on the first ask, so restart it after a new install.
+`app/tests/unit/demo-dev-data.unit.ts` starts that command and fails when it has no data.
+
 Measured, with the split: Home's first load is 8.32 MB decoded (it was 87.9 MB), under
 `HOME_FIRST_LOAD_BUDGET_BYTES` (8.5 MiB) in `app/tests/demo-coverage.spec.ts`. The budget sits just above
 that measurement, so lower it and never raise it. Of the 8.32 MB, the app shell
