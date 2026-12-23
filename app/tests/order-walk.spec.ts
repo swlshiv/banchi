@@ -227,7 +227,8 @@ function pullResult(over: Partial<PullResult> = {}, targets: readonly PullTarget
   }
 }
 
-function oneOpenOrder(notInBoxes = 2): OrdersPayload {
+/** `owed` is what the two-copy line still owes: 1 once one of its copies is sold. */
+function oneOpenOrder(notInBoxes = 2, owed = 2): OrdersPayload {
   return payloadOf(
     [order({ wanted: 2 })],
     [
@@ -236,7 +237,7 @@ function oneOpenOrder(notInBoxes = 2): OrdersPayload {
         number: ORDER_NUMBER,
         complete: false,
         outstanding: notInBoxes,
-        lines: [line({ wanted: 2, owed: 2, fulfilled: 0, outstanding: notInBoxes, on_hand: 2, picks: [pick(), pick({ index: 22 })] })],
+        lines: [line({ wanted: 2, owed, fulfilled: 2 - owed, outstanding: notInBoxes, on_hand: owed, picks: [pick(), pick({ index: 22 })].slice(2 - owed) })],
       },
     ],
   )
@@ -1671,7 +1672,8 @@ test('once nothing is owed, a return read still moves the card numbers', async (
       if (sold) return walkPlanOf([])
       return walkPlanOf([reachedStop(1, [['a', 21, 14], ['b', 22, 15]], 34)])
     },
-    cards: () => (elsewhere ? { '3/22': { ...WALK_CARD, index: 22, cid: CID_B, capture_id: CID_B, place: cardPlace(13, 32, 22) } } : { '3/21': WALK_CARD }),
+    cards: (): Record<string, object> =>
+      elsewhere ? { '3/22': { ...WALK_CARD, index: 22, cid: CID_B, capture_id: CID_B, place: cardPlace(13, 32, 22) } } : { '3/21': WALK_CARD },
     refreshed: renumbered,
     onPull: () => {
       sold = true
@@ -1690,13 +1692,22 @@ test('once nothing is owed, a return read still moves the card numbers', async (
 })
 
 test('a sale taken back on another screen raises what is owed again', async ({ page }) => {
-  // No Undo is pressed here: the answer lists the sold copy again.
-  const wire = await open(page, { plan: renumberPlan(), refreshed: renumbered })
+  // No Undo is pressed here: the answers list the sold copy, and its owed figure, again.
+  let sold = false
+  const wire = await open(page, {
+    plan: renumberPlan(),
+    orders: () => oneOpenOrder(2, sold ? 1 : 2),
+    refreshed: renumbered,
+    onPull: () => {
+      sold = true
+    },
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(rows.nth(0).getByRole('button', { name: /^Undo/ }), 'the sale has landed').toBeEnabled()
-  await expect(pickChip(page)).toHaveText('Pick 1')
+  await expect(pickChip(page), 'one copy is owed after the sale').toHaveText('Pick 1')
 
+  sold = false
   await returnRead(page)
   await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ }), 'the copy is offered for sale again').toBeVisible()
   await expect(pickChip(page), 'both copies are owed again').toHaveText('Pick 2')
