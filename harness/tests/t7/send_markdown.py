@@ -7896,7 +7896,9 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
             portal[mode] = value
             checks.equal(
-                _route_refusal(lambda: send_routes.do_markdown_send(directory.name, {"confirm": True})),
+                _route_refusal(
+                    lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True})
+                ),
                 "send_rolled_back",
                 f"A MARK-DOWN WHERE {label.upper()} is refused as the listing send refuses it",
             )
@@ -8058,7 +8060,12 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
         book.sub_threshold = "floor"
         book.answers["999999"] = corpus.Answer(value="1,50", at=master.now())
         book.write()
-        command(checks, "emit", str(run_dir.directory))
+        _, caught = attempt(lambda run_dir=run_dir: command(checks, "emit", str(run_dir.directory)))
+        checks.equal(
+            None if caught is None else f"{type(caught).__name__}: {caught}",
+            None,
+            "a bad answer on a card outside the run does not stop the run",
+        )
 
     # --------------------------------------------- the outcome of a send with no answer
     for label, failing, staged in (
@@ -8070,7 +8077,7 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
             portal["fail"] = failing
             refused = _refusal_text_route(
-                lambda: send_routes.do_markdown_send(directory.name, {"confirm": True})
+                lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True})
             )
             code, text = refused or ("answered", "")
             checks.equal(code, "send_unknown", f"{label}: the outcome is unknown")

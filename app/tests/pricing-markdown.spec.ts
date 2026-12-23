@@ -1728,11 +1728,16 @@ test('a batch left out of the list says why', async ({ page }) => {
   expect(await outsideList(page), 'the reason is there to read').toContain('deleted and used again')
 })
 
+/* THE FIELD TAKES DIGITS AND ONE DOT ONLY, so a bare dot is the text a person can leave in it that is no price. */
 test('text that is not a price is not saved from the field', async ({ page }) => {
   const wire = await open(page, { skus: TWO() })
-  await typePrice(page, 0, '1,5o')
+  await typePrice(page, 0, '.')
   await typePrice(page, 1, '4.00')
-  await expect.poll(() => JSON.stringify(wire.filter((row) => row.method === 'PUT').map((row) => row.body))).toContain('4.00')
-  expect(JSON.stringify(wire.filter((row) => row.method === 'PUT').map((row) => row.body)), 'the save carries no text').not.toContain('1,5o')
-  await expect(page.locator('.pricing-input').first(), 'the field does not keep it').not.toHaveValue('1,5o')
+  const saved = () =>
+    wire
+      .filter((row) => row.method === 'PUT')
+      .map((row) => (row.body as { corpus: { skus: Record<string, { value?: string }> } }).corpus.skus)
+  await expect.poll(() => saved().some((skus) => skus['8608464']?.value === '4.00'), { message: 'the second price is saved' }).toBe(true)
+  expect(saved().map((skus) => skus['8608859']?.value), 'no save carries the dot').not.toContain('.')
+  await expect(page.locator('.pricing-input').first(), 'the field does not keep it').not.toHaveValue('.')
 })
