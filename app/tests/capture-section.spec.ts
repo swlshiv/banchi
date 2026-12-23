@@ -1902,13 +1902,14 @@ test.describe('Background Match', () => {
     const wire = await open(page, { boxes: [], holdSweep: true, bare: true })
     await expect(row(page)).toBeVisible()
     await expect(row(page)).toBeDisabled()
-    const before = (await row(page).boundingBox())!
+    await settleMotion(page) // the Rig panel rises as it mounts, and a box read on a moving row is off by a float step
+    const before = await boxOf(row(page))
     wire.releaseSweep()
     await expect(row(page)).toBeEnabled()
     await expect(row(page)).toContainText('Off')
     await expect(row(page)).toHaveAttribute('aria-checked', 'false')
-    // Whole pixels: the box reads sub-pixel floats (31.99994 vs 32.00012), so an exact toBe flakes.
-    expect((await row(page).boundingBox())!.height, 'the row changed height when the state arrived').toBeCloseTo(before.height, 0)
+    await settleMotion(page)
+    expect((await boxOf(row(page))).height, 'the row changed height when the state arrived').toBe(before.height)
   })
 
   test('a press calls PUT with the flipped state and shows it', async ({ page }) => {

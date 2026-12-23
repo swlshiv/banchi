@@ -19,8 +19,8 @@
  * one press (Mark sold / Undo) `CardLocations`'s own `renderAction` slot calls per copy.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CardThumb, Icon, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
-import { toast } from './kit/toast'
+import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
+import { dismissToast, toast } from './kit/toast'
 import { sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel } from './orderView'
 import { SectionTitle } from './SectionTitle'
@@ -371,6 +371,8 @@ type Receipt = {
   readonly place: string
   readonly orderKey: string
   readonly sku: string
+  /** Kept here, so a reversal never needs the plan: a failed read may have dropped it. */
+  readonly name: string
   readonly phase: 'queued' | 'sending' | 'recorded' | 'undoQueued' | 'undoing' | 'elsewhere' | 'spent'
 }
 
@@ -466,6 +468,7 @@ const receiptOf = (sale: LineSale): Receipt => ({
   place: sale.place,
   orderKey: sale.orderKey,
   sku: sale.sku,
+  name: sale.name,
   phase: phaseOf(sale),
 })
 
@@ -749,12 +752,16 @@ function unansweredOf(receipts: ReadonlyMap<string, Receipt>, sku: string): Map<
 
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
+/** A plan and the key set it was read for, held as one value so neither can move without the other. */
+type ReadPlan = { readonly sig: string; readonly plan: WalkPlan }
+
 /** THE WALK, OVER THE UNION `#/orders`' rail hands it — the selected order plus every ticked
  *  one, re-solved every time that set changes (§13: "each tick re-plans"). There is no frozen
  *  pass any more (§13 supersedes §8/§12's "Start"): selecting an order starts its walk at once,
  *  the same as clicking a box opens it, so the plan is simply a live read of the current
- *  selection — `POST /orders/walk-plan` fetched again whenever the KEY SET changes, never on a
- *  press. */
+ *  selection — `POST /orders/walk-plan` fetched again whenever the KEY SET changes, and once
+ *  more on a return. A press that leaves the key set as it is reads it only after a failed read:
+ *  Try Again, or a buyer already walked pressed again (`Orders.tsx`'s `select`). */
 export function useOrderWalk({
   walkedKeys,
   ordersByKey,
@@ -776,12 +783,13 @@ export function useOrderWalk({
      answer drew another buyer's card with an active Mark sold (the re-review, round 3). */
   const currentSig = useRef(keysSig)
   currentSig.current = keysSig
-  const [plan, setPlan] = useState<WalkPlan | null>(null)
+  const [read, setRead] = useState<ReadPlan | null>(null)
+  const plan = read?.plan ?? null
   /* THE PLAN NOW HELD, kept current in the turn a write's answer patches it (`applyOwed`), so a read landing a frame later
      still sees the figure. `writes` counts the answers of the line's writes, and `answeredAt` records which answer
      last set each order's owed figure, so a plan read issued before that answer never overwrites it. */
-  const planNow = useRef<WalkPlan | null>(plan)
-  planNow.current = plan
+  const planNow = useRef<ReadPlan | null>(read)
+  planNow.current = read
   const writes = useRef(0)
   const answeredAt = useRef(new Map<string, number>())
   const [loading, setLoading] = useState(false)
@@ -799,40 +807,67 @@ export function useOrderWalk({
     }
   }, [])
 
+  /* "STILL BEING READ" LEAVES WHEN THE READ SETTLES. It is false from then on, and a refusal stands over the press it
+     names until it is dismissed. A read that failed says so in the card panel. */
+  const notReady = useRef<number[]>([])
+  useEffect(() => {
+    if (settledSig !== keysSig) return
+    for (const id of notReady.current.splice(0)) dismissToast(id)
+  }, [settledSig, keysSig])
+
+  /** A read that answered. The plan is for `sig`, and `sig` is the key set walked now. */
+  const land = (sig: string, answer: WalkPlan, issued: number) => {
+    const held = planNow.current
+    const got = keepNewerOwed(answer, held?.plan ?? null, answeredAt.current, issued)
+    /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
+    if (held === null || held.sig !== sig || JSON.stringify(got) !== JSON.stringify(held.plan)) {
+      planNow.current = { sig, plan: got }
+      setRead(planNow.current)
+    }
+    setFailure(null)
+    setSettledSig(sig)
+    setLoading(false)
+  }
+
+  /* TRY AGAIN reads the same key set once more. A read that starts keeps the failure drawn until it answers. */
+  const [attempt, setAttempt] = useState(0)
+
   useEffect(() => {
     if (walkedKeys.size === 0) {
-      setPlan(null)
+      planNow.current = null
+      setRead(null)
       setLoading(false)
       setFailure(null)
       setSettledSig('')
       return
     }
     setLoading(true)
-    setFailure(null)
     const asked = keysSig
     const issued = writes.current
     const current = () => live.current && currentSig.current === asked
     walkPlan([...walkedKeys])
       .then((got) => {
-        if (current()) setPlan(keepNewerOwed(got, planNow.current, answeredAt.current, issued))
+        if (current()) land(asked, got, issued)
       })
       .catch((err) => {
-        if (current()) setFailure(describeFailure(err))
-      })
-      .finally(() => {
-        if (current()) {
-          setLoading(false)
-          setSettledSig(asked)
+        if (!current()) return
+        /* A FAILED READ OF A NEW KEY SET LEAVES NO PLAN: the old one is another buyer's, and nothing may be sold from it.
+           A failed re-read of the SAME key set keeps the plan read for it. */
+        if (planNow.current?.sig === asked) setFailure(null)
+        else {
+          planNow.current = null
+          setRead(null)
+          setFailure(describeFailure(err))
         }
+        setSettledSig(asked)
+        setLoading(false)
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keysSig])
+  }, [keysSig, attempt])
 
   /* THE RETURN READ: once when the window regains focus or the tab becomes visible, never a poll. A real return
      fires both events, so a 300ms debounce makes them one read. It is silent (no `loading`, no dim) and keeps
      the held plan when the answer is identical, so a re-read never moves the list (D313). */
-  const planJson = useRef('')
-  planJson.current = plan === null ? '' : JSON.stringify(plan)
   useEffect(() => {
     if (walkedKeys.size === 0) return
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -843,10 +878,8 @@ export function useOrderWalk({
         const asked = keysSig
         const issued = writes.current
         walkPlan([...walkedKeys])
-          .then((read) => {
-            if (!live.current || currentSig.current !== asked) return
-            const got = keepNewerOwed(read, planNow.current, answeredAt.current, issued)
-            if (JSON.stringify(got) !== planJson.current) setPlan(got)
+          .then((got) => {
+            if (live.current && currentSig.current === asked) land(asked, got, issued)
           })
           .catch(() => {
             /* A failed return read leaves the plan held: the walk is stale, not dark. */
@@ -1009,8 +1042,8 @@ export function useOrderWalk({
    *  already sold here — `OrdersWalk.tsx`'s own `staleAfter`, restated over the flat
    *  `rows` this file keeps instead of a `RowState` map per take. */
   const staleAfter = (box: number, pressedKey: string): PullRefresh[] => {
-    const held = planNow.current
-    if (held === null) return []
+    const held = planNow.current?.plan
+    if (held === undefined) return []
     const out: PullRefresh[] = []
     const seen = new Set<string>()
     for (const stop of held.stops) {
@@ -1029,7 +1062,7 @@ export function useOrderWalk({
 
   /** THE PLACE LABEL A COPY'S ROW DRAWS NOW: the place the first sale's answer gave it (`facts`), else the plan's own. */
   const rowPlaceOf = (copyKey: string): string | null => {
-    for (const stop of planNow.current?.stops ?? []) {
+    for (const stop of planNow.current?.plan.stops ?? []) {
       for (const take of stop.takes) {
         const copy = take.copies.find((candidate) => candidate.key === copyKey)
         if (copy !== undefined) return (factsNow.current.get(copyKey) ?? copy.place).label
@@ -1085,12 +1118,12 @@ export function useOrderWalk({
     answeredAt.current.set(owedKeyOf(note.sku, note.orderKey), writes.current)
     const held = planNow.current
     if (held === null) return
-    const was = owedOf(held, note.sku, note.orderKey)
+    const was = owedOf(held.plan, note.sku, note.orderKey)
     if (was === null) return
-    const next = withOwed(held, note.sku, note.orderKey, note.owed ?? Math.max(0, was + note.delta))
-    if (next === held) return
-    planNow.current = next
-    setPlan(next)
+    const next = withOwed(held.plan, note.sku, note.orderKey, note.owed ?? Math.max(0, was + note.delta))
+    if (next === held.plan) return
+    planNow.current = { sig: held.sig, plan: next }
+    setRead(planNow.current)
   }
 
   const patchReceipt = (copyKey: string, patch: Partial<Receipt>) => {
@@ -1121,6 +1154,16 @@ export function useOrderWalk({
        anchor for a press that names no take, and never for a copy the walk column does not draw. */
     const take = forTake ?? currentRow?.take
     if (take === undefined) return
+    /* THE PLAN'S OWN KEY SET MUST BE THE ONE WALKED NOW. A press that reaches a held frame (the phone's card sheet is
+       not inert) would sell for a buyer who is no longer chosen. A sale already in the line still goes out. */
+    if (planNow.current?.sig !== currentSig.current) {
+      notReady.current.push(toast({
+        kind: 'refusal',
+        title: `Not marked sold: ${take.name ?? take.sku}`,
+        body: 'The cards to pick are still being read. Press Mark Sold again once they show.',
+      }))
+      return
+    }
     const order = pickOrderFor(take, ordersByKey, unansweredOf(receiptsRef.current, take.sku))
     if (order === null) {
       /* D171: a refusal that reaches nobody did not happen. The plan may be behind a snapshot
@@ -1181,15 +1224,10 @@ export function useOrderWalk({
 
   /** A recorded sale joins the line for its reversal. */
   const queueReversal = (copyKey: string, receipt: Receipt) => {
-    /* THE NAME COMES FROM THE PLAN'S TAKES, NOT FROM `rows`: `rows` holds only the copies at a stop, and
-       a sold spare (`here: false`) has no row there, so keying the lookup on it made its Undo a no-op. */
-    const named = plan?.stops.flatMap((stop) => stop.takes).find((take) => take.sku === receipt.sku)
-    if (named === undefined) return
     /* A RECORDED SALE JOINS THE LINE FOR ITS REVERSAL, so the reversal waits behind every write already in it. */
     lineSales.set(copyKey, {
       copyKey,
       ...receipt,
-      name: named.name ?? named.sku,
       undoAfter: false,
       gone: false,
       onUndo,
@@ -1224,9 +1262,13 @@ export function useOrderWalk({
     loading,
     keysSig,
     pending: keysSig !== settledSig,
-    /** The old plan stands, dimmed, while the new one is out: no key may act on it (D313). */
-    held: keysSig !== settledSig && plan !== null,
+    /** The old frame stands, dimmed, while the new plan is out: no key may act on it (D313). A failed read's frame too. */
+    held: keysSig !== settledSig && (plan !== null || failure !== null),
+    /** The read of the key set walked now failed, and there is no plan for it. */
     failure,
+    /** Try Again, and whether that read is out. */
+    retry: () => setAttempt((n) => n + 1),
+    retrying: loading && failure !== null && keysSig === settledSig,
     plan,
     rows,
     sections,
@@ -1411,6 +1453,67 @@ export function WalkGroupHead({
   )
 }
 
+const WALK_UNREAD = 'Could not read where the copies are'
+
+/** THE TWO ARROWS PAGE THROUGH THE PICKS (the keys ← and → do the same). `off` keeps the row's place and draws nothing. */
+export function PickNav({ walk, off }: { readonly walk: OrderWalk; readonly off?: boolean }) {
+  return (
+    <div className="orders-pick-nav" aria-hidden={off || undefined} inert={off} style={off ? { visibility: 'hidden' } : undefined}>
+      <IconButton icon="chevronLeft" label="Previous Pick" onClick={() => stepPickAndReveal(walk, -1)} />
+      <span className="orders-pick-keys" aria-hidden="true">
+        <Kbd>←</Kbd>
+        <Kbd>→</Kbd>
+      </span>
+      <IconButton icon="chevronRight" label="Next Pick" onClick={() => stepPickAndReveal(walk, 1)} />
+    </div>
+  )
+}
+
+/** THE CARD PANEL WHEN THE PLAN COULD NOT BE READ: nothing to sell, what happened, and Try Again. `arrows` says the
+ *  frame before drew the arrows' row, which then keeps its place and is not drawn. */
+export function WalkReadFailed({ walk, arrows }: { readonly walk: OrderWalk; readonly arrows: boolean }) {
+  /* A BUSY BUTTON IS DISABLED AND LOSES FOCUS. A press that had it hands it to the walk column, the skip link's
+     landing, when this panel goes. Never from the phone's sheet, and never off another control. */
+  const pressed = useRef(false)
+  useEffect(
+    () => () => {
+      if (!pressed.current) return
+      if (document.activeElement !== null && document.activeElement !== document.body) return
+      document.querySelector<HTMLElement>('.orders-walk')?.focus({ preventScroll: true })
+    },
+    [],
+  )
+  if (walk.failure === null) return null
+  return (
+    <>
+      <section className="bn-panel bn-panel-pad orders-pickfail">
+        <Notice
+          tone="warn"
+          title={WALK_UNREAD}
+          detail={walk.failure.message}
+          code={walk.failure.code}
+          action={
+            <Button
+              size="sm"
+              icon="refresh"
+              busy={walk.retrying}
+              disabled={walk.retrying}
+              aria-busy={walk.retrying ? 'true' : undefined}
+              onClick={(event) => {
+                pressed.current = event.currentTarget === document.activeElement && event.currentTarget.closest('.orders-cardcol') !== null
+                walk.retry()
+              }}
+            >
+              Try Again
+            </Button>
+          }
+        />
+      </section>
+      {arrows ? <PickNav walk={walk} off /> : null}
+    </>
+  )
+}
+
 /** THE WALK IS A PICK COUNT, NOT A LIST OF CHOSEN COPIES (D212, D279,
  *  UX-198). A row is one card in one section: where it is, what it is, how many to pick here of
  *  how many the walk's orders want, and, when the walk holds more than one buyer, for whom. The
@@ -1464,14 +1567,14 @@ export function WalkList({
     wasHiding.current = hideSold
   }, [hideSold, walk.keysSig, walk.sections, walk.soldKeys, walk.homedKeys])
 
-  if (walk.loading && walk.plan === null) {
+  if (walk.loading && walk.plan === null && walk.failure === null) {
     return (
       <Loading rows={4} label="Reading the walk" />
     )
   }
   if (walk.failure !== null) {
     return (
-      <Notice tone="warn" title="Could not read where the copies are">
+      <Notice tone="warn" title={WALK_UNREAD}>
         Pick a buyer again, or reload the page.
       </Notice>
     )
@@ -1607,7 +1710,31 @@ export function RowAction({ walk, copy, take, hint }: { readonly walk: OrderWalk
  *  several orders, a sale to one can leave another's line short. */
 export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWalk; readonly notInBoxes: number; readonly holds: boolean }) {
   const cards = cardLinesOf(allTakeLinesOf(walk.sections))
-  if (cards.length < 2 && notInBoxes === 0 && !(holds && cards.length > 0)) return null
+  const none = cards.length < 2 && notInBoxes === 0 && !(holds && cards.length > 0)
+  /* A FAILED READ KEEPS THE STRIP'S SIZE AND DRAWS NOTHING TO PRESS (D313). `shape` is what the last plan drew: no
+     strip, the count alone, or the thumbnails. With no plan before it, a failed read draws a strip only for a count. */
+  const shape = useRef<'none' | 'count' | 'thumbs' | null>(null)
+  if (walk.failure === null) shape.current = walk.plan === null ? null : none ? 'none' : cards.length > 0 ? 'thumbs' : 'count'
+  if (walk.failure !== null) {
+    const was = (shape.current ??= notInBoxes > 0 ? 'count' : 'none')
+    if (was === 'none') return null
+    const blank = notInBoxes === 0
+    return (
+      <div className="orders-strip" aria-hidden={blank || undefined} style={blank ? { visibility: 'hidden' } : undefined}>
+        <ol className="orders-strip-row" aria-hidden="true" style={{ visibility: 'hidden' }}>
+          {was === 'thumbs' ? (
+            <li>
+              <CardThumb src={null} alt="" size="md" pending className="orders-strip-blank" />
+            </li>
+          ) : null}
+        </ol>
+        <span className={blank ? 'orders-strip-missing is-held' : 'orders-strip-missing'}>
+          <Pill tone="warn" icon="box">{notInBoxes} not in boxes</Pill>
+        </span>
+      </div>
+    )
+  }
+  if (none) return null
   return (
     <div className="orders-strip" aria-label="Every card in this order">
       <ol className="orders-strip-row">
