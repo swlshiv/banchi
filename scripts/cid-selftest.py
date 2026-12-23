@@ -1092,6 +1092,44 @@ def case_a_reshoot_is_excused_by_a_recorded_digest_and_never_by_the_fact() -> No
     check(any("re-shot, and the `reshot` line records" in line for line in lines),
           "and the excuse names the recorded digest it came from")
 
+    def audit():
+        out: List[str] = []
+        rc = cmd_cards.run(
+            type("A", (), {"cards_action": "audit", "verbose": True})(), out.append
+        )
+        return rc, out
+
+    def rewrite_reshot(change) -> str:
+        """Change the `reshot` line's payload, and hand back what it held before."""
+        conn = sqlite3.connect(str(home / "inventory" / "store.sqlite"), isolation_level=None)
+        (rowid, before), = conn.execute(
+            "SELECT id, payload FROM events WHERE event = 'reshot'").fetchall()
+        payload = json.loads(before)
+        change(payload)
+        conn.execute("UPDATE events SET payload = ? WHERE id = ?", (json.dumps(payload), rowid))
+        conn.close()
+        return before
+
+    # An old line records a digest and no `cid`: it is still found by its place.
+    whole = rewrite_reshot(lambda line: line.pop("cid", None))
+    code, lines = audit()
+    check(code == 0 and any("excused 1" in line for line in lines),
+          "control: an old `reshot` line with no cid still excuses the card at its own place")
+    rewrite_reshot(lambda line: line.update(json.loads(whole)))
+
+    # The card moves. The excuse is the card's, so it goes with the card.
+    from store.session import Store
+
+    capture_server.do_move_card(1, 1, {
+        "cid": name, "to_box": 2, "section": "1",
+        "layout_token": Store().read().inventory.layout_token(2),
+    })
+    code, lines = audit()
+    check(code == 0 and not any("MISMATCH (" in line for line in lines)
+          and any(line.split()[:1] == ["2/1"] and "re-shot" in line for line in lines),
+          "a re-shot card that was then moved is still excused by its recorded digest"
+          f" (exit {code}: {[line.strip() for line in lines if 'MISMATCH' in line or 'named ' in line]})")
+
     # NOW MUTATE THE RECORDED DIGEST AND THE AUDIT MUST GO RED. Without this the case proves
     # only that the audit is quiet, not that it is looking.
     conn = sqlite3.connect(str(home / "inventory" / "store.sqlite"), isolation_level=None)

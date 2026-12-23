@@ -3383,7 +3383,12 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
     document.getElementById('mk-check').hidden = true
     if (p.get('w') === '820' && window.innerWidth > 860) {
       var inner = new URLSearchParams(p); inner.delete('w')
-      main.innerHTML = '<iframe class="mk-frame" title="The page at 820 wide" height="' + (p.get('s') && p.get('s') !== 'all' ? 900 : 5200) + '" src="' + location.pathname.split('/').pop() + '#' + inner.toString() + '"></iframe>'
+      var frame = document.createElement('iframe')
+      frame.className = 'mk-frame'
+      frame.title = 'The page at 820 wide'
+      frame.height = p.get('s') && p.get('s') !== 'all' ? 900 : 5200
+      frame.src = '#' + inner.toString()
+      main.replaceChildren(frame)
       return
     }
     var want = p.get('s') || 'all'
