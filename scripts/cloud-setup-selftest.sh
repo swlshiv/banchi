@@ -152,7 +152,7 @@ start_session cloud
 check "the app step settles on the next start" npm_settled
 check "the next start installs the Python packages" test -e "$clone/.venv/.deps-stamp"
 check "and the app packages" test -f "$clone/app/node_modules/left-pad.js"
-touch -t 203001010000 "$clone/requirements.txt"
+touch -t 200001010000 "$clone/.venv/.deps-stamp"   # older than requirements.txt
 start_session cloud
 check "a changed requirements.txt is installed" called venv 3
 
