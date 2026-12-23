@@ -637,7 +637,7 @@ Fulfiller's is drawn inside `.bn-shell-main`, which is the viewport minus 236px 
 64px when the rail is collapsed. Those differ by 172px, wider than the gap between two ladder steps. So a `min-width: 1024px` fires in a 788px column and in a 960px one. It cannot tell them apart. `--bn-page-w` and `--bn-page-w-rows` are the caps; `@container` is the tier
 switch. The `breakpoints` row asks this as a QUESTION rather than blocking on it. It does so because whether a given rule is asking the wrong thing needs a reading of what it does.
 
-**None of this reaches `#/fulfillment`.** That view keeps the 24-64 end of the scale and every floor in the constraints table. Those floors win wherever the two could be read as disagreeing.
+**None of this reaches `#/fulfillment`.** Every floor in the constraints table holds there, and those floors win wherever the two could be read as disagreeing. Inside a control or a line, the view uses small spacing steps.
 
 ## The address is drawn, not printed
 
@@ -648,41 +648,40 @@ divider. They routinely disagree: a card reading `#51 of 53` draws hard right at
 and is `Card 1` of section 3 — the very front — at section scale. Both are true, and a person
 walking to a box needs the first to get near it and the second to land on it.
 
-**THE SECTION IS THE RULER AND THE BOX IS THE MARGIN NOTE, AND THAT ORDER WAS REVERSED ON
-2026-09-11** (D155, on the owner's praise of the box view's structure and ruling that the lens between the scales is noise). The section is a graduated 26px ruler with a fill and a pin that crosses it. Its own bounds are written inside its two ends. The box is an 8px strip of chips beneath it. The argument is resolution. At the 580px bar this screen draws, the box track is **1.45px a card**, and the mark's own footprint covers about 7.6 of them. The caption above it already says `#51 of 53 · 96% in` exactly. The section scale is 6.8 to 82.9px a card.
+**THE SECTION IS THE RULER AND THE BOX IS THE MARGIN NOTE** (D155, D260, D310). The box's
+numbered section strip sits above the card ruler, which marks the card with a filled cell, a centred
+pin, one number chip and ticks. The ruler's own bounds are written inside its two ends. The argument
+is resolution: across a whole box a card is a sliver, and across one section it can be landed on.
+The Fulfiller's bar draws the box strip alone.
 
-Three cues separate them, and none is a new color. The two are **26px against 8px**. A caret on the box chip indents the ruler beneath it. The ruler's caption opens with the section number where the box caption opens with `#`. Each scale keeps exactly one of the two ornaments. The ruler has graduations and no chips. The strip has chips and no graduations. So they cannot be confused at any width. The marker convention is the server's own `fraction`, so a card at the
-front of both sits at the front of both.
+Two cues separate the two scales, and neither is a new color. The ruler is taller than the strip
+(`app/src/PositionBar.css` holds the sizes). The ruler has graduations and one number chip at the
+pin; the strip has section chips. So the scales cannot be confused at
+any width. With the ruler, neither strip has a caption, and there is no caret. Without the ruler, the strip marks the server's
+`fraction`. With it, the strip's bar stands in the card's own section chip, and the ruler marks the
+center of the card's cell.
 
-**This paragraph said "8px against 16px" until that day, and the tree had shipped 12px since the
-rebrand.** `app/tests/inventory.spec.ts` carried the identical stale 16 in its own comment: two
-documents agreeing on a number neither of them read.
-
-**The section denominator says which kind it is** — `slots` for a settled divider, `so far`
-for the growing last section of an open box. That rule is D20's, argued there. It is repeated in the caption because the number is small and the operator is already at the right box. That is exactly when a silently switching denominator is easiest to miss.
+**A section states its count in cards**, with no `slots` or `so far`.
 
 **In an UNDECLARED box the two scales say the same thing, and that is the truth rather than a
-redundancy to design away** (2026-08-29, D10 amended). Such a box has one section — the box —
-so both tracks draw the same marker over the same denominator and both say `so far`. What they said before was worse: the section scale was measured against a divider at every 25th card that nobody had put in. So `Card 6 of 25 slots` was drawn under a box holding 133 cards and no dividers at all. Two tracks agreeing is a box nobody has divided yet; the second track
-earns its height the moment somebody presses `S`.
-
-**AND THIS PARAGRAPH WAS DESCRIBING SOMETHING THE CODE DID NOT DO, FROM THE DAY IT WAS WRITTEN
-UNTIL 2026-09-11** (D155). `PositionBar` gated the second scale on `spans.length > 1`. `spansOf` returns exactly ONE span for an undeclared box. So the box this paragraph is about drew one track, not two. The gate is deleted. It could not survive the flip in any case. With the ruler promoted, keeping it would have left the owner's largest undivided box drawing only the 8px strip. That is the biggest box on the smallest picture. The cost is
-real and is named in the entry: such a box now spends 26px saying one fact twice.
+redundancy to design away** (D10). Such a box has one section, the box, so both scales run over
+the same count. Two scales agreeing is a box nobody has divided yet; the second one earns its
+height the moment somebody presses `S`. The ruler is drawn for a single section too (D155), so
+such a box says one fact twice.
 
 **`pipeline/join.py:Position.label` is the record; HOW A SCREEN DRAWS IT IS A VIEW (D41).**
-The owner disliked the dot separators. The interpuncts are deleted rather than restyled. The box and section become a tracked muted stack, and the card number a figure beside them. The server still emits the identical string, which travels verbatim on `aria-label`.
+Place labels draw no dots; a pooled line draws them in CSS (D218). The box and section are a tracked muted stack, and the card number a figure beside them. `aria-label` speaks the server label as a sentence (`sayPlace` in `app/src/position.ts`), in the past tense once departed.
 
-- **A tracked key is a word, never a figure.** `--bn-tracking-caps` on `BOX` / `SECTION` /
-  `CARD`. Every NUMBER keeps `letter-spacing: 0`, because the mono face is fixed-advance and
-  tracking a figure is what the mono rule exists to prevent.
+- **A tracked key is a word.** `--bn-tracking-caps` goes on `BOX` / `SECTION` / `CARD`. The box
+  and section values keep `letter-spacing: 0`. The card number on a position label is tracked
+  -0.02em (`.position-num`).
 - **Every owner site sets ONE number, `--pos-slot`, and the path and the key derive from
-  it.** Six sites set it today, and the figures moved with the rebuild: the `#/inventory` band at 40px (36 when the column narrows), the retire dialog at 28, the capture stage at 28, the copies list at 22. An order's pick row at 22, and `#/review`'s caption at 15. The
-  warning this list used to carry is still the reason it is per-site: 44px down a seven-copy
-  list cost +86px and dropped a copy below the fold.
-- **A label with no figure is still ranked, and it is the FIGURE that goes (D41).** A
-  departed card's label ends on a state where a slot number would be (`Box 3 · departed`).
-  The state and the store key ride the path as one more key/value pair. The number column is drawn empty. The reserve holds the whole slot column, so a figure-less row's path starts at the same x as every other. As a singleton the path re-ranks to
+  it.** Each site sets it in its own stylesheet. It is per-site because 44px down a seven-copy
+  list costs 86px more and drops a copy below the fold.
+- **A departed card keeps its card figure, struck through and muted** (D260). A label that names
+  no card is still ranked, and it is the FIGURE that goes (D41): the number column is drawn empty.
+  The reserve holds the whole slot column, so a figure-less row's path starts at the same x as every
+  other. As a singleton the path re-ranks to
   `clamp(11px, 0.45em, 20px)`, because with no figure the path is the payload. What renders
   whole is a label naming no position at all — the pooled row, where there is no coordinate
   to rank.
@@ -707,7 +706,8 @@ Fraunces — and was rejected as too sanitized-professional for what this is. Th
 tech-forward: mono carrying the metadata, saturated accent rather than muted earth,
 hairlines rather than air.
 
-**No confirm dialog on a reversible action.** No "are you sure", no success acknowledgement
+**No confirm dialog on a reversible action, except Capture's Clear (D142) and a one-card price
+change (D273).** No "are you sure", no success acknowledgement
 to dismiss, no list → detail → back loop in the review queue. Answering a card writes the
 answer and advances. Undo covers the mistake; a dialog only makes the ninety-nine correct
 answers cost two taps each.
@@ -718,14 +718,13 @@ the irreversible one carried none.
 **AND THE OTHER HALF OF THAT CORRECTION LANDED ON 2026-08-30 (D57), WHICH IS WHY THE SENTENCE
 ABOVE IS PAST TENSE ON THE OWNER'S SCREEN.** D28 gave the irreversible action an undo. It left the reversible one carrying three guards, because taking a press off mark-sold was not what it was asked to do. The owner asked for one tap to mark a card sold, with the button changing to undo. On `#/inventory` the sale writes on one press now. The way back is an `Undo` in the copy row plus the receipt that outlives it. That is this rule as written, applied at last to the most reversible write in the product. The
 photograph it used to confirm against is on the same screen, in the card band, at 449x627.
-**`#/fulfillment` keeps all three guards**, and the table below still asserts its undo.
+**`#/fulfillment` keeps the photograph and the two-step pull.** Its sale's Undo has no clock (`docs/specs/undo.md` §11.1), and the table below asserts it.
 
-D28 fixes the premise rather than the rule. The review answer gets the same twenty-second undo. The candidate list stops moving between cards, so the slip is rarer to begin with.
+D28 fixes the premise rather than the rule. The review answer's Undo has no clock. It lasts until the answer is built on, for the last ten answers. The candidate list stops moving between cards, so the slip is rarer to begin with.
 
-**Both halves are built as of 2026-08-23.** The layout half first (a measured 538px round-trip under the finger became zero). Then the undo: the answer route goes both ways with an `undo` flag exactly as mark-sold does. `restores_to` is read off the card inside the lock before the overwrite. The screen draws a per-answer receipt with `U` on the newest. **The receipt is not the "acknowledgement to dismiss" this rule bans**. It demands nothing, blocks nothing, expires by itself at twenty seconds, and answering the next card never waits on it. What the rule banned was a step between the operator and the next card. The receipt is a way back that sits beside the flow rather than in it.
+**Both halves are built as of 2026-08-23.** The layout half first (a measured 538px round-trip under the finger became zero). Then the undo: the answer route goes both ways with an `undo` flag exactly as mark-sold does. `restores_to` is read off the card inside the lock before the overwrite. The screen draws a per-answer receipt with `U` on the newest. **The receipt is not the "acknowledgement to dismiss" this rule bans**. It demands nothing, blocks nothing, has no clock, and answering the next card never waits on it. What the rule banned was a step between the operator and the next card. The receipt is a way back that sits beside the flow rather than in it.
 
-One inherited limit, recorded where a future reader will wonder: **the sixteen Gate B answers predate the route logging `restores_to`, so they are not reversible**. An undo on any of them refuses `answer_origin_unknown` rather than guessing. The window exists for answers written
-from 2026-08-23 on.
+One inherited limit, recorded where a future reader will wonder: **the sixteen Gate B answers predate the route logging `restores_to`, so they are not reversible**. An undo on any of them refuses `answer_origin_unknown` rather than guessing.
 **A confirm dialog was considered and refused again**. One key per card is the property this rule exists to protect. Requiring a modifier or an Enter would have doubled the keystrokes on the screen the owner spends the most hours in. Genuinely destructive actions may still gate — but per the
 table below, none of those are reachable from the Fulfillment view at all.
 
