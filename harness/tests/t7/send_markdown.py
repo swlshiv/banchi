@@ -4709,8 +4709,14 @@ def check_send_review_r3(checks: Checks) -> None:
         )
 
     def apply_says(stamp):
-        """What the file's write says of an unconfirmed send: a dry run, which changes no price."""
-        return pipeline_routes.do_markdown_apply(stamp, {}).get("unconfirmed")
+        """What the file's write says of an unconfirmed send. It writes the price the fixture holds, so no price changes."""
+        directory = pipeline_routes._markdowns_dir() / stamp
+        files.write_json(directory / cmd_reprice.MANIFEST, {"at": master.now(), "asked": {}, "skus": {}})
+        answer = pipeline_routes.do_markdown_apply(
+            stamp, {"edits": [{"sku": ARTICUNO_SKU, "price": "19.99"}], "write": True, "typed": [ARTICUNO_SKU]}
+        )
+        checks.ok(answer["wrote"], f"{stamp}: the file is written before its word is read", answer["console"])
+        return answer.get("unconfirmed")
 
     def table_sent(stamp):
         return pipeline_routes.do_markdown_table(stamp).get("sent")
