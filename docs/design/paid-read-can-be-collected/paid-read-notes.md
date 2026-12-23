@@ -12,8 +12,8 @@ what is below it, as today. The check proves the drawing only. The built screen 
 
 No question goes to the owner. Each pick below follows the lane brief or a repo rule, named with it.
 
-The lane's harness cases name a phase `failed`, a collect route that takes a confirm and refuses a second one, and a
-`current_model` field on the run row. The drawing assumes all three.
+The lane's harness and browser cases name a phase `failed`, its `failed_reason` field, a collect route that takes a
+confirm and refuses a second one, and a `current_model` field on the run row. The drawing assumes all four.
 
 ## The cut-off run
 
@@ -43,7 +43,8 @@ The lane's harness cases name a phase `failed`, a collect route that takes a con
    Gain: it is true for as long as the service takes. Loss: none.
    **Builder requirement:** the server says a live run is collecting. Without that, `identifyCost` in
    `app/src/RunPanel.tsx` says `Spending now`, and `runningFor` in `app/src/RunsStage.tsx` counts from the day the run
-   was made. The wait is counted from the Collect press.
+   was made. The wait is counted from the Collect press. The busy press is drawn only for a run marked as collecting.
+   A live run without the mark draws no Collect press, which `app/tests/run-panel.spec.ts` pins.
 5. **A stopped wait offers the same press again.** One sentence, and the log below holds the reason.
    Gain: no dead end. Loss: the reason is one glance away, not in the sentence.
    **Builder requirement:** answers are kept for 29 days. After that Collect is not offered, or the press would fail
