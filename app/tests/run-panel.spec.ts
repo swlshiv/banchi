@@ -1760,7 +1760,9 @@ test('a run sent and not collected offers Collect, which never presses a new rea
   const asked: string[] = []
   await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) => {
     asked.push(route.request().method())
-    return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ started: [], failed: [] }) })
+    const run = runRow().run
+    const child = { run, path: `/tmp/runs/${run}`, pid: 999, selection: {}, scope: null, cards: 2, argv: [] }
+    return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ started: [child], failed: [] }) })
   })
   await openRun(page)
   const collect = page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })
@@ -1784,11 +1786,14 @@ for (const [name, state] of [
 }
 
 test('a press that died before sending reads failed, never waiting', async ({ page }) => {
-  const died = { phase: 'failed', collected: false, batch_ids: [], live: false, pid: null, usage: {} }
+  const why = 'No key is set on this Mac.'
+  const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {} }
   await open(page, { runs: [runRow(died)], detail: died })
   const row = page.locator('.run-row').first()
   await expect(row).toContainText(/failed/i)
   await expect(row).not.toContainText(/pending|unknown|matching/i)
+  await openRun(page)
+  await expect(page.locator('.runs-detail-panel')).toContainText(why)
 })
 
 // ------------------------------------------------------ no spend notice, no threshold setting

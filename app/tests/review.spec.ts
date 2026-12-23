@@ -1799,7 +1799,12 @@ async function spendRoute(
       await route.fulfill({
         status: 500,
         contentType: 'application/json',
-        body: JSON.stringify({ error: { code: 'internal_error', message: 'The server could not finish.' } }),
+        body: JSON.stringify({
+          error: {
+            code: 'server_error',
+            message: 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.',
+          },
+        }),
       })
       return
     }
@@ -2018,7 +2023,7 @@ for (const lost of ['dropped', 500] as const) {
     const said = page.locator('.bn-toast')
     await expect(said.first()).toBeVisible()
     expect(spends.length, 'the press reached the server').toBe(1)
-    await expect(said.first()).not.toContainText(/nothing was (paid|saved|sent|started)|did not start|was not started/i)
+    await expect.soft(said.first()).not.toContainText(/nothing was (paid|saved|sent|started)|did not start|was not started/i)
     await expect
       .poll(runsReadCount, { message: 'the runs are read again after a press with no answer', timeout: 2_000 })
       .toBeGreaterThan(before)
