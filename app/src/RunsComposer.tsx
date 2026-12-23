@@ -413,6 +413,7 @@ function MatchPrepare({
         <p className="run-step-fine">
           Ready. {count(state.fingerprints)} stock photos read
           {(state.no_image ?? 0) > 0 ? `, ${state.no_image} printings have none` : ''}.
+          {(state.unreadable ?? 0) > 0 ? ` ${state.unreadable} could not be read yet and are asked again.` : ''}
           {typeof state.matched === 'number' ? ` ${nounCount(state.matched, 'card')} matched for free so far.` : ''}
         </p>
         <Button size="sm" variant="quiet" onClick={onPrepare}>

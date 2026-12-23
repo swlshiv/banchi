@@ -65,7 +65,7 @@ def _status(args, say) -> int:
     say(f"model file      {'ready' if state['model_ok'] else ('present but not the pinned file' if state['model_present'] else 'not downloaded')} "
         f"({state['model_bytes'] / 1_000_000:.0f} MB, {match.MODEL_FILENAME})")
     say(f"fingerprints    {state.get('fingerprints', 0)} stock photos in {state.get('sets', 0)} set(s); "
-        f"{state.get('no_image', 0)} printing(s) with no stock photo")
+        f"{state.get('no_image', 0)} printing(s) with no stock photo, {state.get('unreadable', 0)} not read yet")
     say(f"index           {'built by the pinned model file' if state['index_current'] else ('built by another model file' if state['index_present'] else 'not built')}")
     say(f"ready           {'yes' if state['ready'] else 'no'}")
     if getattr(args, "json", False):

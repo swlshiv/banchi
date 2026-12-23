@@ -3156,6 +3156,8 @@ export type MatchState = {
   /** Stock photos read, printings with none, and sets covered. Absent until an index exists. */
   fingerprints?: number
   no_image?: number
+  /** Printings whose stock photo could not be read; they are asked again by themselves. */
+  unreadable?: number
   sets?: number
   running: boolean
   /** The reader's runtime cannot load, so Prepare is refused (409 runtime_missing). */

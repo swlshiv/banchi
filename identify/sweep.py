@@ -155,6 +155,22 @@ def set_blocked(cause: Optional[str]) -> None:
         _write_json(blocked_path(), {"cause": cause})
 
 
+def pid_alive(pid: int) -> bool:
+    """Whether the process `pid` is running. The one home of that question for a pid read off a file."""
+    if pid == os.getpid():
+        return True  # alive by definition, and no `ps` needed
+    # `kill -0` succeeds on a zombie, so ask for the state: an exited child is not running.
+    try:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
+    except Exception:  # noqa: BLE001  any ps failure, however it shows, falls back to the alive check
+        try:
+            os.kill(pid, 0)  # ps unavailable: the old alive check beats a 500 on a polled route
+        except OSError:
+            return False
+        return True
+    return bool(state) and not state.startswith("Z")
+
+
 def _read_json(path: Path):
     try:
         return json.loads(path.read_text("utf-8"))
