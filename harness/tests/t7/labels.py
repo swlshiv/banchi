@@ -1388,7 +1388,7 @@ def check_labels_combined_pdf(checks: Checks) -> None:
             fake, path = rig.fake, f"{rig.labels_path}/pdf"
             orders = rig.envelope[: with_pdf + without]
             # An answer with an order id and no PDF, whose PDF fetch then answers 404.
-            fake.script = lambda n, e: None if n <= with_pdf else (201, fake.label(f"TT-{n:04d}"))
+            fake.script = lambda n, e, ok=with_pdf, carrier=fake: None if n <= ok else (201, carrier.label(f"TT-{n:04d}"))
             for order in orders:
                 rig.confirm([order])
             missing = orders[with_pdf:]
