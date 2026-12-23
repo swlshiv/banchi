@@ -5863,7 +5863,9 @@ function draw() {
   const f = document.querySelector('.mk-frame'), box = f.getBoundingClientRect(), row = f.querySelector('.orders-strip-row'), shown = [...f.querySelectorAll('.orders-strip-count')].map((e) => e.textContent.trim())
   const over = [...f.querySelectorAll('.mk-main *')].filter((e) => !e.closest('.orders-strip-row') && e.getBoundingClientRect().right > box.right + 1).length
   document.getElementById('mk-say').innerHTML = `<b>${st.name}.</b> ${v.o === 'today' ? 'The screen as it is now, for comparison.' : st.say}
-    <span id="check">Press a picture, a walk row or Mark Sold to try the rules. Check: ${shown.length ? `${plural(shown.length, 'picture says', 'pictures say')} ${shown.join(', ')}` : 'no strip'}, for ${plural(st.takes.reduce((s, t) => s + t.wanted, 0), 'copy', 'copies')} to pick. ${row && row.scrollWidth > row.clientWidth + 1 ? 'The strip scrolls sideways. ' : ''}${over === 0 ? 'Nothing runs off the frame' : `${over} parts run off the frame`}. The card pane starts at ${Math.round(f.querySelector('#hero').getBoundingClientRect().top - box.top)}px.</span>`
+    <span id="check"></span>`
+  /* `shown` is read back from the page, so this line is set as text, never as HTML. */
+  document.getElementById('check').textContent = `Press a picture, a walk row or Mark Sold to try the rules. Check: ${shown.length ? `${plural(shown.length, 'picture says', 'pictures say')} ${shown.join(', ')}` : 'no strip'}, for ${plural(st.takes.reduce((s, t) => s + t.wanted, 0), 'copy', 'copies')} to pick. ${row && row.scrollWidth > row.clientWidth + 1 ? 'The strip scrolls sideways. ' : ''}${over === 0 ? 'Nothing runs off the frame' : `${over} parts run off the frame`}. The card pane starts at ${Math.round(f.querySelector('#hero').getBoundingClientRect().top - box.top)}px.`
 }
 /* A redraw replaces the pressed control, so the focus goes to its new copy. A sale's Undo takes the place of its button. */
 function redraw(...find) {
