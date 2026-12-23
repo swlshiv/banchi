@@ -5848,6 +5848,35 @@ def check_order_fetch_route(checks: Checks) -> None:
                 f"got {len(said)} orders, {len(set(said) & held_numbers)} of them held",
             )
 
+        # ---- and a new order that did not answer is asked again, ahead of the held ones
+        canned.window[:] = portal_window(["Ready to Ship"] * 102)
+        later = canned.window[100:]
+        del canned.window[100:]
+        failed, good = (entry["orderNumber"] for entry in later)
+        body = {"statuses": ["Ready to Ship"]}  # skip_known off
+        with mock.patch.object(order_transport, "_UNANSWERED", set()), isolated_home():
+            first = capture_server.do_order_fetch(body)
+            capture_server.do_order_ingest({"orders": first["orders"]})
+            checks.equal(len(first["orders"]), 100, "control: 100 orders are held")
+            canned.window.extend(later)
+            canned.faults = {failed: TimeoutError("timed out")}
+            got = capture_server.do_order_fetch(body)
+            checks.equal(
+                unread_of(got),
+                {failed: order_transport._TRANSIENT_REFUSALS["order_unreachable"]},
+                "control: the new order does not answer once, and is named",
+            )
+            canned.faults = {}
+            fresh_hosts()
+            detailed.clear()
+            got = capture_server.do_order_fetch(body)
+            checks.equal(
+                detailed[:2],
+                [good, failed],
+                "THE NEXT PRESS ASKS THE FAILED NEW ORDER AGAIN, after the other new ones and "
+                "before the held ones: sorted behind 100 held orders it is past the cap for good",
+            )
+
 
 def check_order_fetch_one_bad_order(checks: Checks) -> None:
     """One order that cannot be read or stored never takes the other orders with it.
@@ -5953,6 +5982,79 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
             "and the ingest names that order, with a reason",
             f"got {got!r} {caught!r}",
         )
+
+    # What a person reads about one order left out of a post that stores others.
+    bad_kind = paste("Kind-2", "2")
+    bad_kind["lines"][0]["kind"] = "bogus"
+    no_number = paste("", "4")
+    del no_number["number"]
+    with isolated_home():
+        capture_server.do_order_ingest({"orders": [paste("Kind-2", "2")]})
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest(
+                {"orders": [paste("Good-1", "1"), bad_kind, no_number, paste("Twice-4", "5", "5")]}
+            )
+        )
+        checks.equal(
+            sorted(row["number"] for row in capture_server.do_orders()["orders"]),
+            ["Good-1", "Kind-2"],
+            "a line kind refused, a missing number and a repeated card leave the good order stored",
+        )
+        said = unread_of(got)
+        for number, name, label in (
+            ("Kind-2", "order Kind-2", "a line kind refused"),
+            ("", "This order", "a missing number"),
+            ("Twice-4", "Order Twice-4", "a repeated card"),
+        ):
+            reason = said.get(number, "")
+            checks.ok(
+                name in reason,
+                f"{label}: the reason names the order by its own number, case kept, never by its "
+                f"place in the post",
+                f"got {reason!r} {caught!r}",
+            )
+            checks.ok(
+                reason.endswith("Nothing from this order was stored."),
+                f"{label}: the reason says nothing from this order was stored",
+                f"got {reason!r}",
+            )
+            checks.ok(
+                "Nothing was written" not in reason,
+                f"{label}: the reason does not say that nothing was written",
+                f"got {reason!r}",
+            )
+        checks.equal(
+            {row["number"]: row["held"] for row in (got or {}).get("unread", [])},
+            {"Kind-2": True, "": False, "Twice-4": False},
+            "a refused order the store already holds answers held",
+        )
+
+    with isolated_home():
+        _, caught = attempt(lambda: capture_server.do_order_ingest({"orders": [bad_kind]}))
+        words = str(caught)
+        checks.ok(
+            "of order 1 " in words and words.endswith("Nothing was written."),
+            "a post where every order is bad is refused whole, in the words for the whole post",
+            f"got {words!r}",
+        )
+
+    # An outage that reads nothing still answers, so each order asked is named.
+    with order_portal(portal_window(["Ready to Ship"] * 5)) as canned:
+        canned.faults = {
+            entry["orderNumber"]: TimeoutError("timed out") for entry in canned.window
+        }
+        with mock.patch.object(order_transport, "_UNANSWERED", set()), isolated_home():
+            got = answers(checks, press, "AN OUTAGE THAT READS NOTHING IS NOT A REFUSAL")
+            asked = {  # `detailed` holds answered calls alone, and none answers here
+                request.full_url.rsplit("/", 1)[1].split("?")[0]
+                for request in canned.requests
+                if "/orders/search" not in request.full_url
+            }
+            checks.equal(
+                (len(asked), set(unread_of(got)), (got or {}).get("orders")),
+                (3, asked, []),
+                "an outage that reads nothing names each order it asked",
+            )
 
 
 def check_order_sync_time(checks: Checks) -> None:
