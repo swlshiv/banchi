@@ -24,8 +24,9 @@
 # commit hook reads too. This hook asks for its `narrow` form, so a match blocks only when
 # ALL of these hold:
 #
-#   - it stands alone: not flanked by another letter, digit, hyphen or dash, so a window
-#     inside a longer chain or a token glued into an identifier never fires;
+#   - it stands alone: not flanked by another letter, digit or hyphen, so a window inside a
+#     longer hyphen chain or a token glued into an identifier never fires. An en or em dash
+#     beside it does not count;
 #   - it mixes letters AND digits, so a letters-only alphabet-walk prose example and a
 #     phone-shaped digits-only run both pass;
 #   - no group is one character repeated, so the all-X layout placeholder and its
@@ -38,15 +39,22 @@
 #
 # FALSE-POSITIVE BUDGET, designed to: zero blocked writes on every recorded and
 # reconstructable placeholder shape (format prose, all-X and all-N placeholders,
-# letters-only examples, digits-only runs, windows inside longer chains). The residual
-# false positive is a placeholder deliberately crafted to look real — mixed letters and
-# digits, no repeated group, standing alone — which the guard cannot tell from a live
-# code and is SUPPOSED to block; the message names the placeholder convention that
-# passes. FALSE-NEGATIVE BUDGET: roughly 2% of real codes (letters-only, or carrying an
-# all-same group, under a uniform-alphabet estimate) pass this hook; the hyphen and dash
-# forms of those are caught at commit time by the pre-commit's broad form of this rule. Joined
-# by spaces in lowercase or mixed case, about one code in five passes both hooks. The
-# pair is the design: PreToolUse narrow so it is never muted, commit-time broad.
+# letters-only examples, digits-only runs, windows inside longer hyphen chains). A false
+# positive remains where text reads like a live code, and the guard is SUPPOSED to block it:
+#   - a placeholder deliberately crafted to look real (mixed letters and digits, no
+#     repeated group, standing alone);
+#   - ordinary text of the same shape, such as a lowercase slug of 3, 4, 3 and 3 letters or
+#     digits with a number in it (a year). docs/notes/code-layout-still-passes.md names the
+#     others.
+# The message names the placeholder convention that passes.
+#
+# FALSE-NEGATIVE BUDGET, under a uniform-alphabet estimate. Joined by hyphens or dashes,
+# about 2% of codes in one case and 10% in mixed case pass this hook (no digit, no letter, or
+# an all-same group). The commit hook's broad form catches the capitals ones and each one
+# with a digit. A lowercase or mixed-case code with no digit passes both hooks. Joined by
+# spaces, about 9% of capitals codes, 20% of lowercase codes and half of mixed-case codes
+# pass both. The pair is the design: PreToolUse narrow so it is never muted, commit-time
+# broad.
 
 set -uo pipefail
 
