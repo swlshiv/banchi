@@ -172,6 +172,7 @@ def check_shipping_lane(checks: Checks) -> None:
                 "no_weight_data": 39,
                 "no_value_data": 0,
                 "sub_single_weight": 0,
+                "outside_us": 0,
             },
             "and every lane carries its grounds — two reasons reach `parcel`, and one of "
             "them is a fact while the other is an 18x inference",
@@ -650,8 +651,9 @@ def check_shipping_routes(checks: Checks) -> None:
                 "no_weight_data": 39,
                 "no_value_data": 0,
                 "sub_single_weight": 0,
+                "outside_us": 0,
             },
-            "EVERY REASON INCLUDING THE TWO ZEROS, as one absolute dict. Asserting the whole "
+            "EVERY REASON INCLUDING THE THREE ZEROS, as one absolute dict. Asserting the whole "
             "thing rather than six lookups is what catches a route that filtered the empty "
             "ones out — 'nothing was unjudged' and 'nothing was checked' must not be the "
             "same payload",
@@ -676,9 +678,9 @@ def check_shipping_routes(checks: Checks) -> None:
         checks.equal(
             keys,
             {"order", "lane", "reason", "certain", "value", "weight_per_item_oz",
-             "item_count", "stamp", "ship_to"},
+             "item_count", "stamp", "ship_to", "canceled", "shipping_method"},
             "THE LIST WIRE CARRIES ONE NAME AND NO STREET. The union of every row's key set is "
-            "exactly these nine — an ABSOLUTE set, so an address field added to the row later "
+            "exactly these eleven — an ABSOLUTE set, so an address field added to the row later "
             "is argued for HERE rather than slipped in behind a lookup that still passes. "
             "`ship_to` is the name on the envelope (D193)",
         )
@@ -823,8 +825,8 @@ def check_shipping_routes(checks: Checks) -> None:
             checks,
             lambda: shipping_routes.do_shipping_file("not-a-batch-id", "pirateship-import.csv"),
             "no_such_batch",
-            "an unknown batch id refuses with the sentence that says the server restarts on "
-            "every Python edit — a refusal that reads like a bug costs a support round trip",
+            "an unknown batch id refuses with the sentence that names the 30 minutes, the limit "
+            "of four and a restart — a refusal that reads like a bug costs a support round trip",
         )
 
         # -------------------------------------------- a wrong file is refused in plain words
