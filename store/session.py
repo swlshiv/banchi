@@ -264,7 +264,7 @@ class Store:
                     conn.execute("ROLLBACK")
                 if isinstance(exc, sqlite3.OperationalError) and any(w in str(exc) for w in ("locked", "busy")):
                     files.log_cause("store write", exc)
-                    raise files.LockTimeout("Another program is holding the store. Close it, then try again.") from exc
+                    raise files.LockTimeout("The store is busy. Try again in a moment.") from exc
                 raise
             finally:
                 conn.close()

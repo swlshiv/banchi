@@ -169,7 +169,8 @@ A retry batch that was taken and has not answered leaves the run open and holds 
 that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the claim and
 says the send is not confirmed. Only a definite refusal releases it: a 4xx, or a missing key.
 
-A lost create holds what may have been bought. Cards never sent are let go. A card whose answer is saved
+A lost create holds what may have been bought. Cards never sent are let go, except on a resume that has
+answers to save: there they stay held. A card whose answer is saved
 is let go by that save, even where its retry got no reply. A card with no answer stays held and its run
 stays open. After the operator releases the claim, a resume sends it.
 

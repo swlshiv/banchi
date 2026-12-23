@@ -1323,8 +1323,9 @@ def run(args, say) -> int:
     except store_files.LockTimeout as exc:
         store_files.log_cause("identify store lock", exc)
         run_dir = getattr(args, "made_run_dir", None) or getattr(args, "run_dir", None)
-        say("stopped: another program is holding the store, so this press could not write to it.")
-        say("                  Close that program. Answers already paid for are kept by the service for 29 days."
+        say("stopped: the store is busy, so this press could not write to it.")
+        say("                  Try again in a moment. If it repeats, close other programs that use the store."
+            " Answers already paid for are kept by the service for 29 days."
             + (f" Resume with --run-dir {run_dir}" if run_dir else " Then press again."))
         return 1
     finally:

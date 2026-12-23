@@ -245,6 +245,14 @@ function Spent({ usd }: { readonly usd: number }) {
  *  four states would make the fourth untestable at exactly the moment it mattered. */
 function identifyCost(detail: RunDetail, state: StepState): ReactNode {
   const usd = detail.usage.cost_usd
+  /* A SEND WITH NO USABLE REPLY MAY BE BILLED, whatever the run has counted so far. */
+  if (detail.unconfirmed && state !== 'live') {
+    return (
+      <Pill tone="warn" icon="dollar" className="run-step-money">
+        May be billed
+      </Pill>
+    )
+  }
   if (usd != null) {
     return (
       <Pill icon="dollar" className="run-step-money">
@@ -274,7 +282,7 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
   }
   return (
     <Pill tone="warn" icon="dollar" className="run-step-money">
-      {detail.unconfirmed ? 'May be billed' : 'Costs money'}
+      Costs money
     </Pill>
   )
 }
@@ -994,6 +1002,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                         loading ? (
                           /* Free or cached is the manifest's to say; the line is held, not guessed. */
                           '\u00a0'
+                        ) : detail.unconfirmed ? (
+                          'May be billed'
                         ) : freeRun(detail) ? (
                           'Free'
                         ) : (
