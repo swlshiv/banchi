@@ -64,6 +64,7 @@ export function runRow(overrides: Record<string, unknown> = {}) {
     joined: false,
     counts: {},
     usage: { input_tokens: 290470, output_tokens: 3761, cost_usd: 0.154638 },
+    current_model: true,
     ...overrides,
   }
 }
