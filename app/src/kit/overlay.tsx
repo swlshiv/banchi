@@ -140,6 +140,11 @@ export function overlayOpen(): boolean {
   return stack.length > 0
 }
 
+/** True while every dimmed layer the stack can shade is open, so the shell opens no further one. */
+export function layersFull(): boolean {
+  return scrimmedStack.length >= MAX_LAYER_DEPTH
+}
+
 export type OverlayLayerOptions = {
   /** The layer is open. */
   readonly active: boolean

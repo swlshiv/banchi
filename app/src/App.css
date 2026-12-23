@@ -669,6 +669,8 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 }
 .bn-banner .bn-btn { background: color-mix(in srgb, currentColor 16%, transparent); color: inherit; box-shadow: none; }
 .bn-banner .bn-btn:hover { background: color-mix(in srgb, currentColor 28%, transparent); }
+/* Busy hides the words under the ring, which the rule above would otherwise paint back. */
+.bn-banner .bn-btn[data-busy='true'] { color: transparent; }
 @media (max-width: 639px) { .bn-banner-slot { top: calc(100dvh - 144px - var(--bn-tabbar-h)); } }
 
 /* ---- which-key overlay ------------------------------------------------------------- */

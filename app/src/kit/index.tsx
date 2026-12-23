@@ -1582,7 +1582,7 @@ export function applyTheme(theme: Theme): void {
    is how a new screen inherits every other screen's frame (D272). */
 export { Page, PageRouteContext, usePageRoute, Verdict, Toolbar, StatusSlot, Loading, Skeleton, SkeletonText, Section } from './Page'
 export type { PageProps, PageRoute } from './Page'
-export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, useInOverlay } from './overlay'
+export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, layersFull, useInOverlay } from './overlay'
 export type { OverlayLayerOptions } from './overlay'
 
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------
