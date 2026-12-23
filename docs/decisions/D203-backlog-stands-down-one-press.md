@@ -10,6 +10,6 @@
 
 - **It is idempotent by construction.** A closed line owes nothing and leaves `Ledger.unfulfilled()`, so a second press finds none and says so.
 
-- **The reversal already exists.** `reopenOrders` (`POST /orders/close` with `undo: true`, D113) reopens the orders exactly as they were, and the receipt hands it the closed `{source, number}` pairs.
+- **The reversal already exists.** `reopenLines` (`POST /orders/close` with `undo: true`, D113) reopens exactly the lines the press closed, however many, and the receipt hands it the closed `{source, number, sku}` lines. A line closed before the press keeps its reason.
 
 - **Mechanized in T7:** the preview writes nothing. A part-pulled order and a terminal-status order are never candidates. The press closes as `shipped_elsewhere`, with the inventory table byte-identical. A second press is a no-op, and the reversal reopens. Not mechanized: whether the operator reads the breakdown above the button, since nothing can make a person look (D196's limit).

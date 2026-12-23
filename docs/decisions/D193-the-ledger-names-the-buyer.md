@@ -45,8 +45,8 @@ the license this entry declines to take.
 
 **`buyer` and `ship_to` are feed-owned content, not facts this pipeline derives.** They live in
 `OrderRecord._content` beside `status` and the lines. `ship_to` is a field of the stored order and has no
-column, so an order stored before it reads back with none and the next Export Shipping read fills it. So a changed buyer stamps `changed_at`
-exactly as a changed status does. D63's ruling that the ledger holds only what a sync can
+column, so an order stored before it reads back with none and the next Export Shipping read fills it. So a buyer an ingest changes stamps `changed_at`
+exactly as a changed status does. A name write (`/orders/names`, the shipping file) does not: `changed_at` is when an order was read. D63's ruling that the ledger holds only what a sync can
 justify is unchanged. This is one more thing a sync can justify. `Ledger.ingest` now carries
 three fields across an upsert instead of one: `first_seen`, D63's own named exception, and a
 buyer and a ship-to the new record did not mention. A paste built from `orderPaste.ts`'s narrower shape

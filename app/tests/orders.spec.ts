@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { sealEveryTest, stubStore } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
-import { closeFilters, openFilters, pickFacet, showDoneOnly, showOpenOnly } from './ordersFilterSheet'
+import { closeFilters, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
 import { recordSent } from './wireOrder'
 
 /** A real, tiny image `route.fulfill` can hand back for a photo read — `inventory.spec.ts`'s
@@ -2296,6 +2296,64 @@ test('a backlog reconcile whose receipt\'s Undo the server refuses with a 4xx ke
   await expect(page.locator('.bn-toast', { hasText: LIST_UNDO_TITLE }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
+/* A BULK STAND-DOWN'S UNDO NAMES EXACTLY THE LINES IT CLOSED. The close answers `closed` as
+ * `[{source, number, sku}]`, and the Undo sends those lines back, never whole orders. */
+type ClosedLine = { source: string; number: string; sku: string }
+
+/** Every line the receipt's Undo has named, across however many calls it takes. */
+const undoneLines = (wire: Wire[]): string[] =>
+  wire
+    .filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo === true)
+    .flatMap((one) => (one.body as { lines?: ClosedLine[] }).lines ?? [])
+    .map((one) => `${one.number} ${one.sku}`)
+    .sort()
+
+const namesOf = (closed: ClosedLine[]): string[] => closed.map((one) => `${one.number} ${one.sku}`).sort()
+
+test('the backlog reconcile\'s Undo names every line the press closed, past 200, and no other', async ({ page }) => {
+  const closed = Array.from({ length: 250 }, (_, at) => ({ source: 'TCGplayer', number: `MANY-${at}`, sku: SKU }))
+  const wire = await open(page, {
+    orders: backlogOrders(),
+    reconcile: { cutoff: '2020-03-01', orders: 250, moved: 250, lines: 250, closed, reason: 'shipped_elsewhere', still_open: 0 },
+  })
+  await openStore(page)
+  await page.locator('.orders-reconcile').getByRole('button', { name: 'Stand down 2 orders' }).click()
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+
+  await expect.poll(() => undoneLines(wire), { message: 'the Undo names exactly the closed lines' }).toEqual(namesOf(closed))
+})
+
+test('the shipped backlog stand-down\'s Undo leaves a line closed earlier alone', async ({ page }) => {
+  const EARLIER = '9197754'
+  const row = (sku: string, over: Partial<OrderLineProgress> = {}): OrderLineProgress => ({ ...twoOrderProgress(sku, 1), ...over })
+  const shipped = order({
+    status: 'Shipped - In Transit',
+    wanted: 2,
+    recorded: 0,
+    progress: [row(SKU), row(EARLIER, { closed_at: '2026-08-29T11:00:00+00:00', closed_reason: 'not_shipping' })],
+  })
+  const closed = [{ source: shipped.source, number: shipped.number, sku: SKU }]
+  const wire = await open(page, {
+    orders: payloadOf(
+      [shipped],
+      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
+    ),
+  })
+  await page.route(/\/orders\/close$/, async (route) => {
+    wire.push({ method: 'POST', path: '/orders/close', body: route.request().postDataJSON() })
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0, closed }),
+    })
+  })
+  await openStore(page)
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+
+  await expect.poll(() => undoneLines(wire), { message: 'the Undo names only the line this press closed' }).toEqual(namesOf(closed))
+})
+
 test('a line closed as not shipping whose receipt\'s Undo the server answers with a 5xx after it committed says the store did not confirm the undo', async ({
   page,
 }) => {
@@ -2640,17 +2698,99 @@ test('a fetch the cap cut short loops, and the receipt names the batches and wha
   await expect.poll(reads).toBe(mounted + 1)
 })
 
-test('the two-years control sends the LastTwoYears range', async ({ page }) => {
+for (const narrowed of [false, true]) {
+  const how = narrowed ? 'with the statuses narrowed' : 'with every status'
+  test(`the two-years control sends the LastTwoYears range on every fetch call, ${how}`, async ({ page }) => {
+    if (narrowed) await remember(page, ['Ready to Ship'])
+    const wire = await open(page, {
+      allStatuses: { orders: [], matched: 0, skipped_known: 0, detailed: 0, remaining: 0, names: [] },
+    })
+    await openStore(page)
+    await page.locator('.orders-paste').getByRole('button', { name: 'Fetch two years' }).click()
+
+    const calls = () => wire.filter((one) => one.path.endsWith('/orders/fetch'))
+    await expect.poll(() => calls().length).toBe(narrowed ? 2 : 1)
+    expect(
+      calls().map((one) => (one.body as { range?: string }).range),
+      'every call of a two-year press asks for two years',
+    ).toEqual(narrowed ? ['LastTwoYears', 'LastTwoYears'] : ['LastTwoYears'])
+  })
+}
+
+/* A held order can move to a status that is not ticked, and the preview cannot say it did: the
+ * server holds the ledger, so the press asks it even when the window holds no ticked status. */
+test('a narrowed press still asks the server when the window holds no ticked status', async ({ page }) => {
+  await remember(page, ['Ready to Ship'])
+  const moved = {
+    source: 'TCGplayer',
+    number: ORDER_NUMBER,
+    placed_at: '2026-08-30',
+    status: 'Shipped - In Transit',
+    buyer: 'Ada Lovelace',
+    lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }],
+  }
   const wire = await open(page, {
-    allStatuses: { orders: [], matched: 0, skipped_known: 0, detailed: 0, remaining: 0, names: [] },
+    preview: { range: 'LastThreeMonths', total: 1, by_status: [{ status: 'Shipped - In Transit', count: 1, known: 0 }], writes_nothing: true },
+    fetched: { orders: [moved], matched: 1, skipped_known: 0, detailed: 1, remaining: 0, names: [], unread: [] },
   })
   await openStore(page)
-  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch two years' }).click()
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
 
-  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/fetch')).length).toBe(1)
-  const sent = wire.find((one) => one.path.endsWith('/orders/fetch'))?.body as { range?: string }
-  expect(sent.range).toBe('LastTwoYears')
+  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/ingest')).length, {
+    message: 'the held order that moved reaches the store',
+  }).toBe(1)
+  expect(wire.find((one) => one.path.endsWith('/orders/ingest'))?.body).toMatchObject({
+    orders: [{ number: ORDER_NUMBER, status: 'Shipped - In Transit' }],
+  })
+  const asked = wire.filter((one) => one.path.endsWith('/orders/fetch') && (one.body as { preview?: boolean }).preview !== true)
+  expect(
+    asked.map((one) => (one.body as { statuses?: string[] }).statuses),
+    'the fetch names the ticked statuses, as the route requires',
+  ).toEqual([['Ready to Ship']])
 })
+
+/* ONE BAD ORDER IS NAMED ON THE RECEIPT. `unread` is `[{source, number, reason}]`, and the fetch
+ * and the ingest may each answer it. */
+const BAD_ORDER = 'A2FFC195-0000BD-00BAD'
+const BAD_REASON = 'One line asks for no copies.'
+const UNREAD = [{ source: 'TCGplayer', number: BAD_ORDER, reason: BAD_REASON }]
+
+for (const from of ['the fetch of every status', 'the narrowed fetch', 'the ingest'] as const) {
+  test(`an order that could not be read from ${from} is named on the receipt, with why`, async ({ page }) => {
+    if (from === 'the narrowed fetch') await remember(page, ['Ready to Ship'])
+    const good = {
+      source: 'TCGplayer',
+      number: ORDER_NUMBER,
+      placed_at: '2026-08-30',
+      status: 'Ready to Ship',
+      buyer: 'Ada Lovelace',
+      lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }],
+    }
+    /* The ingest can only refuse an order it was sent: this one carries one SKU on two lines. */
+    const twice = { ...good, number: BAD_ORDER, lines: [good.lines[0], good.lines[0]] }
+    const sent = from === 'the ingest' ? [good, twice] : [good]
+    const reply = { orders: sent, matched: 2, skipped_known: 0, detailed: 2, remaining: 0, names: [], unread: from === 'the ingest' ? [] : UNREAD }
+    const wire = await open(page, { allStatuses: reply, fetched: reply })
+    if (from === 'the ingest') {
+      await page.route(/\/orders\/ingest$/, async (route) => {
+        wire.push({ method: 'POST', path: '/orders/ingest', body: route.request().postDataJSON() })
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ added: 1, changed: 0, unchanged: 0, total: 1, wrote_nothing: false, summary: '1 order added.', keys: [`TCGplayer:${ORDER_NUMBER}`], unread: UNREAD }),
+        })
+      })
+    }
+    await openStore(page)
+    await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+
+    const receipt = page.locator('.orders-receipt')
+    await expect(receipt, 'control: the receipt draws').toBeVisible()
+    expect(wire.filter((one) => one.path.endsWith('/orders/ingest')), 'control: the good order is stored').toHaveLength(1)
+    await expect(receipt, 'the order that could not be read is named').toContainText(BAD_ORDER)
+    await expect(receipt, 'and why it could not').toContainText(BAD_REASON)
+  })
+}
 
 /* -------------------------------------------------------------------------------------- 10-11
  *
@@ -3840,8 +3980,8 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
       moved: 2,
       lines: 2,
       closed: [
-        { source: 'TCGplayer', number: 'A-1' },
-        { source: 'TCGplayer', number: 'A-2' },
+        { source: 'TCGplayer', number: 'A-1', sku: SKU },
+        { source: 'TCGplayer', number: 'A-2', sku: SKU },
       ],
       reason: 'shipped_elsewhere',
       still_open: 1,
@@ -3858,7 +3998,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
      rather than trusting whatever this screen displayed a moment before the press. */
   expect(Object.keys(press?.body as object)).toEqual(['cutoff'])
 
-  /* THE RECEIPT, AND ITS UNDO. `reconcileBacklog`'s `closed` rides straight into `reopenOrders`
+  /* THE RECEIPT, AND ITS UNDO. `reconcileBacklog`'s `closed` rides straight into `reopenLines`
      — the existing D113 reversal, which needed no new mechanism to put this route's writes
      back. */
   const receipt = page.locator('.bn-toast-receipt')
@@ -3867,9 +4007,9 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
   await receipt.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
-    orders: [
-      { source: 'TCGplayer', number: 'A-1' },
-      { source: 'TCGplayer', number: 'A-2' },
+    lines: [
+      { source: 'TCGplayer', number: 'A-1', sku: SKU },
+      { source: 'TCGplayer', number: 'A-2', sku: SKU },
     ],
     undo: true,
   })
@@ -5492,15 +5632,26 @@ function historyPayload(): OrdersPayload {
 test('the verdict counts copies and buyers over the same open orders (UX-167)', async ({ page }) => {
   /* THE DEFECT: lines over the open orders, buyers over every order in the ledger, so a long
      history read "611 lines across 806 buyers". Thirty done buyers must not reach the count. */
-  await open(page, { orders: historyPayload() })
+  /* A SHIPPED ORDER THAT STILL OWES COPIES is not open (D063): it is under Done and counts in no figure. */
+  const history = historyPayload()
+  const shippedLine = line({ order: 'SHIPPED-1', order_key: 'TCGplayer:SHIPPED-1', reason: 'short', owed: 9, wanted: 9, on_hand: 4, outstanding: 5 })
+  const shipped = order({ key: 'TCGplayer:SHIPPED-1', number: 'SHIPPED-1', buyer: 'Shipped Buyer', status: 'Shipped - In Transit', open: false, terminal: true, wanted: 9, recorded: 0, progress: progressOf({ wanted: 9, recorded: 0 }), lines: [shippedLine.line] })
+  await open(page, {
+    orders: payloadOf(
+      [...history.orders, shipped],
+      [...history.resolution.orders, { key: shipped.key, number: shipped.number, complete: false, outstanding: 5, lines: [shippedLine] }],
+    ),
+  })
   /* THE HEADLINE IS A STAT ROW (the owner's ruling): each figure over its own unit, all four
      always drawn, a zero included. */
   const stats = page.locator(`${VIEW} .bn-verdict .bn-stat`)
   await expect(stats.locator('.bn-stat-label')).toHaveText(['copies owed', 'buyers', 'to pick', 'not in boxes'])
-  await expect(stats.locator('.bn-stat-value')).toHaveText(['21', '6', '21', '0'])
-  await expect(page.locator('.orders-index-row')).toHaveCount(6)
+  await expect(stats.locator('.bn-stat-value'), 'the headline counts the open orders only').toHaveText(['21', '6', '21', '0'])
+  await expect(page.locator('.orders-index-row'), 'the list holds the buyers the headline counts').toHaveCount(6)
   /* THE UNIT IS SAID ONCE: a row carries the number only. */
   await expect(page.locator('.orders-index-figure').first()).toHaveText(/^\d+$/)
+  await showDoneOnly(page)
+  await expect(page.locator('.orders-index-row', { hasText: 'Shipped Buyer' }), 'the shipped order is under Done').toHaveCount(1)
 })
 
 test('not in boxes counts the copies that cannot be pulled, so to pick is the walk (UX-168)', async ({ page }) => {
@@ -5645,23 +5796,51 @@ test('a buyer whose one order shipped in transit and still owes copies draws the
   /* The feed's own word for a shipped order is terminal (`TERMINAL_STATUSES`), but a terminal order that
      still owes copies is the one `ownsAWalkableBody` opens back up: the walk and its Pull button draw,
      and the done line does not. */
-  const shipped = order({ buyer: 'Grace Hopper', status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
+  const key = `TCGplayer:${OTHER_ORDER}`
+  const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
   await open(page, {
-    orders: payloadOf([order(), shipped], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+    orders: payloadOf(
+      [order(), shipped],
+      [
+        { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 0, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+      ],
+    ),
   })
-  /* F1 lists this buyer under Open, the default filter, and not under Done: the comment on
-     `ownsAWalkableBody` in `app/src/orderBuyers.ts` says an order the marketplace calls done while
-     copies are still owed is opened back up. */
+  /* A shipped order that still owes copies is under Done, not under Open (D063), and is walkable
+     from there. */
   const row = page.locator('.orders-index-row', { hasText: 'Grace Hopper' })
-  await expect(row, 'the buyer lists under Open by default').toHaveCount(1)
+  await expect(page.locator('.orders-index-row', { hasText: 'Ada Lovelace' }), 'control: the open buyer lists by default').toHaveCount(1)
+  await expect(row, 'the shipped buyer is not under Open').toHaveCount(0)
   await showDoneOnly(page)
-  /* The empty title is drawn only for a Done-only view, so it states both the view and the buyer's absence. */
-  await expect(page.getByText('Nothing done yet'), 'Done shows no buyer, so the buyer is not under Done').toBeVisible()
-  await showOpenOnly(page)
+  await expect(row, 'the shipped buyer lists under Done').toHaveCount(1)
   await row.click()
 
   await expect(page.locator('.orders-walk-done')).toHaveCount(0)
-  await expect(page.locator('.orders-walk')).toContainText('1 to pick')
+  await expect(page.locator('.orders-walk'), 'the shipped order is still walkable').toBeVisible()
+  await expect(page.locator('.orders-walk'), 'and its copies are not called to pick').not.toContainText(/\d+ to pick|owed/i)
+})
+
+test('a shipped order beside an open one is listed under its buyer, and its copies are not called owed', async ({ page }) => {
+  const key = `TCGplayer:${OTHER_ORDER}`
+  const shipped = order({ key, number: OTHER_ORDER, status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
+  await open(page, {
+    orders: payloadOf(
+      [order(), shipped],
+      [
+        { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 0, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+      ],
+    ),
+  })
+  await openManage(page, 'overview')
+
+  const sheet = page.locator('.orders-manage-sheet')
+  const rows = sheet.locator('.bn-set-group', { hasText: 'Open one to see its lines' }).locator('.bn-set-op')
+  await expect(rows.filter({ hasText: ORDER_NUMBER }), 'control: the open order says what it owes').toContainText('1 card owed')
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the shipped order stays listed').toHaveCount(1)
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'and is not called owed').not.toContainText('owed')
+  await expect(sheet.locator('.bn-set-census-cell', { hasText: 'Cards owed' }), 'the buyer owes the open card only').toContainText('1')
 })
 
 test('a buyer whose one order shipped in transit and owes nothing reads "Shipped", never "Not Shipping"', async ({ page }) => {

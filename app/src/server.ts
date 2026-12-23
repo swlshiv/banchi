@@ -4335,9 +4335,9 @@ export async function walkPlan(keys: readonly string[], cost?: string): Promise<
  * being stored with the extra fields trimmed.
  *
  * A SECOND IDENTICAL PASTE IS A NO-OP DOWN TO THE BYTE and answers `wrote_nothing: true`.
- * Refusals worth branching on: `orders_required` (an empty list, which is not the same
- * answer as "learned nothing"), `too_many_orders`, `duplicate_line` (409 — two lines sharing
- * a SKU would make "how many have we pulled" a question with two answers), and
+ * Each order is stored on its own: one carrying a SKU on two lines is named in `unread` and the
+ * rest are stored. Refusals worth branching on: `orders_required` (an empty list, which is not the
+ * same answer as "learned nothing"), `too_many_orders`, and
  * `order_key_invalid`, whose only real cause is a colon in the SOURCE.
  */
 export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise<IngestResult> {
@@ -4602,8 +4602,9 @@ export async function closeLines(
   })) as OrderCloseResult
 }
 
-/** `closeLines`' reversal. It reopens only the lines it names — a sibling the same press never
- *  touched stays exactly as it was. */
+/** `closeLines`' reversal, and the reversal of every bulk close: the lines in its `closed`. It
+ *  reopens only the lines it names, however many, so a line closed earlier stays as it was, and it
+ *  touches no count, so a line that was also hand-filled keeps its fill. */
 export async function reopenLines(
   lines: readonly { source: string; number: string; sku: string }[],
 ): Promise<OrderCloseResult> {
@@ -4614,18 +4615,6 @@ export async function reopenLines(
       lines: lines.map((l) => ({ source: l.source, number: l.number, sku: l.sku })),
       undo: true,
     }),
-  })) as OrderCloseResult
-}
-
-/** `closeOrders`' reversal. Puts the orders back on the open list exactly as they were; it
- *  touches no count, so a line that was also hand-filled keeps its fill. */
-export async function reopenOrders(
-  orders: readonly { source: string; number: string }[],
-): Promise<OrderCloseResult> {
-  return (await request('/orders/close', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ orders: orders.map((o) => ({ source: o.source, number: o.number })), undo: true }),
   })) as OrderCloseResult
 }
 
@@ -4649,7 +4638,7 @@ export async function previewReconcileBacklog(cutoff?: string): Promise<Reconcil
 
 /**
  * Perform the backlog reconcile `previewReconcileBacklog` describes: close every candidate
- * order with `shipped_elsewhere`, claiming no copy. `closed` is exactly `reopenOrders`'
+ * order with `shipped_elsewhere`, claiming no copy. `closed` is exactly `reopenLines`'
  * argument shape, so the receipt's undo is that existing call and needs no new mechanism.
  *
  * NOT A RULE THAT RUNS ON EVERY FETCH — one explicit press, over the cutoff the operator saw

@@ -4088,7 +4088,16 @@ export type OrderCloseResult = {
   lines: number
   reason: OrderCloseReason | null
   still_open: number
+  /** The lines a close moved, which its Undo sends back. Empty on an undo. */
+  closed?: ClosedLine[]
 }
+
+/** One order line a close moved. */
+export type ClosedLine = { source: string; number: string; sku: string }
+
+/** An order a fetch or an ingest could not take, and why, in a sentence for the screen. `held` is
+ *  true when the store already has that order, so only its refresh failed. */
+export type UnreadOrder = { source: string; number: string; reason: string; held?: boolean }
 
 /** `POST /orders/reconcile-backlog` preview (`{preview: true}`) — `writes_nothing`, exactly as
  *  `POST /orders/fetch`'s own preview carries it. `breakdown` is grouped by the feed's own
@@ -4102,7 +4111,7 @@ export type ReconcileBacklogPreview = {
   writes_nothing: true
 }
 
-/** `POST /orders/reconcile-backlog` press. `closed` is exactly what `reopenOrders` takes, so
+/** `POST /orders/reconcile-backlog` press. `closed` is exactly what `reopenLines` takes, so
  *  the receipt's undo needs no new mechanism. `reason` is always `shipped_elsewhere` — this
  *  route never asks for one. */
 export type ReconcileBacklogResult = {
@@ -4110,7 +4119,7 @@ export type ReconcileBacklogResult = {
   orders: number
   moved: number
   lines: number
-  closed: { source: string; number: string }[]
+  closed: ClosedLine[]
   reason: OrderCloseReason
   still_open: number
 }
@@ -4223,7 +4232,10 @@ export type IngestResult = {
   total: number
   wrote_nothing: boolean
   summary: string
+  /** The orders stored. */
   keys: string[]
+  /** The orders that could not be stored. */
+  unread?: UnreadOrder[]
 }
 
 /** What `POST /orders/fetch {preview: true}` answered (D91): the window counted by the status
@@ -4257,6 +4269,8 @@ export type OrdersFetched = {
   detailed: number
   remaining: number
   names: OrderName[]
+  /** The orders whose detail could not be read. */
+  unread?: UnreadOrder[]
 }
 
 /** The card a write names: its position, and the `cid` the screen saw there (D172). The
