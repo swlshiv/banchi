@@ -29,7 +29,7 @@ from pipeline import decisions
 from store import files
 from store.session import Store
 
-from cli import requeue, runs
+from cli import cmd_join, requeue, runs
 
 
 def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
@@ -144,10 +144,12 @@ def refresh(args, say) -> int:
         threshold=threshold,
         rule=rule,
         basis=basis,
+        cache=snapshot.cache,
+        standing=cmd_join.standing_audit(snapshot),
     )
 
     say("")
-    say(f"catalogues       {len(catalogs)} game(s), {chose}")
+    say(f"catalogues      {len(catalogs)} game(s), {chose}")
     for game in sorted(catalogs):
         rows = len(catalogs[game].export.rows)
         say(f"                   {game:<14} {rows} row(s)  {source[game].name}")

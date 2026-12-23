@@ -446,6 +446,13 @@ READING_NONE = "none"
 READING_UNAVAILABLE = "unavailable"
 
 
+def one_signal(engine: Optional[str], card: Optional[master.Card]) -> bool:
+    """A free read's name and number are copied from one catalog row, so they are one signal and
+    release no claim. A card already bound to a product is not asked about again. The one home of
+    that rule, for every builder of `join.IdentifiedCard` that routes."""
+    return engine == ENGINE_MATCHER and not (card is not None and card.sku)
+
+
 class CardReading(NamedTuple):
     """`card_reading`'s own answer — never constructed by a caller."""
 
@@ -2619,12 +2626,11 @@ def _resolve(
         # `SkuMatch.unsent` (D147).
         committed = held is not None and held.state in master.TERMINAL_STATES
         # WHO READ IT: a run's own record carries the engine; a store-backed payload does not, so the
-        # saved answer says. A card already bound to a product is not asked about again.
+        # saved answer says.
         engine = identification.get("engine")
         if engine is None:
             saved = snapshot.cache.get(key)
             engine = saved.engine if saved is not None else None
-        one_signal = engine == ENGINE_MATCHER and not (held is not None and held.sku)
         join_reads[f"{int(box)}/{int(index)}"] = JoinRead(
             cid=held.cid if held is not None else None,
             name=identification.get("name") or "",
@@ -2672,7 +2678,7 @@ def _resolve(
                 answered_sku=held.sku if answered else None,
                 answered_condition=held.condition if answered else None,
                 committed=committed,
-                one_signal=one_signal,
+                one_signal=one_signal(engine, held),
             )
         )
 

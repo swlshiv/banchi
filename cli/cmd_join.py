@@ -278,14 +278,15 @@ def _bind_matched(writable, resolved) -> list:
     return disputed
 
 
-def _standing_audit(writable) -> frozenset:
-    """The `match audit` warnings no join may release: only a person's answer does, or the card being
-    filed as the product the free reader picked (it was corrected another way)."""
+def standing_audit(held) -> frozenset:
+    """The `match audit` warnings no join and no queue refresh may release: only a person's answer
+    does, or the card being filed as the product the free reader picked (it was corrected another
+    way). `held` is a store snapshot or the open writable session."""
     from cli import cmd_match  # lazy: cmd_match imports this module
 
-    cards, rows = writable.inventory.cards, writable.skus.entries
+    cards, rows = held.inventory.cards, held.skus.entries
     return frozenset(
-        key for key, entry in writable.review.entries.items()
+        key for key, entry in held.review.entries.items()
         if entry.reason == routing.FREE_READER_DISAGREES and key in cards and cmd_match._disagrees(cards[key], entry.read, rows)
     )
 
@@ -312,7 +313,7 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     added_main, added_parked, released = queues.apply_run(
         writable.review, writable.parked, main + disputed, parked,
         freed - {entry.position for entry in disputed},
-        _standing_audit(writable),
+        standing_audit(writable),
     )
 
     # `live` is refreshed here and costs nothing new: the export's `Total Quantity` is
