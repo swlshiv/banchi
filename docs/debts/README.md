@@ -13,7 +13,7 @@ never reused. The numbers with no entry are:
 35, 36, 37, 38, 40, 42, 43, 45, 46, 47, 49, 51, 52, 53, 54, 55,
 56, 57, 58, 66, 71, 72, 73, 74, 75, 76, 78, 79, 80, 81, 87, 88,
 92, 93, 94, 95, 97, 98, 105, 106, 107, 108, 111, 112, 116, 117, 120, 124, 127,
-128, 131
+128, 131, 132, 133
 ```
 
 ## How to find one
@@ -100,8 +100,6 @@ DEBT125 each export fetch keeps a new copy of the whole catalog
 DEBT126 the pre-commit code-layout check passes lowercase, spaced and en-dash code shapes, and skips added lines that start with two plus signs
 DEBT129 the compliance scorecard rewrite drops its STALE003 marks, so tree-cites reds every PR
 DEBT130 an ste-disable-line STALE003 mark silences its whole line, and nothing limits marks to gitignored cites
-DEBT132 One byte that is not UTF-8 in .env stops every read of the file
-DEBT133 The live export follows a same-host redirect to plain http with the cookie
 DEBT134 No TCGplayer login-page sample tells a login page from a maintenance page
 DEBT135 The sign-in press has had no live run
 DEBT136 No check fails when a warning covers a control

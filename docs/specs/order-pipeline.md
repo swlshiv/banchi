@@ -294,7 +294,7 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   `tcgplayer.com` or a subdomain from the profile that holds `TCGAuthTicket_Production`. Chrome
   locks its cookie file, so the file is copied to a private folder, read there and removed.
   Two profiles that both hold a ticket stop the command, which lists their names and asks for
-  `--profile NAME`. It never picks one.
+  `--profile NAME`. It never picks one. A space at either end of a value is removed.
 - **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003
@@ -307,8 +307,8 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   profile of that name, no sign-in in it, a Keychain refusal, a failed decrypt) stops the command
   with exit 2, names the profile and the reason, and does not read the clipboard: it could hold
   another account's session. Two profiles with the same name also stop it with exit 2, listing
-  both folders. `--clipboard` is the explicit way to read the clipboard. A pasted value is
-  accepted only if it parses as a Cookie
+  both folders. `--clipboard` is the explicit way to read the clipboard, and it is refused with
+  `--profile`. A pasted value is accepted only if it parses as a Cookie
   header (a leading `Cookie:`, one pair of quotes and line breaks are tolerated) and holds
   `TCGAuthTicket_Production`.
 - **Nothing prints a value.** The output is each cookie's name and the length of its value. A
@@ -324,11 +324,13 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   the host sent a web page, not data, and that the session is dead if the next fetch is refused.
   The first live run against both hosts is the owner's to make.
 - **The write is `envfile.set_value`.** It replaces the line `_parse` would read for the name, or
-  appends one, and every other line keeps its bytes. It writes a temporary file, gives it the old
+  appends one, and every other line keeps its bytes. A byte that is not UTF-8 stops no read and is
+  written back unchanged. It writes a temporary file, gives it the old
   mode, and renames it over `.env`. A value `.env` could not read back is refused. A real
   environment variable of the same name beats `.env`; the command says so when it is set. A
   `set_value` that is killed between its temporary file and the rename leaves a `.env-*` copy
-  of the file in the app's folder, which `.gitignore` excludes (`.env*`); delete it by hand. A
+  of the file in the app's folder, which `.gitignore` excludes (`.env*`); delete it by hand. When a
+  write fails and that copy cannot be removed, a warning names its path. A
   failed removal of the private copy of Chrome's cookie file prints a warning.
 - **The press runs the same read, check and write** (`server/session_routes.py`): `GET /session`,
   `POST /session/save` and `POST /session/undo`. The check is `server/tcg_session.py` `verify`, for
