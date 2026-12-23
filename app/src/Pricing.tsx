@@ -69,6 +69,7 @@ import type {
   MarkdownTable,
   PricingWorklist,
   Unreachable,
+  LiveGroup,
   LiveListing,
   LiveMove,
   KeptTick,
@@ -1150,10 +1151,10 @@ export function Pricing() {
   const reload = useCallback(() => void load(picked, hashStamp), [load, picked, hashStamp])
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
-   *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed) and each row's presets (the server
-   *  floors them, so a floor saved here moves them), laid on the rows held. It adds,
-   *  drops and reorders nothing (D313), and it leaves the answers, the undo stack and a failed save to `load`, which a Reload or a
-   *  send runs whole. */
+   *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and each live
+   *  listing's suggestion (the server floors both, so a floor saved here moves them), laid on the rows held. It adds and drops
+   *  nothing; only a listing the server now files in another group moves (D313). It leaves the answers, the undo stack and a
+   *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
     /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
     if ((readView && kind !== 'other') || (kind !== 'tick' && kind !== 'other')) return
@@ -1163,20 +1164,32 @@ export function Pricing() {
     const drawnNow = new Map(latestRows.current.map((one) => [one.sku, one.presets]))
     const presetsMoved = fresh.skus.some((one) => drawnNow.has(one.sku) && JSON.stringify(drawnNow.get(one.sku)) !== JSON.stringify(one.presets))
     if (presetsMoved && walk === loadWalk.current) setRepriced(new Map(fresh.skus.map((one) => [one.sku, one.presets])))
-    const ticked = new Map((fresh.live ?? []).map((one) => [one.sku, one.ticked]))
+    const readNow = new Map((fresh.live ?? []).map((one) => [one.sku, one]))
+    /* A TICK PRESS MOVES NO SUGGESTION, so its read lays the tick alone. Nor do a suggestion's figures lie over a newer load. */
+    const figuresRead = kind === 'other' && walk === loadWalk.current
+    const laid = (one: LiveListing): LiveListing => {
+      const now = readNow.get(one.sku)
+      if (now === undefined) return one
+      const next: LiveListing = {
+        ...one,
+        ticked: now.ticked,
+        ...(figuresRead ? { asking: now.asking, group: now.group, price: now.price, source: now.source, reason: now.reason } : {}),
+      }
+      return (Object.keys(next) as (keyof LiveListing)[]).every((key) => next[key] === one[key]) ? one : next
+    }
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
-    const tickMoved = (one: LiveListing) => ticked.has(one.sku) && ticked.get(one.sku) !== one.ticked
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival order nor the stored holds, which key
-       on the load (`loadKey`), so no row moves (D313). */
+       on the load (`loadKey`), so only a listing whose group changed moves (D313). */
     setWork((held) => {
       if (held === null) return held
-      const ticks = held.live !== undefined && held.live.some(tickMoved)
+      const live = held.live?.map(laid)
+      const listings = live !== undefined && live.some((one, at) => one !== held.live?.[at])
       const copies = held.skus.some(heldMoved)
-      if (!ticks && !copies) return held
+      if (!listings && !copies) return held
       return {
         ...held,
-        ...(ticks ? { live: held.live?.map((one) => (tickMoved(one) ? { ...one, ticked: ticked.get(one.sku) } : one)) } : {}),
+        ...(listings ? { live } : {}),
         ...(copies
           ? { skus: held.skus.map((one) => (heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one)) }
           : {}),
@@ -1983,12 +1996,13 @@ export function Pricing() {
     return out
   }, [rows, answerFor, askedFor, suggestionFor, source.kind])
 
-  /* THE ASKING PRICE EACH ROW SHOWS, TAKEN WHEN THE SORT IS CHOSEN: typing a price never re-ranks the
-     row under the cursor (D181). Withheld and locked rows show none. */
+  /* THE ASKING PRICE EACH ROW SHOWS, TAKEN WHEN THE SORT IS CHOSEN AND ONCE PER LOAD (D181): nothing typed, saved or
+     read again after that re-ranks a row. It is taken over every row, so a chip that draws more rows finds theirs.
+     Withheld and locked rows show none. */
   const askingAtSort = useMemo(() => {
     const by = new Map<string, number | null>()
     if (sort.key !== 'asking') return by
-    for (const row of rows) {
+    for (const row of partitioned) {
       const standing = answerFor(row)
       by.set(
         row.sku,
@@ -2000,8 +2014,11 @@ export function Pricing() {
       )
     }
     return by
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- frozen on purpose: only the sort and the rows re-take it
-  }, [sort.key, sort.dir, rows])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- frozen on purpose: only the sort and the load re-take it
+  }, [sort.key, sort.dir, loadKey])
+
+  /** The group each row was last drawn in: a row held this visit stays there when a floor save moves the server's group. */
+  const placed = useRef(new Map<string, LiveGroup>())
 
   /* THE LIST AS DRAWN: arrival order, needs-you on top. A row the arrival did not see (a later
      re-partition cannot add one, but a reload race could) goes last rather than vanishing. */
@@ -2047,8 +2064,9 @@ export function Pricing() {
         /* A ROW KEPT OFF BEFORE THIS LOAD IS IN NONE OF THE THREE GROUPS (list-notes item 12): it draws only behind the one press, in a group of its own. */
         if (filterHeld) kept.push(row)
       } else {
-        /* THE SERVER'S WORD ON THE GROUP, never worked out here. */
-        const group = serverGroup(row)
+        /* THE SERVER'S WORD ON THE GROUP, never worked out here. A HELD ROW KEEPS THE ONE IT WAS HELD IN (D313). */
+        const group = (isWithheld(answerFor(row)) ? placed.current.get(row.sku) : undefined) ?? serverGroup(row)
+        placed.current.set(row.sku, group)
         if (group === 'needs_you') needs.push(row)
         else if (group === 'suggested') suggested.push(row)
         else ready.push(row)
@@ -2516,16 +2534,18 @@ export function Pricing() {
   undoByIdRef.current = undoById
 
   /* AN UNANSWERED FIELD FOLLOWS THE FLOOR on a run: the field shows what the send will write. A cheap row shows the floor.
-     Another row under a ready-made rule follows only when its figure moves, so a field the owner cleared stays clear. */
+     Another row under a ready-made rule, and a live listing under any rule, follows only when its figure moves, so a field
+     the owner cleared stays clear until then. */
   const figureSeen = useRef(new Map<string, string>())
   useEffect(() => {
     if (!source.proposes) return
     const readyMade = PRESETS.some((p) => p.rule === doc?.rule && p.basis === doc?.basis)
-    for (const row of copyRows) {
+    for (const row of rows) {
       const figure = suggestionFor(row)
       const was = figureSeen.current.get(row.sku)
       figureSeen.current.set(row.sku, figure)
-      if (row.bucket !== 'sub_threshold' && (!readyMade || was === undefined || was === figure)) continue
+      const moved = was !== undefined && was !== figure
+      if (listed.has(row.sku) ? !moved : row.bucket !== 'sub_threshold' && !(readyMade && moved)) continue
       if (touched.current.has(row.sku)) continue
       const standing = answerFor(row)
       if (typeof standing === 'string' || isWithheld(standing)) continue
@@ -2534,7 +2554,7 @@ export function Pricing() {
       input.value = figure
       flash(input)
     }
-  }, [copyRows, answerFor, source, doc, suggestionFor])
+  }, [rows, listed, answerFor, source, doc, suggestionFor])
 
   const openHold = useCallback((sku: PricingSku) => {
     holdAnchor.current = holdButtons.current.get(sku.sku) ?? null
