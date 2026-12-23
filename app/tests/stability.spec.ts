@@ -13,6 +13,7 @@ import { EXCLUDED_FROM_SWEEP } from './routeExclusions'
 import { setViewport } from './phoneSwitch'
 import { stubMatched } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts, type Shift } from './layoutShift'
+import { connectCanvasCamera, installCanvasCamera } from './canvasCamera'
 
 /* LAYOUT SHIFT, PER CASE. THE FIRST CASE IS LOAD TIME, PER SCREEN, UNDER A SLOW SERVER.
  *
@@ -867,6 +868,93 @@ for (const width of [1440, 820]) {
     })
     await afterPaint(page)
     expect(await boxes(page, parts), 'the Section and Review buttons, with the note filled').toEqual(empty)
+  })
+}
+
+/* S22 THE SECTION ASK MOVES NOTHING (D010, the ask under the Section button). The ask is the sentence S21 reserves a
+ * slot for, so it must move neither the Section button above it nor Review below it. It shows 10 seconds after a capture,
+ * once the section the next card goes to holds more than 10 cards. The clock is fake, so the pause is run, not waited for.
+ * The router answers box 2 with 13 cards in section 2 and one capture; any other capture request is sealed. */
+for (const width of [1440, 820]) {
+  test(`L3 S22: the section ask moves neither the Section nor the Review button, at ${width}`, async ({ page }) => {
+    await page.clock.install()
+    await installCanvasCamera(page)
+    let held = 15
+    await page.route(/\/boxes$/, (route) =>
+      json(route, {
+        boxes: [
+          {
+            box: 2,
+            bid: 12,
+            name: 'SV commons',
+            sections: [1, 2],
+            state: 'open',
+            capacity: 100,
+            fill: held,
+            next_index: held + 1,
+            cards: held,
+            on_hand: held,
+            sold: 0,
+            retired: 0,
+            moved: 0,
+            listed: 0,
+            sections_detail: [
+              { section: 1, start: 1, end: 2, count: 2, div: '1' },
+              { section: 2, start: 3, end: null, count: held - 2, div: '3' },
+            ],
+          },
+        ],
+      }),
+    )
+    await page.route(/\/status$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...JSON.parse(STATUS_OK), next_index: { '2': held + 1 } }),
+      }),
+    )
+    await page.route(/\/capture$/, (route) => {
+      held += 1
+      const label = `Box 2, Section 2, Card ${held}`
+      return route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          box: 2,
+          index: held,
+          key: `2/${held}`,
+          label,
+          section: 2,
+          card: held,
+          section_div: '3',
+          new_box: false,
+          created: true,
+          photo: `/tmp/2-${held}.jpg`,
+          capture_id: null,
+          place: { box_total: held, located: true, label },
+        }),
+      })
+    })
+    await setViewport(page, { width, height: 1000 })
+    await page.goto(screen('capture'))
+    await expect(page.locator('.capture-section > button')).toBeVisible()
+    await page.keyboard.press('b')
+    await expect(page.locator('.capture-opt', { hasText: 'SV commons' }), 'the picker lists box 2 by name').toBeVisible()
+    await page.keyboard.type('2')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.capture-box-val'), 'box 2 is on screen').toContainText('SV commons')
+    await connectCanvasCamera(page)
+    await page.keyboard.press('c')
+    await expect(page.locator('.capture-undo-row').first(), 'the capture lands as Card 16').toHaveAttribute('aria-label', /Card 16$/)
+    await settleFonts(page)
+    const parts = ['.capture-section > button', '.capture-onward > button'] as const
+    const before = await boxes(page, parts)
+    expect(before['.capture-onward > button'], 'Review is drawn before the ask').not.toBe('absent')
+    await page.clock.runFor(10_000)
+    await expect(page.getByText('Start a new section? Section 2 has 14 cards.'), 'the ask shows 10 seconds after the capture').toBeVisible()
+    // Two frames of fake time, so the note's own paint lands before the buttons are read.
+    await page.clock.runFor(100)
+    expect(await boxes(page, parts), 'the Section and Review buttons, with the ask shown').toEqual(before)
   })
 }
 
