@@ -1,5 +1,6 @@
 /* THE MIX VIEW (Sales' `lens=mix`). Tokens only. Every control is a kit control, at the large
-   control height so a thumb or a pointer lands on it (`--bn-control-h-lg`, 40px). */
+   control height so a thumb or a pointer lands on it (`--bn-control-h-lg`, 40px), except the
+   Sales and Mix switch, which keeps its height on Sales. */
 
 .mix-controls {
   display: flex;

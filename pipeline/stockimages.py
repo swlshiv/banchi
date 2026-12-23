@@ -59,6 +59,7 @@ import json
 import re
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
@@ -389,7 +390,12 @@ class StockImages:
                 by_number={}, products=ProductIndex(by_number={}, by_name={}), urls_by_product_id={}
             )
         results = payload.get("results") or ()
-        products = ProductIndex.build(results)
+        # COUNTED OVER EVERY LISTED PRODUCT, one with no picture or no `productId` included.
+        sharing = Counter(
+            join.number_index_key(number)
+            for number in (extended(product, EXTENDED_NUMBER) for product in results)
+            if number
+        )
         by_number: Dict[str, str] = {}
         urls_by_product_id: Dict[int, str] = {}
         for product in results:
@@ -399,9 +405,9 @@ class StockImages:
             number = extended(product, EXTENDED_NUMBER)
             if number:
                 # A NUMBER TWO PRODUCTS SHARE IS LEFT OUT: the first one listed would draw its
-                # picture for the other printing. `url_for` answers it only by name.
+                # picture for the other printing. `url_for_card` answers it, by name.
                 key = join.number_index_key(number)
-                if len(products.by_number.get(key, ())) == 1:
+                if sharing[key] == 1:
                     by_number[key] = str(url)
             try:
                 product_id = int(product["productId"])
@@ -417,7 +423,7 @@ class StockImages:
         # than re-encoded from a dict this module built by hand.
         return _ImageIndex(
             by_number=by_number,
-            products=products,
+            products=ProductIndex.build(results),
             urls_by_product_id=urls_by_product_id,
         )
 
