@@ -9282,7 +9282,7 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "not_stood_down",
-                f"{where} was closed by an ANSWER, so there is nothing to bring back. Nothing was "
+                f"{where} has been answered, so there is nothing to bring back. Nothing was "
                 "written. Correct the card on Inventory if the answer is wrong.",
             )
 

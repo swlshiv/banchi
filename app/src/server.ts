@@ -1653,8 +1653,9 @@ export async function standDown(at: CardAim, reason: StandDownReason): Promise<S
 /**
  * Put a stood-down question back on the screen. The twenty-second window's other half.
  *
- * It puts back nothing but the flag, because the flag is all the stand-down wrote — no SKU,
- * no state, no count. Refuses `not_stood_down` when the question was closed by an answer.
+ * It puts back only the queue entry (the flag and the reason), because that is all the
+ * stand-down wrote — no SKU, no state, no count. Refuses `not_stood_down` when the question
+ * was closed by an answer.
  */
 export async function undoStandDown(at: CardAim): Promise<StandDownResult> {
   return standDownCall(at, { undo: true })
