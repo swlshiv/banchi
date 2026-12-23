@@ -28,6 +28,11 @@
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
 .send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-snug); }
 .send-unread > .bn-btn { flex: none; }
+/* WHERE THE DOORS SIT BEHIND More, THE LINE HAS ITS OWN ROW whatever the press says: a bar still loading, with its
+   shorter words, is then the height of the loaded one (D313). */
+@container bn-page (max-width: 899px) {
+  .send-act .send-unread { flex-basis: 100%; }
+}
 /* A phone's bar is fixed to the bottom, so there the empty box takes no room. */
 @media (max-width: 639px) {
   .send-act .send-unread:empty { display: none; }

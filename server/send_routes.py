@@ -1642,7 +1642,7 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
         if (held or left_out) and isinstance(caught, PipelineRefusal) and caught.code == "nothing_to_send":
             _name_held(caught, held, _names(live_path), left_out)
-        _end_press(lambda: _settle(directory, caught), lambda: _reached_tcgplayer(directory), caught)
+        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
 
 
 def _forget_sent_ticks(record: dict) -> None:
@@ -1897,7 +1897,7 @@ def _reached_tcgplayer(directory: Path) -> bool:
     return bool(record.get("published_at")) or record.get("phase") in (PHASE_SENDING, PHASE_PUBLISHING)
 
 
-def _end_press(settle: Callable[[], None], may_be_live: Callable[[], bool], caught: Exception) -> NoReturn:
+def _end_press(settle: Callable[[Exception], None], may_be_live: Callable[[], bool], caught: Exception) -> NoReturn:
     """A press raised: settle it, then raise what the screen is told. EVERY PRESS ENDS HERE.
 
     ONCE PRICES MAY BE LIVE THE ANSWER IS NEVER A PLAIN ERROR. A disk or a store that fails there
@@ -1906,7 +1906,7 @@ def _end_press(settle: Callable[[], None], may_be_live: Callable[[], bool], caug
     passes as it is.
     """
     try:
-        settle()
+        settle(caught)
     except PipelineRefusal:
         raise
     except Exception as failed:  # noqa: BLE001 — a settle that fails too must not hide the hold
@@ -2953,7 +2953,7 @@ def do_markdown_send(stamp: str, payload: dict) -> dict:
             return _markdown_send(stamp, directory, progress)
         except Exception as caught:  # noqa: BLE001 — every failure after the claim ends known
             _end_press(
-                lambda: _markdown_settle(stamp, directory, progress, caught),
+                lambda failed: _markdown_settle(stamp, directory, progress, failed),
                 lambda: bool(progress.get("pushing")),
                 caught,
             )
@@ -3564,7 +3564,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
     try:
         answer = _push_and_publish(directory, record, "")
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
-        _end_press(lambda: _settle(directory, caught), lambda: _reached_tcgplayer(directory), caught)
+        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
     return {"take_off": master_take_off_state(box, index), "send": answer["send"]}
 
 

@@ -3022,6 +3022,9 @@ span.pricing-thumb { cursor: default; }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
 .send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-snug); }
 .send-unread > .bn-btn { flex: none; }
+@container bn-page (max-width: 899px) {
+  .send-act .send-unread { flex-basis: 100%; }
+}
 
 /* Pricing.css. The read view's says line and its send failure share one reserved line: every state in
    one grid cell, only the current one drawn (the OwedCell pattern). */

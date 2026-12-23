@@ -40,11 +40,11 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
    the server's words for this read are not offered. A compact notice with "What the server said"
    does not fit that row at 820. At 1440 two doors stand between Send and its reason. "Try Again"
    reads the sends only. "Refresh" beside it also checks what is live. Pick: the line.
-2. **The line's box is always mounted and empty.** `flex: 1 1 18rem`, one control high. A press
-   label too long to leave 18rem sends the empty box to its own row from the first paint.
-   Gain: the failed read can never add a row. Loss: with such a label the bar shows an empty row.
-   "Deal with your last send first." is such a case at 820, and the row then arrives with that
-   reason. Pick: mounted.
+2. **The line's box is always mounted and empty.** `flex: 1 1 18rem`, one control high. The bar
+   that is still loading draws it too (`UnreadSlot`, `app/src/SendCard.tsx`). Where the doors sit
+   behind More (a page column of 899px or less) the box has its own row whatever the press says.
+   Gain: neither a failed read nor the worklist landing adds a row. Loss: at that width the bar
+   shows an empty row under the press. Pick: mounted.
 3. **The kept state keeps everything already drawn.** The old receipt stays. "Deal with your last
    send first." stays too, because removing it would move the doors. Both reasons are true.
 4. **The read view gets one line of its own for the says text and every failure**, above the

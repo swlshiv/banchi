@@ -70,6 +70,16 @@ const STANDS_MS = 24 * 60 * 60 * 1000
  *  same answer, so the card offers no retry for it. */
 const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refused', 'tcg_write_unreadable', 'tcg_session_expired', 'tcg_unreachable', 'step_timed_out', 'unreachable'])
 
+/** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
+ *  failure (D313): a bar still loading draws it too. The demo has no send status, and no place for one. */
+export function UnreadSlot({ children }: { readonly children?: ReactNode }) {
+  return IS_DEMO ? null : (
+    <div className="send-unread" role="status">
+      {children}
+    </div>
+  )
+}
+
 /** One sentence for why a press was refused, in owner words. The server's own text sits behind
  *  "What the server said" (D196, D269). */
 export function refusalTitle(code: string, data?: unknown, noAnswer = false): string {
@@ -1483,22 +1493,19 @@ export function SendCard({
         <Button variant="quiet" icon="refresh" className="send-door" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
           Refresh
         </Button>
-        {/* ALWAYS MOUNTED, empty until a read fails, so its place is decided before any failure (D313). */}
-        {IS_DEMO ? null : (
-          <div className="send-unread" role="status">
-            {unread ? (
-              <>
-                <Icon name="alert" size={16} />
-                <span id={unreadId} className="send-why">
-                  Could not read your last sends, so Send is off.
-                </span>
-                <Button size="sm" icon="refresh" busy={rereading} disabled={rereading} onClick={() => void reread()}>
-                  Try Again
-                </Button>
-              </>
-            ) : null}
-          </div>
-        )}
+        <UnreadSlot>
+          {unread ? (
+            <>
+              <Icon name="alert" size={16} />
+              <span id={unreadId} className="send-why">
+                Could not read your last sends, so Send is off.
+              </span>
+              <Button size="sm" icon="refresh" busy={rereading} disabled={rereading} onClick={() => void reread()}>
+                Try Again
+              </Button>
+            </>
+          ) : null}
+        </UnreadSlot>
       </div>
 
       {/* FIRST OF THE CARD'S NOTICES, so a receipt or a refusal that comes and goes draws under it and the line never moves. */}

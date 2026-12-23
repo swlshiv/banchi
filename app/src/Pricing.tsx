@@ -147,7 +147,7 @@ import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
-import { refusalTitle, SendCard, useOwedTakeOffs } from './SendCard'
+import { refusalTitle, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
@@ -3428,6 +3428,7 @@ export function Pricing() {
               <Button variant="quiet" icon="refresh" className="send-door" disabled>
                 Refresh
               </Button>
+              <UnreadSlot />
             </div>
           </div>
         ) : (
