@@ -1058,6 +1058,8 @@ function verdictOf(open: readonly OrderRow[], resolved: readonly ResolvedOrder[]
  *  failure this press could retry (finding #8, the Opus review round). `Fulfillment.tsx`
  *  carries the same constant for its own fallback. */
 const PULL_NOT_RECORDED = 'pull_not_recorded'
+/** The sentence a fetch refusal carries (`server/order_transport.py`) that is true of its own call alone. */
+const NOTHING_WAS_READ = / ?Nothing was (?:read|fetched)(?: or written| and nothing was written)?\./g
 
 /** The server's `already_sold` and `copy_already_pulled` refusals of a sale. The first tells an API caller to send
  *  `{"undo": true}`; the second names the order key and SKU. Neither is for a person at this screen, so a sale refused
@@ -1907,10 +1909,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         rereadNow()
         if (!live.current) return
         const trouble = noAnswerFailure(err, () => unconfirmedListRead('fetch'))
-        /* The server's refusal ends "Nothing was read", which is untrue under a receipt of orders read. */
+        /* The server's remedy stays. Its "Nothing was read" is untrue under a receipt of orders read, so that sentence goes. */
         setFailure(
           askingNext && trouble.title === undefined && !isSignInExpired(trouble.code)
-            ? { ...trouble, title: 'The next orders could not be read', message: 'The receipt lists what was read before. Fetch again later.' }
+            ? { ...trouble, title: 'The earlier orders came in', message: trouble.message.replace(NOTHING_WAS_READ, '') }
             : trouble,
         )
       } finally {
