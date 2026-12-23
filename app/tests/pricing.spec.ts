@@ -1441,6 +1441,7 @@ test('a Send after a price save the store did not confirm says so, and does not 
     page.getByText('Your answers could not be saved', { exact: false }),
     'a Send after a save that got no answer must not say the answers could not be saved, which the save line contradicts',
   ).toHaveCount(0)
+  await expect(page.locator('.send-failure'), 'the server said nothing, so no words are put in its mouth').not.toContainText('Nothing was sent.')
 })
 
 test('a Send the server fails with a 5xx still re-reads the send status', async ({ page }) => {
@@ -1892,6 +1893,28 @@ test('a listing row left out for a moved live figure is named in one sentence wi
   await expect(notice.getByRole('button'), 'a listing row cannot go again alone, so it draws no resend button').toHaveCount(0)
   /* THE PRESS NAMES THE LIVE FIGURE THE ROW DREW, so the server can refuse the move if TCGplayer has moved since. */
   expect(sendPosts(wire)[0]?.body).toMatchObject({ moves: [{ sku: '8608459', price: '30.00', was: '22.03' }] })
+})
+
+test('several listing rows left out for moved live figures name the next step, and draw no resend button', async ({ page }) => {
+  const wire = await open(page, {
+    send: () => ({
+      status: 200,
+      body: {
+        send: sendSummary({
+          prices_left: [
+            { sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 2 },
+            { sku: '8608001', name: 'Pikachu', why: 'live_moved', price: '12.00', live: '8.50', shown: '10.00', copies: 1 },
+          ],
+        }),
+        console: '',
+      },
+    }),
+  })
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const notice = page.locator('.send-resend')
+  await expect(notice.locator('.bn-notice-title')).toHaveText("2 cards were left out. TCGplayer's prices moved. Check them in your list and send again.")
+  await expect(notice.getByRole('button', { name: /^Send/ }), 'a listing row cannot go again alone').toHaveCount(0)
 })
 
 /* THE LEFT-OUT COPY, SEVERAL CARDS (D273): two prices TCGplayer moved are counted, and
@@ -2357,6 +2380,19 @@ test('an empty send titles every reason it had, never only the price', async ({ 
   )
 })
 
+for (const failed of [
+  { what: 'gets a 503', answer: { status: 503, code: 'server_error' }, says: 'The store did not confirm the file. Nothing was sent to TCGplayer.' },
+  { what: 'is refused with a code nobody named', answer: { status: 409, code: 'zz_not_a_code' }, says: 'The file could not be written, and nothing was sent.' },
+]) {
+  test(`a file write that ${failed.what} is titled as a file, never as a send`, async ({ page }) => {
+    const wire = await open(page, { send: () => failed.answer })
+    await page.getByRole('button', { name: 'Download' }).click()
+    await page.getByRole('button', { name: 'Write the file' }).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    await expect(page.locator('.send-failure .bn-notice-title')).toHaveText(failed.says)
+  })
+}
+
 test('Download writes the file, and its copies are named until they are found', async ({
   page,
 }) => {
@@ -2599,6 +2635,14 @@ test('a Take back that fails says so, and never offers a retry that would send',
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   await expect(page.locator('.send-card')).not.toContainText('the copies are back on the list')
   expect(sendPosts(wire)).toHaveLength(0)
+
+  /* A REFUSAL AS HELD NAMES THE NEXT STEP IN ITS TITLE, never only behind the disclosure. */
+  await page.unroute(/\/pipeline\/sends\/[^/]+\/take-back$/)
+  await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'take_back_held', message: 'The server said no.' } }) }),
+  )
+  await page.locator('.send-short-check').getByRole('button', { name: /^Take 3 copies back$/i }).click()
+  await expect(failed.locator('.bn-notice-title')).toHaveText('These copies are held. Press Refresh to check what is live, or sync orders.')
 })
 
 test('a send that stopped partway is held, says so, and leaves every press on', async ({ page }) => {
@@ -9534,6 +9578,19 @@ for (const failure of [
     }).toBe(true)
   })
 }
+
+test('one of several owed take-offs that is refused shows why on its own row', async ({ page }) => {
+  await open(page, {
+    takeOffsOwed: [THIEVUL, PIKACHU],
+    takeOff: () => ({ status: 409, body: { error: { code: 'take_off_refused', message: 'The store refused this take-off.' } } }),
+  })
+  const owed = page.locator('.send-owed')
+  await owed.getByRole('button', { name: /^Show 2 Cards$/ }).click()
+  const row = owed.locator('.send-names li', { hasText: 'Thievul' })
+  await row.getByRole('button', { name: 'Take It Off' }).click()
+  await expect(row, 'the refused row says why').toContainText('The store refused this take-off.')
+  await expect(owed.locator('.send-names li', { hasText: 'Pikachu' }), 'the other row has no reason to show').not.toContainText('What the server said')
+})
 
 /* A ONE-SHOT GATE: `wait` resolves once `open` has been called. A case holds a read behind another read with it. */
 function gate(): { wait: Promise<void>; open: () => void } {

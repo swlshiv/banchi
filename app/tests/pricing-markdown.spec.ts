@@ -98,8 +98,6 @@ async function open(
     applyFailure?: { status: number; code: string }
     /** Only the first this many applies answer `applyFailure`; a later one writes the file. Default: all of them. */
     applyFailures?: number
-    /** The first apply that answers `applyFailure`, counted from 1; an earlier one writes the file. Default: the first. */
-    applyFailuresFrom?: number
     /** What `POST /pipeline/live-check` answers: 200, or a refusal of `status`. A promise holds the check. Default: the shell's. */
     liveCheck?: () => { status: number; code?: string } | Promise<{ status: number; code?: string }>
     /** Answers the saved prices' re-read (`GET /pricing`) with a 5xx once an apply is in the wire, so nothing lands over the digest the apply answered. */
@@ -202,7 +200,7 @@ async function open(
     const body = route.request().postDataJSON() as Record<string, unknown>
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body })
     const applies = wire.filter((row) => row.path.endsWith('/apply')).length
-    const failing = applies >= (options.applyFailuresFrom ?? 1) && applies <= (options.applyFailures ?? Number.POSITIVE_INFINITY)
+    const failing = applies <= (options.applyFailures ?? Number.POSITIVE_INFINITY)
     if (options.applyFailure !== undefined && failing) {
       await route.fulfill({
         status: options.applyFailure.status,
@@ -513,6 +511,7 @@ test('one press writes the file, sends it and makes it live', async ({ page }) =
     answers: { '8608464': { value: '6.00' } },
     send: () => ({ status: 200, left: [{ sku: '8608464' }] }),
   })
+  await stubRead(page, READ_DONE)
 
   const field = page.locator('.pricing-input').first()
   await field.click()
@@ -539,7 +538,8 @@ test('one press writes the file, sends it and makes it live', async ({ page }) =
   /* No pointer: the toast can lie over the row. */
   await page.locator('.pricing-input').first().fill('19.99')
   await page.locator('.pricing-input').first().blur()
-  await expect(sendCard(page).locator('.send-press'), 'a changed price turns Send on').toBeEnabled()
+  await expect(page, 'the changed price starts a new read').toHaveURL(new RegExp(NEW_STAMP))
+  await expect(sendCard(page).locator('.send-press'), 'a changed price turns Send on, on the new read').toBeEnabled()
 })
 
 test('Download writes it and sends nothing', async ({ page }) => {
@@ -1003,38 +1003,29 @@ for (const next of [
   })
 }
 
-/* UNDER A HOLD THE PRICES MAY BE LIVE, so a failed file says nothing about what was sent. */
-for (const failed of [
-  { what: 'gets a 503', refused: true, said: 'Banchi did not confirm the file.' },
-  { what: 'is answered not written', refused: false, said: 'The file could not be written.' },
-]) {
-  test(`a Download File that ${failed.what} under a held send never says nothing was sent`, async ({ page }) => {
-    let pressed = false
-    let applies = 0
-    await open(page, {
-      send: () => {
-        pressed = true
-        return { status: 0, drop: true }
-      },
-      sends: () => (pressed ? sendsSaying('unknown') : SENDS_CLEAN),
-      ...(failed.refused
-        ? { applyFailure: { status: 503, code: 'store_unavailable' }, applyFailuresFrom: 2 }
-        : {
-            apply: () => {
-              applies += 1
-              return { ok: applies === 1, exit_code: applies === 1 ? 0 : 1, wrote: applies === 1, console: 'the file', stamp: STAMP, revision: 'rev-after' }
-            },
-          }),
-    })
-    await pressOnePrice(page)
-    await expect(checkButton(page), 'the send is held').toBeVisible()
-    await page.getByRole('button', { name: 'Download File' }).click()
-    await expect(toastSaying(page, failed.said), 'the failed file is said').toBeVisible()
-    await expect(page.locator('body'), 'nothing says nothing was sent').not.toContainText(/nothing was sent/i)
-    await expect(checkButton(page), 'the hold stays drawn').toBeVisible()
-    await expect(sendCard(page).locator('.send-press')).toBeDisabled()
+/* A HELD SEND CLOSES THE READ: its file is the record of what went, so no press writes over it, and nothing on screen says nothing was sent. */
+test('Download File is off under a held send, and nothing says nothing was sent', async ({ page }) => {
+  let pressed = false
+  let word = 'unknown'
+  const wire = await open(page, {
+    send: () => {
+      pressed = true
+      return { status: 0, drop: true }
+    },
+    sends: () => (pressed ? sendsSaying(word) : SENDS_CLEAN),
+    liveCheck: () => ({ status: 200 }),
   })
-}
+  await pressOnePrice(page)
+  await expect(checkButton(page), 'the send is held').toBeVisible()
+  const download = page.getByRole('button', { name: 'Download File' })
+  await expect(download, 'Download File under a held send').toBeDisabled()
+  await expect(page.locator('body'), 'nothing says nothing was sent').not.toContainText(/nothing was sent/i)
+  expect(count(wire, '/apply'), 'the file is not written again').toBe(1)
+
+  word = 'not_live'
+  await checkButton(page).click()
+  await expect(download, 'Download File comes back once the check finds nothing went live').toBeEnabled()
+})
 
 test('the cut-off is the run\'s own control, and on a lens it is spent by a press', async ({
   page,
@@ -1979,7 +1970,8 @@ test('a live read that worked is used even when a later step of the refresh fail
   })
   await page.getByRole('button', { name: 'Read Again' }).click()
   await expect.poll(() => reads.length, { message: 'the fetched listings are read' }).toBe(1)
-  expect(await outsideList(page), 'and the app is not said to have a problem').not.toMatch(/reload/i)
+  await expect(page, 'the new read is opened').toHaveURL(new RegExp(NEW_STAMP))
+  expect(await outsideList(page), 'and the app is not said to have a problem').not.toContain('The app hit a problem')
 })
 
 test('a list of reads that cannot be had never says nothing was read', async ({ page }) => {
@@ -2009,4 +2001,137 @@ test('text that is not a price is not saved from the field', async ({ page }) =>
   await expect.poll(() => saved().some((skus) => skus['8608464']?.value === '4.00'), { message: 'the second price is saved' }).toBe(true)
   expect(saved().map((skus) => skus['8608859']?.value), 'no save carries the dot').not.toContain('.')
   await expect(page.locator('.pricing-input').first(), 'the field does not keep it').not.toHaveValue('.')
+})
+
+/* ---- WHAT THE CHECK AFTER THE WAIT SAYS, and the presses around it. */
+
+const WENT = '2026-09-24T12:00:05+00:00'
+/** One result as `do_sends` lists it, for a card that is in no row. */
+const checked = (live: string, was: string) => ({
+  stamp: STAMP,
+  state: 'live',
+  at: WENT,
+  unchanged: [{ sku: '999999', name: 'Zapdos ex - 202/165', live, was, sent: '12.00' }],
+  staged: false,
+})
+
+for (const found of [
+  { what: 'a price something else set', live: '13.00', says: 'Zapdos ex - 202/165 shows $13.00 at TCGplayer, not $12.00.' },
+  { what: 'the price from before the send', live: '11.60', says: 'Zapdos ex - 202/165 did not change, still $11.60.' },
+]) {
+  test(`a later check that finds ${found.what} says which`, async ({ page }) => {
+    await open(page, { sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [checked(found.live, '11.60')] }) })
+    await expect.poll(() => outsideList(page)).toContain(found.says)
+  })
+}
+
+test('a press that TCGplayer took in part gives way to the check once the check has news', async ({ page }) => {
+  const wire = await open(page, {
+    skus: TWO(),
+    sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [checked('11.60', '11.60')] }),
+    send: () => ({
+      status: 200,
+      over: { published: { upload_id: 'u-1', rows: 2, accepted: 1, messages: [], pushed_at: WENT, published_at: WENT } },
+    }),
+  })
+  await typePrice(page, '17.50')
+  await typePrice(page, '4.00', 1)
+  await page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }).click()
+  await expect.poll(() => count(wire, '/send')).toBe(1)
+  await expect(toastSaying(page, '1 price is live'), 'the press has answered').toBeVisible()
+  await expect(sendCard(page), 'the check names the card').toContainText('did not change')
+  await expect(sendCard(page), 'the press result no longer stands over it').not.toContainText('TCGplayer took 1 of')
+})
+
+for (const dismissed of [
+  { what: 'takes the result away', status: 200 },
+  { what: 'that fails keeps the result and says so', status: 503 },
+]) {
+  test(`Dismiss on a check's result ${dismissed.what}`, async ({ page }) => {
+    let gone = false
+    const wire = await open(page, {
+      sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: gone ? [] : [checked('11.60', '11.60')] }),
+      dismiss: () => {
+        gone = dismissed.status === 200
+        return dismissed.status
+      },
+    })
+    const line = sendCard(page).getByText('did not change')
+    await expect(line).toBeVisible()
+    await sendCard(page).getByRole('button', { name: 'Dismiss' }).click()
+    await expect.poll(() => wire.filter((row) => row.path === `/pipeline/markdowns/${STAMP}/dismiss`).length, { message: 'the dismiss is posted' }).toBe(1)
+    if (dismissed.status === 200) {
+      await expect(line, 'the result is gone').toHaveCount(0)
+      return
+    }
+    await expect(toastSaying(page, 'Banchi could not dismiss this result. It stays here.')).toBeVisible()
+    await expect(line, 'the result stays').toBeVisible()
+  })
+}
+
+test('a held send the check finds live still names the card the press left out', async ({ page }) => {
+  let pressed = false
+  let word = 'unknown'
+  await open(page, {
+    send: () => {
+      pressed = true
+      return { status: 409, code: 'send_unknown', data: { left: [{ sku: '8608464', name: 'Dunsparce - 120/159', why: 'not_live' }] } }
+    },
+    sends: () => (pressed ? sendsSaying(word) : SENDS_CLEAN),
+    liveCheck: () => ({ status: 200 }),
+  })
+  await pressOnePrice(page)
+  await expect(checkButton(page), 'the send is held').toBeVisible()
+  word = 'live'
+  await checkButton(page).click()
+  await expect.poll(() => outsideList(page), { message: 'the card left out is named once the hold is gone' }).toContain(
+    'Dunsparce - 120/159 was left out: no copy is live now.',
+  )
+})
+
+test('a price file that moved under the press sends nothing, says so, and takes the saved prices again', async ({ page }) => {
+  const wire = await open(page, {
+    apply: () => ({ ok: true, exit_code: 0, wrote: false, moved: true, console: 'REFUSED', stamp: STAMP, revision: 'rev-moved' }),
+    corpusRevisionAfterApply: 'rev-moved',
+  })
+  await pressOnePrice(page)
+  await expect(sendCard(page)).toContainText('The saved prices changed, so nothing was sent.')
+  expect(count(wire, '/send'), 'nothing is sent').toBe(0)
+
+  const puts = () => wire.filter((row) => row.method === 'PUT')
+  const before = puts().length
+  await typePrice(page, '19.99')
+  await expect.poll(() => puts().length, { message: 'the next save reached the server' }).toBeGreaterThan(before)
+  expect((puts().at(-1)?.body as { revision?: string }).revision, 'the next save names the digest of the prices read again').toBe('rev-moved')
+})
+
+test('a new read that fails after a price is typed keeps the price, and Try Again sends nothing', async ({ page }) => {
+  const wire = await open(page)
+  const reads = await stubRead(page, READ_DONE, { ok: false, exit_code: 1, wrote: false, console: 'live export not found', stamp: null })
+  await pressOnePrice(page)
+  await expect(toastSaying(page, '1 price is live')).toBeVisible()
+  /* No pointer: the toast can lie over the row. */
+  const field = page.locator('.pricing-input').first()
+  await field.fill('19.00')
+  await field.blur()
+  await expect(sendCard(page), 'the failed read is said where the press was').toContainText('Your price is kept, not sent.')
+  await sendCard(page).getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => reads.length, { message: 'Try again asks for the read again' }).toBe(2)
+  expect(count(wire, '/send'), 'nothing was sent again').toBe(1)
+})
+
+/* A PICKED FILE THE BROWSER CANNOT READ is said as the file's fault, never as the app's. */
+test('a picked file that cannot be read says so, and not that the app has a problem', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    FileReader.prototype.readAsText = function (this: FileReader) {
+      queueMicrotask(() => this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>))
+    }
+  })
+  await page.getByRole('button', { name: 'Change' }).click()
+  await page.locator('.pricing-file').setInputFiles({ name: 'export.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n') })
+  await page.getByRole('button', { name: 'Read this file' }).click()
+  const said = page.locator('.pricing-sheet-trouble')
+  await expect(said).toContainText('That file could not be read.')
+  await expect(said).not.toContainText('The app hit a problem')
 })
