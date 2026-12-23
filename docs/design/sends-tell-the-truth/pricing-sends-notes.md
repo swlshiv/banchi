@@ -93,19 +93,20 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
     with one such toast. The next answer replaces it, and the end of the hold dismisses it.
 
 13. **After a send that worked, the line says what was sent and Send is off.** "Sent 2 prices to
-    TCGplayer", or "The prices in that send are live" where only the status said so. Send comes on
-    when a price differs from the one sent. A price the file left out counts as handled until it
-    changes.
+    TCGplayer", or "The prices in that send are live" where only the status said so. A read is sent
+    once, so Send stays off after a typed price and after a reload. A second sentence says "To change
+    a price now, press Read Again."
 14. **A press the server refuses as `send_held` holds Send and has "Check What Is Live".** A reload
     loses the hold, and this press brings it back. It keeps the `send_held` sentence, and it carried
     no price. `price_change_held` waits on another read's send, so it holds nothing here.
 15. **A send of a published read that gets no answer says `already_published`.** The file's write
     answers when the read was published. The server refuses such a send before anything goes.
     The same write answers `unconfirmed` while nobody has confirmed a send of the read. A send that
-    then gets no answer holds with no price, as `send_held` does. When a hold with no price ends
-    live, Send is off for the read, whatever is typed, and the line counts what the server sent.
-16. **At 1023 and narrower the line holds three lines.** The longest title beside its two controls
-    is three lines, so Send does not move when a check starts or ends. The mockup draws two.
+    then gets no answer holds with no price, as `send_held` does, and says the `send_held`
+    sentence. When that hold ends live, the line counts what the server sent.
+16. **From 640 to 1023 wide the line holds three lines.** The longest title beside its two controls
+    is three lines, so Send does not move when a check starts or ends. The mockup draws two. Under
+    640 a failure takes a full-width row above the Send card.
 
 ## For the builder
 

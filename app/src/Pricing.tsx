@@ -934,6 +934,8 @@ export function Pricing() {
   /** Bumped when the hash comes back to the screen, so the one list reads again (the sidebar press). */
   const [visit, setVisit] = useState(0)
   const [push, setPush] = useState<'idle' | 'sending' | 'writing'>('idle')
+  /* THE READ A PRESS WAS MADE ON. It may wait for a save, and a wait that ends on another read sends nothing there. */
+  const pushedOn = useRef<string | null>(null)
   const [applied, setApplied] = useState<MarkdownAnswer | null>(null)
   const [wroteUpload, setWroteUpload] = useState(false)
   /* WHETHER THE FILE'S LINK WAS ON SCREEN WHEN THE PRESS BEGAN (round 9, R9-1): nothing appears
@@ -1733,6 +1735,10 @@ export function Pricing() {
      prices back. */
   useEffect(() => {
     if (push === 'idle' || stamp === null || pressing.current) return
+    if (pushedOn.current !== stamp) {
+      setPush('idle')
+      return
+    }
     /* A SEND HELD OR SENT ON THIS READ KEEPS THE LINE: a file that fails after it is said in a toast, so the hold and its
        check, or the Sent line, stay drawn. The toast speaks of the file or the save only, since those prices may be live.
        A send this press made and lost is said by its own step. */
@@ -3414,6 +3420,12 @@ export function Pricing() {
      one list when no new copy waits to go and nothing is owed (a new copy can always be sent). */
   const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0))
 
+  const startPress = (press: 'sending' | 'writing') => {
+    setLinkHeld(wroteUpload)
+    pushedOn.current = stamp
+    setPush(press)
+  }
+
   /* THE READ VIEW'S ONE FAILURE LINE: a held send first, then the press that failed, a file that was not written, and a read
      that failed. A failed press's Try Again repeats that press; a send that may have gone offers only a check. */
   const pressTrouble = shipTrouble?.press !== undefined && shipTrouble.stamp === stamp ? shipTrouble : null
@@ -3451,10 +3463,7 @@ export function Pricing() {
         failure={pressTrouble}
         title={shipTroubleTitle(pressTrouble.code, pressTrouble.step)}
         retryLabel="Try Again"
-        onRetry={() => {
-          setLinkHeld(wroteUpload)
-          setPush(retryPress)
-        }}
+        onRetry={() => startPress(retryPress)}
         busy={push !== 'idle'}
       />
     ) : applied !== null && !applied.ok && !wasSent ? (
@@ -3584,10 +3593,7 @@ export function Pricing() {
               busy={push === 'sending'}
               disabled={push !== 'idle' || going.length === 0 || sendHeld}
               aria-describedby={sendHeld ? troubleId : undefined}
-              onClick={() => {
-                setLinkHeld(wroteUpload)
-                setPush('sending')
-              }}
+              onClick={() => startPress('sending')}
             >
               {`Send ${going.length} ${going.length === 1 ? 'Price' : 'Prices'} to TCGplayer`}
             </Button>
@@ -3601,10 +3607,7 @@ export function Pricing() {
               label="Download File"
               busy={push === 'writing'}
               disabled={push !== 'idle' || pushable.length === 0}
-              onClick={() => {
-                setLinkHeld(wroteUpload)
-                setPush('writing')
-              }}
+              onClick={() => startPress('writing')}
             />
             {!wroteUpload || (push !== 'idle' && !linkHeld) ? null : (
               <a className="bn-btn" href={markdownFileUrl(stamp, 'import.csv')} download="import.csv">
