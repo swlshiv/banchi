@@ -24,14 +24,16 @@ TWO MODES:
                                                      repositories. Off the commit path (D18):
                                                      nothing that writes may gate a commit.
 
-  python3 scripts/mutate-guards.py --verify-anchors fast: no subprocess, no suite run. For every
+  python3 scripts/mutate-guards.py --verify-anchors fast: one `git ls-files`, no suite run. For every
                                                      mutation, asserts the anchor text is
                                                      present EXACTLY ONCE in the guard file it
                                                      targets right now. This is the half meant
                                                      to sit in `make check` — a stale anchor is
                                                      exactly how a hand-maintained mutation list
                                                      rots, silently, the way the arm count in
-                                                     `scripts/checks.py` did.
+                                                     `scripts/checks.py` did. It also fails when a
+                                                     tracked product file holds a comment that
+                                                     starts `# MUTATED`: a mutation left behind.
 
   python3 scripts/mutate-guards.py --counts         print the mutation count per guard and
                                                      the total, and exit 0. Read-only, no
@@ -74,6 +76,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tokenize
 from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -389,8 +392,41 @@ GUARDS: Tuple[GuardSpec, ...] = (
 # --------------------------------------------------------------------------------- verify-anchors
 
 
+# THE CODE A PERSON RUNS. A mutation belongs on a throwaway copy, so a mark in one of these is a
+# mutation that was committed.
+PRODUCT_SOURCES = ("pipeline", "store", "cli", "server", "identify", "codes", "geometry", "envfile.py")
+MUTATION_MARK = "# MUTATED"
+
+
+def leftover_marks(root: Path = ROOT) -> List[str]:
+    """One line per tracked product file that holds a mutation mark in a comment. A list or a file
+    that will not read is a line too: unknown is never clear."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", *PRODUCT_SOURCES], cwd=root, capture_output=True, text=True,
+    )
+    names = [name for name in listed.stdout.split("\0") if name.endswith(".py")]
+    if listed.returncode != 0 or not names:
+        return [f"UNKNOWN  the tracked product files could not be listed: {listed.stderr.strip() or 'none found'}"]
+    found: List[str] = []
+    for name in names:
+        if not (root / name).exists():
+            continue  # deleted and not yet committed
+        try:
+            with open(root / name, "rb") as handle:
+                marked = any(
+                    token.type == tokenize.COMMENT and token.string.startswith(MUTATION_MARK)
+                    for token in tokenize.tokenize(handle.readline)
+                )
+        except (OSError, SyntaxError, UnicodeDecodeError, tokenize.TokenError) as exc:
+            found.append(f"UNKNOWN  {name} could not be read for mutation marks: {exc}")
+            continue
+        if marked:
+            found.append(f"MARK  {name} holds a leftover mutation mark. Restore the line it changed.")
+    return found
+
+
 def verify_anchors(guards: Sequence[GuardSpec] = GUARDS) -> int:
-    """Fast: no subprocess. Every mutation's anchor must appear EXACTLY ONCE in the guard's
+    """Fast: one `git ls-files`. Every mutation's anchor must appear EXACTLY ONCE in the guard's
     CURRENT source. Zero occurrences means the source moved on; more than one means the
     replacement is ambiguous about which occurrence it means to hit — the parent model's own
     `if old not in source` check, made stricter because `str.replace(old, new, 1)` silently
@@ -413,14 +449,19 @@ def verify_anchors(guards: Sequence[GuardSpec] = GUARDS) -> int:
                     f"AMBIGUOUS  {guard.name}: {mutation.label!r} — anchor text appears "
                     f"{count} times in {guard.guard_path}, replace(..., 1) would pick "
                     "whichever the file happens to list first")
+    marks = leftover_marks()
+    for line in problems + marks:
+        print("ERROR " + line)
     if problems:
-        for line in problems:
-            print("ERROR " + line)
         print()
         print(f"{len(problems)} of {total} anchors are stale or ambiguous.")
+    if marks:
+        print()
+        print(f"{len(marks)} product file(s) hold a mutation mark or could not be read.")
+    if problems or marks:
         return 1
     print(f"{total} of {total} anchors verified: every mutation's anchor text is present "
-          "exactly once in the guard it targets.")
+          "exactly once in the guard it targets. No product file holds a mutation mark.")
     return 0
 
 
@@ -482,7 +523,7 @@ def print_counts(guards: Sequence[GuardSpec] = GUARDS) -> int:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--verify-anchors", action="store_true",
-                        help="fast: check every mutation's anchor is still present, no subprocess")
+                        help="fast: check every mutation's anchor is present and no product file holds a mutation mark")
     parser.add_argument("--counts", action="store_true",
                         help="print the arm count per guard and exit; no subprocess")
     args = parser.parse_args(argv)
