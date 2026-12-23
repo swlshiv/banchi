@@ -1014,6 +1014,18 @@ def _send_record(item: Item) -> dict:
     return {"cid": item.card[0], "capture_id": item.card[1]}
 
 
+def _card_at(inventory, key: str) -> Optional[tuple]:
+    """The card at a place as `Item.card` names it, or None."""
+    there = inventory.cards.get(key)
+    return None if there is None else (there.cid, there.capture_id)
+
+
+def _out_ids(batch_ids: Sequence[str], manifest: dict) -> List[str]:
+    """The batches of the run's latest send. A second send into a used run starts after the older ids,
+    whose answers belong to the cards as they were then."""
+    return list(batch_ids)[int(manifest.get("batches_before") or 0):]
+
+
 def _same_cards(items: List[Item], sent: Dict[str, dict]) -> Dict[str, Item]:
     """The items that are still the cards a run sent, keyed by the place each was sent under. A card
     is matched by its `cid` and `capture_id`, wherever it stands now. A photograph sent with no card
@@ -1055,11 +1067,10 @@ def _give_back_unspent(claim, run_dir, store, say) -> bool:
     """Release this run's claim IF it can be proved nothing was submitted. Returns whether it did.
     Call it only for a send that was definitely not taken: `batch.UnconfirmedSend` keeps the claim.
 
-    THE ONE PLACE A CLAIM IS RELEASED WITHOUT ITS ANSWERS BEING BANKED, and it is safe for
-    exactly one reason: `run_dir.batch_ids` is empty. `batch.run_batch` records every batch id
-    through `on_submit` AS IT SUBMITS, so no id means no chunk ever reached the API and there is
-    nothing in flight to collect. An empty id list is proof of an unspent press in a way a
-    caught exception is not.
+    THE ONE PLACE A CLAIM IS RELEASED WITHOUT ITS ANSWERS BEING BANKED, and it needs both halves:
+    the send was definitely not taken, and this send has no batch id (`_out_ids`). `batch.run_batch`
+    records every batch id through `on_submit` AS IT SUBMITS, so an id means a chunk is in flight.
+    No id alone is not proof: a create whose reply was lost records none.
 
     WHY THIS IS NOT A `finally`. A submission that fails PART WAY through has ids recorded and
     batches paid for, keeping for 29 days — so the exception alone cannot tell an unspent press
@@ -1073,12 +1084,13 @@ def _give_back_unspent(claim, run_dir, store, say) -> bool:
     """
     if claim is None:
         return False
-    if run_dir.batch_ids:
+    out = _out_ids(run_dir.batch_ids, getattr(run_dir, "manifest", {}))
+    if out:
         # Something WAS submitted. The claim stands, and the run is resumable — which is the
         # case `--run-dir` exists for, and `claim_or_refuse`'s `resuming` lets it re-claim.
         say(
             f"claim           {len(claim.keys)} card(s) STAY held under {claim.receipt}: "
-            f"{len(run_dir.batch_ids)} batch(es) were submitted and are not collected. "
+            f"{len(out)} batch(es) were submitted and are not collected. "
             f"Resume with --run-dir {run_dir.directory}, or release the claim on #/runs."
         )
         return False
@@ -1344,7 +1356,7 @@ def _run(args, say) -> int:
     resumed = bool(
         not args.force_resubmit
         and not prior.get("collected")
-        and (prior.get("batch_ids") or unconfirmed)
+        and (_out_ids(prior.get("batch_ids") or [], prior) or unconfirmed)
     )
     prior_flags = (prior.get("flags") or {}) if resumed else {}
     reidentify = bool(args.reidentify_stale or prior_flags.get("reidentify_stale"))
@@ -1353,8 +1365,7 @@ def _run(args, say) -> int:
     snapshot = store.read()
     for item in items:
         if item.capture.has_position:
-            held_now = snapshot.inventory.cards.get(item.key)
-            item.card = None if held_now is None else (held_now.cid, held_now.capture_id)
+            item.card = _card_at(snapshot.inventory, item.key)
     # ONE FINGERPRINT PER PROFILE, LOOKED UP BY EACH CARD'S OWN STRATEGY. Both halves of
     # the paragraph that stood here moved together, as it said they must: the transport
     # carries a strategy per request now, so the cache is judged per profile too — every
@@ -1809,6 +1820,16 @@ def _run(args, say) -> int:
     candidates = {item.key: item.photo_sha256 for item in to_send + unsure_items}
     if candidates:
         with store.write() as claiming:
+            # A card undone or re-shot while this press prepared is not the card that was read: not bought.
+            changed = [
+                i for i in to_send
+                if i.capture.has_position and _card_at(claiming.inventory, i.key) != i.card
+            ]
+            for item in changed:
+                candidates.pop(item.key, None)
+                say(f"                {item.key}: this card changed while the press was preparing, so it is not sent")
+            out_of_date = {id(i) for i in changed}
+            to_send = [i for i in to_send if id(i) not in out_of_date]
             claim, conflicts = claiming.submissions.claim_or_refuse(
                 candidates,
                 claiming.cache,
@@ -1864,7 +1885,7 @@ def _run(args, say) -> int:
                     unclaimed.add(item.key)
                     continue
                 _adopt_cached(item, entry, fingerprints)
-            to_send = [i for i in items if i.stage == STAGE_PENDING and i.key not in unclaimed]
+            to_send = [i for i in to_send if i.stage == STAGE_PENDING and i.key not in unclaimed]
         elif claim is not None and any(item.key not in claim.keys for item in to_send):
             # NARROWED, NOT REFUSED. Same cause as above and a partial version of it: the cards
             # the recompute dropped take the answer the store now owns, and the send list
@@ -1888,7 +1909,7 @@ def _run(args, say) -> int:
                     continue
                 _adopt_cached(item, entry, fingerprints)
                 adopted += 1
-            to_send = [i for i in items if i.stage == STAGE_PENDING and i.key not in unclaimed]
+            to_send = [i for i in to_send if i.stage == STAGE_PENDING and i.key not in unclaimed]
             say("")
             say(
                 f"claim           {len(claim.keys)} card(s) held under {claim.receipt}; "
@@ -1931,13 +1952,12 @@ def _run(args, say) -> int:
     free_answers: Dict[int, batch.Outcome] = {}
     if not resumed:
         run_dir.set(
-            submitted=sorted(item.key for item in to_send),
-            sent_cards={item.key: _send_record(item) for item in to_send},
+            submitted=sorted(item.key for item in to_send + unsure_items),
+            sent_cards={item.key: _send_record(item) for item in to_send + unsure_items},
             unconfirmed=sorted(unconfirmed),
             retried={},
+            batches_before=len(run_dir.batch_ids),
         )
-        if run_dir.collected:
-            run_dir.set(collected=False)  # a second send of a finished run is out again
     else:
         mine = {id(i) for i in own.values()}
         others = [i for i in items if i.stage == STAGE_PENDING and id(i) not in mine]
@@ -2007,11 +2027,23 @@ def _run(args, say) -> int:
         sent_games.update({i.key: i.game for i in sent})
         run_dir.set(sent_games=sent_games)
 
+    def reopen() -> None:
+        if run_dir.collected:
+            run_dir.set(collected=False)  # a second send of a finished run is out again
+
+    def note_batch(batch_id: str) -> None:
+        run_dir.add_batch_id(batch_id)
+        reopen()
+
+    def out_now() -> List[str]:
+        return _out_ids(run_dir.batch_ids, run_dir.manifest)
+
     def note_unconfirmed(cards, exc: batch.UnconfirmedSend) -> None:
         out = [i for i in cards if _custom_id(i.key) in set(exc.custom_ids)]
         unconfirmed.update(i.key for i in out)
         unsure.update(id(i) for i in out)
         run_dir.set(unconfirmed=sorted(unconfirmed))
+        reopen()
         say(f"send not confirmed: {exc}")
         say(
             f"                  The service may have taken {len(out)} card(s), so they stay held"
@@ -2027,13 +2059,13 @@ def _run(args, say) -> int:
             result = batch.run_batch(
                 _requests(cards, with_crops=False, say=say),
                 log=say,
-                on_submit=run_dir.add_batch_id,
+                on_submit=note_batch,
             )
         except batch.UnconfirmedSend as exc:
             note_unconfirmed(cards, exc)
             return False
         except batch.BatchError as exc:
-            say(f"identification did not {'finish' if run_dir.batch_ids else 'run'}: {exc}")
+            say(f"identification did not {'finish' if out_now() else 'run'}: {exc}")
             _give_back_unspent(claim, run_dir, store, say)
             return False
         _apply(items_by_key, result)
@@ -2041,25 +2073,29 @@ def _run(args, say) -> int:
         usage_out += result.usage.output_tokens
         return True
 
-    existing = run_dir.batch_ids
+    existing = out_now()
     if resumed:
         if existing:
             say(f"reattaching to {len(existing)} unfinished batch(es) — results keep for 29 days")
         answered_ids: Dict[str, batch.Outcome] = {}
+        # {custom_id: strategy} for every place this send named: the profile of the game it was sent
+        # as, whatever the card says now, and for a card that is gone too. A manifest with no game
+        # falls back to today's sidecar. An id outside the mapping parses under the default profile.
+        strategies: Dict[str, str] = {}
+        for key in sent_before:
+            game = sent_games.get(key)
+            if game in games.keys():  # noqa: SIM118 - a module function, not a dict
+                strategy = str(games.get(game)["prompt"])
+            else:
+                strategy = getattr(own.get(key), "strategy", None)
+            if strategy is not None:
+                strategies[_custom_id(key)] = strategy
         # ONE BATCH AT A TIME, so a retry's result lands over the round before it, as it did live.
         for batch_id in existing:
             try:
                 result = batch.collect_batches(
                     [batch_id],
-                    # {custom_id: strategy}, recomputed from the same sidecars that built the
-                    # submission — the encoding is deterministic, which is what RESUME BEATS
-                    # RESUBMIT relies on. An id outside the mapping parses under the default
-                    # profile, the only contract an untagged request can have been sent as.
-                    strategies={
-                        custom: item.strategy
-                        for custom, item in items_by_key.items()
-                        if item.strategy is not None
-                    },
+                    strategies=strategies,
                     log=say,
                 )
             except batch.BatchError as exc:
@@ -2182,7 +2218,7 @@ def _run(args, say) -> int:
         rounds = len(run_dir.batch_ids)
 
         def note_retry(batch_id: str, sending: List[Item] = sending) -> None:
-            run_dir.add_batch_id(batch_id)
+            note_batch(batch_id)
             retried.update({i.key: {"retries": i.retries, "reasons": list(i.retry_reasons)} for i in sending})
             run_dir.set(retried=retried)
 
