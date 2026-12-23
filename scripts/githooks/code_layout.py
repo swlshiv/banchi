@@ -10,7 +10,8 @@ never spelled, so that this file cannot match its own rule.
 
   - Joined by hyphens, en dashes or em dashes: any case, with a digit in at least one group.
   - Joined by hyphens or dashes, in capitals: refused with no digit too, and also inside a
-    longer chain.
+    longer chain. With no digit, a match that an ASCII capital touches is part of a longer
+    word and passes.
   - Joined by spaces, in capitals: at least one word that mixes letters and digits and is not
     a name (one or two letters and a number: a record id, a set code, a file format).
   - Joined by spaces, in lowercase or mixed case: at least two words that mix letters and
@@ -20,11 +21,12 @@ In both spaced shapes a number with its unit or suffix, or a size written as two
 around an x, is not a word that mixes letters and digits, and a number on its own is not one.
 
 The `narrow` form is the write hook's: the match stands alone, mixes letters and digits, and
-has no group of one repeated character, so prose about the layout stays writable.
+has no group of one repeated character, so prose about the layout stays writable. To stand
+alone is to touch no letter, digit or hyphen. An en or em dash may touch it.
 
 LEFT OUT ON PURPOSE, because ordinary text has the same shape: no separator at all
-(identifiers), about one code in twelve joined by spaces in capitals, and about one in five
-joined by spaces in lowercase or mixed case.
+(identifiers), lowercase or mixed case with no digit joined by hyphens or dashes, and, of the
+codes joined by spaces, about 9% in capitals, 20% in lowercase and half in mixed case.
 """
 
 import json
@@ -90,6 +92,7 @@ SHAPES = (
 
 CAPITALS = re.compile("(?=%s)" % _body("[A-Z0-9]", DASH))
 CAPITALS_RUN = re.compile("[A-Z0-9%s]+" % DASHES)
+CAPITAL = re.compile("[A-Z]")
 PLACEHOLDER = re.compile("[X%s]+" % DASHES)
 
 
@@ -104,7 +107,8 @@ def _narrow_keeps(groups):
 
 def find(text, narrow=False):
     """The groups of the first match in one line or one write, or None."""
-    edge = "A-Za-z0-9" + (DASHES if narrow else "")
+    # A hyphen puts a match inside a longer chain. An en or em dash is punctuation beside it.
+    edge = "A-Za-z0-9" + ("\\-" if narrow else "")
     for char, separator, accepts in SHAPES:
         # The lookahead tries every start, so a rejected window cannot hide the next one.
         shape = re.compile("(?<![%s])(?=%s(?![%s]))" % (edge, _body(char, separator), edge))
@@ -118,8 +122,9 @@ def find(text, narrow=False):
 def _find_capitals(text):
     """Capitals joined by hyphens or dashes, anywhere in a longer chain.
 
-    A run of only X and dashes is the placeholder. A window with no digit that cuts into a
-    longer word is a phrase written in capitals, and not the layout.
+    A run of only X and dashes is the placeholder. A window with no digit that a capital
+    touches is part of a phrase written in capitals, and not the layout. A lowercase letter
+    beside it, such as a plural s, does not make the word longer.
     """
     for run in CAPITALS_RUN.finditer(text):
         if PLACEHOLDER.fullmatch(run.group()):
@@ -128,7 +133,7 @@ def _find_capitals(text):
             groups = match.groups()
             start = run.start() + match.start()
             end = start + sum(SIZES) + len(SIZES) - 1
-            cut = text[max(start - 1, 0) : start].isalpha() or text[end : end + 1].isalpha()
+            cut = CAPITAL.search(text[max(start - 1, 0) : start] + text[end : end + 1])
             if _dashed(groups) or not cut:
                 return groups
 

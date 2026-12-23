@@ -2957,6 +2957,22 @@ def _markdown_unknown(record: Optional[dict]) -> bool:
                 and not (record.get("unknown") or {}).get("resolved"))
 
 
+def markdown_unconfirmed(stamp: str) -> bool:
+    """Has this mark-down a send that nobody confirmed yet: an unknown outcome, or a claim still held.
+    A send is refused `send_held` while it has one. The claim is read first (`_markdown_records`)."""
+    claim = Store().read().send_claims.get(f"{MARKDOWN_CLAIM}{stamp}")
+    record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / stamp)
+    return _markdown_unknown(record) or (claim is not None and claim.live)
+
+
+def markdown_sent(directory: Path) -> List[str]:
+    """The SKUs a published mark-down sent (`sent.csv`), or none where it is not published or keeps no copy."""
+    record = pipeline_routes._read_push(directory) or {}
+    if not record.get("published_at") or not (directory / cmd_reprice.SENT).is_file():
+        return []
+    return _markdown_skus(directory)
+
+
 def do_markdown_send(stamp: str, payload: dict) -> dict:
     """`POST /pipeline/markdowns/<stamp>/send` — read what is live, push, publish. One press.
 
@@ -3013,8 +3029,7 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
             f"These prices went live at {record['published_at']}. Nothing was sent.",
         )
     claim = f"{MARKDOWN_CLAIM}{stamp}"
-    earlier = Store().read().send_claims.get(claim)
-    if _markdown_unknown(record) or (earlier is not None and earlier.live):
+    if markdown_unconfirmed(stamp):
         # A LIVE CLAIM OF ITS OWN, WITH NO PRESS RUNNING, is a press that died: its outcome is
         # the check's to say, exactly as an unclear publish's is.
         raise PipelineRefusal(

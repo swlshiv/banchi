@@ -42,7 +42,7 @@ from pipeline import join, tcgcsv
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
 from store.skus import SkuRow
-from server import capture_server, pipeline_routes, send_routes, shipping_routes
+from server import capture_server, pipeline_routes, send_routes, session_routes, shipping_routes
 from store import clock, db, files, master, photos, queues
 from store.session import Store
 
@@ -599,7 +599,7 @@ ARTICUNO_SKU = "8608859"  # 161/159 Near Mint Holofoil, market 22.03 — one row
 SEAM_SKUS = (DUNSPARCE_SKU, DUNSPARCE_REVERSE_SKU, ARTICUNO_SKU)
 
 
-def write_export(path, *, live=None, market=None):
+def write_export(path, *, live=None, market=None, low=None):
     """A Filtered Export holding the three seam rows. `live` overrides `Total Quantity`.
 
     That column is the one D8 and D11 make authoritative and the one `./banchi join` reads
@@ -619,6 +619,8 @@ def write_export(path, *, live=None, market=None):
             row[tcgcsv.LIVE_QUANTITY_COLUMN] = str(live[sku])
         if market is not None and sku in market:
             row[tcgcsv.MARKET_PRICE_COLUMN] = str(market[sku])
+        if low is not None and sku in low:
+            row[tcgcsv.LOW_PRICE_COLUMN] = str(low[sku])
         rows.append(row)
     tcgcsv.write_csv(path, source.header, rows)
     return Path(path)
@@ -656,7 +658,7 @@ def identifications_for(cards) -> dict:
     }
 
 
-def seam_run(checks: Checks, cards, *, live=None, market=None, join=True, sections=None):
+def seam_run(checks: Checks, cards, *, live=None, market=None, low=None, join=True, sections=None):
     """A joined run over `cards`, in whatever isolated home is current. Returns the run.
 
     Captures a photo per card through the real route first, so the store holds the same
@@ -676,7 +678,7 @@ def seam_run(checks: Checks, cards, *, live=None, market=None, join=True, sectio
         capture_server.do_put_box(box, {"sections": layout})
     run_dir = runs.create("t7-seam")
     run_dir.write_identifications(identifications_for(cards))
-    export = write_export(run_dir.path("export.csv"), live=live, market=market)
+    export = write_export(run_dir.path("export.csv"), live=live, market=market, low=low)
     if not join:
         return runs.open_run(run_dir.directory), ""
     said = command(checks, "join", str(run_dir.directory), "--export", str(export))
@@ -874,6 +876,26 @@ def request(port, method, path, *, origin=None, payload=None, extra_headers=None
             return int(response.status), response.read(), dict(response.headers)
     except urllib.error.HTTPError as refused:
         return int(refused.code), refused.read(), dict(refused.headers)
+
+
+# Documentation addresses: this Mac on the home network, and another device on it.
+MAC_ADDRESSES = ("192.0.2.10", "2001:db8::10")
+OTHER_DEVICE = "192.0.2.50"
+
+
+@contextmanager
+def from_device(address):
+    """Every request handled inside reads as sent from `address`, on a Mac that holds `MAC_ADDRESSES`.
+    The test sockets are loopback, so a device on the network has to be faked."""
+    real = capture_server.CaptureHandler.setup
+
+    def setup(handler):
+        real(handler)
+        handler.client_address = (address, *handler.client_address[1:])
+
+    with mock.patch.object(capture_server.CaptureHandler, "setup", setup), \
+            mock.patch.object(session_routes, "own_addresses", lambda: MAC_ADDRESSES):
+        yield
 
 
 def error_code(body):
