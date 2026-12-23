@@ -32,6 +32,7 @@ import {
   matchProblemSignedOut,
   matchProblemTitle,
   minutesSince,
+  openCounts,
   runningFor,
   stageOf,
   whenLabel,
@@ -233,6 +234,65 @@ function Spent({ usd }: { readonly usd: number }) {
   return roundsToNothing(usd) ? <>under a cent</> : <Money value={usd} />
 }
 
+/** Whether a send of this run got no usable reply, so the service may bill more than the run counted. */
+function maybeBilled(detail: RunDetail): boolean {
+  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0
+}
+
+/** The body's money line. It draws at every width, and the head's pill does not, so the words the
+ *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). */
+function moneyLine(detail: RunDetail, state: StepState, loading: boolean): ReactNode {
+  const usd = detail.usage.cost_usd
+  const unsure = maybeBilled(detail)
+  const saidByPill = state !== 'live' ? 'runs-money-narrow' : undefined
+  if (unsure && !usd) {
+    return <span className={saidByPill ? `bn-muted ${saidByPill}` : 'bn-muted'}>May be billed</span>
+  }
+  if (usd == null) return null
+  return (
+    <span className="bn-muted" title={costSaid(detail)}>
+      {usd === 0 ? (
+        loading ? (
+          /* Free or cached is the manifest's to say; the line is held, not guessed. */
+          '\u00a0'
+        ) : freeRun(detail) ? (
+          'Free'
+        ) : (
+          'Nothing spent — every card was already cached'
+        )
+      ) : (
+        <>
+          Cost <Spent usd={usd} />
+          {unsure ? <span className={saidByPill}>, and more may be billed</span> : null}
+        </>
+      )}
+    </span>
+  )
+}
+
+/** The Identify step's one line while the read is not finished, from the run's own counts. Null where
+ *  the run recorded none. */
+function openSaid(detail: RunDetail): string | null {
+  const { read, out, unsent } = openCounts(detail)
+  const unconfirmed = detail.unconfirmed ?? 0
+  /* A card with no confirmed reply has no answer yet either. */
+  const waiting = read > 0 || out > 0 || unsent > 0 ? out + unconfirmed : 0
+  const parts = (
+    [
+      [read, 'read'],
+      [waiting, 'still out'],
+      [unsent, 'not sent'],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
+  const counted = parts.join(', ')
+  if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
+  /* A batch of an open run can be uncollected with every card answered. */
+  if (read > 0 && out === 0 && unsent === 0) return `${counted}, a batch not collected`
+  return counted || null
+}
+
 /** What the Identify step's heading says about money.
  *
  *  IT SAID `Costs money` IN EVERY STATE, AND THAT IS A WARNING ABOUT A DECISION THIS SCREEN
@@ -259,10 +319,10 @@ function Spent({ usd }: { readonly usd: number }) {
 function identifyCost(detail: RunDetail, state: StepState): ReactNode {
   const usd = detail.usage.cost_usd
   /* A SEND WITH NO USABLE REPLY MAY BE BILLED, whatever the run has counted so far. */
-  if (detail.unconfirmed && state !== 'live') {
+  if (maybeBilled(detail) && state !== 'live') {
     return (
       <Pill tone="warn" icon="dollar" className="run-step-money">
-        May be billed
+        {usd ? 'More may be billed' : 'May be billed'}
       </Pill>
     )
   }
@@ -460,7 +520,15 @@ function RunBecame({
         <span className="bn-dot bn-dot-live" /> {runningFor(detail)} — keeps running if you close this tab.
       </p>
       <div className="runs-became-state" {...off(!failed)}>
-        <Notice tone="warn" title="Nothing was sent, so nothing was spent." detail={why ?? undefined}>
+        <Notice
+          tone="warn"
+          title={
+            maybeBilled(detail)
+              ? 'Nothing new was sent. An earlier send may be billed.'
+              : 'Nothing was sent, so nothing was spent.'
+          }
+          detail={why ?? undefined}
+        >
           {(failed ? detail.failed_sentence : null) ??
             `${NO_REASON} ${why ? '' : 'The log below may say why. '}Press Identify Again.`}
         </Notice>
@@ -909,14 +977,25 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     switch (cmd) {
       case 'identify':
         if (st === 'live' && detail.collecting_since != null) return 'Waiting for the answers'
-        if (detail.phase === 'failed') return 'Stopped before anything was sent'
+        if (detail.phase === 'failed')
+          return maybeBilled(detail) ? 'Stopped. An earlier send may be billed' : 'Stopped before anything was sent'
         if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
-        if (detail.unconfirmed && (detail.phase === 'ready' || detail.phase === 'identify')) return 'The send was not confirmed'
-        if (detail.phase === 'identify') return 'Submitted, not yet collected'
-        if (st === 'done')
-          return detail.counts.cards_in === undefined
-            ? 'Collected'
-            : `${count(detail.counts.cards_in)} cards read`
+        {
+          /* A send that no card is held for any more may still be billed. */
+          const more =
+            !detail.unconfirmed && maybeBilled(detail)
+              ? `. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`
+              : ''
+          if (detail.phase === 'ready' || detail.phase === 'identify') {
+            const said = openSaid(detail) ?? (detail.phase === 'identify' ? 'Submitted, not yet collected' : null)
+            if (said !== null) return `${said}${more}`
+          }
+          if (st === 'done') {
+            const collected =
+              detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
+            return `${collected}${more}`
+          }
+        }
         return 'Reads each card from its photo'
       case 'join':
         if (st === 'done')
@@ -1166,26 +1245,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       three grid columns in the same rule — and this row always draws. It is also
                       where the figure belongs at any width: beside the tokens it was computed
                       from, with the one sentence the pill has no room for. */}
-                  {detail.usage.cost_usd != null ? (
-                    <span className="bn-muted" title={costSaid(detail)}>
-                      {detail.usage.cost_usd === 0 ? (
-                        loading ? (
-                          /* Free or cached is the manifest's to say; the line is held, not guessed. */
-                          '\u00a0'
-                        ) : detail.unconfirmed ? (
-                          'May be billed'
-                        ) : freeRun(detail) ? (
-                          'Free'
-                        ) : (
-                          'Nothing spent — every card was already cached'
-                        )
-                      ) : (
-                        <>
-                          Cost <Spent usd={detail.usage.cost_usd} />
-                        </>
-                      )}
-                    </span>
-                  ) : null}
+                  {moneyLine(detail, stepState('identify'), loading)}
                   {detail.usage.cost_usd == null && detail.usage.input_tokens != null ? (
                     <span className="bn-muted">Cost not known</span>
                   ) : null}

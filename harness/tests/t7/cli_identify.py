@@ -8993,11 +8993,32 @@ def check_paid_claim_guards_a_reshoot(checks: Checks) -> None:
         except capture_server.BadRequest as caught:
             checks.equal(caught.code, "card_being_read", "re-shooting a held card: refused as a card being read")
             checks.ok("being read by a paid run" in str(caught), "in the move's words", str(caught))
+            checks.ok(
+                "after that reading lands" in str(caught) and "release" not in str(caught).lower(),
+                "while the send's process lives, the words say to wait and name no release",
+                str(caught),
+            )
             checks.equal(
                 (_held_card("3/1").capture_id, photo_of(3, 1).read_bytes()), before, "and the photograph stays"
             )
         else:
             checks.equal(_claimed_keys(), [], "re-shooting a held card: refused, or the claim lets the old photograph go")
+    with isolated_home(), _other_process() as other:
+        _capture_cards(2)
+        _claim("3/1")
+        _hold_as(other.pid)
+        _end_uncollected(other)
+        try:
+            _as_http(lambda: reshoot(1))()
+            words = "no refusal"
+        except capture_server.BadRequest as caught:
+            words = str(caught)
+        checks.ok(
+            "stopped before it finished" in words and "release the claim on Runs, then re-shoot it" in words,
+            "once the send's process has ended, the words say the read stopped and to release the claim first",
+            words,
+        )
+        checks.ok("after that reading lands" not in words, "and they do not say to wait for a reading", words)
 
 
 def check_paid_claim_guards_a_box_delete(checks: Checks) -> None:
@@ -9217,6 +9238,11 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             )
             checks.ok("confirm" in text, f"{label}: it says the send is not confirmed", text)
             checks.equal(
+                [row.get("nothing_bought") for row in pipeline_routes._claim_rows()],
+                [False],
+                f"{label}: the claim is not called safe to release",
+            )
+            checks.equal(
                 pipeline_routes._summary(Path(runs.latest().directory)).get("unconfirmed"),
                 2,
                 f"{label}: the run's summary counts the cards of the unconfirmed send",
@@ -9230,6 +9256,11 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
         client.messages.batches.create_raises[1] = refused
         _press_box(client)
         checks.equal(_claimed_keys(), [], "a definite refusal (401) releases the claim (control)")
+        checks.equal(
+            (runs.latest().manifest.get("counts") or {}).get("cards_unsent"),
+            2,
+            "and the run counts both cards of the refused send as not sent",
+        )
     with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
         _capture_cards(3)
         client = _StubClient(_by_place())
@@ -9272,12 +9303,41 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             lambda cid, *_a: _named("Pikachu", confidence="low") if cid == weak else _errored()
         )
         client.messages.batches.create_raises[2] = lost["a timeout"]
-        _press_box(client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")])
+        said = []
+        _press_box(
+            client, said=said, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]
+        )
         checks.equal(
             sorted(_places_of(client.messages.batches.sent[1])), ["3/1", "3/2"], "both cards were retried (control)"
         )
         checks.equal(_name_at("3/1"), "Pikachu", "a weak answer whose retry got no reply is saved")
         checks.equal(_claimed_keys(), ["3/2"], "and a card with a saved answer is not held")
+
+        def billed() -> tuple:
+            summary = pipeline_routes._summary(Path(runs.latest().directory))
+            return summary.get("unconfirmed"), summary.get("may_be_billed")
+
+        checks.equal(
+            billed(),
+            (1, 1),
+            "the summary counts one card with no answer, and the answered card's lost retry as maybe billed",
+        )
+        checks.ok(
+            "billed on top" in _said_text(said),
+            "and the report says the unconfirmed send may be billed on top of the cost",
+            _said_text(said),
+        )
+        client.messages.batches.during[1] = _drop_the_line
+        _resume(client)
+        checks.equal(billed()[1], 1, "a resume that cannot collect keeps the send that may be billed")
+        client.messages.batches.create_raises[3] = refused
+        _press_box(client, extra=("--run-dir", str(runs.latest().directory), "--force-resubmit"))
+        checks.equal(len(client.messages.batches.sent), 3, "the forced resume tried the held card again (control)")
+        checks.equal(
+            billed()[1],
+            2,
+            "a forced send that is refused keeps both first sends on the record as maybe billed",
+        )
 
 
 def check_paid_retry_without_a_crop_is_not_sent(checks: Checks) -> None:
@@ -9790,6 +9850,77 @@ def check_paid_resume_collects_what_it_can(checks: Checks) -> None:
             [_name_at(f"3/{i}") for i in (1, 2, 3)], list(PAID_NAMES), "and every card has its own answer"
         )
 
+    def wait_ran_out():
+        raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+
+    for removed in (False, True):
+        with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+            _capture_cards(3)
+            client = _StubClient(_by_place())
+            client.messages.batches.during[2] = wait_ran_out
+            _press_box(client)
+            checks.equal(len(client.messages.batches.sent), 2, "the third card was never sent (control)")
+            first, second = (_places_of(sent)[0] for sent in client.messages.batches.sent)
+            third = next(key for key in ("3/1", "3/2", "3/3") if key not in (first, second))
+            said: list = []
+            if removed:
+                _release_claims()
+                capture_server.do_remove_card(3, int(third[-1]), {"cid": cid_at(3, int(third[-1]))})
+                _press_box(client, said=said, extra=("--run-dir", str(runs.latest().directory)))
+                gone = _lines_with(said, "before it was sent")
+                checks.ok(
+                    len(gone) == 1 and third in gone[0] and "nothing was bought" in gone[0],
+                    "a never-sent card that was removed is reported as removed before it was sent",
+                    _said_text(said),
+                )
+                continue
+            client.messages.batches.during[2] = _drop_the_line
+            _press_box(client, said=said, extra=("--run-dir", str(runs.latest().directory)))
+            unsent = _lines_with(said, "never sent")
+            checks.ok(
+                len(unsent) == 1 and third in unsent[0] and second not in unsent[0],
+                "a resume that cannot collect a later batch names the never-sent card as never sent",
+                _said_text(said),
+            )
+            elsewhere = _lines_with(said, "still out ") + _lines_with(said, "no answer yet ")
+            checks.ok(
+                any(second in line for line in elsewhere) and not any(third in line for line in elsewhere),
+                "and only the card in the uncollected batch is reported as waiting for an answer",
+                _said_text(elsewhere),
+            )
+            counts = runs.latest().manifest.get("counts") or {}
+            checks.equal(
+                tuple(counts.get(name) for name in ("cards_read", "cards_out", "cards_unsent")),
+                (1, 1, 1),
+                "and the open run counts one card read, one still out and one not sent",
+            )
+
+
+def check_paid_claim_says_whether_a_release_buys_again(checks: Checks) -> None:
+    """A claim is called safe to release only where its run's record proves that no send was taken."""
+    with isolated_home():
+        _capture_cards(2)
+        _claim("3/1")
+
+        def safe() -> list:
+            return [row.get("nothing_bought") for row in pipeline_routes._claim_rows()]
+
+        checks.equal(safe(), [True], "a claim with no run yet has sent nothing")
+        run = runs.create("t7-claim-bought")
+        with Store().write() as snapshot:
+            for claim in snapshot.submissions.live():
+                snapshot.submissions.attach_run(claim.receipt, run.directory.name)
+        checks.equal(safe(), [False], "a run record with no `sending` field is not called safe")
+        for label, record, want in (
+            ("a run that sent nothing", {"sending": False}, True),
+            ("a process that stopped inside a create", {"sending": True}, False),
+            ("a run with a batch id", {"sending": False, "batch_ids": ["msgbatch_x"]}, False),
+            ("a run with an unconfirmed send", {"sending": False, "batch_ids": [], "unconfirmed": ["3/1"]}, False),
+            ("a card recorded as never sent", {"batch_ids": ["msgbatch_x"], "not_sent": ["3/1"]}, True),
+        ):
+            run.set(**record)
+            checks.equal(safe(), [want], f"{label}: nothing_bought is {want}")
+
 
 def check_paid_resume_keeps_what_an_earlier_save_wrote(checks: Checks) -> None:
     """A resume by state no longer selects a card the run already saved. That card is still the run's."""
@@ -9967,6 +10098,7 @@ def check_paid_gone_card_line_says_what_happened(checks: Checks) -> None:
 
 def check_paid_changed_card_is_named_once(checks: Checks) -> None:
     """A card undone after the press read it and before it claimed it is left out, and named once."""
+    from cli import cmd_identify
     from identify import images
 
     real = images.prepare_located
@@ -9991,6 +10123,35 @@ def check_paid_changed_card_is_named_once(checks: Checks) -> None:
         checks.equal([len(sent) for sent in client.rounds()], [1], "and the undone card is not bought")
         named = _lines_with(said, "3/2")
         checks.ok(len(named) == 1, "the report names it once", _said_text(named))
+
+    # THE STORE HAS BEEN READ AND THE PHOTOGRAPHS ARE BEING PREPARED: the newest card is undone as the
+    # first one is read, so its file is gone when the press comes to it. A dry run reads them too.
+    for label, module, name, extra, batches in (
+        ("a press", images, "prepare_located", (), [2]),
+        ("a dry run", cmd_identify, "_quote_bound", ("--dry-run",), []),
+    ):
+        with isolated_home():
+            _capture_cards(3)
+            last = photo_of(3, 3)
+            read: list = []
+
+            def undo_then_read(path, *args, _real=getattr(module, name), _read=read, **kwargs):
+                if not _read:
+                    _undo_capture(3)
+                _read.append(Path(path))
+                return _real(path, *args, **kwargs)
+
+            client = _StubClient(_by_place())
+            said = []
+            with mock.patch.object(module, name, undo_then_read):
+                outcome = _press_box(client, said=said, extra=extra)
+            checks.ok(bool(read) and read[0] != last, f"{label}: the undo came before that card was read (control)")
+            checks.equal(outcome, 0, f"{label}: a capture undone before it is prepared does not stop the press")
+            checks.equal(
+                [len(sent) for sent in client.rounds()], batches, f"{label}: the other cards go on, and it does not"
+            )
+            left = _lines_with(said, "left out")
+            checks.ok(len(left) == 1 and "3/3" in left[0], f"{label}: the card is named as left out", _said_text(said))
 
 
 def check_paid_press_against_a_locked_store_says_so(checks: Checks) -> None:
@@ -10102,6 +10263,7 @@ CHECKS = (
     check_paid_resume_is_not_held_by_an_ended_process,
     check_paid_claim_refusal_names_release_only_when_runs_draws_it,
     check_paid_resume_collects_what_it_can,
+    check_paid_claim_says_whether_a_release_buys_again,
     check_paid_resume_keeps_what_an_earlier_save_wrote,
     check_paid_move_undone_during_the_scan,
     check_paid_folder_resume_follows_the_recorded_card,

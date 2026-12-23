@@ -193,6 +193,10 @@ A lost create holds what may have been bought. Cards never sent are let go, exce
 answers to save: there they stay held. A card whose answer is saved
 is let go by that save, even where its retry got no reply. A card with no answer stays held and its run
 stays open. After the operator releases the claim, a resume sends it.
+The report names a card that was never sent apart from a card still out. A send with no reply stays on the
+run's record after its card is saved, and the run panel says that it may be billed. An open run says how many
+cards are read, still out and not sent. The claims panel says that a release is safe only where no send of
+the held cards was taken.
 
 Per-request failures are `errored`, `expired`, `canceled`, `max_tokens` and `malformed`. Each is
 retried within a bounded budget: default 1, `--retry-budget`. The run report gives the count and the

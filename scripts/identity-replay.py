@@ -29,11 +29,13 @@ silently classify one card two different ways.
   3. Every card that would be bound `sku` has identity fields equal to its SKU table row.
   4. Every T3 card's SKU equals the newest human act ON THAT CARD, scoped by the card's own
      `captured_at` (the "6/53" finding, §3.1) — never credited from a reused position.
-  5. Every card whose drawn identity moves is in T3 or T4u.
+  5. Every card whose drawn identity moves is in T3 or T4u, or is already bound and follows its
+     SKU row's changed facts. The second group is named.
   6. Every SKU on a card or in `listings` is in the SKU table.
 
-THE BAR IS ZERO IDENTITY MOVES OUTSIDE T3 AND T4u (§7.4's own last line). Run this on the
-day of the write — "the store moved in six minutes during this measurement."
+THE BAR IS ZERO IDENTITY MOVES OUTSIDE T3, T4u AND A BOUND CARD THAT FOLLOWS ITS ROW (§7.4's
+own last line). Run this on the day of the write — "the store moved in six minutes during
+this measurement."
 """
 
 from __future__ import annotations
@@ -69,11 +71,17 @@ def _simulate(card: Card, plan: "ib.CardPlan") -> Card:
     """The card exactly as `./banchi cards identity --write` would leave it — §7.3's own
     per-class rules, applied in memory. Never touches the input `card`."""
     simulated = copy.deepcopy(card)
-    simulated.read_name = plan.read_name
-    simulated.read_number = plan.read_number
-    simulated.read_printed_total = plan.read_printed_total
-    if ib.derives(plan.cls):
-        row = plan.classification.row
+    if plan.cls == ib.GAME_MISMATCH:
+        return simulated
+    if not ib.has_stored_read(card):
+        simulated.read_name = plan.read_name
+        simulated.read_number = plan.read_number
+        simulated.read_printed_total = plan.read_printed_total
+    row = plan.classification.row
+    bound = card.identity_source == IDENTITY_SKU
+    if plan.cls == ib.SETTLED or ib.derives(plan.cls):
+        if bound and not ib.drifted(card, row):
+            return simulated
         simulated.sku = plan.sku
         simulated.name = plan.classification.new_name
         simulated.number = plan.classification.new_number
@@ -81,9 +89,10 @@ def _simulate(card: Card, plan: "ib.CardPlan") -> Card:
         simulated.rarity = row.rarity
         simulated.set_name = row.set_name
         simulated.condition = row.condition
-        simulated.bound_by = "migration"
         simulated.identity_source = IDENTITY_SKU
-        simulated.bound_at = "SIMULATED"  # excluded from every diff below, on purpose
+        if not bound:
+            simulated.bound_by = "migration"
+            simulated.bound_at = "SIMULATED"  # excluded from every diff below, on purpose
     elif ib.held(plan.cls):
         simulated.identity_source = IDENTITY_READ
     return simulated
@@ -200,12 +209,23 @@ def replay(conn: sqlite3.Connection, say) -> int:
             say(f"    {key}  newest act chose {recomputed!r}, card carries {sku!r}")
 
     # --------------------------------------------------------------------------- the move-class check
-    findings_5 = [p.key for p in plan.plans if p.identity_moves and p.cls not in (ib.T3, ib.T4U)]
-    say(f"THE MOVE-CLASS CHECK — every identity move is in T3 or T4u: "
-        f"{'PASS' if not findings_5 else 'FAIL'} ({len(findings_5)} outside)")
+    followed = [
+        p.key for p in plan.plans if p.identity_moves and p.identity_source == IDENTITY_SKU
+    ]
+    findings_5 = [
+        p.key for p in plan.plans
+        if p.identity_moves and p.key not in followed and p.cls not in (ib.T3, ib.T4U)
+    ]
+    say(f"THE MOVE-CLASS CHECK — every identity move is in T3 or T4u, or is a bound card that "
+        f"follows its changed SKU row: {'PASS' if not findings_5 else 'FAIL'} "
+        f"({len(findings_5)} outside)")
     if findings_5:
         ok = False
         for key in findings_5[:20]:
+            say(f"    {key}")
+    if followed:
+        say(f"  bound cards whose drawn identity follows their SKU row ({len(followed)}):")
+        for key in followed:
             say(f"    {key}")
 
     # --------------------------------------------------------------------------- the sku-in-table check
@@ -219,8 +239,13 @@ def replay(conn: sqlite3.Connection, say) -> int:
 
     moves = sum(1 for p in plan.plans if p.identity_moves)
     say("")
-    say(f"{moves} identity move(s), all in T3/T4u" if not findings_5 else
-        f"{moves} identity move(s), {len(findings_5)} OUTSIDE T3/T4u")
+    if findings_5:
+        say(f"{moves} identity move(s), {len(findings_5)} OUTSIDE T3/T4u")
+    elif followed:
+        say(f"{moves} identity move(s): {moves - len(followed)} in T3/T4u, {len(followed)} on "
+            "bound card(s) that follow their SKU row")
+    else:
+        say(f"{moves} identity move(s), all in T3/T4u")
     say("")
     say(f"VERDICT: {'pass' if ok else 'FAIL'} — "
         + ("all six checks hold; nothing here was written." if ok else
