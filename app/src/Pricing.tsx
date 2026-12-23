@@ -3828,10 +3828,12 @@ function PricingFloat({ opener, suggestionOf }: { readonly opener: Ref<FloatOpen
   const [orders, setOrders] = useState<readonly OrderRow[]>([])
   const ordersAsked = useRef(false)
   const [salesFailed, setSalesFailed] = useState(false)
+  const [salesBusy, setSalesBusy] = useState(false)
   // A failed read leaves the chart without sale marks, and the card says so and draws the rest.
   // It also clears the ask, so the next open tries again.
   const readSales = useCallback(() => {
     ordersAsked.current = true
+    setSalesBusy(true)
     getOrders()
       .then((payload) => {
         setOrders(payload.orders)
@@ -3841,6 +3843,7 @@ function PricingFloat({ opener, suggestionOf }: { readonly opener: Ref<FloatOpen
         ordersAsked.current = false
         setSalesFailed(true)
       })
+      .finally(() => setSalesBusy(false))
   }, [])
   useEffect(() => {
     if (float === null || ordersAsked.current) return
@@ -3858,6 +3861,7 @@ function PricingFloat({ opener, suggestionOf }: { readonly opener: Ref<FloatOpen
       restoreFocus={float.door}
       fills={fills}
       salesFailed={salesFailed}
+      salesBusy={salesBusy}
       onRetrySales={salesFailed ? readSales : undefined}
       suggestion={suggestion === '' ? undefined : suggestion}
       onClose={() => setFloat(null)}

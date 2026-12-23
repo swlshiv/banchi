@@ -997,11 +997,11 @@ export function FailureNotice({
 }
 
 /** A part that could not be read, said in one line with its press, where a notice would move what is under it. */
-export function UnreadLine({ words, onRetry, tabIndex }: { readonly words?: ReactNode; readonly onRetry: () => void; readonly tabIndex?: number }) {
+export function UnreadLine({ words, onRetry, busy, tabIndex }: { readonly words?: ReactNode; readonly onRetry: () => void; readonly busy?: boolean; readonly tabIndex?: number }) {
   return (
     <span className="bn-unread" role="status">
-      {words}{' '}
-      <button type="button" className="bn-filtercount-clear" tabIndex={tabIndex} onClick={onRetry}>
+      {words === undefined ? null : <span className="bn-unread-words">{words}</span>}{' '}
+      <button type="button" className="bn-filtercount-clear" tabIndex={tabIndex} data-busy={busy ? 'true' : undefined} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
         Try Again
       </button>
     </span>

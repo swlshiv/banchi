@@ -13,7 +13,7 @@ The line under each pair measures the card while it reads and in the state. Ever
    No Try Again, because a second read of the same saved reading changes nothing.
 2. **A failed read is said on the heading line, with Try Again.** "Listing prices could not be read" or "Your sales could
    not be read", at the right of "Last 90 days". The three listing cells show a dash. If both fail, one line:
-   "Listing prices and your sales could not be read".
+   "Prices and sales could not be read", the shorter words that fit beside the heading.
    Gain: the line is empty today, so the card keeps its height at both widths, and one press sits in one place.
    Loss: it is small type, quieter than a notice. Pick: this. A full notice would grow the card.
    The press is the kit's text button (`.bn-filtercount-clear`). It needs a 40px hit area on a coarse pointer, drawn as
@@ -40,6 +40,6 @@ The line under each pair measures the card while it reads and in the state. Ever
 ## Not drawn
 
 - With no room above or below its row, the card takes the larger side's height instead of covering its row or the send
-  bar (`HistoryFloat` `move`). The chart box gives up height first; the four prices and "Full History" stay. A card that
-  has opened keeps that height. It is a placement, not a state of the card.
+  bar (`HistoryFloat` `move`). Only the chart box gives up height, down to 64px. Where even that does not fit, the card
+  keeps its full size and covers its row, so nothing on it is drawn over or cut off. It is a placement, not a state of the card.
 - The note on the heading line stays outside the `h3`, so the heading reads as the range alone.

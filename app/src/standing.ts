@@ -96,8 +96,10 @@ export type StandingInput = {
    *  while loading, like every reading above. */
   readonly book?: PricingCorpus | null
   readonly bookFailed?: boolean
-  /** Which failed reads the server itself answered. A failed read not marked here got no answer. */
+  /** Which failed reads something answered. A failed read not marked here got no answer. */
   readonly answered?: { readonly status?: boolean; readonly orders?: boolean; readonly pricing?: boolean; readonly runs?: boolean; readonly book?: boolean }
+  /** Which failed reads wait for a press. One not marked here is read again when the server is back. */
+  readonly press?: { readonly status?: boolean; readonly orders?: boolean; readonly pricing?: boolean; readonly book?: boolean }
 }
 
 /** A held or unlisted answer: the row stays back on purpose. */
@@ -257,9 +259,10 @@ export function standing(input: StandingInput): Standing | null {
      one of the two. */
   if (status === null) {
     if (!input.statusFailed) return null
-    return input.answered?.status
-      ? { ...unknown('status-failed', 'the card counts could not be read.', null), retry: true }
-      : unknown('status-failed', 'the server did not answer.', null)
+    const retry = input.press?.status === true
+    if (input.answered?.status) return { ...unknown('status-failed', 'the card counts could not be read.', null), retry }
+    /* A dropped read is not a silent server: only a read the server's return repeats says it of the server. */
+    return { ...unknown('status-failed', retry ? 'the card counts got no answer.' : 'the server did not answer.', null), retry }
   }
 
   const problem = status.problem ?? null
@@ -358,12 +361,16 @@ export function standing(input: StandingInput): Standing | null {
     }
   }
   if (orders === null) {
-    if (input.ordersFailed && input.answered?.orders) return { ...unknown('orders-unknown', 'the order ledger could not be read.', problem), retry: true }
-    return unknown(
-      'orders-unknown',
-      input.ordersFailed ? 'the order ledger did not answer.' : 'the order ledger is still loading.',
-      problem,
-    )
+    const retry = input.press?.orders === true
+    if (input.ordersFailed && input.answered?.orders) return { ...unknown('orders-unknown', 'the order ledger could not be read.', problem), retry }
+    return {
+      ...unknown(
+        'orders-unknown',
+        input.ordersFailed ? 'the order ledger did not answer.' : 'the order ledger is still loading.',
+        problem,
+      ),
+      retry,
+    }
   }
 
   /* 2 — copies an open order wants that are still in a box. */
@@ -410,14 +417,18 @@ export function standing(input: StandingInput): Standing | null {
 
   /* 4 — the pricing worklist: what is ready to send, and what owes a price. */
   if (pricing === null || readyCopies === null || needsPrice === null || blocked === null) {
-    if (input.pricingFailed && input.answered?.pricing) return { ...unknown('pricing-unknown', 'the pricing worklist could not be read.', problem), retry: true }
-    return unknown(
-      'pricing-unknown',
-      input.pricingFailed
-        ? 'the pricing worklist did not answer.'
-        : 'the pricing worklist is still loading.',
-      problem,
-    )
+    const retry = input.press?.pricing === true
+    if (input.pricingFailed && input.answered?.pricing) return { ...unknown('pricing-unknown', 'the pricing worklist could not be read.', problem), retry }
+    return {
+      ...unknown(
+        'pricing-unknown',
+        input.pricingFailed
+          ? 'the pricing worklist did not answer.'
+          : 'the pricing worklist is still loading.',
+        problem,
+      ),
+      retry,
+    }
   }
 
   /* 4a — ready copies wait on the send, which is one press on Pricing (`D273`). A card that
@@ -482,7 +493,7 @@ export function standing(input: StandingInput): Standing | null {
          a line that says otherwise is asking for a press that would do nothing. */
   if (live !== null && live.length > 0) {
     const one = live.length === 1 ? live[0]! : null
-    const where = one?.box ? boxTitle(one.box_name, one.box) : `${live.length} runs`
+    const where = one?.box ? boxTitle(one.box_name, one.box) : `${live.length} ${live.length === 1 ? 'run' : 'runs'}`
     return {
       key: 'working',
       tone: 'live',
@@ -534,7 +545,7 @@ export function standing(input: StandingInput): Standing | null {
          the worklist's own counts, but nothing owed is a claim about every card, and it cannot
          be made while the answers are unknown. */
   if (bookFailed) {
-    return { ...unknown('pricing-answers-failed', 'your typed prices could not be read.', problem), retry: input.answered?.book === true }
+    return { ...unknown('pricing-answers-failed', 'your typed prices could not be read.', problem), retry: input.press?.book === true }
   }
   if (runs === null) {
     if (input.runsFailed && input.answered?.runs) return unknown('runs-unknown', 'the run list could not be read.', problem)

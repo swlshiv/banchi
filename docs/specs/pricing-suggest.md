@@ -244,8 +244,8 @@ panel, and asked that it open by itself when a price field takes focus. Mockup:
   button, and when focus leaves the list for anything but the card. This close rule is the
   pricing session's pick, reversible, read from the owner's "closes on blur".
 - **It holds its size from its first paint** while the history loads.
-- **With room on neither side of the row** it takes the larger side's height, and the chart gives up
-  height first.
+- **With room on neither side of the row** it takes the larger side's height, and only the chart gives up
+  height. Where even a small chart does not fit, the card keeps its full size and covers its row.
 - **The heading and legend name the range it draws:** its span and how wide one bucket is.
 - **It says why a part is missing.** A price nobody has read is "not read yet". A failed read of the
   history, the listing prices or your sales is said on the card with Try Again.

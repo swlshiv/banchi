@@ -109,7 +109,7 @@ function percent(fraction: string | null | undefined): string {
 const BLANK: PriceFacts = { sku: '', name: null, at: null, through: null, prices: { market: '', low: null, low_with_shipping: null, direct_low: null }, shelf: { on_hand: null, can_be_sent: null, listed_now: null, asking: null }, days: [], facts: {} }
 
 export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readonly onSales?: (sold: boolean) => void }) {
-  const { data: facts, failure, retry } = useRead<PriceFacts>(() => getPriceFacts(sku), sku)
+  const { data: facts, failure, busy, retry } = useRead<PriceFacts>(() => getPriceFacts(sku), sku)
   useEffect(() => {
     if (facts !== null) onSales?.((facts.facts?.sold_30d ?? 0) > 0 || (facts.days ?? []).some((day) => day[1] > 0))
   }, [facts, onSales])
@@ -148,7 +148,7 @@ export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readon
         <p className="pricefacts-when">{shown.through ? `Sales through ${dayDate(shown.through)}` : null}</p>
         {failed ? (
           <div className="pricefacts-sales-body">
-            <FailureNotice compact failure={failure} title="Prices and sales could not be read." onRetry={retry} retryLabel="Try Again" />
+            <FailureNotice failure={failure} title="Prices and sales could not be read." onRetry={retry} busy={busy} retryLabel="Try Again" />
           </div>
         ) : !blank && days.length === 0 ? (
           <p className="pricefacts-none pricefacts-sales-body">

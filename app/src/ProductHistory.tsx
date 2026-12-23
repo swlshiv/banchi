@@ -289,9 +289,20 @@ function diamond(cx: number, cy: number, r: number): string {
   return `M${cx} ${cy - r} L${cx + r} ${cy} L${cx} ${cy + r} L${cx - r} ${cy} Z`
 }
 
+const DAY_MS = 86_400_000
+
+/** How many days one bucket of this range covers. A live read states no width, so the points' own
+ *  closest spacing answers. Null where neither can. */
+export function bucketDays(range: ProductHistoryRange): number | null {
+  if (range.width_days) return range.width_days
+  const at = range.points.flatMap((p) => (p.at ? [Date.parse(p.at)] : [])).sort((a, b) => a - b)
+  const gaps = at.slice(1).map((ms, i) => Math.round((ms - at[i]!) / DAY_MS)).filter((days) => days > 0)
+  return gaps.length === 0 ? null : Math.min(...gaps)
+}
+
 function RangeSection({ range, fills }: { range: ProductHistoryRange; fills: readonly Fill[] }) {
   const label = RANGE_LABEL[range.range] ?? range.range
-  const width = range.width_days
+  const width = bucketDays(range)
   return (
     <section className="producthistory-range">
       <header className="producthistory-range-head">
@@ -317,12 +328,12 @@ function RangeSection({ range, fills }: { range: ProductHistoryRange; fills: rea
 }
 
 /** `onRetrySales` is set when the sales could not be read: their legend entry then says so. */
-function Legend({ onRetrySales }: { readonly onRetrySales?: () => void }) {
+function Legend({ onRetrySales, busy }: { readonly onRetrySales?: () => void; readonly busy: boolean }) {
   return (
     <div className="producthistory-legend">
       <span><span className="producthistory-legend-line" /> Market bucket (aggregate — many transactions this store never saw)</span>
       {onRetrySales ? (
-        <UnreadLine words="Your sales could not be read" onRetry={onRetrySales} />
+        <UnreadLine words="Your sales could not be read" onRetry={onRetrySales} busy={busy} />
       ) : (
         <span><span className="producthistory-legend-diamond" aria-hidden="true" /> Your sale (exact — one order, one price)</span>
       )}
@@ -358,7 +369,7 @@ type Printing = {
  *  currently holds a copy of; a printing with none on hand is not offered here, the same
  *  fungible-copies grain D212 already draws everywhere else. `failed` is a search that did not
  *  answer, which is not a card with one printing. */
-function usePrintings(name: string | null): { readonly printings: readonly Printing[]; readonly failed: boolean; readonly retry: () => void } {
+function usePrintings(name: string | null): { readonly printings: readonly Printing[]; readonly failed: boolean; readonly busy: boolean; readonly retry: () => void } {
   const wanted = name?.trim() ?? ''
   const read = useRead(() => search(wanted), wanted, wanted !== '')
   const printings = useMemo(() => {
@@ -376,7 +387,7 @@ function usePrintings(name: string | null): { readonly printings: readonly Print
     }
     return list
   }, [read.data, wanted])
-  return { printings, failed: read.failure !== null && read.failure.code !== 'aborted', retry: read.retry }
+  return { printings, failed: read.failure !== null && read.failure.code !== 'aborted', busy: read.busy, retry: read.retry }
 }
 
 /** WHICH PRINTING THIS IS, beside the others sharing its name — one press each (owner ruling,
@@ -401,6 +412,7 @@ function PrintingSwitch({ printings, sku, onSwitch }: { printings: readonly Prin
 /** The title of a history that could not be read, by the server's code. */
 export function historyFailureTitle(code: string): string {
   if (code === 'history_unresolved') return 'Banchi could not match this card to a price listing.'
+  if (code === 'sku_unknown') return 'No card in this store has this SKU.'
   if (code === 'not_catalogued') return 'This card has no price history.'
   return 'Price history could not be read.'
 }
@@ -427,7 +439,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
   const sales = useRead(async () => (await getOrders()).orders, sku.trim())
   const payload = history.data
   const orders = sales.data
-  const { printings, failed: printingsFailed, retry: retryPrintings } = usePrintings(payload?.name ?? null)
+  const { printings, failed: printingsFailed, busy: printingsBusy, retry: retryPrintings } = usePrintings(payload?.name ?? null)
 
   const fills = useMemo(() => (payload && orders ? fillsFor(payload.sku, orders) : []), [payload, orders])
 
@@ -448,7 +460,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
   if (history.failure !== null) {
     return (
       <div className="producthistory-wait">
-        <FailureNotice compact failure={history.failure} title={historyFailureTitle(history.failure.code)} onRetry={history.retry} retryLabel="Try Again" />
+        <FailureNotice failure={history.failure} title={historyFailureTitle(history.failure.code)} onRetry={history.retry} busy={history.busy} retryLabel="Try Again" />
       </div>
     )
   }
@@ -474,7 +486,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
         {/* In the gap under the name, so it moves nothing. A card with one printing draws nothing there. */}
         {printingsFailed ? (
           <p className="producthistory-gapline">
-            <UnreadLine words="Other printings could not be read" onRetry={retryPrintings} />
+            <UnreadLine words="Other printings could not be read" onRetry={retryPrintings} busy={printingsBusy} />
           </p>
         ) : null}
       </header>
@@ -491,7 +503,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
 
       {payload.ranges.length > 0 ? (
         <>
-          <Legend onRetrySales={sales.failure === null ? undefined : sales.retry} />
+          <Legend onRetrySales={sales.failure === null ? undefined : sales.retry} busy={sales.busy} />
           {payload.ranges.map((range) => (
             <RangeSection key={range.range} range={range} fills={withinHistory} />
           ))}
@@ -536,9 +548,9 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
 /** What this seller got against the market on each sale date (DEBT70). Its own fetch, so a
  *  missing export never blocks the chart. Read-only. */
 function RealizedSection({ sku }: { readonly sku: string }) {
-  const { data: payload, failure, retry } = useRead<RealizedPayload>(() => getProductRealized(sku), sku)
+  const { data: payload, failure, busy, retry } = useRead<RealizedPayload>(() => getProductRealized(sku), sku)
 
-  if (failure !== null) return <FailureNotice compact failure={failure} title="Your sales comparison could not be read." onRetry={retry} retryLabel="Try Again" />
+  if (failure !== null) return <FailureNotice failure={failure} title="Your sales comparison could not be read." onRetry={retry} busy={busy} retryLabel="Try Again" />
   if (payload === null) return <Loading shape="rows" rows={1} label="Reading your sales" />
   if (!payload.configured) {
     return (

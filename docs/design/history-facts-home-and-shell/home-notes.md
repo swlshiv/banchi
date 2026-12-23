@@ -20,6 +20,8 @@ The figures and counts on Home belong to lane `sales-and-home-figures`. The ones
    compact). Try Again reads that panel only. Gain: no need to leave Home. Pick: this.
 5. **Server unreachable: no press in the panels.** The banner's Retry is the one press. When the server answers again,
    every failed read on Home runs again by itself. A panel keeps its failed words until the new answer lands.
+   One dropped read with the server up, or a reply from something in front of it, has no banner to wait on: its panel
+   and the standing line carry Try Again.
    Gain: one press, and no skeleton flash. Loss: none found. Pick: this.
 6. **Retry shows it is busy** (`Button busy`) at the same size. `.bn-banner .bn-btn` sets `color: inherit`, which beats
    the busy button's transparent label, so the banner needs its own busy rule or the ring sits on the word.

@@ -21,7 +21,10 @@
 /* The heading line keeps one height, so a failed read said on it moves nothing under it. */
 .hfloat-headline { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-3); min-height: 16px; margin-bottom: calc(var(--bn-3) * -1); }
 .hfloat-headline .bn-unread { line-height: 16px; text-align: right; }
-.hfloat-h { margin: 0; font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; }
+.hfloat-headline .bn-unread { display: flex; min-width: 0; gap: var(--bn-1-5); white-space: nowrap; }
+.hfloat-headline .bn-unread-words { overflow: hidden; text-overflow: ellipsis; }
+.hfloat-headline .bn-filtercount-clear { flex: none; }
+.hfloat-h { flex: none; white-space: nowrap; margin: 0; font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; }
 .hfloat-head { display: flex; align-items: center; gap: var(--bn-3); }
 .hfloat-name {
   flex: 1;
@@ -58,6 +61,10 @@
    is one label's font size, so it holds the label at any font, and the SVG draws into it. */
 .hfloat-chart { box-sizing: content-box; height: 140px; padding-top: var(--bn-fs-2xs); overflow: hidden; }
 .hfloat-chart .producthistory-chart { height: 100%; overflow: visible; }
+/* A capped card takes its height from the chart alone, down to a chart still worth reading. Every other part keeps its
+   own, or a part with a `min-height` shrinks under its content and draws over the next. */
+.hfloat > * { flex-shrink: 0; }
+.hfloat > .hfloat-chart:not([data-read='failed']) { flex-shrink: 1; min-height: 64px; }
 /* The server's words open under the notice, so the failed box does not clip them. */
 .hfloat-chart[data-read='failed'] { display: flex; flex-direction: column; justify-content: center; overflow: visible; }
 .hfloat-none { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }

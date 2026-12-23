@@ -39,7 +39,7 @@ import { titleCase } from './CardHero'
 import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, type Failure } from './server'
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
-import { historyFailureTitle, ProductChart, type Fill } from './ProductHistory'
+import { bucketDays, historyFailureTitle, ProductChart, type Fill } from './ProductHistory'
 import './HistoryFloat.css'
 
 export type HistoryFloatMode = 'focus' | 'door'
@@ -77,15 +77,6 @@ const NAMED_SPAN: Record<string, { readonly days: number; readonly words: string
 }
 const DAY_MS = 86_400_000
 
-/** How many days one bucket of this range covers. A live read states no width, so the points' own
- *  closest spacing answers. Null where neither can. */
-function bucketDays(range: ProductHistoryRange): number | null {
-  if (range.width_days) return range.width_days
-  const at = range.points.flatMap((p) => (p.at ? [Date.parse(p.at)] : [])).sort((a, b) => a - b)
-  const gaps = at.slice(1).map((ms, i) => Math.round((ms - at[i]!) / DAY_MS)).filter((days) => days > 0)
-  return gaps.length === 0 ? null : Math.min(...gaps)
-}
-
 function spanWords(range: ProductHistoryRange): string {
   const named = NAMED_SPAN[range.range]
   const days = range.from && range.to ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + (bucketDays(range) ?? 1) : 0
@@ -108,10 +99,11 @@ type Sample = { readonly payload: ProductHistoryPayload; readonly prices: PriceF
  * skips both and still starts the read before the owner has looked at the card. */
 const REST_MS = 250
 
-type Answer = { readonly sku: string; readonly payload: ProductHistoryPayload | null; readonly failure: Failure | null }
+/* `again` is the press each answer is for, so a part reads busy until its own answer to that press lands. */
+type Answer = { readonly sku: string; readonly again: number; readonly payload: ProductHistoryPayload | null; readonly failure: Failure | null }
 
 export function HistoryFloat({
-  sku, anchor, mode, fills, suggestion, row, onClose, restoreFocus, salesFailed = false, onRetrySales, sample,
+  sku, anchor, mode, fills, suggestion, row, onClose, restoreFocus, salesFailed = false, salesBusy = false, onRetrySales, sample,
 }: {
   readonly sku: string
   readonly anchor: HTMLElement
@@ -123,18 +115,21 @@ export function HistoryFloat({
   readonly restoreFocus?: HTMLElement | null
   /** The caller's read of the owner's sales failed, so `fills` is empty for want of an answer. */
   readonly salesFailed?: boolean
+  readonly salesBusy?: boolean
   readonly onRetrySales?: () => void
   readonly sample?: Sample
 }) {
   const wide = useWide()
   const cardRef = useRef<HTMLElement>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
-  const [facts, setFacts] = useState<{ readonly sku: string; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
+  const [facts, setFacts] = useState<{ readonly sku: string; readonly again: number; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
   /* One press reads every failed part again. A read that answered is kept, so it sends nothing. */
   const [again, setAgain] = useState(0)
   const retry = () => {
     setAgain((n) => n + 1)
     onRetrySales?.()
+    /* The busy press is disabled, which drops focus, so a card that took focus keeps it. */
+    if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
   }
   const [place, setPlace] = useState<{ top: number; left: number; side: 'above' | 'below' }>({ top: 0, left: 0, side: 'above' })
 
@@ -146,11 +141,12 @@ export function HistoryFloat({
     let alive = true
     const timer = window.setTimeout(() => {
       getFloatHistory(sku)
-        .then((payload) => alive && setAnswer({ sku, payload, failure: null }))
-        .catch((error) => alive && setAnswer(sample ? { sku, payload: sample.payload, failure: null } : { sku, payload: null, failure: describeFailure(error) }))
+        .then((payload) => alive && setAnswer({ sku, again, payload, failure: null }))
+        .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeFailure(error) }))
       getFloatPriceFacts(sku)
-        .then((f) => alive && setFacts({ sku, prices: f.prices, failed: false }))
-        .catch((error) => alive && setFacts(sample ? { sku, prices: sample.prices, failed: false } : { sku, prices: null, failed: describeFailure(error).code !== 'aborted' }))
+        /* The specimen's cards are in no store, so an answer with no price draws the sample's too. */
+        .then((f) => alive && setFacts({ sku, again, prices: f.prices ?? sample?.prices ?? null, failed: false }))
+        .catch((error) => alive && setFacts(sample ? { sku, again, prices: sample.prices, failed: false } : { sku, again, prices: null, failed: describeFailure(error).code !== 'aborted' }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {
       alive = false
@@ -165,10 +161,13 @@ export function HistoryFloat({
   const read = mine !== null && facts?.sku === sku
   const prices = read ? facts.prices : null
   const pricesFailed = read && facts.failed
+  const historyBusy = mine !== null && mine.again !== again
+  const unreadBusy = (pricesFailed && facts?.again !== again) || (salesFailed && salesBusy)
   const price = (v: string | null | undefined) =>
     !read ? '—' : v ? <Money value={Number(v)} /> : pricesFailed ? '—' : <span className="hfloat-quiet">{prices === null ? 'not read yet' : 'not carried'}</span>
+  /* One line beside the heading, so the words for both are the shorter ones that fit it. */
   const unread = pricesFailed && salesFailed
-    ? 'Listing prices and your sales could not be read'
+    ? 'Prices and sales could not be read'
     : pricesFailed
       ? 'Listing prices could not be read'
       : salesFailed
@@ -183,6 +182,7 @@ export function HistoryFloat({
   const closeRef = useRef(close)
   closeRef.current = close
 
+  const historyFailed = Boolean(mine?.failure)
   useLayoutEffect(() => {
     const move = () => {
       const card = cardRef.current
@@ -210,7 +210,13 @@ export function HistoryFloat({
       const tight = !clear && roomBelow < h
       const above = clear || (tight && roomAbove >= roomBelow)
       if (tight) {
+        /* The cap takes its height from the chart alone (the CSS). Where even the smallest chart does not fit, there is
+           no cap: the card covers its row, and never draws its own parts over each other or past its edge. */
         card.style.maxHeight = `${Math.max(0, above ? roomAbove : roomBelow)}px`
+        const foot = card.querySelector<HTMLElement>('.hfloat-foot')
+        if (foot !== null && foot.offsetTop + foot.offsetHeight + parseFloat(getComputedStyle(card).paddingBottom) > card.offsetHeight + 1) {
+          card.style.maxHeight = ''
+        }
         h = card.offsetHeight
       }
       const right = clear
@@ -235,7 +241,8 @@ export function HistoryFloat({
       window.removeEventListener('scroll', move, true)
       watch.disconnect()
     }
-  }, [anchor, wide])
+    // A failed history read does not give up height, so its arrival is measured again.
+  }, [anchor, wide, historyFailed])
 
   useEffect(() => {
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
@@ -273,7 +280,7 @@ export function HistoryFloat({
       </header>
       <div className="hfloat-headline">
         <h3 className="hfloat-h">{range === null ? 'Price history' : spanWords(range)}</h3>
-        {unread === null ? null : <UnreadLine words={unread} onRetry={retry} tabIndex={tabStop} />}
+        {unread === null ? null : <UnreadLine words={unread} onRetry={retry} busy={unreadBusy} tabIndex={tabStop} />}
       </div>
       <p className="hfloat-legend">
         <span><i className="hfloat-sw" />Market</span>
@@ -284,7 +291,7 @@ export function HistoryFloat({
       </p>
       <div className="hfloat-chart" data-read={mine?.failure ? 'failed' : undefined}>
         {mine?.failure ? (
-          <FailureNotice compact failure={mine.failure} title={historyFailureTitle(mine.failure.code)} onRetry={retry} retryLabel="Try Again" retryTabIndex={tabStop} />
+          <FailureNotice compact failure={mine.failure} title={historyFailureTitle(mine.failure.code)} onRetry={retry} busy={historyBusy} retryLabel="Try Again" retryTabIndex={tabStop} />
         ) : range === null ? (
           state === 'ready' ? <p className="hfloat-none">No sales are on record for this card.</p> : null
         ) : (

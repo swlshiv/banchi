@@ -16,13 +16,16 @@ import type { RunSummary } from './types'
 
 const asked = new Set<string>()
 
-/** Match every run in `runs` that waits for its match and has not been asked this sitting.
+/** The runs in `runs` that wait for their match and have not been asked this sitting. */
+export function waitingForMatch(runs: readonly RunSummary[]): readonly RunSummary[] {
+  return runs.filter((row) => row.phase === 'join' && !row.live && row.match_problem == null && !asked.has(row.run))
+}
+
+/** Match every run `waitingForMatch` names.
  *  Resolves true when at least one was asked, so the caller knows to read the list again. A
  *  refused call is not retried here: the run's next read says what happened. */
 export async function matchWaiting(runs: readonly RunSummary[]): Promise<boolean> {
-  const waiting = runs.filter(
-    (row) => row.phase === 'join' && !row.live && row.match_problem == null && !asked.has(row.run),
-  )
+  const waiting = waitingForMatch(runs)
   for (const row of waiting) asked.add(row.run)
   for (const row of waiting) {
     try {

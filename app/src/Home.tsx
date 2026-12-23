@@ -1,5 +1,5 @@
 import { count } from './kit/dataRules'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   getBoxes,
   getOrders,
@@ -9,6 +9,7 @@ import {
   getRecentCards,
   getRuns,
   getRecentStatus,
+  getStatus,
   onServerReachable,
   photoUrl,
   serverDidNotAnswer,
@@ -26,7 +27,7 @@ import type {
   ServerStatus,
 } from './types'
 import { useCardCrop } from './cardCrop'
-import { Button, cropStyle, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, UnreadLine, type IconName } from './kit'
+import { Button, cropStyle, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
 import { copiesOwedOf } from './orderBuyers'
@@ -37,7 +38,7 @@ import { placeWordsOf } from './position'
 import { runBoxLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
 import { useLiveCheck } from './liveCheck'
-import { matchWaiting } from './autoMatch'
+import { matchWaiting, waitingForMatch } from './autoMatch'
 import { storedBoxRecency } from './deviceMemory'
 import './Home.css'
 
@@ -58,40 +59,54 @@ type Loaded<T> = (
 ) & {
   /** Read again. What is drawn stays until the new answer lands. */
   readonly retry: () => void
+  /** A `retry` is out. */
+  readonly busy: boolean
   readonly put: (value: T) => void
 }
 
 /** One of Home's reads. A failure is kept, so the screen can say whether the server answered. A
  *  failed re-read keeps the last answer drawn. `ready` holds the read back until it turns true. */
 function useLoad<T>(load: () => Promise<T>, ready = true): Loaded<T> {
-  const { data, failure, retry, put } = useRead(load, '', ready)
+  const { data, failure, busy, retry, put } = useRead(load, '', ready)
   return useMemo(
     (): Loaded<T> =>
       data !== null
-        ? { state: 'ready', value: data, retry, put }
+        ? { state: 'ready', value: data, busy, retry, put }
         : failure !== null
-          ? { state: 'failed', failure, retry, put }
-          : { state: 'loading', retry, put },
-    [data, failure, retry, put],
+          ? { state: 'failed', failure, busy, retry, put }
+          : { state: 'loading', busy, retry, put },
+    [data, failure, busy, retry, put],
   )
 }
 
 /** How often the run list is read again while a run is running. */
 const LIVE_RUNS_MS = 4000
 
-/** A panel that could not be read, at the size it has while it reads. A server that answered offers
- *  the read again here. One that did not has the banner's Retry, and its return reads by itself. */
-function PanelUnread({ what, failure, onRetry }: { readonly what: string; readonly failure: Failure; readonly onRetry: () => void }) {
+/** No connection at all: the banner is up, and the server's return reads every failed part by itself. Every
+ *  other failure, one dropped read and a proxy's reply included, waits for a press. */
+const readsAgainByItself = (failure: Failure) => failure.code === 'unreachable' && failure.status === 0
+
+/** A panel that could not be read, at the size it has while it reads. It offers the read again, except where
+ *  the banner's Retry is the press. */
+function PanelUnread({ what, failure, busy, onRetry }: { readonly what: string; readonly failure: Failure; readonly busy: boolean; readonly onRetry: () => void }) {
   return (
     <div className="home-unread">
       <div className="home-unread-hold" aria-hidden="true">
         <Loading rows={4} shape="rows" className="home-skel-rows" />
       </div>
       <div className="home-unread-say">
-        {serverDidNotAnswer(failure) ? (
+        {readsAgainByItself(failure) ? (
           <p className="home-empty">The server did not answer.</p>
         ) : (
-          <FailureNotice compact failure={failure} title={`${what} could not be read.`} onRetry={onRetry} retryLabel="Try Again" />
+          <FailureNotice
+            compact
+            /* A read that got no answer from the server can pass on a second press, whatever its kind says. */
+            failure={serverDidNotAnswer(failure) ? { ...failure, kind: 'retry' } : failure}
+            title={failure.status === 0 ? `${what} got no answer.` : `${what} could not be read.`}
+            onRetry={onRetry}
+            busy={busy}
+            retryLabel="Try Again"
+          />
         )}
       </div>
     </div>
@@ -249,7 +264,7 @@ const titled = (el: HTMLElement | null) => {
 }
 
 /** The ranked sentence. Renders what `standing.ts` decided and judges nothing itself. */
-function StandingLine({ standing: say, onRetry }: { readonly standing: Standing | null; readonly onRetry: () => void }) {
+function StandingLine({ standing: say, busy, onRetry }: { readonly standing: Standing | null; readonly busy: boolean; readonly onRetry: () => void }) {
   if (say === null) {
     /* The row's own element, so its box is the row's own rule. */
     return (
@@ -304,7 +319,11 @@ function StandingLine({ standing: say, onRetry }: { readonly standing: Standing 
       {say.href === null ? (
         <div className="home-standing-row" data-press="no">
           {body}
-          {say.retry ? <UnreadLine onRetry={onRetry} /> : null}
+          {say.retry ? (
+            <Button size="sm" icon="refresh" className="home-standing-retry" busy={busy} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+              Try Again
+            </Button>
+          ) : null}
         </div>
       ) : (
         <a className="home-standing-row" href={say.href}>
@@ -501,15 +520,26 @@ function runCards(run: RunSummary): number | null {
   return typeof n === 'number' ? n : null
 }
 
-/** The read failed and the server is the one that said so. */
+/** The read failed and something answered it, so it is said as unread and never as silence. */
 function answeredNo<T>(read: Loaded<T>): boolean {
-  return read.state === 'failed' && !serverDidNotAnswer(read.failure)
+  return read.state === 'failed' && read.failure.status !== 0
+}
+
+/** The read failed and nothing will ask again by itself. */
+function needsPress<T>(read: Loaded<T>): boolean {
+  return read.state === 'failed' && !readsAgainByItself(read.failure)
 }
 
 export function Home() {
   const [restDeck] = useState(deckPlayed)
   useEffect(markDeckPlayed, [])
-  const status = useLoad<ServerStatus>(getRecentStatus)
+  /* THE MOUNT MAY TAKE THE SHELL'S LAST `/status`; a later read asks again, or a finished run keeps its old counts. */
+  const statusRead = useRef(false)
+  const status = useLoad<ServerStatus>(() => {
+    const again = statusRead.current
+    statusRead.current = true
+    return again ? getStatus() : getRecentStatus()
+  })
   const boxes = useLoad<BoxRecord[]>(async () => (await getBoxes()).boxes)
   /* BOXES LIST MOST RECENT FIRST (the owner's ruling, 2026-09-23), off the SAME store
      `BoxBrowse`'s own rail sorts by (D142): the box this browser last reached for, then the
@@ -550,13 +580,23 @@ export function Home() {
      a run whose reading ended while the app was closed is matched here, by itself. */
   const runRows = runs.state === 'ready' ? runs.value : null
   const readRunsAgain = runs.retry
-  useEffect(() => {
-    if (runRows === null) return
-    void matchWaiting(runRows).then((asked) => {
-      /* THE RUN MOVED ON (or stopped on a problem), so the spine reads the runs again. */
-      if (asked) readRunsAgain()
+  const { retry: readStatusAgain } = status
+  const { retry: readWorklistAgain } = pricing
+  const { retry: readBookAgain } = book
+  const [matching, setMatching] = useState(false)
+  /* Before paint, so the line never draws counts a match is about to change. */
+  useLayoutEffect(() => {
+    if (runRows === null || waitingForMatch(runRows).length === 0) return
+    setMatching(true)
+    void matchWaiting(runRows).then(() => {
+      /* THE RUN MOVED ON (or stopped on a problem), and a match changes what is owed, so the counts are read again. */
+      setMatching(false)
+      readRunsAgain()
+      readStatusAgain()
+      readWorklistAgain()
+      readBookAgain()
     })
-  }, [runRows, readRunsAgain])
+  }, [runRows, readRunsAgain, readStatusAgain, readWorklistAgain, readBookAgain])
   /* A RUNNING RUN IS WATCHED, so one that finishes while Home is open stops saying it is running. A
      read that fails keeps the last list, and the poll asks again. */
   const liveRuns = runRows === null ? 0 : runRows.filter((run) => run.live).length
@@ -576,12 +616,9 @@ export function Home() {
   }, [])
   /* THE SERVER IS BACK: every failed read runs again by itself. It fires only on a change. */
   useEffect(() => onServerReachable((ok) => (ok ? retryFailed() : undefined)), [retryFailed])
-  /* A RUN THAT ENDED MOVED THE COUNTS, so they are read again before the line ranks on old ones. */
+  /* A RUN THAT ENDED MOVED THE COUNTS, so they are read again. */
   const wasLive = useRef(0)
-  const { retry: readStatusAgain } = status
-  const { retry: readWorklistAgain } = pricing
-  const { retry: readBookAgain } = book
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (liveRuns < wasLive.current) {
       readStatusAgain()
       readWorklistAgain()
@@ -646,12 +683,15 @@ export function Home() {
   /* DRAWN ONCE, WHEN EVERY READ IT RANKS ON HAS ANSWERED (D313). Ranked read by read, the sentence was
      re-drawn each time one landed, and its words moved. Until then the frame stands. */
   const settled = [status, orders, pricing, runs, book].every((r) => r.state !== 'loading')
+  /* WHILE A MATCH OR A READ AFTER IT IS OUT, the worklist drawn is the old one, so the line does not rank on it:
+     it never says Clear over a run that is being matched. */
+  const stale = matching || status.busy || pricing.busy || book.busy
   const say = !settled ? null : standing({
     status: status.state === 'ready' ? status.value : null,
     statusFailed: status.state === 'failed',
     orders: orders.state === 'ready' ? orders.value : null,
     ordersFailed: orders.state === 'failed',
-    pricing: pricing.state === 'ready' ? pricing.value : null,
+    pricing: pricing.state === 'ready' && !stale ? pricing.value : null,
     pricingFailed: pricing.state === 'failed',
     runs: runs.state === 'ready' ? runs.value : null,
     runsFailed: runs.state === 'failed',
@@ -665,7 +705,14 @@ export function Home() {
       runs: answeredNo(runs),
       book: answeredNo(book),
     },
+    press: {
+      status: needsPress(status),
+      orders: needsPress(orders),
+      pricing: needsPress(pricing),
+      book: needsPress(book),
+    },
   })
+  const retrying = reads.some((read) => read.state === 'failed' && read.busy)
 
   /* Shipping: the export the hub last read, if one is in hand. */
   const batch = hubState().batch
@@ -859,7 +906,7 @@ export function Home() {
       actions={deckArt}
     >
       <div className="home-hero-body">
-        <StandingLine standing={say} onRetry={retryFailed} />
+        <StandingLine standing={say} busy={retrying} onRetry={retryFailed} />
         <div className="home-actions">
           <Button
             variant="primary"
@@ -909,7 +956,7 @@ export function Home() {
             {boxes.state === 'loading' ? (
               <Loading rows={4} shape="rows" className="home-skel-rows" />
             ) : boxes.state === 'failed' ? (
-              <PanelUnread what="Boxes" failure={boxes.failure} onRetry={boxes.retry} />
+              <PanelUnread what="Boxes" failure={boxes.failure} busy={boxes.busy} onRetry={boxes.retry} />
             ) : boxes.value.length === 0 ? (
               <p className="home-empty">No boxes yet. Capture a card to make the first one.</p>
             ) : (
@@ -956,7 +1003,7 @@ export function Home() {
             {runs.state === 'loading' ? (
               <Loading rows={4} shape="rows" className="home-skel-rows" />
             ) : runs.state === 'failed' ? (
-              <PanelUnread what="Runs" failure={runs.failure} onRetry={runs.retry} />
+              <PanelUnread what="Runs" failure={runs.failure} busy={runs.busy} onRetry={runs.retry} />
             ) : runs.value.length === 0 ? (
               <p className="home-empty">No runs yet. Identify cards from Review.</p>
             ) : (

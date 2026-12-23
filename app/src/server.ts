@@ -1101,10 +1101,14 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
     const answering = await serverAnswersReads()
     if (answering) {
       noteReachable(true)
+      /* A dropped READ is no refusal of a change: nothing was being saved, and reads are answered from any address. */
+      const reading = (init?.method ?? 'GET').toUpperCase() === 'GET'
       throw new ServerError(
         'origin_blocked',
-        'The server is running, but it will not accept changes from this address. Nothing was saved. ' +
-          'Open the app at the address the Mac shows.',
+        reading
+          ? 'The server is running, but this read got no answer. Try again.'
+          : 'The server is running, but it will not accept changes from this address. Nothing was saved. ' +
+              'Open the app at the address the Mac shows.',
         0,
       )
     }
