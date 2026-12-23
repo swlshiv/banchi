@@ -648,9 +648,10 @@ Inventory never has to: what does this buyer get.
   rest in the same list (`useOrderWalk`'s `currentWhere`).
 - **The digit keys follow the pane.** `useWalkKeys` and the key caps read one list, `keyedCopiesOf`: the copies at the stop,
   then the opened spares. They do nothing while a read is out (`OrderWalk.held`).
-- **The strip** is `WalkStrip` in `OrdersWalkPane.tsx`. It draws one photograph per take in walk order, rings the current
-  one, ticks a picked one and ends with "N not in boxes". A press shows that card in the pane. A one-card order with nothing
-  missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
+- **The strip** is `WalkStrip` in `OrdersWalkPane.tsx`. It draws one photograph per card (one SKU) in walk
+  order, with the count to pick from every section. It rings the card the walk stands on, ticks a card once that many copies
+  are sold, and ends with "N not in boxes". A press shows the card's first section that still has a copy to pick. A one-card
+  order with nothing missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
   sale to one order can leave another's line short. A card the inventory read has not answered draws the no-photo state.
 - **The missing cards** are `OrdersMissing.tsx`: one row per order line with `outstanding > 0`, so the rows add up to "N
   not in boxes". A row has the line's stock picture, name, set, number, condition, the count and a short reason, and the
