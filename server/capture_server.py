@@ -355,6 +355,7 @@ from store import Store, db, files, master, numbers, photos, queues  # noqa: E40
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
+from store import submissions as submission_store  # noqa: E402
 
 # The pipeline seam, in its own module because it is the one part of this server that can
 # cause money to be spent — see its header for what replaced the promise this file's own
@@ -4772,6 +4773,8 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # answer and often a queue entry, and a card whose identification FAILED —
         # `identification_failed`, `card_not_detected` — queues while still `captured`.
         review_deleted, parked_deleted, cache_deleted = _drop_from_stores(snapshot, key)
+        # Undo moves no other card, so it is allowed under a paid read: the claim lets this place go.
+        snapshot.submissions.drop_keys([key], submission_store.BY_OPERATOR)
 
         photo_deleted = _unlink(photo)
         sidecar_deleted = _unlink(sidecar)
@@ -4973,6 +4976,16 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 "retirement, or leave the gap.",
             )
         movers.sort()
+        # The removed card and every card that would slide must be out of every paid read.
+        aimed = bool(snapshot.submissions.overlap([key]))
+        _refuse_being_read(
+            snapshot,
+            [key] + [other_key for _at, other_key, _other in movers],
+            join.said_place(inventory, box, index) if aimed
+            else f"A card behind {join.said_place(inventory, box, index)}",
+            "Delete this card",
+            "deleted",
+        )
 
         # ------------------------------------------------------------------- the files
         # THE RENUMBER MOVES NO FILE, AND THIS IS THE PAYOFF
@@ -5126,6 +5139,24 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
     }
 
 
+def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, nothing: str) -> None:
+    """Refuse `card_being_read` when a live paid run holds any of `keys` (D174).
+
+    A move, a removal or a box delete takes a held card off its place, and a re-shoot replaces the
+    photograph that is being paid for. Call it inside the write, before any file is touched.
+    """
+    held = snapshot.submissions.overlap(keys)
+    if not held:
+        return
+    runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
+    raise BadRequest(
+        HTTPStatus.CONFLICT,
+        "card_being_read",
+        f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands, "
+        f"or release the claim on Runs first. Nothing was {nothing}.",
+    )
+
+
 def _move_one(
     snapshot,
     inventory: master.Inventory,
@@ -5186,20 +5217,8 @@ def _move_one(
             "card_moved",
             f"{join.said_place(inventory, box, index)} was already moved to {card.moved_to}. Use the card at {card.moved_to} instead.",
         )
-    # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174). The claim holds this
-    # key, and the batch writes its answer onto that key when it lands. Moved, the key is a
-    # tombstone: the answer lands there and the card stays unidentified, with the money
-    # spent. `Submissions.overlap` is the check every paid press already makes.
-    held = snapshot.submissions.overlap([key])
-    if held:
-        runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_being_read",
-            f"{join.said_place(inventory, box, index)} is being read by a paid run "
-            f"({runs_named}). Move it after that reading lands, or release the claim on "
-            f"Runs first. Nothing was moved.",
-        )
+    # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
+    _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
     tombstone, transplant = inventory.move_card(key, to_box, slot=slot)
     new_key = transplant.key
@@ -6929,6 +6948,13 @@ def do_delete_box(box: int) -> dict:
         # (D259).
         _, _view = join.box_view(inventory, box)
         holds = list(inventory.records_in(box))
+        _refuse_being_read(
+            snapshot,
+            [card_key for _at, card_key, _card in holds],
+            f"A card in {inventory.box_title(box)}",
+            "Delete the box",
+            "deleted",
+        )
         # D134: a departed record (sold, retired, moved) no longer blocks — it is buried below.
         # Only the ON-HAND copies can leave a listing short, SUMMED PER SKU: two copies of one
         # SKU do not fit in one unsent copy (D147).
@@ -11371,6 +11397,9 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
                 )
 
         previous_capture_id = card.capture_id
+        # A new photograph under a paid read would take the old one's answer. The same id is a replay.
+        if capture_id != previous_capture_id:
+            _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Re-shoot it", "replaced")
 
         # A BACKGROUND-READER ROW HOLDS THE DIGEST OF BYTES THAT ARE ABOUT TO EXIST NOWHERE, so it
         # goes in the same transaction as the new photograph, and the reader reads the new one.

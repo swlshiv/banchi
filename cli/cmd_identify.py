@@ -35,12 +35,13 @@ STAGE_* constants.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import signal
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
@@ -146,6 +147,7 @@ STAGE_UNREADABLE = "unreadable"  # the bytes would not hash, or would not decode
 STAGE_HELD = "held"  # a cleared answer that will not parse: in review, not sent, not adopted
 STAGE_EMPTY = "empty_slot"  # the photograph shows an empty slot: not sent on any engine, queued with its photo
 STAGE_REFUSED = "refused"  # no prompt to read it with — named, not sent, not dropped
+STAGE_OTHER = "other"  # a resume's selection holds it and the run being resumed did not: left unread
 
 
 def _selection_from(args) -> selection_mod.Selection:
@@ -357,6 +359,9 @@ class Item:
     # bytes could not be READ at all. A photograph that hashed and then failed to DECODE
     # keeps its digest, so `blind` is strictly smaller than it was.
     photo_sha256: Optional[str] = None
+    # THE CARD AT THIS PLACE WHEN IT WAS READ, `(cid, capture_id)`, or None where there was none. A
+    # paid answer is out for minutes to an hour and belongs to this card, not to the place (`_land`).
+    card: Optional[tuple] = None
     # The photograph's 99th-percentile luminance from the dark pass, handed to `match.Request` so the
     # free reader does not read it again. None until that pass runs, or when the photograph will not open.
     p99: Optional[float] = None
@@ -1002,8 +1007,53 @@ def record_adopted(writable, item: Item, run_name: Optional[str] = None) -> bool
     return True
 
 
+def _send_record(item: Item) -> dict:
+    """What the manifest keeps of a card at send time, so a resume can find that same card."""
+    if item.card is None:
+        return {"digest": item.photo_sha256}
+    return {"cid": item.card[0], "capture_id": item.card[1]}
+
+
+def _same_cards(items: List[Item], sent: Dict[str, dict]) -> Dict[str, Item]:
+    """The items that are still the cards a run sent, keyed by the place each was sent under. A card
+    is matched by its `cid` and `capture_id`, wherever it stands now. A photograph sent with no card
+    is matched by its place and digest. A sent place with no entry here has lost its card."""
+    by_card = {item.card: item for item in items if item.card is not None}
+    found: Dict[str, Item] = {}
+    for key, record in sent.items():
+        if "cid" in record:
+            item = by_card.get((record["cid"], record["capture_id"]))
+        else:
+            item = next((i for i in items if i.key == key and i.photo_sha256 == record["digest"]), None)
+        if item is not None:
+            found[key] = item
+    return found
+
+
+def _land(inventory, item: Item) -> bool:
+    """Whether this item's answer may be written now. The item follows its card to the place where
+    the card stands. False where that card was removed or re-shot, or where a photograph sent with
+    no card finds another card in its place."""
+    if not item.capture.has_position:
+        return True
+    if item.card is None:
+        there = inventory.cards.get(item.key)
+        return there is None or there.cid == item.photo_sha256
+    cid, capture_id = item.card
+    if cid:
+        found = inventory.cards.where(cid=cid)
+        there = found[0] if found else None
+    else:
+        there = inventory.cards.get(item.key)
+    if there is None or there.capture_id != capture_id:
+        return False
+    item.capture = replace(item.capture, box=int(there.box), index=int(there.index))
+    return True
+
+
 def _give_back_unspent(claim, run_dir, store, say) -> bool:
     """Release this run's claim IF it can be proved nothing was submitted. Returns whether it did.
+    Call it only for a send that was definitely not taken: `batch.UnconfirmedSend` keeps the claim.
 
     THE ONE PLACE A CLAIM IS RELEASED WITHOUT ITS ANSWERS BEING BANKED, and it is safe for
     exactly one reason: `run_dir.batch_ids` is empty. `batch.run_batch` records every batch id
@@ -1280,8 +1330,31 @@ def _run(args, say) -> int:
             item.status = "unreadable"
             item.stage = STAGE_UNREADABLE
 
+    # ------------------------------------------------------------- is this a run continuing
+    #
+    # A RESUME FINISHES THE RUN IT NAMES, so it reads with that run's engine and stale choice, whatever
+    # this command line says: a free run resumed without `--engine` would buy every free match.
+    prior: dict = {}
+    if getattr(args, "run_dir", None):
+        # The run is opened again below, where a failure is said.
+        with contextlib.suppress(runs.RunError, OSError, ValueError):
+            prior = runs.open_run(args.run_dir).manifest
+    # Places whose send got no reply: they may be bought already, so no resume sends them.
+    unconfirmed = set() if args.force_resubmit else set(prior.get("unconfirmed") or [])
+    resumed = bool(
+        not args.force_resubmit
+        and not prior.get("collected")
+        and (prior.get("batch_ids") or unconfirmed)
+    )
+    prior_flags = (prior.get("flags") or {}) if resumed else {}
+    reidentify = bool(args.reidentify_stale or prior_flags.get("reidentify_stale"))
+
     # ------------------------------------------------------------------ consult the cache
     snapshot = store.read()
+    for item in items:
+        if item.capture.has_position:
+            held_now = snapshot.inventory.cards.get(item.key)
+            item.card = None if held_now is None else (held_now.cid, held_now.capture_id)
     # ONE FINGERPRINT PER PROFILE, LOOKED UP BY EACH CARD'S OWN STRATEGY. Both halves of
     # the paragraph that stood here moved together, as it said they must: the transport
     # carries a strategy per request now, so the cache is judged per profile too — every
@@ -1305,8 +1378,10 @@ def _run(args, say) -> int:
     # THE FREE READER. `engine` is who reads this press. `reread_matcher` is the paid press's
     # explicit choice to buy matcher-read cards again; it means nothing to the free reader,
     # which skips every answered card.
-    engine = getattr(args, "engine", cache_mod.ENGINE_HAIKU) or cache_mod.ENGINE_HAIKU
-    reread_matcher = bool(getattr(args, "reread_matcher", False)) and engine == cache_mod.ENGINE_HAIKU
+    engine = prior_flags.get("engine") or getattr(args, "engine", cache_mod.ENGINE_HAIKU) or cache_mod.ENGINE_HAIKU
+    reread_matcher = bool(
+        prior_flags.get("reread_matcher") or getattr(args, "reread_matcher", False)
+    ) and engine == cache_mod.ENGINE_HAIKU
     free = engine == cache_mod.ENGINE_MATCHER
     current_by_key = {
         item.key: fingerprints[item.strategy]
@@ -1315,7 +1390,7 @@ def _run(args, say) -> int:
     }
     stale_targets = (
         set(snapshot.cache.weak_and_uncleared(current_by_key, queued))
-        if args.reidentify_stale
+        if reidentify
         else set()
     )
 
@@ -1700,15 +1775,47 @@ def _run(args, say) -> int:
     # under the lock and the row is written before it is released. See `store/submissions.py`.
     claim = None
     by_key = {item.key: item for item in items}
-    if to_send:
+    # THIS RUN'S OWN CARDS, when it has a send on record. `own` is keyed by the place each was sent as.
+    own: Dict[str, Item] = {}
+    sent_before: Dict[str, dict] = {}
+    if resumed or unconfirmed:
+        sent_before = prior.get("sent_cards") or {
+            # A run that recorded no card identities: its cards are the ones at its places now.
+            item.key: _send_record(item)
+            for item in items
+            if prior.get("submitted") is None or item.key in prior["submitted"]
+        }
+        own = _same_cards(items, sent_before)
+    if resumed:
+        # A CARD OF THIS RUN THAT STILL WAITS FOR ITS ANSWER MUST BE IN THE SELECTION, or the run would
+        # close without writing what was paid for it.
+        left_out: List[str] = []
+        for key, record in sent_before.items():
+            if key in own or not record.get("cid"):
+                continue
+            for there in snapshot.inventory.cards.where(cid=record["cid"]):
+                if there.capture_id == record["capture_id"] and there.state == master.CAPTURED:
+                    left_out.append(there.key)
+        if left_out:
+            say(f"refused: this selection leaves out {len(left_out)} card(s) of the run being resumed: "
+                f"{', '.join(sorted(left_out, key=submissions.by_position))}. Resume with a selection that holds them.")
+            return 1
+    unsure_items = [own[key] for key in sorted(unconfirmed) if key in own]
+    unsure = {id(item) for item in unsure_items}
+    to_send = [item for item in to_send if id(item) not in unsure]
+    if unsure_items:
+        say(f"send not confirmed: {len(unsure_items)} card(s) from an earlier send stay held and are not "
+            f"sent again. Release the claim on #/runs after checking the Anthropic console.")
+    candidates = {item.key: item.photo_sha256 for item in to_send + unsure_items}
+    if candidates:
         with store.write() as claiming:
             claim, conflicts = claiming.submissions.claim_or_refuse(
-                {item.key: item.photo_sha256 for item in to_send},
+                candidates,
                 claiming.cache,
                 # THE DELIBERATE RE-READS, WHICH ARE CACHE HITS BY CONSTRUCTION. Without this
                 # the recompute would drop every `--reidentify-stale` target from the claim and
                 # the run would submit cards nothing was holding.
-                force=stale_targets,
+                force=stale_targets | {item.key for item in unsure_items},
                 # THE RUN'S VERDICT ON A HIT: one the parser refuses is a miss, so it is claimed.
                 accepts=lambda key, entry: cached_refusal(by_key[key], entry) is None,
                 # A RESUME IS THIS RUN CONTINUING. `--run-dir` re-enters a run that already
@@ -1733,7 +1840,7 @@ def _run(args, say) -> int:
                     "run, or release its claim on #/runs if its holder is gone."
                 )
                 return 1
-        if claim is None:
+        if claim is None and to_send:
             # THE RECOMPUTE EMPTIED THE SEND LIST: every card this press was going to buy
             # became a cache hit while it was preparing, which means another run finished and
             # banked the answers. Nothing is claimed because nothing is being bought.
@@ -1758,7 +1865,7 @@ def _run(args, say) -> int:
                     continue
                 _adopt_cached(item, entry, fingerprints)
             to_send = [i for i in items if i.stage == STAGE_PENDING and i.key not in unclaimed]
-        elif len(claim.keys) != len(to_send):
+        elif claim is not None and any(item.key not in claim.keys for item in to_send):
             # NARROWED, NOT REFUSED. Same cause as above and a partial version of it: the cards
             # the recompute dropped take the answer the store now owns, and the send list
             # becomes exactly what was claimed — which is the property the claim's whole
@@ -1787,7 +1894,7 @@ def _run(args, say) -> int:
                 f"claim           {len(claim.keys)} card(s) held under {claim.receipt}; "
                 f"{adopted} dropped from the send — answered in the store since the preflight"
             )
-        else:
+        elif claim is not None:
             say(f"claim           {len(claim.keys)} card(s) held under {claim.receipt}")
 
     # ------------------------------------------------------------------------- the run
@@ -1820,7 +1927,40 @@ def _run(args, say) -> int:
     # rather than the (potentially large) identifications file — and `_run_keys_of` below
     # reads it first so a `--run <name>` selection term no longer has to open that file to
     # learn a run's own keys.
-    run_dir.set(submitted=sorted(item.key for item in to_send))
+    # A resume keeps the first send's record: it names the cards this run is over.
+    free_answers: Dict[int, batch.Outcome] = {}
+    if not resumed:
+        run_dir.set(
+            submitted=sorted(item.key for item in to_send),
+            sent_cards={item.key: _send_record(item) for item in to_send},
+            unconfirmed=sorted(unconfirmed),
+            retried={},
+        )
+        if run_dir.collected:
+            run_dir.set(collected=False)  # a second send of a finished run is out again
+    else:
+        mine = {id(i) for i in own.values()}
+        others = [i for i in items if i.stage == STAGE_PENDING and id(i) not in mine]
+        for item in others:
+            item.stage = STAGE_OTHER
+            say(f"                {item.key}: not one of this run's cards, so this resume leaves it unread")
+        if claim is not None and others:
+            with store.write() as narrowing:
+                narrowing.submissions.drop_keys([i.key for i in others], receipt=claim.receipt)
+        to_send = [i for i in to_send if i.stage == STAGE_PENDING]
+        if matcher_run is not None:
+            free_answers = {
+                id(i): matcher_run.outcomes[_custom_id(i.key)]
+                for i in to_send
+                if _custom_id(i.key) in matcher_run.outcomes
+            }
+        # Each card goes back under the place it was sent as, which is what its answer is named by.
+        for key, item in own.items():
+            if "cid" not in sent_before[key]:
+                item.card = None
+            if item.capture.has_position:
+                box, index = key.split("/")
+                item.capture = replace(item.capture, box=int(box), index=int(index))
     run_dir.set(
         capture_dir=_recorded_dir(roots),
         prompt_fingerprint=fingerprint,
@@ -1830,7 +1970,7 @@ def _run(args, say) -> int:
         flags={
             "max_edge": args.max_edge,
             "retry_budget": args.retry_budget,
-            "reidentify_stale": bool(args.reidentify_stale),
+            "reidentify_stale": reidentify,
             "force_resubmit": bool(args.force_resubmit),
             "variant": getattr(args, "variant", None),
             "engine": engine,
@@ -1851,39 +1991,92 @@ def _run(args, say) -> int:
     # Keyed by the SUBMITTED id, not the store key: outcomes come back named by
     # custom_id, and building the lookup through the same translation is what lets
     # `_apply` stay a plain dict.get with nothing to decode.
-    items_by_key = {_custom_id(item.key): item for item in items}
+    items_by_key = {
+        _custom_id(item.key): item for item in (own.values() if resumed else items)
+    }
     usage_in = usage_out = 0
 
     # THE GAME EACH CARD WAS SENT UNDER, written to the manifest before every submission. A
     # reattached answer was read under that game's prompt, whatever the sidecar says now.
     sent_games = dict(run_dir.manifest.get("sent_games") or {})
+    retried = dict(run_dir.manifest.get("retried") or {})
+    # Sent places whose card is gone, with the answer paid for where one came back.
+    gone: Dict[str, Optional[dict]] = {key: None for key in sent_before if resumed and key not in own}
 
     def note_sent(sent) -> None:
         sent_games.update({i.key: i.game for i in sent})
         run_dir.set(sent_games=sent_games)
 
-    existing = run_dir.batch_ids
-    if existing and not run_dir.collected and not args.force_resubmit:
-        say(f"reattaching to {len(existing)} unfinished batch(es) — results keep for 29 days")
+    def note_unconfirmed(cards, exc: batch.UnconfirmedSend) -> None:
+        out = [i for i in cards if _custom_id(i.key) in set(exc.custom_ids)]
+        unconfirmed.update(i.key for i in out)
+        unsure.update(id(i) for i in out)
+        run_dir.set(unconfirmed=sorted(unconfirmed))
+        say(f"send not confirmed: {exc}")
+        say(
+            f"                  The service may have taken {len(out)} card(s), so they stay held"
+            + (f" under {claim.receipt}" if claim is not None else "")
+            + ". Check the Anthropic console for the batch, then release the claim on #/runs to send them again."
+        )
+
+    def send(cards) -> bool:
+        """The first paid read of `cards`. False where the press stops here."""
+        nonlocal usage_in, usage_out
+        note_sent(cards)
         try:
-            result = batch.collect_batches(
-                existing,
-                # {custom_id: strategy}, recomputed from the same sidecars that built the
-                # submission — the encoding is deterministic, which is what RESUME BEATS
-                # RESUBMIT relies on. An id outside the mapping parses under the default
-                # profile, the only contract an untagged request can have been sent as.
-                strategies={
-                    _custom_id(item.key): item.strategy
-                    for item in items
-                    if item.strategy is not None
-                },
+            result = batch.run_batch(
+                _requests(cards, with_crops=False, say=say),
                 log=say,
+                on_submit=run_dir.add_batch_id,
             )
+        except batch.UnconfirmedSend as exc:
+            note_unconfirmed(cards, exc)
+            return False
         except batch.BatchError as exc:
-            say(f"reattach failed: {exc}")
+            say(f"identification did not {'finish' if run_dir.batch_ids else 'run'}: {exc}")
             _give_back_unspent(claim, run_dir, store, say)
-            return 1
+            return False
         _apply(items_by_key, result)
+        usage_in += result.usage.input_tokens
+        usage_out += result.usage.output_tokens
+        return True
+
+    existing = run_dir.batch_ids
+    if resumed:
+        if existing:
+            say(f"reattaching to {len(existing)} unfinished batch(es) — results keep for 29 days")
+        answered_ids: Dict[str, batch.Outcome] = {}
+        # ONE BATCH AT A TIME, so a retry's result lands over the round before it, as it did live.
+        for batch_id in existing:
+            try:
+                result = batch.collect_batches(
+                    [batch_id],
+                    # {custom_id: strategy}, recomputed from the same sidecars that built the
+                    # submission — the encoding is deterministic, which is what RESUME BEATS
+                    # RESUBMIT relies on. An id outside the mapping parses under the default
+                    # profile, the only contract an untagged request can have been sent as.
+                    strategies={
+                        custom: item.strategy
+                        for custom, item in items_by_key.items()
+                        if item.strategy is not None
+                    },
+                    log=say,
+                )
+            except batch.BatchError as exc:
+                say(f"reattach failed: {exc}")
+                _give_back_unspent(claim, run_dir, store, say)
+                return 1
+            for custom in result.outcomes:
+                if custom in items_by_key and not items_by_key[custom].cached:
+                    items_by_key[custom].engine = cache_mod.ENGINE_HAIKU
+            _apply(items_by_key, result)
+            answered_ids.update(result.outcomes)
+            usage_in += result.usage.input_tokens
+            usage_out += result.usage.output_tokens
+        for key in gone:
+            outcome = answered_ids.get(_custom_id(key))
+            if outcome is not None and outcome.identification is not None:
+                gone[key] = dict(outcome.identification.raw)
         # THE MARKER SURVIVES A RESUME: the matcher's reason and pick were written to the
         # manifest before the batch was submitted, and this process never ran the matcher.
         held = {
@@ -1895,8 +2088,24 @@ def _run(args, say) -> int:
             row = held.get(item.key)
             if row is not None and item.held_second_look is None:
                 item.held_second_look = {k: v for k, v in row.items() if k != "key"}
-        usage_in += result.usage.input_tokens
-        usage_out += result.usage.output_tokens
+        # A retry this run already bought is not bought again.
+        for key, row in retried.items():
+            if key in own:
+                own[key].retries = row["retries"]
+                own[key].retry_reasons = list(row["reasons"])
+        # WHAT NO BATCH HOLDS: the free reader's matches, then whatever was never sent.
+        unsent = [i for i in to_send if _custom_id(i.key) not in answered_ids and id(i) not in unsure]
+        if not existing and not unsent and unsure:
+            say("send not confirmed: this run's send got no reply, so there is nothing to collect. "
+                "Check the Anthropic console for the batch, then release the claim on #/runs.")
+            return 1
+        for item in unsent:
+            found = free_answers.get(id(item))
+            if found is not None:
+                _apply({found.custom_id: item}, batch.BatchRun(outcomes={found.custom_id: found}))
+        rest = [i for i in unsent if i.identification is None]
+        if rest and not send(rest):
+            return 1
     elif to_send and free:
         # THE FREE READ WAS TAKEN IN THE PREFLIGHT, over the selection before the claim could
         # narrow it, so only the cards still in this press are applied.
@@ -1922,75 +2131,80 @@ def _run(args, say) -> int:
         for item in second:
             if item.unread is not None:
                 say(f"                {item.key}: {item.unread.code} - {item.unread.detail}")
-        if second:
-            note_sent(second)
-            try:
-                result = batch.run_batch(
-                    _requests(second, with_crops=False, say=say),
-                    log=say,
-                    on_submit=run_dir.add_batch_id,
-                )
-            except batch.BatchError as exc:
-                say(f"identification did not run: {exc}")
-                _give_back_unspent(claim, run_dir, store, say)
-                return 1
-            _apply(items_by_key, result)
-            usage_in += result.usage.input_tokens
-            usage_out += result.usage.output_tokens
-    elif to_send:
-        note_sent(to_send)
-        try:
-            result = batch.run_batch(
-                _requests(to_send, with_crops=False, say=say),
-                log=say,
-                on_submit=run_dir.add_batch_id,
-            )
-        except batch.BatchError as exc:
-            say(f"identification did not run: {exc}")
-            _give_back_unspent(claim, run_dir, store, say)
+        if second and not send(second):
             return 1
-        _apply(items_by_key, result)
-        usage_in += result.usage.input_tokens
-        usage_out += result.usage.output_tokens
+    elif to_send and not send(to_send):
+        return 1
 
     # --------------------------------------------------------------------- retry rounds
+    no_crop: set = set()
+    still_out: List[Item] = []  # in a retry batch that was taken and has not answered
     for attempt in range(1, args.retry_budget + 1):
         wanted = []
-        crops = False
+        crop_asked = set()
         for item in items:
             # ONLY WHAT THIS RUN SENT CAN BE RE-SENT. `cached or prepared is None` said the
             # same thing by naming two of the three ways out; under hash-first a refused card
             # and a cache hit are both unprepared, so the field says it directly. A card that
             # came back errored is still `STAGE_PENDING` — the stage is where the PREFLIGHT
             # left it, and the model's answer is `status`.
-            if item.stage != STAGE_PENDING:
+            if item.stage != STAGE_PENDING or item.retries >= attempt:
+                continue
+            if id(item) in unsure or id(item) in no_crop:
                 continue
             retry, crop, reason = _needs_retry(item)
             if retry:
                 item.retries = attempt
                 item.retry_reasons.append(reason)
                 wanted.append(item)
-                crops = crops or crop
+                if crop:
+                    crop_asked.add(_custom_id(item.key))
         if not wanted:
             break
         say("")
         say(f"retry {attempt}/{args.retry_budget}: {len(wanted)} card(s) "
             f"({', '.join(sorted({r for i in wanted for r in i.retry_reasons}))})")
-        requests = _requests(wanted, with_crops=crops, say=say)
+        requests = _requests(wanted, with_crops=bool(crop_asked), say=say)
+        # A CARD THAT ASKED FOR A CROP AND HAS NONE WOULD BE THE SAME REQUEST, BILLED AGAIN.
+        bare = {r.custom_id for r in requests if r.custom_id in crop_asked and not r.regions}
+        for item in wanted:
+            if _custom_id(item.key) in bare:
+                item.retries = attempt - 1
+                item.retry_reasons.pop()
+                no_crop.add(id(item))
+                say(f"  {item.key}: nothing to crop to, so the same picture is not sent again")
+        requests = [r for r in requests if r.custom_id not in bare]
         if not requests:
             break
-        note_sent(wanted)
+        going = {r.custom_id for r in requests}
+        sending = [i for i in wanted if _custom_id(i.key) in going]
+        note_sent(sending)
+        rounds = len(run_dir.batch_ids)
+
+        def note_retry(batch_id: str, sending: List[Item] = sending) -> None:
+            run_dir.add_batch_id(batch_id)
+            retried.update({i.key: {"retries": i.retries, "reasons": list(i.retry_reasons)} for i in sending})
+            run_dir.set(retried=retried)
+
         try:
-            result = batch.run_batch(requests, log=say, on_submit=run_dir.add_batch_id)
+            result = batch.run_batch(requests, log=say, on_submit=note_retry)
+        except batch.UnconfirmedSend as exc:
+            note_unconfirmed(sending, exc)
+            if len(run_dir.batch_ids) > rounds:
+                still_out = [i for i in sending if id(i) not in unsure]
+            break
         except batch.BatchError as exc:
             say(f"retry failed: {exc}")
+            if len(run_dir.batch_ids) > rounds:
+                still_out = sending
             break
         _apply(items_by_key, result)
         usage_in += result.usage.input_tokens
         usage_out += result.usage.output_tokens
 
+    # `collected` IS SET AFTER THE ANSWERS ARE IN THE STORE, never here: until then a resume has
+    # to reattach to the batch that was paid for.
     run_dir.set(
-        collected=True,
         usage={
             "input_tokens": usage_in,
             "output_tokens": usage_out,
@@ -2005,70 +2219,95 @@ def _run(args, say) -> int:
         },
     )
 
-    # --------------------------------------------------------------------------- record
-    payload = {
-        "prompt_fingerprint": fingerprint,
-        "cards": {
-            item.key: {
-                "photo": str(item.capture.photo),
-                "box": item.capture.box,
-                "index": item.capture.index,
-                "set_hint": item.capture.set_hint,
-                "metadata_finish": item.capture.metadata_finish,
-                # D23's stack claim as it was SENT — the validated tuple, post
-                # vocabulary check, because this is the record of what the model was
-                # told. The raw sidecar string survives in `sidecar_problem` when the
-                # two differ.
-                "rarity_claim": item.capture.rarity_claim,
-                # THE RAW CLAIM, NOT `game_or_default`. This payload is the run's record of
-                # what the sidecars said, and a backfilled `pokemon` written here would make
-                # a run against sidecars predating D21 indistinguishable from one where the
-                # operator chose Pokemon on every card. `cli/resolve.py` applies the backfill
-                # at the read, which is where D21 puts it.
-                "game": item.capture.game,
-                # RESOLVED, unlike `game` above, which is the sidecar's raw claim: this is
-                # the strategy the card was processed under, because "which contract read
-                # it" is the question a later re-read asks. None == refused, nothing read it.
-                "strategy": item.strategy,
-                "note": item.capture.note,
-                "variant_from_flag": item.capture.variant_from_flag,
-                "position_source": item.capture.source,
-                "sidecar_problem": item.capture.problem,
-                "status": item.status,
-                "error": item.error,
-                "cached": item.cached,
-                "stale_prompt": item.stale_prompt,
-                "detection": item.detection,
-                "retries": item.retries,
-                "retry_reasons": item.retry_reasons,
-                "engine": item.engine,
-                # A SECOND-LOOK CARD'S ANSWER IS HELD FOR REVIEW, never listed on the paid read's
-                # word alone: `cli/resolve.py` routes any record carrying this to the queue, and
-                # shows the matcher's top pick beside the paid answer.
-                "second_look": _second_look_record(item),
-                "identification": item.identification,
-                # THE ITEM'S OWN DIGEST, NOT THE PREPARED BYTES'. This read
-                # `item.prepared.sha256 if item.prepared else None`, and under hash-first a
-                # cache hit is never prepared — so that expression would have written `None`
-                # for 464 of this directory's 678 records, and `cli/resolve.realign` puts
-                # every record without a digest into `blind`, where D36's realign can no
-                # longer re-bind it to a slot. Same value, read off the step that computes it.
-                "photo_sha256": item.photo_sha256,
-            }
-            for item in items
-            # A positioned held card is queued by `_queue_held`. A positionless one stays here so
-            # the join files it as `no_position` with its photograph: never silently lost.
-            if not (item.stage == STAGE_HELD and item.capture.has_position)
-        },
-    }
-    run_dir.write_identifications(payload)
-
     disagreements: List[dict] = []
     retired_empty: List[Item] = []
     released_keys = 0
     with store.write() as writable:
+        # ------------------------------------------- which card each answer is for, on the store as it is
+        games_sent = {id(i): sent_games.get(i.key, i.game) for i in items}
+        out_ids = {id(i) for i in still_out}
+        banked: List[Item] = []
+        lost: Dict[str, Optional[dict]] = dict(gone)
+        keep: set = set()
         for item in items:
-            if item.capture.has_position:
+            if item.stage == STAGE_OTHER:
+                continue
+            sent_as = item.key
+            if not _land(writable.inventory, item):
+                if item.stage != STAGE_HELD:
+                    lost[sent_as] = item.identification
+                continue
+            if id(item) in out_ids or id(item) in unsure:
+                keep.add(item.key)
+            # A card whose answer is still out, or whose send got no reply, is not a failed read.
+            if id(item) not in out_ids and (id(item) not in unsure or item.identification is not None):
+                banked.append(item)
+
+        # --------------------------------------------------------------------------- record
+        payload = {
+            "prompt_fingerprint": fingerprint,
+            "cards": {
+                item.key: {
+                    "photo": str(item.capture.photo),
+                    "box": item.capture.box,
+                    "index": item.capture.index,
+                    "set_hint": item.capture.set_hint,
+                    "metadata_finish": item.capture.metadata_finish,
+                    # D23's stack claim as it was SENT — the validated tuple, post
+                    # vocabulary check, because this is the record of what the model was
+                    # told. The raw sidecar string survives in `sidecar_problem` when the
+                    # two differ.
+                    "rarity_claim": item.capture.rarity_claim,
+                    # THE RAW CLAIM, NOT `game_or_default`. This payload is the run's record of
+                    # what the sidecars said, and a backfilled `pokemon` written here would make
+                    # a run against sidecars predating D21 indistinguishable from one where the
+                    # operator chose Pokemon on every card. `cli/resolve.py` applies the backfill
+                    # at the read, which is where D21 puts it.
+                    "game": item.capture.game,
+                    # RESOLVED, unlike `game` above, which is the sidecar's raw claim: this is
+                    # the strategy the card was processed under, because "which contract read
+                    # it" is the question a later re-read asks. None == refused, nothing read it.
+                    "strategy": item.strategy,
+                    "note": item.capture.note,
+                    "variant_from_flag": item.capture.variant_from_flag,
+                    "position_source": item.capture.source,
+                    "sidecar_problem": item.capture.problem,
+                    "status": item.status,
+                    "error": item.error,
+                    "cached": item.cached,
+                    "stale_prompt": item.stale_prompt,
+                    "detection": item.detection,
+                    "retries": item.retries,
+                    "retry_reasons": item.retry_reasons,
+                    "engine": item.engine,
+                    # A SECOND-LOOK CARD'S ANSWER IS HELD FOR REVIEW, never listed on the paid read's
+                    # word alone: `cli/resolve.py` routes any record carrying this to the queue, and
+                    # shows the matcher's top pick beside the paid answer.
+                    "second_look": _second_look_record(item),
+                    "identification": item.identification,
+                    # THE ITEM'S OWN DIGEST, NOT THE PREPARED BYTES'. This read
+                    # `item.prepared.sha256 if item.prepared else None`, and under hash-first a
+                    # cache hit is never prepared — so that expression would have written `None`
+                    # for 464 of this directory's 678 records, and `cli/resolve.realign` puts
+                    # every record without a digest into `blind`, where D36's realign can no
+                    # longer re-bind it to a slot. Same value, read off the step that computes it.
+                    "photo_sha256": item.photo_sha256,
+                }
+                for item in banked
+                # A positioned held card is queued by `_queue_held`. A positionless one stays here so
+                # the join files it as `no_position` with its photograph: never silently lost.
+                if not (item.stage == STAGE_HELD and item.capture.has_position)
+            },
+        }
+        # Paid answers whose card is gone, kept by the place each was sent as. The join reads `cards`.
+        paid_for_gone = {key: answer for key, answer in lost.items() if answer is not None}
+        if paid_for_gone:
+            payload["no_card"] = paid_for_gone
+        run_dir.write_identifications(payload)
+
+        for item in banked:
+            # A CARD THAT ALREADY EXISTS KEEPS ITS CLAIMS: one may have been corrected during the read.
+            if item.capture.has_position and writable.inventory.cards.get(item.key) is None:
                 writable.inventory.record_capture(
                     # THE CLAIM LIST IS RESTATED HERE — the fourth restatement, and the one
                     # `store/master.py:CAPTURE_CLAIM_FIELDS` cannot reach, because this
@@ -2149,7 +2388,7 @@ def _run(args, say) -> int:
                     fingerprints.get(item.strategy, fingerprint),
                     engine=item.engine,
                     second_look=_second_look_record(item),
-                    game=sent_games.get(item.key, item.game),
+                    game=games_sent[id(item)],
                 )
                 if clash:
                     disagreements.append(clash)
@@ -2165,7 +2404,7 @@ def _run(args, say) -> int:
         # already covers, which was verified before a byte was written: a ledger of
         # unredeemed codes never reaches a commit.
         ledger_lines, ledger_skipped = _code_ledger_lines(
-            items,
+            banked,
             run_dir.name,
             lambda key: getattr(writable.inventory.cards.get(key), "captured_at", None),
         )
@@ -2189,10 +2428,19 @@ def _run(args, say) -> int:
         # claim released on the way out of a crash is a green button over an invoice that has
         # already been rung up. A run that does not reach this line KEEPS its claim, and the
         # release control on `#/runs` is the named way out.
-        if claim is not None:
+        #
+        # THE CARDS STILL OUT STAY HELD: `keep` names them by the place each stands at now.
+        if claim is not None and keep:
+            released_keys = writable.submissions.drop_keys(
+                set(claim.keys) - keep, receipt=claim.receipt
+            )
+        elif claim is not None:
             freed = writable.submissions.release(claim.receipt, submissions.BY_RUN)
             if freed is not None:
                 released_keys = len(freed.keys)
+
+    if not still_out:
+        run_dir.set(collected=True)
 
     # ------------------------------------------------------------------------ join, then report
     #
@@ -2200,17 +2448,20 @@ def _run(args, say) -> int:
     # and a join that cannot run (no export, a refusal) costs nothing but the next step. The report below reads
     # the queues back after it: the outcomes "wait in review" and "main queue" are the join's, so they are said
     # from what the store holds, and "held until join" when it did not run.
-    nothing = _nothing_to_join(run_dir)  # a run of retired empty slots has no card to join and no export to fetch
-    not_joined = None if nothing else _join_now(run_dir, say)
+    nothing = not still_out and _nothing_to_join(run_dir)  # a run of retired empty slots has no card to join and no export to fetch
+    if still_out:
+        not_joined: Optional[str] = "some cards are still out"
+    else:
+        not_joined = None if nothing else _join_now(run_dir, say)
     after_join = None if (nothing or not_joined) else store.read()
 
     def held_card_where(cards) -> str:
         return "held until join" if after_join is None else _held_now(after_join, cards)
 
-    reported = [i for i in items if i.stage != STAGE_HELD]  # a held card is neither read nor failed
+    reported = [i for i in banked if i.stage != STAGE_HELD]  # a held card is neither read nor failed
     answered = [i for i in reported if i.identification is not None]
-    second_looked = [i for i in items if i.unread is not None and i.stage != STAGE_EMPTY]
-    empty_slots = [i for i in items if i.stage == STAGE_EMPTY]
+    second_looked = [i for i in banked if i.unread is not None and i.stage != STAGE_EMPTY]
+    empty_slots = [i for i in banked if i.stage == STAGE_EMPTY]
     failed = [i for i in reported if i.identification is None and i.stage != STAGE_EMPTY]
     stale = [i for i in items if i.stale_prompt]
     not_detected = [i for i in items if i.detection == NOT_DETECTED]
@@ -2278,6 +2529,9 @@ def _run(args, say) -> int:
         for item in failed:
             say(f"                  {item.key} {item.status}: {item.error}")
         say(f"                  in the store now: {held_card_where(failed)}")
+    for key in sorted(lost, key=submissions.by_position):
+        say(f"no card         {key}: this card was removed or replaced after it was read for this run, "
+            f"so nothing was written for it")
     if claim is not None:
         # THE WORK, NOT THE OUTCOME. A guard whose figures are never printed is a guard nobody
         # can tell is armed — the addendum to the hash-first PR records deleting its gate and
@@ -2285,6 +2539,12 @@ def _run(args, say) -> int:
         # it gave them back, and `make submission-selftest` asserts both figures.
         say(f"claim           {released_keys} card(s) released ({claim.receipt})")
     say("")
+    if still_out:
+        say(f"still out       {len(still_out)} card(s) are in a batch that has not answered: "
+            f"{', '.join(sorted((i.key for i in still_out), key=submissions.by_position))}. "
+            f"They stay held and this run stays open.")
+        say(f"                  Resume with --run-dir {run_dir.directory}")
+        return 1
     if nothing:
         say("nothing to join  every card in this run was retired as an empty slot, so no export was fetched and the run has no join to wait for.")
     elif not_joined is None:
