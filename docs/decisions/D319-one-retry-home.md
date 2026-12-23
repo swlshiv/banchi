@@ -25,7 +25,7 @@ Plan: docs/specs/stock-images.md#one-retry-home (python)
 
 **A write retries only if it was never sent (owner ruling).** A call that changes something at TCGplayer passes `idempotent=False`. It retries only a connect-time failure: a refused connection, a failed name lookup, or an unreachable network or host. A status, a timeout, and a failure after any byte was sent (a broken pipe or a reset during the body) are raised at once with no second request, because a second request could list the same cards twice. A write neither counts toward a degraded host nor is limited by it, so a degraded host never weakens a rollback or a recovery write. The portal's export and the order search are POSTs that only read, so they retry like a GET.
 
-**A login never follows a redirect (owner ruling).** With `follow_redirects=True`, a call that carries a Cookie or an Authorization header refuses a redirect to another host and never sends the header on. A call with no login header follows the redirect.
+**A login never follows a redirect (owner ruling).** With `follow_redirects=True`, a call that carries a Cookie or an Authorization header refuses a redirect to another host and never sends the header on. It also refuses a redirect to plain http, except to this machine (`pipeline/net.py` `login_may_go`, which the export downloads use too). A call with no login header follows the redirect.
 
 **The paid batch start is never retried (owner ruling).** `identify/batch.py` creates a batch with the SDK's `max_retries=0`, because a second create could start a second paid batch for the same cards. Retrieve and results are reads and keep the SDK default.
 

@@ -1,1 +1,1 @@
-- pool-wording-stale: after the pool change (D147), the GLOSSARY.md term "Counted as listed" and the box panel text "Cards believed live at TCGplayer" (`app/src`) no longer say what the figure is (on-hand copies a box delete would leave short), and undoing several captures in one press can now stop partway once a SKU has no unsent copy.
+- pool-wording-stale: The box panel's "Listing-held" label and its "Cards believed live at TCGplayer" text (`app/src/BoxOps.tsx`) do not say what the figure is: the on-hand copies a box delete would leave short (D147).

@@ -70,7 +70,7 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str]:
                 raise tcg_session.SessionProblem(
                     problem.code,
                     f"Chrome profile {args.profile!r}: {problem} Nothing was written, and the clipboard "
-                    "was not tried. Fix that, or run again with --clipboard, or without --profile.",
+                    "was not tried. Fix that, or run again without --profile, or with --clipboard in its place.",
                     exit_code=2,
                 ) from None
             why = str(problem)
