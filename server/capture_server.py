@@ -16241,6 +16241,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
     _ahead: Optional[bytes] = None
     _ahead_seconds = 0.0
 
+    #: THE SLOT THIS REQUEST STILL HOLDS, or None (`_free_slot`).
+    _slot: Optional[threading.BoundedSemaphore] = None
+
+    def _free_slot(self) -> None:
+        """Give the request's slot back, once. A slot bounds the making of an answer, not its sending."""
+        slot, self._slot = self._slot, None
+        if slot is not None:
+            slot.release()
+
     # -------------------------------------------------------------------- responding
 
     def _origin(self) -> Optional[str]:
@@ -16369,6 +16378,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # was consulted.
         # IN PIECES, BECAUSE `timeout` BOUNDS ONE WHOLE `sendall`: a large body written at once is cut
         # on a slow link that is still taking it. A piece that does not move is still cut.
+        # THE SLOT IS FREED FIRST: the answer is whole, and a client that takes it slowly keeps no
+        # other request waiting for a turn.
+        self._free_slot()
         if not self._head:
             view = memoryview(body)
             for at in range(0, len(view), SEND_PIECE_BYTES):
@@ -16536,6 +16548,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # has not started and cannot finish — counting it would make the drain wait on work that
         # is not happening and then kill it, which is the failure this whole bound is about.
         #
+        # THE SLOT IS FREED BEFORE THE REPLY'S BODY GOES OUT (`_send`), or else at the end of the
+        # request. The request stays in flight until its reply has ended.
+        #
         # THE LANE IS DECIDED BY THE PATH THE HANDLER PARSED, NEVER BY THE SORTER'S GUESS. The
         # sorter (`CaptureServer._sort`) only picks which pool runs this; a photo it sent to the
         # slot pool (a slow client) still takes a photo slot here, so the bound holds either way.
@@ -16628,6 +16643,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     f"written. Try again in a moment.",
                 )
                 return
+            self._slot = slots
             _inflight_enter()
             files.lock_wait_reset(spent=waited)
             # FROM BEFORE THE BODY WAS READ, so a slow upload shows as its own phase of a save.
@@ -16717,7 +16733,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         finally:
             if taken:
                 _inflight_leave()
-                slots.release()
+                self._free_slot()
             self._note_slow(began - queued, waited, pool, busy_before, refused)
             # The pool reuses this thread: a save's marks must not reach the next request's line.
             _PHASES.marks = None
@@ -16729,7 +16745,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         waits this server knows about, the slot and the store lock, and says whether the supervisor
         was rebuilding, syncing or restarting (`_supervisor_busy`). `began` is when the request
         reached the pool and `slot_wait` is all its time in line, for a worker and then for a slot.
-        What is left of the total is the upload and the work itself. Route only, no query string, no
+        What is left of the total is the upload, the work and the send. Route only, no query string, no
         body: nothing about a card.
         `make status` prints the last few.
         """
@@ -17975,8 +17991,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
 #      forever on an idle browser tab sitting on the review queue.
 #
 # Counting at `_dispatch` is the version that terminates. It is entered once the request holds its
-# slot, after its head and body are read, so it counts a request being served and never an idle
-# connection, a stopped upload or a request waiting its turn.
+# slot, after its head and body are read, and left when its reply has ended. So it counts a request
+# being served and never an idle connection, a stopped upload or a request waiting its turn.
 #
 # WHAT IT IS FOR: `scripts/serve.py` restarts this process whenever a watched Python file
 # changes, which is many times a day rather than once. `store/session.py:Store.write()` replaces
@@ -17995,9 +18011,10 @@ _inflight = 0
 # not for the store and not for the network — at 338% CPU, holding the port and answering
 # nothing. The contended resource was Python itself.
 #
-# So the cap is on requests EXECUTING. It is a semaphore and not the size of a pool: a thread that
-# waits for a slot, or for a client to send its request, consumes no interpreter at all. The pool
-# (`POOL_WORKERS`) bounds the thread count, which is the memory half.
+# So the cap is on answers BEING MADE: a slot is freed before its reply's body goes out. It is a
+# semaphore and not the size of a pool: a thread that waits for a slot, or on its client, consumes
+# no interpreter at all. The pool (`POOL_WORKERS`) bounds the thread count, and so the slow clients,
+# which is the memory half.
 #
 # THE WAIT IS THE STORE LOCK'S, NEVER A NEW CONSTANT. `files.LOCK_TIMEOUT_SECONDS` is what every
 # other wait in this process is derived from, including `serve.py`'s drain grace, which is that
@@ -18012,8 +18029,9 @@ _slots = threading.BoundedSemaphore(REQUEST_SLOTS)
 WRITE_SLOTS = 4
 _write_slots = threading.BoundedSemaphore(WRITE_SLOTS)
 
-# THE WORKERS BEHIND BOTH BOUNDS, far more than the two together: a request that waits for its slot, or
-# has not finished sending, leaves workers for the others. A browser opens six connections to a host.
+# THE WORKERS BEHIND BOTH BOUNDS, far more than the two together: a request that waits for its slot,
+# or on its client to send or to take, holds a worker and no slot. A browser opens six connections
+# to a host.
 POOL_WORKERS = 32
 
 # How much of a reply one `sendall` is given (`CaptureHandler._send`).
@@ -18105,7 +18123,8 @@ def photo_slots_in_use() -> int:
 
 
 def slots_in_use() -> int:
-    """For the harness: how many reads hold a slot right now. Never more than `REQUEST_SLOTS`."""
+    """For the harness: how many reads hold a slot right now. Never more than `REQUEST_SLOTS`.
+    A read whose reply's body is going out holds none."""
     return REQUEST_SLOTS - _slots._value  # noqa: SLF001 — the counter has no public reader
 
 
@@ -18196,8 +18215,8 @@ class CaptureServer(ThreadingHTTPServer):
     # Closing after every response is the answer, and it is why a pool is safe here.
     #
     # THE SEMAPHORES STAY, AND THEY ARE NOT THE POOL'S JOB TWICE. The slot pool is `POOL_WORKERS`
-    # wide so that waiting costs a worker and no slot; `REQUEST_SLOTS` and `WRITE_SLOTS` bound what
-    # executes. T7 asserts the bounds, not the transport.
+    # wide so that a wait or a send costs a worker and no slot; `REQUEST_SLOTS` and `WRITE_SLOTS`
+    # bound what executes. T7 asserts the bounds, not the transport.
     _pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
     _photo_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
     _sorter: Optional[threading.Thread] = None
