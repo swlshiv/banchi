@@ -209,7 +209,8 @@ function Reason({ said: sentence, why }: { readonly said: string; readonly why: 
         }}
         onMouseLeave={() => {
           setHover(false)
-          setDismissed(false)
+          // With focus still on the words, a reason closed with Escape stays closed.
+          if (document.activeElement !== trigger.current) setDismissed(false)
         }}
         onFocus={(e) => {
           setFocus(e.currentTarget.matches(':focus-visible'))
@@ -258,7 +259,8 @@ const UNDO_WHY: Readonly<Record<string, string>> = {
 }
 function undoRefusalToast(failure: Failure) {
   const body = (failure.code === 'cardladder_failed' || failure.code === 'cardladder_unreadable' ? undefined : SAID[failure.code]) ?? failure.message
-  const why = UNDO_WHY[failure.code]
+  // A reason that only repeats the body says nothing more, so it is not offered.
+  const why = UNDO_WHY[failure.code] === body ? undefined : UNDO_WHY[failure.code]
   return {
     kind: 'refusal' as const,
     tone: failureTone(failure),
@@ -370,7 +372,8 @@ export default function Slabs() {
   useLayoutEffect(() => {
     if (handover === null) return
     const active = document.activeElement
-    const stranded = active === null || active === document.body || !active.isConnected || active.closest('[data-bn-overlay]') !== null
+    // The detail sheet alone: focus in any other layer (the Add sheet, opened while the list read was out) stays where it is.
+    const stranded = active === null || active === document.body || !active.isConnected || active.closest('.slabs-sheet') !== null
     if (stranded) {
       const target = [...document.querySelectorAll<HTMLElement>('[data-slab]')].find((el) => el.dataset.slab === handover.next) ?? document.querySelector<HTMLElement>('[data-slabs-add]')
       target?.focus({ preventScroll: true })
@@ -696,14 +699,12 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
               <dd>
                 <Money value={amount(newest?.estimated_value)} /> <Conf value={newest?.estimated_confidence ?? null} />
               </dd>
-              <dd className="slabs-source">From Card Ladder's sales.</dd>
             </div>
             <div>
               <dt>Grade ladder value</dt>
               <dd>
                 <Money value={amount(newest?.cl_value)} /> <Conf value={newest?.cl_confidence ?? null} />
               </dd>
-              <dd className="slabs-source">From Card Ladder's grade ladder.</dd>
             </div>
           </dl>
         )}
@@ -714,7 +715,8 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
           <SkeletonRows n={held} />
         ) : (
           <Rows>
-            {sales.length === 0 ? <li className="slabs-row slabs-no-sales">No sales at this grade.</li> : null}
+            {/* A slab that never sold says so once, under Worth. Its row here stays held and empty. */}
+            {sales.length === 0 && !noSales ? <li className="slabs-row slabs-no-sales">No sales at this grade.</li> : null}
             {sales.map((sale) => (
               <li key={sale.id} className="slabs-row slabs-sale">
                 <Money value={amount(sale.price)} />
@@ -731,7 +733,7 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
                 ) : null}
               </li>
             ))}
-            {Array.from({ length: Math.max(0, held - Math.max(1, sales.length)) }, (_, at) => (
+            {Array.from({ length: Math.max(0, held - Math.max(noSales ? 0 : 1, sales.length)) }, (_, at) => (
               <li key={`held-${at}`} className="slabs-row" aria-hidden="true" />
             ))}
           </Rows>
