@@ -582,19 +582,31 @@ def _one_run_per_game(checks: Checks) -> None:
         checks.equal([cards[k].state for k in second], [master.IDENTIFIED] * 3, "and its three cards are identified")
         checks.equal(games_per_run(), [["pokemon"], ["riftbound"]], "and each game has its own match-sweep run")
 
-        # what the crash left behind: a card of the second game, set aside
+    # What the crash left behind, in a store of its own, before any worker of this code has run: a card of the
+    # second game set aside, in the crash record's shape of that time.
+    with isolated_home():
+        _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        first = _shoot(ARTICUNO)
         late = _shoot(ACCEPTABLE, hint="Origins", game="riftbound")
         sweep._write_json(
             sweep.crash_path(),
             {"model": sweep.MODEL_SHA256, "aside": {late: Store().read().inventory.cards[late].capture_id or ""}},
         )
         checks.ok(late in sweep.aside(), "(scope) the card is set aside, as the crash left it")
-        checks.equal(swept({late: ACCEPTABLE}), "", "the next worker runs")
+        checks.equal(swept({first: ARTICUNO, late: ACCEPTABLE}), "", "the next worker runs")
         checks.equal(
             (Store().read().inventory.cards[late].state, late in sweep.aside()),
             (master.IDENTIFIED, False),
             "and a card the two-game crash set aside comes back and is identified",
         )
+        # A card that crashes a worker from now on is still set aside, and stays so.
+        bad = _shoot(ACCEPTABLE, hint="Origins", game="riftbound")
+        sweep.mark_inflight({bad: Store().read().inventory.cards[bad].capture_id or ""})
+        sweep.settle_inflight(crashed=True)
+        checks.ok(bad in sweep.aside(), "(scope) a chunk of one that crashed is set aside by the sweep itself")
+        checks.equal(swept({}), "", "a further worker runs")
+        checks.ok(bad in sweep.aside(), "(control) and that card stays set aside")
 
 
 def check_join_record_recovery(checks: Checks) -> None:

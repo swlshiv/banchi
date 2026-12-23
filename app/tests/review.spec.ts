@@ -648,7 +648,12 @@ const DEPARTED = {
   status: 409,
   contentType: 'application/json',
   body: JSON.stringify({
-    error: { code: 'card_departed', message: 'Box 2, Section 1, Card 14 has left the inventory (sold), so nothing was written.' },
+    error: {
+      code: 'card_departed',
+      /* The sentence the server's confirm route gives today. The answer routes have no refusal of their own yet. */
+      message:
+        'Box 2, Section 1, Card 14 has left the inventory (sold), so its identity can no longer change. Only cards on hand can have a listing confirmed.',
+    },
   }),
 }
 

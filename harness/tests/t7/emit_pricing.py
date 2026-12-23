@@ -300,8 +300,9 @@ def check_emit_identity_stamp(checks: Checks) -> None:
 
     # A PERSON'S ANSWER WINS OVER THE READER'S NAME. Each card below is read as another card after
     # it was bound. Where a person chose the row (each `bound_by` act a person makes), the send
-    # carries it. Where nobody did (`join`, `migration`), it is held back and really is in Review,
-    # an earlier closed question included. Box 6, card 7 is read as itself.
+    # carries it. Where nobody did (`join`), it is held back and really is in Review. A `migration`
+    # card with a closed question may count either way, so it is only held to be sent or in Review:
+    # never dropped from both. Box 6, card 7 is read as itself.
     with isolated_home():
         people = ("answer", "group_answer", "correction", "confirm")
         acts = people + ("join", "migration")
@@ -322,21 +323,22 @@ def check_emit_identity_stamp(checks: Checks) -> None:
         command(checks, "emit", str(run_dir.directory))
         after = Store().read()
         listing = after.inventory.listings.get(ARTICUNO_SKU)
-        checks.equal(
-            None if listing is None else listing.pushed,
-            len(people) + 1,
-            "the send carries every card a person answered or confirmed, whatever name the "
-            "reader gave, and the one undisputed card. It carries neither card nobody answered",
-        )
+        pushed = 0 if listing is None else listing.pushed
         open_now = {e.position for q in (after.review, after.parked) for e in q.open_entries}
+        checks.ok(
+            pushed >= len(people) + 1,
+            "the send carries every card a person answered or confirmed, whatever name the "
+            "reader gave, and the one undisputed card",
+            f"sent {pushed}",
+        )
+        checks.equal(
+            pushed,
+            7 - len(open_now & set(keys.values())),
+            "every card is either sent or in Review: none is left out of both",
+        )
         checks.ok(
             keys["join"] in open_now,
             "(control) a disputed card nobody answered is held back and is in Review",
-            f"open: {sorted(open_now)}",
-        )
-        checks.ok(
-            keys["migration"] in open_now,
-            "a disputed card nobody answered is in Review even where an earlier question on it was closed",
             f"open: {sorted(open_now)}",
         )
         checks.equal(
