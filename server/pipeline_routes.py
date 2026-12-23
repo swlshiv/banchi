@@ -120,7 +120,7 @@ from dataclasses import dataclass, fields as dataclass_fields
 from decimal import Decimal
 from http import HTTPStatus
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -194,14 +194,20 @@ PID_FILE = run_files.PID_FILE
 STOCK_IMAGES: "stockimages.StockImages"
 
 
-def stock_image_url(images: "Optional[stockimages.StockImages]", game, set_name, number, display_number=None) -> Optional[str]:
+def stock_image_url(
+    images: "Optional[stockimages.StockImages]", game, set_name, number, display_number=None, product_name=None
+) -> Optional[str]:
     """The one per-row stock-image resolve (D301): `None` with no resolver, on a blank key,
-    or on a miss. Cache-only for the tcgcsv games (`Never blocks a request`), so any route
+    or on a miss. A number that two products share is a miss unless the caller holds the
+    catalogue's own `product_name`, which then picks the printing. Cache-only for the tcgcsv games (`Never blocks a request`), so any route
     may call it per row. `/search` groups call it; the Orders walk payload should too."""
     number = number or display_number
     if images is None or not (game and set_name and number):
         return None
-    return images.url_for(str(game), str(set_name), str(number))
+    url = images.url_for(str(game), str(set_name), str(number))
+    if url is None and product_name:
+        url = images.url_for_card(str(game), str(set_name), str(number), str(product_name))
+    return url
 
 
 def sku_stock_photo(
@@ -213,7 +219,7 @@ def sku_stock_photo(
     `set_name` is the set a title-only line matched in, else `None`.
     `/skus/photos` and `GET /orders` both use it. `exact` is for an order's missing cards: a
     single in the `skus` table needs its number AND its name. Every other caller takes the
-    number alone."""
+    number, and the name only where two products share that number (`stock_image_url`)."""
     if sku_row is None:
         url, set_name = images.match_line_name(line_name, line_number)
         return url, url is None and images.line_name_pending(line_name, line_number), set_name
@@ -224,7 +230,7 @@ def sku_stock_photo(
         elif exact:
             url = images.url_for_card(game, sku_row.set_name, sku_row.number, sku_row.product_name)
         else:
-            url = images.url_for(game, sku_row.set_name, sku_row.number)
+            url = stock_image_url(images, game, sku_row.set_name, sku_row.number, product_name=sku_row.product_name)
     else:
         url = images.url_for_product(sku_row.product_line, sku_row.set_name, sku_row.product_name)
     pending = (
@@ -3644,7 +3650,10 @@ def _live_wire(
                 "sku": sku,
                 "name": reading.name if reading else None,
                 "set_name": set_name,
-                "image_url": stock_image_url(images, game_registry.game_for_product_line(line), set_name, number),
+                "image_url": stock_image_url(
+                    images, game_registry.game_for_product_line(line), set_name, number,
+                    product_name=reading.name if reading else None,
+                ),
                 "live": True,
                 "asking": money(asking),
                 "market": money(reading.market) if reading else None,
@@ -4200,14 +4209,9 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     # wire verbatim (D86); its own `Number` cell is what a photo is keyed on, same as the
     # join.
     for row in merged.values():
-        row["image_url"] = (
-            None
-            if images is None
-            else images.url_for(
-                str(row.get("game") or ""),
-                str(row.get("set_name") or ""),
-                str((row.get("row") or {}).get(tcgcsv.NUMBER_COLUMN, "")),
-            )
+        row["image_url"] = stock_image_url(
+            images, row.get("game"), row.get("set_name"), (row.get("row") or {}).get(tcgcsv.NUMBER_COLUMN),
+            product_name=(row.get("row") or {}).get(tcgcsv.NAME_COLUMN),
         )
 
     # WHAT TCGPLAYER HOLDS NOW, OFF THE NEWEST LIVE EXPORT ON DISK (round 7, R6-1). Every send
@@ -4323,11 +4327,17 @@ def _bucket_at(start: str) -> int:
         return 0
 
 
+def _reading_is_newer(reading: _Reading, bucket_start: str) -> bool:
+    """True when the reading was taken on a later UTC day than the archive bucket. A reading on the
+    bucket's own day leaves the archive's answer. `app/src/HistoryFloat.tsx` `marketNow` is the
+    popover's copy of this rule."""
+    return reading.at >= _bucket_at(bucket_start) + 86400
+
+
 def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     """`GET /pipeline/price-now?sku=...` — for each named SKU, the closest thing this store
-    has to "what the market says today": the price-history archive's own newest `month`
-    bucket (D219) where one exists, and the `readings` table (D189)
-    where it does not.
+    has to "what the market says today": the newer of the price-history archive's newest `month`
+    bucket (D219) and the `readings` table's row (D189).
 
     **THIS ROUTE REPLACES AN EARLIER, NARROWER ONE.** `#/revenue`'s first cut read `readings`
     alone. Measured against the owner's real store: 93 of 539 sold names had a `readings`
@@ -4337,8 +4347,8 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     walk in the first place, so leaning on it here was answering for under one percent of
     what this feature was built to cover.
 
-    THE ARCHIVE IS TRIED FIRST AND `readings` IS THE FALLBACK, never the reverse and never
-    merged into one average. `banchi archive sweep` (D219) walks every
+    THE NEWER OF THE TWO ANSWERS (`_reading_is_newer`), never merged into one average, so the
+    figure is never older than one this store already holds. `banchi archive sweep` (D219) walks every
     SKU this store has ever recorded, sold or held, across four ranges — sealed product
     included, because unlike `readings` it is not filtered through on-hand inventory or
     `#/pricing`'s own live-export walk. `month` is the finest range the archive keeps, so its
@@ -4366,6 +4376,7 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     out: Dict[str, dict] = {}
     for sku in skus:
         sku = str(sku)
+        reading = found.get(sku)
         if snapshot is not None:
             month_buckets = [
                 b for b in snapshot.archive.for_sku(sku)
@@ -4373,9 +4384,9 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
             ]
             if month_buckets:
                 latest = max(month_buckets, key=lambda b: b.start)
-                out[sku] = {"market": latest.market, "at": _bucket_at(latest.start), "source": "archive"}
-                continue
-        reading = found.get(sku)
+                if reading is None or not reading.market or not _reading_is_newer(reading, latest.start):
+                    out[sku] = {"market": latest.market, "at": _bucket_at(latest.start), "source": "archive"}
+                    continue
         if reading is None:
             continue
         out[sku] = {"market": reading.market, "at": reading.at, "source": "live"}
@@ -4659,26 +4670,6 @@ _HOLDINGS_RANGES = tuple(sorted(RANGE_WIDTH_DAYS))
 _HOLDINGS_DEFAULT_RANGE = "month"
 
 
-def _holdings_point_payload(point: "holdings.SeriesPoint") -> dict:
-    return {
-        "start": point.start,
-        "market": point.market,
-        "quantity": point.quantity,
-        "value": point.value,
-        "gap_before": point.gap_before,
-    }
-
-
-def _holdings_series_payload(series: "holdings.SkuSeries") -> dict:
-    return {
-        "sku": series.sku,
-        "name": series.name,
-        "quantity": series.quantity,
-        "latest_value": series.latest_value,
-        "points": [_holdings_point_payload(p) for p in series.points],
-    }
-
-
 def _holdings_total_payload(total: "holdings.TotalPoint") -> dict:
     return {
         "start": total.start,
@@ -4706,7 +4697,9 @@ def do_pipeline_holdings_value(range_: str) -> dict:
     THE SERIES SOURCE IS THE ARCHIVE (D219), ONE RANGE AT A TIME, NEVER MERGED (D278). `range`
     defaults to `month`, the finest range the archive keeps and the closest thing to a daily
     mark; the other three ranges answer to the same route, one call each, never combined into
-    one series here or anywhere downstream.
+    one series here or anywhere downstream. `totals[]` is cut to the span the range's label
+    names; `headline` is the whole held shelf at each SKU's newest price, the same for every range.
+    The per-SKU series stays off the wire: no screen reads it.
 
     SEALED PRODUCT IS A NAMED, COUNTABLE EXCLUSION, STATED ON THIS PAYLOAD RATHER THAN A
     FOOTNOTE A SCREEN MIGHT DROP (the owner's ruling, 2026-09-20: *"still stands — singles,
@@ -4743,7 +4736,11 @@ def do_pipeline_holdings_value(range_: str) -> dict:
         "history_begins": report.history_begins,
         "at": report.at,
         "on_hand_names": report.on_hand_count,
-        "series": [_holdings_series_payload(s) for s in report.series],
+        "headline": {
+            "value": report.headline.value,
+            "priced_names": report.headline.priced_names,
+            "oldest": report.headline.oldest,
+        },
         "totals": [_holdings_total_payload(t) for t in report.totals],
         "unmarked": {
             "names": report.unmarked_count,
@@ -5223,10 +5220,9 @@ def do_pipeline_sets(images: Optional["stockimages.StockImages"] = None) -> dict
                 # NULL FOR A `sku_unknown` ROW, WHICH HAS NO SKU TO HOLD THE FACT — the
                 # store's own table, never re-derived from a condition string here.
                 "printing": sku_entry.printing if sku_entry is not None else None,
-                "image_url": (
-                    None
-                    if images is None
-                    else images.url_for(str(game or ""), set_label, str(number or ""))
+                "image_url": stock_image_url(
+                    images, game, set_label, number,
+                    product_name=sku_entry.product_name if sku_entry is not None else None,
                 ),
                 "_sort": _natural_number_key(number),
             }
@@ -7579,9 +7575,7 @@ def do_product_history(sku: str) -> dict:
         "product_id": reading.product_id,
         "source": "live",
         "ranges": ranges,
-        "history_begins": productview.history_begins(
-            [{"from": r["from"]} for r in ranges]
-        ),
+        "history_begins": productview.history_begins(ranges),
         "never_sold": not reading.series,
     }
 
@@ -8459,10 +8453,38 @@ def do_pipeline_saved_trends() -> dict:
     }
 
 
+def _archive_strip(archive, sku: str) -> dict:
+    """The strip `pricerefresh.entry_facts` saves, built off the archive's daily `month` buckets for
+    a SKU no refresh asks about (sold out, sealed): the 30 days up to the newest archived one, so
+    `through` says how old it is. Empty when the archive holds no daily bucket."""
+    daily = [b for b in archive.for_sku(sku) if b.range == "month"]
+    if not daily:
+        return {}
+    newest = date.fromisoformat(daily[-1].start)
+    buckets = tuple(
+        pricehistory.Bucket(
+            start=date.fromisoformat(b.start),
+            market=_market_of(b.market),
+            quantity=b.quantity,
+            transactions=b.transactions,
+            low=_market_of(b.low),
+            high=_market_of(b.high),
+        )
+        for b in daily
+        if (newest - date.fromisoformat(b.start)).days < 30
+    )
+    return pricerefresh.entry_facts(pricehistory.Series(
+        sku=sku, product_id=daily[-1].product_id, range="month", variant="", condition="", language="",
+        total_quantity_sold=sum(b.quantity for b in buckets),
+        total_transaction_count=sum(b.transactions for b in buckets),
+        buckets=buckets,
+    ))
+
+
 def do_price_facts(sku: str) -> dict:
     """`GET /pipeline/price-facts?sku=` — everything the product sheet says about one card's
-    prices and sales. A LOCAL READ: the readings table, the saved history and the worklist. It
-    opens no socket and asks no market host, so a press of T costs nothing.
+    prices and sales. A LOCAL READ: the readings table, the saved history (else the price archive,
+    `_archive_strip`) and the worklist. It opens no socket and asks no market host, so a press of T costs nothing.
 
     The prices are the SKU's one reading (D189), all four cells from one source and one second.
     `at` is the row's own read time (`snap_at`) when the reading came from a run table, so the
@@ -8478,6 +8500,7 @@ def do_price_facts(sku: str) -> dict:
         snapshot = None
     reading = None if snapshot is None else snapshot.readings.entries.get(sku)
     saved = pricerefresh.read_trends().get(sku) or {}
+    strip = saved if saved.get("days") or snapshot is None else _archive_strip(snapshot.archive, sku)
     row = None
     ledger: Optional[UnsentLedger] = None
     if snapshot is not None:
@@ -8526,7 +8549,7 @@ def do_price_facts(sku: str) -> dict:
         "sku": sku,
         "name": (reading.name if reading is not None else None) or (row or {}).get("name"),
         "at": at,
-        "through": saved.get("through"),
+        "through": strip.get("through"),
         "prices": prices,
         "shelf": None if row is None else {
             "on_hand": None if ledger is None else ledger.on_hand.get(sku, 0),
@@ -8534,8 +8557,8 @@ def do_price_facts(sku: str) -> dict:
             "listed_now": listed,
             "asking": (row.get("snap") or {}).get("now"),
         },
-        "days": saved.get("days") or [],
-        "facts": saved.get("facts") or {},
+        "days": strip.get("days") or [],
+        "facts": strip.get("facts") or {},
     }
 
 

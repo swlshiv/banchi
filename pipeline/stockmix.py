@@ -70,7 +70,7 @@ def read(now: Optional[datetime] = None) -> dict:
             "set": set_name or "No set yet",
             "rarity": rarity or ("Unread" if sku else "No claim"),
             "finish": finish or "Unknown",
-            "state": "Sold" if sold else ("On hand" if sku else "Not listed yet"),
+            "state": "Sold" if sold else ("On hand" if sku else "Not matched yet"),
             "box": box_name or (f"Box {box}" if box is not None else "No box"),
             "capturedWeek": cap_week,
             "soldWeek": sold_week if sold else None,

@@ -292,12 +292,22 @@ class PriceArchive:
         return found
 
     def summary_for_sku(self, sku: str, range_: str) -> Tuple[bool, List[Point]]:
-        """`(priced in any range, points of `range_` ascending by start)` for one SKU: an
-        indexed read of `price_history_summary` and never a walk of `entries`. What
-        `pipeline/holdings.py` reads instead of `for_sku`."""
+        """`holding_of` without the newest price."""
+        return self.holding_of(sku, range_)[:2]
+
+    def holding_of(self, sku: str, range_: str) -> Tuple[bool, List[Point], Optional[Point]]:
+        """`(priced in any range, points of `range_` ascending by start, the newest point with a
+        market in ANY range)` for one SKU: ONE indexed read of `price_history_summary` and never a
+        walk of `entries`. What `pipeline/holdings.py` reads instead of `for_sku`. Two points on one
+        date answer with the finer bucket."""
         rows = self.summary.where(sku=str(sku))
         points = [Point(*p) for row in rows if row.range == range_ for p in row.points]
-        return bool(rows), points
+        newest = max(
+            (p for row in rows for p in row.points if p[1] is not None),
+            key=lambda p: (p[0], -p[2]),
+            default=None,
+        )
+        return bool(rows), points, None if newest is None else Point(*newest)
 
     def summaries(self, skus: Sequence[str], ranges: Sequence[str]) -> Dict[str, List[Summary]]:
         """SKU -> its summary rows of `ranges`, for many SKUs in one keyed read (`Rows.load`)
