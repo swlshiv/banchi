@@ -339,5 +339,5 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D47`, `D43`, `D18`, `D261`, `D176`, `D158`, `D16`, `D42`, `D138`, `D257`
 - `scripts/worktree-provision-selftest.sh` — `make worktree-provision-selftest` — worktree-provision.sh's app/node_modules clone/install/staleness logic, proved against a throwaway two-tree fixture with a stubbed `npm` rather than a real network install.
   - Decisions: `D257`, `D18`
-- `scripts/worktree-provision.sh` — The app packages install of a cloud session's clone, called by worktree-guard.sh (above) with `--app-only`.
+- `scripts/worktree-provision.sh` — The setup of a cloud session, called by worktree-guard.sh (above): the clone's app packages, and a worktree's cache, image link and app packages where the shared command is absent.
   - Decisions: `D47`, `D18`, `D257`

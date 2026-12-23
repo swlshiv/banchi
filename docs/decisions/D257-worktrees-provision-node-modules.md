@@ -26,7 +26,12 @@ calls `start`, for a session in a worktree and for the git `post-checkout` hook.
 `make worktree-setup` calls `run --wait`, and fails when the command is missing.
 
 **Without the command**, on CI or a machine without claude-settings, creation makes a plain
-tree with `--no-track` under a file lock, and nothing is set up.
+tree with `--no-track` under a file lock, and nothing is set up. A cloud session is the one
+exception, below.
+
+**A step's text stays in its log.** `scripts/worktree-guard.sh` and `make worktree-setup` run
+the `harness files` script once more, so a missing source is said to the session and the
+terminal. A missing source is a note. A failed copy or link fails the step.
 
 **The main checkout is never set up or written.**
 
@@ -39,7 +44,8 @@ hook reads the payload's `cwd`.
 `scripts/worktree-provision.sh` with `--app-only`, then `make venv` when `.venv/.deps-stamp` is
 absent or older than `requirements.txt`. That block runs and exits above the primary
 checkout's sync, which can switch the clone to an older main mid-run.
-`scripts/cloud-setup-selftest.sh` proves it.
+A worktree in a cloud session with no shared command gets `scripts/worktree-provision.sh` and
+the same `make venv`. `scripts/cloud-setup-selftest.sh` proves both.
 
 **`NPM_GUARD` stays.** A `make` target that needs `app/node_modules` still refuses with a
 one-line fix. A background install that is logged and announced is not a hidden one.

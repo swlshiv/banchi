@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Provisions (or reports on) a worktree's three heaviest untracked-but-needed pieces of
-# harness/app state: the T1 replay cache, the T1 image mirror, and app/node_modules. Its one
-# caller is the cloud block of scripts/worktree-guard.sh, with --app-only. A worktree is set up
-# by the shared `session-setup` command, from .session-setup.json. This file goes when the cloud
-# block does.
+# harness/app state: the T1 replay cache, the T1 image mirror, and app/node_modules. It serves
+# a cloud session only, from scripts/worktree-guard.sh: the clone's block, with --app-only, and a
+# worktree where the shared `session-setup` command is absent. Elsewhere that command sets up a
+# worktree, from .session-setup.json. This file goes when the cloud setup does.
 #
 # Takes the MAIN working tree's path as its last argument. Writes nothing to stdin,
 # prompts for nothing, and every failure here is reported rather than fatal — this is

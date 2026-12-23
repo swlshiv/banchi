@@ -6,7 +6,7 @@
 # harness/.cache/ and app/node_modules/ are gitignored, and the failures their absence causes
 # name numpy, a fixture's internals and an empty cache, never the worktree. The shared
 # `session-setup` command of claude-settings does that setup, from the steps
-# `.session-setup.json` names. A cloud session's clone still has its own block below.
+# `.session-setup.json` names. A cloud session still has its own setup below.
 #
 # .claude/launch.json is written in EVERY checkout, because its absence is worse than its
 # presence: it gets filled in from a template with a hardcoded port, which previews the MAIN
@@ -47,6 +47,20 @@ if [ -f scripts/launch-config.py ] && [ -f server/ports.py ]; then
   python3 scripts/launch-config.py --if-needed --quiet 2>/dev/null || true
 fi
 
+# A cloud session's Python packages, in the current folder. The stamp, not the interpreter:
+# `make venv` writes it last, so a download that failed or a changed requirements.txt is tried
+# again on the next start.
+venv_if_stale() {
+  if [ ! -e .venv/.deps-stamp ] || [ requirements.txt -nt .venv/.deps-stamp ]; then
+    echo "worktree-guard: installing Python packages into .venv…"
+    if make venv >/dev/null 2>&1; then
+      echo "worktree-guard: .venv ready."
+    else
+      echo "worktree-guard: \`make venv\` failed. Run it by hand to see why."
+    fi
+  fi
+}
+
 # A CLOUD SESSION'S CLONE, WHICH STARTS AS BARE AS A WORKTREE. Its `.git` is a directory, so the
 # worktree steps below never reach it. `CLAUDE_CODE_REMOTE` is Claude Code's own mark for one. The
 # owner's main checkout has no mark, so nothing here runs there.
@@ -60,16 +74,7 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -d .git ]; then
   make hooks >/dev/null 2>&1 \
     || echo "worktree-guard: \`make hooks\` failed, so no git hook guards a commit here. Run it by hand to see why."
   bash scripts/worktree-provision.sh --prefix "worktree-guard: " --app-only "$(pwd)"
-  # The stamp, not the interpreter: `make venv` writes it last, so a download that failed or a
-  # changed requirements.txt is tried again on the next start.
-  if [ ! -e .venv/.deps-stamp ] || [ requirements.txt -nt .venv/.deps-stamp ]; then
-    echo "worktree-guard: installing Python packages into .venv…"
-    if make venv >/dev/null 2>&1; then
-      echo "worktree-guard: .venv ready."
-    else
-      echo "worktree-guard: \`make venv\` failed. Run it by hand to see why."
-    fi
-  fi
+  venv_if_stale
   exit 0
 fi
 
@@ -175,6 +180,18 @@ fi
 if [ -f "$tree/.git" ]; then
   if [ -x "$HOME/.claude/bin/session-setup" ]; then
     "$HOME/.claude/bin/session-setup" start --tree "$tree" </dev/null || true
+    # A step's text stays in its log, so the harness step runs once more here. It touches nothing
+    # that is there, and says which source is missing or which copy failed.
+    if [ -f "$tree/scripts/harness-files.sh" ]; then
+      bash "$tree/scripts/harness-files.sh" || true
+    fi
+  elif [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then
+    # BANDAID, until a cloud session is proven to have the shared command. It goes with the
+    # cloud clone's block above, and so does scripts/worktree-provision.sh.
+    here="$(pwd)"
+    common="$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir)"
+    (cd "$tree" && bash "$here/scripts/worktree-provision.sh" --prefix "worktree-guard: " "$(dirname "$common")" \
+      && venv_if_stale)
   else
     echo "worktree-guard: no ~/.claude/bin/session-setup, so this worktree is not set up."
   fi

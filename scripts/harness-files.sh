@@ -3,8 +3,12 @@
 # its link to the image mirror, both taken from the main checkout.
 #
 # It runs at every session start, so it never touches a path that is already there: a session
-# may have banked a fresher run. A missing source is a NOTE and not a failure. It writes nothing
-# in the main checkout.
+# may have banked a fresher run. A missing source is a NOTE and not a failure. A copy or a link
+# that fails exits 1, and leaves no partial copy for the next run to take as whole. It writes
+# nothing in the main checkout.
+#
+# The shared command keeps this text in the step's log, so scripts/worktree-guard.sh and
+# `make worktree-setup` run this file once more, for the session and the terminal to read it.
 
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -12,12 +16,16 @@ here="$(pwd -P)"
 common="$(git rev-parse --path-format=absolute --git-common-dir)" || exit 1
 main="$(cd "$(dirname "$common")" && pwd -P)" || exit 1
 [ "$main" != "$here" ] || exit 0
+failed=0
 
 # Without the cache T1 has nothing to replay, and refuses rather than spend money.
 if [ ! -d harness/.cache ]; then
   if [ -d "$main/harness/.cache" ]; then
-    mkdir -p harness/.cache && cp -R "$main/harness/.cache/." harness/.cache/ \
-      || echo "harness-files: could not copy harness/.cache from $main"
+    # Copied aside in the git dir and then renamed, so the cache is whole or absent.
+    part="$(git rev-parse --absolute-git-dir)/banchi-harness-cache.$$"
+    { cp -R "$main/harness/.cache" "$part" && mkdir -p harness && mv "$part" harness/.cache; } \
+      || { echo "harness-files: could not copy harness/.cache from $main"; failed=1; }
+    rm -rf "$part"
   else
     echo "harness-files: NOTE: $main has no harness/.cache, so T1 refuses until a run is banked there"
   fi
@@ -32,7 +40,7 @@ if [ ! -e harness/images ]; then
     echo "harness-files: NOTE: no image mirror at $mirror, so T1 downloads the images again"
   else
     mkdir -p harness && ln -s "$mirror" harness/images \
-      || echo "harness-files: could not link harness/images to $mirror"
+      || { echo "harness-files: could not link harness/images to $mirror"; failed=1; }
   fi
 fi
-exit 0
+exit "$failed"
