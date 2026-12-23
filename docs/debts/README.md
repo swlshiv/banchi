@@ -33,7 +33,7 @@ DEBT1 The reverse direction: two checks walk docs→code and never back
 DEBT2 The map's reach
 DEBT3 The claim chain
 DEBT4 Criteria and evidence: three ways a row goes quiet
-DEBT6 T7 leaves two capture-server facts unchecked
+DEBT6 T7 leaves one capture-server fact unchecked
 DEBT8 Recorded and correctly unfixed
 DEBT9 The sigil check matches text, so a renamed local walks past it
 DEBT11 A writer parked on the store lock still holds a request slot, and the heavy lock-free reads wait behind it
@@ -55,19 +55,19 @@ DEBT39 the public demo refuses every box map move
 DEBT41 Pricing never offers "Make this the rule"
 DEBT43 the merge-speed guard counts SQLite ticks only, and a pure-Python loop is invisible to it
 DEBT44 pokemontcg.io is deprecated (ends 2027-03-01), and `pipeline/stockimages.py` does not call it today
-DEBT48 code-side mechanization left open
-DEBT50 git and gh CLI traps hit from this checkout
+DEBT48 `scripts/reap-selftest.sh` has no arm for an UNKNOWN verdict
+DEBT50 git traps hit from this checkout
 DEBT59 an unreadable live submission claim has no way out on screen
 DEBT60 the demo builds with Hide unpullable forced off
 DEBT61 build proposals are still open
-DEBT62 the demo photos are about 180 MB of plain git, and the owner left them there
+DEBT62 the demo photos are about 290 MB of plain git, and the owner left them there
 DEBT63 T1 has never been compared with TCGplayer Scan & Identify
 DEBT64 the collector number's printed total is not cross-checked against the local catalog
 DEBT65 the number-corner crop is sent only on a retry
 DEBT66 no perceptual-hash cross-check on identification
 DEBT67 capture photographs exist in one place
 DEBT68 the posted-price history has no screen
-DEBT69 the daily price read skips some runs, "moved since listing" needs an archive bucket, and no live price is pushed automatically
+DEBT69 the daily price read skips some runs, and no live price is pushed automatically
 DEBT70 realized prices inform no listing rule
 DEBT71 the value of the set hint is asserted, not measured
 DEBT72 PKMNVAULT, Supabase and eBay are unbuilt
@@ -101,7 +101,7 @@ DEBT108 two capture timing checks go red on design-check shard 4
 DEBT109 the assertion after Escape goes red on the CI runner, and the cause is unread
 DEBT110 the merge-speed guard's 10 s wall-clock backstop can fail on a loaded machine
 DEBT111 the palette input's focus check goes red on design-check shard 8
-DEBT113 three design-check tests went red once on main, with no cause read
+DEBT113 two design-check tests went red once on main, with no cause read
 DEBT114 the waiting-page scan misses some address and credential shapes
 DEBT115 a new copy's tick on the pricing list outlives a change to its price
 DEBT116 the send skips the cap check for any row marked ticked, typed prices too
