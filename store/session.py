@@ -190,7 +190,7 @@ class Store:
                 orders=bound(Ledger.ORDERS, "orders"),
                 fulfilment=bound(Ledger.FULFILMENT, "fulfilment"),
                 labels=bound(Ledger.LABELS, "labels"),
-                synced_at=db.orders_synced_at(conn),
+                read_synced_at=lambda: db.orders_synced_at(conn),
             ),
             submissions=Submissions(entries=bound(Submissions.ENTRIES, "submissions")),
             send_claims=SendClaims(entries=bound(SendClaims.ENTRIES, "send_claims")),

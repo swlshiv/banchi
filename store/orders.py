@@ -130,7 +130,7 @@ from __future__ import annotations
 import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, ClassVar, Container, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, ClassVar, Container, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from store.rows import Rows, TableSpec
 
@@ -718,9 +718,11 @@ class Ledger:
     orders: "Rows" = field(default_factory=lambda: Rows(Ledger.ORDERS))
     fulfilment: "Rows" = field(default_factory=lambda: Rows(Ledger.FULFILMENT))
     labels: "Rows" = field(default_factory=lambda: Rows(Ledger.LABELS))
-    # WHEN THE LAST COMPLETE ORDER SYNC ENDED (`last_sync`). A `meta` row (`store/db.py`), read
-    # into the snapshot and written back by `Store.write`, never a field of an order.
+    # WHEN THE LAST COMPLETE ORDER SYNC ENDED (`last_sync`), a `meta` row (`store/db.py`) and never
+    # a field of an order. `synced_at` is set only by `record_sync`, and `Store.write` stores it.
+    # `read_synced_at` reads the stored one when asked, so a snapshot costs no statement for it.
     synced_at: Optional[str] = None
+    read_synced_at: Callable[[], Optional[str]] = field(default=lambda: None)
 
     # THE TWO TABLES (D88), and the split the header argues survives the move exactly:
     # `ingest` still cannot name `fulfilment`, because it is a different mapping bound to
@@ -1575,7 +1577,7 @@ class Ledger:
         """When the last complete order sync ended, one that brought nothing new included, or
         None where none has. Complete is the server's to judge (`server/capture_server.py`
         `do_order_fetch`)."""
-        return self.synced_at
+        return self.synced_at or self.read_synced_at()
 
     def record_sync(self) -> None:
         self.synced_at = now()
