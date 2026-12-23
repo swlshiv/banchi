@@ -193,10 +193,13 @@ A card that passes is recorded, or the screen says why not:
 
 - In motion mode a camera track that ends or mutes raises a halt. It names the last card
   recorded.
-- A press that takes no photo answers under the dispenser button. A motion fire that takes no
-  photo leaves a warning on the viewfinder until `Set aside`. A section stop counts the fires
-  it swallows.
-- While a photo is saving or held, leaving the screen or the page asks first.
+- A press that takes no photo while the last one is still saving, with the camera off or not
+  sending video, or with the section pick gone, says so under the dispenser button. A held
+  photo, a halt and a missing box or game already stand on screen in their own words.
+- A motion fire that takes no photo leaves a warning on the viewfinder until `Set aside`. A
+  fire under a halt is counted on the halt instead.
+- While a photo or a new section is saving, or a photo is held, leaving the screen or the page
+  asks first.
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`.
 

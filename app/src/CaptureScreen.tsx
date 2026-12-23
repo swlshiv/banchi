@@ -1699,8 +1699,14 @@ export function CaptureScreen() {
      divider is written: the halt itself comes only after a re-read, and a fire in that gap would
      otherwise file into the last section. */
   const sectionStopRef = useRef(false)
-  /* A capture that recorded no card (no frame, or the section refused it). S compares it across its wait. */
-  const captureFailsRef = useRef(0)
+  /* Cards pressed so far, and the S now waiting on the ones pressed before it. A card that fails (no frame,
+   * or the section refused it) stops that S only when it was pressed before the S. */
+  const pressRef = useRef(0)
+  const sectionWaitRef = useRef<{ upTo: number; failed: boolean } | null>(null)
+  const cardNotRecorded = useCallback((press: number) => {
+    const waiting = sectionWaitRef.current
+    if (waiting !== null && press <= waiting.upTo) waiting.failed = true
+  }, [])
   /* The newest capture answer that moved a box's layout token: where its card went, under the new token. */
   const rekeyRef = useRef<(Aim & { box: number }) | null>(null)
 
@@ -1752,7 +1758,9 @@ export function CaptureScreen() {
     noBox: number
     notReady: number
     held: number
-  }>({ busy: 0, halted: 0, noBox: 0, notReady: 0, held: 0 })
+    /** No game it can capture as, or a section pick that went away. */
+    blocked: number
+  }>({ busy: 0, halted: 0, noBox: 0, notReady: 0, held: 0, blocked: 0 })
 
   /* A mode change starts a fresh accounting period. Arming builds a fresh machine, so a
    * HUD still showing the dead session's counters would render numbers no live machine
@@ -1772,7 +1780,7 @@ export function CaptureScreen() {
       setStallsSpent(0)
       // A stop that is still up keeps its count: the cards it counted are unrecorded until it is answered.
       const stopped = halt !== null || sectionStopRef.current
-      setSwallowed((prev) => ({ busy: 0, halted: stopped ? prev.halted : 0, noBox: 0, notReady: 0, held: 0 }))
+      setSwallowed((prev) => ({ busy: 0, halted: stopped ? prev.halted : 0, noBox: 0, notReady: 0, held: 0, blocked: 0 }))
       // The trace belongs to one armed session, exactly like the machine's own counters:
       // arming starts a fresh recording, disarming keeps the old one around so it can
       // still be saved after the run stops. The file says which machine recorded it.
@@ -2266,6 +2274,19 @@ export function CaptureScreen() {
     haltOnExpiredPick(box, boxBid, stored)
     return true
   }, [box, boxBid, haltOnExpiredPick, sectionPickKey])
+
+  /** A pick that went away under a live screen takes no photo: the pick falls back to the last section and
+   *  the Section row says so (D300, a gone pick keeps its note). True when this press or fire found one. */
+  const dropGonePick = useCallback((): boolean => {
+    if (box === null || selectedDiv === null) return false
+    const key = sectionPickKey(box, boxBid)
+    const stored = storedSectionPicks()[key]
+    if (stored !== undefined && pickVerdict(stored, sectionsDetail, layoutToken) === 'fresh') return false
+    forgetSectionPick(key)
+    setSelectedDiv(null)
+    setSectionPickNote(STALE_PICK_NOTE.gone)
+    return true
+  }, [box, boxBid, layoutToken, pickVerdict, sectionPickKey, sectionsDetail, selectedDiv])
 
   /** Where a card or divider pressed now is aimed. Before the box list answers, no pick is on screen
    *  yet, so the stored one is sent and the server judges it (an expired one stopped above). */
@@ -3494,8 +3515,8 @@ export function CaptureScreen() {
   const mayPhotographRef = useRef<() => boolean>(() => true)
   /* A press that takes no photo says why, under the dispenser button. The line replaces the dealer's
    * own in a slot that already holds two lines, so nothing moves (D313). The dealer's refusal lasts a
-   * few seconds; the camera's stands until the camera is ready, the save's until the next photo. */
-  const [pressNote, setPressNote] = useState<{ kind: 'dealer' | 'camera' | 'saving'; text: string } | null>(null)
+   * few seconds; the camera's stands until the camera is ready, any other until the next photo. */
+  const [pressNote, setPressNote] = useState<{ kind: 'dealer' | 'camera' | 'next'; text: string } | null>(null)
   useEffect(() => {
     if (pressNote?.kind !== 'dealer') return
     const t = setTimeout(() => setPressNote(null), 4_000)
@@ -3524,7 +3545,7 @@ export function CaptureScreen() {
     if (busyRef.current || (savesOut.current > 0 && !dealingRef.current)) {
       // A press during an undo or a remove is not about a photo, so it says nothing here.
       if (halt === null && (grabbingRef.current || savesOut.current > 0))
-        setPressNote({ kind: 'saving', text: 'No photo taken: the last one was still saving. Press Capture again.' })
+        setPressNote({ kind: 'next', text: 'No photo taken: the last one was still saving. Press Capture again.' })
       return
     }
     // A halted run ignores the trigger entirely. Not "queues it": spec 5.5 rejected
@@ -3558,14 +3579,9 @@ export function CaptureScreen() {
     // It reads the stored pick even before the restore effect has answered (`selectedDiv` still
     // null): an expired pick stops a press that lands in that window too (D300).
     if (haltIfPickExpired()) return
-    if (box !== null && selectedDiv !== null) {
-      const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
-      if (stored === undefined || pickVerdict(stored, sectionsDetail, layoutToken) !== 'fresh') {
-        forgetSectionPick(sectionPickKey(box, boxBid))
-        setSelectedDiv(null)
-        setSectionPickNote(STALE_PICK_NOTE.gone)
-        return
-      }
+    if (dropGonePick()) {
+      setPressNote({ kind: 'next', text: 'No photo taken: your section pick is gone. Check the Section row, then press Capture.' })
+      return
     }
 
     // Both read at the press: an S still out moves the aim, and a later re-pick does not.
@@ -3577,11 +3593,12 @@ export function CaptureScreen() {
     grabbingRef.current = true
     setBusy(true)
     setPhotoOut(true)
-    setPressNote((note) => (note?.kind === 'saving' ? null : note))
+    setPressNote((note) => (note?.kind === 'next' ? null : note))
     let saving = false // the frame is grabbed and the save is out
     let sent = false // this save was answered and applied
     let answered!: (ok: boolean | Promise<boolean>) => void
     const prior = applyTail.current
+    const press = ++pressRef.current
     // Set before the grab, so an S pressed during it waits for this card.
     applyTail.current = new Promise<boolean>((resolve) => (answered = resolve))
     try {
@@ -3591,7 +3608,7 @@ export function CaptureScreen() {
       } catch (err) {
         // A capture that produced no frame is a capture that produced no record. Same halt,
         // different remedy — the run stops either way.
-        captureFailsRef.current += 1
+        cardNotRecorded(press)
         haltOnFailure({ where: 'camera', ...describe(err) })
         return
       }
@@ -3765,7 +3782,7 @@ export function CaptureScreen() {
         if (isSectionRefusal(err)) {
           sent = true
           settleCaptureId(captureId)
-          captureFailsRef.current += 1
+          cardNotRecorded(press)
           if (sectionStopRef.current) {
             // A second card behind the same stop: its photo is dropped too, so it is counted.
             if (triggerMode !== 'manual') setSwallowed((prev) => ({ ...prev, halted: prev.halted + 1 }))
@@ -3825,13 +3842,13 @@ export function CaptureScreen() {
     gameEntry,
     halt,
     handleSectionMismatch,
-    layoutToken,
     lensMark,
     patchOnHand,
     patchSectionCount,
     pickedSection,
     haltIfPickExpired,
-    pickVerdict,
+    dropGonePick,
+    cardNotRecorded,
     product,
     rarityClaim,
     syncCaptureIds,
@@ -3839,8 +3856,6 @@ export function CaptureScreen() {
     holdUnsaved,
     haltOnFailure,
     sectionPickKey,
-    sectionsDetail,
-    selectedDiv,
     setHint,
     setPendingDivider,
     stampSlot,
@@ -4096,7 +4111,8 @@ export function CaptureScreen() {
    *  waits out `sectionInFlightRef` first — a U that lands before an in-flight S answers must
    *  never guess by falling through to `undoBack`, which deletes a real card. */
   const doUndo = useCallback(async () => {
-    if (sectionInFlightRef.current !== null) await sectionInFlightRef.current
+    // A U that waited on an S which wrote no divider was aimed at that divider: it takes no card.
+    if (sectionInFlightRef.current !== null && (await sectionInFlightRef.current) === null) return
     const pending = pendingDividerRef.current
     const newestShotAt = sitting.length === 0 ? -Infinity : sitting[sitting.length - 1]!.at
     if (pending !== null && pending.at > newestShotAt) {
@@ -4204,7 +4220,8 @@ export function CaptureScreen() {
     const pressed = aimNow()
     // Every card pressed before this S, its grab included: the divider is written behind them.
     const cardsAhead = applyTail.current
-    const failsBefore = captureFailsRef.current
+    const waiting = { upTo: pressRef.current, failed: false }
+    sectionWaitRef.current = waiting
     const rekeyBefore = rekeyRef.current
     // THE RE-REVIEW'S FINDING 4, OTHER HALF: `sectionInFlightRef` IS SET NOW, SYNCHRONOUSLY,
     // before this async IIFE reaches its first `await` — so a `doUndo` invoked from ANY later
@@ -4214,8 +4231,20 @@ export function CaptureScreen() {
     const run = (async (): Promise<(Aim & { box: number }) | null> => {
       try {
         await cardsAhead
-        // A card ahead was not recorded: its stop is on screen, and a divider now would sit in front of it.
-        if (photoHeld() || captureFailsRef.current !== failsBefore) return null
+        // A card ahead was not recorded, so a divider now would sit in front of it. The hand has placed
+        // the divider already, so the screen says that no section was started.
+        if (photoHeld() || waiting.failed) {
+          setSectionNote({
+            done: false,
+            place: null,
+            renumbered: null,
+            code: null,
+            text: photoHeld()
+              ? 'No section was started: a card before it is not saved. Press Retry saving, then press S again.'
+              : 'No section was started: a card before it was not recorded. Capture that card, then press S again.',
+          })
+          return null
+        }
         // A card ahead can re-key the box; its answer says where the pick is now.
         const rekey = rekeyRef.current !== rekeyBefore && rekeyRef.current?.box === box ? rekeyRef.current : null
         const aim: Aim = rekey ?? pressed
@@ -4331,6 +4360,7 @@ export function CaptureScreen() {
         return null
       } finally {
         sectionBusyRef.current = false
+        sectionWaitRef.current = null
         setSectionBusy(false)
         sectionInFlightRef.current = null
       }
@@ -4409,9 +4439,11 @@ export function CaptureScreen() {
               ? ('held' as const)
               : box === null
                 ? ('noBox' as const)
-                : !camera.ready
-                  ? ('notReady' as const)
-                  : null
+                : gameEntry === null || gameEntry.unverified
+                  ? ('blocked' as const)
+                  : !camera.ready
+                    ? ('notReady' as const)
+                    : null
         if (reason !== null) {
           setSwallowed((prev) => ({ ...prev, [reason]: prev[reason] + 1 }))
           // A halt says its own count.
@@ -4423,10 +4455,16 @@ export function CaptureScreen() {
           setSwallowed((prev) => ({ ...prev, halted: prev.halted + 1 }))
           return
         }
+        // And the fire that finds the pick gone: no photo, so it is counted like any other.
+        if (dropGonePick()) {
+          setSwallowed((prev) => ({ ...prev, blocked: prev.blocked + 1 }))
+          setDeclined((n) => n + 1)
+          return
+        }
       }
       void doCapture()
     }
-  }, [box, camera.ready, doCapture, halt, haltIfPickExpired, triggerMode])
+  }, [box, camera.ready, doCapture, dropGonePick, gameEntry, halt, haltIfPickExpired, triggerMode])
   const fireSectionRef = useRef<() => void>(() => {})
   // BOTH LAYOUT EFFECTS TOO, SAME REASON — the S-then-U race is exactly a stale `fireUndoRef`
   // racing a stale-or-fresh `fireSectionRef`, and only running both before paint closes it.
@@ -4530,10 +4568,13 @@ export function CaptureScreen() {
       haltRef.current?.querySelector<HTMLButtonElement>('.capture-resume-go')?.focus({ preventScroll: true })
   }, [lostHalt, camera.ready])
 
+  /* An S still out leaves too: `U` learns of its divider only from the answer. */
   useLeaveWarning(
-    photoOut || heldView.length > 0,
+    photoOut || heldView.length > 0 || sectionBusy,
     heldView.length === 0
-      ? 'A photo is still saving. Stay a moment until it is saved.'
+      ? photoOut
+        ? 'A photo is still saving. Stay a moment until it is saved.'
+        : 'A new section is still saving. Stay a moment until it is saved.'
       : heldView.length === 1
         ? 'A photo is not confirmed saved. Stay and press Retry saving, or capture that same card again when you come back.'
         : `${heldView.length} photos are not confirmed saved. Stay and press Retry saving, or capture the same ${heldView.length} cards again when you come back, in the order they were taken.`,
@@ -4755,7 +4796,7 @@ export function CaptureScreen() {
    * encode and the POST, and `busyRef` inside `doCapture` is what refuses a second fire. */
   const shutterDisabled = !canCapture && !busy
 
-  const swallowedTotal = swallowed.busy + swallowed.noBox + swallowed.notReady + swallowed.held
+  const swallowedTotal = swallowed.busy + swallowed.noBox + swallowed.notReady + swallowed.held + swallowed.blocked
 
   /* The dispenser (D316). It deals only while motion can photograph: armed with a
    * baseline, camera ready, capture not halted. Any fire the screen declines stops it. */

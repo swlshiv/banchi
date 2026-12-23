@@ -326,24 +326,28 @@ answers sends the stored pick and its token, and the server judges it.
 
 **S and a capture wait for each other.** S is written after every card pressed before it has
 answered. A card pressed while S is out is sent after S answers, aimed at the new section. If a
-card ahead of an S is not recorded, the S writes nothing.
+card pressed before an S is not recorded, the S writes nothing and says so. A U that waited on
+an S which wrote no divider takes nothing back.
 
 **A 409 `section_gone` or a 400 `layout_token_required` on a capture HALTS the run.** Nothing
 was written, and the halt's copy says that plainly. It never uses the generic server-halt
 sentence ("check whether that card was recorded"), which would be a false hedge here.
-`handleSectionMismatch` forgets the stale stored pick at once. It then re-reads `GET /boxes`.
-It checks whether a section still stands at the SAME ORDINAL the operator picked. The halt
-offers one or two named actions, never a bare "Resume". "Keep section N" appears only when one
-still stands at that ordinal. "Use the last section" always appears. Pressing either is the
-only way past the halt. Both actions compare the box and bid on screen with the box and bid
-the halt was raised for. So a box switch while the halt sits on screen cannot apply its answer
-to the wrong box.
+`handleSectionMismatch` forgets the stale stored pick of the refused card's box at once, and
+raises the halt at once. It then re-reads `GET /boxes`. It checks whether a section still
+stands at the SAME ORDINAL the operator picked. The halt offers one or two named actions, never
+a bare "Resume". "Keep section N" appears only when one still stands at that ordinal, and its
+place reads "Checking the box" until the read answers. "Use the last section" always appears.
+Pressing either is the only way past the halt. Both actions compare the box and bid on screen
+with the box and bid the halt was raised for. So a box switch, before or during the halt,
+cannot apply its answer to the wrong box or clear the other box's pick.
 
 The refused capture's id is dropped at once, because nothing was written. From the refusal
 until the answer, no capture and no S goes out, and the stop counts the fires it swallows. In
-motion mode the refused card is still at the lens, so the answer photographs it again. If
-other fires came in between, it is not photographed, and the stop counts it with them. A held
-photo that `Retry saving` sends into a refusal stays held. The answer re-aims it.
+motion mode the refused card may still be at the lens, so the answer photographs it again. It
+does not when anything since the card's press could have put another card there: a motion
+fire, a stall, a START of the dispenser or a change of trigger. Nor does it when another box is
+on screen. The stop then counts the card with the others. A held photo that `Retry saving`
+sends into a refusal stays held. The answer re-aims it.
 
 **A re-space that lands DURING a capture that itself succeeds** is caught a different way. The
 response's own `layout_token` and `section_div` are read back. If the token moved, the pick is
