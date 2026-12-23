@@ -10609,7 +10609,7 @@ for (const { then, body } of AFTER_SAVE) {
     await expect.soft(priceOf(page, 'Pidgey'), 'a row whose suggestion went shows the live price').toHaveValue('0.60')
     await expect.soft(sendTick(page, 'Pidgey'), 'a row whose suggestion went has no tick box').toHaveCount(0)
     await expect.soft(liveRow(page, 'Pidgey').locator('.pricing-reason'), 'a row whose suggestion went says so in its reason line').toHaveText(
-      'Nothing to change at the current floor.',
+      'No price change is suggested now.',
     )
     await expect.soft(priceOf(page, 'Abra'), 'the unticked row took the new price').toHaveValue('0.30')
     await expect.soft(sendTick(page, 'Abra'), 'a price past the drift does not tick the row he unticked').not.toBeChecked()
@@ -10644,16 +10644,18 @@ test('release toast: it says a row goes out only when the send carries it', asyn
       sku({ sku: '2', name: 'Paras' }),
       sku({ sku: '3', name: 'Zubat', at_cap: true, add_to_quantity: 0 }),
       sku({ sku: '4', name: 'Psyduck' }),
+      inGroup(sku({ sku: '5', name: 'Weedle' }), 'needs_you'),
     ],
     live: floorLive([unmoved('9000101', 'Mew', ['suggested', '0.40']), unmoved('9000103', 'Ditto', ['at_rule', '0.60'])]),
   })
-  await page.getByLabel('How many of the 3 copies of Paras go in this file').fill('0')
+  for (const none of ['Paras', 'Weedle']) await page.getByLabel(`How many of the 3 copies of ${none} go in this file`).fill('0')
 
   const releases = [
     ['Mew', 'It goes out with the next send.'],
     ['Ditto', 'It is no longer held. Its live price stays unless you type a new one.'],
     ['Oddish', 'It is no longer held. Tick it to send it.'],
     ['Paras', 'It is no longer held. It is not in the next send.'],
+    ['Weedle', 'It is no longer held. It is not in the next send.'],
     ['Zubat', 'It is no longer held. It is not in the next send.'],
     ['Psyduck', 'It goes out with the next send.'],
   ] as const
