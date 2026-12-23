@@ -13,8 +13,9 @@ States: `camera-lost`, `press-camera-off`, `press-saving`, `press-motion`, `sect
 The page carries the style sheets of `app/src/`, so its classes and tokens are the screen's own.
 Its markup follows `app/src/CaptureScreen.tsx` by hand. It is not a render of the app.
 
-`#chk=1` at 1440 and at 820: no state moves Capture, Section, Review, Recent, Stack, Rig, the
-viewfinder or Last capture. The dispenser line stays two lines.
+`#chk=1` at 1440 and at 820: none of the nine states other than the two product ones moves
+Capture, Section, Review, Recent, Stack, Rig, the viewfinder or Last capture. The dispenser line
+stays two lines. The product states were checked by eye only.
 
 No item below changes a spec or a ruling, so no item asks the owner.
 
@@ -103,7 +104,11 @@ No item below changes a spec or a ruling, so no item asks the owner.
     - Held: "Leave this screen? A photo is not confirmed saved. Stay and press Retry saving, or
       capture that same card again when you come back."
     - Saving: "Leave this screen? A photo is still saving. Stay a moment until it is saved."
-    "Not confirmed saved" is exact: a lost reply can follow a write.
+    "Not confirmed saved" is exact: a lost reply can follow a write. "Capture that same card
+    again" is what the carried notice already asks, and it is safe: `captureIdRef` takes the stored
+    capture id back, so a card the store already has is not recorded twice. With more than one held
+    photo (not drawn), use the carried notice's plural: "2 photos are not confirmed saved ...
+    capture the same 2 cards again, in the order they were taken."
     Gain: the photo cannot vanish in silence. Loss: in motion mode each capture saves for a
     moment, so a screen change in that moment asks.
 16. **Reload or close shows the browser's own box** (`leave-reload`). Its words are fixed. The
