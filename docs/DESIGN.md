@@ -358,14 +358,14 @@ carnival-midway
 **The theme is `data-theme` on `<html>`, plus `data-palette` for a palette.** `THEMES` in
 `app/src/deviceMemory.ts` is the one list: light, dark, Abyssal Bloom, Carnival Midway. The
 theme button cycles it in that order. A palette rides on dark, so `data-theme="dark"` stays set and every dark rule keeps working. `tokens.css` carries each palette as a
-`:root[data-theme='dark'][data-palette='...']` block of the same 46 dark tokens plus the palette
-slots above. `app/src/kit/index.tsx` holds `readTheme`/`applyTheme`; `app/src/App.tsx` follows the
+`:root[data-theme='dark'][data-palette='...']` block that redefines the dark tokens, the palette
+slots above and some stage accents. `app/src/kit/index.tsx` holds `readTheme`/`applyTheme`; `app/src/App.tsx` follows the
 system until a choice is stored and remembers the choice (the theme id) in `localStorage` under
 `banchi.theme`. A stored value that names no theme is ignored. That key is device-local by nature, like the camera's `deviceId`. It is not inventory. The rule it must not break is that nothing about a card or the store lives in browser storage.
 
 **Dark redefines the surfaces, the inks, the three lines, the brand, the semantics, the
-shadows and the button ground. It redefines nothing else**, so no component sheet ever learns
-which theme it is in. A rule that needs to know has got the token wrong.
+shadows and the button ground. It redefines nothing else.** Some component sheets set their own
+dark grounds and fills.
 
 **The flip is one crossfade of whole-page snapshots.** The toggle wraps the flip in
 `document.startViewTransition`, and `app/src/base.css` times the fade at `--bn-t`. No color
@@ -378,16 +378,18 @@ shadow separates nothing on a black page.
 
 **The contrast rule is stated per role now, and it is weaker than the one it replaces.** The
 2026-08-12 palette's rule was "every token that carries text clears 7:1 on every ground it
-sits on", and this palette does not. `--bn-ink-4` is 3.6:1 in light, and is the floor a *word* may sit at rather than a caption. `--bn-ok`/`--bn-warn` are 5.0:1 as text on their own tint. What the rule became:
+sits on", and this palette does not. A *word* is `--bn-ink-3` at the faintest. `--bn-ok`/`--bn-warn` are 5.0:1 as text on their own tint. What the rule became:
 
 - **Data-bearing text is `--bn-ink-3` or darker.** A price, a count, a position, a name, a
-  reason code. `--bn-ink-4` is for icons, separators, disabled controls and a word that is
-  decoration.
+  reason code. `--bn-ink-4` is for icons, separators, rules, a field's edge and disabled
+  controls, never a word.
 - **The Fulfiller's 7:1 floor is unchanged and is the one that is asserted.**
-  `app/tests/fulfillment.spec.ts` computes every ratio from the *rendered* colors, so a
-  token edited without being argued here breaks a test rather than a promise.
-- **Nothing measures the owner's screens, in either theme, and nothing measures dark at
-  all.** No Playwright spec sets `data-theme`. That is the honest state of it: dark is first-class in the tokens and unasserted in the suite. A session that adds a dark-theme assertion is closing a real gap rather than gilding one.
+  `app/tests/fulfillment.spec.ts` computes every ratio from the *rendered* colors, and measures
+  the Fulfiller's screen in light only. A light token edit that breaks the floor fails a test.
+  A dark edit does not.
+- **`app/tests/gallery.spec.ts` and `app/tests/themes.spec.ts` measure owner contrast in dark
+  too.** The first reads the kit at `#/gallery` in light and dark. The second reads body text in
+  both palettes.
 
 ## The kit
 
@@ -397,7 +399,7 @@ button and never has to redraw one.**
 
 | Primitive | Use it for | Not for |
 |---|---|---|
-| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` only where the destruction is the screen's whole purpose; `ok` for a confirming verb | a link that navigates and writes nothing |
+| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb | a link that navigates and writes nothing |
 | `Chip` | choose one of a set, or filter a list. Pressed is ink-on-page, not accent | a button with a rounded corner |
 | `Pill` | a state, a count, a lane — something the row IS | anything pressable |
 | `Kbd` | the key that does this thing, owner-side only | the Fulfiller's screens, which are touch |
@@ -415,7 +417,7 @@ button and never has to redraw one.**
 | `KeyHint` | a phrase that names keys. On a touch screen the whole phrase hides | a bare `Kbd` in a sentence, which stays |
 | `Segmented` | two to four exclusive views of the same thing | navigation between screens |
 | `Stat` | one figure with its label, on a dashboard row | a value in a key/value list (`.bn-kv`) |
-| `Logo` | the mark, in the shell and on the crash page | decoration inside a screen |
+| `Logo` | the mark: it heads the Fulfiller's screen and marks this card's spot in Inventory | other decoration inside a screen. The shell draws `Lockup` |
 | `.bn-code` | a machine string under its human label — a reason code, a SKU, a key | a number a person reads, which is `.bn-mono` |
 | `.bn-panel` / `.bn-well` | a raised group / a sunken one (a log, a paste box) | nesting one in itself |
 | `.bn-scrim` + `.bn-dialog` / `.bn-sheet` | something over the page | anything that could be a section of the page |
@@ -423,9 +425,9 @@ button and never has to redraw one.**
 | `useLeave` | keeping an overlay mounted one beat so it can animate out | delaying a write |
 | `cropStyle` | turning `POST /pipeline/crop-preview`'s rectangle into a picture of the card rather than of the stand | deciding WHEN to ask for one — that is a screen's policy |
 
-**The icon set is 73 paths in `app/src/kit/Icon.tsx`**. On a 24-unit grid at 1.75 stroke with round caps and joins, it is drawn in one idiom. So the whole product speaks a single line weight.
+**The icons are the paths in `app/src/kit/Icon.tsx`**. On a 24-unit grid at 1.75 stroke with round caps and joins, they are drawn in one idiom. So the whole product speaks a single line weight.
 They inherit `currentColor` and are `aria-hidden`, so an icon is never the accessible name of
-anything. **Add an icon by adding a path**. A screen that draws its own `<svg>` inline is the drift the file exists to prevent. `ICON_NAMES` is what draws the whole set on `#/gallery`.
+anything. **Add an icon by adding a path**. A screen that draws its own icon `<svg>` inline is the drift the file exists to prevent. The Fulfiller's drawn check (`.ff-check`) is its own svg, for the draw-in. `ICON_NAMES` is what draws the whole set on `#/gallery`.
 
 **One icon, one meaning** (UX-118). `ICON_MEANINGS` in `app/src/kit/Icon.tsx` names what each
 contested icon means. `history` is a log of past events. `headstone` is the graveyard. `chart`
@@ -438,8 +440,9 @@ A screen wraps that phrase in `KeyHint` instead.
 
 **Ask first, or undo after** (UX-099). A press that cannot be undone asks first, in a
 `ConfirmSheet` that names the count. A press that can be undone acts at once, and its receipt
-toast carries Undo. No press does both, except a one-card price change, which asks first and then
-offers Undo (D273, one press sends listings live). No destructive press does neither.
+toast carries Undo. No press does both, except two: a one-card price change (D273, one press
+sends listings live) and Capture's Clear (D142), which ask first and then offer Undo. No
+destructive press does neither.
 
 **The answer to a press lands where the press was** (D313, UX-058). A screen that answers in
 place passes `status` to `Page`. The status slot is at least one notice high, full or empty, so
@@ -454,8 +457,8 @@ phone's tab bar.
 
 **Every primitive is on one page, at `#/gallery`.** It is the kit rather than a component
 sheet now, it is reachable from the command palette (never the nav), and `make screenshot`
-renders it. `app/tests/fulfillment.spec.ts`'s pull-confirm describe block measures three of
-the Fulfillment floors on its pull-confirm specimens.
+renders it. `app/tests/fulfillment.spec.ts`'s pull-confirm describe block holds tap size, label
+size, contrast and gap on its pull-confirm specimens.
 
 **Filters are one kit control** (D311). Every filter and sort row is the
 same width. The sort direction is a segment inside the Sort field. A value reads in `--bn-ink-2` at
@@ -504,20 +507,18 @@ the scale. Fix an off-scale value by moving it to the relation's rung and lookin
 
 ## Motion, and what a control owes the person pressing it
 
-**The motion rule is in `kit.css`'s own header because it is a correctness rule, not a
-taste.** An enter animation ends at the element's OWN resting style and is always
-`backwards` — never `both`, never `forwards`. A finished `both` holds its last frame applied over every author rule. So a `:hover` transform on that element is dead. The element becomes a containing block for `position: fixed` descendants. `forwards` is right in
-exactly one place: `[data-leaving]`, where the node is about to unmount and should hold its
-vanished state until it does.
+**The motion rule is a correctness rule, not a taste.** An enter animation ends at the
+element's OWN resting style. Prefer `backwards`; many sheets use `both`. A finished `both` holds its last frame applied over every author rule. So a `:hover` transform on that element is dead. The element becomes a containing block for `position: fixed` descendants. `forwards` is right for
+`[data-leaving]`, where the node is about to unmount and should hold its vanished state until it
+does. The drain and draw animations run `forwards` too.
 
 - **One cadence for every list.** `.bn-stagger` reads `--i` off each child and waits
   `min(i, 12) × 30ms`, so the arithmetic leaves the JSX and no two lists disagree.
 - **120 / 200 / 280ms.** A hover or a color is `--bn-t-fast`; something that moves is
   `--bn-t`; something that arrives over the page is `--bn-t-slow`.
-- **`prefers-reduced-motion` is honoured, with four exemptions that are named.** The busy
-  ring, the skeleton shimmer, the live dot and the capture spinners keep turning at 1.4s
-  rather than freezing: a ring stopped at a partial arc reads as a disabled button, and a
-  frozen shimmer reads as broken content.
+- **`prefers-reduced-motion` is honoured.** Only the busy ring and the capture and review
+  spinners keep turning, at 1.4s (UX-125): a ring stopped at a partial arc reads as a disabled
+  button.
 - **One focus ring, product-wide** — a 2px accent outline at 2px offset, keyboard only, set
   once in `base.css`. A field takes its own: accent border plus a 3px tint halo.
 - **The cursor floor is in `base.css` and is one specificity**. So every per-screen choice outranks it, and nothing global can take a cursor away from a stylesheet that named one.
@@ -538,24 +539,24 @@ vanished state until it does.
 
 ## Layout, density, and the widths this was drawn at
 
-**One system, two densities.** Owner screens use the small end of the spacing scale; the
-Fulfillment view uses 24-64 and the floors in the constraints table below. Same tokens, same
+**One system, two densities.** Owner screens use the small end of the spacing scale. The
+Fulfillment view holds the floors in the constraints table below, and inside a control or line it
+uses small spacing steps. Same tokens, same
 three faces, same kit. The alternative was two deliberately different visual worlds. It was considered and rejected: it doubles the token surface and gives two components to keep in sync. The Fulfillment constraints are already expressible as a floor applied to a subset of routes.
 
-**Page chrome is the kit's now, and the four numbers this file used to publish are retired.**
-They read: 16px of padding on all four sides, a 20px display title sharing its line with the controls, a one-line lede. And the first row of real content within 150px of the top. What is in the tree instead is `.bn-page` (24px top, 32px sides, 64px foot; 16px sides on a phone) and `PageHeader`. It has an eyebrow, a `--bn-fs-3xl` title, and a one-line lede at the body size. The actions are pinned to the TITLE row by a 19px offset. That offset means that the primary button lands at the same y whether the lede is zero, one or two lines. The half of the old rule that survives is the
-half that paid: **the title, the counts and the controls share one line**. A screen that stacks a title block above a control bar has invented 45px of chrome nobody argued for.
+**Every screen draws its chrome with `Page`** (`app/src/kit/Page.tsx`, D272): title and actions,
+then verdict, toolbar and status. `.bn-page` pads 24px top, 32px sides and 64px foot, and 16px
+top and sides on a phone. The title is `--bn-fs-3xl`.
 
 **Every screen shares one left edge, and only its width may vary** (`D197`).
 `.bn-page`'s `margin` is `0`, never `0 auto`. A screen's own `--bn-page-max` narrows the page from the shell's own left inset. It does not re-center a shrunken column inside a wider one.
 A lower cap used to move a screen's whole gutter toward the middle of the space the shell handed it. That put `#/pricing`'s content some 330px right of `#/review`'s at the same window width. It is asserted now by `app/tests/page-edge.spec.ts`.
 
-**Retiring those numbers is a real loss and it is recorded rather than argued away.** They
-were written after the Inventory screen was measured spending 240px — 27% of a 1440x900
-viewport — on chrome before its first card. Nothing mechanical enforced them then, and nothing does now. `scripts/docs-audit.py` cannot see a padding. The Playwright specs measure the Fulfillment view, which this section does not govern. A screen that drifts back to a 32px
-page header will do it silently.
+**Specs measure the owner's page chrome.** `app/tests/scaffold.spec.ts`,
+`app/tests/page-edge.spec.ts` and `app/tests/wide.spec.ts` hold it in a real browser.
+`scripts/docs-audit.py` cannot see a padding.
 
-**The shell is three shells, one per width (D95), and one of them is nothing at all.** A 236px sidebar at 1024px and up, collapsing to a 64px icon rail on `⌘.` and remembered per device under `banchi.rail`. A device with no stored choice starts railed below the width `--bn-rail-break-px` holds; that token is the one home of the width, and records name the token, never its number. A 52px top bar and a 64px bottom tab bar below 640px. The desktop rail covers 640 to 1023 (`TABLET_RAIL`, set by D276). The tabs are the four routes that carry `tab: true`, and everything else sits behind a left drawer. No chrome at all shows on the Fulfiller's route: not-rendered rather than hidden. `⌘K` opens the command palette over any of them. `?` opens the one keyboard reference sheet, which is where a binding is documented now that the inline key hints are gone.
+**The shell is three shells, one per width (D95), and one of them is nothing at all.** A 236px sidebar at 1024px and up, collapsing to a 64px icon rail on `⌘.` and remembered per device under `banchi.rail`. A device with no stored choice starts railed below the width `--bn-rail-break-px` holds; that token is the one home of the width, and records name the token, never its number. A 52px top bar and a 64px bottom tab bar below 640px. The desktop rail covers 640 to 1023 (`TABLET_RAIL`, set by D276). The tabs are the four routes that carry `tab: true`, and everything else sits behind a left drawer. No chrome at all shows on the Fulfiller's route: not-rendered rather than hidden. `⌘K` opens the command palette over any of them. `?` opens the one keyboard reference sheet, which lists every binding. A control may show its keycap after its label, hidden on touch.
 
 **The widths this build is walked at are 390, 720, 820 and 1440.** They are a phone, the
 owner's half-width Chrome window, an iPad in portrait, and the owner's Mac. **820 is the width that catches the mistake**: it is above every phone breakpoint and all thumb. That is why the control heights follow the pointer instead. **720 is the owner's own second view** (ruling,
