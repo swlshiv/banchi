@@ -1384,8 +1384,14 @@ def plan_selftest_cases(ok: Callable[[bool, str], None], specs: List[str],
     ok(sorted(whole + sorted(set(cut))) == specs and not set(whole) & set(cut),
        "every spec runs: whole on one shard, or as all of its halves")
     loads = [p.load for p in plan]
-    ok(max(loads) <= mean12 * 1.1,
-       f"slowest shard {max(loads):.0f}s within 10% of the mean {mean12:.0f}s "
+    # The mean can't be the floor: a half holds its shard alone (D328), so a cut takes shard time
+    # that the other files cannot use. Lower bound over every count k of heaviest files cut.
+    heaviest = sorted(cost.values(), reverse=True)
+    floor = min(max(heaviest[0] / 2 if k else 0.0, heaviest[k],
+                    sum(heaviest[k:]) / (12 - 2 * k))
+                for k in range(6))
+    ok(max(loads) <= floor * 1.05,
+       f"slowest shard {max(loads):.0f}s within 5% of the best possible {floor:.0f}s "
        f"(whole files alone: {max(b[0] for b in pack_shards(specs, 12, times)):.0f}s)")
     ok(plan_shards(specs, 12, times) == plan_shards(list(reversed(specs)), 12, times),
        "the plan does not depend on input order")

@@ -794,7 +794,7 @@ jobs:
                 apt="apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Dir::Cache::archives=$FETCH"
                 $apt update && $apt install -y --no-install-recommends --download-only $APT_PACKAGES'
             }
-            fetch || fetch || { echo "::error::The package server did not answer: $APT_PACKAGES not downloaded in two tries."; exit 1; }
+            fetch || fetch || { echo "::error::$APT_PACKAGES not downloaded in two tries. Likely the package server did not answer; apt's lines above show a missing package or a full disk."; exit 1; }
             cp "$FETCH"/*.deb /tmp/design-check-debs/
           fi
           dpkg -i /tmp/design-check-debs/*.deb
