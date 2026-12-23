@@ -18,7 +18,7 @@ Add a hash to the file. `#s=<state>` shows one state. With no `s`, all states sh
 | `refused-final` | Read view: send refused, no second press |
 | `noanswer` | Read view: the send got no answer |
 | `checking` | Read view: Check What Is Live is running |
-| `checked` | Read view: the check came back clean |
+| `checked` | Read view: the check found these prices live |
 | `unconfirmed` | Read view: `send_unknown` |
 | `rolled-back` | Read view: `send_rolled_back` |
 | `idle` | At rest |
@@ -72,10 +72,11 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
 10. **Buttons read "Try Again".** The kit's `Retry` default is "Try again", so pass `retryLabel`.
     `FailureNotice` does not pass it on today.
 
-11. **A clean check answers with one toast:** "No send is running or unconfirmed", with "Look at
-    the live prices in the list before you send again." The failure leaves the line and Send is on.
-    Gain: the press gets an answer. Loss: the toast leaves by itself. It says only what the read
-    shows, not whether these prices went live. Pick: the toast.
+11. **A check that settles the send answers with a toast.** Live: today's "2 prices are live" with
+    "Banchi checks TCGplayer again after the wait.", then today's success path. Not live: "These
+    prices did not go live" with "Send is on again." Both leave the line to the says text. Gain: the
+    press gets an answer. Loss: the toast leaves by itself. Pick: the toast. It does not point at
+    the list, because the read view's rows show the read's own asking prices.
 
 ## For the builder
 
@@ -89,18 +90,22 @@ route answers typed 502s after it released the claim, and nothing was sent.
 | Send | write | `ok: false` | today's "These prices could not be written, so nothing was sent." | none | on |
 | Send | send | `send_unknown` | today's words | none | off |
 | Send | send | `send_rolled_back` | the card's words | none | on |
+| Send | send | `already_published` | "These prices are already live at TCGplayer, so nothing was sent again." | none | on |
 | Send | send | `live_check_failed`, `tcg_*`, any other 4xx | today's title for that code | Try Again, if retry kind | on |
 | Send | send | `unreachable`, `bad_response`, `origin_blocked`, any other 5xx | "TCGplayer may have taken these prices. ..." | Check What Is Live | off |
 
 - The `ok: false` notice and the unsaved-answers titles go in the same line.
 - The hold is its own state, not `shipTrouble`. A download that works clears the notice and must
   not turn Send on.
-- The hold ends when a read of the sends, made after the failure, shows no `sending` and no
-  `unknown` receipt. After a no-answer, read the sends before you draw the notice, as
-  `app/src/SendCard.tsx` `DROPPED` is handled. One shared path. The notice stays, with Send off, until a
-  "Check What Is Live" press answers and the read after it is such a read. Then the says text
-  returns and the toast shows.
-- A check or a read that fails keeps the hold.
+- **`GET /pipeline/sends` lists no mark-down.** `server/send_routes.py` `do_sends` draws listing
+  receipts only. A mark-down reaches it as `check_at` and `due`. So "no running or unconfirmed
+  send" cannot see this press, and a read with no receipt for it proves nothing. The server must
+  add this mark-down's state (running, unknown, live, not live) to that read.
+- The hold ends when a "Check What Is Live" press answers and the read after it says this
+  mark-down is live or not live. Running or unknown keeps Send off. So does a check or a read that
+  fails.
+- After a no-answer, read the sends before you draw the notice, as `app/src/SendCard.tsx`
+  `DROPPED` is handled. One shared path. The notice stays, with Send off, until that press.
 - The read view must follow `useLiveCheck`, or the check after the wait never reaches it.
 - On the card, the unread state also holds the other presses that send: the resend presses and the
   notices' own "Try again". "Send Anyway" does not lift it. Take-off presses and Download stay.
