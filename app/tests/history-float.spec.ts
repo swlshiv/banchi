@@ -1,6 +1,6 @@
 // Protects: The floating price-history card opens by focus or by its door, sits above its row by default, covers neither the row nor the next price field, keeps focus where its mode says, holds its size while history loads, and draws the product chart with the owner's asking step line and the suggestion dot. Its name carries the full card name as a title. On `#/pricing` it opens above the focused row, follows that row when the list above changes, and stays open while focus is in the list. It reads a row's history and prices once, only for the row where focus rests, and tries a failed sales read again on the next open. A send ends its kept reads, so the next open reads again, and a read begun before the send is not served after it. With no room above a row it opens below, inside the list, ending 8px left of the price column and clear of the sidebar or rail, and opened above it never overlaps the Send bar. Its title names the row whose price field has focus. Esc closes it and leaves focus in the price field. Each `#/pricing` row, a kept-off one too, has a history door that opens the card for that row, takes focus and gives it back on Esc.
 // Governs: D313, D278, D227
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 import { productHistory } from './routeFixtures'
@@ -26,7 +26,7 @@ import type { AskingPosting, LiveListing, ProductHistoryPayload } from '../src/t
  *   data-row        the index of the row it is anchored to
  * A focus-opened card has no tab stop, so its close button is `tabIndex={-1}`.
  * Its close button is `[data-history-float-close]`. Its right edge sits on the row's history door.
- * Its legend holds "Low to high, each week". Its heading is "Last 90 days". "Full History" (a button takes Title Case, docs/DESIGN.md R5) is a
+ * Its legend and heading name the drawn range's own bucket width and span. "Full History" (a button takes Title Case, docs/DESIGN.md R5) is a
  * text button (`role=button`), and its facts are four `dt` labels: Market, Lowest, Lowest,
  * shipped, and Direct Low.
  *
@@ -413,16 +413,6 @@ for (const size of SIZES) {
       }
     })
 
-    test('the legend names the spread as Low to high, each week', async ({ page }) => {
-      await openByFocus(page)
-      await expect(card(page).locator('.hfloat-legend > span', { hasText: 'Low to high, each week' })).toHaveCount(1)
-    })
-
-    test('the card has a Last 90 days heading', async ({ page }) => {
-      await openByFocus(page)
-      await expect(card(page).getByRole('heading', { name: 'Last 90 days', exact: true })).toHaveCount(1)
-    })
-
     test('Full History is a text button in the card, in Title Case (R5)', async ({ page }) => {
       await openByFocus(page)
       await expect(card(page).getByRole('button', { name: 'Full History', exact: true })).toHaveText('Full History')
@@ -588,6 +578,8 @@ for (const size of SIZES) {
  * never reaches the sidebar (1440) or the rail (1200 and 820). "Price column" is the cell the caption's Price sits
  * over or the field in it: the card's right edge is at the cell's left less 8px or at the field's left less 8px.
  *
+ * NO ROOM EITHER SIDE: the card shrinks to the larger side rather than cover its row or the bar.
+ *
  * THE BAR: "room above" ends under the Send bar once it has stuck at the top of the viewport. The card above a row
  * never overlaps the bar; a row with no room under the bar opens it below (the first case); a row with room under it
  * opens it above (the second case, which passes today and keeps a fix from always opening below).
@@ -666,6 +658,17 @@ for (const size of SIZES) {
       expect(meets(c, bar), `the card (y ${Math.round(c.y)} to ${Math.round(c.y + c.height)}) does not overlap the Send bar (to y ${Math.round(bar.y + bar.height)})`).toBe(false)
       expect(meets(c, await boxOf(listRow(page, ROW))), 'the card does not cover the row').toBe(false)
       expect(meets(c, await boxOf(listPrice(page, ROW))), 'the card does not cover the price field').toBe(false)
+    })
+
+    test('with room on neither side, the card still covers neither its row nor the Send bar', async ({ page }) => {
+      await page.setViewportSize({ width: size.width, height: 600 })
+      await settleMotion(page)
+      await putRowAt(page, ROW, 260)
+      await listPrice(page, ROW).focus()
+      await expect(card(page)).toHaveAttribute('data-mode', 'focus')
+      const c = await boxOf(card(page))
+      expect(meets(c, await boxOf(listRow(page, ROW))), `the card (y ${Math.round(c.y)} to ${Math.round(c.y + c.height)}) covers its own row`).toBe(false)
+      expect(meets(c, await boxOf(barOf(page))), 'the card covers the Send bar').toBe(false)
     })
 
     test('with room above under the Send bar, the card opens above the row and clear of the bar', async ({ page }) => {
@@ -970,5 +973,81 @@ test.describe('#/pricing card reads', () => {
       await afterPaint(page)
       await reopenedAfterSend(page)
     })
+  })
+})
+
+/* ---- `#/pricing`: WHAT THE CARD SAYS ABOUT ITS RANGE AND ITS FAILED READS ----
+ *
+ * On `#/pricing`, so the card's reads are the mocked ones whatever the gallery specimen draws. */
+test.describe('#/pricing card words', () => {
+  const refuse = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
+  const SALES_UNREAD = /sales?[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales?/i
+  const factsOf = (route: Route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ sku: new URL(route.request().url()).searchParams.get('sku'), name: null, at: null, through: null, prices: { market: '1.31', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
+    })
+
+  test.beforeEach(async ({ page }) => {
+    await setViewport(page, SIZES[0])
+    await seedPopulatedPricing(page)
+    await page.route(HISTORY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(productHistory()) }))
+    await page.route(/\/pipeline\/price-facts/, factsOf)
+  })
+
+  async function openCard(page: Page): Promise<void> {
+    await page.goto(PRICING)
+    await expect(page.locator('.pricing-row')).toHaveCount(2)
+    await settleMotion(page)
+    await listPrice(page, 0).click()
+    await expect(card(page)).toHaveAttribute('data-state', 'ready')
+    await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
+  }
+
+  test('a month of days is not called 90 days or weeks', async ({ page }) => {
+    await openCard(page)
+    await expect(card(page).locator('.hfloat-h'), 'one month of days is headed as 90 days').not.toContainText('90')
+    await expect(card(page).locator('.hfloat-legend'), 'one-day buckets are called weeks').not.toContainText(/week/i)
+  })
+
+  test('a 90-day range of 3-day buckets says 90 days and 3 days, never weeks', async ({ page }) => {
+    await page.route(HISTORY, (route) => {
+      const payload = productHistory()
+      const month = payload.ranges[0]!
+      payload.ranges = [{ ...month, range: 'quarter', width_days: 3, from: '2026-06-01', to: '2026-08-29' }]
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) })
+    })
+    await openCard(page)
+    await expect(card(page).locator('.hfloat-h')).toContainText('90')
+    const legend = card(page).locator('.hfloat-legend')
+    await expect(legend, '3-day buckets are called weeks').not.toContainText(/week/i)
+    await expect(legend, 'the legend does not say how wide a bucket is').toContainText(/3[ -]days?/i)
+  })
+
+  test('prices that answered empty read "not carried", and nothing says the sales failed', async ({ page }) => {
+    await openCard(page)
+    await expect(card(page).locator('.hfloat-facts .hfloat-quiet').first()).toHaveText('not carried')
+    await expect(card(page)).not.toContainText(SALES_UNREAD)
+  })
+
+  test('prices that could not be read are never called "not carried"', async ({ page }) => {
+    let asked = 0
+    await page.route(/\/pipeline\/price-facts/, (route) => {
+      asked += 1
+      return route.abort()
+    })
+    await openCard(page)
+    await expect.poll(() => asked).toBeGreaterThan(0)
+    const facts = card(page).locator('.hfloat-facts')
+    /* The history still carries Market, so its figure shows the facts have settled. */
+    await expect(facts.locator('.bn-money').first()).toBeVisible()
+    await expect(facts, 'a failed read says TCGplayer does not carry the price').not.toContainText('not carried')
+  })
+
+  test('sales that could not be read are said so on the card', async ({ page }) => {
+    await page.route(/\/orders$/, (route) => route.fulfill(refuse))
+    await openCard(page)
+    await expect(card(page), 'the card draws no sale marks and says nothing').toContainText(SALES_UNREAD)
   })
 })

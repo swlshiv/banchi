@@ -1,6 +1,6 @@
 // Protects: Home's "cannot be filled" figure never counts an order that the feed has already closed.
 // Governs: D63, D91, D121, D218
-import { test, expect, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { runRow } from './routeFixtures'
 
@@ -595,3 +595,114 @@ test('ux-wave1: an unjoined whole-box run row shows how many cards it photograph
   await expect(row, 'Home draws the whole-box run row').toBeVisible()
   expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+(cards?|photographed)\b/)
 })
+
+/* ---- A SERVER THAT ANSWERED IS NOT ONE THAT DID NOT ------------------------------------------------
+ * `store_unavailable` (503) is what every route answers when the store cannot be read. An aborted request is the
+ * other case: no answer at all. */
+const REFUSED = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
+const NO_ANSWER = /did not answer|no answer|could not (be )?reach/i
+const emptyOrders = { summary: '', orders: [], resolution: { orders: [], counts: {} } }
+const panel = (page: Page, which: '.home-boxes' | '.home-runs') => page.locator(which)
+
+for (const [how, fail, saysNoAnswer] of [
+  ['answered with a refusal', (route: Route) => route.fulfill(REFUSED), false],
+  ['gave no answer', (route: Route) => route.abort(), true],
+] as const) {
+  const judge = (target: Locator, message: string) =>
+    saysNoAnswer ? expect(target, message).toContainText(NO_ANSWER) : expect(target, message).not.toContainText(NO_ANSWER)
+
+  test(`the Boxes and Runs panels of a server that ${how} say which it was`, async ({ page }) => {
+    await page.route(/\/boxes$/, fail)
+    await page.route(/\/pipeline\/runs$/, fail)
+    await page.goto('/#/')
+    for (const which of ['.home-boxes', '.home-runs'] as const) {
+      await expect(panel(page, which).locator('.home-empty, .bn-notice').first()).toBeVisible()
+      await judge(panel(page, which), `${which}: the panel is wrong about whether the server answered`)
+    }
+  })
+
+  test(`the standing line, when the order ledger's server ${how}, says which it was`, async ({ page }) => {
+    await page.route(/\/orders$/, fail)
+    await page.goto('/#/')
+    const line = page.locator('.home-standing-say')
+    await expect(line).toContainText(/ledger/i)
+    await judge(line, 'the standing line is wrong about whether the server answered')
+  })
+
+  test(`the standing line and the Review tile, when the status server ${how}`, async ({ page }) => {
+    await page.route(/\/status$/, fail)
+    await page.goto('/#/')
+    const line = page.locator('.home-standing-say')
+    await expect(line).toBeVisible()
+    await judge(line, 'the standing line is wrong about whether the server answered')
+    await expect(page.locator('a.home-stage[href="#/review"] .home-stage-note'), 'the Review tile shows a dash with no words').toContainText(/\w/)
+  })
+}
+
+test('panels that failed to load read again when the server is back', async ({ page }) => {
+  let down = true
+  for (const url of [/\/status$/, /\/boxes$/]) {
+    await page.route(url, (route) => (down ? route.abort() : route.fallback()))
+  }
+  await page.route(/\/pipeline\/runs$/, (route) => (down ? route.abort() : json(route, { runs: [runRow({ joined: true })] })))
+  await page.goto('/#/')
+  const retry = page.locator('.bn-banner').getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  await expect(panel(page, '.home-boxes').locator('.home-box')).toHaveCount(0)
+  down = false
+  await retry.click()
+  await expect(page.locator('.bn-banner')).toHaveCount(0)
+  await expect(panel(page, '.home-boxes').locator('.home-box').first(), 'the Boxes panel stayed failed').toBeVisible()
+  await expect(panel(page, '.home-runs').locator('.home-run').first(), 'the Runs panel stayed failed').toBeVisible()
+})
+
+test('a run that finishes while Home is open stops showing as running', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
+  let done = false
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/pipeline\/runs$/, (route) =>
+    json(route, { runs: [done ? runRow({ joined: true, phase: 'join' }) : runRow({ live: true, pid: 1, collected: false, phase: 'identify' })] }),
+  )
+  await page.goto('/#/')
+  const line = page.locator('.home-standing-say')
+  await expect(line).toContainText('identifying')
+  done = true
+  await page.clock.runFor(120_000)
+  await expect(line, 'the run finished and Home still says it is running').not.toContainText('identifying')
+})
+
+test('each run is dated by when it was made, not by the last save of its file', async ({ page }) => {
+  const saved = '2026-09-20T12:00:00+00:00'
+  await page.route(/\/pipeline\/runs$/, (route) =>
+    json(route, {
+      runs: [
+        runRow({ joined: true, created_at: '2026-09-01T12:00:00+00:00', updated_at: saved }),
+        runRow({ run: '2026-09-02-box9-01', joined: true, created_at: '2026-09-02T12:00:00+00:00', updated_at: saved }),
+      ],
+    }),
+  )
+  await page.goto('/#/')
+  const meta = page.locator('.home-run-meta')
+  await expect(meta).toHaveCount(2)
+  await expect(meta.nth(0)).toContainText(/Sep 0?1\b|\b1 Sep/)
+  await expect(meta.nth(1)).toContainText(/Sep 0?2\b|\b2 Sep/)
+})
+
+/* `#/runs` binds no `,` letter, so a chip beside a line that opens it names a chord that does nothing. */
+for (const [what, live, captured] of [['a run that is reading', true, 0], ['cards photographed and not identified', false, 3]] as const) {
+  test(`the standing line for ${what} shows no key that does nothing`, async ({ page }) => {
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: live ? [runRow({ live: true, pid: 1, collected: false })] : [] }))
+    await page.route(/\/status$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ cards: 4, states: { identified: 4, captured }, queues: { review: 0, parked: 0 } }),
+      })
+    })
+    await page.goto('/#/')
+    const row = page.locator('a.home-standing-row')
+    await expect(row).toHaveAttribute('href', /^#\/runs/)
+    await expect(row.locator('kbd'), 'the line names a chord that does nothing').toHaveCount(0)
+  })
+}

@@ -752,6 +752,25 @@ async function graderChoices(sheet: Locator): Promise<string[]> {
   return names
 }
 
+test('the list landing after a Remove takes no typed keys from the Add sheet', async ({ page }) => {
+  const wire = await open(page)
+  await expect(dataRows(page)).toHaveCount(5)
+  const gate = new Gate()
+  wire.hold.list = gate
+  const reads = wire.lists
+  const detail = await removeFrom(page, rowFor(page, LABEL.terapagos))
+  await expect.poll(() => wire.lists, { message: 'the list was not read again after the remove' }).toBe(reads + 1)
+  await expect(detail).toBeHidden()
+  const sheet = await openAdd(page)
+  await certField(sheet).click()
+  await page.keyboard.type('123')
+  gate.open()
+  await expect(dataRows(page)).toHaveCount(4)
+  await frames(page)
+  await page.keyboard.type('45')
+  await expect(certField(sheet), 'focus left the Add sheet while the owner typed').toHaveValue('12345')
+})
+
 test('the Add sheet has a Cert, a Grader and an Add that stays off while the cert is empty', async ({ page }) => {
   await open(page)
   await expect(dataRows(page)).toHaveCount(5)
@@ -1626,20 +1645,6 @@ type Fact = readonly [what: string, pattern: RegExp, holds: boolean]
 const UNDO_REASONS: ReadonlyArray<{ readonly reply: Reply; readonly facts: readonly Fact[] }> = [
   { reply: RATE_LIMITED, facts: [['it tells the owner to try again tomorrow', /tomorrow/i, true]] },
   {
-    reply: TOKEN_MISSING,
-    facts: [
-      ['it tells the owner to sign in to Card Ladder again', /sign in/i, true],
-      ['it speaks of a "saved" sign-in, when none was saved', /saved/i, false],
-    ],
-  },
-  {
-    reply: TOKEN_REJECTED,
-    facts: [
-      ['it tells the owner to sign in to Card Ladder again', /sign in/i, true],
-      ['it speaks of a "saved" sign-in', /saved/i, false],
-    ],
-  },
-  {
     reply: BAD_GATEWAY,
     facts: [
       ['it says Card Ladder could not be read just now', /could not be read/i, true],
@@ -1677,6 +1682,9 @@ for (const { reply, facts } of UNDO_REASONS) {
    down (`unreachable`, which raises the shell's offline banner, so the case clears it to leave the screen as it found it; the
    body's sentence is what tells the two apart). */
 const NO_REASON: ReadonlyArray<{ readonly name: string; readonly how: Reply | 'blocked' | 'down'; readonly body: string | RegExp }> = [
+  /* The two sign-in codes: the body already says it, so a reason would only say the same sentence again. */
+  { name: 'a missing Card Ladder sign-in', how: TOKEN_MISSING, body: /sign in again/ },
+  { name: 'a rejected Card Ladder sign-in', how: TOKEN_REJECTED, body: /sign in again/ },
   { name: 'a code the screen does not word (store_busy)', how: STORE_BUSY, body: STORE_BUSY_SAID },
   { name: 'a request the server will not take from this address (origin_blocked)', how: 'blocked', body: /will not accept changes from this address/ },
   { name: 'a server that does not answer (unreachable)', how: 'down', body: /server did not answer/ },
@@ -1705,6 +1713,32 @@ for (const { name, how, body } of NO_REASON) {
     }
   })
 }
+
+test('a reason closed with Escape stays closed when the pointer leaves and focus stays', async ({ page }) => {
+  const sentence = await SUBJECTS[0]!.arrive(page)
+  const shown = (await openReason(page, sentence, UNDO_SAID, 'focus', 'a refused Undo')).map((r) => r.text)
+  const painted = async () => (await readRuns(page, [], false)).filter((r) => r.painted && shown.includes(r.text)).length
+  await sentence.hover()
+  await page.keyboard.press('Escape')
+  await expect.poll(painted, { message: 'Escape left the reason open' }).toBe(0)
+  await page.mouse.move(10, 10)
+  await frames(page, 45) // past the 120ms fade
+  await expect(sentence).toBeFocused()
+  expect(await painted(), 'the closed reason came back as the pointer left').toBe(0)
+})
+
+test('the sheet of a slab says each Worth fact once', async ({ page }) => {
+  const sheet = await openSheet(page)
+  await expect(sheet.getByText('Card Ladder estimate', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Grade ladder value', { exact: true })).toBeVisible()
+  await expect(sheet.getByText(/^From Card Ladder's (sales|grade ladder)\.$/), 'a line under a figure repeats its label').toHaveCount(0)
+})
+
+test('the sheet of a slab with no sales says so once', async ({ page }) => {
+  const sheet = await openSheet(page, 1440, LABEL.mew, 'SGC 8')
+  await expect(sheet.getByText(NO_ESTIMATE, { exact: true })).toBeVisible()
+  await expect(sheet.getByText('No sales at this grade.'), 'the sheet says there is no sale under Worth and again under Sales').toHaveCount(0)
+})
 
 /* ESCAPE CLOSES A REASON AND NOTHING UNDER IT. A reason opened by focus is a popover over the sheet; the sheet's own Escape
    is the shell's and must not hear this one. The reason is the Worth line's, in a sheet, because that is where a reason sits
