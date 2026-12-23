@@ -4195,6 +4195,58 @@ def check_order_screen(checks: Checks) -> None:
             "change queued behind it, because `Store.write()` commits only on a clean exit",
         )
 
+    # ------------------------------------------- a big drawer: `refresh` never blocks a sale or its undo
+    with isolated_home():
+        stock(3, 300, "9191486", prefix="p")
+        answers(
+            checks,
+            lambda: capture_server.do_order_ingest(
+                paste("BIG-1", line("9191486", 1, name="Moonfall", unit_price="11.88"))
+            ),
+            "an order for one copy out of a drawer of 300 is ingested",
+        )
+        one = {"source": "TCGplayer", "number": "BIG-1", "sku": "9191486", "targets": [target(3, 1)]}
+        answers(
+            checks,
+            lambda: capture_server.do_order_pull(dict(one)),
+            "control: the copy sells when the press names no rows to redraw",
+        )
+        # The walk names every other copy it still draws in the drawer: 299 of them.
+        drawn_rows = [{"box": 3, "index": at} for at in range(2, 301)]
+        undone = answers(
+            checks,
+            lambda: capture_server.do_order_pull(
+                {"undo": True, "targets": [target(3, 1)], "refresh": drawn_rows}
+            ),
+            "an undo that names 299 rows to redraw is not refused",
+        )
+        checks.equal(
+            Store().read().inventory.cards["3/1"].state,
+            "identified",
+            "and the big drawer's undo puts the card back",
+        )
+        if undone is not None:
+            checks.equal(
+                (len(undone["refreshed"]), undone["refreshed"][-1]["slot"]),
+                (299, 300),
+                "with EVERY named row re-described, the last one too: a cut list leaves wrong card numbers",
+            )
+        sold = answers(
+            checks,
+            lambda: capture_server.do_order_pull({**one, "refresh": drawn_rows}),
+            "and a sale that names the same 299 rows is not refused",
+        )
+        if sold is not None:
+            checks.equal(
+                (
+                    Store().read().inventory.cards["3/1"].state,
+                    len(sold["refreshed"]),
+                    sold["refreshed"][-1]["slot"],
+                ),
+                (master.SOLD, 299, 299),
+                "with the card sold and every named row re-described",
+            )
+
     # ------------------------------------------- a stood-down line owes the walk nothing
     with isolated_home():
         stock(3, 5, "9191486", prefix="p")

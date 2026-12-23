@@ -4472,6 +4472,8 @@ export type MarkdownPublish = {
     result?: unknown
   }
   stamp: string
+  /** The rows the send left out of the file. */
+  left?: readonly unknown[]
 }
 
 /** What one live-export fetch brought back (D104).

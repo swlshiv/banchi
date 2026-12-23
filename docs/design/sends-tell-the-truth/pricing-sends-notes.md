@@ -45,6 +45,8 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
    behind More (a page column of 899px or less) the box has its own row whatever the press says.
    Gain: neither a failed read nor the worklist landing adds a row. Loss: at that width the bar
    shows an empty row under the press. Pick: mounted.
+   From 640px to a page column of 899px the box is the small control's height and the moves panel
+   under it has a thinner edge, so the worklist's first row stays in view.
 3. **The kept state keeps everything already drawn.** The old receipt stays. "Deal with your last
    send first." stays too, because removing it would move the doors. Both reasons are true.
 4. **The read view gets one line of its own for the says text and every failure**, above the
@@ -70,6 +72,10 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
    After a failed check or a failed read of the sends it says "TCGplayer did not confirm these
    prices, and Banchi could not check. Do not send them again.", since no check may follow. While a
    check runs it says only "TCGplayer did not confirm these prices. Do not send them again."
+   The lead confirms the "Check What Is Live" button under `send_unknown`, although the table
+   below does not have it: without it the state is a dead end. "Banchi checks after the wait." is
+   said only when a check is due (`app/src/liveCheck.ts` `checkDue`); with none due the line ends
+   at "Do not send them again."
 9. **`send_rolled_back` takes the Send card's sentence.** Today's default does not name the Staged
    list (D273, "A rollback is not proof"). This is a fourth title the brief does not list. Share
    `refusalTitle`, do not copy it.
@@ -84,6 +90,10 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
     because the read view's rows show the read's own asking prices.
 12. **A toast that says Send stays off leaves with the hold.** A check that settles nothing answers
     with one such toast. The next answer replaces it, and the end of the hold dismisses it.
+
+13. **After a send that worked, the line says what was sent and Send is off.** "Sent 2 prices to
+    TCGplayer", or "The prices in that send are live" where only the status said so. Send comes on
+    when a price differs from the one sent.
 
 ## For the builder
 

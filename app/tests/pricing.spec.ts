@@ -316,6 +316,8 @@ async function open(
      *  to render through exactly this window, asserting a completed empty answer during a
      *  request that had not finished. */
     pricingDelayMs?: number
+    /** Holds the worklist read until the case resolves it, so the loading face is measured for as long as the case needs. */
+    pricingHold?: Promise<unknown>
     /** What `POST /pipeline/send` answers, as a function of the body the card sent — the one
      *  press (`D273`). `status` other than 200 answers the server's
      *  refusal envelope with `code`. Default: a send that went live. */
@@ -769,6 +771,7 @@ async function open(
      payload: they are the corpus's, read through `/pricing` above. */
   await page.route(/\/pipeline\/pricing/, async (route) => {
     if (options.pricingDelayMs !== undefined) await new Promise((r) => setTimeout(r, options.pricingDelayMs)) // keep: stubbed answer held options.pricingDelayMs ms on purpose, a latency fixture
+    await options.pricingHold
     const listed = options.worklist?.runs ??
       options.runs ?? [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 }]
     const rows =
@@ -7982,6 +7985,37 @@ test('send tiles: at 820 the bar keeps its height from first paint, and a ready 
     Math.abs(edited!.height - pending!.height),
     `the bar moved from ${pending!.height}px to ${edited!.height}px when a copy became ready`,
   ).toBeLessThanOrEqual(1)
+})
+
+/* THE PRESS GETS LONGER WHEN THE WORKLIST LANDS. Where the doors sit behind More, the send-status line keeps its own row, so the act
+ * row is the same height loading and loaded, not only where both labels happen to leave the line the same room. 896 to 960 is where
+ * the shorter label alone would leave the line beside it; the narrower widths are controls. */
+test('send tiles: with a column of 899px or less, the act row keeps its height as the longer press lands (D313)', async ({ page }) => {
+  await setViewport(page, { width: 768, height: 900 })
+  let land: () => void = () => {}
+  const pricingHold = new Promise<void>((resolve) => (land = resolve))
+  await open(page, { pricingHold, skus: Array.from({ length: 120 }, (_, i) => pricedRow(i + 1)), decisions: NO_PRICE_DECISIONS })
+  const act = page.locator('.pricing-bar .send-act')
+  const widths = [800, 848, 880, 896, 912, 928, 944, 960]
+  const measure = async () => {
+    const found = new Map<number, number>()
+    for (const width of widths) {
+      await setViewport(page, { width, height: 900 })
+      await settleMotion(page)
+      const column = (await page.locator('.bn-page').boundingBox())!.width
+      if (column <= 899) found.set(width, Math.round((await act.boundingBox())!.height))
+    }
+    return found
+  }
+  await expect(page.locator('.pricing-row'), 'the worklist is still loading').toHaveCount(0)
+  const loading = await measure()
+  land()
+  await expect(page.locator('.pricing-row')).toHaveCount(120)
+  await expect(page.getByRole('button', { name: 'Send all 120 SKUs to TCGplayer' })).toBeVisible()
+  const loaded = await measure()
+  expect(loading.size, 'widths with a column of 899px or less were measured').toBeGreaterThan(5)
+  const moved = [...loading].filter(([width, height]) => loaded.get(width) !== height).map(([width, height]) => `${width}: ${height} to ${loaded.get(width)}`)
+  expect(moved, 'viewport widths where the act row changed height when the worklist landed').toEqual([])
 })
 
 test('send tiles: a price typed on a row is counted by the priced tile\'s typed figure', async ({ page }) => {

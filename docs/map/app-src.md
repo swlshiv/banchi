@@ -312,7 +312,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`).
   - Decisions: `D193`, `D69`, `D13`, `D63`
 - `app/src/orderReasons.ts` — The order-line vocabulary on this side of the wire — the six reasons pipeline/orders.py:LINE_REASONS enumerates, their human labels and their remedies.
-  - Decisions: `D9`, `D16`, `D22`, `D63`, `D69`
+  - Decisions: `D9`, `D16`, `D22`, `D63`, `D69`, `D113`
 - `app/src/orderView.ts` — HOW THE BUYER LIST IS SORTED AND FILTERED (`D296`): a buyer whose every owed copy is in the boxes leads, oldest order first at rest, everything else stays reachable behind a status select rather than dropped — an ORDERING and never a hiding, D103's shape carried over.
   - Decisions: `D296`, `D103`, `D91`, `D181`, `D313`, `D193`, `D221`, `D24`, `D220`, `D218`
 - `app/src/position.ts` — The position ARITHMETIC with no component in it — `spansOf`, `sentenceOf`, `sectionDepthOf`, their types and the shared `clamp`.
