@@ -4819,6 +4819,7 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
 
   function draw() {
     const o = read()
+    const pressed = document.activeElement?.closest('.mk-bar') ? document.activeElement.textContent : null
     root.dataset.theme = o.t === 'light' ? 'light' : 'dark'
     if (o.t === 'light' || o.t === 'dark') delete root.dataset.palette
     else root.dataset.palette = o.t
@@ -4842,9 +4843,10 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
     const page = document.getElementById('mk-page')
     page.dataset.w = o.w
     page.innerHTML = STATES[o.s].draw(o)
-    const first = page.querySelector('.orders-walk-shipped')
+    const first = page.querySelector('.orders-walk-shipped:not(.is-held)')
     if (first) first.id = 'new-share'
     document.getElementById('mk-say').textContent = STATES[o.s].say
+    if (pressed) [...document.querySelectorAll('.mk-btn')].find((b) => b.textContent === pressed)?.focus()
     check(o)
     document.fonts.ready.then(() => check(read()))
   }
