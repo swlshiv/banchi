@@ -274,7 +274,7 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
   }
   return (
     <Pill tone="warn" icon="dollar" className="run-step-money">
-      Costs money
+      {detail.unconfirmed ? 'May be billed' : 'Costs money'}
     </Pill>
   )
 }
@@ -741,6 +741,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     switch (cmd) {
       case 'identify':
         if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
+        if (detail.unconfirmed && (detail.phase === 'ready' || detail.phase === 'identify')) return 'The send was not confirmed'
         if (detail.phase === 'identify') return 'Submitted, not yet collected'
         if (st === 'done')
           return detail.counts.cards_in === undefined

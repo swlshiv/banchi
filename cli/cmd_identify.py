@@ -362,6 +362,8 @@ class Item:
     # THE CARD AT THIS PLACE WHEN IT WAS READ, `(cid, capture_id)`, or None where there was none. A
     # paid answer is out for minutes to an hour and belongs to this card, not to the place (`_land`).
     card: Optional[tuple] = None
+    # That card's claims when it was read (`_claims_at`), so a correction made during the read is seen.
+    claims_read: Dict[str, object] = field(default_factory=dict)
     # The photograph's 99th-percentile luminance from the dark pass, handed to `match.Request` so the
     # free reader does not read it again. None until that pass runs, or when the photograph will not open.
     p99: Optional[float] = None
@@ -1020,6 +1022,38 @@ def _card_at(inventory, key: str) -> Optional[tuple]:
     return None if there is None else (there.cid, there.capture_id)
 
 
+def _claims_at(inventory, key: str) -> Dict[str, object]:
+    """The claims the card at a place makes now, the ones a person can correct while it is read.
+    The photograph and the game stay as they were sent."""
+    there = inventory.cards.get(key)
+    if there is None:
+        return {}
+    return {
+        name: getattr(there, name)
+        for name in master.CAPTURE_CLAIM_FIELDS
+        if name not in ("photo", "game", "product")
+    }
+
+
+def _corrected(inventory, item: Item) -> Dict[str, object]:
+    """The claims corrected since this card was read. The run's record takes them: the join reads it."""
+    if not item.capture.has_position:
+        return {}
+    return {
+        name: value
+        for name, value in _claims_at(inventory, item.key).items()
+        if name in item.claims_read and item.claims_read[name] != value
+    }
+
+
+def _saved_identity(inventory, item: Item) -> dict:
+    """The card and photograph a saved row answers for, as `_sent_card` reads them. A place with no
+    card yet takes the one this save records: the digest as `cid`, and no `capture_id`."""
+    there = inventory.cards.get(item.key) if item.capture.has_position else None
+    cid, capture_id = (item.photo_sha256, None) if there is None else (there.cid, there.capture_id)
+    return {"cid": cid, "capture_id": capture_id}
+
+
 def _sent_card(inventory, key: str, record: dict):
     """The card a send record names, wherever it stands now. None where it was removed or re-shot,
     or where the photograph was sent with no card."""
@@ -1283,12 +1317,43 @@ def run(args, say) -> int:
     previous = None
     if marker is not None:
         previous = signal.signal(signal.SIGTERM, lambda _signo, _frame: sys.exit(143))
+    say = _also_to_run_log(args, say)
     try:
         return _run(args, say)
+    except store_files.LockTimeout as exc:
+        store_files.log_cause("identify store lock", exc)
+        run_dir = getattr(args, "made_run_dir", None) or getattr(args, "run_dir", None)
+        say("stopped: another program is holding the store, so this press could not write to it.")
+        say("                  Close that program. Answers already paid for are kept by the service for 29 days."
+            + (f" Resume with --run-dir {run_dir}" if run_dir else " Then press again."))
+        return 1
     finally:
         if marker is not None:
             marker.unlink(missing_ok=True)
             signal.signal(signal.SIGTERM, previous or signal.SIG_DFL)
+
+
+def _also_to_run_log(args, say):
+    """A resume typed at a terminal also writes into the run's own log, which the Runs screen shows.
+    A run the app started already prints into that file."""
+    if not getattr(args, "run_dir", None) or getattr(args, "dry_run", False):
+        return say
+    log = Path(args.run_dir) / runs.CONSOLE
+    try:
+        if not log.is_file():
+            return say
+        with contextlib.suppress(OSError, ValueError):  # a stdout with no file descriptor is not the log
+            if os.path.samestat(os.fstat(sys.stdout.fileno()), log.stat()):
+                return say
+    except OSError:
+        return say
+
+    def both(line: str = "") -> None:
+        say(line)
+        with contextlib.suppress(OSError), log.open("a", encoding="utf-8") as out:
+            out.write(f"{line}\n")
+
+    return both
 
 
 def _run(args, say) -> int:
@@ -1419,6 +1484,7 @@ def _run(args, say) -> int:
     for item in items:
         if item.capture.has_position:
             item.card = _card_at(snapshot.inventory, item.key)
+            item.claims_read = _claims_at(snapshot.inventory, item.key)
     # ONE FINGERPRINT PER PROFILE, LOOKED UP BY EACH CARD'S OWN STRATEGY. Both halves of
     # the paragraph that stood here moved together, as it said they must: the transport
     # carries a strategy per request now, so the cache is judged per profile too — every
@@ -2056,6 +2122,7 @@ def _run(args, say) -> int:
         },
     )
     say(f"run             {run_dir.directory}")
+    args.made_run_dir = str(run_dir.directory)
 
     # THE CLAIM LEARNS ITS RUN'S NAME, and this is the second of the two tiny transactions
     # `Submissions.attach_run` argues for. It cannot be folded into the claim above: the claim
@@ -2111,9 +2178,11 @@ def _run(args, say) -> int:
     def may_be_bought() -> List[str]:
         return [claimed_as[id(i)] for i in items if id(i) in unsure]
 
-    def send(cards, read_free: Sequence[Item] = ()) -> bool:
-        """The first paid read of `cards`. False where the press stops here. `read_free` holds the
-        cards the free reader answered beside them, which no save has written yet."""
+    def send(cards, read_free: Sequence[Item] = (), saving: bool = False) -> bool:
+        """The first paid read of `cards`. False where it did not answer. `read_free` holds the
+        cards the free reader answered beside them, which no save has written yet. `saving` is a
+        resume with answers in hand: nothing is given back here, as its save lets go of what it
+        writes and holds the rest."""
         nonlocal usage_in, usage_out
         note_sent(cards)
         try:
@@ -2124,6 +2193,8 @@ def _run(args, say) -> int:
             )
         except batch.UnconfirmedSend as exc:
             out = note_unconfirmed(cards, exc)
+            if saving:
+                return False
             never = [i for i in cards if _custom_id(i.key) in set(exc.never_sent)]
             waiting = 0
             if claim is not None:
@@ -2145,7 +2216,8 @@ def _run(args, say) -> int:
             return False
         except batch.BatchError as exc:
             say(f"identification did not {'finish' if out_now() else 'run'}: {exc}")
-            _give_back_unspent(claim, run_dir, store, say, may_be_bought())
+            if not saving:
+                _give_back_unspent(claim, run_dir, store, say, may_be_bought())
             return False
         _apply(items_by_key, result)
         usage_in += result.usage.input_tokens
@@ -2153,6 +2225,7 @@ def _run(args, say) -> int:
         return True
 
     existing = out_now()
+    unanswered: List[Item] = []  # a resume's send that did not answer, beside answers it has to save
     if resumed:
         if existing:
             say(f"reattaching to {len(existing)} unfinished batch(es) — results keep for 29 days")
@@ -2211,7 +2284,7 @@ def _run(args, say) -> int:
         # WHAT NO BATCH HOLDS: the free reader's matches, then whatever was never sent.
         unsent = [i for i in to_send if _custom_id(i.key) not in answered_ids and id(i) not in unsure]
         if not existing and not unsent and unsure:
-            say("send not confirmed: this run's send got no reply, so there is nothing to collect. "
+            say("send not confirmed: this run's send got no usable reply, so there is nothing to collect. "
                 "Check the Anthropic console for the batch, then release the claim on #/runs.")
             return 1
         read_free = []
@@ -2221,8 +2294,12 @@ def _run(args, say) -> int:
                 _apply({found.custom_id: item}, batch.BatchRun(outcomes={found.custom_id: found}))
                 read_free.append(item)
         rest = [i for i in unsent if i.identification is None]
-        if rest and not send(rest, read_free):
-            return 1
+        saving = bool(answered_ids or read_free)
+        if rest and not send(rest, read_free, saving):
+            if not saving:
+                return 1
+            # WHAT WAS COLLECTED IS STILL SAVED. The cards this send did not answer stay held.
+            unanswered = [i for i in rest if id(i) not in unsure]
     elif to_send and free:
         # THE FREE READ WAS TAKEN IN THE PREFLIGHT, over the selection before the claim could
         # narrow it, so only the cards still in this press are applied.
@@ -2349,7 +2426,7 @@ def _run(args, say) -> int:
     with store.write() as writable:
         # ------------------------------------------- which card each answer is for, on the store as it is
         games_sent = {id(i): sent_games.get(i.key, i.game) for i in items}
-        out_ids = {id(i) for i in still_out}
+        out_ids = {id(i) for i in [*still_out, *unanswered]}
         banked: List[Item] = []
         lost: Dict[str, Optional[dict]] = dict(gone)
         keep: set = set()
@@ -2421,6 +2498,8 @@ def _run(args, say) -> int:
                     # every record without a digest into `blind`, where D36's realign can no
                     # longer re-bind it to a slot. Same value, read off the step that computes it.
                     "photo_sha256": item.photo_sha256,
+                    **_saved_identity(writable.inventory, item),
+                    **_corrected(writable.inventory, item),
                 }
                 for item in banked
                 # A positioned held card is queued by `_queue_held`. A positionless one stays here so
@@ -2436,12 +2515,11 @@ def _run(args, say) -> int:
             # WHAT AN EARLIER SAVE OF THIS RUN WROTE STAYS. A resume's selection may no longer hold a card
             # that save wrote without sending it (a cache hit, an empty slot), and the join reads `cards`.
             saved = (store_files.read_json(run_dir.path(runs.IDENTIFICATIONS)) or {}).get("cards") or {}
-            written = {card["photo_sha256"] for card in payload["cards"].values()}
-            for card in saved.values():
-                digest = card.get("photo_sha256")
-                if not digest or digest in written:
-                    continue
-                for there in writable.inventory.cards.where(cid=digest):
+            for key, card in saved.items():
+                # A ROW IS CARRIED ONLY FOR THE CARD AND PHOTOGRAPH IT WAS WRITTEN FOR. A re-shoot keeps
+                # the `cid` and changes the `capture_id`.
+                there = _sent_card(writable.inventory, key, card)
+                if there is not None:
                     payload["cards"].setdefault(there.key, {**card, "box": there.box, "index": there.index})
         run_dir.write_identifications(payload)
 
@@ -2581,7 +2659,8 @@ def _run(args, say) -> int:
 
     if unconfirmed:
         run_dir.set(unconfirmed=sorted(held_unsure))
-    left_open = bool(still_out or held_unsure)
+    waiting_on = [i for i in unanswered if i.key in keep]
+    left_open = bool(still_out or held_unsure or waiting_on)
     if not left_open:
         run_dir.set(collected=True)
 
@@ -2685,6 +2764,11 @@ def _run(args, say) -> int:
     if still_out:
         say(f"still out       {len(still_out)} card(s) are in a batch that has not answered: "
             f"{', '.join(sorted((i.key for i in still_out), key=submissions.by_position))}. "
+            f"They stay held and this run stays open.")
+        say(f"                  Resume with --run-dir {run_dir.directory}")
+    if waiting_on:
+        say(f"no answer yet   {len(waiting_on)} card(s) could not be sent or collected: "
+            f"{', '.join(sorted((i.key for i in waiting_on), key=submissions.by_position))}. "
             f"They stay held and this run stays open.")
         say(f"                  Resume with --run-dir {run_dir.directory}")
     if held_unsure:

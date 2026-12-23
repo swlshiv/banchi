@@ -2964,6 +2964,8 @@ export type RunSummary = {
   path: string
   /** Every card in the run was retired as an empty slot: the run is finished, and has no join, file or compare. */
   nothing_to_join?: boolean
+  /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
+  unconfirmed?: number
   created_at?: string | null
   updated_at?: string | null
   capture_dir?: string | null

@@ -490,7 +490,7 @@ def run_batch(
         except Exception as exc:
             if _may_have_arrived(exc):
                 raise UnconfirmedSend(
-                    f"no reply to batch create: {exc}",
+                    f"batch create got no usable reply: {exc}",
                     [r["custom_id"] for r in requests],
                     never_sent=[item.custom_id for later in chunks[number + 1:] for item in later],
                 ) from exc

@@ -383,6 +383,11 @@ class Submissions:
         writes nothing. It releases nothing belonging to any other run, which is what keeps this
         from being a back door around the guard: the caller can only ever name the run it is
         re-entering.
+
+        A RUN WHOSE OWN PROCESS IS STILL ALIVE IS NOT CONTINUED. A claim of the named run that
+        another live process holds is a conflict, whatever `wanted` is: that process is still
+        buying, and a second one beside it buys the same cards again. This process's own claim
+        is not that.
         """
         forced = {str(key) for key in force}
         def is_hit(key: str, digest: str) -> bool:
@@ -394,7 +399,14 @@ class Submissions:
             for key, digest in candidates.items()
             if digest and (str(key) in forced or not is_hit(str(key), str(digest)))
         )
+        holder = int(pid if pid is not None else os.getpid())
         conflicts = [(sub, shared) for sub, shared in self.overlap(wanted) if not (resuming and sub.run == str(resuming))]
+        if resuming:
+            conflicts += [
+                (sub, list(sub.keys))
+                for sub in self.live()
+                if sub.run == str(resuming) and sub.pid != holder and holder_alive(sub)
+            ]
         if conflicts:
             return None, conflicts
         if resuming:
@@ -402,7 +414,6 @@ class Submissions:
         if not wanted:
             return None, []
         token = str(receipt) if receipt else new_receipt()
-        holder = int(pid if pid is not None else os.getpid())
         claim = Submission(
             receipt=token,
             pid=holder,

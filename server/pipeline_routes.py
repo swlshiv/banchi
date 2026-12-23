@@ -180,7 +180,7 @@ from store import submissions as claims  # noqa: E402
 from store.session import Snapshot  # noqa: E402
 
 BANCHI = REPO_ROOT / "banchi"
-CONSOLE = "console.log"
+CONSOLE = run_files.CONSOLE
 PID_FILE = run_files.PID_FILE
 
 # ONE RESOLVER, FOR THE PROCESS'S WHOLE LIFE (`D301`). `pipeline/stockimages.py`'s
@@ -2556,6 +2556,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "batch_ids": manifest.get("batch_ids") or [],
         "collected": bool(manifest.get("collected")),
         "joined": bool(manifest.get("joined")),
+        # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
+        "unconfirmed": len(manifest.get("unconfirmed") or []),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "counts": manifest.get("counts") or {},

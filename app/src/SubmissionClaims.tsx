@@ -205,8 +205,8 @@ export function SubmissionClaims() {
           {staleDrawn.length === 1
             ? 'One of these sends is'
             : `${staleDrawn.length} of these sends are`}{' '}
-          no longer running but stay held — already been billed, answers keep 29 days. Watch
-          that run, or releasing it risks buying those cards again.
+          no longer running, and the cards stay held. They may have already been billed, and
+          answers are kept for 29 days. Releasing them risks buying those cards again.
         </Notice>
       ) : null}
 
