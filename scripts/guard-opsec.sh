@@ -51,10 +51,11 @@
 # FALSE-NEGATIVE BUDGET, under a uniform-alphabet estimate. Joined by hyphens or dashes,
 # about 2% of codes in one case and 10% in mixed case pass this hook (no digit, no letter, or
 # an all-same group). The commit hook's broad form catches the capitals ones and each one
-# with a digit. A lowercase or mixed-case code with no digit passes both hooks. Joined by
-# spaces, about 9% of capitals codes, 20% of lowercase codes and half of mixed-case codes
-# pass both. The pair is the design: PreToolUse narrow so it is never muted, commit-time
-# broad.
+# with a digit, when no letter touches them. A lowercase or mixed-case code with no digit
+# passes both hooks. Joined by spaces, about 9% of capitals codes, 20% of lowercase codes and
+# half of mixed-case codes pass both. A touching letter also hides from both hooks a lowercase
+# or mixed-case code with a digit, and a code written with spaces. The pair is the design:
+# PreToolUse narrow so it is never muted, commit-time broad.
 
 set -uo pipefail
 
