@@ -5363,6 +5363,10 @@ def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
             "move_built_on",
             f"This move can no longer be undone: {why}. Move the card back instead.",
         )
+    # The undo takes the card off its new key, so a paid read of either key holds it (D262, D174).
+    _refuse_being_read(
+        snapshot, [key, new_key], "The card this undo would move back", "Undo the move", "put back"
+    )
     try:
         restored, new_key = inventory.unmove_card(
             key, sections_at_move=_arrival_layout(store, key, new_key)

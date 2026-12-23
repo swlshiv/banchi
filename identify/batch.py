@@ -66,11 +66,13 @@ class BatchError(RuntimeError):
 
 
 class UnconfirmedSend(BatchError):
-    """A create that may have reached the service: `custom_ids` may be bought already."""
+    """A create that may have reached the service: `custom_ids` may be bought already. `never_sent`
+    holds the ids of the later chunks, which no create was made for."""
 
-    def __init__(self, message: str, custom_ids: Sequence[str]):
+    def __init__(self, message: str, custom_ids: Sequence[str], never_sent: Sequence[str] = ()):
         super().__init__(message)
         self.custom_ids = list(custom_ids)
+        self.never_sent = list(never_sent)
 
 
 @dataclass(frozen=True)
@@ -164,19 +166,14 @@ class BatchRun:
 def _may_have_arrived(exc: BaseException) -> bool:
     """True unless a failed create was definitely refused: the service may have taken the batch.
 
-    A dropped connection, a timeout, a 5xx or a reply that would not read leaves that open. A 4xx
-    is the service saying no. An error raised before a request is sent (a missing key) has no status.
+    Two things are definite: a 4xx, which is the service saying no, and the SDK's missing-key
+    refusal, raised while it builds the request, before anything is sent. A dropped connection, a
+    timeout, a 5xx and a reply that will not read all leave it open.
     """
-    if isinstance(exc, (ConnectionError, TimeoutError)):
-        return True
-    try:
-        import anthropic
-    except ImportError:  # pragma: no cover - `_client` has already said so
-        return False
-    if isinstance(exc, anthropic.APIConnectionError):
-        return True
     status = getattr(exc, "status_code", None)
-    return status is not None and not 400 <= status < 500
+    if status is not None:
+        return not 400 <= status < 500
+    return not (isinstance(exc, TypeError) and "authentication method" in str(exc))
 
 
 def _client(api_key: Optional[str] = None):
@@ -483,7 +480,8 @@ def run_batch(
         client = client or _client(api_key)
     started = time.monotonic()
 
-    for chunk in _chunks(sendable):
+    chunks = list(_chunks(sendable))
+    for number, chunk in enumerate(chunks):
         requests = [build_request(item) for item in chunk]
         try:
             # PAID, SO NEVER AUTO-RETRIED (D319, owner ruling): a second create could start a second
@@ -492,7 +490,9 @@ def run_batch(
         except Exception as exc:
             if _may_have_arrived(exc):
                 raise UnconfirmedSend(
-                    f"no reply to batch create: {exc}", [r["custom_id"] for r in requests]
+                    f"no reply to batch create: {exc}",
+                    [r["custom_id"] for r in requests],
+                    never_sent=[item.custom_id for later in chunks[number + 1:] for item in later],
                 ) from exc
             raise BatchError(f"batch create failed: {exc}") from exc
 

@@ -153,16 +153,21 @@ directory with an unfinished batch reattaches and collects by default. Results s
 29 days. A re-submit would pay twice for an answer already owned. `--force-resubmit` pays again on
 purpose, for example after a prompt change.
 
-A resume finishes the run. It reads with the run's engine, applies the free matches, sends what no batch
-holds, and does not buy a retry twice. A run is `collected` only after its answers are in the store.
+A resume finishes the run. It reads the run's own cards, whatever its selection holds now. It reads with
+the run's engine, applies the free matches, sends what no batch holds, and does not buy a retry twice.
+A run is `collected` only after its answers are in the store.
 
 An answer belongs to the card whose photograph was sent (`cid` and `capture_id`), not to its place.
 Where that card was removed or re-shot, nothing is written and the report names the place. A card that
 already exists keeps its claims.
 
 A retry batch that was taken and has not answered leaves the run open and holds only its cards. A create
-that got no reply (a timeout, a dropped connection, a 5xx) keeps the claim and says the send is not
-confirmed. Only a definite refusal releases it.
+that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the claim and
+says the send is not confirmed. Only a definite refusal releases it: a 4xx, or a missing key.
+
+A lost create holds what may have been bought. Cards never sent are let go. A card whose answer is saved
+is let go by that save, even where its retry got no reply. A card with no answer stays held and its run
+stays open. After the operator releases the claim, a resume sends it.
 
 Per-request failures are `errored`, `expired`, `canceled`, `max_tokens` and `malformed`. Each is
 retried within a bounded budget: default 1, `--retry-budget`. The run report gives the count and the

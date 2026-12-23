@@ -1008,16 +1008,49 @@ def record_adopted(writable, item: Item, run_name: Optional[str] = None) -> bool
 
 
 def _send_record(item: Item) -> dict:
-    """What the manifest keeps of a card at send time, so a resume can find that same card."""
-    if item.card is None:
-        return {"digest": item.photo_sha256}
-    return {"cid": item.card[0], "capture_id": item.card[1]}
+    """What the manifest keeps of a card at send time, so a resume can find that same card and
+    read the photograph that was sent."""
+    card = {"digest": item.photo_sha256} if item.card is None else {"cid": item.card[0], "capture_id": item.card[1]}
+    return {**card, "photo": str(item.capture.photo)}
 
 
 def _card_at(inventory, key: str) -> Optional[tuple]:
     """The card at a place as `Item.card` names it, or None."""
     there = inventory.cards.get(key)
     return None if there is None else (there.cid, there.capture_id)
+
+
+def _sent_card(inventory, key: str, record: dict):
+    """The card a send record names, wherever it stands now. None where it was removed or re-shot,
+    or where the photograph was sent with no card."""
+    if "cid" not in record:
+        return None
+    found = inventory.cards.where(cid=record["cid"]) if record["cid"] else [inventory.cards.get(key)]
+    there = found[0] if found else None
+    return there if there is not None and there.capture_id == record["capture_id"] else None
+
+
+def _run_captures(sent: Dict[str, dict], captures: list, inventory, variant_default) -> list:
+    """The captures of the run's own cards that this selection does not hold. A resume is over the
+    cards the run sent: `--state captured` no longer holds one the run has already saved."""
+    held_cards = {_card_at(inventory, c.key) for c in captures if c.has_position}
+    held_photos = {str(c.photo) for c in captures}
+    missing = []
+    for key, record in sent.items():
+        photo = record.get("photo")
+        if photo is None:
+            continue
+        card = _sent_card(inventory, key, record)
+        if card is None:
+            if "cid" in record or photo in held_photos or not Path(photo).is_file():
+                continue
+        elif (card.cid, card.capture_id) in held_cards:
+            continue
+        capture = sidecar.load(Path(photo), variant_default=variant_default)
+        if card is not None:
+            capture = replace(capture, box=int(card.box), index=int(card.index))
+        missing.append(capture)
+    return missing
 
 
 def _out_ids(batch_ids: Sequence[str], manifest: dict) -> List[str]:
@@ -1063,7 +1096,7 @@ def _land(inventory, item: Item) -> bool:
     return True
 
 
-def _give_back_unspent(claim, run_dir, store, say) -> bool:
+def _give_back_unspent(claim, run_dir, store, say, may_be_bought: Sequence[str] = ()) -> bool:
     """Release this run's claim IF it can be proved nothing was submitted. Returns whether it did.
     Call it only for a send that was definitely not taken: `batch.UnconfirmedSend` keeps the claim.
 
@@ -1076,6 +1109,8 @@ def _give_back_unspent(claim, run_dir, store, say) -> bool:
     batches paid for, keeping for 29 days — so the exception alone cannot tell an unspent press
     from a half-spent one, and releasing on the exception would hand the operator a green button
     over an invoice already rung up. The ids can.
+
+    `may_be_bought` names places of an earlier send that got no reply. They stay held.
 
     WHAT IT IS FOR is the ordinary self-inflicted failure: a missing or bad API key, on the
     first press of a fresh checkout. Without it, that press leaves a drawer's worth of cards
@@ -1092,6 +1127,15 @@ def _give_back_unspent(claim, run_dir, store, say) -> bool:
             f"claim           {len(claim.keys)} card(s) STAY held under {claim.receipt}: "
             f"{len(out)} batch(es) were submitted and are not collected. "
             f"Resume with --run-dir {run_dir.directory}, or release the claim on #/runs."
+        )
+        return False
+    held = set(may_be_bought) & set(claim.keys)
+    if held:
+        with store.write() as giving:
+            freed_count = giving.submissions.drop_keys(set(claim.keys) - held, receipt=claim.receipt)
+        say(
+            f"claim           {freed_count} card(s) released ({claim.receipt}), as no batch was submitted "
+            f"for them. {len(held)} card(s) from a send that was not confirmed stay held."
         )
         return False
     with store.write() as giving:
@@ -1278,6 +1322,27 @@ def _run(args, say) -> int:
         return 1
 
     roots = selection.roots(store_files.home())
+
+    # ------------------------------------------------------------- is this a run continuing
+    #
+    # A RESUME FINISHES THE RUN IT NAMES, so it reads with that run's engine and stale choice, whatever
+    # this command line says: a free run resumed without `--engine` would buy every free match.
+    prior: dict = {}
+    if getattr(args, "run_dir", None):
+        # The run is opened again below, where a failure is said.
+        with contextlib.suppress(runs.RunError, OSError, ValueError):
+            prior = runs.open_run(args.run_dir).manifest
+    # Places whose send got no reply: they may be bought already, so no resume sends them while their
+    # claim is held.
+    unconfirmed = set() if args.force_resubmit else set(prior.get("unconfirmed") or [])
+    resumed = bool(
+        not args.force_resubmit
+        and not prior.get("collected")
+        and (_out_ids(prior.get("batch_ids") or [], prior) or unconfirmed)
+    )
+    prior_flags = (prior.get("flags") or {}) if resumed else {}
+    reidentify = bool(args.reidentify_stale or prior_flags.get("reidentify_stale"))
+
     # ONE SNAPSHOT FOR THE FILTER, and a second after the hash pass for the cache, deliberately:
     # the cache consult must see the store as it is when the send list is decided.
     try:
@@ -1296,6 +1361,13 @@ def _run(args, say) -> int:
     except selection_mod.SelectionError as exc:
         say(f"refused: {exc}")
         return 1
+
+    if resumed:
+        # BEFORE THE EMPTY TEST: a selection by state can hold none of the run's cards once it saved them.
+        mine = _run_captures(
+            prior.get("sent_cards") or {}, captures, store.read().inventory, getattr(args, "variant", None)
+        )
+        captures, scanned = captures + mine, scanned + len(mine)
 
     if not captures:
         try:
@@ -1341,25 +1413,6 @@ def _run(args, say) -> int:
             item.error = f"{item.capture.photo}: {exc}"
             item.status = "unreadable"
             item.stage = STAGE_UNREADABLE
-
-    # ------------------------------------------------------------- is this a run continuing
-    #
-    # A RESUME FINISHES THE RUN IT NAMES, so it reads with that run's engine and stale choice, whatever
-    # this command line says: a free run resumed without `--engine` would buy every free match.
-    prior: dict = {}
-    if getattr(args, "run_dir", None):
-        # The run is opened again below, where a failure is said.
-        with contextlib.suppress(runs.RunError, OSError, ValueError):
-            prior = runs.open_run(args.run_dir).manifest
-    # Places whose send got no reply: they may be bought already, so no resume sends them.
-    unconfirmed = set() if args.force_resubmit else set(prior.get("unconfirmed") or [])
-    resumed = bool(
-        not args.force_resubmit
-        and not prior.get("collected")
-        and (_out_ids(prior.get("batch_ids") or [], prior) or unconfirmed)
-    )
-    prior_flags = (prior.get("flags") or {}) if resumed else {}
-    reidentify = bool(args.reidentify_stale or prior_flags.get("reidentify_stale"))
 
     # ------------------------------------------------------------------ consult the cache
     snapshot = store.read()
@@ -1797,26 +1850,28 @@ def _run(args, say) -> int:
             if prior.get("submitted") is None or item.key in prior["submitted"]
         }
         own = _same_cards(items, sent_before)
-    if resumed:
-        # A CARD OF THIS RUN THAT STILL WAITS FOR ITS ANSWER MUST BE IN THE SELECTION, or the run would
-        # close without writing what was paid for it.
-        left_out: List[str] = []
-        for key, record in sent_before.items():
-            if key in own or not record.get("cid"):
-                continue
-            for there in snapshot.inventory.cards.where(cid=record["cid"]):
-                if there.capture_id == record["capture_id"] and there.state == master.CAPTURED:
-                    left_out.append(there.key)
-        if left_out:
-            say(f"refused: this selection leaves out {len(left_out)} card(s) of the run being resumed: "
-                f"{', '.join(sorted(left_out, key=submissions.by_position))}. Resume with a selection that holds them.")
-            return 1
+    if resumed and unconfirmed:
+        # A PLACE STOPS BEING UNCONFIRMED when the store has its answer, or when the operator released
+        # the claim that held it: they checked the console, and this resume may send it.
+        name = Path(args.run_dir).name
+        released = {
+            key
+            for sub in snapshot.submissions.entries.where(state=submissions.STATE_RELEASED)
+            if sub.run == name and sub.released_by == submissions.BY_OPERATOR
+            for key in sub.keys
+        }
+        released -= {key for sub in snapshot.submissions.live() if sub.run == name for key in sub.keys}
+        unconfirmed = {
+            key for key in unconfirmed
+            if key not in own or not (own[key].cached or {key, own[key].key} & released)
+        }
     unsure_items = [own[key] for key in sorted(unconfirmed) if key in own]
     unsure = {id(item) for item in unsure_items}
     to_send = [item for item in to_send if id(item) not in unsure]
     if unsure_items:
         say(f"send not confirmed: {len(unsure_items)} card(s) from an earlier send stay held and are not "
-            f"sent again. Release the claim on #/runs after checking the Anthropic console.")
+            f"sent again. When this run has ended, check the Anthropic console, release the claim on #/runs "
+            f"and resume once more to send them.")
     candidates = {item.key: item.photo_sha256 for item in to_send + unsure_items}
     if candidates:
         with store.write() as claiming:
@@ -1950,6 +2005,8 @@ def _run(args, say) -> int:
     # learn a run's own keys.
     # A resume keeps the first send's record: it names the cards this run is over.
     free_answers: Dict[int, batch.Outcome] = {}
+    # Each card's place as the claim names it, taken before a resume renames it to the place it was sent as.
+    claimed_as = {id(item): item.key for item in items}
     if not resumed:
         run_dir.set(
             submitted=sorted(item.key for item in to_send + unsure_items),
@@ -1959,6 +2016,7 @@ def _run(args, say) -> int:
             batches_before=len(run_dir.batch_ids),
         )
     else:
+        run_dir.set(unconfirmed=sorted(unconfirmed))
         mine = {id(i) for i in own.values()}
         others = [i for i in items if i.stage == STAGE_PENDING and id(i) not in mine]
         for item in others:
@@ -2038,21 +2096,24 @@ def _run(args, say) -> int:
     def out_now() -> List[str]:
         return _out_ids(run_dir.batch_ids, run_dir.manifest)
 
-    def note_unconfirmed(cards, exc: batch.UnconfirmedSend) -> None:
+    def under() -> str:
+        return f" under {claim.receipt}" if claim is not None else ""
+
+    def note_unconfirmed(cards, exc: batch.UnconfirmedSend) -> List[Item]:
         out = [i for i in cards if _custom_id(i.key) in set(exc.custom_ids)]
         unconfirmed.update(i.key for i in out)
         unsure.update(id(i) for i in out)
         run_dir.set(unconfirmed=sorted(unconfirmed))
         reopen()
         say(f"send not confirmed: {exc}")
-        say(
-            f"                  The service may have taken {len(out)} card(s), so they stay held"
-            + (f" under {claim.receipt}" if claim is not None else "")
-            + ". Check the Anthropic console for the batch, then release the claim on #/runs to send them again."
-        )
+        return out
 
-    def send(cards) -> bool:
-        """The first paid read of `cards`. False where the press stops here."""
+    def may_be_bought() -> List[str]:
+        return [claimed_as[id(i)] for i in items if id(i) in unsure]
+
+    def send(cards, read_free: Sequence[Item] = ()) -> bool:
+        """The first paid read of `cards`. False where the press stops here. `read_free` holds the
+        cards the free reader answered beside them, which no save has written yet."""
         nonlocal usage_in, usage_out
         note_sent(cards)
         try:
@@ -2062,11 +2123,29 @@ def _run(args, say) -> int:
                 on_submit=note_batch,
             )
         except batch.UnconfirmedSend as exc:
-            note_unconfirmed(cards, exc)
+            out = note_unconfirmed(cards, exc)
+            never = [i for i in cards if _custom_id(i.key) in set(exc.never_sent)]
+            waiting = 0
+            if claim is not None:
+                # WHAT WAS NEVER BOUGHT IS LET GO: a card never sent, or read free here.
+                with store.write() as narrowing:
+                    narrowing.submissions.drop_keys(
+                        [claimed_as[id(i)] for i in [*never, *read_free]], receipt=claim.receipt
+                    )
+                    waiting = len(narrowing.submissions.get(claim.receipt).key_set - set(may_be_bought()))
+            say(f"                  The service may have taken {len(out)} card(s), so they stay held{under()}.")
+            if waiting:
+                say(f"                  {waiting} more card(s) under that claim were sent and are not saved yet. "
+                    f"Resume first with --run-dir {run_dir.directory}: it saves them and lets them go. "
+                    f"Releasing the claim before that lets a press pay for them again.")
+            if never:
+                say(f"                  {len(never)} card(s) were never sent. A resume sends them.")
+            say("                  Check the Anthropic console for the batch, then release the claim on #/runs "
+                "to send again those that may have been taken.")
             return False
         except batch.BatchError as exc:
             say(f"identification did not {'finish' if out_now() else 'run'}: {exc}")
-            _give_back_unspent(claim, run_dir, store, say)
+            _give_back_unspent(claim, run_dir, store, say, may_be_bought())
             return False
         _apply(items_by_key, result)
         usage_in += result.usage.input_tokens
@@ -2100,7 +2179,7 @@ def _run(args, say) -> int:
                 )
             except batch.BatchError as exc:
                 say(f"reattach failed: {exc}")
-                _give_back_unspent(claim, run_dir, store, say)
+                _give_back_unspent(claim, run_dir, store, say, may_be_bought())
                 return 1
             for custom in result.outcomes:
                 if custom in items_by_key and not items_by_key[custom].cached:
@@ -2135,12 +2214,14 @@ def _run(args, say) -> int:
             say("send not confirmed: this run's send got no reply, so there is nothing to collect. "
                 "Check the Anthropic console for the batch, then release the claim on #/runs.")
             return 1
+        read_free = []
         for item in unsent:
             found = free_answers.get(id(item))
             if found is not None:
                 _apply({found.custom_id: item}, batch.BatchRun(outcomes={found.custom_id: found}))
+                read_free.append(item)
         rest = [i for i in unsent if i.identification is None]
-        if rest and not send(rest):
+        if rest and not send(rest, read_free):
             return 1
     elif to_send and free:
         # THE FREE READ WAS TAKEN IN THE PREFLIGHT, over the selection before the claim could
@@ -2167,7 +2248,7 @@ def _run(args, say) -> int:
         for item in second:
             if item.unread is not None:
                 say(f"                {item.key}: {item.unread.code} - {item.unread.detail}")
-        if second and not send(second):
+        if second and not send(second, [i for i in to_send if i.identification is not None]):
             return 1
     elif to_send and not send(to_send):
         return 1
@@ -2225,7 +2306,14 @@ def _run(args, say) -> int:
         try:
             result = batch.run_batch(requests, log=say, on_submit=note_retry)
         except batch.UnconfirmedSend as exc:
-            note_unconfirmed(sending, exc)
+            out = note_unconfirmed(sending, exc)
+            answered_first = sum(1 for i in out if i.identification is not None)
+            if answered_first:
+                say(f"                  The service may have taken and billed the retry of {answered_first} card(s) "
+                    f"that already have an answer. That answer is kept, and a new press does not send them again.")
+            if answered_first < len(out):
+                say(f"                  The service may have taken {len(out) - answered_first} card(s) that have "
+                    f"no answer, so they stay held{under()}.")
             if len(run_dir.batch_ids) > rounds:
                 still_out = [i for i in sending if id(i) not in unsure]
             break
@@ -2265,6 +2353,7 @@ def _run(args, say) -> int:
         banked: List[Item] = []
         lost: Dict[str, Optional[dict]] = dict(gone)
         keep: set = set()
+        held_unsure: Dict[str, Item] = {}  # no reply and no answer, by the place each was sent as
         for item in items:
             if item.stage == STAGE_OTHER:
                 continue
@@ -2273,10 +2362,14 @@ def _run(args, say) -> int:
                 if item.stage != STAGE_HELD:
                     lost[sent_as] = item.identification
                 continue
-            if id(item) in out_ids or id(item) in unsure:
+            # AN ANSWER THAT IS SAVED IS NOT HELD, even where its retry got no reply (D174).
+            waiting = id(item) in unsure and item.identification is None
+            if waiting:
+                held_unsure[sent_as] = item
+            if waiting or id(item) in out_ids:
+                # A card whose answer is still out, or whose send got no reply, is not a failed read.
                 keep.add(item.key)
-            # A card whose answer is still out, or whose send got no reply, is not a failed read.
-            if id(item) not in out_ids and (id(item) not in unsure or item.identification is not None):
+            else:
                 banked.append(item)
 
         # --------------------------------------------------------------------------- record
@@ -2339,6 +2432,17 @@ def _run(args, say) -> int:
         paid_for_gone = {key: answer for key, answer in lost.items() if answer is not None}
         if paid_for_gone:
             payload["no_card"] = paid_for_gone
+        if resumed:
+            # WHAT AN EARLIER SAVE OF THIS RUN WROTE STAYS. A resume's selection may no longer hold a card
+            # that save wrote without sending it (a cache hit, an empty slot), and the join reads `cards`.
+            saved = (store_files.read_json(run_dir.path(runs.IDENTIFICATIONS)) or {}).get("cards") or {}
+            written = {card["photo_sha256"] for card in payload["cards"].values()}
+            for card in saved.values():
+                digest = card.get("photo_sha256")
+                if not digest or digest in written:
+                    continue
+                for there in writable.inventory.cards.where(cid=digest):
+                    payload["cards"].setdefault(there.key, {**card, "box": there.box, "index": there.index})
         run_dir.write_identifications(payload)
 
         for item in banked:
@@ -2475,7 +2579,10 @@ def _run(args, say) -> int:
             if freed is not None:
                 released_keys = len(freed.keys)
 
-    if not still_out:
+    if unconfirmed:
+        run_dir.set(unconfirmed=sorted(held_unsure))
+    left_open = bool(still_out or held_unsure)
+    if not left_open:
         run_dir.set(collected=True)
 
     # ------------------------------------------------------------------------ join, then report
@@ -2484,8 +2591,8 @@ def _run(args, say) -> int:
     # and a join that cannot run (no export, a refusal) costs nothing but the next step. The report below reads
     # the queues back after it: the outcomes "wait in review" and "main queue" are the join's, so they are said
     # from what the store holds, and "held until join" when it did not run.
-    nothing = not still_out and _nothing_to_join(run_dir)  # a run of retired empty slots has no card to join and no export to fetch
-    if still_out:
+    nothing = not left_open and _nothing_to_join(run_dir)  # a run of retired empty slots has no card to join and no export to fetch
+    if left_open:
         not_joined: Optional[str] = "some cards are still out"
     else:
         not_joined = None if nothing else _join_now(run_dir, say)
@@ -2566,8 +2673,8 @@ def _run(args, say) -> int:
             say(f"                  {item.key} {item.status}: {item.error}")
         say(f"                  in the store now: {held_card_where(failed)}")
     for key in sorted(lost, key=submissions.by_position):
-        say(f"no card         {key}: this card was removed or replaced after it was read for this run, "
-            f"so nothing was written for it")
+        say(f"no card         the card sent as {key} was removed or replaced after it was read for this "
+            f"run, so nothing was written for it")
     if claim is not None:
         # THE WORK, NOT THE OUTCOME. A guard whose figures are never printed is a guard nobody
         # can tell is armed — the addendum to the hash-first PR records deleting its gate and
@@ -2580,6 +2687,13 @@ def _run(args, say) -> int:
             f"{', '.join(sorted((i.key for i in still_out), key=submissions.by_position))}. "
             f"They stay held and this run stays open.")
         say(f"                  Resume with --run-dir {run_dir.directory}")
+    if held_unsure:
+        say(f"not confirmed   {len(held_unsure)} card(s) have no answer and may have been taken by the service: "
+            f"{', '.join(sorted((i.key for i in held_unsure.values()), key=submissions.by_position))}. "
+            f"They stay held and this run stays open.")
+        say(f"                  {'Resume first. Then check' if still_out else 'Check'} the Anthropic console, "
+            f"release the claim on #/runs, and resume with --run-dir {run_dir.directory} to send them.")
+    if left_open:
         return 1
     if nothing:
         say("nothing to join  every card in this run was retired as an empty slot, so no export was fetched and the run has no join to wait for.")
