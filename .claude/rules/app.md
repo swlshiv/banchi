@@ -5,9 +5,13 @@ paths:
 
 # The front end
 
-Vite + React 19 + TypeScript over the capture server and nothing else, save one Bluetooth link to the dispenser (D316 (A Capture button starts and stops the dispenser)). No pipeline logic in the
-browser. No second store. No auth. `app/src/server.ts` is the only client-call file.
-`app/src/types.ts` is the only wire-shape file.
+Vite + React 19 + TypeScript. The app gets its data from the capture server. It also drives one Bluetooth dispenser
+(D316 (A Capture button starts and stops the dispenser)) and hotlinks stock photos (D301, stock photos are hotlinked).
+Do not add pipeline logic to the browser. `app/src/readiness.ts` copies
+`pipeline/decisions.py` `Decisions`'s `blocking`, and `make readiness-agreement` holds the two equal.
+`app/src/Pricing.tsx` `bucketAt` copies `pipeline/pricing.py` `is_listable`, and no check holds those two equal.
+No second store. No auth. `app/src/server.ts` is the only client-call file.
+Wire shapes live in `app/src/types.ts`, and a few answer shapes sit beside their call in `app/src/server.ts`.
 
 ## The screens
 
@@ -31,11 +35,15 @@ it. `#/fulfillment` is the Fulfiller's whole product, with no shell (D5, two per
 
 ## The design system
 
-`app/src/tokens.css` is the only file in `app/` that names a color. `app/src/kit/markPalettes.ts`
-is the one exception (D102, mark palette). It is generated, never hand-edited. Every token is `--bn-*`.
+`app/src/tokens.css` is the one home of the semantic palette. Overlay alphas, the mark, demo art and the pre-load
+`theme-color` are literals where they are used. The `raw color` row of `make docs-audit` refuses a hex in
+`app/src/*.css`, `tokens.css` excepted. It does not read `app/src/kit/*.css`.
+`app/src/kit/markPalettes.ts` holds the mark's palettes (D102, mark palette).
+It is generated, never hand-edited. Every token is `--bn-*`.
 The legacy aliases at the foot of tokens.css are dead. A new rule may not read one.
 
-- **Both themes are real.** A screen not looked at in dark is not verified. The `raw color` row of `make docs-audit` reads for hex literals.
+- **Every theme is real.** `app/src/deviceMemory.ts` `THEMES` lists four: Light, Dark, Abyssal Bloom and Carnival
+  Midway. A screen not looked at in each one is not verified.
 - **Type has three roles.** `--bn-font-display` (Manrope, headings), `--bn-font-ui` (Inter),
   `--bn-font-mono` (JetBrains Mono, machine strings only: SKUs, run names, reason codes, key caps,
   card numbers). Tables use Inter tabular-nums. Money uses `.bn-money` (D221, money stays mono), asserted by
@@ -58,8 +66,8 @@ The legacy aliases at the foot of tokens.css are dead. A new rule may not read o
 - **Nothing on screen moves unless the person moved it** (D313 (Nothing on screen moves unless the person moved it)). A loading area holds its
   loaded size from the first paint, by construction and never by a tuned pixel. `app/tests/stability.spec.ts`
   asserts it, one row per case, over every nav screen read from `ROUTES`, plus the Fulfiller's.
-- **One left edge, and only width varies** (D197, a page is anchored to the shell inset). `.bn-page` margin is `0`.
-  `app/tests/page-edge.spec.ts` asserts it.
+- **One left edge and one page width** (D272, one page width). `.bn-page` margin is `0` (D197, a page is anchored to
+  the shell inset), and a `<Page>` ignores `--bn-page-max`. `app/tests/page-edge.spec.ts` asserts the edge.
 - **Same-role stacked buttons share a width** (D195, same-role buttons share a width). `app/tests/button-stack.spec.ts` asserts it.
 - **Three silent motion rules.** A component's own `transition` replaces the floor's, so name every animated
   property. `background-image` cannot animate, so use an inset `box-shadow`. The press dip is `translate`.
@@ -74,14 +82,15 @@ Fulfiller's. The shell has these parts:
 
 - A sidebar that folds to a rail (⌘.), a top bar and bottom tab bar on phones.
 - A command palette (⌘K, the only way to `#/gallery`), `,` then a letter to jump, ⌘←/⌘→ to step the workflow ring.
-- A keyboard sheet on `?`. A new key binding is not done until it is in `SHORTCUTS` (`app/src/App.tsx`).
+- A keyboard sheet on `?`. A screen's key goes in its `ROUTES` row's `keys`, and an app-wide key in
+  `ANYWHERE_KEYS` (`app/src/App.tsx`).
 - An error boundary per route. The Fulfiller's `plain` variant offers one button and no error text.
 - A toast stack, an offline banner and the document title.
 
 ## Verifying a screen
 
 - `cd app && npx tsc --noEmit` prints nothing.
-- Look at it at 1440 and 820, in both themes. Look at 390 only on an owner phone report.
+- Look at it at 1440 and 820, in all four themes. Look at 390 only on an owner phone report.
   The specs that assert phone layout are off by the owner's word: DEBT77 (every phone-width spec is off). One switch turns them back on:
   `PHONE_SPECS_ON` in `app/tests/phoneSwitch.ts`.
 - Anything a thumb presses is 40px or more.

@@ -71,6 +71,17 @@ const STANDS_MS = 24 * 60 * 60 * 1000
  *  same answer, so the card offers no retry for it. */
 const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refused', 'tcg_write_unreadable', 'tcg_session_expired', 'tcg_unreachable', 'step_timed_out', 'unreachable'])
 
+/** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
+ *  failure (D313): a bar still loading draws it too. It also carries a mark-down check's result, under that result's
+ *  classes. The demo has no send status, and no place for one. */
+export function UnreadSlot({ children, className = 'send-unread' }: { readonly children?: ReactNode; readonly className?: string }) {
+  return IS_DEMO ? null : (
+    <div className={className} role="status">
+      {children}
+    </div>
+  )
+}
+
 /** One sentence for why a press was refused, in owner words. The server's own text sits behind
  *  "What the server said" (D196, D269). */
 export function refusalTitle(code: string, data?: unknown, noAnswer = false, download = false): string {
@@ -259,7 +270,7 @@ function OwedCell({ current, states }: { readonly current: string; readonly stat
 }
 
 /** AN ANSWER THAT SURVIVES THE ENTRY'S LEAVING THE OWED LIST: only a settled 2xx one. `sent` (accepted) and `matches` (the server read the listing and sent nothing) are
- *  true whatever the re-read says. `failed` (a refusal or a 5xx that may have committed), `nosession` (a refusal) and `onway` (a refusal that the take-off is already
+ *  true whatever the re-read says. `failed` (a refusal), `unconfirmed` (no answer, or a 5xx that may have committed), `nosession` (a refusal) and `onway` (a refusal that the take-off is already
  *  outstanding; the re-read dropping it is the check the line promised) are claims about an owed entry, so they go with it. */
 const settledAnswer = (answer: TakeOffOutcome | undefined): boolean => answer?.view === 'sent' || answer?.view === 'matches'
 
@@ -763,7 +774,7 @@ function MovesList({ moves }: { readonly moves: readonly LiveMove[] }) {
   if (new Set(moves.map((move) => Number(move.price))).size < 2) return null
   const total = count(moves.reduce((sum, move) => sum + move.copies, 0), 'Live Copy', 'Live Copies')
   return (
-    <Notice tone="info" compact className="send-moves" title="Live copies this press moves to their new price.">
+    <Notice tone="info" compact className="send-moves send-live-moves" title="Live copies this press moves to their new price.">
       <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
         {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES: "Show" and "Hide" differ in width, so a panel title beside it could wrap
             in one state and not the other, and the bar would change height as the list opened. The other state is a hidden span. */}
@@ -1507,24 +1518,21 @@ export function SendCard({
         <Button variant="quiet" icon="refresh" className="send-door" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
           Refresh
         </Button>
-        {/* ALWAYS MOUNTED, empty until a read fails, so its place is decided before any failure (D313). */}
-        {IS_DEMO ? null : (
-          <div className={unread ? 'send-unread' : markdownCheckClass(check.outcome)} role="status">
-            {unread ? (
-              <>
-                <Icon name="alert" size={16} />
-                <span id={unreadId} className="send-why">
-                  Could not read your last sends, so Send is off.
-                </span>
-                <Button size="sm" icon="refresh" busy={rereading} disabled={rereading} onClick={() => void reread()}>
-                  Try Again
-                </Button>
-              </>
-            ) : (
-              <MarkdownCheckEnd check={check} />
-            )}
-          </div>
-        )}
+        <UnreadSlot className={unread ? 'send-unread' : markdownCheckClass(check.outcome)}>
+          {unread ? (
+            <>
+              <Icon name="alert" size={16} />
+              <span id={unreadId} className="send-why">
+                Could not read your last sends, so Send is off.
+              </span>
+              <Button size="sm" icon="refresh" busy={rereading} disabled={rereading} onClick={() => void reread()}>
+                Try Again
+              </Button>
+            </>
+          ) : (
+            <MarkdownCheckEnd check={check} />
+          )}
+        </UnreadSlot>
       </div>
 
       {/* FIRST OF THE CARD'S NOTICES, so a receipt or a refusal that comes and goes draws under it and the line never moves. */}

@@ -759,7 +759,7 @@ def _own_prices(directory: Path, read_at: str, skus) -> Dict[str, set]:
 
 
 def _apply(args, say) -> int:
-    report = {"wrote": False, "refused": [], "closed": None}
+    report = {"wrote": False, "refused": [], "closed": None, "moved": False}
     try:
         return _apply_rows(args, say, report)
     finally:
@@ -985,6 +985,7 @@ def _apply_rows(args, say, report: dict) -> int:
     if offered_revision:
         current = corpus.revision()
         if current and offered_revision != current:
+            report["moved"] = True
             say("")
             say("REFUSED — the pricing file changed since this was read: another tab, another")
             say("command, or an edit on disk. Nothing is written. Re-read and try again.")
@@ -1043,6 +1044,7 @@ def _apply_rows(args, say, report: dict) -> int:
         if offered_revision:
             current = corpus.revision()
             if current and offered_revision != current:
+                report["moved"] = True
                 say("")
                 say("REFUSED — the pricing file changed since this was read: another tab, "
                     "another command, or an edit on disk. Nothing is written. Re-read and "

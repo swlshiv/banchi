@@ -3022,6 +3022,9 @@ span.pricing-thumb { cursor: default; }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
 .send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-snug); }
 .send-unread > .bn-btn { flex: none; }
+@container bn-page (max-width: 899px) {
+  .send-act .send-unread { flex-basis: 100%; }
+}
 
 /* Pricing.css. The read view's says line and its send failure share one reserved line: every state in
    one grid cell, only the current one drawn (the OwedCell pattern). */
@@ -3192,6 +3195,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   var T_FILE = 'Nothing was sent. Banchi did not confirm the file.'
   var T_MAYBE = 'TCGplayer may have taken these prices. Check what is live before you send again.'
   var T_UNKNOWN = 'TCGplayer did not confirm these prices. Do not send them again. Banchi checks after the wait.'
+  var T_UNCHECKED = 'TCGplayer did not confirm these prices, and Banchi could not check. Do not send them again.'
   var T_ROLLED = 'TCGplayer turned the send away, and Banchi rolled the upload back. Check the Staged list before you send again.'
 
   function cap(mark, who, text, tags) {
@@ -3273,14 +3277,21 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       rest: function () { return barNew({ link: true }) },
       now: function () { return '<div class="mk-toastwrap">' + barNew({ link: true }) +
         '<div class="mk-lane"><div class="bn-toast bn-toast-ok mk-new" role="status">' + icon('check').replace('class="bn-icon"', 'class="bn-icon bn-toast-icon"') +
-        '<div class="bn-toast-text"><div class="bn-toast-title">2 prices are live</div><div class="bn-toast-body">Banchi checks TCGplayer again after the wait.</div></div></div></div></div>' } },
+        '<div class="bn-toast-text"><div class="bn-toast-title">The prices in that send are live</div><div class="bn-toast-body">Banchi checks TCGplayer again after the wait.</div></div></div></div></div>' } },
     { id: 'unconfirmed', tab: 'Read view: unconfirmed', head: 'Read view: TCGplayer did not confirm these prices',
-      why: 'The server answered send_unknown, or the check found the send still unconfirmed. These are today\u2019s words. Send is now held too.',
+      why: 'The server answered send_unknown, or the check found the send still unconfirmed. These are today\u2019s words. Send is now held, and the one control checks.',
       todayText: 'The words are right. Send stays on.', todayTags: ['Send stays on'],
       today: function () { return barToday({ title: T_UNKNOWN, code: 'send_unknown', link: true }) },
-      newText: 'Same words, Send off.', newTags: ['reserved line', 'Send held'],
+      newText: 'Same words, Send off. The control cannot send.', newTags: ['reserved line', 'Check What Is Live', 'Send held'],
       rest: function () { return barNew({}) },
-      now: function () { return barNew({ title: T_UNKNOWN, tone: 'warn', code: 'send_unknown', held: true, link: true }) } },
+      now: function () { return barNew({ title: T_UNKNOWN, code: 'send_unknown', action: 'Check What Is Live', held: true, link: true }) } },
+    { id: 'unconfirmed-unchecked', tab: 'Read view: unconfirmed, check failed', head: 'Read view: unconfirmed, and the check did not go through',
+      why: 'The check after the wait failed, or the sends could not be read. The words stop saying that Banchi checks after the wait.',
+      todayText: 'No such state.', todayTags: ['nothing to show'],
+      today: function () { return barToday({ title: T_UNKNOWN, code: 'send_unknown', link: true }) },
+      newText: 'Says it could not check. Send stays off.', newTags: ['could not check', 'Check What Is Live', 'Send held'],
+      rest: function () { return barNew({}) },
+      now: function () { return barNew({ title: T_UNCHECKED, code: 'send_unknown', action: 'Check What Is Live', held: true, link: true }) } },
     { id: 'rolled-back', tab: 'Read view: rolled back', head: 'Read view: TCGplayer turned the send away',
       why: 'send_rolled_back. The upload reached Staged, so today\u2019s words leave out the one thing to do. These are the Send card\u2019s own words for the same code, and the longest the line holds.',
       todayText: 'It says nothing about the Staged list.', todayTags: ['Staged list not named'],

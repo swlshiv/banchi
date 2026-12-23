@@ -6001,6 +6001,7 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
         # EACH REFUSED ROW AS DATA, and why nothing may be written over a closed read.
         "refused": report.get("refused") or [],
         "closed": report.get("closed"),
+        "moved": bool(report.get("moved")),
         "console": console,
         "stamp": stamp,
         # THE NEW DIGEST, SO THE SCREEN CAN ADOPT IT. `apply --write` moves the corpus behind

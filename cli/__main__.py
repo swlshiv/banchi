@@ -316,12 +316,14 @@ def build_parser() -> argparse.ArgumentParser:
         "session",
         help="refresh TCGPLAYER_STORE_COOKIE in .env from the Chrome you signed in to TCGplayer with. Writes by default.",
     )
-    session.add_argument(
+    # ONE SOURCE OR THE OTHER: the clipboard has no profile, so the pair is refused.
+    session_source = session.add_mutually_exclusive_group()
+    session_source.add_argument(
         "--profile",
         default="",
         help="the Chrome profile to read, by folder or display name. Needed only when two profiles are signed in.",
     )
-    session.add_argument(
+    session_source.add_argument(
         "--clipboard",
         action="store_true",
         help="read a copied Cookie header from the clipboard instead of Chrome.",

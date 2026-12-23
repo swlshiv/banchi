@@ -76,7 +76,7 @@
 }
 /* A phone's bar is fixed to the bottom, so there the empty line takes no room. */
 @media (max-width: 639px) {
-  .pricing-says-slot:not(:has(.pricing-send-trouble)) { display: none; }
+  .pricing-says-slot:not(:has(.pricing-send-trouble, .pricing-line-trouble)) { display: none; }
 }
 
 /* ---- the rule line (Q5) -------------------------------------------------------------------- */

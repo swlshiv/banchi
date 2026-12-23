@@ -2,7 +2,6 @@
 
 ## Already planned, and what it needs
 
-- Auto-remove an empty last section on leaving the box: built, D10 (inventory positions) holds the rule.
 - Ask for a new section after more than 10 cards and a pause. It calls `doSection`, so idea 4 comes first. The line has its own reserved place (D313, nothing moves unless moved).
 
 ## Ideas, by harm over effort
@@ -15,11 +14,9 @@ Each test fails on the code above.
 4. **`S` and `C` do not wait for each other.** `doSection` does not await `applyTail`, and `doCapture` does not await `sectionInFlightRef`. While dealing, frames queued behind a slow save can be filed after a later divider. Timing is unproven. Fix, Capture: each awaits the other's promise. Departs from: nothing. Test: hold the capture answer, press `S`, expect no section request until it answers.
 5. **A refused or dropped capture is quiet.** Manual presses during a save do nothing. Motion drops show only in the Tuning disclosure, and `switchTrigger` zeroes them. Fix, Capture: a warn line for `swallowedTotal` that stays until dismissed, and `shutterNote` for a manual refusal. Departs from: the count is hidden. Test: drop one motion fire, pause and resume, expect the count.
 6. **A closed order reads "every copy pulled".** `app/src/OrdersShipStage.tsx` shows it for any order that is not open, shipped with nothing pulled included. Fix, Shipping: use `copiesOwedOf` from `app/src/orderBuyers.ts`. Departs from: nothing. Test: a shipped order with no pull shows the owed count.
-7. **Withdrawn: a sale or retirement outside an order stays listed.** D100 (never delete to lower a price) already rules it: a sale in the app never lowers TCGplayer, a session clears the excess on request, and no screen is built for it. The `master_set` pull is the one exception.
 8. **The divider's undo lives in memory.** After a reload `U` deletes a card instead. After `S`, `C`, `U`, a second `U` deletes an earlier card and leaves the divider. Fix, Capture: a "Remove empty section" control drawn from the store whenever the last section is empty, over `store/master.py` `Inventory`'s `close_section`. Departs from: `U` is the only way (D10). Test: press `S`, reload, expect the control, and the card count unchanged after it.
 9. **A skipped or doubled card shows nowhere.** The `S` receipt names the new section only. Fix, Capture: it also says how many cards the closed section holds, so the person can count the plastic section. Departs from: nothing. Test: three captures, `S`, expect the count of three.
 10. **Enter on a box number takes a partial match.** With no box 4, typing `4` can take box 14 (`takeBoxEntry`, `boxTop`). Fix, Capture: a number takes `boxExact`, else `createOfferedBox`. Departs from: Enter takes the top row. Test: boxes 1 and 14, type `4`, Enter, expect no switch to 14.
-11. **A stale screen can sell the neighbor.** The `/sold` and `/retire` routes take box and index only. After a mid-box delete elsewhere that names another card. Fix, server: check `capture_id`, as `POST /orders/pull` does. Departs from: nothing. Test, harness T7: a shifted box, expect a refusal.
 12. **The Fulfiller's undo dies on reload.** the Fulfillment screen's sales list in `app/src/Fulfillment.tsx` is screen state, and `docs/specs/undo.md` says the newest sale keeps Undo. Fix: keep it in `sessionStorage`, with its roster row. A `sale_built_on` answer also stops saying to press again. Test: sell, reload, expect Undo.
 13. **An order canceled after the pull has no put-back list.** The card stays marked sold and in the person's hand or box. Fix, Orders: a "Put back" row on a canceled order with pulls, over `undoPull`. Test: cancel a pulled order, expect the row.
 14. **One Recent tile press deletes many cards.** The count on the tile is the designed guard (D10, `docs/DESIGN.md`). Fix without a dialog: the receipt from `undoNote` says which cards to shoot again. Departs from: "Undone" only. Test: undo three, expect the three named.
@@ -32,7 +29,6 @@ Each test fails on the code above.
 - Orders walk keys sell at once, and only the newest sale keeps Undo in its row.
 - On Inventory, Undo replaces Mark Sold in place, so a double tap reverses the sale (D57 names this).
 - Two devices into one box interleave positions with no warning. Not run.
-- `docs/specs/undo.md` says no server enforces a time limit. `_open_sitting` does.
 
 ## Open picks
 

@@ -20,6 +20,7 @@ Add a hash to the file. `#s=<state>` shows one state. With no `s`, all states sh
 | `checking` | Read view: Check What Is Live is running |
 | `checked` | Read view: the check found these prices live |
 | `unconfirmed` | Read view: `send_unknown` |
+| `unconfirmed-unchecked` | Read view: `send_unknown`, the check or the read failed |
 | `rolled-back` | Read view: `send_rolled_back` |
 | `idle` | At rest |
 
@@ -39,11 +40,13 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
    the server's words for this read are not offered. A compact notice with "What the server said"
    does not fit that row at 820. At 1440 two doors stand between Send and its reason. "Try Again"
    reads the sends only. "Refresh" beside it also checks what is live. Pick: the line.
-2. **The line's box is always mounted and empty.** `flex: 1 1 18rem`, one control high. A press
-   label too long to leave 18rem sends the empty box to its own row from the first paint.
-   Gain: the failed read can never add a row. Loss: with such a label the bar shows an empty row.
-   "Deal with your last send first." is such a case at 820, and the row then arrives with that
-   reason. Pick: mounted.
+2. **The line's box is always mounted and empty.** `flex: 1 1 18rem`, one control high. The bar
+   that is still loading draws it too (`UnreadSlot`, `app/src/SendCard.tsx`). Where the doors sit
+   behind More (a page column of 899px or less) the box has its own row whatever the press says.
+   Gain: neither a failed read nor the worklist landing adds a row. Loss: at that width the bar
+   shows an empty row under the press. Pick: mounted.
+   From 640px to a page column of 899px the box is the small control's height and the moves panel
+   under it has a thinner edge, so the worklist's first row stays in view.
 3. **The kept state keeps everything already drawn.** The old receipt stays. "Deal with your last
    send first." stays too, because removing it would move the doors. Both reasons are true.
 4. **The read view gets one line of its own for the says text and every failure**, above the
@@ -64,19 +67,33 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
    again."** The button is "Check What Is Live", the name D273 gives that press. It runs
    `app/src/liveCheck.ts` `run`, which checks and then reads the sends again. It never sends.
    Send is off.
-8. **`send_unknown` keeps today's words and now holds Send too.** It is a 409, and it is not a
-   refusal that wrote nothing.
+8. **`send_unknown` keeps today's words, holds Send too, and has "Check What Is Live".** It is a
+   409, and it is not a refusal that wrote nothing. With no control, a failed check left no way on.
+   After a failed check or a failed read of the sends it says "TCGplayer did not confirm these
+   prices, and Banchi could not check. Do not send them again.", since no check may follow. While a
+   check runs it says only "TCGplayer did not confirm these prices. Do not send them again."
+   The lead confirms the "Check What Is Live" button under `send_unknown`, although the table
+   below does not have it: without it the state is a dead end. "Banchi checks after the wait." is
+   said only when a check is due (`app/src/liveCheck.ts` `checkDue`); with none due the line ends
+   at "Do not send them again."
 9. **`send_rolled_back` takes the Send card's sentence.** Today's default does not name the Staged
    list (D273, "A rollback is not proof"). This is a fourth title the brief does not list. Share
    `refusalTitle`, do not copy it.
 10. **Buttons read "Try Again".** The kit's `Retry` default is "Try again", so pass `retryLabel`.
     `FailureNotice` does not pass it on today.
 
-11. **A check that settles the send answers with a toast.** Live: today's "2 prices are live" with
-    "Banchi checks TCGplayer again after the wait.", then today's success path. Not live: "These
-    prices did not go live" with "Send is on again." Both leave the line to the says text. Gain: the
-    press gets an answer. Loss: the toast leaves by itself. Pick: the toast. It does not point at
-    the list, because the read view's rows show the read's own asking prices.
+11. **A check that settles the send answers with a toast.** Live: "The prices in that send are
+    live" with "Banchi checks TCGplayer again after the wait.", then today's success path. It names no
+    count, because the server can leave rows out and the status names none. Not live: "These prices
+    did not go live" with "Send is on again." Both leave the line to the says text. Gain: the press
+    gets an answer. Loss: the toast leaves by itself. Pick: the toast. It does not point at the list,
+    because the read view's rows show the read's own asking prices.
+12. **A toast that says Send stays off leaves with the hold.** A check that settles nothing answers
+    with one such toast. The next answer replaces it, and the end of the hold dismisses it.
+
+13. **After a send that worked, the line says what was sent and Send is off.** "Sent 2 prices to
+    TCGplayer", or "The prices in that send are live" where only the status said so. Send comes on
+    when a price differs from the one sent.
 
 ## For the builder
 
@@ -88,13 +105,16 @@ route answers typed 502s after it released the claim, and nothing was sent.
 | Download File | write | any | "Nothing was sent. Banchi did not confirm the file." | Try Again (write only), if retry kind | on |
 | Send | write | any | the same | Try Again (write, then send), if retry kind | on |
 | Send | write | `ok: false` | today's "These prices could not be written, so nothing was sent." | none | on |
-| Send | send | `send_unknown` | today's words | none | off |
+| Send | send | `send_unknown` | today's words, or "could not check" (choice 8) | Check What Is Live | off |
 | Send | send | `send_rolled_back` | the card's words | none | on |
-| Send | send | `already_published` | "These prices are already live at TCGplayer, so nothing was sent again." | none | on |
+| Send | send | `already_published` | "This read was already sent, so nothing was sent now. Read what is live again to send a new price." | none | on |
+| Send | send | `price_change_held` | the card's words | none | on |
 | Send | send | `live_check_failed`, `tcg_*`, any other 4xx | today's title for that code | Try Again, if retry kind | on |
 | Send | send | `unreachable`, `bad_response`, `origin_blocked`, any other 5xx | "TCGplayer may have taken these prices. ..." | Check What Is Live | off |
 
 - The `ok: false` notice and the unsaved-answers titles go in the same line.
+- Under a hold the line keeps the hold. A file or save that fails is a toast that speaks of the file
+  or the save only, never of what was sent: the held prices may be live.
 - The hold is its own state, not `shipTrouble`. A download that works clears the notice and must
   not turn Send on.
 - **`GET /pipeline/sends` lists no mark-down.** `server/send_routes.py` `do_sends` draws listing

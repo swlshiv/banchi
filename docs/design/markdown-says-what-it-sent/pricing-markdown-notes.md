@@ -98,8 +98,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
 
 | Place | First wins |
 |---|---|
-| Read view line | held send, failed press, later check result, this press's result, failed new read, reading, closed, says text |
-| Send card and stale bar, free end | "Could not read your last sends", then the newest check result not yet dismissed |
+| Read view line | held send, failed press, this press's result, failed new read, this read's check result, reading, closed, says text |
+| Send card and stale bar, free end | "Could not read your last sends", then every failed check result not yet dismissed as one, else the good ones |
 | Read line | failed Read Again, then the read's words |
 
 ## For the builder

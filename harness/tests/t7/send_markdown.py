@@ -2382,10 +2382,11 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             check_master_take_off, "THE TAKE-OFF STAYS OUTSTANDING",
         ),
         (
-            "press failure: the retirement is cleared", "        _settle(directory, caught)\n        raise\n",
-            "        _settle(directory, caught)\n        with Store().write() as snapshot:\n"
+            "press failure: the retirement is cleared",
+            "        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)\n",
+            "        with Store().write() as snapshot:\n"
             "            snapshot.inventory.cards[master.position_key(box, index)].state = master.IDENTIFIED\n"
-            "        raise\n",
+            "        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)\n",
             check_master_take_off, "UNTOUCHED",
         ),
         (
@@ -4691,6 +4692,11 @@ def _dead_pid() -> int:
     return gone.pid
 
 
+def _markdown_said(stamp: str) -> Optional[str]:
+    """The word `GET /pipeline/sends` has for one mark-down, or None."""
+    return send_routes.do_sends().get("markdowns", {}).get(stamp)
+
+
 def check_send_review_r3(checks: Checks) -> None:
     """The round-2 adversarial review's failures (F1-F6, and three more), each red first.
 
@@ -4874,12 +4880,21 @@ def check_send_review_r3(checks: Checks) -> None:
             bool(record.get("unknown")) and bool(record.get("check_after")),
             f"F2: and the receipt says so, with its wait: {sorted(record)}",
         )
+        checks.equal(_markdown_said(directory.name), "unknown", "F2: and the status read calls it unknown")
         record["check_after"] = "2000-01-01T00:00:00+00:00"
         pipeline_routes._write_push(directory, record)
         send_routes.do_live_check({})
         checks.equal(Store().read().send_claims.live(), [], "F2: and the check past the wait releases it")
+        checks.equal(_markdown_said(directory.name), "not_live", "F2: and the status read then says it did not go live")
 
     # ------------------- the claim's release fails AFTER TCGplayer published: never a plain 5xx
+    release, real_now = send_routes._release, clock.now
+
+    def cannot_release(stamp, by):
+        if by == "published":
+            raise files.StoreError("the store could not be written")
+        release(stamp, by)
+
     for which in ("mark-down", "listing"):
         label = f"a {which} publish whose release fails"
         with _case(checks, label), send_portal() as portal, synced_home() as home:
@@ -4891,13 +4906,6 @@ def check_send_review_r3(checks: Checks) -> None:
                 run_dir, _ = seam_run(checks, cards)
                 portal["live"] = _live_export_bytes(empty)
                 path, payload = "/pipeline/send", {"runs": [run_dir.name], "confirm": True}
-            release = send_routes._release
-
-            def cannot_release(stamp, by):
-                if by == "published":
-                    raise files.StoreError("the store could not be written")
-                release(stamp, by)
-
             with _patched(send_routes, "_release", cannot_release):
                 status, body = _send_over_wire(payload, path)
             checks.equal(len(portal["moved"]), 1, f"{label}: TCGplayer did publish")
@@ -4907,13 +4915,47 @@ def check_send_review_r3(checks: Checks) -> None:
                 f"{label}: ONCE PRICES MAY BE LIVE the press answers send_unknown, never a plain 5xx",
             )
             checks.equal(len(Store().read().send_claims.live()), 1, f"{label}: and the claim is left")
+            if which == "mark-down":
+                checks.equal(
+                    _markdown_said(directory.name), "unknown",
+                    f"{label}: A CLAIM STILL HELD IS NOT SETTLED: the status read says unknown over a published record",
+                )
             if which == "listing":
                 for stamp, _record in send_routes._receipts():
                     _age_receipt(stamp)
-            real_now = clock.now
             with _patched(clock, "now", lambda: real_now() + timedelta(days=1)):
                 send_routes.do_live_check({})
             checks.equal(Store().read().send_claims.live(), [], f"{label}: and the live check past the wait settles it")
+            if which == "mark-down":
+                checks.equal(_markdown_said(directory.name), "live", f"{label}: and the status read then says it is live")
+
+    # ------------------- a second price change over a mark-down that is running, or waits on the check
+    for what, holder, word, code, said_of_it in (
+        ("running", os.getppid, "sending", "send_in_progress", "is being sent to TCGplayer now"),
+        ("held", _dead_pid, "unknown", "price_change_held", "TCGplayer has not confirmed it"),
+    ):
+        label = f"a second price change over a {what} mark-down"
+        with _case(checks, label), send_portal() as portal, synced_home() as home:
+            with Store().write() as writable:
+                claim = writable.send_claims.claim(
+                    "md-20260924-130000", "markdown", {ARTICUNO_SKU: 0}, pid=holder()
+                )
+                claim.started_at = "2026-09-24T13:00:00+00:00"
+                writable.send_claims.entries[claim.stamp] = claim
+            directory = _markdown_dir(home, "20260924-150000")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            checks.equal(_markdown_said("20260924-130000"), word, f"{label}: the status read says {word}")
+            try:
+                send_routes.do_markdown_send(directory.name, {"confirm": True})
+                got, said = None, ""
+            except pipeline_routes.PipelineRefusal as refusal:
+                got, said = refusal.code, str(refusal)
+            checks.equal(got, code, f"{label}: the press is refused by name")
+            checks.ok(
+                "price change pressed at 13:00 UTC" in said and said_of_it in said,
+                f"{label}: and it says which price change holds the card, and where that stands: {said}",
+            )
+            checks.equal(portal["calls"], [], f"{label}: and TCGplayer is asked nothing")
 
     # ------------------- F4: the server dies after emit counted, before the baseline
     with _case(checks, "F4: a death before the baseline"), send_portal() as portal, \

@@ -4434,6 +4434,8 @@ export type MarkdownAnswer = {
   refused?: { sku: string; name: string; why: string; kept?: string | null }[]
   /** On an apply: nothing was written because the read's prices are live or held. */
   closed?: 'published' | 'held' | null
+  /** On an apply: nothing was written because the pricing file changed since the screen read it. */
+  moved?: boolean
   /** On a read: why it failed, `read_failed`, `not_live_export` or `nothing_live`. */
   code?: string | null
 }
@@ -4459,6 +4461,8 @@ export type MarkdownPush = {
     published_at?: string | null
     /** Set while TCGplayer has not said whether these went live. */
     unknown?: { resolved?: string; staged?: boolean } | null
+    /** What the check after the wait found, once it has read this mark-down. */
+    outcome?: { unchanged: MarkdownOutcome['unchanged'] } | null
   }
   stamp: string
 }
@@ -4481,7 +4485,7 @@ export type MarkdownPublish = {
     check_after?: string | null
   }
   stamp: string
-  /** The rows the send left out, each with why (`sendguard.PriceNote`). */
+  /** The rows the send left out of the file, each with why (`sendguard.PriceNote`). */
   left?: { sku: string; name: string; why: string; live?: string | null; shown?: string | null }[]
 }
 
@@ -4951,7 +4955,10 @@ export type SendsStatus = {
 export type MarkdownOutcome = {
   stamp: string
   state: 'live' | 'not_live'
-  unchanged: { sku: string; name: string; live: string | null }[]
+  /** `was` is the live price before the send and `sent` the price the file carried. */
+  unchanged: { sku: string; name: string; live: string | null; was?: string | null; sent?: string | null }[]
+  /** How many cards the send left out of its file. */
+  left?: number
   staged: boolean
   at?: string
 }

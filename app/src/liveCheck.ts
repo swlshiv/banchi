@@ -29,12 +29,14 @@ export type LiveCheckState = {
   readonly checks: number
   readonly checkedAfter: number
   readonly checking: boolean
+  /** A check will run with no press: one is running, or a moment is scheduled for it. */
+  readonly checkDue: boolean
   /** What the last check found, for the send card's one sentence. */
   readonly last: LiveCheckAnswer | null
   readonly failure: { code: string; message: string } | null
 }
 
-let state: LiveCheckState = { status: null, unread: null, read: 0, checks: 0, checkedAfter: 0, checking: false, last: null, failure: null }
+let state: LiveCheckState = { status: null, unread: null, read: 0, checks: 0, checkedAfter: 0, checking: false, checkDue: false, last: null, failure: null }
 /** Reads asked for so far, so a slow old answer never lands over a newer one. */
 let asked = 0
 const listeners = new Set<() => void>()
@@ -66,6 +68,8 @@ function schedule(status: SendsStatus): void {
     clearTimeout(timer)
     timer = null
   }
+  /* A DUE CHECK THAT ALREADY FAILED WAITS FOR THE NEXT VISIT, so then none is coming. */
+  publish({ checkDue: status.due ? !autoFailed : status.check_at !== null })
   if (status.due) {
     if (!autoFailed) void run(false)
     return

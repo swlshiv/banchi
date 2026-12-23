@@ -13,6 +13,7 @@ import { EXCLUDED_FROM_SWEEP } from './routeExclusions'
 import { setViewport } from './phoneSwitch'
 import { stubMatched } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts, type Shift } from './layoutShift'
+import { connectCanvasCamera, installCanvasCamera } from './canvasCamera'
 
 /* LAYOUT SHIFT, PER CASE. THE FIRST CASE IS LOAD TIME, PER SCREEN, UNDER A SLOW SERVER.
  *
@@ -424,16 +425,23 @@ for (const width of [1440, 820]) {
    holds the buyer it showed until the answer lands, then swaps once. The answer for several buyers
    is taller than the answer for one, which is content and is why only the read-out window and the
    cluster count are asked of it. */
-async function l1Orders(page: Page): Promise<Gate> {
+async function l1Orders(page: Page, strip = false): Promise<Gate & { fail: boolean; asked: string[][] }> {
   await seedPopulatedOrders(page)
-  const gate: Gate = { on: false, served: 0 }
+  /* `fail` answers the read as `capture_server.py` answers an unhandled fault; `strip` gives every walk three cards. */
+  const gate = { on: false, served: 0, fail: false, asked: [] as string[][] }
   await page.route(/\/orders\/walk-plan$/, async (route) => {
     if (gate.on) await new Promise((r) => setTimeout(r, READ_MS)) // keep: stubbed answer held READ_MS ms on purpose, a latency fixture
     gate.served += 1
     const keys = (route.request().postDataJSON() as { keys: string[] }).keys
+    gate.asked.push(keys)
+    if (gate.fail) {
+      const error = { code: 'server_error', message: 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.' }
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error }) })
+      return
+    }
     const plan = severalOrdersWalkPlan()
     const stop = plan.stops[0]!
-    if (keys.length > 1) stop.takes = [0, 1, 2].map((i) => ({ ...stop.takes[0]!, sku: `919148${i}` }))
+    if (strip || keys.length > 1) stop.takes = [0, 1, 2].map((i) => ({ ...stop.takes[0]!, sku: `919148${i}` }))
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(plan) })
   })
   return gate
@@ -531,10 +539,13 @@ for (const width of [1440, 820]) {
 
 /* THE KEYS WAIT TOO. `inert` stops the pointer, never a window keydown, so while the walk stands on
    the old buyer's plan a digit would sell a copy of the old buyer's pick. Nothing is written and
-   nothing steps until the new plan lands. */
+   nothing steps until the new plan lands. A READ THAT FAILS LANDS NO PLAN: the old buyer's cards are
+   not the new buyer's, so the pane, the strip and the keys keep nothing to sell, the pane says so,
+   and Try Again reads again. A failed re-read for the SAME buyer keeps her cards. */
 for (const width of [1440, 820]) {
-  test(`held frame: no walk key acts on the old plan while the new one is out, at ${width}`, async ({ page }) => {
-    const gate = await l1Orders(page)
+  test(`held frame: no walk key acts on the old plan while the new one is out, or after its read fails, at ${width}`, async ({ page }) => {
+    test.slow()
+    const gate = await l1Orders(page, true)
     const writes: string[] = []
     page.on('request', (r) => {
       if (r.method() === 'POST' && /\/orders\/pull$/.test(r.url())) writes.push(r.url())
@@ -542,6 +553,19 @@ for (const width of [1440, 820]) {
     await setViewport(page, { width, height: 1000 })
     await page.goto(screen('orders'))
     await expect(page.locator('.orders-walk-list')).toBeVisible()
+    const pane = page.locator('.orders-cardcol')
+    const sell = pane.getByRole('button', { name: /^Mark Sold/ })
+    const strip = page.locator('.orders-strip-card')
+    await expect(sell.first(), 'control: the first buyer\u2019s card is ready to sell').toBeVisible()
+    await expect(strip, 'control: the first buyer\u2019s three cards draw the strip').toHaveCount(3)
+
+    // ALLOWED: a failed return read for the SAME buyer keeps the cards that were read for her.
+    gate.fail = true
+    const reread = page.waitForResponse(/\/orders\/walk-plan$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    expect((await reread).status()).toBe(500)
+    await expect(sell.first(), 'a failed re-read of the same buyer keeps her card sellable').toBeVisible()
+
     gate.on = true
     await page.getByRole('button', { name: 'Grace Hopper' }).first().click()
     await expect(page.locator('.orders-walk[aria-busy="true"]')).toHaveCount(1)
@@ -551,8 +575,134 @@ for (const width of [1440, 820]) {
     await page.waitForTimeout(300) // keep: asserts no key writes over 300ms
     expect(writes, 'a key sold a copy from the old plan').toEqual([])
     gate.on = false
+
+    await expect(page.locator('.orders-walk'), 'the read for Grace failed').toContainText('Could not read where the copies are')
+    await expect.soft(sell, 'the pane still offers the last buyer\u2019s card for sale').toHaveCount(0, { timeout: 1000 })
+    await expect.soft(strip, 'the strip still draws the last buyer\u2019s cards').toHaveCount(0, { timeout: 1000 })
+    await page.keyboard.press('1')
+    await expect.soft(pane.getByRole('button', { name: /^Undo sale/ }), 'key 1 marked the last buyer\u2019s copy sold').toHaveCount(0, { timeout: 1000 })
+    expect.soft(writes, 'a sale was sent for a buyer who is not on screen').toEqual([])
+    await expect(pane, 'the card pane says it could not read where the copies are').toContainText('Could not read where the copies are')
+
+    gate.fail = false
+    const failed = gate.asked.at(-1)
+    await pane.getByRole('button', { name: /^try again$/i }).click()
+    await expect(sell.first(), 'Try Again reads the cards').toBeVisible()
+    expect(gate.asked.at(-1), 'Try Again reads the buyer on screen').toEqual(failed)
   })
 }
+
+/* WHAT A FAILED READ KEEPS (D313). Ada is walked, then the read for Ben fails. Each has one line: `onHand` puts a card
+   in the plan, and without it the one copy is not in boxes, so the walk draws no card. Every read answers from one world. */
+async function failedWalk(page: Page, width: number, adaOnHand: boolean, benOnHand = false): Promise<{ fail: () => Promise<void> }> {
+  const base = severalOrders()
+  const stop = severalOrdersWalkPlan().stops[0]!
+  const buyers = [
+    { key: 'TCGplayer:ORD-A', buyer: 'Ada Lovelace', onHand: adaOnHand },
+    { key: 'TCGplayer:ORD-B', buyer: 'Ben Franklin', onHand: benOnHand },
+  ]
+  const resolved = buyers.map(({ key, onHand }) => {
+    const number = key.split(':')[1]!
+    const have = onHand ? 1 : 0
+    const lines = [line({ order: number, order_key: key, reason: onHand ? 'resolved' : 'no_copies_on_hand', wanted: 1, owed: 1, fulfilled: have, outstanding: 1 - have, on_hand: have, ...(onHand ? {} : { picks: [] }) })]
+    return { key, number, complete: false, outstanding: 1 - have, lines }
+  })
+  const rows = buyers.map(({ key, buyer }) => order({ key, number: key.split(':')[1]!, buyer }))
+  let failing = false
+  const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  await seedPopulatedOrders(page)
+  await page.route(/\/orders$/, (route) => json(route, { ...base, summary: '2 orders', orders: rows, resolution: { ...base.resolution, orders: resolved } }))
+  await page.route(/\/orders\/picks$/, (route) => json(route, { orders: resolved }))
+  await page.route(/\/orders\/walk-plan$/, (route) => {
+    if (failing) return json(route, { error: { code: 'server_error', message: 'Something went wrong inside the server.' } }, 500)
+    const asked = (route.request().postDataJSON() as { keys: string[] }).keys
+    const stocked = buyers.filter((one) => one.onHand && asked.includes(one.key))
+    const takes = stocked.map((one) => ({ ...stop.takes[0]!, wanted: 1, for: [{ key: one.key, number: one.key.split(':')[1]!, buyer: one.buyer, owed: 1 }] }))
+    return json(route, { ...severalOrdersWalkPlan(), stops: takes.length === 0 ? [] : [{ ...stop, takes }], shortfall: [] })
+  })
+  await setViewport(page, { width, height: 1000 })
+  await page.goto(`${screen('orders')}?pullable=0`)
+  await page.getByRole('button', { name: 'Ada Lovelace' }).first().click()
+  await expect(page.locator('.orders-walk-head'), 'control: Ada is walked').toContainText('Ada Lovelace')
+  await expect(page.locator('.orders-cardcol')).not.toHaveAttribute('aria-busy', 'true')
+  await settleFonts(page)
+  await settleMotion(page)
+  await afterPaint(page)
+  return {
+    /* The keys step the buyer at both widths: at 820 the walk folds the buyer list away. */
+    fail: async () => {
+      failing = true
+      await page.keyboard.press('ArrowDown')
+      await expect(page.locator('.orders-walk-head')).toContainText('Ben Franklin')
+      await expect(page.locator('.orders-walk'), 'control: the read for Ben failed').toContainText('Could not read where the copies are')
+      await settleMotion(page)
+      await afterPaint(page)
+    },
+  }
+}
+
+/** Page top and height of the first match, rounded to a pixel. */
+const place = (page: Page, selector: string) =>
+  page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { y: Math.round(r.top + window.scrollY), height: Math.round(r.height) } : null }, selector)
+
+for (const width of [1440, 820]) {
+  test(`held frame: a failed read after a count-only strip keeps the strip height and the panel's place and size, at ${width}`, async ({ page }) => {
+    const { fail } = await failedWalk(page, width, false)
+    await expect(page.locator('.orders-strip-missing'), 'control: the strip is the count alone').toContainText('1 not in boxes')
+    await expect(page.locator('.orders-strip-card'), 'control: no card is in the strip').toHaveCount(0)
+    const strip = (await place(page, '.orders-strip'))!
+    const panel = (await place(page, ".orders-missing[data-place='pane']"))!
+    await fail()
+    expect.soft((await place(page, '.orders-strip'))?.height, 'the failed read changed the strip height').toBe(strip.height)
+    expect.soft(await place(page, '.orders-pickfail'), 'the failed read moved or resized the card panel').toEqual(panel)
+    await expect(page.locator('.orders-pick-nav'), 'an arrows row appeared where no card stood').toHaveCount(0)
+  })
+
+  test(`held frame: a failed read after a frame with no strip adds no strip, at ${width}`, async ({ page }) => {
+    const { fail } = await failedWalk(page, width, true)
+    await expect(page.locator('.orders-cardcol .browse-card'), 'control: Ada has a card').toBeVisible()
+    await expect(page.locator('.orders-strip'), 'control: one card and nothing missing draws no strip').toHaveCount(0)
+    await fail()
+    await expect(page.getByRole('region', { name: 'Missing cards' }), 'control: Ben has a missing card').toBeVisible()
+    await expect(page.locator('.orders-strip'), 'the failed read added a strip').toHaveCount(0)
+  })
+}
+
+test('held frame: the walk column never cuts its failure notice, at 1440 and then 820', async ({ page }) => {
+  const { fail } = await failedWalk(page, 1440, false)
+  await fail()
+  const cut = () =>
+    page.evaluate(() => {
+      const column = document.querySelector('.orders-walk')!.getBoundingClientRect()
+      const notice = document.querySelector('.orders-walk .bn-notice')!.getBoundingClientRect()
+      return Math.max(0, Math.round(notice.bottom - column.bottom))
+    })
+  expect.soft(await cut(), 'pixels of the notice cut off at 1440').toBe(0)
+  await setViewport(page, { width: 820, height: 1000 })
+  expect(await cut(), 'pixels of the notice cut off at 820').toBe(0)
+})
+
+test('held frame: after a failed read, pressing the same buyer reads the plan again', async ({ page }) => {
+  const gate = await l1Orders(page)
+  await setViewport(page, { width: 1440, height: 1000 })
+  await page.goto(screen('orders'))
+  await expect(page.locator('.orders-walk-list')).toBeVisible()
+  const grace = page.getByRole('button', { name: 'Grace Hopper' }).first()
+  const sell = page.locator('.orders-cardcol').getByRole('button', { name: /^Mark Sold/ }).first()
+  gate.fail = true
+  await grace.click()
+  await expect(page.locator('.orders-walk'), 'control: the read for Grace failed').toContainText('Could not read where the copies are')
+  const asked = gate.asked.length
+  gate.fail = false
+  await grace.click()
+  await expect.poll(() => gate.asked.length, { message: 'the press sent no walk-plan read' }).toBe(asked + 1)
+  expect(gate.asked.at(-1), 'the read is for the same keys').toEqual(gate.asked.at(-2))
+  await expect(sell).toBeVisible()
+  /* CONTROL: with a plan on screen, the same press reads nothing. */
+  await grace.click()
+  await page.waitForTimeout(300) // keep: asserts no read is sent over 300ms
+  expect(gate.asked.length, 'a press with a good plan read it again').toBe(asked + 1)
+})
 
 // L3 slots
 /* RESERVED SLOTS, PILL HEIGHT AND FIXED-WIDTH LIVE COUNTS (D313, stability.md S8-S15 and S20).
@@ -867,6 +1017,93 @@ for (const width of [1440, 820]) {
     })
     await afterPaint(page)
     expect(await boxes(page, parts), 'the Section and Review buttons, with the note filled').toEqual(empty)
+  })
+}
+
+/* S22 THE SECTION ASK MOVES NOTHING (D010, the ask under the Section button). The ask is the sentence S21 reserves a
+ * slot for, so it must move neither the Section button above it nor Review below it. It shows 10 seconds after a capture,
+ * once the section the next card goes to holds more than 10 cards. The clock is fake, so the pause is run, not waited for.
+ * The router answers box 2 with 13 cards in section 2 and one capture; any other capture request is sealed. */
+for (const width of [1440, 820]) {
+  test(`L3 S22: the section ask moves neither the Section nor the Review button, at ${width}`, async ({ page }) => {
+    await page.clock.install()
+    await installCanvasCamera(page)
+    let held = 15
+    await page.route(/\/boxes$/, (route) =>
+      json(route, {
+        boxes: [
+          {
+            box: 2,
+            bid: 12,
+            name: 'SV commons',
+            sections: [1, 2],
+            state: 'open',
+            capacity: 100,
+            fill: held,
+            next_index: held + 1,
+            cards: held,
+            on_hand: held,
+            sold: 0,
+            retired: 0,
+            moved: 0,
+            listed: 0,
+            sections_detail: [
+              { section: 1, start: 1, end: 2, count: 2, div: '1' },
+              { section: 2, start: 3, end: null, count: held - 2, div: '3' },
+            ],
+          },
+        ],
+      }),
+    )
+    await page.route(/\/status$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...JSON.parse(STATUS_OK), next_index: { '2': held + 1 } }),
+      }),
+    )
+    await page.route(/\/capture$/, (route) => {
+      held += 1
+      const label = `Box 2, Section 2, Card ${held}`
+      return route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          box: 2,
+          index: held,
+          key: `2/${held}`,
+          label,
+          section: 2,
+          card: held,
+          section_div: '3',
+          new_box: false,
+          created: true,
+          photo: `/tmp/2-${held}.jpg`,
+          capture_id: null,
+          place: { box_total: held, located: true, label },
+        }),
+      })
+    })
+    await setViewport(page, { width, height: 1000 })
+    await page.goto(screen('capture'))
+    await expect(page.locator('.capture-section > button')).toBeVisible()
+    await page.keyboard.press('b')
+    await expect(page.locator('.capture-opt', { hasText: 'SV commons' }), 'the picker lists box 2 by name').toBeVisible()
+    await page.keyboard.type('2')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.capture-box-val'), 'box 2 is on screen').toContainText('SV commons')
+    await connectCanvasCamera(page)
+    await page.keyboard.press('c')
+    await expect(page.locator('.capture-undo-row').first(), 'the capture lands as Card 16').toHaveAttribute('aria-label', /Card 16$/)
+    await settleFonts(page)
+    const parts = ['.capture-section > button', '.capture-onward > button'] as const
+    const before = await boxes(page, parts)
+    expect(before['.capture-onward > button'], 'Review is drawn before the ask').not.toBe('absent')
+    await page.clock.runFor(10_000)
+    await expect(page.getByText('Start a new section? Section 2 has 14 cards.'), 'the ask shows 10 seconds after the capture').toBeVisible()
+    // Two frames of fake time, so the note's own paint lands before the buttons are read.
+    await page.clock.runFor(100)
+    expect(await boxes(page, parts), 'the Section and Review buttons, with the ask shown').toEqual(before)
   })
 }
 

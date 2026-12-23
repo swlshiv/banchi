@@ -1018,7 +1018,7 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
 
 
 def _markdown_blocks(conflict: dict, step: str) -> PipelineRefusal:
-    """The listing send's refusal when a mark-down's claim holds some of its cards."""
+    """A send's refusal when a mark-down's claim holds some of its cards."""
     stamp = str(conflict.get("stamp") or "")
     count = len(conflict.get("skus") or [])
     started = store_clock.parse(conflict.get("started_at"))
@@ -1629,7 +1629,7 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
         if (held or left_out) and isinstance(caught, PipelineRefusal) and caught.code == "nothing_to_send":
             _name_held(caught, held, _names(live_path), left_out)
-        _end_press(lambda: _settle(directory, caught), lambda: _reached_tcgplayer(directory), caught)
+        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
 
 
 def _forget_sent_ticks(record: dict) -> None:
@@ -1884,7 +1884,7 @@ def _reached_tcgplayer(directory: Path) -> bool:
     return bool(record.get("published_at")) or record.get("phase") in (PHASE_SENDING, PHASE_PUBLISHING)
 
 
-def _end_press(settle: Callable[[], None], may_be_live: Callable[[], bool], caught: Exception) -> NoReturn:
+def _end_press(settle: Callable[[Exception], None], may_be_live: Callable[[], bool], caught: Exception) -> NoReturn:
     """A press raised: settle it, then raise what the screen is told. EVERY PRESS ENDS HERE.
 
     ONCE PRICES MAY BE LIVE THE ANSWER IS NEVER A PLAIN ERROR. A disk or a store that fails there
@@ -1893,7 +1893,7 @@ def _end_press(settle: Callable[[], None], may_be_live: Callable[[], bool], caug
     passes as it is.
     """
     try:
-        settle()
+        settle(caught)
     except PipelineRefusal:
         raise
     except Exception as failed:  # noqa: BLE001 — a settle that fails too must not hide the hold
@@ -2968,7 +2968,7 @@ def do_markdown_send(stamp: str, payload: dict) -> dict:
             return _markdown_send(stamp, directory, progress)
         except Exception as caught:  # noqa: BLE001 — every failure after the claim ends known
             _end_press(
-                lambda: _markdown_settle(stamp, directory, progress, caught),
+                lambda failed: _markdown_settle(stamp, directory, progress, failed),
                 lambda: bool(progress.get("pushing")),
                 caught,
             )
@@ -3006,6 +3006,11 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
             )
     if conflicts:
         other, shared = conflicts[0]
+        # ANOTHER PRICE CHANGE HOLDS THESE CARDS: running or waiting on the check, in the listing send's own words.
+        if other.stamp.startswith(MARKDOWN_CLAIM):
+            raise _markdown_blocks(
+                {"stamp": other.stamp, "skus": shared, "started_at": other.started_at}, "sent"
+            )
         # A SEND THAT IS NOT RUNNING, WAITING ON THE CHECK, IS `send_held` (round 7, R6-4): the
         # card read "already running" over a send that had stopped and only waits to be read.
         waiting = _STAMP.match(other.stamp) and state_of(_read(sends_dir() / other.stamp)) == "unknown"
@@ -3061,12 +3066,14 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
             if failed.rolled_back:
                 _release(claim, "failed")
                 _markdown_rolled_back(directory, str(failed.upload_id), failed.code, failed.message)
-            _markdown_hold(directory, {"upload_id": failed.upload_id}, "push", False, failed.message)
+            _markdown_hold(directory, {"upload_id": failed.upload_id, "left": left}, "push", False, failed.message)
         except tcg_import.FetchRefusal as refusal:
             _release(claim, "failed")
             raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, refusal.code, refusal.message) from None
         pipeline_routes._record_push(directory, upload)
-        record = pipeline_routes._read_push(directory) or {}
+        # THE ROWS LEFT OUT STAY WITH THE RECEIPT, so a later answer never counts them as sent.
+        record = dict(pipeline_routes._read_push(directory) or {}, left=left)
+        pipeline_routes._write_push(directory, record)
     progress["pushing"] = True
     upload_id = str(record["upload_id"])
 
@@ -3088,6 +3095,8 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
     published = store_clock.now()
     record["published_at"] = store_clock.iso(published)
     record["result"] = answer
+    # WHICH CARDS THIS MADE LIVE, so a later look at an older price change reads them off the receipt.
+    record["skus"] = _markdown_skus(directory)
     # THE CHECK AFTER THE WAIT READS A PUBLISHED MARK-DOWN TOO, as it reads a listing send: a row
     # TCGplayer did not take shows only there.
     record["check_after"] = store_clock.iso(published + _lag())
@@ -3147,6 +3156,8 @@ def _markdown_judge(directory: Path, live_path: Path) -> Tuple[set, List[dict]]:
     )
     refusal = _price_refused([note.as_dict() for note in refused], "sent")
     if refusal is not None:
+        # ONE PRESS NAMES EVERY CARD THAT DID NOT GO, the ones it would have left out too.
+        refusal.data = dict(refusal.data or {}, left=[note.as_dict() for note in left])
         raise refusal
     if not changes:
         raise PipelineRefusal(
@@ -3245,6 +3256,7 @@ def _markdown_hold(
         "send_unknown",
         f"TCGplayer did not say whether these prices went live.{warning} Do not send them again: "
         f"Banchi checks what is live after {clock(now + _lag())} and says what happened.",
+        data={"left": list(record.get("left") or [])},
     )
 
 
@@ -3273,8 +3285,32 @@ def _markdown_unchecked(record: Optional[dict]) -> bool:
 ALL_LIVE_SHOWN = timedelta(hours=24)
 
 
+def _priced_since(stamp: str, since: Any) -> set:
+    """The SKUs a later mark-down or listing send made live after `since`, this mark-down's publish (or its
+    check, where it never published). What it sent for them is no longer the price to hold TCGplayer to."""
+    start = store_clock.parse(since)
+    if start is None:
+        return set()
+
+    def later(record: dict) -> bool:
+        at = store_clock.parse(record.get("published_at"))
+        return at is not None and at > start
+
+    out: set = set()
+    for other in pipeline_routes._stamps():
+        record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / other) or {}
+        if other != stamp and later(record):
+            out.update(record.get("skus") or [])
+    for _, record in _receipts():
+        if later(record):
+            out.update(record.get("prices") or {})
+            out.update(record.get("copies") or {})
+    return out
+
+
 def _markdown_outcomes(now: datetime) -> List[dict]:
-    """What the check past the wait found of each mark-down, newest first, until it is dismissed."""
+    """What the check past the wait found of each mark-down, newest first, until it is dismissed. A card priced
+    again since is not named: a result left with no card and no Staged upload is not listed."""
     out = []
     for stamp in pipeline_routes._stamps():
         record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / stamp) or {}
@@ -3285,7 +3321,14 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
         all_live = outcome.get("state") == "live" and not outcome.get("unchanged")
         if all_live and at is not None and now - at > ALL_LIVE_SHOWN:
             continue
-        out.append(dict(outcome, stamp=stamp))
+        unchanged = list(outcome.get("unchanged") or [])
+        if unchanged:
+            repriced = _priced_since(stamp, record.get("published_at") or outcome.get("at"))
+            current = [row for row in unchanged if row.get("sku") not in repriced]
+            if not current and not outcome.get("staged"):
+                continue
+            unchanged = current
+        out.append(dict(outcome, stamp=stamp, unchanged=unchanged, left=len(record.get("left") or [])))
     return sorted(out, key=lambda row: str(row.get("at")), reverse=True)
 
 
@@ -3397,15 +3440,27 @@ def _resolve_markdown(stamp: str, live_path: Path, now: datetime) -> None:
         }
     except (OSError, ValueError, tcgcsv.MalformedCsv):
         wanted = {}
+    try:
+        survey = pipeline_routes._survey(directory)
+    except PipelineRefusal:
+        survey = {}
     live = _live_prices(live_path)
     unchanged = [
-        {"sku": sku, "name": name or sku, "live": live.get(sku) or None}
+        {
+            "sku": sku,
+            "name": name or sku,
+            "live": live.get(sku) or None,
+            # THE PRICE BEFORE THE SEND AND THE PRICE SENT: a live price that is neither was set by something else.
+            "was": (survey.get(sku) or {}).get("asking"),
+            "sent": None if price is None else str(price),
+        }
         for sku, (price, name) in sorted(wanted.items())
         if _price(live.get(sku, "")) != price
     ]
     matched = bool(wanted) and not unchanged
     if matched and not published:
         record["published_at"] = store_clock.iso(now)
+        record["skus"] = sorted(wanted)
     if record or matched:
         unknown = dict(record.get("unknown") or {})
         if not published:
@@ -3655,7 +3710,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
     try:
         answer = _push_and_publish(directory, record, "")
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
-        _end_press(lambda: _settle(directory, caught), lambda: _reached_tcgplayer(directory), caught)
+        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
     return {"take_off": master_take_off_state(box, index), "send": answer["send"]}
 
 

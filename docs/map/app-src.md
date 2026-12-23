@@ -23,7 +23,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/CaptureScreen.css` — Its layout, at the dense end of docs/DESIGN.md's one system, two densities.
   - Decisions: `D272`, `D275`, `D218`, `D313`, `D195`, `D142`, `D117`, `D164`, `D205`, `D3`, `D5`, `D27`, `D41`, `D50`, `D65`, `D144`, `D197`
 - `app/src/CaptureScreen.tsx` — The capture screen: every control is one hairline row at rest (key chip, label, value), and one field is open at a time.
-  - Decisions: `D3`, `D196`, `D299`, `D67`, `D21`, `D172`, `D92`, `D10`, `D260`, `D259`, `D58`, `D145`, `D142`, `D65`, `D27`, `D183`, `D144`, `D19`, `D313`, `D117`, `D164`, `D22`, `D23`, `D132`, `D153`, `D271`, `D34`, `D36`, `D13`, `D128`, `D121`, `D264`, `D211`, `D218`, `D316`, `D131`, `D56`, `D20`, `D170`, `D28`, `D41`, `D81`
+  - Decisions: `D3`, `D196`, `D299`, `D67`, `D21`, `D172`, `D92`, `D10`, `D260`, `D259`, `D58`, `D145`, `D142`, `D65`, `D27`, `D183`, `D144`, `D19`, `D313`, `D117`, `D164`, `D22`, `D23`, `D132`, `D153`, `D271`, `D34`, `D36`, `D13`, `D128`, `D121`, `D264`, `D211`, `D218`, `D316`, `D131`, `D56`, `D20`, `D170`, `D28`, `D41`, `D81`, `D300`
 - `app/src/CardHero.css` — The listing-correction control's own spacing.
   - Decisions: `D252`, `D94`, `D313`, `D117`
 - `app/src/CardHero.tsx` — The card pane's shared pieces, lifted out of `BoxBrowse.tsx` so `#/orders`' walk can reuse them (`docs/specs/order-walk-plan.md` §`13`: "Inventory's card pane, unchanged").
@@ -313,7 +313,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`).
   - Decisions: `D193`, `D69`, `D13`, `D63`
 - `app/src/orderReasons.ts` — The order-line vocabulary on this side of the wire — the six reasons pipeline/orders.py:LINE_REASONS enumerates, their human labels and their remedies.
-  - Decisions: `D9`, `D16`, `D22`, `D63`, `D69`
+  - Decisions: `D9`, `D16`, `D22`, `D63`, `D69`, `D113`
 - `app/src/orderView.ts` — HOW THE BUYER LIST IS SORTED AND FILTERED (`D296`): a buyer whose every owed copy is in the boxes leads, oldest order first at rest, everything else stays reachable behind a status select rather than dropped — an ORDERING and never a hiding, D103's shape carried over.
   - Decisions: `D296`, `D103`, `D91`, `D181`, `D313`, `D193`, `D221`, `D24`, `D220`, `D218`
 - `app/src/position.ts` — The position ARITHMETIC with no component in it — `spansOf`, `sentenceOf`, `sectionDepthOf`, their types and the shared `clamp`.
