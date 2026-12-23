@@ -2296,6 +2296,64 @@ test('a backlog reconcile whose receipt\'s Undo the server refuses with a 4xx ke
   await expect(page.locator('.bn-toast', { hasText: LIST_UNDO_TITLE }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
+/* A BULK STAND-DOWN'S UNDO NAMES EXACTLY THE LINES IT CLOSED. The close answers `closed` as
+ * `[{source, number, sku}]`, and the Undo sends those lines back, never whole orders. */
+type ClosedLine = { source: string; number: string; sku: string }
+
+/** Every line the receipt's Undo has named, across however many calls it takes. */
+const undoneLines = (wire: Wire[]): string[] =>
+  wire
+    .filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo === true)
+    .flatMap((one) => (one.body as { lines?: ClosedLine[] }).lines ?? [])
+    .map((one) => `${one.number} ${one.sku}`)
+    .sort()
+
+const namesOf = (closed: ClosedLine[]): string[] => closed.map((one) => `${one.number} ${one.sku}`).sort()
+
+test('the backlog reconcile\'s Undo names every line the press closed, past 200, and no other', async ({ page }) => {
+  const closed = Array.from({ length: 250 }, (_, at) => ({ source: 'TCGplayer', number: `MANY-${at}`, sku: SKU }))
+  const wire = await open(page, {
+    orders: backlogOrders(),
+    reconcile: { cutoff: '2020-03-01', orders: 250, moved: 250, lines: 250, closed, reason: 'shipped_elsewhere', still_open: 0 },
+  })
+  await openStore(page)
+  await page.locator('.orders-reconcile').getByRole('button', { name: 'Stand down 2 orders' }).click()
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+
+  await expect.poll(() => undoneLines(wire), { message: 'the Undo names exactly the closed lines' }).toEqual(namesOf(closed))
+})
+
+test('the shipped backlog stand-down\'s Undo leaves a line closed earlier alone', async ({ page }) => {
+  const EARLIER = '9197754'
+  const row = (sku: string, over: Partial<OrderLineProgress> = {}): OrderLineProgress => ({ ...twoOrderProgress(sku, 1), ...over })
+  const shipped = order({
+    status: 'Shipped - In Transit',
+    wanted: 2,
+    recorded: 0,
+    progress: [row(SKU), row(EARLIER, { closed_at: '2026-08-29T11:00:00+00:00', closed_reason: 'not_shipping' })],
+  })
+  const closed = [{ source: shipped.source, number: shipped.number, sku: SKU }]
+  const wire = await open(page, {
+    orders: payloadOf(
+      [shipped],
+      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
+    ),
+  })
+  await page.route(/\/orders\/close$/, async (route) => {
+    wire.push({ method: 'POST', path: '/orders/close', body: route.request().postDataJSON() })
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0, closed }),
+    })
+  })
+  await openStore(page)
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+
+  await expect.poll(() => undoneLines(wire), { message: 'the Undo names only the line this press closed' }).toEqual(namesOf(closed))
+})
+
 test('a line closed as not shipping whose receipt\'s Undo the server answers with a 5xx after it committed says the store did not confirm the undo', async ({
   page,
 }) => {
@@ -2684,6 +2742,11 @@ test('a narrowed press still asks the server when the window holds no ticked sta
   expect(wire.find((one) => one.path.endsWith('/orders/ingest'))?.body).toMatchObject({
     orders: [{ number: ORDER_NUMBER, status: 'Shipped - In Transit' }],
   })
+  const asked = wire.filter((one) => one.path.endsWith('/orders/fetch') && (one.body as { preview?: boolean }).preview !== true)
+  expect(
+    asked.map((one) => (one.body as { statuses?: string[] }).statuses),
+    'the fetch names the ticked statuses, as the route requires',
+  ).toEqual([['Ready to Ship']])
 })
 
 /* ONE BAD ORDER IS NAMED ON THE RECEIPT. `unread` is `[{source, number, reason}]`, and the fetch
@@ -2703,7 +2766,10 @@ for (const from of ['the fetch of every status', 'the narrowed fetch', 'the inge
       buyer: 'Ada Lovelace',
       lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }],
     }
-    const reply = { orders: [good], matched: 2, skipped_known: 0, detailed: 2, remaining: 0, names: [], unread: from === 'the ingest' ? [] : UNREAD }
+    /* The ingest can only refuse an order it was sent: this one carries one SKU on two lines. */
+    const twice = { ...good, number: BAD_ORDER, lines: [good.lines[0], good.lines[0]] }
+    const sent = from === 'the ingest' ? [good, twice] : [good]
+    const reply = { orders: sent, matched: 2, skipped_known: 0, detailed: 2, remaining: 0, names: [], unread: from === 'the ingest' ? [] : UNREAD }
     const wire = await open(page, { allStatuses: reply, fetched: reply })
     if (from === 'the ingest') {
       await page.route(/\/orders\/ingest$/, async (route) => {
@@ -2711,7 +2777,7 @@ for (const from of ['the fetch of every status', 'the narrowed fetch', 'the inge
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ added: 0, changed: 0, unchanged: 0, total: 0, wrote_nothing: true, summary: '', keys: [], unread: UNREAD }),
+          body: JSON.stringify({ added: 1, changed: 0, unchanged: 0, total: 1, wrote_nothing: false, summary: '1 order added.', keys: [`TCGplayer:${ORDER_NUMBER}`], unread: UNREAD }),
         })
       })
     }

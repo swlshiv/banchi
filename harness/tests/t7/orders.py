@@ -2933,13 +2933,19 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
 
     with isolated_home():
         refunded("R-2")
-        capture_server.do_order_close({
+        pressed = capture_server.do_order_close({
             "orders": [{"source": "TCGplayer", "number": "R-2"}],
             "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
         })
         checks.equal(
             reasons("R-2"), stood_down,
             "standing a whole order down leaves its closed line as it was",
+        )
+        undo(pressed.get("closed") or [{"source": "TCGplayer", "number": "R-2"}])
+        checks.equal(
+            reasons("R-2"),
+            {"kept": order_store.CLOSE_NOT_SHIPPING, "open": None},
+            "and the Undo of a whole-order stand-down reopens only what it closed",
         )
 
     with isolated_home():
@@ -5936,6 +5942,9 @@ def check_order_sync_time(checks: Checks) -> None:
             with at(3):
                 capture_server.do_order_ingest({"orders": first["orders"]})
             checks.equal(moved(), "2031-03-04T03", "control: storing orders moves the time")
+            checks.equal(
+                last_sync(), "2031-03-04T03", "a sync that brought orders is recorded once stored"
+            )
 
             with at(4):
                 capture_server.do_order_names({"names": [
