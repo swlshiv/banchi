@@ -542,7 +542,7 @@ jobs:
           workflow: .github/workflows/checks.yml
           @SKIPS@
   ci-done:
-    needs: [all-jobs-passed]
+    needs: [scope, queue-deferred, all-jobs-passed]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}
     runs-on: ubuntu-latest
     steps:
@@ -709,8 +709,8 @@ jobs:
     )
     red(
         "a rollup not under always() is a finding",
-        "if: ${{ always() && github.event_name",
-        "if: ${{ github.event_name",
+        "if: @ROLLUP@",
+        "if: " + _ROLLUP.replace("always() && ", ""),
         "`all-jobs-passed` has the job-level `if:",
     )
     # WHICH FORM EACH JOB TAKES. The shared wiring rule passes each shape below, so this row is the
