@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -89,7 +89,6 @@ import {
   pullCopy,
   reconcileBacklog,
   reopenLines,
-  reopenOrders,
   undoFill,
   undoPull,
   walkPlan,
@@ -142,6 +141,7 @@ import type {
   ShippingLane,
   WalkPlan,
   WalkPlanTake,
+  UnreadOrder,
 } from './types'
 import './Orders.css'
 
@@ -314,6 +314,10 @@ type FetchReceiptData = {
   /** Seconds until the next batch fires on its own, or `null` when nothing is queued — drawn as
    *  "continuing in Ns" so a loop that paces itself does not read as done between batches. */
   readonly continuingInS: number | null
+  /** The orders this press could not read or store, named with why. */
+  readonly unread: readonly UnreadOrder[]
+  /** The window this press asked for, so the next batch asks for the same one. */
+  readonly range: string | undefined
 }
 
 /** When something happened, in the one relative format (`dates.ts`). */
@@ -327,6 +331,23 @@ function Fig({ n, of }: { readonly n: number; readonly of: string }) {
     <span className="orders-receipt-clause">
       <b className="orders-receipt-fig">{n.toLocaleString()}</b> {of}
     </span>
+  )
+}
+
+/** Each order a fetch or a paste could not take, by number, with why. */
+function UnreadOrders({ orders }: { readonly orders: readonly UnreadOrder[] }) {
+  if (orders.length === 0) return null
+  return (
+    <div className="orders-paste-dropped orders-unread" role="status">
+      <Icon name="alert" size={14} />
+      <ul>
+        {orders.map((one) => (
+          <li key={one.number}>
+            Order <span className="bn-mono">{one.number}</span> was not read. {one.reason}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -460,10 +481,13 @@ function FetchReceipt({
               contradiction. The call's own figure leads, and what reached the ledger is a
               clause below with the rest of the outcome. */}
           {receipt.fetched === 0 && (receipt.detailed ?? 0) === 0
-            ? 'Nothing new to fetch'
+            ? receipt.unread.length === 0
+              ? 'Nothing new to fetch'
+              : 'No order could be read'
             : `Fetched ${countOf(receipt.detailed ?? receipt.fetched, 'order')}`}
         </p>
         {took.length === 0 ? null : <p className="orders-receipt-line">{took}</p>}
+        <UnreadOrders orders={receipt.unread} />
         {/* THE LOOP PACES ITSELF, and a batch on its way says so rather than reading as
             finished mid-backfill: `continuingInS` is set only while another call is queued. */}
         {receipt.continuingInS !== null ? (
@@ -983,7 +1007,7 @@ function VerdictHold() {
 }
 
 function verdictOf(open: readonly OrderRow[], resolved: readonly ResolvedOrder[]): ReactNode {
-  const owed = open.reduce((sum, order) => sum + copiesOwedOf(order), 0)
+  const owed = openCopiesOwed(open)
   const buyers = new Set(open.map(buyerKeyOf)).size
   const byKey = new Map(resolved.map((order) => [order.key, order]))
   let pick = 0
@@ -1443,6 +1467,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      the hub (`hub.busy`). Either one disables every Pull and both wells. */
   const busy = hub.busy ?? localBusy
   const [pasteNote, setPasteNote] = useState<string | null>(null)
+  const [pasteUnread, setPasteUnread] = useState<readonly UnreadOrder[]>([])
   const [dropped, setDropped] = useState<string[]>([])
   /** The last fetch's receipt. It outlives the well it was pressed from, because the remainder
    *  it names is the reason to press again. */
@@ -1606,10 +1631,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     const reading = readPaste(hub.paste)
     if (!reading.ok) {
       setPasteNote(reading.problem)
+      setPasteUnread([])
       setDropped([])
       return
     }
     setPasteNote(null)
+    setPasteUnread([])
     setDropped(reading.dropped)
     void (async () => {
       setBusy('ingest')
@@ -1620,6 +1647,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         setHub({ paste: '' })
         /* `wrote_nothing` is the honest answer to "did that work" for a second identical paste. */
         setPasteNote(done.summary)
+        setPasteUnread(done.unread ?? [])
       } catch (err) {
         if (!live.current) return
         setFailure(noAnswerFailure(err, () => unconfirmedListRead('paste')))
@@ -1660,6 +1688,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       setBusy('fetch')
       setFailure(null)
       setPasteNote(null)
+      setPasteUnread([])
       setDropped([])
       setReceipt(null)
       setContinuingInS(null)
@@ -1676,6 +1705,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           let namedTotal = 0
           let remaining: number | null = null
           let at = Date.now()
+          const unread = new Map<string, UnreadOrder>()
           for (;;) {
             const found = await fetchOrders({
               all_statuses: true,
@@ -1692,6 +1722,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             const written = found.orders.length === 0 ? null : await ingestOrders(found.orders)
             if (!live.current) return
             if (written !== null) ingestTotal += written.added + written.changed
+            /* A later batch that reads an order takes it off the list. */
+            for (const one of found.orders) unread.delete(one.number)
+            for (const one of [...(found.unread ?? []), ...(written?.unread ?? [])]) unread.set(one.number, one)
             if (found.names.length > 0) {
               const named = await nameOrders(found.names)
               if (!live.current) return
@@ -1720,8 +1753,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
               batches,
               named: namedTotal,
               continuingInS: null,
+              unread: [...unread.values()],
+              range,
             })
             if (remaining === null || remaining <= 0 || stopLoop.current) break
+            /* NO PROGRESS, NO NEXT BATCH: a batch that read or stored nothing because it could not
+               would be asked for again and again. */
+            const blocked = (found.orders.length === 0 && (found.unread?.length ?? 0) > 0) || written?.total === 0
+            if (blocked) break
             /* PACED, NOT FREE-WHEELING. The 120/min budget `MAX_ORDERS` argues for is a search-page
                plus per-order detail cost; the pause is sized off what THIS batch actually cost, so
                a small batch does not wait as long as a big one and neither ever waits past a
@@ -1746,7 +1785,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
            The detail cap is unchanged and is not what this works around: a press still details
            at most its limit and reports `remaining`, which the receipt below already draws with
            the control to take the next batch. */
-        const seen = await previewOrders()
+        const seen = await previewOrders(range)
         if (live.current) setVocab(seen)
         const inWindow = seen.by_status.map((row) => row.status)
         if (inWindow.length === 0) {
@@ -1762,23 +1801,23 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const wanted = using.statuses
         const statuses = (wanted === null ? inWindow : inWindow.filter((one) => wanted.includes(one))).slice(0, 50)
         const absent = wanted === null ? [] : wanted.filter((one) => !inWindow.includes(one))
-        if (statuses.length === 0) {
+        /* A WINDOW WITH NO TICKED STATUS IS STILL ASKED. A held order may have moved to an unticked
+           one, and only the server holds the ledger. The ticked list is what it is asked with. */
+        const asking = statuses.length > 0 ? statuses : (wanted ?? []).slice(0, 50)
+        if (asking.length === 0) {
           if (!live.current) return
           /* NOTHING IS FETCHED AND THE REASON IS THE FILTER, said in those words. The wire would
              refuse an empty `statuses` with `statuses_required`, which is a true sentence about
              a body and a useless one about a choice the operator made on this screen. */
-          setPasteNote(
-            absent.length === 0
-              ? 'Nothing to fetch — every status is unticked. Open Statuses and tick one.'
-              : `This window holds no ${absent.join(', ')} orders — the only statuses ticked here. Nothing was fetched.`,
-          )
+          setPasteNote('Nothing to fetch — every status is unticked. Open Statuses and tick one.')
           setBusy(null)
           return
         }
         const runOne = async (): Promise<void> => {
           const found = await fetchOrders({
-            statuses,
+            statuses: asking,
             ...(using.skipKnown ? { skip_known: true } : {}),
+            ...(range === undefined ? {} : { range }),
           })
           if (!live.current) return
           /* The four counts the merge brings on `OrdersFetched` — see `FetchCounts` above. Absent
@@ -1811,6 +1850,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             batches: null,
             named: null,
             continuingInS: null,
+            unread: [...(found.unread ?? []), ...(written?.unread ?? [])],
+            range,
           })
           writeLastCheck({ at, matched, statuses: wanted })
         }
@@ -1839,8 +1880,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     stopLoop.current = true
   }
 
-  /** The narrowed picker's own confirm and "fetch the next batch" both still call this with no
-   *  range — the backfill's `range` argument is for the two-years control alone. */
+  /** Only the two-years control names a `range`. "Fetch the next batch" passes its receipt's, so it
+   *  goes on in the same window. */
   const onFetch = (range?: string) => runFetch(range)
   const expiredTitle = 'The TCGplayer sign-in has expired, so no orders were read.'
   const fetchTrouble =
@@ -2187,7 +2228,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             onPress: () => {
               void (async () => {
                 try {
-                  await afterWrite(() => reopenOrders(aim))
+                  await afterWrite(() => reopenLines(done.closed ?? []))
                 } catch (err) {
                   toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                 }
@@ -2284,7 +2325,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             onPress: () => {
               void (async () => {
                 try {
-                  await afterWrite(() => reopenOrders(done.closed))
+                  await afterWrite(() => reopenLines(done.closed))
                 } catch (err) {
                   toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                 }
@@ -2348,10 +2389,6 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
   const orders = payload?.orders ?? []
   const open = orders.filter((one) => one.open)
-  /* The headline counts what the list calls open: a shipped buyer that still owes copies is in
-     it, `ownsAWalkableBody` (the shared discriminator) deciding. The backlog panels below keep
-     `open`, the ledger's own answer, since they act on that set. */
-  const walkable = orders.filter(ownsAWalkableBody)
   const populated = payload !== null && orders.length > 0
   /* Still reading the ledger. The verdict's own slot is held, because a ledger with orders in it
      (the common one) draws a verdict where this draws the lede (D313). */
@@ -2418,6 +2455,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           {pasteNote}
         </p>
       )}
+      <UnreadOrders orders={pasteUnread} />
       {dropped.length === 0 ? null : (
         <p className="orders-paste-dropped" role="status">
           <Icon name="lock" size={14} />
@@ -2444,7 +2482,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     <Page
       icon="cart"
       className={hub.walkLine === null ? 'orders-hub orders' : 'orders-hub orders is-walking'}
-      verdict={populated ? verdictOf(walkable, payload?.resolution.orders ?? []) : reading ? <VerdictHold /> : undefined}
+      verdict={populated ? verdictOf(open, payload?.resolution.orders ?? []) : reading ? <VerdictHold /> : undefined}
       lede={populated || reading ? undefined : 'Which copies each buyer gets, and where they are.'}
       /* THE WALK LINE (walk mode, under 1000px of column): who, how many, what is next, opening
          the buyer list, and one press out of the walk. CSS draws it only there. Out of the walk
@@ -2490,7 +2528,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             <FetchReceipt
               receipt={{ ...receipt, continuingInS }}
               busy={busy === 'fetch'}
-              onFetchMore={() => onFetch()}
+              onFetchMore={() => onFetch(receipt.range)}
               onStop={continuingInS === null ? undefined : onStopFetch}
             />
           )
@@ -2535,7 +2573,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           <FetchReceipt
             receipt={{ ...receipt, continuingInS }}
             busy={busy === 'fetch'}
-            onFetchMore={() => onFetch()}
+            onFetchMore={() => onFetch(receipt.range)}
             onStop={continuingInS === null ? undefined : onStopFetch}
           />
         )}
@@ -3350,8 +3388,8 @@ function PullStage({
   const [finished, setFinished] = useState<ReadonlySet<string>>(new Set())
   const [seenGroups, setSeenGroups] = useState(allGroups)
   if (seenGroups !== allGroups) {
-    const openNow = new Set(allGroups.filter((group) => walkableOf(group).length > 0).map((group) => group.key))
-    const left = seenGroups.filter((group) => walkableOf(group).length > 0 && !openNow.has(group.key))
+    const openNow = new Set(allGroups.filter((group) => group.open.length > 0).map((group) => group.key))
+    const left = seenGroups.filter((group) => group.open.length > 0 && !openNow.has(group.key))
     setSeenGroups(allGroups)
     if (left.length > 0) setFinished((prev) => new Set([...prev, ...left.map((group) => group.key)]))
   }
@@ -3378,8 +3416,10 @@ function PullStage({
   const shows = (picked.show ?? NO_SHOWS) as readonly ShowValue[]
   const statuses = picked.status ?? []
 
-  const inOpenBase = (group: BuyerGroup) => walkableOf(group).length > 0 || finished.has(group.key)
-  const inDoneBase = (group: BuyerGroup) => walkableOf(group).length === 0
+  /* Open and Done read the ledger's own `open` (D063): a buyer whose only owing orders shipped is
+     under Done, and walkable from there. */
+  const inOpenBase = (group: BuyerGroup) => group.open.length > 0 || finished.has(group.key)
+  const inDoneBase = (group: BuyerGroup) => group.open.length === 0
   const passesFeed = (group: BuyerGroup) =>
     statuses.length === 0 || group.orders.some((order) => statuses.includes((order.status ?? '').trim()))
   const passesSearch = (group: BuyerGroup) =>
@@ -3387,8 +3427,8 @@ function PullStage({
   /* A buyer still owed a copy that is on hand. A finished or done buyer has nothing to pull and
      stays: the default hides open buyers only. */
   const groupPullable = (group: BuyerGroup) =>
-    walkableOf(group).length === 0 ||
-    walkableOf(group).some((order) => (answers.get(order.key)?.lines ?? []).some((line) => pickOf(line) > 0))
+    group.open.length === 0 ||
+    group.open.some((order) => (answers.get(order.key)?.lines ?? []).some((line) => pickOf(line) > 0))
   /* MEMBERSHIP IS FROZEN WHEN TAKEN (D181, D313): a sale that takes a buyer's last on-hand card
      must not drop the buyer from the list under the hand. `pinned` is who was pullable when the
      view was last set by an explicit input (the same moment `take` below is retaken), and stays
@@ -4068,9 +4108,11 @@ function PullStage({
 
   /* ---------------------------------------------------------------------- the walk */
 
-  /* WHAT THE WALK STILL WANTS. `owedBySku` is the "of N" on every walk row. */
+  /* WHAT THE WALK STILL WANTS. `owedBySku` is the "of N" on every walk row. The count in the head
+     is over the open orders only (D063): a shipped order is walked and never added to it. */
   const cardsToPull = [...shownKeys].reduce(
-    (sum, key) => sum + (answers.get(key)?.lines ?? []).reduce((s, line) => s + pickOf(line), 0),
+    (sum, key) =>
+      ordersByKey.get(key)?.open !== true ? sum : sum + (answers.get(key)?.lines ?? []).reduce((s, line) => s + pickOf(line), 0),
     0,
   )
 
@@ -4405,7 +4447,7 @@ function ManagePanel({
   return (
     <div className="orders-manage-orders">
       <SettingsFigures title="Overview">
-        <SettingsCensus label="Orders" value={group.orders.length} note={`${walkableOf(group).length} open`} />
+        <SettingsCensus label="Orders" value={group.orders.length} note={`${group.open.length} open`} />
         <SettingsCensus
           label="Cards owed"
           value={figures.owed}
@@ -4427,7 +4469,7 @@ function ManagePanel({
               key={one.key}
               icon="package"
               label={one.number}
-              detail={ownsAWalkableBody(one) ? `${word}, ${countOf(owes, 'card')} owed` : word}
+              detail={one.open ? `${word}, ${countOf(owes, 'card')} owed` : word}
               busy={false}
               onClick={() => setEditing(one.key)}
             />
@@ -4459,15 +4501,14 @@ function buyerDoneSay(orders: BuyerGroup['orders']): string {
   return 'Not Shipping'
 }
 
-/** A buyer's three figures, each over ONE set (UX-168, UX-235). `owed` is what the walkable orders
- *  still want. `short` is the copies that cannot be pulled: per line, what it owes less what is
+/** A buyer's three figures, each over ONE set (UX-168, UX-235). `owed` is what the open orders
+ *  still want (`openCopiesOwed`). `short` is the copies that cannot be pulled: per line, what it owes less what is
  *  on hand (`outstanding`), so owed less short is the cards in the walk. `sold` counts every
  *  order the buyer has, open or done. */
 function figuresOf(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>): { owed: number; sold: number; short: number } {
-  let owed = 0
+  const owed = openCopiesOwed(group.orders)
   let short = 0
-  for (const order of walkableOf(group)) {
-    owed += copiesOwedOf(order)
+  for (const order of group.open) {
     for (const line of answers.get(order.key)?.lines ?? []) short += line.outstanding
   }
   const sold = group.orders.reduce((sum, order) => sum + order.recorded, 0)
@@ -4501,7 +4542,7 @@ function lookWords(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder
     not_a_single: 'flagged',
   }
   const tally = new Map<string, number>()
-  for (const order of walkableOf(group)) {
+  for (const order of statusOrdersOf(group)) {
     for (const line of answers.get(order.key)?.lines ?? []) {
       const said = words[lineReason(order, line)]
       if (said !== undefined) tally.set(said, (tally.get(said) ?? 0) + line.outstanding)
@@ -4539,7 +4580,7 @@ function statusWords(status: Status, group: BuyerGroup, answers: ReadonlyMap<str
 /** The one status a buyer shows, as pill props: words, tone and icon. */
 function statusPill(status: Status, group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>) {
   const label = statusWords(status, group, answers)
-  const flagged = walkableOf(group).flatMap((order) => (answers.get(order.key)?.lines ?? []).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
+  const flagged = statusOrdersOf(group).flatMap((order) => (answers.get(order.key)?.lines ?? []).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
   const sealedOnly = flagged.some((reason) => reason === 'not_a_single') && !flagged.some((reason) => reason === 'sku_unseen' || reason === 'sku_unknown')
   return { label, ...(status === 'look' ? lookPill(label, sealedOnly) : STATUS_PILL[status]) }
 }
@@ -4584,7 +4625,7 @@ function BuyerRow({
           <>
             <b>{missing.copies}</b> {missing.word} in <b>{missing.orders}</b> {missing.orders === 1 ? 'order' : 'orders'}
           </>
-        ) : status === 'done' ? (
+        ) : status === 'done' || group.open.length === 0 ? (
           <>
             <b>{figures.sold}</b> sold
           </>

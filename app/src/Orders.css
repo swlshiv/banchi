@@ -957,6 +957,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-paste-dropped { background: var(--bn-warn-tint); }
 .orders-paste-dropped .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
+/* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. */
+.orders-unread ul { list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---- the empty ledger ----------------------------------------------------------- */
 .orders-empty { display: flex; flex-direction: column; }

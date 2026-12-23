@@ -255,9 +255,22 @@ export function copiesOwedOf(order: OrderRow): number {
   return order.progress.reduce((sum, line) => (line.closed_at == null ? sum + Math.max(0, line.wanted - line.recorded) : sum), 0)
 }
 
-/** A buyer's orders that still own a walkable body: what the panel counts as still to pick. */
+/** THE ONE RULE FOR WHAT IS OWED (D063): the copies the OPEN orders still owe. A shipped order with
+ *  unrecorded copies stays walkable and is never counted. The headline, a buyer's figures and Home
+ *  all read this. */
+export function openCopiesOwed(orders: readonly OrderRow[]): number {
+  return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
+}
+
+/** A buyer's orders that still own a walkable body: what the walk is over. */
 export function walkableOf(group: BuyerGroup): OrderRow[] {
   return group.orders.filter(ownsAWalkableBody)
+}
+
+/** The orders a buyer's status speaks about: the open ones, or for a buyer with none, the walkable
+ *  ones, so a shipped order never changes what an open buyer is said to need. */
+export function statusOrdersOf(group: BuyerGroup): OrderRow[] {
+  return group.open.length > 0 ? group.open : walkableOf(group)
 }
 
 export function statusOf(order: OrderRow, answer: ResolvedOrder | null): Status {
@@ -269,15 +282,15 @@ export function statusOf(order: OrderRow, answer: ResolvedOrder | null): Status 
   return 'ready'
 }
 
-/** Worst-of ordering over a group's walkable orders — `look` and `unresolved` outrank `short`,
- *  which outranks `ready`. A group with nothing open is `done`. Used only to pick the ONE dot
+/** Worst-of ordering over a group's `statusOrdersOf` — `look` and `unresolved` outrank `short`,
+ *  which outranks `ready`. A group with nothing walkable is `done`. Used only to pick the ONE dot
  *  colour a multi-order buyer's row shows; every order's own status still shows on its own
  *  chip beside it. */
 export const STATUS_RANK: Record<Status, number> = { look: 0, unresolved: 1, short: 2, ready: 3, done: 4 }
 
 export function worstStatus(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>): Status {
   let worst: Status = 'done'
-  for (const order of walkableOf(group)) {
+  for (const order of statusOrdersOf(group)) {
     const status = statusOf(order, answers.get(order.key) ?? null)
     if (STATUS_RANK[status] < STATUS_RANK[worst]) worst = status
   }
