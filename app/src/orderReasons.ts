@@ -37,7 +37,7 @@
  * than as a blank row.
  */
 
-import type { OrderLineReason } from './types'
+import type { OrderFillReason, OrderLineReason } from './types'
 
 /** The six reasons `pipeline/orders.py:LINE_REASONS` enumerates, in that module's own
  *  order — resolved first, then the five ways a line comes up short — because a screen
@@ -73,6 +73,14 @@ export const ORDER_REASON_LABELS: Record<OrderLineReason, string> = {
   sku_unknown: 'A run priced this card and no record carries the SKU',
   sku_unseen: 'Nothing in the store has ever seen this SKU',
   not_a_single: 'Not a single — the boxes do not hold it',
+}
+
+/** What a hand fill's receipt says happened, one per reason. `sold_separately` is a copy that was here and left
+ *  through a sale on Inventory (D113), so it never says the store did not photograph it. */
+export const ORDER_FILL_RECEIPT: Record<OrderFillReason, string> = {
+  sealed: 'not a single',
+  off_system: 'not photographed here',
+  sold_separately: 'already sold on Inventory',
 }
 
 /** The few words `OrdersMissing.tsx` says under a missing card, with the counts that are above zero.

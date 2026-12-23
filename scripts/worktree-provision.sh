@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # Provisions (or reports on) a worktree's three heaviest untracked-but-needed pieces of
-# harness/app state: the T1 replay cache, the T1 image mirror, and app/node_modules. Shared
-# by scripts/worktree-guard.sh (the SessionStart hook, which runs unasked and fails open)
-# and `make worktree-setup` (a person asking explicitly) — before this file existed, both
-# carried their own copy of the same cp/ln/python-one-liner sequence, so D47's image-mirror
-# fix had to land in both files by hand and the two could silently drift the next time
-# either changed. One copy now; a fix here reaches both callers by construction.
+# harness/app state: the T1 replay cache, the T1 image mirror, and app/node_modules. It serves
+# a cloud session only, from scripts/worktree-guard.sh: the clone's block, with --app-only, and a
+# worktree where the shared `session-setup` command is absent. Elsewhere that command sets up a
+# worktree, from .session-setup.json. This file goes when the cloud setup does.
 #
 # Takes the MAIN working tree's path as its last argument. Writes nothing to stdin,
 # prompts for nothing, and every failure here is reported rather than fatal — this is
@@ -13,13 +11,12 @@
 # script does not change that).
 #
 # BACKGROUND OR FOREGROUND. With no flag, a real `npm ci` is BACKGROUNDED (the SessionStart hook
-# must never block a session on a network step). `--foreground`, which `make worktree-setup`
-# passes, runs it in the foreground under the same lock and returns with app/node_modules
-# installed and its receipt written: a person who asked for setup wants a finished setup.
+# must never block a session on a network step). `--foreground` runs it in the foreground under
+# the same lock and returns with app/node_modules installed and its receipt written. No caller
+# passes it now: `make worktree-setup` uses the shared command, and only the self-test does.
 #
-# --prefix TEXT prepends TEXT to every line this script prints, so each caller keeps its
-# own voice — scripts/worktree-guard.sh's lines all read "worktree-guard: ...", `make
-# worktree-setup`'s do not — without duplicating the eleven messages themselves.
+# --prefix TEXT prepends TEXT to every line this script prints: scripts/worktree-guard.sh passes
+# it, so its lines all read "worktree-guard: ...".
 
 # --app-only does the app/node_modules step alone, by a real install, in THIS checkout. It is for a
 # cloud session's clone, which is its own main tree: there is nothing to copy or clone from.
@@ -41,10 +38,9 @@ main="${1:?usage: worktree-provision.sh [--prefix TEXT] [--foreground] [--app-on
 
 say() { printf '%s%s\n' "$prefix" "$1"; }
 
-# SELF-INVOCATION GUARD. Both callers already refuse to invoke this script from the main
-# tree — scripts/worktree-guard.sh exits before calling it, `make worktree-setup` refuses
-# before calling it — but this script is the shared primitive, and a future caller, or a
-# hand run, could skip that check. Getting it wrong is not merely wrong: with main == cwd,
+# SELF-INVOCATION GUARD. The one caller, scripts/worktree-guard.sh, invokes this from the main
+# tree only with --app-only, a cloud session's clone. A future caller, or a hand run, could
+# copy from main while standing in it. Getting it wrong is not merely wrong: with main == cwd,
 # every "copy from main" step below is a copy onto ITSELF. `cp -c` REFUSES a self-copy, and
 # the code that used to follow a failed clone assumed the failure was disk-related and
 # RECOVERED by `rm -rf app/node_modules` — deleting the real checkout's own install, not a
