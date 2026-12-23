@@ -1668,9 +1668,10 @@ export function Fulfillment() {
           <>
             {trouble === null ? null : <p className="fulfillment-say ff-trouble">{trouble}</p>}
 
-            {/* KEYED BY PLACE, NOT BY TITLE: at midnight the one list is re-headed, and its rows stay as they are. */}
-            {pulled.map((group, at) => (
-              <section className="ff-done" aria-label={group.title} key={at}>
+            {/* KEYED BY DAY, NOT BY TITLE: a list re-headed at midnight, or pushed down by a new day's pull, keeps
+                its rows and the focus on them. */}
+            {pulled.map((group) => (
+              <section className="ff-done" aria-label={group.title} key={group.rows[0]?.day}>
                 <div className="ff-done-head">
                   <h2 className="ff-h2">
                     <span className="ff-h2-icon ff-h2-icon-ok">
