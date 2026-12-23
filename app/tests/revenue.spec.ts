@@ -1988,6 +1988,27 @@ test('the Measures chip draws no X at its rest pick, and the X works on any othe
   expect((await queryOf(page)).get('measure'), 'back to the rest pick').toBeNull()
 })
 
+for (const width of [1440, 820]) {
+  test(`the Sales and Mix switch stays under the pointer, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await stubMix(page)
+    await page.route(/\/orders$/, (route) => json(route, payloadOf(generalOrders())))
+    const seg = page.locator('.bn-seg', { has: page.getByRole('button', { name: 'Mix' }) })
+    const boxOfSwitch = async () => {
+      await settleMotion(page)
+      const box = (await seg.boundingBox())!
+      return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) }
+    }
+    await page.goto('/#/revenue')
+    await expect(page.locator('.revenue-summary')).toBeVisible()
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const onSales = await boxOfSwitch()
+    await seg.getByRole('button', { name: 'Mix' }).click()
+    await expect(page.locator('main.mix table')).toBeVisible()
+    expect(await boxOfSwitch(), 'the switch moved or changed size under the press').toEqual(onSales)
+  })
+}
+
 /* ux-wave1 B18. The rarity bars share a row with a label column and a figure. With long rarity names
    the label column must not take the row, or every bar collapses to a sliver. The case measures each
    bar's track against its own row at 1440 and asks for at least 40 percent. */

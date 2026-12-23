@@ -2223,33 +2223,3 @@ test('the card strip of a several-order walk is gone on an unrelated one-card bu
   await afterPaint(page)
   await expect(strip, 'one card for one buyer draws no strip').toHaveCount(0)
 })
-
-for (const width of [1440, 820]) {
-  test(`press: the Sales and Mix switch stays under the pointer, at ${width}`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
-    await seedPopulatedOrders(page)
-    await pricedShelf(page)
-    await page.route(/\/stock\/mix$/, (route) =>
-      route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({
-          asOf: '2026-09-19T15:00:00+00:00',
-          cards: [{ game: 'riftbound', set: 'Origins', rarity: 'Rare', finish: 'Near Mint', state: 'On hand', box: 'Alpha', capturedWeek: '2026-09-14', soldWeek: null, sku: 'S1', price: 2.5, soldRecent: 0 }],
-        }),
-      }),
-    )
-    const seg = page.locator('.bn-seg', { has: page.getByRole('button', { name: 'Mix' }) })
-    const boxOfSwitch = async () => {
-      await settleFonts(page)
-      await settleMotion(page)
-      const box = (await seg.boundingBox())!
-      return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) }
-    }
-    await page.goto('/#/revenue')
-    await expect(page.locator('.revenue-summary')).toBeVisible()
-    const onSales = await boxOfSwitch()
-    await seg.getByRole('button', { name: 'Mix' }).click()
-    await expect(page.locator('main.mix table')).toBeVisible()
-    expect(await boxOfSwitch(), 'the switch moved or changed size under the press').toEqual(onSales)
-  })
-}
