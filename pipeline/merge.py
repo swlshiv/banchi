@@ -91,9 +91,6 @@ class Plan:
     """What one merged emit would write, and how its copies divide between the runs."""
 
     skus: List[MergedSku] = field(default_factory=list)
-    # sku -> the positions that reach the FILE, in the order the cap was spent on them.
-    # `cli/cmd_emit.py` reads this to decide which copies raise `pushed`.
-    live_keys: Dict[str, Set[str]] = field(default_factory=dict)
     # Every SKU a run matched and this plan writes no row for, with the reason. Never silent:
     # `CLAUDE.md` forbids dropping a card without saying so.
     dropped: "OrderedDict[str, str]" = field(default_factory=OrderedDict)
@@ -185,6 +182,13 @@ def _merged_match(sku: str, legs: Sequence[Leg]) -> join.SkuMatch:
         # answering with the module constant instead of the operator's figure.
         threshold=newest.match.threshold,
         committed_positions=_union(legs, lambda m: m.committed_positions),
+        # ONE POOL FOR THE SKU, unioned: each leg saw the same store, plus its own unstamped
+        # matches (D147). `None` only where no leg was resolved against a store.
+        pool_keys=(
+            None
+            if all(leg.match.pool_keys is None for leg in legs)
+            else set().union(*(leg.match.pool_keys or set() for leg in legs))
+        ),
         held_out=(
             None
             if all(leg.match.held_out is None for leg in legs)
@@ -458,15 +462,6 @@ def plan(
                 sub_threshold=sub_by_sku.get(sku, False),
             )
         )
-        # WHICH COPIES REACH THE FILE, decided ONCE over the merged list. `live_positions` is
-        # `uncommitted_positions[:add_to_quantity]` inside one run; here the slice is over
-        # every run's copies together, so the same copy cannot be counted twice and the
-        # backstock stays backstock. `cli/cmd_emit.py` reads these keys to decide which
-        # positions raise `pushed`.
-        out.live_keys[sku] = {
-            _key(position)
-            for position in match.uncommitted_positions[: match.add_to_quantity]
-        }
         if match.add_to_quantity == 0:
             out.dropped[sku] = match.nothing_to_add or "nothing to add"
     return out

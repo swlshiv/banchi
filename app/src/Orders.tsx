@@ -115,6 +115,8 @@ import {
 import type { Failure } from './server'
 import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
+import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
+import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
 import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, stepPickAndReveal, takeBuyers, useOrderWalk, useWalkKeys, inWalkLine, newestWalkSale, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
@@ -1447,6 +1449,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const [receipt, setReceipt] = useState<FetchReceiptData | null>(null)
   /** The store's own sheet: fetch, paste and both stand-downs (UX-165, UX-193). */
   const [storeOpen, setStoreOpen] = useState(false)
+  /* The fetch refusal an expired TCGplayer sign-in causes, and the one press that answers it, on the page and in the sheet. */
+  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
+  const signIn = useSignIn(failure, expired !== null || storeOpen)
 
   /* ---------------------------------------------------------- the fetch filter (D91) ---- */
 
@@ -1837,6 +1842,24 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   /** The narrowed picker's own confirm and "fetch the next batch" both still call this with no
    *  range — the backfill's `range` argument is for the two-years control alone. */
   const onFetch = (range?: string) => runFetch(range)
+  const expiredTitle = 'The TCGplayer sign-in has expired, so no orders were read.'
+  const fetchTrouble =
+    expired === null ? (
+      <SettingsTrouble failure={failure} />
+    ) : (
+      <SignInNotice
+        signIn={signIn}
+        title={expiredTitle}
+        code={expired.code}
+        detail={expired.message}
+        compact={false}
+        again={
+          <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch()}>
+            Fetch from TCGplayer
+          </Button>
+        }
+      />
+    )
 
   /* ------------------------------------------------------- the filter's own free read ---- */
 
@@ -2450,6 +2473,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         storeFailed={storeFailed}
         onRereadStore={() => void rereadStore()}
         failure={failure}
+        fetchTrouble={fetchTrouble}
+        signInRefused={expired !== null}
         busy={busy}
         emptyWell={wellOf(false)}
         /* The empty state draws its own primary Fetch, so it needs the narrowing beside it —
@@ -2502,6 +2527,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
       <Sheet open={storeOpen} onClose={() => setStoreOpen(false)} title="Add Orders" icon="plus" className="orders-store-sheet">
         {wellOf(true)}
+        <div className="orders-signin">
+          <SignInRow signIn={signIn} />
+          <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
+        </div>
         {receipt === null ? null : (
           <FetchReceipt
             receipt={{ ...receipt, continuingInS }}
@@ -3020,7 +3049,13 @@ function PullStage({
   statusPanel,
   onReread,
   storeControls,
+  fetchTrouble,
+  signInRefused,
 }: {
+  /** The last failure is an expired TCGplayer sign-in. */
+  readonly signInRefused: boolean
+  /** What the last press's failure draws, under the filter bar and on the empty path. */
+  readonly fetchTrouble: ReactNode
   readonly payload: OrdersPayload | null
   /** Every on-hand copy the store holds, keyed by sku. Null while the first read is in flight and
    *  null again when one fails — the maps then draw the resolver's picks alone. */
@@ -3586,8 +3621,10 @@ function PullStage({
   /* Keyed by the keys drawn, not by the array's identity: the list is rebuilt every render. */
   const shownSig = shownGroups.map((group) => group.key).join('\n')
   const tickableKeys = useMemo(
-    () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkableByGroup.get(key)?.length ?? 0) > 0)),
-    [shownSig, walkableByGroup],
+    /* A ticked buyer whose last order a sale closed keeps the tick while the row is drawn, so the
+       walk's head, the bar and the list stay where they are (D313). */
+    () => new Set(shownSig.split('\n').filter((key) => key !== '' && (walkTicked.has(key) || (walkableByGroup.get(key)?.length ?? 0) > 0))),
+    [shownSig, walkableByGroup, walkTicked],
   )
   /* A TICK DOES NOT SURVIVE A FILTER THAT HIDES ITS ROW, AND FILTERING BACK DOES NOT BRING IT
    * BACK (§12 answer 1, the owner's ruling 2026-09-18): a real prune of the stored set, never a
@@ -3673,6 +3710,20 @@ function PullStage({
   const shownKey = useHeld(selectedKey, walk.pending)
   const shownTicked = useHeld(walkTicked, walk.pending)
   const shownKeys = useHeld(walkedKeys, walk.pending)
+  /* A SALE THAT CLOSES ONE OF SEVERAL ORDERS KEEPS THE CARD STRIP (D313). The last several-order walk is
+     remembered, and it holds while every order that left it has closed. A closed order is then forgotten,
+     so an undo that reopens it releases nothing. Any other change releases it. */
+  const [severalSig, setSeveralSig] = useState('')
+  const several = severalSig === '' ? [] : severalSig.split('\n')
+  const openKeys = new Set([...walkableByGroup.values()].flat().map((order) => order.key))
+  const holdsStrip =
+    shownKeys.size > 1 ||
+    (several.length > 0 &&
+      [...shownKeys].every((key) => several.includes(key)) &&
+      several.every((key) => shownKeys.has(key) || walkedKeys.has(key) || !openKeys.has(key)))
+  const stillOpen = several.filter((key) => openKeys.has(key) || shownKeys.has(key)).join('\n')
+  const nextSig = shownKeys.size > 1 ? [...shownKeys].join('\n') : holdsStrip ? stillOpen || severalSig : ''
+  if (nextSig !== severalSig) setSeveralSig(nextSig)
   /* MEMOIZED ON ITS INPUTS: `OrderPickPane` derives its chip reserve from this map once per plan, so a
      fresh map every render would rerun that derivation every render. It sits above `PullStage`'s early
      returns, which a hook may not follow. */
@@ -3699,6 +3750,12 @@ function PullStage({
   const shownWalking = useHeld(walking, walk.pending)
   const shownGroup = allGroups.find((group) => group.key === shownKey) ?? null
   const walkHeld = walk.held
+  /* WHO THE WALK IS FOR: the selected buyer and every ticked one. */
+  const walkedGroups = allGroups.filter(
+    (group) => group.key === shownKey || shownTicked.has(group.key),
+  )
+  const missing = missingCards(shownKeys, walkedGroups, answers, walkedGroups.length > 1)
+  const latePictures = useLatePictures(missing)
 
   /* THE SKIP LINK'S LANDING SPOT (interaction review, "32 tab stops"). A Tab-only pass has to
    *  cross the filter bar and the buyer list before it reaches the walk. A skip link, one press
@@ -3790,7 +3847,7 @@ function PullStage({
   if (open.length + done.length === 0) {
     return (
       <div className="orders-stage">
-        <SettingsTrouble failure={failure} />
+        {fetchTrouble}
         <EmptyFrame className="bn-panel orders-empty">
           <EmptyState
             icon="cart"
@@ -3839,7 +3896,14 @@ function PullStage({
         {allTicked ? 'Stop' : 'Start Walk'}
       </Button>
     )
-  const walkAllCaption = walkAll === null ? null : <span className="orders-walkall-caption">{`${tickableKeys.size} ${tickableKeys.size === 1 ? 'buyer' : 'buyers'}`}</span>
+  /* A ticked buyer whose last order closed keeps the tick and leaves every "N buyers" count. */
+  const openTickable = [...tickableKeys].filter((key) => (walkableByGroup.get(key)?.length ?? 0) > 0).length
+  const walkAllCaption =
+    walkAll === null ? null : (
+      <span className="orders-walkall-caption" data-room={countOf(tickableKeys.size, 'buyer')}>
+        <span>{openTickable === 0 ? null : countOf(openTickable, 'buyer')}</span>
+      </span>
+    )
 
   const filterBar = (
     <FilterBar<OrderSortKey>
@@ -3871,14 +3935,37 @@ function PullStage({
   /* ONE EMPTY STATE, AND NOTHING UNDER IT (UX-234): no buyer panel, no walk, until a row shows. */
   if (shownGroups.length === 0) {
     const searched = query.trim() !== ''
+    /* A buyer the search finds and a filter or a hide toggle keeps off the list: say so, never "no match". */
+    const hiddenMatches = searched ? allGroups.filter(passesSearch).length : 0
     const nothingOwed = shows.every((value) => value === 'open') && statuses.length === 0 && !hideUnknown && !allGroups.some(inOpenBase)
     return (
       <div className="orders-stage">
         {/* Same child position as the full stage, so the search box never remounts (focus survives a key). */}
         <WalkLinePublisher words={null} />
         {filterBar}
+        {/* An expired sign-in stops the fetch whatever the filter shows, so its press is drawn here too. */}
+        {signInRefused ? fetchTrouble : null}
         <div className="bn-panel">
-          {searched ? (
+          {hiddenMatches > 0 ? (
+            <EmptyState
+              icon="search"
+              title={hiddenMatches === 1 ? 'That buyer is hidden' : 'Those buyers are hidden'}
+              body={`${countOf(hiddenMatches, 'buyer matches', 'buyers match')} “${query.trim()}” and your filters hide ${hiddenMatches === 1 ? 'them' : 'all of them'}.`}
+              actions={
+                <Button
+                  variant="primary"
+                  icon="list"
+                  onClick={() => {
+                    setPicked({})
+                    setHideUnpullable(false)
+                    setHideUnknown(false)
+                  }}
+                >
+                  {hiddenMatches === 1 ? 'Show buyer' : 'Show buyers'}
+                </Button>
+              }
+            />
+          ) : searched ? (
             <EmptyState
               icon="search"
               title="No buyer matches"
@@ -3981,11 +4068,7 @@ function PullStage({
 
   /* ---------------------------------------------------------------------- the walk */
 
-  /* WHO THE WALK IS FOR, AND WHAT IT STILL WANTS OF EACH CARD. `walkedBuyers` counts the
-     selected buyer and every ticked one; `owedBySku` is the "of N" on every walk row. */
-  const walkedGroups = allGroups.filter(
-    (group) => group.key === shownKey || shownTicked.has(group.key),
-  )
+  /* WHAT THE WALK STILL WANTS. `owedBySku` is the "of N" on every walk row. */
   const cardsToPull = [...shownKeys].reduce(
     (sum, key) => sum + (answers.get(key)?.lines ?? []).reduce((s, line) => s + pickOf(line), 0),
     0,
@@ -3995,23 +4078,41 @@ function PullStage({
   let notInBoxes = 0
   for (const key of shownKeys) for (const line of answers.get(key)?.lines ?? []) notInBoxes += Math.max(0, line.outstanding)
 
+  /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
+     moves nothing. No sections: large in the card pane (in the walk column where the pane is hidden).
+     Sections: the walk list's last group. Neither until the plan has answered. */
+  const missingPlaced = missing.length > 0 && (walk.plan !== null || walk.failure !== null)
+  const missingInPane = missingPlaced && walk.sections.length === 0
+
+  /* The buyers the shown walk still picks for, off the held keys so the count swaps with the rows. */
+  const openBuyers = walkedGroups.filter((group) => group.orders.some((one) => shownKeys.has(one.key))).length
+  const walkDone = walkedGroups.length > 0 && walkedGroups.every((group) => walkableOf(group).length === 0)
+  const doneSay = walkDone ? buyerDoneSay(walkedGroups.flatMap((group) => group.orders)) : null
+
+  /* A finished walk of several buyers has no one buyer to head it, and no count worth saying. */
   const walkHead =
     walkedGroups.length > 1 ? (
-      <div className="orders-walk-crowd">
-        <h2 className="orders-walk-title">{walkedGroups.length} buyers</h2>
-        <p className="orders-walk-sub">
-          {countOf(cardsToPull, 'card')} to pick
-        </p>
-      </div>
+      walkDone ? null : (
+        <div className="orders-walk-crowd">
+          <h2 className="orders-walk-title">{countOf(openBuyers, 'buyer')}</h2>
+          <p className="orders-walk-sub">
+            {countOf(cardsToPull, 'card')} to pick
+          </p>
+        </div>
+      )
     ) : shownGroup === null ? null : (
       <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} onManage={() => setManageOpen(true)} />
     )
 
-  const buyerDone = walkedGroups.length === 1 && shownGroup !== null && walkableOf(shownGroup).length === 0
-
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
   const walkColumn = (
     <section className="bn-panel orders-walk" aria-label="The walk" ref={walkRef} tabIndex={-1} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
+      <HoldWalkHeight
+        column={walkRef}
+        cards={missing}
+        sold={walk.soldKeys.size > 0}
+        scope={[String(shownKey), ...shownTicked, '', ...foldedSections, String(hideSold)].join(' ')}
+      />
       <header className="orders-walk-head">{walkHead}</header>
       {walkNote === null ? null : (
         <p className="orders-walk-note" role="status">
@@ -4019,10 +4120,10 @@ function PullStage({
           {walkNote}
         </p>
       )}
-      {buyerDone ? (
+      {doneSay !== null ? (
         <div className="orders-walk-done">
           <p>
-            <Icon name="check" size={16} /> {buyerDoneSay(shownGroup)}
+            <Icon name="check" size={16} /> {doneSay}
           </p>
           <a className="bn-btn bn-btn-primary" href="#/shipping">
             <Icon name="truck" size={16} />
@@ -4053,6 +4154,7 @@ function PullStage({
             folded={foldedSections}
             onToggleSection={toggleSection}
           />
+          {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
         </>
       )}
     </section>
@@ -4063,17 +4165,20 @@ function PullStage({
      a width read here. */
   const nextRow = walk.rows.find((row) => !walk.soldKeys.has(row.copy.key)) ?? null
 
-  const chipWords = [
-    walkedGroups.length > 1 ? `${walkedGroups.length} buyers` : shownGroup === null ? 'Choose a buyer' : buyerLabel(shownGroup),
-    `${countOf(cardsToPull, 'card')} to pick`,
-    ...(nextRow === null || nextRow.copy.place.label === null ? [] : [`next: ${sayPlace(nextRow.copy.place.label)}`]),
-  ]
+  const chipWords =
+    walkedGroups.length > 1 && doneSay !== null
+      ? [doneSay]
+      : [
+          walkedGroups.length > 1 ? countOf(openBuyers, 'buyer') : shownGroup === null ? 'Choose a buyer' : buyerLabel(shownGroup),
+          `${countOf(cardsToPull, 'card')} to pick`,
+          ...(nextRow === null || nextRow.copy.place.label === null ? [] : [`next: ${sayPlace(nextRow.copy.place.label)}`]),
+        ]
 
   return (
     <div className={shownWalking ? 'orders-stage is-walking' : 'orders-stage'}>
       <WalkLinePublisher words={shownWalking && shownGroup !== null ? chipWords : null} />
       {filterBar}
-      <SettingsTrouble failure={failure} />
+      {fetchTrouble}
       {sharedNumber ? (
         <Notice tone="warn" title={`More than one buyer has order ${orderQ}`}>
           The link names only the number, so no buyer is opened. Pick the buyer from the list.
@@ -4115,7 +4220,8 @@ function PullStage({
               the press asks the width once, in `openCardSheet`. At 560px of column and up the pane
               is its usual sticky column beside the walk. */}
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
-            <WalkStrip walk={walk} notInBoxes={notInBoxes} />
+            <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={holdsStrip} />
+            {missingInPane ? <MissingCards cards={missing} late={latePictures} place="pane" /> : null}
             <OrderPickPane walk={walk} owedBySku={owedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
           </div>
         </div>
@@ -4335,21 +4441,21 @@ function ManagePanel({
 /* ================================================================== a buyer, in the list */
 
 
-/** What a buyer with no open orders reads in the walk. "All N Sold" only where N is above zero:
+/** What a walk with no open order left reads, over the walked buyers' orders. "All N Sold" only where N is above zero:
  *  a buyer whose orders were all canceled sold nothing, and "All 0 Sold" says the opposite of why
  *  the walk is empty. With nothing recorded, "Shipped" reads only when an order is terminal and
  *  not canceled (the feed shipped it, nothing was recorded here); otherwise the orders were stood
  *  down (`not_shipping`) and nothing shipped, so it reads "Not Shipping". `status` is the feed's
  *  own word, as `store/orders.py`'s `is_canceled_status` spells canceled; `terminal` is
  *  `is_terminal_status`. */
-function buyerDoneSay(group: BuyerGroup): string {
-  const sold = group.orders.reduce((sum, one) => sum + one.recorded, 0)
+function buyerDoneSay(orders: BuyerGroup['orders']): string {
+  const sold = orders.reduce((sum, one) => sum + one.recorded, 0)
   if (sold > 0) return `All ${sold} Sold`
   const canceled = (one: BuyerGroup['orders'][number]) => isCanceled(one.status)
-  if (group.orders.length > 0 && group.orders.every(canceled)) {
-    return group.orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
+  if (orders.length > 0 && orders.every(canceled)) {
+    return orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
   }
-  if (group.orders.some((one) => one.terminal && !canceled(one))) return 'Shipped'
+  if (orders.some((one) => one.terminal && !canceled(one))) return 'Shipped'
   return 'Not Shipping'
 }
 

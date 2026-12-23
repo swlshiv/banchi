@@ -17,7 +17,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/capture-freeze.spec.ts` — A long sitting must not freeze Capture.
   - Decisions: `D10`, `D164`, `D313`, `D316`
 - `app/tests/capture-section.spec.ts` — Sub-box capture's Section row (docs/specs/subbox-capture.md): the row names the pick, its count and where it physically goes; `[`/`]` step it; S sent with `after` in the middle renumbers later sections and picks the new one; a stale pick falls back to the last section with one sentence, proved with a real fake clock past `GAP_MINUTES`; and a pick or an S never moves the shutter (D313, a rect diff).
-  - Decisions: `D313`, `D128`, `D164`, `D260`, `D264`, `D13`, `D58`, `D117`, `D145`, `D153`, `D218`
+  - Decisions: `D313`, `D128`, `D164`, `D260`, `D264`, `D13`, `D58`, `D117`, `D145`, `D153`, `D218`, `D010`
 - `app/tests/capture-undo.spec.ts` — The undo STACK on the capture screen: the session's captures newest first and capped at ten, the top row carrying `U` and every other row its own depth, `U` undoing exactly one, a row undoing that card AND everything after it, and a walk refused partway reporting how far it got in the server's own words.
   - Decisions: `D10`, `D41`, `D58`, `D101`, `D117`, `D313`, `D164`, `D196`, `D259`, `D218`, `D153`, `D67`, `D211`, `D136`
 - `app/tests/capture-width.spec.ts` — The Capture screen leaves no unused horizontal band at `1440` and `820`, both themes: every `8px` row from the stage's top to the photo's bottom, the shell width no painted box covers stays within the grid gaps plus `24px`.
@@ -26,6 +26,14 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D213`
 - `app/tests/cardFixtures.ts` — The inventory card and search-group builders, one home for the two inventory-search specs: `card()` is one `InventoryCard` row as `GET /inventory/<box>` sends it, `group()` one `SearchGroup` as `/search` sends it.
   - Decisions: `D213`
+- `app/tests/inventoryWire.ts` — The stubbed reads and the Rengar fixture for the specs that open `#/inventory`, with `openInventory` and `searchFor`.
+- `app/tests/changedElsewhere.ts` — The changed-in-another-window toast for its two specs: its locator and press, a return to the window, and the rect and layout-shift helpers.
+  - Decisions: `D313`
+- `app/tests/canvasCamera.ts` — A canvas stream that stands in for the camera, installed before the app loads, so a Capture case can press a live shutter.
+- `app/tests/inventory-changed-elsewhere.spec.ts` — A return after another window changed the Inventory search or the box under the Manage sheet shows the toast and moves nothing, a same or failed read shows none, and a later toast does not push it out.
+  - Decisions: `D313`
+- `app/tests/capture-changed-elsewhere.spec.ts` — A return after another window shortened the sitting shows the toast on the Capture rail, clear of the camera, the shutter and the Recent tiles.
+  - Decisions: `D313`
 - `app/tests/search-card-pick.spec.ts` — The Which Card? pick on the Inventory walk search: Enter on a name that matches two cards opens a listbox of one option per card and Show All, a choice narrows the box to that card, and Esc, Show All and a one-card query keep or open nothing.
   - Decisions: `D213`
 - `app/tests/confirm-identity.spec.ts` — The confirm press `identity-follows-sku.md` §`8.1` adds beside `ListingCorrection`'s existing correction — `correct-answer.spec.ts`'s own sibling and its own minimal boot, on a HELD card fixture (`identity_source: 'read'`, `read_disputes: true`, a `Rell, Noxus` read under a `Rell, Magnetic` SKU, echoing §`5.5`'s own worked example).

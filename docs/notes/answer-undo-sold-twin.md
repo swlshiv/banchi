@@ -1,0 +1,1 @@
+- answer-undo-sold-twin: `server/capture_server.py` `_give_back_unsold`, which both undos use, sets its room as copies not sold less `pushed + staged + live`. A copy sent and then sold stays in `pushed` (D59) and leaves copies not sold. So the undo of another copy's answer or correction gives nothing back, and `pushed` stays one low.

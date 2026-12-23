@@ -1390,6 +1390,27 @@ export function takeBuyers(take: WalkPlanTake): string {
   return names.join(', ')
 }
 
+/** The head of one group in the walk list: it folds the group and says how many it holds. */
+export function WalkGroupHead({
+  parts,
+  count,
+  open,
+  onToggle,
+}: {
+  readonly parts: SectionTitleParts
+  readonly count: number
+  readonly open: boolean
+  readonly onToggle: () => void
+}) {
+  return (
+    <button type="button" className="orders-walk-sect" aria-expanded={open} onClick={onToggle}>
+      <Icon name="chevronDown" size={14} className="orders-walk-chev" />
+      <SectionTitle parts={parts} />
+      <span className="orders-walk-sectcount">{count}</span>
+    </button>
+  )
+}
+
 /** THE WALK IS A PICK COUNT, NOT A LIST OF CHOSEN COPIES (D212, D279,
  *  UX-198). A row is one card in one section: where it is, what it is, how many to pick here of
  *  how many the walk's orders want, and, when the walk holds more than one buyer, for whom. The
@@ -1467,11 +1488,7 @@ export function WalkList({
         const isFolded = folded.has(section.key)
         return (
           <li className="orders-walk-group" key={section.key}>
-            <button type="button" className="orders-walk-sect" aria-expanded={!isFolded} onClick={() => onToggleSection(section.key)}>
-              <Icon name="chevronDown" size={14} className="orders-walk-chev" />
-              <SectionTitle parts={section.parts} />
-              <span className="orders-walk-sectcount">{shown.length}</span>
-            </button>
+            <WalkGroupHead parts={section.parts} count={shown.length} open={!isFolded} onToggle={() => onToggleSection(section.key)} />
             {isFolded ? null : <ul className="orders-walk-rows">
               {shown.map((line) => {
                 const done = pickedAllOf(line, walk.soldKeys, walk.homedKeys)
@@ -1583,10 +1600,14 @@ export function RowAction({ walk, copy, take, hint }: { readonly walk: OrderWalk
 
 /** The open buyer's whole order as one strip of
  *  photographs above Inventory's hero, in the walk's order. A press shows that card in the hero.
- *  A picked card is ticked. What no box holds closes the strip as one count. */
-export function WalkStrip({ walk, notInBoxes }: { readonly walk: OrderWalk; readonly notInBoxes: number }) {
+ *  A picked card is ticked. What no box holds closes the strip as one count. The cards themselves are
+ *  `OrdersMissing.tsx`'s.
+ *
+ *  `holds` draws the strip and the count's space before there is anything to count (D313): in a walk of
+ *  several orders, a sale to one can leave another's line short. */
+export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWalk; readonly notInBoxes: number; readonly holds: boolean }) {
   const lines = allTakeLinesOf(walk.sections)
-  if (lines.length < 2 && notInBoxes === 0) return null
+  if (lines.length < 2 && notInBoxes === 0 && !(holds && lines.length > 0)) return null
   return (
     <div className="orders-strip" aria-label="Every card in this order">
       <ol className="orders-strip-row">
@@ -1621,7 +1642,13 @@ export function WalkStrip({ walk, notInBoxes }: { readonly walk: OrderWalk; read
           )
         })}
       </ol>
-      {notInBoxes === 0 ? null : (
+      {notInBoxes === 0 ? (
+        holds ? (
+          <span className="orders-strip-missing is-held" aria-hidden="true">
+            <Pill tone="warn" icon="box">0 not in boxes</Pill>
+          </span>
+        ) : null
+      ) : (
         <span className="orders-strip-missing">
           <Pill tone="warn" icon="box">{notInBoxes} not in boxes</Pill>
         </span>

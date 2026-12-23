@@ -64,6 +64,7 @@ import { captureBoxLabel } from './runScope'
 // The one thing this screen takes from the library drawing: how long a pause has to be
 // before it is a different sitting. Imported rather than restated — see `sitting` below.
 import { GAP_MINUTES } from './storeHistory'
+import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { Button, ConfirmSheet, Icon, IconButton, Kbd, Notice, Page, Pill, Slot, Stat } from './kit'
 import { DEALING_RAIL_TILES, SAID_NO_PHOTO, dealerSupported, useDealer } from './dealer'
 import { matchQuery } from './kit/match'
@@ -255,6 +256,38 @@ type Shot = {
    * answers one question and it is a question about THIS HAND: which of these shots belong
    * to the stretch of work still going on. See `sitting` below. */
   at: number
+}
+
+/** The sitting's rows a capture can still undo. */
+const undoable = (sitting: CaptureSitting) =>
+  sitting.cards.filter((card) => card.state === 'captured' || card.state === 'identified')
+
+/** A shot rebuilt from the store's own row (UN-2). */
+function shotOf(card: CaptureSitting['cards'][number], registry: GameRegistry): Shot {
+  return {
+    card,
+    setHint: card.set_hint,
+    finish: (Array.isArray(card.metadata_finish)
+      ? card.metadata_finish
+      : card.metadata_finish === null
+        ? []
+        : [card.metadata_finish]) as unknown as FinishClaim,
+    /* A GAME REMOVED FROM THE REGISTRY SINCE THIS CARD WAS SHOT IS THE ONE CASE
+     * THIS FALLS BACK ON: `registry.games[0]` rather than a crash, because the
+     * card and its own undo belong on the strip even where its exact game entry
+     * no longer resolves. */
+    game: registry.games.find((entry) => entry.key === card.game) ?? registry.games[0]!,
+    at: card.captured_at === null ? Date.now() : Date.parse(card.captured_at),
+  }
+}
+
+/** Whether the store's row still says what a shot draws: its slot, its section and its place words. A card this
+ *  window slid down has no label until a press, so its label and number are not compared. The sitting read sends
+ *  no divider key, so `section_div` is compared only where both sides name one. */
+function standsAs(held: CardSummary, card: CardSummary): boolean {
+  if (card.key !== held.key || card.section !== held.section) return false
+  if (card.section_div !== undefined && held.section_div !== undefined && card.section_div !== held.section_div) return false
+  return held.label === '' || (card.label === held.label && card.card === held.card)
 }
 
 /** A message the app shows verbatim. `code` is the server's own error code, or null when
@@ -1497,10 +1530,9 @@ export function CaptureScreen() {
   const [halt, setHalt] = useState<Halt | null>(null)
   const haltRef = useRef<HTMLElement>(null)
   /* Display only. When a halt lands the keyboard goes to Resume — `role="alert"` already
-   * speaks it; this is for the hands. The halt is an absolute overlay (CaptureScreen.css,
-   * D313), so it no longer needs to hand its height to the page for the stage to shrink
-   * around — it just needs to be scrolled into view, at any width, since nothing else moves
-   * to bring it there any more. */
+   * speaks it; this is for the hands. The halt is an overlay out of the flow (CaptureScreen.css,
+   * D313). From 1280 it is absolute and scrolls with the page, so it is scrolled into view here,
+   * since nothing else moves to bring it there. Below 1280 it is fixed and already on screen. */
   useEffect(() => {
     if (halt === null) return
     const node = haltRef.current
@@ -1563,6 +1595,9 @@ export function CaptureScreen() {
       renumbered: { from: number; to: number } | null
       /** A normal no-op (an empty section), drawn quiet rather than as an error. */
       quiet?: boolean
+      /** The empty last section a box change took out, and the box it was in (D10).
+       *  `back` is true only where `S` there would put it back. */
+      removed?: { section: number; box: string; back: boolean }
     }) | null
   >(null)
   const [sectionBusy, setSectionBusy] = useState(false)
@@ -1854,29 +1889,9 @@ export function CaptureScreen() {
        * and its photograph, and a card this screen never captured into its CURRENT box is
        * not that, whatever a future server answer says. An identified card stays a row
        * (D10 ruling 2): undo reaches it until its SKU has a listing hold. */
-      const captured = sitting.cards.filter(
-        (card) => card.state === 'captured' || card.state === 'identified',
-      )
+      const captured = undoable(sitting)
       if (captured.length === 0) return
-      setShots((prev) =>
-        prev.length > 0
-          ? prev
-          : captured.map((card) => ({
-              card,
-              setHint: card.set_hint,
-              finish: (Array.isArray(card.metadata_finish)
-                ? card.metadata_finish
-                : card.metadata_finish === null
-                  ? []
-                  : [card.metadata_finish]) as unknown as FinishClaim,
-              /* A GAME REMOVED FROM THE REGISTRY SINCE THIS CARD WAS SHOT IS THE ONE CASE
-               * THIS FALLS BACK ON: `registry.games[0]` rather than a crash, because the
-               * card and its own undo belong on the strip even where its exact game entry
-               * no longer resolves. */
-              game: registry.games.find((entry) => entry.key === card.game) ?? registry.games[0]!,
-              at: card.captured_at === null ? Date.now() : Date.parse(card.captured_at),
-            })),
-      )
+      setShots((prev) => (prev.length > 0 ? prev : captured.map((card) => shotOf(card, registry))))
     })()
   }, [registry])
 
@@ -2417,6 +2432,69 @@ export function CaptureScreen() {
    *  an opening. The restore carries the box the operator last PICKED, and that pick already
    *  wrote its stamp; touching again on every mount would let a screen left open overnight
    *  outrank a box somebody actually reached for this morning. */
+  /** The box on screen now, for an answer that lands after a box change. */
+  const boxNowRef = useRef(box)
+  useLayoutEffect(() => {
+    boxNowRef.current = box
+  }, [box])
+
+  /** Counts the operator's box changes, so a late answer knows that another one came after. */
+  const boxChangesRef = useRef(0)
+
+  /** D10, "Leaving a box drops an empty last section no card was ever in". The screen sees
+   *  only that the last section holds nothing; whether the drop is proved safe is the store's
+   *  answer, so every refusal is silent and the section stays. */
+  const dropEmptyLastSection = useCallback(
+    async (left: BoxRecord, change: number) => {
+      const spans = left.sections_detail ?? []
+      const last = spans[spans.length - 1]
+      if (spans.length < 2 || last === undefined || last.count !== 0 || last.name !== null) return
+      const div = last.div
+      if (div === undefined || div === null) return
+      let record: BoxRecord
+      try {
+        record = await closeSection(left.box, div, true)
+      } catch {
+        return
+      }
+      setBoxRecords((prev) => prev.map((entry) => (entry.box === record.box ? record : entry)))
+      const pending = pendingDividerRef.current
+      if (pending !== null && pending.box === left.box && pending.div === div) pendingDividerRef.current = null
+      // The pick of the section that went is forgotten. A pick of another one is still good,
+      // under the box's new layout token.
+      const key = sectionPickKey(left.box, left.bid ?? null)
+      const stored = storedSectionPicks()[key]
+      if (stored?.div === div) forgetSectionPick(key)
+      else if (stored !== undefined && stored.token === (left.layout_token ?? null))
+        rememberSectionPick(key, { ...stored, token: record.layout_token ?? null })
+      // Back on that box before the answer: the pick on screen may still name what went.
+      if (boxNowRef.current === left.box) setSelectedDiv((pick) => (pick === div ? null : pick))
+      // A later box change took the operator elsewhere: this note is not about that box.
+      if (boxChangesRef.current !== change) return
+      // `S` on a return goes after the restored pick, so it puts the section back only when
+      // that pick is the last one, and it refuses while that one holds nothing.
+      const now = record.sections_detail ?? []
+      const end = now[now.length - 1]
+      const kept = storedSectionPicks()[key]
+      const earlier =
+        kept !== undefined && pickVerdict(kept, now, record.layout_token) === 'fresh' && kept.div !== end?.div
+      setSectionNote({
+        done: false,
+        quiet: true,
+        text: 'Removed empty',
+        place: null,
+        renumbered: null,
+        code: null,
+        removed: {
+          section: last.section,
+          box: captureBoxLabel(left.box, left.name),
+          back: !earlier && (end?.count ?? 0) > 0,
+        },
+      })
+    },
+    [pickVerdict, sectionPickKey],
+  )
+
   /*  THE ID IS TAKEN AT THE PICK, AND THE PICK IS THE ONLY PLACE IT CAN BE TAKEN (D145). The
    *  caller passes the drawer's own id off the row it pressed — `BoxOption.bid` from the list,
    *  or the created box's, straight out of the response that made it. `null` from a caller that
@@ -2426,6 +2504,13 @@ export function CaptureScreen() {
   const chooseBox = useCallback(
     (value: number, bid: number | null) => {
       if (refuseWhileSaving(false)) return
+      // A note about the box being left is not a fact about the next one.
+      boxChangesRef.current += 1
+      setSectionNote(null)
+      // Not while a photo is being taken or is still saving: its card may be bound for that last section.
+      const left =
+        value === box || busyRef.current || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
+      if (left !== undefined) void dropEmptyLastSection(left, boxChangesRef.current)
       setBox(value)
       setBoxBid(bid)
       setRecency(touchBox(value))
@@ -2434,7 +2519,7 @@ export function CaptureScreen() {
       closeField()
       blurActive()
     },
-    [closeField, refuseWhileSaving],
+    [box, boxRecords, closeField, dropEmptyLastSection, refuseWhileSaving],
   )
 
   
@@ -2628,6 +2713,8 @@ export function CaptureScreen() {
   const [clearOpen, setClearOpen] = useState(false)
   const clearSetup = useCallback(() => {
     const before: CaptureSetup = { box, bid: boxBid, game, setHint, finish, rarityClaim, product }
+    boxChangesRef.current += 1
+    setSectionNote(null)
     setBox(null)
     // The id goes with the number it belongs to. A cleared box holding an id would be a claim
     // about a drawer nobody has chosen, and the undo below puts both back together.
@@ -2947,6 +3034,48 @@ export function CaptureScreen() {
     }
     return shots.slice(from)
   }, [shots])
+
+  /* THE RETURN READ of the rail (`changedElsewhere.tsx`): the sitting is read again, and drawn only on the
+     person's press. A sitting that aged out was not changed by another window, so it says nothing. */
+  const drawnShots = useRef({ shots, sitting })
+  drawnShots.current = { shots, sitting }
+  useChangedElsewhere(async () => {
+    if (registry === null) return null
+    const saving = () => busyRef.current || savesOut.current > 0
+    if (saving()) throw new WriteOut()
+    const held = drawnShots.current
+    const fresh = await getCaptureSitting()
+    const unmoved = () => !saving() && drawnShots.current.shots === held.shots
+    if (!unmoved()) return null
+    const newest = held.sitting[held.sitting.length - 1]
+    if (!fresh.open && newest !== undefined && Date.now() - newest.at > GAP_MINUTES * 60_000) return null
+    const cards = undoable(fresh)
+    const mine = new Map(held.sitting.map((shot) => [shot.card.capture_id, shot.card]))
+    const same = (card: CardSummary) => {
+      const shown = mine.get(card.capture_id)
+      return shown !== undefined && standsAs(shown, card)
+    }
+    if (cards.length === held.sitting.length && cards.every(same)) return null
+    const boxes = (await getBoxes()).boxes
+    return () => {
+      if (!unmoved()) return
+      const byId = new Map(held.shots.map((shot) => [shot.card.capture_id, shot]))
+      setShots(
+        cards.map((card) => {
+          const known = byId.get(card.capture_id)
+          if (known === undefined || known.card.key !== card.key) stampSlot(card.box, card.index)
+          /* A kept card keeps its claims and takes the store's place words. */
+          return known === undefined
+            ? shotOf(card, registry)
+            : { ...known, cardNo: null, card: { ...known.card, ...card } }
+        }),
+      )
+      setBoxRecords(boxes)
+      setNextIndex((prev) => ({ ...prev, ...Object.fromEntries(boxes.map((row) => [String(row.box), row.next_index])) }))
+      setUndoNote(null)
+      setReplayed(null)
+    }
+  })
 
   /* THE HEAD'S THIRD COUNTER: `matched_here` for this sitting's keys, polled only while the switch is on
      and a card exists, about 3 s while the reader works and 20 s otherwise. The server never probes the
@@ -3646,6 +3775,39 @@ export function CaptureScreen() {
   }, [])
 
 
+  /** THE STRIP'S OWN LABELS, RE-READ off the sitting a mid-box S just renumbered (D58's
+   *  labels are rendered at read time, so a later section's stored string goes stale the
+   *  moment the divider ahead of it moves — subbox-capture.md §6, "Queue labels"). Patches
+   *  `label`/`section`/`card`/`section_div` by key and leaves everything else a shot carries
+   *  (its claims, its thumbnail) untouched — never a wholesale replace, which would drop a
+   *  card this browser captured moments ago and the server has not answered about yet. */
+  const refreshShotLabels = useCallback(async () => {
+    try {
+      const fresh = await getCaptureSitting()
+      const byKey = new Map(fresh.cards.map((entry) => [entry.key, entry] as const))
+      setShots((prev) =>
+        prev.map((shot) => {
+          const updated = byKey.get(shot.card.key)
+          if (updated === undefined) return shot
+          return {
+            ...shot,
+            card: {
+              ...shot.card,
+              label: updated.label,
+              section: updated.section,
+              card: updated.card,
+              // The sitting read sends no divider key: the capture's own answer stands.
+              section_div: updated.section_div ?? shot.card.section_div,
+            },
+          }
+        }),
+      )
+    } catch {
+      // The strip keeps its own labels — stale until the next thing that reads `GET /boxes`,
+      // no worse than every S before this feature existed.
+    }
+  }, [])
+
   /** UN-15: takes the divider back out through `closeSection`, by its own key — the keyed
    *  route `ux/divider-fix` built, which reaches a middle divider and not only the box's
    *  last one. Not `updateBox({ sections })`: that route reads card counts, and the box
@@ -3660,6 +3822,8 @@ export function CaptureScreen() {
       setUndoNote(null)
       try {
         const record = await closeSection(target.box, target.div)
+        // Taking a mid-box divider out renumbers the later sections back, as S renumbered them.
+        await refreshShotLabels()
         setBoxRecords((prev) => {
           const rest = prev.filter((entry) => entry.box !== record.box)
           return [...rest, record].sort((left, right) => left.box - right.box)
@@ -3691,7 +3855,7 @@ export function CaptureScreen() {
         setBusy(false)
       }
     },
-    [box, boxBid, refuseWhileSaving, sectionPickKey],
+    [box, boxBid, refreshShotLabels, refuseWhileSaving, sectionPickKey],
   )
 
   /** One card, which is what `U` and the trigger seam mean by undo. Kept as its own
@@ -3799,38 +3963,6 @@ export function CaptureScreen() {
     [patchOnHand, patchSectionCount, refuseWhileSaving],
   )
 
-
-  /** THE STRIP'S OWN LABELS, RE-READ off the sitting a mid-box S just renumbered (D58's
-   *  labels are rendered at read time, so a later section's stored string goes stale the
-   *  moment the divider ahead of it moves — subbox-capture.md §6, "Queue labels"). Patches
-   *  `label`/`section`/`card`/`section_div` by key and leaves everything else a shot carries
-   *  (its claims, its thumbnail) untouched — never a wholesale replace, which would drop a
-   *  card this browser captured moments ago and the server has not answered about yet. */
-  const refreshShotLabels = useCallback(async () => {
-    try {
-      const fresh = await getCaptureSitting()
-      const byKey = new Map(fresh.cards.map((entry) => [entry.key, entry] as const))
-      setShots((prev) =>
-        prev.map((shot) => {
-          const updated = byKey.get(shot.card.key)
-          if (updated === undefined) return shot
-          return {
-            ...shot,
-            card: {
-              ...shot.card,
-              label: updated.label,
-              section: updated.section,
-              card: updated.card,
-              section_div: updated.section_div,
-            },
-          }
-        }),
-      )
-    } catch {
-      // The strip keeps its own labels — stale until the next thing that reads `GET /boxes`,
-      // no worse than every S before this feature existed.
-    }
-  }, [])
 
   const sectionBusyRef = useRef(false)
   const doSection = useCallback(async () => {
@@ -5681,23 +5813,43 @@ export function CaptureScreen() {
               Section
             </Button>
             {held ? <p className="capture-quiet">{blockerWord.unsaved}</p> : null}
-            {sectionNote === null ? null : (
-              <p className={sectionNote.done ? 'capture-quiet capture-note-ok' : sectionNote.quiet ? 'capture-quiet' : 'capture-refused'}>
-                {sectionNote.done ? <Icon name="check" size={13} /> : sectionNote.quiet ? null : <Icon name="alert" size={13} />}
-                {sectionNote.text}
-                {sectionNote.place === null ? null : (
-                  <>
-                    {' '}
-                    {/* TWO FACTS, NOT ONE JOINED STRING — the section number and the card it
-                        starts at, with the separator drawn by CSS rather than typed (D218). */}
-                    <span className="capture-inline-label">
-                      <span className="capture-list-part">Section {sectionNote.place.section}</span>
-                      <span className="capture-list-part">from card {sectionNote.place.fromCard}</span>
-                    </span>
-                  </>
-                )}
-              </p>
-            )}
+            {/* ALWAYS DRAWN, two lines tall (D313): a note that lands after a box change must not
+                push Review down. */}
+            <div className="capture-section-note" role="status" aria-live="polite">
+              {sectionNote === null ? null : (
+                <p className={sectionNote.done ? 'capture-quiet capture-note-ok' : sectionNote.quiet ? 'capture-quiet' : 'capture-refused'}>
+                  {sectionNote.done ? <Icon name="check" size={13} /> : sectionNote.quiet ? null : <Icon name="alert" size={13} />}
+                  {sectionNote.text}
+                  {sectionNote.place === null ? null : (
+                    <>
+                      {' '}
+                      {/* TWO FACTS, NOT ONE JOINED STRING — the section number and the card it
+                          starts at, with the separator drawn by CSS rather than typed (D218). */}
+                      <span className="capture-inline-label">
+                        <span className="capture-list-part">Section {sectionNote.place.section}</span>
+                        <span className="capture-list-part">from card {sectionNote.place.fromCard}</span>
+                      </span>
+                    </>
+                  )}
+                  {sectionNote.removed === undefined ? null : (
+                    <>
+                      {' '}
+                      <span className="capture-inline-label">
+                        <span className="capture-list-part">Section {sectionNote.removed.section}</span>
+                        <span className="capture-list-part" data-typed>{sectionNote.removed.box}</span>
+                      </span>
+                      .{' '}
+                      {sectionNote.removed.back ? (
+                        <>
+                          <Kbd>{SECTION_KEY_LABEL}</Kbd> there puts it back.{' '}
+                        </>
+                      ) : null}
+                      Pull its divider.
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
             {/* THE OWNER'S HAND WAS ON A MIDDLE SECTION (Q1) — every later section moved up
                 one ordinal, and no card number in any of them changed. Told once, here, since
                 every stored label those sections' own shots carry is stale the instant this

@@ -11,12 +11,14 @@ from http import HTTPStatus
 
 
 class BadRequest(ValueError):
-    """A request this server refuses, carrying the status and code to answer with."""
+    """A request this server refuses, carrying the status and code to answer with. `data` is what
+    a screen can act on beside the sentence, when a refusal carries any."""
 
-    def __init__(self, status: HTTPStatus, code: str, message: str):
+    def __init__(self, status: HTTPStatus, code: str, message: str, data=None):
         super().__init__(message)
         self.status = status
         self.code = code
+        self.data = data
 
 
 def require_box(payload: dict, field: str = "box", missing: str = "Send a box number.") -> int:

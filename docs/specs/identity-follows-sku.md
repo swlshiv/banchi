@@ -182,7 +182,8 @@ They restore an undone binding and record a held card.
 
 | writer | what it does |
 |---|---|
-| `cli/cmd_emit.py` `run`, `run_merged` (the join's commit) | upserts the matched rows, then `bind_sku(bound_by=join)` |
+| `cli/cmd_join.py` `apply_join` (the join's commit) | upserts the export rows, then `bind_sku(bound_by=join)` on each card the match found that has no SKU yet. No listing file is needed, and nothing is counted as sent (D258, "When the SKU is written"). A card with no stored read first keeps its identity as its read. It binds only the card the join read, by `cid`, so a card deleted or moved during the join is skipped. A card is not bound, and goes to Review, when its newer non-blank name, folded, is neither the run's read name nor the matched row's name, or its newer finish disagrees with the run's. A re-read does not move a bound card, so a wrong match stays until a correction (D252) |
+| `cli/cmd_emit.py` `run`, `run_merged` | upserts the matched rows, then `bind_sku(bound_by=join)` |
 | `server/capture_server.do_review_answer` (D4 candidate, D77 `from_catalog`) | upserts the chosen row, then `bind_sku(bound_by=answer)` |
 | `server/capture_server.do_review_group_answer` (D29) | upserts, then `bind_sku(bound_by=group_answer)` per card |
 | `server/capture_server.do_correct_answer` (D252) | upserts, then `bind_sku(bound_by=correction)`, and the D34 release of the old SKU |

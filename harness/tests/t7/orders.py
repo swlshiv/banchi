@@ -12,6 +12,7 @@ import json
 import hashlib
 import os
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -23,14 +24,14 @@ from pathlib import Path
 from typing import Tuple
 from harness.tests import Checks
 from cli import resolve, runs
-from pipeline import join, orders, tcgcsv
+from pipeline import join, orders, pricehistory, stockimages, tcgcsv
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
 # `store.skus`'s `Skus`/`SkuRow` classes imported right below, and both are used by
 # `_seed_sku_table` (identity-follows-sku.md §4.2's review round: a review answer now
 # refuses a SKU the `skus` table does not already hold, so fixtures that answer a
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
-from server import capture_server, order_transport
+from server import capture_server, order_transport, pipeline_routes
 from store import db, files, master
 # `orders` is already `pipeline.orders` above. The store's ledger is a DIFFERENT module
 # — the resolver computes and stores nothing, this one persists — so it takes an alias
@@ -42,7 +43,10 @@ from harness.tests.t7.common import (
     ARTICUNO_SKU,
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
+    QuietHandler,
     _refusal_text,
+    _seed_sku_table,
+    _spawn_server,
     answers,
     attempt,
     capture_payload,
@@ -123,44 +127,40 @@ def _stages(inventory) -> str:
 
 
 def check_committed_copies_are_the_oldest(checks: Checks) -> None:
-    """The copies held back as already-at-TCGplayer are the OLDEST CAPTURES, not the first box.
+    """Tonight's copy is one unsent copy of the SKU, and the backstock run must offer it.
 
-    THE OPERATOR'S OWN SHAPE, 2026-09-11, and the reason this case exists rather than a
-    tidier one: their backstock is box 3 and tonight's capture is box 1. `_committed_keys`
-    picked out of `copies_on_hand`, which answers in BOX-WALK order, so box 1 sorted first
-    and the copies photographed an hour ago were marked as the ones TCGplayer already holds.
-    The older backstock stayed uncommitted — and no run is joining box 3, so nobody could
-    list it either. **52 of run `2026-09-11-box1-01`'s 119 matched SKUs offered zero copies
-    and 59 real cards were stranded**, under the sentence *"Every copy in this run is already
-    listed or has left the box."* The operator's words were that this is *"just not
-    true/possible"*.
+    Copies of one SKU are a fungible pool (D212, D147). Three copies on hand and two out leave
+    one unsent, and that one unsent copy is the offer, whichever box holds the oldest capture.
+    The old rule spent the two sent copies on the two OLDEST captures, so with the backstock
+    captured first the backstock run had nothing left to offer, and the copy photographed tonight
+    stood in for a copy sent last week.
 
-    SO THE FIXTURE INVERTS THE TWO ORDERS DELIBERATELY: the LOWER-numbered box is the NEWER
-    capture. A case where box order and capture order agree passes under either rule and
-    proves nothing — which is how the old order survived every emit case in this file.
+    THE TWO ORDERS. `check_committed_copies_are_the_oldest` runs the same history twice. With the
+    backstock older, the offer is the case that was wrong. With tonight's copy older, the offer
+    was already right and is the control. The offer has to be one copy in both.
 
-    AND TONIGHT'S COPY IS STAMPED BY A REVIEW ANSWER, WHICH IS NOT DECORATION. `copies_on_hand`
-    selects on `card.sku`, so a copy the store has not stamped is invisible to it, can never be
-    committed, and is offerable whatever the order — a fixture that stamps the new copy by
-    EMITTING it is therefore blind to this defect, and the first draft of this case was, passing
-    under the old order. The operator's box 1 has never been emitted: its manifest carries no
-    `emitted` key, and **158 `answered` events** stamped those SKUs. D59 names the mechanism in
-    passing — *"a review answer stamps a SKU without sending anything"* — and that is precisely
-    the copy this defect strands.
+    TONIGHT'S COPY IS STAMPED BY A REVIEW ANSWER, WHICH IS NOT DECORATION. Its SKU comes from the
+    answer, and it is never sent, so it is the copy a fixture must not leave unstamped.
 
-    THE STAMPS ARE WRITTEN, NOT WAITED FOR. `master.now()` is millisecond-resolution and
-    captures in a loop can share a millisecond, which would leave the tie broken by
-    `(box, index)` — the very order under test — and the case would go green for the wrong
-    reason on a fast machine and red on a slow one. Writing them states the premise instead.
+    THE STAMPS ARE WRITTEN, NOT WAITED FOR. `master.now()` is millisecond-resolution and captures
+    in a loop can share a millisecond, which would leave the order to a tie-break. Writing the
+    stamps states the order under test instead.
 
-    Its own isolated home, this file's own lesson yet again: it emits, which writes `pushed`
-    counts that `check_listing_commands` and `check_cli_seams` assert over their own fixtures.
+    Its own isolated home for each order, since it emits and writes `pushed` counts.
     """
     checks.note("")
-    checks.note("COMMITTED COPIES — the oldest captures back the claim, not the lowest box")
+    checks.note("UNSENT POOL — the backstock run offers the unsent copy, whichever capture is older")
+    for tonight_older in (False, True):
+        _backstock_then_tonight(checks, tonight_older=tonight_older)
 
+
+def _backstock_then_tonight(checks: Checks, *, tonight_older: bool) -> None:
+    """One history: backstock in box 3 sent, tonight's copy in box 1 answered and not sent."""
     backstock = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")]
     tonight = [(1, 1, "Dunsparce", "120", "normal")]
+    older = ("2026-09-01T10:00:00.000+00:00", "2026-09-01T10:00:01.000+00:00")
+    newer = ("2026-09-11T22:38:00.000+00:00", "2026-09-11T22:38:01.000+00:00")
+    backstock_at, tonight_at = (newer, older[0]) if tonight_older else (older, newer[0])
 
     with isolated_home():
         # Captured in real order too — box 3 first — so the fixture is not relying on the
@@ -171,9 +171,9 @@ def check_committed_copies_are_the_oldest(checks: Checks) -> None:
 
         with Store().write() as writable:
             for key, stamp in (
-                (master.position_key(3, 1), "2026-09-01T10:00:00.000+00:00"),
-                (master.position_key(3, 2), "2026-09-01T10:00:01.000+00:00"),
-                (master.position_key(1, 1), "2026-09-11T22:38:00.000+00:00"),
+                (master.position_key(3, 1), backstock_at[0]),
+                (master.position_key(3, 2), backstock_at[1]),
+                (master.position_key(1, 1), tonight_at),
             ):
                 writable.inventory.cards[key].captured_at = stamp
 
@@ -231,29 +231,20 @@ def check_committed_copies_are_the_oldest(checks: Checks) -> None:
             "could not be wrongly committed and the defect would be unreachable from here",
         )
 
-        # --- the claim is spent on the OLDER copies --------------------------------------
-        inventory = Store().read().inventory
+        # --- the backstock run offers the pool's unsent copy ---------------------------------
+        # Joined again, not emitted: the join writes the offer a press on box 3 would send.
+        # Three on hand and two out leave one copy unsent, and it is the same copy whichever
+        # capture is older, so the offer does not move with the stamps.
+        command(checks, "join", str(first.directory), "--export", str(export))
+        table = json.loads(first.path(runs.PRICING).read_text())
+        offer = {row["sku"]: row["add_to_quantity"] for row in table["skus"]}.get(DUNSPARCE_SKU, 0)
         checks.equal(
-            [c.key for c in inventory.copies_on_hand(DUNSPARCE_SKU)],
-            ["1/1", "3/1", "3/2"],
-            "and all three copies are on hand in BOX-WALK order, tonight's first — which is "
-            "the list the claim used to be spent down",
-        )
-        copies_out, _ = resolve._copies_out(inventory, {})
-        committed = resolve._committed_keys(inventory, copies_out)
-        checks.equal(
-            sorted(committed),
-            ["3/1", "3/2"],
-            "THE TWO COPIES THAT BACK THE CLAIM ARE THE TWO OLDEST CAPTURES. Box-walk order "
-            "spent it on `1/1` and `3/1` — a copy photographed tonight standing in for one "
-            "sent last week, which is a thing causality forbids: an emit walks the run's "
-            "own positions, so a card captured after that emit was in no file it wrote",
-        )
-        checks.ok(
-            master.position_key(1, 1) not in committed,
-            "and TONIGHT'S copy is NOT among them, which is the whole defect: committed is "
-            "subtracted per-run by `SkuMatch.uncommitted_positions`, so marking the new "
-            "copy as held is what left the run in front of the operator with nothing to send",
+            offer,
+            1,
+            "THE BACKSTOCK RUN OFFERS THE ONE UNSENT COPY. Three on hand, two out: the offer "
+            "is the pool's unsent count, not the copies left after the oldest captures were "
+            f"marked sent. Tonight's copy is {'older' if tonight_older else 'newer'} than "
+            "the backstock here",
         )
 
         # --- and the run in front of the operator can list it -----------------------------
@@ -2928,6 +2919,162 @@ def check_order_line_sealed_from_title(checks: Checks) -> None:
     checks.equal(rarity_of("SR", OnePieceSkus()), "Super Rare", "a One Piece SR reads Super Rare")
     checks.equal(rarity_of("DON!!", OnePieceSkus()), "DON!!", "a code no ruling names stays verbatim")
     checks.equal(rarity_of("SR", NoSkus()), "SR", "with no game known, a code is never guessed")
+
+def check_order_line_images(checks: Checks) -> None:
+    """`GET /orders` carries each line's stock picture, so `#/orders` can show a card no box holds.
+
+    EXACT PRODUCT ONLY: the catalogue here holds 118 and not 118a, so 118a answers null and never
+    118's picture. Two products share number 118, so a number alone names neither of them. A sealed box is found by its name, and a SKU the `skus` table does not hold is
+    found by what its own line says. Asked over HTTP, so the dispatch's resolver is the one used.
+    """
+    checks.note("")
+    checks.note("ORDER LINE PICTURES")
+    product_line = "Riftbound League of Legends Trading Card Game"
+    single = "https://tcgplayer-cdn.tcgplayer.com/product/700118_200w.jpg"
+    sealed = "https://tcgplayer-cdn.tcgplayer.com/product/700900_200w.jpg"
+    alternate = "https://tcgplayer-cdn.tcgplayer.com/product/700119_200w.jpg"
+    colon = "https://tcgplayer-cdn.tcgplayer.com/product/700089_200w.jpg"
+
+    colon_set = "Echoes: Second Dawn"
+
+    def fetcher(url: str):
+        if url.endswith("/categories"):
+            return {"results": [{"name": product_line, "categoryId": 89}]}
+        if url.endswith("/89/groups"):
+            return {"results": [{"name": "Vendetta", "groupId": 24698}, {"name": colon_set, "groupId": 24700}]}
+        if url.endswith("/89/24700/products"):
+            return {"results": [
+                {"productId": 700011, "name": "Dawn Herald", "imageUrl": single,
+                 "extendedData": [{"name": "Number", "value": "011/099"}]},
+            ]}
+        if url.endswith("/89/24698/products"):
+            return {"results": [
+                {"productId": 700118, "name": "Lantern Warden", "imageUrl": single,
+                 "extendedData": [{"name": "Number", "value": "118/221"}]},
+                {"productId": 700119, "name": "Lantern Warden (Alternate Art)", "imageUrl": alternate,
+                 "extendedData": [{"name": "Number", "value": "118/221"}]},
+                {"productId": 700089, "name": "Type: Null", "imageUrl": colon,
+                 "extendedData": [{"name": "Number", "value": "089/221"}]},
+                {"productId": 700900, "name": "Vendetta Booster Box", "imageUrl": sealed, "extendedData": []},
+            ]}
+        raise AssertionError(f"unexpected fetch: {url}")
+
+    images = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=fetcher, courtesy_delay=0.0))
+    for thread in images.warm([("riftbound", "Vendetta"), ("riftbound", colon_set)]):
+        thread.join(timeout=30)
+
+    def title(rest: str, set_name: str = "Vendetta") -> str:
+        return f"{product_line} - {set_name}: {rest}"
+
+    asked = {
+        "9300001": ("Lantern Warden", "118/221", "Near Mint", single),
+        "9300002": ("Lantern Warden", "118a/221", "Near Mint", None),
+        "9300003": ("Vendetta Booster Box", "", "Unopened", sealed),
+        "9300004": ("Lantern Warden", "118/221", "Near Mint", single),
+        "9300005": ("Lantern Warden", "118a/221", "Near Mint", None),
+        "9300006": ("Lantern Warden", "118/221", "Near Mint", single),
+        "9300007": ("Lantern Warden", "118a/221", "Near Mint", None),
+        "9300008": ("Lantern Warden (Alternate Art)", "118/221", "Near Mint", alternate),
+        "9300009": ("Lantern Warden (Signature)", "118/221", "Near Mint", None),
+        "9300010": ("Type: Null", "089/221", "Near Mint", colon),
+        "9300011": ("Type: Zero", "012/099", "Near Mint", None),  # its set holds ": " and has no such card
+    }
+    sets = {"9300011": colon_set}
+    held = ("9300001", "9300002", "9300003", "9300008", "9300009")  # the rest are in no `skus` table
+    titled = ("9300006", "9300007", "9300010", "9300011")  # the feed's own shape: the number is in the title, with no `number` key
+
+    def line(sku) -> dict:
+        name, number, condition, _ = asked[sku]
+        rest = " - ".join(part for part in (name, f"#{number}" if number else "", condition) if part)
+        row = {"sku": sku, "quantity": 1, "name": title(rest, sets.get(sku, "Vendetta"))}
+        if number and sku not in titled:
+            row["number"] = number
+        return row
+
+    previous = pipeline_routes.STOCK_IMAGES
+    with isolated_home():
+        with Store().write() as snapshot:
+            _seed_sku_table(
+                snapshot,
+                [{"sku": sku, "name": asked[sku][0], "set": "Vendetta", "number": asked[sku][1],
+                  "condition": asked[sku][2]} for sku in held],
+                product_line=product_line,
+            )
+        answers(
+            checks,
+            lambda: capture_server.do_order_ingest({"orders": [{
+                "source": "TCGplayer", "number": "T-IMG", "placed_at": "2026-08-27T10:00:00.000+00:00",
+                "lines": [line(sku) for sku in asked],
+            }]}),
+            "an order of eleven lines ingests",
+        )
+        pipeline_routes.STOCK_IMAGES = images
+        try:
+            httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+            thread = _spawn_server(httpd)
+            try:
+                url = f"http://127.0.0.1:{httpd.server_address[1]}/orders"
+                with urllib.request.urlopen(url, timeout=30) as answered:
+                    body = json.loads(answered.read())
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                thread.join(timeout=5)
+        finally:
+            pipeline_routes.STOCK_IMAGES = previous
+
+        # A COLD CATALOGUE: `/orders` answers at once and says the picture is still out, and
+        # `/skus/photos` has it once the fetch lands. The gate keeps the fetch out until then.
+        gate = threading.Event()
+
+        def gated(url: str):
+            gate.wait(timeout=30)
+            return fetcher(url)
+
+        cold = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=gated, courtesy_delay=0.0))
+        late = ["9300001", "9300006"]  # one with a `skus` row, one known only by its title
+        try:
+            early = {row["sku"]: row for row in capture_server.do_orders(images=cold)["orders"][0]["lines"]}
+            for sku in late:
+                checks.equal(
+                    (early[sku].get("image_url"), early[sku].get("image_pending")),
+                    (None, True),
+                    f"{sku}: a catalogue that has not answered yet says image_pending",
+                )
+        finally:
+            gate.set()
+        deadline = time.monotonic() + 30
+        while cold.group_pending("riftbound", "Vendetta") and time.monotonic() < deadline:
+            time.sleep(0.01)
+        again = capture_server.do_skus_photos(late, images=cold)
+        checks.equal(
+            (again["stock_photos"], again["pending"]),
+            ({sku: single for sku in late}, []),
+            "asked again once the catalogue has answered, /skus/photos has both pictures",
+        )
+
+    wire = {row["sku"]: row for row in body["orders"][0]["lines"]}
+    for sku, (name, number, _, expected) in asked.items():
+        what = f"{name} {number or '(sealed)'}" + ("" if sku in held else ", no skus row")
+        what += ", number only in the title" if sku in titled else ""
+        checks.equal(
+            ("image_url" in wire[sku], wire[sku].get("image_url")),
+            (True, expected),
+            f"{what}: the line carries image_url {'of its own product' if expected else 'as null'}",
+        )
+    # A name may hold ": " itself, so the screen cannot cut the set out of the title alone.
+    # `#/revenue` cuts `set_name` out of a title, so the matched set travels in its own field.
+    checks.equal(
+        ("set_name" in wire["9300010"], wire["9300010"].get("set_name"), wire["9300010"].get("matched_set")),
+        (True, None, "Vendetta"),
+        "a title-only line the catalogue matched carries matched_set, and its set_name stays null",
+    )
+    checks.equal(
+        ("set_name" in wire["9300011"], wire["9300011"].get("set_name"), wire["9300011"].get("matched_set")),
+        (True, None, colon_set),
+        "a title-only line whose picture misses still carries matched_set, \": \" and all",
+    )
+
 
 # ---------------------------------------------------------------- the order screen
 
@@ -5668,6 +5815,7 @@ CHECKS = (
     check_order_ledger,
     check_order_reconcile_backlog,
     check_order_line_sealed_from_title,
+    check_order_line_images,
     check_order_screen,
     check_order_walk_plan_route,
     check_order_places_scoped,

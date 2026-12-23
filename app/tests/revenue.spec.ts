@@ -1343,6 +1343,20 @@ test('a sealed line lands on Sealed and an unrecorded rarity is said plainly (de
         }),
         // A single whose SKU left the table: no rarity to read.
         line({ sku: '9000001', name: 'Old Card', condition: 'Near Mint', rarity: null, quantity: 1, unit_price: '5.00' }),
+        // A title-only line: the set the server matched it in is `matched_set`, which this screen does not read.
+        {
+          ...line({
+            sku: '9000002',
+            name: 'Riftbound League of Legends Trading Card Game - Vendetta: Vendetta Booster Box - Unopened',
+            condition: 'Unopened',
+            rarity: null,
+            quantity: 1,
+            unit_price: '90.00',
+            product_line: null,
+            set_name: null,
+          }),
+          matched_set: 'Vendetta',
+        } as OrderLineWire,
       ],
     }),
   ])
@@ -1351,7 +1365,9 @@ test('a sealed line lands on Sealed and an unrecorded rarity is said plainly (de
   await expect(page.locator('.revenue-mix')).toContainText('Rarity not recorded')
   await expect(page.locator('.revenue-mix')).not.toContainText('Unknown rarity')
   await page.getByRole('button', { name: 'Sealed' }).click()
-  await expect(page.locator('.revenue-podium .revenue-tile-name')).toContainText('Enhanced Booster Box')
+  const names = page.locator('.revenue-podium .revenue-tile-name')
+  await expect(names.filter({ hasText: 'Journey Together' })).toContainText('Enhanced Booster Box')
+  await expect(names.filter({ hasText: 'Riftbound' }), 'the matched set is not cut out of the name').toContainText('Vendetta: Vendetta Booster Box')
 })
 
 test('at 820 the newest month, its bar and its label sit whole inside the strip (fix round)', async ({ page }) => {

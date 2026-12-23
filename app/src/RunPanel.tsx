@@ -23,7 +23,8 @@ import { RunFiles } from './RunFiles'
 import { RunRescue } from './RunRescue'
 import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
-import { COMMANDS, StageBar, StagePill, matchProblemTitle, runningFor, stageOf, whenLabel, type Command } from './RunsStage'
+import { COMMANDS, StageBar, StagePill, matchProblemSignedOut, matchProblemTitle, runningFor, stageOf, whenLabel, type Command } from './RunsStage'
+import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import { boxOf, runBoxLabel } from './runScope'
 import { roundsToNothing } from './money'
 import { matchWaiting } from './autoMatch'
@@ -380,6 +381,17 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const [busy, setBusy] = useState<BusyKey | null>(null)
   const [trouble, setTrouble] = useState<Trouble | null>(null)
 
+  /* An expired TCGplayer sign-in stops the export fetch and the automatic match. One press answers each (`SignIn.tsx`). */
+  const fetchExpired = fetchRefusal !== null && isSignInExpired(fetchRefusal.code) ? fetchRefusal : null
+  const stopped = detail?.phase === 'join' ? (detail.match_problem ?? null) : null
+  const matchSignedOut = stopped !== null && matchProblemSignedOut(stopped.code)
+  const matchKey = matchSignedOut ? `${openRun}/${stopped.code}` : null
+  /* ONE SIGN-IN PRESS FOR THE SHEET: a save pressed at the fetch answers the match too, so only one expiry notice stands. */
+  const signIn = useSignIn(fetchExpired ?? matchKey, fetchExpired !== null || matchSignedOut)
+  const [answeredMatch, setAnsweredMatch] = useState<string | null>(null)
+  if (signIn.phase.kind === 'done' && matchKey !== null && answeredMatch !== matchKey) setAnsweredMatch(matchKey)
+  const matchNotice = fetchExpired === null && (signIn.phase.kind === 'done' || answeredMatch !== matchKey)
+
   const [openStep, setOpenStep] = useState<Command | null>(null)
   /* While the row stands in, the step open is the row's own, never the one the old run had open. */
   const shownStep = loading && detail !== null ? (COMMANDS[Math.min(stageOf(detail).step, 3)] ?? 'identify') : openStep
@@ -425,6 +437,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   useEffect(() => {
     void (async () => {
       if (!(await matchWaiting(runs))) return
+      setAnsweredMatch(null)
       await loadRuns()
       if (openRun !== null) setDetail(await getRun(openRun))
     })()
@@ -433,6 +446,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const retryMatch = () =>
     guard('join', async () => {
       if (openRun === null) return
+      signIn.reset()
+      setAnsweredMatch(null)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
       const answer = await afterWrite(() => matchRun(openRun, true))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
@@ -624,7 +639,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       } catch (err) {
         /* Caught here rather than left to `guard`, because the refusal is drawn beside the
            control that earned it. A panel-wide banner would put the sentence a long way from
-           the button — and every fetch refusal is a sentence with nothing to press. */
+           the button. An expired sign-in alone carries a press. */
         setFetched(null)
         setFetchRefusal(describeFailure(err))
         return
@@ -1086,6 +1101,26 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 {/* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the
                     server's own words behind the disclosure, and one door. */}
                 {detail.phase === 'join' && detail.match_problem != null ? (
+                  matchProblemSignedOut(detail.match_problem.code) ? (
+                    !matchNotice ? null : <SignInNotice
+                      signIn={signIn}
+                      compact={false}
+                      className="run-match-problem"
+                      title="The TCGplayer sign-in has expired, so the cards were not matched."
+                      code={detail.match_problem.code}
+                      detail={detail.match_problem.message}
+                      beside={
+                        <Button size="sm" icon="refresh" busy={busy === 'join'} disabled={busy !== null} onClick={() => void retryMatch()}>
+                          Try again
+                        </Button>
+                      }
+                      again={
+                        <Button size="sm" icon="refresh" busy={busy === 'join'} disabled={busy !== null} onClick={() => void retryMatch()}>
+                          Try again
+                        </Button>
+                      }
+                    />
+                  ) : (
                   <Notice
                     tone="warn"
                     className="run-match-problem"
@@ -1098,6 +1133,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       </Button>
                     }
                   />
+                  )
                 ) : null}
 
                 <div className="run-actions">
@@ -1301,9 +1337,19 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
                 {fetchRefusal === null ? null : (
                   <div className="run-note run-result-refused">
-                    <Notice tone="danger" code={fetchRefusal.code}>
-                      {fetchRefusal.message}
-                    </Notice>
+                    {fetchExpired !== null ? (
+                      <SignInNotice
+                        signIn={signIn}
+                        compact={false}
+                        title="The TCGplayer sign-in has expired, so the export was not fetched."
+                        code={fetchExpired.code}
+                        detail={fetchExpired.message}
+                      />
+                    ) : (
+                      <Notice tone="danger" code={fetchRefusal.code}>
+                        {fetchRefusal.message}
+                      </Notice>
+                    )}
                   </div>
                 )}
 

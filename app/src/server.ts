@@ -131,6 +131,8 @@ import type {
   PricesRefreshState,
   SavedTrendsPayload,
   RunMatchAnswer,
+  SessionSaved,
+  SessionStatus,
 } from './types'
 
 /* The only module in this app that talks to the capture server.
@@ -987,6 +989,13 @@ const owner = (): string => (sheetOpen ? SHELL_SCOPE : readScope)
 
 /* A COUNTER OF WRITES. A read that began before a write must not be kept after it: what it carries is the old store. */
 let writeGen = 0
+let writesOut = 0
+
+/** This window's writes so far, or null while one is out. A read that finds the same number before and after itself
+ *  was crossed by none of them (`changedElsewhere.tsx`). */
+export function writeMark(): number | null {
+  return writesOut > 0 ? null : writeGen
+}
 
 /** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
  *  is never shared, since two of them to one path may carry two bodies. */
@@ -1004,7 +1013,11 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
       lastStatus = null
     }
     ended()
-    return send(path, init).finally(ended)
+    writesOut += 1
+    return send(path, init).finally(() => {
+      writesOut -= 1
+      ended()
+    })
   }
   const held = openReads.get(path)
   /* A READ EVERY ASKER OF WHICH IS LEAVING IS ABOUT TO BE ABORTED, so it is not joined. */
@@ -2183,9 +2196,13 @@ export async function openSection(box: number, after?: string, layoutToken?: str
  * A STRING, NOT A NUMBER — §1's own rule: "Compare keys as strings. Never parse one and
  * never compose one." A fractional key reads as Python's `repr` (`"5.0009765625"`), and
  * `String(numberValue)` on that value is JavaScript's OWN formatting, not Python's — the one
- * way this call could silently name a divider the store does not have. */
-export async function closeSection(box: number, div: string): Promise<BoxRecord> {
-  return (await request(`/boxes/${box}/sections?div=${encodeURIComponent(div)}`, {
+ * way this call could silently name a divider the store does not have.
+ *
+ * `leaving` is Capture leaving the box (D10): the store then also refuses, with the same 409,
+ * unless nothing else happened in the box since the divider was added, and it refuses a named
+ * section. */
+export async function closeSection(box: number, div: string, leaving = false): Promise<BoxRecord> {
+  return (await request(`/boxes/${box}/sections?div=${encodeURIComponent(div)}${leaving ? '&leaving=1' : ''}`, {
     method: 'DELETE',
   })) as BoxRecord
 }
@@ -2294,9 +2311,9 @@ export async function applyBoxClaims(
  * replayed or stale request refuses (`card_changed`) instead of deleting the neighbour that
  * slid in.
  *
- * It refuses `renumber_blocked` when any higher card in the box is sold, retired or
- * listing-held: shifting across a permanent gap would close a gap that means something, and
- * a listed card's position is already written into a file somebody will read.
+ * It refuses `renumber_blocked` when any higher card in the box is sold, retired or moved:
+ * shifting across a permanent gap would close a gap that means something. A listed copy above
+ * does not block, because no file holds its position (D10 ruling 1).
  */
 export async function removeCardInPlace(at: CardAim): Promise<RemoveResult> {
   return (await cardWrite('inventory', at, '/remove', {})) as RemoveResult
@@ -2486,8 +2503,8 @@ export async function undoSectionMove(move: string): Promise<SectionUndoResult> 
  * "genuinely destructive actions may still gate" clause is meant to bite. There is no undo:
  * unlike capture-undo, the cards are not in your hand.
  *
- * It refuses `box_not_empty_of_commitments` only while the box holds an on-hand card with an
- * active listing hold, naming up to eight. A sold, retired or moved record no longer blocks
+ * It refuses `box_not_empty_of_commitments` only while removing the box would leave a SKU with
+ * fewer copies on hand than are out (D147), naming up to eight. A sold, retired or moved record no longer blocks
  * this (D134) — it is buried instead, readable afterward from `graveyard()`, so a screen
  * should show the refusal as naming only what still stands in the way.
  *
@@ -2528,9 +2545,9 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The budget is per box, so a shared SKU leaves
- * a remainder and the box stays refused afterwards. That is the intended behaviour and it is
- * the one thing a person would otherwise assume had gone wrong.
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies, so
+ * more can stay out than the other boxes hold, and the box stays refused afterwards. That is
+ * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.
  */
@@ -3193,12 +3210,19 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
     /* A RUN THAT WAS SKIPPED (another refresh held the lock) OR FAILED NEVER HANDS BACK THE PREVIOUS RUN'S FILE. */
-    if (now.state !== 'done') throw new Error(now.note?.skipped?.message || now.note?.message || 'The live listings could not be read.')
-    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; message?: string } | undefined
+    if (now.state !== 'done') throw liveReadFailure(now.note?.skipped === undefined ? now.note?.code : undefined, now.note?.skipped?.message || now.note?.message)
+    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; code?: string; message?: string } | undefined
     if (listings?.ok === true && typeof listings.fetched === 'string') return { ok: true, fetched: listings.fetched } as LiveExportFetched
-    throw new Error(listings?.message || 'The live listings could not be read.')
+    throw liveReadFailure(listings?.code, listings?.message)
   }
   throw new Error('The live listings are still being read. Try again in a minute.')
+}
+
+/* A refused read keeps the server's own code, so a screen can answer an expired sign-in with its press.
+ * The status is 200: the refusal came inside an answer. */
+function liveReadFailure(code: string | undefined, message: string | undefined): Error {
+  const said = message || 'The live listings could not be read.'
+  return code === undefined ? new Error(said) : new ServerError(code, said, 200)
 }
 
 const LIVE_READ_POLL_MS = 1000
@@ -3814,14 +3838,14 @@ const SKU_PHOTO_BATCH = 40
  *  never the one that actually sold — and past that, a stock photo off the same catalogue
  *  Sets and Pricing already read. A plain read, costs nothing, so this screen calls it on
  *  arrival rather than gating it behind a press. */
-export async function getSkuPhotos(skus: string[]): Promise<SkuPhotos> {
+export async function getSkuPhotos(skus: string[], exact = false): Promise<SkuPhotos> {
   const out: SkuPhotos = { photos: {}, stockPhotos: {}, pending: [] }
   const pending: string[] = []
   // In turns of SKU_PHOTO_BATCH, one after another: a long list stays under the request-line
   // limit and never lands on the server as a burst.
   for (let at = 0; at < skus.length; at += SKU_PHOTO_BATCH) {
     const query = skus.slice(at, at + SKU_PHOTO_BATCH).map((sku) => `sku=${encodeURIComponent(sku)}`).join('&')
-    const body = (await request(`/skus/photos?${query}`, NO_CACHE)) as {
+    const body = (await request(`/skus/photos?${query}${exact ? '&exact=1' : ''}`, NO_CACHE)) as {
       photos: Record<string, SkuPhotoEntry>
       stock_photos: Record<string, string>
       pending?: string[]
@@ -3851,14 +3875,19 @@ let skuPhotoLine: Promise<unknown> = Promise.resolve()
  *  server may be busy, and the owner's open screen is the reason to keep asking. Every ask, the
  *  first pass and each retry, waits its turn on one line that every caller shares, so at most
  *  one photo call is in flight however many rows are shown. The one client path for a SKU's
- *  photo, so no screen keeps its own retry. */
-export function getSkuPhotosSettled(skus: string[], onAnswer: (answer: SkuPhotos, covered: string[]) => void): () => void {
+ *  photo, so no screen keeps its own retry. `exact` asks for an order line's own product:
+ *  number AND name. */
+export function getSkuPhotosSettled(
+  skus: string[],
+  onAnswer: (answer: SkuPhotos, covered: string[]) => void,
+  exact = false,
+): () => void {
   let stopped = false
   let timer: number | undefined
   const none: SkuPhotos = { photos: {}, stockPhotos: {}, pending: [] }
   // One call, in line. A turn that comes up after the stop asks nothing.
   const inLine = (wanted: string[]): Promise<SkuPhotos | null> => {
-    const turn = skuPhotoLine.then(() => (stopped ? null : getSkuPhotos(wanted)))
+    const turn = skuPhotoLine.then(() => (stopped ? null : getSkuPhotos(wanted, exact)))
     skuPhotoLine = turn.catch(() => undefined)
     return turn
   }
@@ -4816,4 +4845,32 @@ export async function removeSlab(grader: string, cert: string): Promise<SlabRemo
   return (await request(`/slabs/${encodeURIComponent(grader)}/${encodeURIComponent(cert)}`, {
     method: 'DELETE',
   })) as SlabRemoved
+}
+
+/** When the TCGplayer sign-in was saved, and whether this device may save it. */
+export async function getSession(): Promise<SessionStatus> {
+  return (await request('/session')) as SessionStatus
+}
+
+/**
+ * Take the TCGplayer sign-in from Chrome on the Mac, or from a header copied on the Mac, and save it.
+ * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; two signed-in
+ * profiles list their names in `data.profiles`. No client timeout: the Mac's Keychain may be waiting
+ * for a person.
+ */
+export async function saveSession(source: 'chrome' | 'clipboard', profile?: string): Promise<SessionSaved> {
+  return (await request('/session/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, ...(profile === undefined ? {} : { profile }) }),
+  })) as SessionSaved
+}
+
+/** Put back what the last save replaced. Once, and only while the settings file is as that save left it. */
+export async function undoSession(): Promise<{ state: 'undone'; saved_at: string | null; saved_days_ago: number | null }> {
+  return (await request('/session/undo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })) as { state: 'undone'; saved_at: string | null; saved_days_ago: number | null }
 }

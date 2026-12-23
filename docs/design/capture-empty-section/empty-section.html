@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Empty section removed</title>
+<style>
+/* ---- tokens: copied from app/src/tokens.css, the names this page reads, both themes ---- */
+:root {
+  color-scheme: light;
+  --bn-bg: #f4f5f8; --bn-surface: #ffffff; --bn-surface-2: #eceef2; --bn-surface-3: #f7f8fa;
+  --bn-hover: rgba(15, 18, 23, 0.03);
+  --bn-ink: #0f1217; --bn-ink-2: #3b414b; --bn-ink-3: #666c76; --bn-ink-4: #7f8791;
+  --bn-line: rgba(15, 18, 23, 0.08); --bn-line-strong: rgba(15, 18, 23, 0.16);
+  --bn-accent: #3d5af1; --bn-accent-hover: #2f4bd9; --bn-accent-press: #2540c2;
+  --bn-accent-tint: rgba(61, 90, 241, 0.10); --bn-accent-tint-2: rgba(61, 90, 241, 0.18); --bn-on-accent: #ffffff;
+  --bn-ok: #15803d; --bn-ok-tint: rgba(22, 163, 74, 0.12);
+  --bn-warn: #b45309; --bn-warn-tint: rgba(217, 119, 6, 0.13);
+  --bn-live: #d63d2b;
+  --bn-shadow-1: 0 1px 2px rgba(15, 18, 23, 0.05), 0 0 0 1px rgba(15, 18, 23, 0.05);
+  --bn-shadow-2: 0 2px 4px rgba(15, 18, 23, 0.05), 0 8px 24px -8px rgba(15, 18, 23, 0.18), 0 0 0 1px rgba(15, 18, 23, 0.05);
+  --bn-btn-bg: var(--bn-surface); --bn-btn-shadow: var(--bn-shadow-1);
+  --bn-stage-bg: #0c0e12; --bn-stage-bg-2: #171b25; --bn-stage-surface: #1b2029; --bn-stage-ink: #eef0f4;
+  --bn-font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+  --bn-font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bn-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --bn-fs-2xs: 10px; --bn-fs-xs: 11px; --bn-fs-sm: 12px; --bn-fs-md: 13px; --bn-fs-base: 14px; --bn-fs-lg: 16px; --bn-fs-xl: 18px; --bn-fs-2xl: 22px; --bn-fs-3xl: 28px;
+  --bn-tracking-caps: 0.06em; --bn-tracking-tight: -0.02em;
+  --bn-lh-snug: 1.25; --bn-lh-base: 1.4;
+  --bn-0-5: 2px; --bn-1: 4px; --bn-1-5: 6px; --bn-2: 8px; --bn-3: 12px; --bn-4: 16px; --bn-5: 20px; --bn-6: 24px; --bn-7: 32px; --bn-8: 40px;
+  --bn-r-xs: 4px; --bn-r-sm: 6px; --bn-r: 8px; --bn-r-lg: 12px; --bn-r-full: 999px;
+  --bn-control-h: 34px; --bn-control-h-lg: 40px;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
+  --bn-hover: rgba(255, 255, 255, 0.04);
+  --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
+  --bn-line: rgba(255, 255, 255, 0.08); --bn-line-strong: rgba(255, 255, 255, 0.16);
+  --bn-accent: #7f90ff; --bn-accent-hover: #93a2ff; --bn-accent-press: #6b7dfa;
+  --bn-accent-tint: rgba(127, 144, 255, 0.14); --bn-accent-tint-2: rgba(127, 144, 255, 0.24); --bn-on-accent: #0c0e12;
+  --bn-ok: #3ddc84; --bn-ok-tint: rgba(61, 220, 132, 0.14);
+  --bn-warn: #f5a524; --bn-warn-tint: rgba(245, 165, 36, 0.14);
+  --bn-live: #ff6a58;
+  --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --bn-shadow-2: 0 2px 4px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --bn-btn-bg: var(--bn-surface-3); --bn-btn-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui); font-size: var(--bn-fs-base); line-height: var(--bn-lh-base); }
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.sm { width: 13px; height: 13px; }
+
+/* ==== mockup chrome: never part of the screen ==================================================== */
+.mk-sample { position: sticky; top: 0; z-index: 30; padding: var(--bn-2) var(--bn-4); background: var(--bn-warn-tint); color: var(--bn-ink); font-size: var(--bn-fs-md); font-weight: 600; border-bottom: 1px solid var(--bn-line-strong); backdrop-filter: blur(8px); }
+.mk-sample span { font-weight: 400; color: var(--bn-ink-2); }
+.mk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-4); padding: var(--bn-2) var(--bn-4); border-bottom: 1px dashed var(--bn-line-strong); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.mk-group { display: flex; align-items: center; gap: var(--bn-1); }
+.mk-group b { font-weight: 600; color: var(--bn-ink-3); margin-right: var(--bn-1); }
+.mk-bar button { font: inherit; font-size: var(--bn-fs-sm); padding: var(--bn-1) var(--bn-2); border-radius: var(--bn-r-sm); border: 1px dashed var(--bn-line-strong); background: transparent; color: var(--bn-ink-2); cursor: pointer; }
+.mk-bar button[aria-pressed='true'] { border-style: solid; border-color: var(--bn-accent); color: var(--bn-accent); background: var(--bn-accent-tint); }
+.mk-bar button:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+.mk-tag { position: absolute; z-index: 5; top: -9px; right: 8px; padding: 0 var(--bn-1-5); font-size: var(--bn-fs-xs); line-height: 16px; font-weight: 600; white-space: nowrap; border: 1px dashed currentColor; border-radius: var(--bn-r-xs); background: var(--bn-surface); pointer-events: none; }
+.mk-today { position: relative; outline: 1px dashed var(--bn-ink-4); outline-offset: 3px; border-radius: var(--bn-r-sm); }
+.mk-today > .mk-tag { color: var(--bn-ink-3); }
+.mk-new { position: relative; outline: 1.5px dashed var(--bn-accent); outline-offset: 3px; border-radius: var(--bn-r-xs); }
+.mk-new > .mk-tag { color: var(--bn-accent); }
+html:not([data-tags='off']) .mk-today, html:not([data-tags='off']) .mk-new { padding-top: 12px; margin-top: 6px; }
+html[data-tags='off'] .mk-tag { display: none; }
+html[data-tags='off'] .mk-today, html[data-tags='off'] .mk-new { outline: none; }
+
+/* ==== the app shell ============================================================================= */
+.shell { display: grid; grid-template-columns: 236px 1fr; min-height: calc(100vh - 80px); }
+.nav { border-right: 1px solid var(--bn-line); padding: var(--bn-5) var(--bn-3); display: flex; flex-direction: column; gap: 2px; background: var(--bn-surface); }
+.nav-brand { font-family: var(--bn-font-display); font-weight: 700; font-size: var(--bn-fs-xl); letter-spacing: var(--bn-tracking-tight); padding: var(--bn-2) var(--bn-3) var(--bn-5); }
+.nav-brand i { font-style: normal; color: var(--bn-live); }
+.nav-cap { font-size: var(--bn-fs-xs); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; font-weight: 600; color: var(--bn-ink-3); padding: var(--bn-4) var(--bn-3) var(--bn-1-5); }
+.nav-link { display: flex; align-items: center; gap: var(--bn-3); padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); color: var(--bn-ink-2); font-size: var(--bn-fs-base); }
+.nav-link.is-on { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--bn-accent); }
+.nav-link span { flex: 1; }
+
+.main { padding: var(--bn-6) var(--bn-7); min-width: 0; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: var(--bn-6); }
+.title { display: flex; align-items: center; gap: var(--bn-3); margin: 0; font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); letter-spacing: var(--bn-tracking-tight); font-weight: 700; }
+.title svg { color: var(--bn-ink-3); width: 20px; height: 20px; }
+.stats { display: flex; gap: var(--bn-6); }
+.stat { display: flex; flex-direction: column; padding-left: var(--bn-6); border-left: 1px solid var(--bn-line); }
+.stat:first-child { border-left: 0; padding-left: 0; }
+.stat strong { font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xl); font-weight: 600; }
+.stat span { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
+.grid { display: grid; grid-template-columns: 340px minmax(380px, 420px) 1fr; gap: var(--bn-6); align-items: start; }
+.rail { display: flex; flex-direction: column; gap: var(--bn-4); }
+.panel { background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); padding: var(--bn-4) var(--bn-3); }
+.field-name { font-size: var(--bn-fs-xs); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; font-weight: 600; color: var(--bn-ink-3); margin: 0 var(--bn-1) var(--bn-2); }
+
+/* Row (size lg), as the Box and Section rows draw */
+.row { display: grid; grid-template-columns: auto auto 1fr auto auto; align-items: center; gap: var(--bn-2); min-height: 54px; padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); background: var(--bn-surface-3); border: 1px solid var(--bn-line); margin-bottom: var(--bn-1-5); }
+.kbd { font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); color: var(--bn-ink-3); border: 1px solid var(--bn-line-strong); border-radius: var(--bn-r-xs); min-width: 18px; height: 18px; line-height: 16px; padding: 0 var(--bn-1); text-align: center; display: inline-block; }
+.row-label { font-size: var(--bn-fs-xs); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; font-weight: 600; color: var(--bn-ink-3); }
+.row-val { display: flex; flex-direction: column; min-width: 0; line-height: var(--bn-lh-snug); text-align: right; }
+.row-val strong { font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-val span { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+.row-lg .row-val { text-align: left; grid-column: 3; }
+.row-lg .row-val strong { font-size: var(--bn-fs-lg); color: var(--bn-accent); }
+.row .chev { color: var(--bn-ink-4); }
+.num { font-family: var(--bn-font-mono); }
+.part + .part::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
+
+.btn { display: flex; align-items: center; justify-content: center; gap: var(--bn-2); width: 100%; height: var(--bn-control-h-lg); border-radius: var(--bn-r); border: 0; font: inherit; font-weight: 600; font-size: var(--bn-fs-base); background: var(--bn-btn-bg); box-shadow: var(--bn-btn-shadow); color: var(--bn-ink); }
+.btn-primary { height: 52px; background: var(--bn-accent); color: var(--bn-on-accent); font-size: var(--bn-fs-lg); margin: var(--bn-2) 0; }
+.btn-primary .kbd { color: var(--bn-on-accent); border-color: currentColor; }
+.btn-split { justify-content: space-between; padding: 0 var(--bn-3); }
+.dealer-said { margin: var(--bn-1-5) var(--bn-1) 0; min-block-size: 2lh; font-size: var(--bn-fs-sm); line-height: 1.45; color: var(--bn-ink-3); }
+
+.section { display: flex; flex-direction: column; gap: var(--bn-1-5); padding-top: var(--bn-1-5); }
+/* NEW: the note line is always there. Two lines of room, empty or not, so a note that arrives
+   after a box change moves nothing below it (D313). Same trick as the dispenser's line above. */
+/* A fixed 2lh, not a minimum: with min-block-size the mono figures and the S chip grew the two
+   lines by 1px and Review moved. A box name too long for two lines clamps with an ellipsis; the
+   status line still reads the whole sentence aloud. */
+.note-slot { block-size: 2lh; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--bn-fs-sm); line-height: 1.45; margin: 0 var(--bn-1); }
+.quiet { color: var(--bn-ink-3); }
+.note-ok { color: var(--bn-ok); }
+.note-ok svg { display: inline-block; vertical-align: -2px; margin-right: var(--bn-1-5); }
+.inline-label { font-weight: 600; color: var(--bn-ink); }
+/* The S chip stays an inline box, so its border never makes the line taller than 1lh: an
+   inline-block chip pushed Review down 1px in the first render of this page. */
+/* A long box name truncates on its own, so "S there puts it back" always shows. Safe as an
+   inline-block here because the slot's height is fixed. */
+.note-slot .part[data-typed] { display: inline-block; max-inline-size: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
+.note-slot .kbd { display: inline; height: auto; min-width: 0; line-height: inherit; padding: 0 var(--bn-1); margin: 0 1px; }
+.onward { margin-top: var(--bn-2); padding-top: var(--bn-2); border-top: 1px solid var(--bn-line); }
+
+.film-empty { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); margin: var(--bn-2) var(--bn-1); }
+.film { display: flex; gap: var(--bn-2); padding: 0 var(--bn-1); }
+.film i { display: block; width: 44px; height: 61px; border-radius: var(--bn-r-xs); background: var(--bn-surface-2); border: 1px solid var(--bn-line); }
+
+/* the stage, as the viewfinder draws it: always dark */
+.stage { background: var(--bn-stage-bg); color: var(--bn-stage-ink); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-2); padding: var(--bn-3); }
+.stage-top { display: flex; gap: var(--bn-1-5); margin-bottom: var(--bn-3); }
+.stage-pill { font-size: var(--bn-fs-sm); padding: 2px var(--bn-2); border-radius: var(--bn-r-full); background: var(--bn-stage-surface); color: #b9bfc9; }
+.stage-pill.is-on { background: rgba(127, 144, 255, 0.2); color: #93a2ff; }
+.stage-frame { aspect-ratio: 63 / 88; border-radius: var(--bn-r); background: var(--bn-stage-bg-2); display: grid; place-items: center; position: relative; }
+.stage-card { width: 62%; aspect-ratio: 63 / 88; border-radius: 10px; background: linear-gradient(160deg, #2a3140, #1b2029); border: 1px solid rgba(255,255,255,.08); display: grid; place-items: center; color: #b9bfc9; font-size: var(--bn-fs-sm); }
+.stage-foot { display: flex; align-items: center; justify-content: space-between; margin-top: var(--bn-3); font-size: var(--bn-fs-sm); color: #b9bfc9; }
+.last { min-height: 420px; }
+.last-card { width: 70%; margin: var(--bn-4) auto; aspect-ratio: 63 / 88; border-radius: 10px; background: var(--bn-surface-2); border: 1px solid var(--bn-line); display: grid; place-items: center; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
+.last-meta { text-align: center; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
+/* ---- 820: icon nav, the viewfinder left and the rail right (as the app lays it out) ---- */
+@media (max-width: 1099px) {
+  .shell { grid-template-columns: 64px 1fr; }
+  .nav { padding: var(--bn-4) var(--bn-2); align-items: center; }
+  .nav-brand { font-size: var(--bn-fs-base); padding: var(--bn-1) 0 var(--bn-4); }
+  .nav-cap, .nav-link span, .nav-link .kbd { display: none; }
+  .nav-link { padding: var(--bn-3); }
+  .main { padding: var(--bn-4) var(--bn-5); }
+  .grid { grid-template-columns: 1fr 288px; gap: var(--bn-5); }
+  .grid > .stage { grid-column: 1; grid-row: 1; }
+  .grid > .rail { grid-column: 2; grid-row: 1; }
+  .grid > .last { display: none; }
+}
+@media (max-width: 560px) {
+  .shell { grid-template-columns: 1fr; }
+  .nav { display: none; }
+  .main { padding: var(--bn-4); }
+  .grid { grid-template-columns: 1fr; }
+  .grid > .rail { grid-column: 1; grid-row: 2; }
+  .head { flex-direction: column; gap: var(--bn-3); }
+}
+
+/* state switching */
+[data-s] { display: none; }
+html[data-state='before'] [data-s~='before'],
+html[data-state='removed'] [data-s~='removed'],
+html[data-state='put-back'] [data-s~='put-back'] { display: revert; }
+html[data-clause='off'] .clause { display: none; }
+html[data-tone='ok'] .tone-quiet, html[data-tone='quiet'] .tone-ok { display: none; }
+</style>
+</head>
+<body>
+<div class="mk-sample">Sample. <span>No box, card or figure on this page is real. Designer kind: informed.</span></div>
+
+<div class="mk-bar" role="toolbar" aria-label="Mockup controls">
+  <div class="mk-group"><b>State</b>
+    <button data-set="s=before">In RB Epics</button>
+    <button data-set="s=removed">Switched to Holo Bulk</button>
+    <button data-set="s=put-back">Back in RB Epics, after S</button>
+  </div>
+  <div class="mk-group"><b>Theme</b>
+    <button data-set="t=light">Light</button>
+    <button data-set="t=dark">Dark</button>
+  </div>
+  <div class="mk-group"><b>Options</b>
+    <button data-toggle="d" title="Hide or show the divider clause">Divider clause</button>
+    <button data-set="tone=quiet">Quiet note</button>
+    <button data-set="tone=ok">Check note</button>
+    <button data-toggle="tags" title="Hide or show the Today and New tags">Tags</button>
+  </div>
+</div>
+
+<div class="shell">
+  <nav class="nav" aria-label="Main">
+    <div class="nav-brand">banchi<i>.</i></div>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span><kbd class="kbd">,H</kbd></a>
+    <div class="nav-cap">Workflow</div>
+    <a class="nav-link is-on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg><span>Capture</span><kbd class="kbd">,C</kbd></a>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg><span>Review</span><kbd class="kbd">,Q</kbd></a>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg><span>Pricing</span><kbd class="kbd">,P</kbd></a>
+    <div class="nav-cap">Sell</div>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M3 4h3l2 11h11l2-8H7"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg><span>Orders</span><kbd class="kbd">,O</kbd></a>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="7" width="12" height="10"/><path d="M14 10h4l3 3v4h-7"/><circle cx="6" cy="18" r="1.5"/><circle cx="17" cy="18" r="1.5"/></svg><span>Shipping</span><kbd class="kbd">,S</kbd></a>
+    <div class="nav-cap">Library</div>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>Inventory</span><kbd class="kbd">,I</kbd></a>
+  </nav>
+
+  <main class="main">
+    <header class="head">
+      <h1 class="title"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg>Capture</h1>
+      <div class="stats">
+        <div class="stat"><strong data-s="before put-back">40</strong><strong data-s="removed">40</strong><span>captured</span></div>
+        <div class="stat"><strong data-s="before put-back">41</strong><strong data-s="removed">213</strong><span>next card</span></div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="rail">
+        <section class="panel" aria-label="Shooting">
+          <p class="field-name">Shooting</p>
+
+          <div class="mk-today">
+            <span class="mk-tag">Today: Box and Section rows</span>
+            <div class="row row-lg">
+              <kbd class="kbd">B</kbd>
+              <svg class="i" viewBox="0 0 24 24" style="color:var(--bn-ink-3)"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+              <span class="row-val">
+                <span class="row-label">Box</span>
+                <strong data-s="before put-back" data-typed>RB Epics</strong>
+                <strong data-s="removed" data-typed>Holo Bulk</strong>
+              </span>
+              <span></span>
+              <svg class="i sm chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+            <div class="row">
+              <span><kbd class="kbd">[</kbd> <kbd class="kbd">]</kbd></span>
+              <span class="row-label">Section</span>
+              <span class="row-val">
+                <strong data-s="before put-back"><span class="part">Section <span class="num">4</span> of <span class="num">4</span></span></strong>
+                <span data-s="before put-back">next card <span class="num">41</span></span>
+                <strong data-s="removed"><span class="part">Section <span class="num">2</span> of <span class="num">2</span></span></strong>
+                <span data-s="removed">next card <span class="num">213</span></span>
+              </span>
+              <span></span>
+              <svg class="i sm chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" type="button"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg>Capture <kbd class="kbd">C</kbd></button>
+          <button class="btn" type="button"><svg class="i sm" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>Start dispenser</button>
+          <p class="dealer-said">Connected.</p>
+
+          <div class="section">
+            <div class="mk-today">
+              <span class="mk-tag">Today: Section button</span>
+              <button class="btn" type="button"><svg class="i sm" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3l-2 18M16 3l-2 18"/></svg>Section <kbd class="kbd">S</kbd></button>
+            </div>
+
+            <!-- NEW: the one reserved note line. Empty before; the removal receipt after a box change. -->
+            <div class="mk-new">
+              <span class="mk-tag">New: line always kept, 2 lines tall</span>
+              <p class="note-slot" id="section-note" role="status" aria-live="polite">
+                <span data-s="removed">
+                  <span class="tone-quiet quiet">Removed empty <span class="inline-label"><span class="part">Section <span class="num">4</span></span><span class="part" data-typed>RB Epics</span></span>. <kbd class="kbd">S</kbd> there puts it back.<span class="clause"> Pull its divider.</span></span>
+                  <span class="tone-ok note-ok"><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Removed empty <span class="inline-label"><span class="part">Section <span class="num">4</span></span><span class="part" data-typed>RB Epics</span></span>. <kbd class="kbd">S</kbd> there puts it back.<span class="clause"> Pull its divider.</span></span>
+                </span>
+                <span data-s="put-back" class="note-ok"><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Section <span class="inline-label"><span class="part">Section <span class="num">4</span></span><span class="part">from card <span class="num">41</span></span></span></span>
+              </p>
+            </div>
+          </div>
+
+          <div class="onward mk-today" id="review-onward">
+            <span class="mk-tag">Today: Review, must not move</span>
+            <button class="btn btn-split" type="button"><span style="display:flex;gap:8px;align-items:center"><svg class="i sm" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Review</span><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Recent captures">
+          <p class="field-name">Recent</p>
+          <div class="film"><i></i><i></i><i></i><i></i><i></i></div>
+        </section>
+      </div>
+
+      <section class="stage" aria-label="Viewfinder">
+        <div class="stage-top"><span class="stage-pill">Off</span><span class="stage-pill is-on">Manual</span></div>
+        <div class="stage-frame"><div class="stage-card">Sample card</div></div>
+        <div class="stage-foot"><span data-s="before put-back">RB Epics</span><span data-s="removed">Holo Bulk</span><span>Tuning</span></div>
+      </section>
+
+      <section class="panel last" aria-label="Last capture">
+        <p class="field-name">Last capture</p>
+        <div class="last-card">Sample card</div>
+        <p class="last-meta"><span class="part">Section <span class="num">3</span></span><span class="part">card <span class="num">40</span></span></p>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var state = { s: 'removed', t: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', d: '1', tone: 'quiet', tags: '1' };
+  function read() {
+    var q = new URLSearchParams(location.hash.slice(1));
+    ['s', 't', 'd', 'tone', 'tags'].forEach(function (k) { if (q.has(k)) state[k] = q.get(k); });
+    if (['before', 'removed', 'put-back'].indexOf(state.s) < 0) state.s = 'removed';
+  }
+  function paint() {
+    root.dataset.state = state.s;
+    root.dataset.theme = state.t === 'dark' ? 'dark' : 'light';
+    root.dataset.clause = state.d === '0' ? 'off' : 'on';
+    root.dataset.tone = state.tone === 'ok' ? 'ok' : 'quiet';
+    root.dataset.tags = state.tags === '0' ? 'off' : 'on';
+    document.querySelectorAll('[data-set]').forEach(function (b) {
+      var kv = b.dataset.set.split('=');
+      b.setAttribute('aria-pressed', String(state[kv[0]] === kv[1]));
+    });
+    document.querySelectorAll('[data-toggle]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(state[b.dataset.toggle] !== '0'));
+    });
+  }
+  function write() {
+    var q = new URLSearchParams();
+    Object.keys(state).forEach(function (k) { q.set(k, state[k]); });
+    history.replaceState(null, '', '#' + q.toString());
+    paint();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mk-bar button');
+    if (!b) return;
+    if (b.dataset.set) { var kv = b.dataset.set.split('='); state[kv[0]] = kv[1]; }
+    if (b.dataset.toggle) { var k = b.dataset.toggle; state[k] = state[k] === '0' ? '1' : '0'; }
+    write();
+  });
+  addEventListener('hashchange', function () { read(); paint(); });
+  read(); paint();
+})();
+</script>
+</body>
+</html>

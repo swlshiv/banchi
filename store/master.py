@@ -987,7 +987,8 @@ def layout_before_s(made: Optional[dict], layout, div) -> Optional[List]:
     prove that S wrote `layout`. THE ONE READER OF A `resectioned` LINE for the capture
     screen's U (UN-15, and D300' I9).
 
-    `made` is the box's newest `resectioned` event. It proves S added `div` when its
+    `made` is the box's newest `resectioned` event, or, for the leave drop, its newest event of
+    any kind (only a `resectioned` carries `sections_to`). It proves S added `div` when its
     `sections_to` is `layout` and its `sections_from` is `layout` less `div`. S on an
     undeclared box writes `[1, at]` from `[]`, so `[]` also counts where `layout` less `div`
     is `[1]`, and the undo writes `[]` back. An event this cannot read proves nothing."""
@@ -1006,6 +1007,17 @@ def layout_before_s(made: Optional[dict], layout, div) -> Optional[List]:
     if was == less or (not was and less == [1.0]):
         return [as_order(v) for v in was]
     return None
+
+
+def happened_in(event: dict, box: int) -> bool:
+    """Whether a history event names box `box`: by its number, or by one of its positions."""
+    if box in (event.get("box"), event.get("to_box"), *(event.get("touched") or ())):
+        return True
+    fields = (
+        "position", "moved_to", "moved_from", "moved_back_to", "moved_back_from", "renumbered_from",
+    )
+    places = [event.get(name) for name in fields] + list(event.get("keys") or ())
+    return any(str(place).startswith(f"{box}/") for place in places)
 
 
 def divider_key(value) -> str:
@@ -3907,7 +3919,9 @@ class Inventory:
             )
         return self.set_sections(entry.box, layout + [at])
 
-    def close_section(self, number, div, made: Optional[dict] = None) -> Tuple[int, ...]:
+    def close_section(
+        self, number, div, made: Optional[dict] = None, leaving: bool = False
+    ) -> Tuple[int, ...]:
         """Take out the divider `div` (its order key) while it is the box's last divider and
         no card stands behind it. The capture screen's `U` after `S` (UN-15).
 
@@ -3929,6 +3943,12 @@ class Inventory:
         "1 section" where it read "not declared". The event is used only when its
         `sections_to` is the current layout and its `sections_from` is that layout less
         `div`, or `[]` where that is `[1]`. Otherwise the layout less `div` is written.
+
+        LEAVING THE BOX (D10, "Leaving a box drops an empty last section no card was ever in")
+        needs proof, and without it the section stays. `made` is then the box's newest event of
+        ANY kind, so the proof is that nothing else happened in the box since `div` was added.
+        The divider must also be the last one and unnamed, with no record behind it, departed
+        ones included.
         """
         entry = self.ensure_box(number)
         layout = list(entry.layout())
@@ -3937,6 +3957,13 @@ class Inventory:
         # the `resectioned` line). None when it does not.
         want = as_order(div)
         before = layout_before_s(made, layout, want)
+        if leaving and (
+            before is None
+            or float(layout[-1]) != float(want)
+            or entry.section_names.get(divider_key(want))
+            or self.layout_of(entry.box)[-1]["slots"]
+        ):
+            raise DividerBuiltOn(f"The divider stays in {title}.")
         # U AFTER A MID-BOX S (D300, I9): S with `after` puts its divider
         # in front of a later one, so S's own divider may not be the last. It goes when
         # `made` proves that S added it, it is a stored divider past the first, and no card

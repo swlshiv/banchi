@@ -86,6 +86,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cli import cmd_emit, cmd_reprice, resolve, runs  # noqa: E402
 from pipeline import corpus, decisions, merge, reprice, sendguard, suggest, tcgcsv, worklist  # noqa: E402
 from server import pipeline_routes  # noqa: E402
+from server import tcg_session  # noqa: E402
 from server import tcg_export  # noqa: E402
 from server import tcg_import  # noqa: E402
 from server.pipeline_routes import PipelineRefusal  # noqa: E402
@@ -794,16 +795,18 @@ def _release(stamp: str, by: str) -> None:
 def _fetch_live(step: str) -> Tuple[str, Path]:
     """Fetch the live export, or refuse by name. `step` says which press is asking.
 
-    EVERY FAILURE HERE IS THE SAME REFUSAL FROM THE SCREEN'S SIDE — "Banchi could not read
-    what is live" — with TCGplayer's own reason carried beside it. The screen offers "Try
-    again". A send never goes ahead blind (the owner's ruling).
+    EVERY FAILURE HERE CARRIES THE SENTENCE "Banchi could not read what is live", with
+    TCGplayer's own reason beside it, and refuses as `live_check_failed`. An expired sign-in
+    alone keeps its own code, `tcg_session_expired`: the send card answers it with the Use
+    Chrome's Sign-in press beside "Try again". The take-off and the mark-down send word their
+    failure the same for either code. A send never goes ahead blind (D273).
     """
     try:
         fetched = pipeline_routes.do_live_export()
     except PipelineRefusal as refusal:
         raise PipelineRefusal(
             HTTPStatus.BAD_GATEWAY,
-            "live_check_failed",
+            refusal.code if refusal.code in tcg_session.DEAD else "live_check_failed",
             f"Banchi could not read what is live at TCGplayer, so nothing was {step}. "
             f"{refusal}",
         ) from None
@@ -1022,8 +1025,8 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
     return PipelineRefusal(
         HTTPStatus.CONFLICT,
         "send_in_progress",
-        f"Another send moved {len(said.get('stale') or [])} of these cards while this one was "
-        f"deciding. Nothing was {step}; press again to send what is left.",
+        f"The listing counts of {len(said.get('stale') or [])} of these cards moved while this one "
+        f"was deciding. Nothing was {step}; press again to send what is left.",
     )
 
 

@@ -43,6 +43,11 @@ let inFlight = false
 /** The round waiting behind the one in flight, or null. Writes folded into it of one kind keep it; two kinds make it `other`. */
 let pending: WriteKind | null = null
 
+/** A round of re-reads is out: what a screen draws may still be behind its own write. */
+export function rereading(): boolean {
+  return inFlight
+}
+
 /** Start the registered re-reads, now, without waiting. A round already out takes this as one pending round. */
 export function rereadNow(kind: WriteKind = 'other'): void {
   if (inFlight) {

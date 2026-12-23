@@ -671,8 +671,8 @@ def _check_status(status: int, headers: dict, body: bytes) -> None:
             print(f"orders: {COOKIE_ENV} has expired", file=sys.stderr, flush=True)
             raise FetchRefusal(
                 "order_session_expired",
-                "TCGplayer sent the request to its sign-in page, so the saved session has expired. Sign in again, "
-                "copy the fresh Cookie header into the Mac's settings file (the .env file in the app's folder), then try again. Nothing was read." + portal_http.SESSION_HINT,
+                "TCGplayer sent the request to its sign-in page, so the saved session has expired. Sign in again "
+                "in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was read.",
             )
         raise FetchRefusal(
             "order_unexpected_response",

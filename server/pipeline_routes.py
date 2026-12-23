@@ -136,7 +136,7 @@ from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as run_files  # noqa: E402
-from pipeline import corpus, decisions, games as game_registry, join, reprice, tcgcsv  # noqa: E402
+from pipeline import corpus, decisions, games as game_registry, join, reprice, sendguard, tcgcsv  # noqa: E402
 from pipeline import readings as readings_walk  # noqa: E402
 from pipeline import selection as selection_mod  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
@@ -202,6 +202,38 @@ def stock_image_url(images: "Optional[stockimages.StockImages]", game, set_name,
     if images is None or not (game and set_name and number):
         return None
     return images.url_for(str(game), str(set_name), str(number))
+
+
+def sku_stock_photo(
+    images: "stockimages.StockImages", sku_row, line_name: str, line_number: Optional[str], exact: bool
+) -> Tuple[Optional[str], bool, Optional[str]]:
+    """`(url, pending, set_name)` for one SKU with no card in hand: its `skus` row where the table
+    holds one, else what an order line says of it. `pending` is true while the catalogue group has
+    not answered, so a `None` url means "ask again".
+    `set_name` is the set a title-only line matched in, else `None`.
+    `/skus/photos` and `GET /orders` both use it. `exact` is for an order's missing cards: a
+    single in the `skus` table needs its number AND its name. Every other caller takes the
+    number alone."""
+    if sku_row is None:
+        url, set_name = images.match_line_name(line_name, line_number)
+        return url, url is None and images.line_name_pending(line_name, line_number), set_name
+    game = game_registry.game_for_product_line(sku_row.product_line)
+    if sku_row.number:
+        if not game:
+            url = None
+        elif exact:
+            url = images.url_for_card(game, sku_row.set_name, sku_row.number, sku_row.product_name)
+        else:
+            url = images.url_for(game, sku_row.set_name, sku_row.number)
+    else:
+        url = images.url_for_product(sku_row.product_line, sku_row.set_name, sku_row.product_name)
+    pending = (
+        url is None
+        and game is not None
+        and not (sku_row.number and game == stockimages.POKEMON_KEY)
+        and images.group_pending(game, sku_row.set_name)
+    )
+    return url, pending, None
 
 
 def warm_stock_images() -> None:
@@ -3077,20 +3109,40 @@ def _policy_threshold(book) -> str:
 
 
 class UnsentLedger(NamedTuple):
-    """Which copies in every joined run TCGplayer does not hold yet, decided against the
-    store as it stands NOW rather than as each run's `pricing.json` recorded it.
+    """The copies in every joined run, counted as one pool per SKU against the store as it stands
+    NOW rather than as each run's `pricing.json` recorded them (D147, D156).
 
-    `unsent` is sku -> the position keys (`box/index`) that may still go; `by_run` is
-    run -> how many of that run's own positions are among them; `held_out` and `live_out`
-    are the per-SKU figures the merge would carry (`pipeline/merge.py:_merged_match`).
+    `matched` is run -> sku -> the keys of that run's own copies still on hand under that SKU;
+    `stamped` is sku -> the keys of every on-hand card carrying it; `by_run` is run -> how many
+    copies could go from that run; `held_out` and `live_out` are the per-SKU figures the merge
+    would carry (`pipeline/merge.py:_merged_match`). No copy is picked as the sent one, so
+    `by_run` figures over two runs of one SKU can overlap and are never summed.
     """
 
-    unsent: Dict[str, List[str]]
+    stamped: Dict[str, Set[str]]
+    matched: Dict[str, Dict[str, Set[str]]]
     by_run: Dict[str, int]
     held_out: Dict[str, int]
     live_out: Dict[str, int]
     # sku -> copies still in a box store-wide (`Inventory.copies_on_hand`'s test), on screen or not.
     on_hand: Dict[str, int]
+
+    def own(self, sku: str, runs: Iterable[str]) -> List[str]:
+        """These runs' own copies of one SKU that are still on hand, as keys in box order."""
+        keys: Set[str] = set()
+        for name in runs:
+            keys |= self.matched.get(name, {}).get(sku, set())
+        return sorted(keys, key=lambda key: tuple(int(part) for part in key.split("/")))
+
+    def unsent(self, sku: str, runs: Iterable[str]) -> int:
+        """The copies a press over these runs would add: their own copies, never more than the
+        copies on hand less `copies_out`. The pool is the copies carrying the SKU plus these
+        runs' own, which is what the press sees."""
+        mine = set(self.own(sku, runs))
+        if not mine:
+            return 0
+        pool = self.stamped.get(sku, set()) | mine
+        return min(len(mine), sendguard.unsent(self.held_out.get(sku, 0), pool))
 
 
 def _run_live_by_sku(
@@ -3197,10 +3249,9 @@ def _unsent_ledger(
     IT IS `cli/resolve.py`'s OWN FUNCTIONS AND NOT A RESTATEMENT OF THEM. `_live_by_sku`
     reads each run's recorded export the way `load` reads it and keeps the NEWEST reading of
     a SKU across every file, which is D87's rule; `_copies_out` answers what TCGplayer holds
-    per SKU off that reading and the store's own; `_committed_keys` spends the figure on
-    positions — oldest capture first (D147) — and the same set
-    subtraction `SkuMatch.uncommitted_positions` makes decides what is left. A copy in a
-    TERMINAL state is committed by the same arm `load` uses for one. Nothing here is a third
+    per SKU off that reading and the store's own; `pipeline/sendguard.py:unsent` takes that off
+    the copies `on_hand_keys` names, as `SkuMatch.unsent` does (D147). A copy in a
+    TERMINAL state is off the pool by the same arm `load` uses for one. Nothing here is a third
     implementation of the claim, which is what would have let the two figures drift again.
 
     ONE READING PER SKU AND ONE `_copies_out`, WHERE THE SEND RESOLVES ONE PER LEG. That
@@ -3228,8 +3279,8 @@ def _unsent_ledger(
 
     ONE `_cards_by_sku` READ FOR THE WHOLE FUNCTION. Every per-SKU
     walk below — the orphan scan that used to be `distinct("sku")` plus a `copies_on_hand`
-    loop, the on-screen fold-through's own `copies_on_hand` loop, and `_copies_out`'s and
-    `_committed_keys`' own internal per-SKU reads — shares the SAME one-pass dict, built once
+    loop, the on-screen fold-through's own `copies_on_hand` loop, and `_copies_out`'s
+    own internal per-SKU reads — shares the SAME one-pass dict, built once
     here and handed down, rather than each re-walking `cards` on its own.
     """
     by_sku = run_resolve._cards_by_sku(inventory)
@@ -3308,52 +3359,48 @@ def _unsent_ledger(
                 per_run[row.run].setdefault(sku, set()).add(row.key)
 
     held_out, live_out = run_resolve._copies_out(inventory, readings, by_sku=by_sku)
-    committed = run_resolve._committed_keys(inventory, held_out, by_sku=by_sku)
-    unsent: Dict[str, List[str]] = {}
-    unstamped_on_hand: Dict[str, int] = {}
-    # `by_sku` already holds every SKU-bearing card's state, so the per-key `cards.get` below is
-    # kept only for a card `by_sku` cannot describe (no SKU, or no such card).
-    by_key = {row.key: (owner, row.state) for owner, rows in by_sku.items() for row in rows}
-    for sku, keys in positions.items():
-        free: List[str] = []
+    # What the store says about each table key: its card's SKU and state. `by_sku` already holds
+    # every SKU-bearing card, so the per-key `cards.get` is kept only for one it cannot describe
+    # (no SKU, or no such card). A key with no card is left out.
+    carried = {row.key: _Known(owner, row.state) for owner, rows in by_sku.items() for row in rows}
+    known: Dict[str, object] = {}
+    for keys in positions.values():
         for key in keys:
-            hit = by_key.get(key)
-            if hit is not None:
-                card_sku, state = hit
-                card_sku = card_sku if card_sku else None
-            else:
-                card = inventory.cards.get(key)
-                if card is None:
-                    continue
-                card_sku, state = (str(card.sku) if card.sku else None), card.state
-            if state in master.TERMINAL_STATES:
-                continue
-            # A RECORD RE-IDENTIFIED SINCE THE JOIN IS NOT THIS SKU'S COPY ANY MORE — the
-            # review answer or a later emit stamped it with the card it actually is.
-            if card_sku and card_sku != sku:
-                continue
-            if not card_sku:
-                unstamped_on_hand[sku] = unstamped_on_hand.get(sku, 0) + 1
-            if key in committed:
-                continue
-            free.append(key)
-        unsent[sku] = free
-    by_run = {
-        name: sum(len(keys & set(unsent.get(sku, ()))) for sku, keys in mine.items())
+            card = carried.get(key) or inventory.cards.get(key)
+            if card is not None:
+                known[key] = card
+    stamped = {
+        sku: {row.key for row in rows if master.is_on_hand(row)} for sku, rows in by_sku.items()
+    }
+    matched = {
+        name: {
+            sku: sendguard.on_hand_keys((), known, [key for key in keys if key in known], sku)
+            for sku, keys in mine.items()
+        }
         for name, mine in per_run.items()
     }
-    # THE STAMPED COPIES store-wide (`by_sku` holds only cards with a SKU), PLUS every unstamped
-    # copy a table resolved to the SKU, counted in the loop above under the same resolution
-    # `unsent` uses. A card is on hand under one SKU only: stamped, or unstamped and drawn.
-    on_hand = {
-        sku: sum(1 for row in rows if master.is_on_hand(row))
-        for sku, rows in by_sku.items()
-    }
-    for sku, n in unstamped_on_hand.items():
-        on_hand[sku] = on_hand.get(sku, 0) + n
-    return UnsentLedger(
-        unsent=unsent, by_run=by_run, held_out=held_out, live_out=live_out, on_hand=on_hand
+    # THE STAMPED COPIES store-wide, PLUS every unstamped copy a table resolved to the SKU, under
+    # the same resolution. A card is on hand under one SKU only: stamped, or unstamped and drawn.
+    on_hand = {sku: len(keys) for sku, keys in stamped.items()}
+    for sku in positions:
+        drawn = set().union(*(mine.get(sku, set()) for mine in matched.values())) if matched else set()
+        unstamped = drawn - stamped.get(sku, set())
+        if unstamped:
+            on_hand[sku] = on_hand.get(sku, 0) + len(unstamped)
+    ledger = UnsentLedger(
+        stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
+        on_hand=on_hand,
     )
+    for name, mine in matched.items():
+        ledger.by_run[name] = sum(ledger.unsent(sku, [name]) for sku in mine)
+    return ledger
+
+
+class _Known(NamedTuple):
+    """A card's SKU and state, as far as `on_hand_keys` reads them."""
+
+    sku: str
+    state: str
 
 
 def _on_hand_by_run(inventory: master.Inventory, runs: Iterable[str]) -> Dict[str, int]:
@@ -3963,14 +4010,17 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     # `add_to_quantity`, written by the loop below off the live store like every other row.
     if ledger is not None and snapshot is not None:
         orphans = {
-            sku for sku, keys in ledger.unsent.items() if keys and sku not in merged
+            sku
+            for name in loaded_names
+            for sku in ledger.matched.get(name, {})
+            if sku not in merged and ledger.unsent(sku, loaded_names)
         }
         policy = book.policy_for()
         for sku, (export_row, game) in _catalog_rows(tables, orphans).items():
             places = []
-            for key in ledger.unsent.get(sku, []):
+            for key in ledger.own(sku, loaded_names):
                 card = snapshot.inventory.cards.get(key)
-                if card is None or card.run not in loaded_names:
+                if card is None:
                     continue
                 places.append(
                     views.get(int(card.box), join.BoxView()).at(card.box, card.index)
@@ -4008,7 +4058,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             # THE LEG NAMES THE RUN THE COPY BELONGS TO, so `app/src/pricingSource.ts` can
             # say where it came from rather than falling back to whichever run is in scope.
             owner = snapshot.inventory.cards.get(
-                next(iter(ledger.unsent.get(sku, [])), "")
+                next(iter(ledger.own(sku, loaded_names)), "")
             )
             leg = dict(built)
             leg["run"] = (owner.run if owner is not None else None) or next(
@@ -4041,11 +4091,11 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             # merge over positions is still the deduped union (D7, amended 2026-09-08).
             row["add_to_quantity"] = min(claimed, held)
         else:
-            # THE LIVE FIGURE (D156): the copies of this card, across
-            # every run on screen, that the store says TCGplayer does not hold and that have
-            # not left a box — `_unsent_ledger`'s docstring is the argument. `copies` is the
-            # union; `committed` is what is not free; `copies_out` and `listing` are the
-            # store's own, so the row's sentences describe now and not the join.
+            # THE LIVE FIGURE (D156): how many of the runs on screen's copies could go now — the
+            # SKU's copies on hand less what TCGplayer holds, never more than those copies
+            # (D147). `copies` is the union; `committed` is the rest of them; `copies_out` and
+            # `listing` are the store's own, so the row's sentences describe now and not the
+            # join.
             drawn = {
                 master.position_key(int(p["box"]), int(p["index"]))
                 for p in row.get("positions") or []
@@ -4054,11 +4104,11 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             # A COPY THE SEND COUNTS THAT NO TABLE DREW — stamped by a review answer after
             # the join — joins the row's positions here, labelled off the live store like
             # every other, so the Qty cell's denominator is the copies the press will see.
-            for key in ledger.unsent.get(sku, []):
+            for key in ledger.own(sku, loaded_names):
                 if key in drawn:
                     continue
                 card = snapshot.inventory.cards.get(key) if snapshot is not None else None
-                if card is None or card.run not in loaded_names:
+                if card is None:
                     continue
                 row.setdefault("positions", []).append(
                     {
@@ -4070,17 +4120,17 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
                     }
                 )
                 drawn.add(key)
-            free = [key for key in ledger.unsent.get(sku, []) if key in drawn]
+            free = ledger.unsent(sku, loaded_names)
             held = len(row.get("positions") or [])
-            row["add_to_quantity"] = len(free)
+            row["add_to_quantity"] = free
             # COPIES STILL IN A BOX, STORE-WIDE (what `Inventory.copies_on_hand` counts): the
             # screen's first number. `add_to_quantity` is the second.
             row["on_hand"] = ledger.on_hand.get(sku, 0)
             row["copies"] = held
-            row["committed"] = held - len(free)
+            row["committed"] = held - free
             row["backstock"] = 0
             row["copies_out"] = ledger.held_out.get(sku, row.get("copies_out") or 0)
-            row["at_cap"] = len(free) == 0
+            row["at_cap"] = free == 0
             row["nothing_to_add"] = (
                 "every copy is already at TCGplayer or has left the box" if not free else None
             )
@@ -8456,7 +8506,7 @@ def do_price_facts(sku: str) -> dict:
         "prices": prices,
         "shelf": None if row is None else {
             "on_hand": None if ledger is None else ledger.on_hand.get(sku, 0),
-            "can_be_sent": None if ledger is None else len(ledger.unsent.get(sku, [])),
+            "can_be_sent": None if ledger is None else ledger.unsent(sku, [run.name for run, _ in tables]),
             "listed_now": listed,
             "asking": (row.get("snap") or {}).get("now"),
         },

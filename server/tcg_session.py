@@ -386,3 +386,84 @@ def build_header(cookies: Sequence[Cookie]) -> str:
 def describe(cookies: Sequence[Cookie]) -> List[Tuple[str, int]]:
     """Each cookie's name and the length of its value. The only view of a cookie that is printed."""
     return [(cookie.name, len(cookie.value)) for cookie in cookies]
+
+
+# ------------------------------------------------------------------------------- the check
+# ONE HOME FOR BOTH SAVERS: `./banchi session` (`cli/cmd_session.py`) and `POST /session/save`
+# (`server/session_routes.py`). The hosts are imported at call time.
+
+#: `search`'s and `filters`'s refusal codes that mean the session itself is dead. Any other code
+#: (a 403 that is usually the seller key, an unreachable host) proves nothing either way.
+DEAD = ("order_session_expired", "tcg_session_expired")
+
+
+def verify(header: str) -> List[Tuple[str, str, str]]:
+    """`(host, verdict, code)` for each host: verdict is `ok`, `rejected` (definitely dead), `page`
+    (a 200 web page: unclear) or `unknown`."""
+    from pipeline import games
+    from server import order_transport, tcg_export
+
+    category = int(games.get(games.DEFAULT_GAME)["tcgplayer_category_id"])
+    calls = (
+        ("export host", tcg_export.FetchRefusal, lambda: tcg_export.filters(category, cookie=header)),
+        ("order host", order_transport.FetchRefusal, lambda: order_transport.search(page_size=1, cookie=header)),
+    )
+    results = []
+    for label, refusal, call in calls:
+        try:
+            call()
+            results.append((label, "ok", ""))
+        except refusal as caught:
+            code = str(getattr(caught, "code", "refused"))
+            if code in DEAD and not getattr(caught, "web_page", False):
+                results.append((label, "rejected", code))
+            elif getattr(caught, "web_page", False):
+                results.append((label, "page", code))
+            else:
+                results.append((label, "unknown", code))
+        except Exception as caught:  # a verdict is never worth a traceback that may carry a value
+            results.append((label, "unknown", type(caught).__name__))
+    return results
+
+
+# --------------------------------------------------------------------------- the save time
+
+#: When the sign-in was last saved, in the store home. A time and nothing else.
+SAVED_NAME = "session-saved.json"
+
+
+def _saved_path() -> Path:
+    from store import files
+
+    return files.inventory_dir() / SAVED_NAME
+
+
+def saved_at() -> Optional[int]:
+    """Seconds since 1970 of the last save, or None when none is recorded."""
+    from store import files
+
+    try:
+        return int((files.read_json(_saved_path(), default={}) or {})["saved_at"])
+    except Exception:  # no record, or one that cannot be read, is "not known"
+        return None
+
+
+def record_saved(at: Optional[int] = None) -> bool:
+    """Record a save, now or at `at`. The one writer of the save time. A failure never undoes or
+    fails the save it follows: it is said by class name and answers False."""
+    from store import files
+
+    try:
+        files.write_json(_saved_path(), {"saved_at": int(time.time() if at is None else at)})
+    except Exception as caught:
+        print(f"session: the save time was not recorded ({type(caught).__name__})", file=sys.stderr, flush=True)
+        return False
+    return True
+
+
+def forget_saved() -> None:
+    """No save time is known: what an undo of the first save leaves."""
+    try:
+        _saved_path().unlink(missing_ok=True)
+    except OSError as caught:
+        print(f"session: the save time was not cleared ({type(caught).__name__})", file=sys.stderr, flush=True)

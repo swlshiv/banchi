@@ -67,6 +67,7 @@ alike. It reads the live export and the sales. Then it sends only the copies TCG
 already hold. A send that would double a quantity is refused or trimmed, and the screen shows
 what it trimmed. When the live check cannot run, because the owner is signed out or TCGplayer
 is slow, Send refuses. It says why and offers "Try again". It never sends blind.
+A signed-out send also offers "Use Chrome's Sign-in" beside it: the owner approved the mockup of that press.
 
 This amends the two-press design further: its two presses were one margin, and this read is another. It amends
 D87 (the reconcile is store-wide): the reconcile is no longer only a check after the fact. It
@@ -160,6 +161,8 @@ deleted to lower a price, and the quantity is not a variable.
 - **One-card undo.** The owner ruled that a one-card price change has an Undo. It is a second
   one-card press at the receipt's old price. The owner confirms it, and the press refuses if
   TCGplayer moved the price since (`docs/specs/pricing-suggest.md`, section 11).
+- **One-card price change: no cap.** The owner ruled that the price cap does not hold for a
+  one-card press. A batch Post and suggestions keep it.
 - **Nothing beside Send.** The caps (at most N per card, only above the cut-off) are removed
   from beside Send. "Split in two files" moves under "Download the file instead". Where the caps
   live now is not ruled.

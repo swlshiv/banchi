@@ -80,6 +80,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D69`, `D274`, `D10`, `D58`, `D13`, `D27`, `D91`, `D193`, `D24`, `D296`, `D313`, `D171`, `D113`, `D218`, `D196`, `D203`, `D271`, `D304`, `D212`, `D123`, `D285`, `D132`, `D181`, `D270`, `D93`, `D97`, `D51`, `D259`, `D7`, `D28`, `D36`, `D39`, `D57`, `D61`, `D63`, `D103`, `D192`, `D195`, `D220`, `D221`, `D277`, `D284`, `D037`, `D73`
 - `app/src/OrdersHubStore.ts` — THE HUB'S MEMORY ACROSS A STAGE SWITCH.
   - Decisions: `D28`, `D57`, `D73`, `D97`, `D27`, `D61`, `D63`, `D69`, `D94`
+- `app/src/OrdersMissing.tsx` — The walked orders' cards that no box holds, one row per order line with its stock picture, count and reason: the rows, the line-title parse and the region that draws them.
+  - Decisions: `D301`, `D313`
 - `app/src/OrdersShipStage.tsx` — The SHIP stage of that hub: TCGplayer's Orders -> Export Shipping read into D61's three lanes, with the Pirate Ship import CSV as a download and a way to forget the batch.
   - Decisions: `D61`, `D73`, `D221`, `D218`, `D5`, `D69`, `D94`
 - `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy).
@@ -182,6 +184,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D61`, `D69`
 - `app/src/Slabs.css` — The Slabs screen's look: a fixed-width column set inside its own sideways-scrolling frame, so the header keeps its shape while the rows load and the page never scrolls sideways.
   - Decisions: `D320`, `D313`
+- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every expiry refusal on Orders, Pricing and Review's runs sheet draws it.
 - `app/src/Slabs.tsx` — The Slabs screen: one ledger of the owner's graded slabs, sorted by Card Ladder's estimate with a slab that never sold last.
   - Decisions: `D320`, `D313`, `D196`, `D218`, `D221`, `D275`
 - `app/src/SubmissionClaims.css` — That panel's own styles: the row's two columns and nothing else — the kit supplies the panel, the list, the pills and the buttons.
@@ -194,6 +197,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D73`, `D86`, `D313`
 - `app/src/autoMatch.ts` — MATCHING RUNS BY ITSELF WHEN A READING FINISHES (the owner's Q4 ruling).
   - Decisions: `D65`, `D273`
+- `app/src/changedElsewhere.tsx` — The return read and its one toast: on focus or a visible tab each screen reads what it shows again, and a difference raises "This changed in another window.", whose press reads once more and only then draws.
+  - Decisions: `D313`
 - `app/src/base.css` — Reset and the page ground, and the six app-wide floors: the `:focus-visible` ring, the cursor floor after `39` of `142` interactive elements were measured with no cursor rule any selector could reach, tabular figures on every table, `output` and `time`, and the reduced-motion floor.
   - Decisions: `D50`, `D28`, `D5`, `D41`, `D45`, `D94`
 - `app/src/cardCrop.ts` — THE FETCHING POLICY BEHIND THE CARD CROP, FOR EVERY SCREEN THAT DRAWS A STORED PHOTOGRAPH (D125). kit/index.tsx holds the GEOMETRY and says in its own comment that the fetching is not there because `the hero asks once for one card, the worklist asks for the rows a scroll brings into view, and those are policies, not geometry`.
@@ -327,7 +332,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/runsOverlay.ts` — Dialog focus for the three runs overlays — the composer, the store-wide reconcile and the markdown sheet: focus lands inside on open, Tab and Shift-Tab stay inside, focus goes back to the opener on close, and Escape closes it UNLESS that overlay has a request in flight — the sheets stay mounted, so a close costs a reopen, but nothing aborts a fetch and its receipt would toast for a sheet that is gone.
   - Decisions: `D128`, `D5`, `D33`, `D87`, `D94`, `D100`
 - `app/src/server.ts` — The only module that talks to the capture server, so the stop-the-run failure rule is one decision.
-  - Decisions: `D77`, `D261`, `D43`, `D5`, `D6`, `D172`, `D183`, `D10`, `D26`, `D83`, `D68`, `D24`, `D58`, `D260`, `D73`, `D138`, `D207`, `D192`, `D21`, `D3`, `D23`, `D70`, `D4`, `D13`, `D37`, `D28`, `D252`, `D7`, `D213`, `D264`, `D299`, `D132`, `D29`, `D300`, `D88`, `D134`, `D34`, `D33`, `D89`, `D291`, `D32`, `D174`, `D87`, `D104`, `D100`, `D103`, `D273`, `D278`, `D86`, `D168`, `D9`, `D277`, `D8`, `D22`, `D227`, `D219`, `D189`, `D225`, `D236`, `D298`, `D301`, `D65`, `D19`, `D76`, `D36`, `D145`, `D63`, `D69`, `D193`, `D91`, `D113`, `D203`, `D61`, `D59`, `D180`, `D90`, `D92`
+  - Decisions: `D77`, `D261`, `D43`, `D5`, `D6`, `D172`, `D183`, `D10`, `D26`, `D83`, `D68`, `D24`, `D58`, `D260`, `D73`, `D138`, `D207`, `D192`, `D21`, `D3`, `D23`, `D70`, `D4`, `D13`, `D37`, `D28`, `D252`, `D7`, `D213`, `D264`, `D299`, `D132`, `D29`, `D300`, `D88`, `D134`, `D34`, `D33`, `D89`, `D291`, `D32`, `D174`, `D87`, `D104`, `D100`, `D103`, `D273`, `D278`, `D86`, `D168`, `D9`, `D277`, `D8`, `D22`, `D227`, `D219`, `D189`, `D225`, `D236`, `D298`, `D301`, `D65`, `D19`, `D76`, `D36`, `D145`, `D63`, `D69`, `D193`, `D91`, `D113`, `D203`, `D61`, `D59`, `D180`, `D90`, `D92`, `D147`
 - `app/src/setHint.ts` — WHETHER A TYPED SET HINT NAMES A REAL SET, ANSWERED AT THE RIG.
   - Decisions: `D65`, `D19`, `D22`
 - `app/src/slabGraders.ts` — The grader list the Add sheet offers: a copy of `store/slabs.py` `GRADERS`, because no route sends the list yet.

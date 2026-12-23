@@ -1595,8 +1595,8 @@ def check_price_history(checks: Checks) -> None:
 def check_product_sheet_unsent_sku(checks: Checks) -> None:
     """`GET /pipeline/products/<sku>/history` for a SKU the worklist shows but no card carries.
 
-    A card joined to a SKU has an empty `cards.sku` until emit or confirm stamps it. The
-    product row must then come from the `skus` table; a SKU in no table still refuses.
+    The worklist can show a SKU that no card carries, such as one whose matched cards all left.
+    The product row must then come from the `skus` table; a SKU in no table still refuses.
     """
     from harness.tests.t7.common import _seed_sku_table
     from store.pricearchive import Bucket

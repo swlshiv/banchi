@@ -1,0 +1,1 @@
+- join-bind-ignores-number: A newer read that changes only the collector number still binds the older run's SKU. `cli/resolve.py` `newer_read_entry` checks the name and the finish, never the number, so `cli/cmd_join.py` `_bind_matched` binds when it returns None.

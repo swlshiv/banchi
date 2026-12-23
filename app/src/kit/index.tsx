@@ -213,6 +213,39 @@ function positionTip(btn: HTMLElement, tip: HTMLElement): void {
   tip.style.top = `${Math.round(top)}px`
 }
 
+/** The kit's tooltip for a control with words on its face, whose tip says why it is off: the `.bn-icon-tip` an
+ *  `IconButton` draws, shown on hover and on keyboard focus. Spread `on` onto the control and draw `tip` beside it. */
+export function useTip(text: string) {
+  const id = useId()
+  const [over, setOver] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  const place = (control: HTMLElement) => {
+    if (ref.current) positionTip(control, ref.current)
+  }
+  return {
+    on: {
+      'data-tip-id': id,
+      onMouseEnter: (event: ReactMouseEvent<HTMLElement>) => {
+        place(event.currentTarget)
+        setOver(window.matchMedia('(hover: hover)').matches)
+      },
+      onMouseLeave: () => setOver(false),
+      onFocus: (event: ReactFocusEvent<HTMLElement>) => {
+        place(event.currentTarget)
+        setFocused(event.currentTarget.matches(':focus-visible'))
+      },
+      onBlur: () => setFocused(false),
+    },
+    tip: createPortal(
+      <span ref={ref} id={id} className="bn-icon-tip" aria-hidden="true" data-tip-visible={over || focused ? 'true' : undefined}>
+        {text}
+      </span>,
+      document.body,
+    ),
+  }
+}
+
 export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'aria-label' | 'title'> & {
   readonly ref?: Ref<HTMLButtonElement | HTMLAnchorElement>
   readonly icon: IconName

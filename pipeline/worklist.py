@@ -94,7 +94,9 @@ def sku_row(match, game: str, bucket: str, listing: Optional[dict]) -> dict:
         # reading and this export's (D87, amended). `live_before` beside it is
         # the export's column alone, kept because it is what the CSV says.
         "live_now": match.live_now,
-        "committed": len(match.committed_positions),
+        # THE COPIES THIS ROW CANNOT ADD: gone from the box, or already covered by the SKU's
+        # copies out (D147). Never a choice of which copy.
+        "committed": match.copies - match.sendable,
         # WHAT TCGPLAYER ACTUALLY HOLDS, AND WHY `live_before` BESIDE IT IS NOT
         # THAT NUMBER. `live_before` is the export's live column alone, which
         # reads 0 for every copy sitting on an import nobody has reconciled —

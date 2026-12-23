@@ -1470,8 +1470,8 @@ def check_send_press(checks: Checks) -> None:
         portal["signed_out"] = True
         checks.equal(
             _route_refusal(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True})),
-            "live_check_failed",
-            "SIGNED OUT, THE SEND REFUSES by name, and the screen offers Try again",
+            "tcg_session_expired",
+            "SIGNED OUT, THE SEND REFUSES as `tcg_session_expired`, so the card offers Use Chrome's Sign-in",
         )
         checks.equal(
             [name for kind, name in portal["calls"] if kind == "POST"],
@@ -1650,6 +1650,47 @@ def check_send_press(checks: Checks) -> None:
         "tcg_import_moves_quantity",
         "and a price file still refuses any quantity at all (D100)",
     )
+
+
+def check_live_refresh_expired_sign_in(checks: Checks) -> None:
+    """A LIVE REFRESH ("Check what is live") past a sign-in that has expired answers
+    `tcg_session_expired`, the code the card turns into its Use Chrome's Sign-in press. Any other
+    refusal of the same read keeps `live_check_failed`. Neither writes to TCGplayer."""
+    checks.note("")
+    checks.note("LIVE REFRESH — an expired sign-in is named; any other refusal keeps live_check_failed")
+
+    cards = [(3, i, "Articuno", "161", None) for i in (1, 2, 3)]
+    cards.append((3, 4, "Dunsparce", "120", "normal"))
+
+    with send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        pushed_before = _pushed(ARTICUNO_SKU)
+        portal["calls"].clear()
+        portal["signed_out"] = True
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_live_check({"force": True})),
+            "tcg_session_expired",
+            "A REFRESH PAST AN EXPIRED SIGN-IN answers `tcg_session_expired`, so the card offers Use Chrome's Sign-in",
+        )
+        checks.equal(
+            [name for kind, name in portal["calls"] if kind == "POST"],
+            [],
+            "and the refresh writes nothing to TCGplayer",
+        )
+        checks.equal(_pushed(ARTICUNO_SKU), pushed_before, "and no copy's count moved")
+
+    with send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        portal["live"] = b""
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_live_check({"force": True})),
+            "live_check_failed",
+            "ANY OTHER REFUSAL OF THE SAME READ keeps `live_check_failed`: an empty export is not a sign-in",
+        )
 
 
 def check_send_hold_takes_off(checks: Checks) -> None:
@@ -5055,6 +5096,60 @@ def check_send_review_r3(checks: Checks) -> None:
             "F6: and the copies are counted once, by the hand emit, with no claim written",
         )
 
+    # --------- F6, the live half: a live count that moves between a press's plan and its save
+    # THE SAME GAP, AND THE MOVER IS TCGPLAYER'S LIVE COUNT, NOT A HAND EMIT. The stale check reads
+    # `live` with `pushed` and `staged` (`_listing_basis`, the round-3 review's F3). A check that
+    # compares only the last two passes the F6 block above, so this block is the one that goes red.
+    with _case(checks, "F6: a live count that moves mid-press"), synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        from cli import __main__ as entry
+        from cli import cmd_emit
+
+        def counts():
+            listing = Store().read().inventory.listings.get(ARTICUNO_SKU)
+            return (0, 0, 0) if listing is None else (listing.pushed, listing.staged, listing.live)
+
+        real_guard = cmd_emit._apply_guard
+        own = files.home() / "live-send"
+        own.mkdir(parents=True, exist_ok=True)
+        moves: List[tuple] = []
+
+        def plan_then_live_moves(*args, **kwargs):
+            # The gap, as F6 above: the plan is decided and the write has not begun. A reading of
+            # TCGplayer's live count lands in it, and `pushed` and `staged` do not move.
+            if not moves:
+                before = counts()
+                with Store().write() as writable:
+                    listing = writable.inventory.listings.setdefault(
+                        ARTICUNO_SKU, master.Listing(sku=ARTICUNO_SKU)
+                    )
+                    listing.observe_live(2, "2026-09-24T15:00:00+00:00")
+                moves.append((before, counts()))
+            return real_guard(*args, **kwargs)
+
+        with _patched(cmd_emit, "_apply_guard", plan_then_live_moves), quiet() as said:
+            code = entry.main(
+                ["emit", str(run_dir.directory), "--send-dir", str(own),
+                 "--send-claim", "20260924-160000-dddddd"]
+            )
+        checks.equal(
+            moves[0] if moves else None,
+            ((0, 0, 0), (0, 0, 2)),
+            "PRECONDITION: the mid-press reading moved ARTICUNO's live count from 0 to 2, and "
+            "left its pushed and staged counts where they were",
+        )
+        claim_line = send_routes._json_line(said.getvalue(), "send_claim") or {}
+        checks.ok(
+            code == 1 and ARTICUNO_SKU in (claim_line.get("stale") or []),
+            f"F6: A LIVE COUNT THAT MOVED MID-PRESS makes the press refuse, naming the moved "
+            f"card: exit {code}, {claim_line}",
+        )
+        checks.equal(
+            (pushed(ARTICUNO_SKU), Store().read().send_claims.get("20260924-160000-dddddd")),
+            (0, None),
+            "F6: and nothing is counted sent, with no claim written",
+        )
+
     # --------------------------- the listing door and a row that adds no copy
     # REVERSED IN ROUND 5 ON THE OWNER'S RULING (2026-09-24, "Allow mixed"): the listing door
     # takes a price-only row now, so a send can reprice live cards. `check_send_review_r5`.
@@ -6740,7 +6835,8 @@ def check_send_skips_departed_copy(checks: Checks) -> None:
     """A copy that sold, was retired or moved AFTER a send planned it is skipped and named (D59, D26).
 
     The plan is decided outside the store lock and written inside it. `_claim_or_refuse` re-reads
-    `pushed` and `staged` only, so a sale in that gap passes it, and `set_state(IDENTIFIED)` has no
+    `pushed`, `staged` and `live`, and a sale moves none of the three (`Listing.sale` touches
+    `sold_here` only, D115), so a sale in that gap passes it, and `set_state(IDENTIFIED)` has no
     terminal guard: the copy flipped back to `identified` and counted toward `pushed`. Each case
     injects the departure through `_apply_guard`, which runs after the plan and before the write
     (as F6 does), over the single-run and the merged write, and asserts the copy keeps its
@@ -8649,9 +8745,9 @@ def check_withholding(checks: Checks) -> None:
             inventory.listings.get(ARTICUNO_SKU),
             None,
             "AND NO COUNT MOVED — not even an empty record. `pushed` means a CSV was written "
-            "and none was; `cli/resolve.py:_committed_keys` reads `pushed + staged` back as "
-            "`committed`, so a count moved here would make the next run treat a card it never "
-            "listed as already spoken for",
+            "and none was; `cli/resolve.py` counts `pushed + staged` back as copies out, so a "
+            "count moved here would make the next run treat copies it never listed as already "
+            "out",
         )
         checks.ok(
             "withheld" in said and ARTICUNO_SKU in said,
@@ -8807,6 +8903,7 @@ CHECKS = (
     check_markdown_push,
     check_send_guard,
     check_send_press,
+    check_live_refresh_expired_sign_in,
     check_send_hold_takes_off,
     check_send_take_outstanding,
     check_master_take_off,

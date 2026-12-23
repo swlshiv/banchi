@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from cli import resolve, runs
-from pipeline import corpus, decisions, join, pricing, routing, tcgcsv, worklist
+from pipeline import corpus, decisions, games, join, pricing, routing, tcgcsv, worklist
 from pipeline import readings as readings_walk
 from pipeline import selection as selection_mod
 from pipeline import skus as skus_walk
@@ -231,9 +231,56 @@ def _preview(args, run_dir, plan, resolved, say, *, keys=None) -> int:
     return 0
 
 
+def _bind_matched(writable, resolved) -> list:
+    """Bind each matched card that has no SKU yet (identity-follows-sku.md §4.2), so copies of one
+    card group together before any listing file exists. Nothing is counted as sent here. A card that
+    already has a SKU keeps it and its `bound_by`. A card that left is not identified, so it is skipped.
+
+    The store can have changed since the join read it. A position that no longer holds the card the
+    join read (`cid`) is skipped. A card whose newer read disagrees with the join is not bound; its
+    Review entry is returned (`cli/resolve.py` `newer_read_entry` holds the rule)."""
+    disputed: list = []
+    for game_join in resolved.joins.values():
+        entry = games.get(game_join.game)
+        for match in game_join.report.matches.values():
+            for position in match.uncommitted_positions:
+                key = master.position_key(position.box, position.index)
+                card = writable.inventory.cards.get(key)
+                if card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
+                    continue
+                read = resolved.join_reads[key]
+                if card.cid != read.cid:
+                    continue
+                queued = resolve.newer_read_entry(card, read, position, game_join, match)
+                if queued is not None:
+                    disputed.append(queued)
+                    continue
+                # A card with no stored read reads as its identity, which the bind replaces.
+                # Keep it, or the next join finds no reading (`cli/resolve.py` `card_reading`).
+                if card.read_name is None and (card.name or card.number):
+                    writable.inventory.record_identification(
+                        key,
+                        name=card.name or "",
+                        number=card.number,
+                        printed_total=card.printed_total,
+                        confidence=card.confidence,
+                        detected_finish=card.detected_finish,
+                        set_code=card.read_set_code,
+                    )
+                writable.inventory.bind_sku(
+                    key,
+                    match.sku,
+                    bound_by="join",
+                    skus=writable.skus,
+                    number_strategy=entry["join_key"],
+                    expected_product_line=entry.get("product_line") or None,
+                )
+    return disputed
+
+
 def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dict[Path, dict]):
-    """THE ONE HOME of what a join writes into the store: the SKU table fold, the queues, and the
-    live counters. `run` below and the background reader's adoption (`cli/cmd_match.py`) both call
+    """THE ONE HOME of what a join writes into the store: the SKU table fold, the queues, each
+    matched card's SKU, and the live counters. `run` below and the background reader's adoption (`cli/cmd_match.py`) both call
     it, inside a `Store.write` they own. Returns `(added_main, added_parked, released, moved_live,
     kept_live)`.
     """
@@ -249,8 +296,10 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     # re-routed position leaves behind in the OTHER queue, which the two independent
     # release calls that used to sit here could not see. Found by a real run: 16
     # positions moved review -> parked and every stale review entry survived.
+    disputed = _bind_matched(writable, resolved)  # needs the rows folded above
     added_main, added_parked, released = queues.apply_run(
-        writable.review, writable.parked, main, parked, freed
+        writable.review, writable.parked, main + disputed, parked,
+        freed - {entry.position for entry in disputed},
     )
 
     # `live` is refreshed here and costs nothing new: the export's `Total Quantity` is

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import type { Reread } from './changedElsewhere'
 import { filterByQuery, type MatchFields } from './kit/match'
 import type { SearchResult } from './types'
 import type { Failure } from './server'
@@ -61,6 +62,13 @@ export type SearchState = {
    *  one copy until something asks the server again. Calling this asks; nudging the query
    *  string would also ask, and would type into the owner's search field to do it. */
   reload: () => void
+
+  /** Read the answer on screen again without drawing it, for the return read (`changedElsewhere.tsx`). */
+  reread: Reread
+
+  /** After a write this screen does not reload for (a sale): read the answer again and keep it as what the return
+   *  read compares against, drawing nothing, so this window's own write is not told as another's. */
+  rebase: () => Promise<void>
 
   /** True from the keystroke to the answer, debounce included. See the header. */
   loading: boolean
@@ -154,7 +162,33 @@ export function useSearch(options: { debounceMs?: number } = {}): SearchState {
    * on every render — `Inventory.tsx` reloads from inside a sale handler. */
   const reload = useCallback(() => setReloads((n) => n + 1), [])
 
-  return { query, setQuery, results, loading, failure, reload }
+  const drawn = useRef({ query, results, loading })
+  drawn.current = { query, results, loading }
+  /* What the store last answered this window for the results on screen, where that is newer than what they show. */
+  const baseline = useRef<{ shown: SearchResult; answer: SearchResult } | null>(null)
+  const rebase = useCallback(async () => {
+    const held = drawn.current
+    if (held.results === null || held.loading) return
+    try {
+      const answer = await search(held.query.trim())
+      if (drawn.current.results === held.results) baseline.current = { shown: held.results, answer }
+    } catch {
+      // The older baseline stands: at worst the next return says the screen changed, and a press redraws it.
+    }
+  }, [])
+  const reread = useCallback<Reread>(async () => {
+    const held = drawn.current
+    if (held.results === null || held.loading) return null
+    const fresh = await search(held.query.trim())
+    const unmoved = () => drawn.current.query === held.query && drawn.current.results === held.results
+    const known = baseline.current?.shown === held.results ? baseline.current.answer : held.results
+    if (!unmoved() || JSON.stringify(fresh) === JSON.stringify(known)) return null
+    return () => {
+      if (unmoved()) setResults(fresh)
+    }
+  }, [])
+
+  return { query, setQuery, results, loading, failure, reload, reread, rebase }
 }
 
 /** A list the BROWSER already holds, narrowed by what is typed, by the one forgiving matcher in
