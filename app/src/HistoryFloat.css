@@ -65,6 +65,9 @@
    own, or a part with a `min-height` shrinks under its content and draws over the next. */
 .hfloat > * { flex-shrink: 0; }
 .hfloat > .hfloat-chart:not([data-read='failed']) { flex-shrink: 1; min-height: 48px; }
+/* Too short for any chart (`HistoryFloat` `move`): the prices and Full History stay. A failed read's notice stays. */
+.hfloat[data-chart='off'] > .hfloat-legend,
+.hfloat[data-chart='off'] > .hfloat-chart:not([data-read='failed']) { display: none; }
 /* The server's words open under the notice, so the failed box does not clip them. */
 .hfloat-chart[data-read='failed'] { display: flex; flex-direction: column; justify-content: center; overflow: visible; }
 .hfloat-none { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }

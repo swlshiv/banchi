@@ -195,6 +195,7 @@ export function HistoryFloat({
       const r = anchor.getBoundingClientRect()
       // Measured at its natural height, or a card already capped would read as one that fits.
       card.style.maxHeight = ''
+      delete card.dataset.chart
       let h = card.offsetHeight
       const w = card.offsetWidth
       // Room above ends under anything the page marks `[data-float-ceiling]` above the row (a stuck bar), read now,
@@ -210,12 +211,17 @@ export function HistoryFloat({
       const tight = !clear && roomBelow < h
       const above = clear || (tight && roomAbove >= roomBelow)
       if (tight) {
-        /* The cap takes its height from the chart alone (the CSS). Where even the smallest chart does not fit, there is
-           no cap: the card covers its row, and never draws its own parts over each other or past its edge. */
+        /* The cap takes its height from the chart alone (the CSS). Where even the smallest chart does not fit, the
+           chart and its legend go, so the card still covers neither its row nor a stuck bar. Where the prices do not
+           fit either, there is no cap. The card never draws its own parts over each other or past its edge. */
         card.style.maxHeight = `${Math.max(0, above ? roomAbove : roomBelow)}px`
         const foot = card.querySelector<HTMLElement>('.hfloat-foot')
-        if (foot !== null && foot.offsetTop + foot.offsetHeight + parseFloat(getComputedStyle(card).paddingBottom) > card.offsetHeight + 1) {
+        const spills = () =>
+          foot !== null && foot.offsetTop + foot.offsetHeight + parseFloat(getComputedStyle(card).paddingBottom) > card.offsetHeight + 1
+        if (spills()) card.dataset.chart = 'off'
+        if (spills()) {
           card.style.maxHeight = ''
+          delete card.dataset.chart
         }
         h = card.offsetHeight
       }

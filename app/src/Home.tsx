@@ -53,8 +53,9 @@ import './Home.css'
    count from the worklist's roster — so Home can never be a step ahead of the screen it links. */
 
 type Loaded<T> = (
-  | { readonly state: 'loading' }
-  | { readonly state: 'ready'; readonly value: T }
+  | { readonly state: 'loading'; readonly failure: null }
+  /* `failure` on a drawn value is a later ask that failed: the value is the one before it. */
+  | { readonly state: 'ready'; readonly value: T; readonly failure: Failure | null }
   | { readonly state: 'failed'; readonly failure: Failure }
 ) & {
   /** Read again. What is drawn stays until the new answer lands. */
@@ -71,10 +72,10 @@ function useLoad<T>(load: () => Promise<T>, ready = true): Loaded<T> {
   return useMemo(
     (): Loaded<T> =>
       data !== null
-        ? { state: 'ready', value: data, busy, retry, put }
+        ? { state: 'ready', value: data, failure, busy, retry, put }
         : failure !== null
           ? { state: 'failed', failure, busy, retry, put }
-          : { state: 'loading', busy, retry, put },
+          : { state: 'loading', failure, busy, retry, put },
     [data, failure, busy, retry, put],
   )
 }
@@ -520,6 +521,13 @@ function runCards(run: RunSummary): number | null {
   return typeof n === 'number' ? n : null
 }
 
+/** What the standing line may rank on. A read whose last ask failed is no reading, though the panels keep what it drew. */
+function ranked<T>(read: Loaded<T>): Loaded<T> {
+  return read.state === 'ready' && read.failure !== null
+    ? { state: 'failed', failure: read.failure, busy: read.busy, retry: read.retry, put: read.put }
+    : read
+}
+
 /** The read failed and something answered it, so it is said as unread and never as silence. */
 function answeredNo<T>(read: Loaded<T>): boolean {
   return read.state === 'failed' && read.failure.status !== 0
@@ -583,14 +591,15 @@ export function Home() {
   const { retry: readStatusAgain } = status
   const { retry: readWorklistAgain } = pricing
   const { retry: readBookAgain } = book
-  const [matching, setMatching] = useState(false)
+  /* A COUNT, since a second run can finish while the first one's match is out. */
+  const [matching, setMatching] = useState(0)
   /* Before paint, so the line never draws counts a match is about to change. */
   useLayoutEffect(() => {
     if (runRows === null || waitingForMatch(runRows).length === 0) return
-    setMatching(true)
+    setMatching((out) => out + 1)
     void matchWaiting(runRows).then(() => {
       /* THE RUN MOVED ON (or stopped on a problem), and a match changes what is owed, so the counts are read again. */
-      setMatching(false)
+      setMatching((out) => out - 1)
       readRunsAgain()
       readStatusAgain()
       readWorklistAgain()
@@ -612,7 +621,7 @@ export function Home() {
   const latestReads = useRef(reads)
   latestReads.current = reads
   const retryFailed = useCallback(() => {
-    for (const read of latestReads.current) if (read.state === 'failed') read.retry()
+    for (const read of latestReads.current) if (read.failure !== null) read.retry()
   }, [])
   /* THE SERVER IS BACK: every failed read runs again by itself. It fires only on a change. */
   useEffect(() => onServerReachable((ok) => (ok ? retryFailed() : undefined)), [retryFailed])
@@ -685,34 +694,37 @@ export function Home() {
   const settled = [status, orders, pricing, runs, book].every((r) => r.state !== 'loading')
   /* WHILE A MATCH OR A READ AFTER IT IS OUT, the worklist drawn is the old one, so the line does not rank on it:
      it never says Clear over a run that is being matched. */
-  const stale = matching || status.busy || pricing.busy || book.busy
+  const stale = matching > 0 || status.busy || pricing.busy || book.busy
+  const statusNow = ranked(status)
+  const pricingNow = ranked(pricing)
+  const bookNow = ranked(book)
   const say = !settled ? null : standing({
-    status: status.state === 'ready' ? status.value : null,
-    statusFailed: status.state === 'failed',
+    status: statusNow.state === 'ready' ? statusNow.value : null,
+    statusFailed: statusNow.state === 'failed',
     orders: orders.state === 'ready' ? orders.value : null,
     ordersFailed: orders.state === 'failed',
-    pricing: pricing.state === 'ready' && !stale ? pricing.value : null,
-    pricingFailed: pricing.state === 'failed',
+    pricing: pricingNow.state === 'ready' && !stale ? pricingNow.value : null,
+    pricingFailed: pricingNow.state === 'failed',
     runs: runs.state === 'ready' ? runs.value : null,
     runsFailed: runs.state === 'failed',
     unconfirmed: liveCheck.status?.unconfirmed.copies ?? null,
-    book: book.state === 'ready' ? book.value : null,
-    bookFailed: book.state === 'failed',
+    book: bookNow.state === 'ready' ? bookNow.value : null,
+    bookFailed: bookNow.state === 'failed',
     answered: {
-      status: answeredNo(status),
+      status: answeredNo(statusNow),
       orders: answeredNo(orders),
-      pricing: answeredNo(pricing),
+      pricing: answeredNo(pricingNow),
       runs: answeredNo(runs),
-      book: answeredNo(book),
+      book: answeredNo(bookNow),
     },
     press: {
-      status: needsPress(status),
+      status: needsPress(statusNow),
       orders: needsPress(orders),
-      pricing: needsPress(pricing),
-      book: needsPress(book),
+      pricing: needsPress(pricingNow),
+      book: needsPress(bookNow),
     },
   })
-  const retrying = reads.some((read) => read.state === 'failed' && read.busy)
+  const retrying = reads.some((read) => read.failure !== null && read.busy)
 
   /* Shipping: the export the hub last read, if one is in hand. */
   const batch = hubState().batch

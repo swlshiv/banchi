@@ -74,7 +74,8 @@
 
 /* `UnreadLine`: a failed part said in one line. Its press keeps a 40px target under a thumb. */
 .bn-unread { font-size: var(--bn-fs-xs); color: var(--bn-ink-2); }
-.bn-unread .bn-filtercount-clear { position: relative; line-height: 16px; }
+/* Centered, so the busy ring `kit.css` draws sits on the press. */
+.bn-unread .bn-filtercount-clear { position: relative; display: inline-flex; align-items: center; justify-content: center; line-height: 16px; }
 @media (pointer: coarse) {
   .bn-unread .bn-filtercount-clear::before { content: ''; position: absolute; inset: min(0px, calc((100% - 40px) / 2)) -4px; }
 }

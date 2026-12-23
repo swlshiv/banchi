@@ -40,6 +40,7 @@ The line under each pair measures the card while it reads and in the state. Ever
 ## Not drawn
 
 - With no room above or below its row, the card takes the larger side's height instead of covering its row or the send
-  bar (`HistoryFloat` `move`). Only the chart box gives up height, down to 48px. Where even that does not fit, the card
-  keeps its full size and covers its row, so nothing on it is drawn over or cut off. It is a placement, not a state of the card.
+  bar (`HistoryFloat` `move`). Only the chart box gives up height, down to 48px. Where even that does not fit, the chart
+  and its legend are left out, and the four prices and "Full History" stay. Nothing on the card is drawn over or cut off.
+  It is a placement, not a state of the card.
 - The note on the heading line stays outside the `h3`, so the heading reads as the range alone.
