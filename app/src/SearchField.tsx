@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 
 import type { Persona } from './position'
-import { Icon, IconButton } from './kit'
+import { Icon, IconButton, useScreenKeys } from './kit'
 import './SearchField.css'
 
 /* The one input in the search-and-sell flow: type a card's name, get every copy of it.
@@ -132,35 +132,17 @@ export function SearchField({
     [],
   )
 
-  useEffect(() => {
-    if (persona !== 'owner') return
-
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== HOTKEY) return
-      /* A modified `/` is somebody else's shortcut. */
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-
-      /* Typing `/` inside any other field is typing a slash. */
-      const target = event.target
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable ||
-          target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT')
-      ) {
-        return
-      }
-
+  /* A screen key, and the field's own where a layer draws this field (`ownLayer`). */
+  useScreenKeys(
+    (event) => {
+      if (persona !== 'owner' || event.key !== HOTKEY) return
       event.preventDefault()
       input.current?.focus()
       /* Selected rather than appended to: pressing the hotkey means "search for something". */
       input.current?.select()
-    }
-
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [persona])
+    },
+    { ownLayer: input },
+  )
 
   useEffect(() => {
     if (autoFocus) input.current?.focus()

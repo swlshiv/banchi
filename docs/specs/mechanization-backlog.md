@@ -489,10 +489,10 @@ ref and pass `[]`.
 `FACING_MODE_RULES`, `SPLIT_COMMA_RULES`, `TWO_ARG_THEN_RULES` and `LOCAL_STORAGE_RULES`. Re-list it in
 each config block, as that file's convention requires.
 
-**Catches.** A key press answering to the render before the one on screen. D128 changed two sites, and
-more of the same shape remain: `useLeader` and `useRouteStep` in `app/src/App.tsx`, `ReviewQueue.tsx`
-and `Pricing.tsx`. `ReviewQueue.tsx` already uses the `handlerRef` and `[]` form and passes the selector
-by construction.
+**Catches.** A key press answering to the render before the one on screen. A screen's `keydown` now goes
+through `useScreenKeys` (`app/src/kit/overlay.tsx`), which has the ref and `[]` form, and ESLint refuses a
+`keydown` listener on `window` or `document` in a screen. What is left for this rule is `keyup`, the
+listeners in the kit, and the preview arrows' effect in `app/src/RunsComposer.tsx`.
 
 **Keeps passing.** The ref form, and any listener whose dependencies are all refs or constants. Do not
 land the rule until every site converts. A rule whose first commit needs seventeen exemptions measures

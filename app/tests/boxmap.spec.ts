@@ -400,9 +400,16 @@ test('grip drag: at 820 wide, a drag held at the bottom edge autoscrolls to a bo
   await page.mouse.down()
   await page.mouse.move(from.x + from.width / 2, 590, { steps: 8 })
   await expect.poll(async () => (await last.boundingBox())!.y, { timeout: 8000 }).toBeLessThan(560)
+  /* The page keeps scrolling while the pointer is held in the edge band, so a slot read now would be stale at the release. */
+  const leftToScroll = () => page.evaluate(() => {
+    const d = document.scrollingElement!
+    return d.scrollHeight - d.clientHeight - d.scrollTop
+  })
+  await expect.poll(leftToScroll, { message: 'the autoscroll has not reached the end of the page' }).toBeLessThan(1)
   const slot = last.locator('[data-shelf-slot="2"]')
   const to = (await slot.boundingBox())!
   await page.mouse.move(to.x + to.width * 0.75, to.y + to.height / 2, { steps: 8 })
+  await expect(last.locator('.shelf-drop-mark'), 'Box 8 is not the drop target under the held pointer').toHaveCount(1)
   await page.mouse.up()
   await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
 })

@@ -38,7 +38,7 @@ import { createPortal } from 'react-dom'
 import { titleCase } from './CardHero'
 import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, type Failure } from './server'
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
-import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine } from './kit'
+import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
 import { historyFailureTitle, ProductChart, type Fill } from './ProductHistory'
 import './HistoryFloat.css'
 
@@ -241,13 +241,12 @@ export function HistoryFloat({
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
   }, [mode])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+  useScreenKeys(
+    (e) => {
       if (e.key === 'Escape') closeRef.current()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+    },
+    { repeats: true, inFields: true },
+  )
 
   const state = mine === null ? 'loading' : 'ready'
   // In the body, so no ancestor's transform can turn `position: fixed` into something else.
