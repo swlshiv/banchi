@@ -330,6 +330,15 @@ function runOverride(book: PricingCorpus | null, run: string | null): SubAnswer 
   return undefined
 }
 
+/** Every floor a corpus writes, the store's and each run's own, as one comparable string. */
+function floorsOf(book: PricingCorpus | null): string {
+  const own = Object.entries(book?.policy?.per_run ?? {})
+    .map(([name, policy]) => [name, writtenCut(policy)] as const)
+    .filter(([, figure]) => figure !== null)
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify([writtenCut(book?.policy), own])
+}
+
 function runCut(book: PricingCorpus | null, run: string | null): string | undefined {
   if (book === null || run === null) return undefined
   return writtenCut(book.policy?.per_run?.[run]) ?? undefined
@@ -883,6 +892,8 @@ export function Pricing() {
   /** Which runs the worklist is over; EMPTY means "whatever still has work in it" (D86, D156). */
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(runsInHash()))
   const [work, setWork] = useState<PricingWorklist | null>(null)
+  /** SKU -> presets read again since `work` was loaded (`rereadTicks`): the server's figures at the floor in force. */
+  const [repriced, setRepriced] = useState<ReadonlyMap<string, PricingSku['presets']> | null>(null)
   /** THE MARKDOWN STAMP ON THE HASH, and the table it names (D103). Null is the one list, which reads no
    *  mark-down table: every live row draws from the worklist itself. */
   const [hashStamp, setStamp] = useState<string | null>(() => markdownInHash())
@@ -1100,6 +1111,7 @@ export function Pricing() {
       const table = markdown === null ? newestTable : readTable
       if (reads !== null) setMarkdowns(reads.markdowns)
       setWork(answer)
+      setRepriced(null)
       setSheet(table)
       setBook(held.corpus)
       setClearable(held.clearable ?? null)
@@ -1135,13 +1147,20 @@ export function Pricing() {
   const reload = useCallback(() => void load(picked, hashStamp), [load, picked, hashStamp])
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
-   *  tick and each row's held copies (an Unhold or its Undo that failed may still have committed), laid on the rows held. It adds,
+   *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed) and each row's presets (the server
+   *  floors them, so a floor saved here moves them), laid on the rows held. It adds,
    *  drops and reorders nothing (D313), and it leaves the answers, the undo stack and a failed save to `load`, which a Reload or a
    *  send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
     /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
     if ((readView && kind !== 'other') || (kind !== 'tick' && kind !== 'other')) return
+    const walk = loadWalk.current
     const fresh = await getPricingWorklist([...picked].sort())
+    /* THE PRESETS LIE OVER THE ROWS AND NOT IN THE WORKLIST: a new worklist re-takes the arrival order and the stored holds, and rows
+       would move (D313). Nothing is laid where no figure differs, or over a newer load. */
+    const drawnNow = new Map(latestRows.current.map((one) => [one.sku, one.presets]))
+    const presetsMoved = fresh.skus.some((one) => drawnNow.has(one.sku) && JSON.stringify(drawnNow.get(one.sku)) !== JSON.stringify(one.presets))
+    if (presetsMoved && walk === loadWalk.current) setRepriced(new Map(fresh.skus.map((one) => [one.sku, one.presets])))
     const ticked = new Map((fresh.live ?? []).map((one) => [one.sku, one.ticked]))
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
     const tickMoved = (one: LiveListing) => ticked.has(one.sku) && ticked.get(one.sku) !== one.ticked
@@ -1304,6 +1323,8 @@ export function Pricing() {
     const sent = book
     inFlight.current = true
     setSaving(true)
+    /* A SAVE THAT MOVES A FLOOR MOVES THE PRESETS TOO, which the server floors: that one reads the rows as well (`other`). */
+    const floorMoved = floorsOf(sent) !== floorsOf(savedBook.current)
     void (async () => {
       try {
         /* THE PRICES ARE READ AGAIN WHATEVER THE SAVE CAME TO (`afterWrite`, D73): a save the server failed may still have been written. */
@@ -1312,7 +1333,7 @@ export function Pricing() {
           const answer = await putPricingCorpus(sent, revision.current)
           takeRevision(answer.revision)
           return answer
-        }, corpusKind)
+        }, floorMoved ? 'other' : corpusKind)
         savedBook.current = sent
         failedBook.current = null
         setFailure(null)
@@ -1480,9 +1501,10 @@ export function Pricing() {
     () =>
       (table ?? []).map((sku) => {
         const bucket = source.repartition ? bucketAt(sku, cut) : sku.bucket
-        return bucket === sku.bucket ? sku : { ...sku, bucket }
+        const presets = (source.proposes ? repriced?.get(sku.sku) : undefined) ?? sku.presets
+        return bucket === sku.bucket && presets === sku.presets ? sku : { ...sku, bucket, presets }
       }),
-    [table, cut, source.repartition],
+    [table, cut, source.repartition, source.proposes, repriced],
   )
   const sealedOf = useMemo(() => {
     const by = new Map<string, boolean>()
@@ -2487,20 +2509,26 @@ export function Pricing() {
   const undoByIdRef = useRef(undoById)
   undoByIdRef.current = undoById
 
-  /* THE CHEAP ROWS FOLLOW THE FLOOR on a run: the field shows what the send will write. */
+  /* AN UNANSWERED FIELD FOLLOWS THE FLOOR on a run: the field shows what the send will write. A cheap row shows the floor.
+     Another row under a ready-made rule follows only when its figure moves, so a field the owner cleared stays clear. */
+  const figureSeen = useRef(new Map<string, string>())
   useEffect(() => {
     if (!source.proposes) return
+    const readyMade = PRESETS.some((p) => p.rule === doc?.rule && p.basis === doc?.basis)
     for (const row of copyRows) {
-      if (row.bucket !== 'sub_threshold') continue
+      const figure = suggestionFor(row)
+      const was = figureSeen.current.get(row.sku)
+      figureSeen.current.set(row.sku, figure)
+      if (row.bucket !== 'sub_threshold' && (!readyMade || was === undefined || was === figure)) continue
       if (touched.current.has(row.sku)) continue
       const standing = answerFor(row)
       if (typeof standing === 'string' || isWithheld(standing)) continue
       const input = inputs.current.get(row.sku)
-      if (!input || input.value === cut) continue
-      input.value = cut
+      if (!input || input.value === figure) continue
+      input.value = figure
       flash(input)
     }
-  }, [cut, copyRows, answerFor, source])
+  }, [copyRows, answerFor, source, doc, suggestionFor])
 
   const openHold = useCallback((sku: PricingSku) => {
     holdAnchor.current = holdButtons.current.get(sku.sku) ?? null
