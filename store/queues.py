@@ -337,6 +337,7 @@ def apply_run(
     main_entries: List[QueueEntry],
     parked_entries: List[QueueEntry],
     freed: set,
+    standing: frozenset = frozenset(),
 ) -> Tuple[int, int, List[str]]:
     """One run's verdict on the standing queues, applied as a unit.
 
@@ -352,7 +353,8 @@ def apply_run(
     `cli/cmd_join.py` so the seam T7 tests is the seam the command runs.
 
     `Queue.release` still protects entries a human cleared: an answer outlives the
-    question, including across a re-route.
+    question, including across a re-route. `standing` names review entries the join did not raise
+    and so cannot answer; one stays unless this join queues its position itself.
 
     Returns (added_main, added_parked, released_positions).
     """
@@ -360,6 +362,6 @@ def apply_run(
     added_parked = sum(1 for queued in parked_entries if parked.upsert(queued))
     main_now = {queued.position for queued in main_entries}
     parked_now = {queued.position for queued in parked_entries}
-    released = review.release(set(review.entries) - freed - parked_now)
+    released = review.release((set(review.entries) - freed - parked_now) | (set(standing) - parked_now))
     released += parked.release(set(parked.entries) - freed - main_now)
     return added_main, added_parked, released

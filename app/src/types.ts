@@ -3112,6 +3112,12 @@ export type MatchSweep = {
   unhinted?: number
   /** Only on the keys-scoped read: named cards the free reader has not looked at yet (not set aside). */
   unread?: number
+  /** Only on the keys-scoped read: switched on, and no watcher runs. */
+  down?: boolean
+  /** Only on the keys-scoped read: what stopped the last read, in words that read after "because". */
+  fault?: string
+  /** Only on the keys-scoped read: named cards the reader matched that are not identified yet. */
+  unadopted?: number
   /** Only on the keys-scoped read: the watcher's state file names a worker. */
   worker?: boolean
   /** Cards the reader set aside for crashing it alone: out of the free queue, never paid. */

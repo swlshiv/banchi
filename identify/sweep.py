@@ -17,7 +17,8 @@ a card the reader cannot accept is remembered as tried and waits for a press. A 
 
 THE QUEUE is every card in state `captured`, in a game the matcher serves, with no identifications
 row, other than an unhinted Pokemon card (D170: its pool is the whole category) and a card already
-tried against this photograph and this model.
+tried against this photograph and this model. A card with the reader's own row that no export could
+be put on stays in it, held back (`hold`) until its game's export folder changes.
 
 EVEN MID-FEED, on the owner's ruling. The capture gate (`scripts/capture-gate.py`) measured a capture
 request's p99 at 30.5 ms with the reader on and 30.6 ms with it off, so `QUIET_SECONDS` is 0: the
@@ -27,8 +28,9 @@ at the next one. The measuring script uses it for its other arms.
 
 IT CANNOT CRASH-LOOP. A worker that exits non-zero is waited out for longer each time (30 s doubling
 to 30 minutes) and its stderr goes to `.serve/match-sweep.log`. The cards it was reading stay queued
-(a crash never moves a card to the paid pile). The next chunk is half the size. A card that crashes a
-chunk of one is SET ASIDE: out of the free queue, never tried, never paid, and counted in
+(a crash never moves a card to the paid pile). The next chunk is half the size. Only a failure met
+while the photographs are read is the card's: any other (the store, the disk) is named for the screen
+(`set_fault`) and retried. A card that crashes a chunk of one is SET ASIDE: out of the free queue, never tried, never paid, and counted in
 `.serve/match-sweep` state as `aside` until it is re-shot or the model changes.
 
 ONE WATCHER, BY ONE LOCK. The watcher holds an `flock` on `inventory/match-sweep.lock` for its whole
@@ -45,6 +47,7 @@ index the queue is never worked.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import signal
@@ -56,7 +59,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from identify.matchconst import MODEL_BYTES, MODEL_FILENAME, MODEL_SHA256, REPO_ROOT, SERVED_GAMES, inventory_dir
+from identify.matchconst import ENGINE_MATCHER, MODEL_BYTES, MODEL_FILENAME, MODEL_SHA256, REPO_ROOT, SERVED_GAMES, inventory_dir
 
 QUIET_SECONDS = 0.0
 POLL_SECONDS = 5.0
@@ -171,6 +174,70 @@ def pid_alive(pid: int) -> bool:
     return bool(state) and not state.startswith("Z")
 
 
+def fault_path() -> Path:
+    """What stopped the last read, when it was not the photograph's fault."""
+    return inventory_dir() / "match-sweep-fault.json"
+
+
+def fault() -> Optional[str]:
+    record = _read_json(fault_path())
+    return record.get("cause") if isinstance(record, dict) else None
+
+
+def set_fault(cause: Optional[str]) -> None:
+    if cause is None:
+        fault_path().unlink(missing_ok=True)
+    elif fault() != cause:
+        _write_json(fault_path(), {"cause": cause})
+
+
+def held_path() -> Path:
+    """Cards with a banked free read that could not be put on them, each with the export folder looked in."""
+    return inventory_dir() / "match-sweep-held.json"
+
+
+def folder_signature(folder: str) -> str:
+    """Changes when a file in the folder lands, is replaced or leaves."""
+    try:
+        with os.scandir(folder) as entries:
+            seen = sorted((e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in entries)
+    except OSError:
+        return ""
+    return hashlib.sha1(repr(seen).encode("utf-8")).hexdigest()
+
+
+def _held_record() -> Dict[str, list]:
+    record = _read_json(held_path())
+    if not isinstance(record, dict) or record.get("model") != MODEL_SHA256 or not isinstance(record.get("keys"), dict):
+        return {}
+    return record["keys"]
+
+
+def held() -> Dict[str, str]:
+    """`{key: capture id}` of the banked cards still to be left alone: the folder reads as it did."""
+    seen: Dict[str, str] = {}
+    out: Dict[str, str] = {}
+    for key, (capture_id, folder, signature) in _held_record().items():
+        if folder not in seen:
+            seen[folder] = folder_signature(folder)
+        if seen[folder] == signature:
+            out[key] = capture_id
+    return out
+
+
+def hold(entries: Dict[str, Tuple[str, str, str]]) -> None:
+    """`{key: (capture id, export folder, its signature before the export was looked for)}`."""
+    if entries:
+        _write_json(held_path(), {"model": MODEL_SHA256, "keys": {**_held_record(), **{k: list(v) for k, v in entries.items()}}})
+
+
+def release_held(keys: Sequence[str]) -> None:
+    record = _held_record()
+    left = {k: v for k, v in record.items() if k not in set(keys)}
+    if len(left) != len(record):
+        _write_json(held_path(), {"model": MODEL_SHA256, "keys": left})
+
+
 def _read_json(path: Path):
     try:
         return json.loads(path.read_text("utf-8"))
@@ -283,7 +350,9 @@ def remember_tried(additions: Dict[str, str], results: Sequence = ()) -> None:
 
 def forget_tried(keys: Sequence[str]) -> None:
     """Drop the tried marks of the named positions, and their reasons, so the free reader reads them again. Same atomic write as
-    `remember_tried`, over the record as it is now, with the stamp and building list kept. A set-aside card stays set aside."""
+    `remember_tried`, over the record as it is now, with the stamp and building list kept. A held mark goes too. A set-aside card
+    stays set aside."""
+    release_held(keys)
     record = _read_json(tried_path())
     if not isinstance(record, dict) or not isinstance(record.get("keys"), dict):
         return
@@ -310,7 +379,8 @@ _QUEUE_WHERE = (
     "c.state = 'captured' "
     "and coalesce(c.game, 'pokemon') in ({games}) "
     "and not (coalesce(c.game, 'pokemon') = 'pokemon' and trim(coalesce(c.set_hint, '')) = '') "
-    "and not exists (select 1 from identifications i where i.key = c.key) "
+    "and not exists (select 1 from identifications i where i.key = c.key and not "
+    "(coalesce(json_extract(i.payload, '$.engine'), '') = '" + ENGINE_MATCHER + "' and coalesce(i.cleared_by_human, 0) = 0)) "
 )
 _QUEUE_SQL = "select c.key, coalesce(c.capture_id, '') from cards c where " + _QUEUE_WHERE + "order by c.captured_at, c.key"
 
@@ -328,13 +398,15 @@ def queued_among(conn: sqlite3.Connection, keys: Sequence[str]) -> Dict[str, str
     return out
 
 
-def queue(conn: sqlite3.Connection, limit: Optional[int] = None) -> List[Tuple[str, str]]:
-    """`(position key, capture id)` of the cards waiting, oldest first, minus those already tried."""
+def queue(conn: sqlite3.Connection, limit: Optional[int] = None, skip: Sequence = ()) -> List[Tuple[str, str]]:
+    """`(position key, capture id)` of the cards waiting, oldest first, minus those already tried, those held
+    back and the `(key, capture id)` pairs in `skip`."""
     marks = ",".join("?" for _ in SERVED_GAMES)
     seen = {**aside(), **tried()}
+    waiting_on_export = held()
     out: List[Tuple[str, str]] = []
     for key, capture_id in conn.execute(_QUEUE_SQL.format(games=marks), tuple(SERVED_GAMES)):
-        if seen.get(key) == capture_id:
+        if capture_id in (seen.get(key), waiting_on_export.get(key)) or (key, capture_id) in skip:
             continue
         out.append((key, capture_id))
         if limit is not None and len(out) >= limit:
@@ -422,8 +494,9 @@ def _mark_for_reap() -> None:
 
 
 def stop_watcher_of(root: Path) -> Optional[int]:
-    """`make down`'s half: SIGTERM the watcher of the tree `root` if its lock is held. The pid it
-    stopped, or None. It trusts the lock and not the pid, so a reused pid is never signalled."""
+    """`make down`'s half: SIGTERM the watcher of the tree `root` if its lock is held, and wait for the
+    lock to come free, so the next server can start its own. The pid it stopped, or None. It trusts the
+    lock and not the pid, so a reused pid is never signalled."""
     import fcntl
 
     record = _read_json(Path(root) / ".serve" / "match-sweep.json")
@@ -441,6 +514,14 @@ def stop_watcher_of(root: Path) -> Optional[int]:
             os.kill(pid, signal.SIGTERM)
         except OSError:
             return None
+        # The watcher stops its worker first, which takes up to `STOP_GRACE_SECONDS`.
+        deadline = time.monotonic() + STOP_GRACE_SECONDS + 3
+        while time.monotonic() < deadline:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(0.05)
         return pid
     finally:
         handle.close()
@@ -576,6 +657,8 @@ def watch(
                 last = newest_capture(conn)
             finally:
                 conn.close()
+            if not waiting:
+                set_fault(None)  # nothing is left for the fault to hold up
             if waiting and now() >= backoff_until and now() - last >= quiet and files_present():
                 started = now()
                 worker = spawn()
@@ -620,6 +703,9 @@ def watch(
         _write_state(worker=None, stopped=True)
         return 0
     finally:
+        if current:  # stopped with a worker running: the state file must not go on naming it
+            with contextlib.suppress(OSError):
+                _write_state(worker=None)
         if previous is not None:
             signal.signal(signal.SIGTERM, previous)
         lock.close()

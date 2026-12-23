@@ -1254,7 +1254,8 @@ def _swept_count() -> int:
         return 0
     try:
         row = conn.execute(
-            "select count(*) from identifications where json_extract(payload, '$.engine') = ?",
+            "select count(*) from identifications i where json_extract(i.payload, '$.engine') = ? "
+            "and not exists (select 1 from cards c where c.key = i.key and c.state = 'captured')",
             (cache_mod.ENGINE_MATCHER,),
         ).fetchone()
         return int(row[0]) if row else 0
@@ -1323,8 +1324,11 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     `running` here is `worker`: the watcher's own file says a worker is reading right now."""
     named = [key for key in keys.split(",") if key]
     record = sweep._read_json(sweep.state_path())
-    worker = isinstance(record, dict) and bool(record.get("worker"))
-    on, matched_keys, paid_keys, unread_keys, unhinted_keys, aside = False, [], [], [], [], 0
+    record = record if isinstance(record, dict) else {}
+    # A watcher that died leaves its file behind, naming a worker that reads nothing.
+    alive = isinstance(record.get("pid"), int) and sweep.pid_alive(record["pid"])
+    worker = alive and bool(record.get("worker"))
+    on, matched_keys, paid_keys, unread_keys, unhinted_keys, aside, unadopted = False, [], [], [], [], 0, 0
     games_of: dict = {}
     cards: Optional[list] = None
     try:
@@ -1339,13 +1343,16 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
             for at in range(0, len(named), 500):  # under SQLite's variable cap
                 chunk = named[at : at + 500]
                 marks = ",".join("?" * len(chunk))
-                matched_keys += [
-                    str(row[0])
-                    for row in conn.execute(
-                        f"select key from identifications where json_extract(payload, '$.engine') = ? and key in ({marks})",
-                        (cache_mod.ENGINE_MATCHER, *chunk),
-                    )
-                ]
+                # MATCHED means on the card. A banked answer on a card still `captured` waits (`unadopted`).
+                for key, state in conn.execute(
+                    "select i.key, c.state from identifications i left join cards c on c.key = i.key "
+                    f"where json_extract(i.payload, '$.engine') = ? and i.key in ({marks})",
+                    (cache_mod.ENGINE_MATCHER, *chunk),
+                ):
+                    if state == "captured":
+                        unadopted += 1
+                    else:
+                        matched_keys.append(str(key))
             # Every unidentified captured card lands in one place. Queued (the watcher's own filter): paid when tried
             # and not accepted, unread when not, nowhere when set aside. A game the free reader does not serve: paid.
             # A Pokemon card with no set hint: `unhinted`.
@@ -1385,6 +1392,10 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         "running": worker,
         "worker": worker,
         "blocked": None if matchconst.runtime_importable() else "runtime_missing",
+        # Switched on with no live watcher; and what stopped the last read, when it was not a photograph.
+        "down": on and not alive,
+        **({"fault": fault} if (fault := sweep.fault()) else {}),
+        "unadopted": unadopted,
         "aside": aside,
         "matched_here": len(matched_keys),
         "matched_keys": matched_keys,
@@ -1448,9 +1459,10 @@ def do_pipeline_match_sweep_set(payload: dict) -> dict:
 
 
 def ensure_sweep() -> None:
-    """Called once by `server/capture_server.py:serve`: a switched-on reader whose watcher died
-    with the machine's last restart starts again. Silent on any failure: a reader that cannot start
-    must never stop the capture server."""
+    """Called by `server/capture_server.py:serve` and by every look of `stock_setup_loop`: a
+    switched-on reader with no watcher starts again (a restart of the machine or the server, a kill, or
+    `match audit` holding its lock). Silent on any failure: a reader that cannot start must never stop
+    the capture server."""
     try:
         conn = store_db.open_read_only(store_db.path(files.inventory_dir()))
     except (FileNotFoundError, OSError):
@@ -1579,6 +1591,7 @@ def stock_setup_loop(poll: float = 60.0, *, stock=None, sleep=time.sleep, max_lo
         if signature is not None:
             last = (signature, now)
         recheck_stock_photos(stock=stock)
+        ensure_sweep()
         looks += 1
 
 

@@ -93,7 +93,8 @@ export function ReviewBand({
     isLive: (answer) => {
       const left = (answer.paid ?? 0) + (answer.unread ?? 0)
       /* A reader that is switched on, set up, able to run and has cards it has not looked at is about to move the counts: keep the live pace. */
-      if (answer.running || (answer.on && answer.blocked == null && !needsSetup && (answer.unread ?? 0) > 0) || (pressed.current && runLive.current)) {
+      const reading = answer.on && answer.blocked == null && !needsSetup && answer.down !== true && answer.fault === undefined
+      if (answer.running || (reading && (answer.unread ?? 0) > 0) || (pressed.current && runLive.current)) {
         last.current = { left, alike: 0 }
         return true
       }
@@ -156,7 +157,10 @@ export function ReviewBand({
   const parts: string[] = []
   if (loaded) {
     if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
+    else if (sweep.on && sweep.down === true) parts.push('The free reader is not running')
+    else if (sweep.on && sweep.fault !== undefined) parts.push(`Free reading paused because ${sweep.fault}`)
     else if (sweep.running) parts.push('Matching now')
+    if ((sweep.unadopted ?? 0) > 0) parts.push(`${sweep.unadopted} matched, not filed yet`)
     if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)
   }
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0

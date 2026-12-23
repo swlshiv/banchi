@@ -25,6 +25,7 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
 import time
 from typing import Callable, Dict, Optional
 
@@ -258,6 +259,7 @@ def _adopt(target, accepted, meta, paths, session, *, rehearsal=False):
     for result in accepted:
         card, _capture_id, digest, photo = meta[result.key]
         game = str(card.game or games.DEFAULT_GAME)
+        _drop_banked(target, result.key)
         target.cache.put(
             result.key, result.payload, digest, match.MODEL_SHA256,
             engine=ENGINE_MATCHER, cid=card.cid, game=game,
@@ -288,7 +290,15 @@ def _stamp(path):
     return st.st_mtime_ns, st.st_size
 
 
-def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session") -> int:
+def _drop_banked(writable, key: str) -> None:
+    """Drop the free reader's own row from a card it is about to answer again: a matcher write never
+    overwrites, so the old answer would be adopted in place of the new one."""
+    row = writable.cache.entries.get(key)
+    if row is not None and row.engine == ENGINE_MATCHER and not row.cleared_by_human:
+        del writable.cache.entries[key]
+
+
+def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session", banked: set) -> int:
     """ONE `Store.write` for one chunk, holding the lock only for writes. Every card the reader
     ACCEPTS gets the press's own adoption (`_adopt`, against an export of any age) and then, only
     when every game's export is from today (`priced`), the join's own write
@@ -370,6 +380,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
                     writable.inventory, meta[result.key][0]
                 ):
                     noted[result.key] = meta[result.key][1]
+                    _drop_banked(writable, result.key)
             accepted = len(ok)
             if resolved is not None:
                 keys = _adopt(writable, ok, meta, paths, session)
@@ -383,6 +394,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
             else:
                 named = _adopt(writable, ok, meta, paths if paths and not priced else {}, session)
                 session.keys = session.keys + [k for k in named if k not in session.keys]
+            banked.update(r.key for r in ok if writable.inventory.cards[r.key].state == master.CAPTURED)
         break
     if resolved is not None:
         # FILES, OUTSIDE ANY LOCK, each safe to write again: `resume` finishes a run whose record
@@ -427,7 +439,8 @@ def sweep_worker(say) -> int:
     row with engine `marqo-b` (`Cache.put`, which never overwrites a Haiku or a cleared row) and
     then adopts it as a press does: the card is `identified`, joined against the game's export and
     routed (`_write_chunk`). It never spends. A card it cannot accept is remembered as tried
-    against this photograph and waits for a press.
+    against this photograph and waits for a press. One it accepts but cannot put on the card is held
+    until the game's export folder changes (`sweep.hold`).
 
     EXIT CODES the watcher reads: 0 done, 3 "not ready" (no model file or index, or a runtime that
     cannot load: numpy or onnxruntime missing), 1 a crash. Before each chunk it records the cards
@@ -446,6 +459,8 @@ def sweep_worker(say) -> int:
     store = Store()
     accepted = tried = 0
     session = _Session()
+    left_here: set = set()  # `(key, capture id)` banked by this worker: not read twice by it
+    reading = False  # True only while the photographs are read: a failure then is a card's own
     try:
         with match.Index() as index:
             sweep.set_blocked(None)
@@ -454,13 +469,14 @@ def sweep_worker(say) -> int:
                 try:
                     if not db.match_sweep_on(conn):
                         break
-                    waiting = sweep.queue(conn, limit=sweep.chunk_limit(SWEEP_CHUNK))
+                    waiting = sweep.queue(conn, limit=sweep.chunk_limit(SWEEP_CHUNK), skip=left_here)
                 finally:
                     conn.close()
                 if not waiting:
                     break
-                sweep.mark_inflight(dict(waiting))
                 inventory = store.read().inventory
+                sweep.mark_inflight(dict(waiting))
+                reading = True
                 requests, meta = [], {}
                 noted: Dict[str, str] = {}
                 for key, capture_id in waiting:
@@ -477,18 +493,30 @@ def sweep_worker(say) -> int:
                     ))
                     meta[key] = (card, capture_id, photos.sha256_of(path), path)
                 results = match.read(requests, index) if requests else []
+                # The photographs are read: a kill or a fault from here on is not theirs.
+                reading = False
+                sweep.clear_inflight()
                 before = dict(noted)
+                # Each export folder as it stood BEFORE the export is looked for: one that lands mid-chunk is seen.
+                exports = {
+                    r.key: str(store_files.inventory_dir() / store_files.EXPORTS_DIRNAME / str(meta[r.key][0].game or games.DEFAULT_GAME))
+                    for r in results if r.accepted
+                }
+                signatures = {folder: sweep.folder_signature(folder) for folder in set(exports.values())}
+                banked: set = set()
                 try:
-                    accepted += _write_chunk(store, results, meta, noted, adopt=True, session=session)
+                    accepted += _write_chunk(store, results, meta, noted, adopt=True, session=session, banked=banked)
                 except join.EmptyCatalog:
                     # THE EXPORT CANNOT ANSWER THIS CHUNK: nothing was written (the write rolled
                     # back). Bank the answers only, as before; a press adopts them.
                     noted.clear()
                     noted.update(before)
-                    accepted += _write_chunk(store, results, meta, noted, adopt=False, session=session)
+                    accepted += _write_chunk(store, results, meta, noted, adopt=False, session=session, banked=banked)
                 sweep.remember_tried(noted, [r for r in results if not r.accepted])
-                sweep.clear_inflight()
+                sweep.hold({k: (meta[k][1], exports[k], signatures[exports[k]]) for k in banked})
+                left_here.update((k, meta[k][1]) for k in banked)
                 sweep.reset_chunk()
+                sweep.set_fault(None)
                 tried += len(noted)
     except ImportError as exc:
         # A MISSING RUNTIME is "not ready", not a crash: the watcher waits 300 s and says why.
@@ -497,9 +525,13 @@ def sweep_worker(say) -> int:
         sweep.set_blocked("runtime_missing")
         return sweep.EXIT_NOT_READY
     except Exception as exc:  # noqa: BLE001
-        # THE CHUNK HALVES (a lone card is set aside), so one bad photograph cannot take the next worker down.
         say(f"sweep           stopped by {type(exc).__name__}: {exc}")
-        sweep.settle_inflight(crashed=True)
+        if reading and not isinstance(exc, sqlite3.Error):  # a locked or damaged index is not a card's fault
+            # THE CHUNK HALVES (a lone card is set aside), so one bad photograph cannot take the next worker down.
+            sweep.settle_inflight(crashed=True)
+        else:
+            sweep.clear_inflight()  # nobody's photograph: the cards stay queued, and the screen names the fault
+            sweep.set_fault(store_files.plain_cause(exc))
         return 1
     say(f"sweep           {accepted} matched, {tried} left for a press")
     if session.waiting:
