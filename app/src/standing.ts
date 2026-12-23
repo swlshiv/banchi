@@ -73,6 +73,8 @@ export type Standing = {
   readonly behind: readonly string[]
   /** The server's own `problem` string, shown verbatim and never paraphrased. */
   readonly problem: string | null
+  /** True where a part the server refused to give has no panel of its own to read it again. */
+  readonly retry?: boolean
   /** True while a run is running, which is the only thing that may paint the ribbon live. */
   readonly running: boolean
 }
@@ -94,6 +96,8 @@ export type StandingInput = {
    *  while loading, like every reading above. */
   readonly book?: PricingCorpus | null
   readonly bookFailed?: boolean
+  /** Which failed reads the server itself answered. A failed read not marked here got no answer. */
+  readonly answered?: { readonly status?: boolean; readonly orders?: boolean; readonly pricing?: boolean; readonly runs?: boolean; readonly book?: boolean }
 }
 
 /** A held or unlisted answer: the row stays back on purpose. */
@@ -251,9 +255,12 @@ export function standing(input: StandingInput): Standing | null {
   /* Nothing is decided until the status has landed: it carries the card count that separates
      a fresh store from a store whose readers are merely slow, and every branch below reads
      one of the two. */
-  if (status === null) return input.statusFailed
-    ? unknown('status-failed', 'the server did not answer.', null)
-    : null
+  if (status === null) {
+    if (!input.statusFailed) return null
+    return input.answered?.status
+      ? { ...unknown('status-failed', 'the card counts could not be read.', null), retry: true }
+      : unknown('status-failed', 'the server did not answer.', null)
+  }
 
   const problem = status.problem ?? null
 
@@ -351,6 +358,7 @@ export function standing(input: StandingInput): Standing | null {
     }
   }
   if (orders === null) {
+    if (input.ordersFailed && input.answered?.orders) return { ...unknown('orders-unknown', 'the order ledger could not be read.', problem), retry: true }
     return unknown(
       'orders-unknown',
       input.ordersFailed ? 'the order ledger did not answer.' : 'the order ledger is still loading.',
@@ -402,6 +410,7 @@ export function standing(input: StandingInput): Standing | null {
 
   /* 4 — the pricing worklist: what is ready to send, and what owes a price. */
   if (pricing === null || readyCopies === null || needsPrice === null || blocked === null) {
+    if (input.pricingFailed && input.answered?.pricing) return { ...unknown('pricing-unknown', 'the pricing worklist could not be read.', problem), retry: true }
     return unknown(
       'pricing-unknown',
       input.pricingFailed
@@ -481,7 +490,7 @@ export function standing(input: StandingInput): Standing | null {
       lead: 'Working',
       say: [t(` — ${where} ${live.length === 1 ? 'is' : 'are'} identifying.`)],
       href: '#/runs',
-      kbd: ',R',
+      kbd: null,
       behind: [...unread, 'Nothing is waiting on you.'],
       problem,
       running: true,
@@ -511,7 +520,7 @@ export function standing(input: StandingInput): Standing | null {
         t(captured === 1 ? ' card is photographed and not identified.' : ' cards are photographed and not identified.'),
       ],
       href: '#/runs?state=captured',
-      kbd: ',R',
+      kbd: null,
       behind: unread,
       problem,
       running: false,
@@ -524,8 +533,11 @@ export function standing(input: StandingInput): Standing | null {
          A FAILED READ OF TYPED PRICES IS NOT A COMPLETE READING (R8-1). Ranks above drew from
          the worklist's own counts, but nothing owed is a claim about every card, and it cannot
          be made while the answers are unknown. */
-  if (bookFailed) return unknown('pricing-answers-failed', 'your typed prices could not be read.', problem)
+  if (bookFailed) {
+    return { ...unknown('pricing-answers-failed', 'your typed prices could not be read.', problem), retry: input.answered?.book === true }
+  }
   if (runs === null) {
+    if (input.runsFailed && input.answered?.runs) return unknown('runs-unknown', 'the run list could not be read.', problem)
     return unknown(
       'runs-unknown',
       input.runsFailed ? 'the run list did not answer.' : 'the run list is still loading.',

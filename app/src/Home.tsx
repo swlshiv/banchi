@@ -1,5 +1,5 @@
 import { count } from './kit/dataRules'
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   getBoxes,
   getOrders,
@@ -9,8 +9,13 @@ import {
   getRecentCards,
   getRuns,
   getRecentStatus,
+  onServerReachable,
   photoUrl,
+  serverDidNotAnswer,
+  type Failure,
 } from './server'
+import { useRead } from './useRead'
+import { usePoll } from './usePoll'
 import type {
   BoxRecord,
   CaptureStamp,
@@ -21,7 +26,7 @@ import type {
   ServerStatus,
 } from './types'
 import { useCardCrop } from './cardCrop'
-import { Button, cropStyle, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
+import { Button, cropStyle, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, UnreadLine, type IconName } from './kit'
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
 import { copiesOwedOf } from './orderBuyers'
@@ -46,28 +51,51 @@ import './Home.css'
    `RunsStage.stageOf`, the pull backlog from the ledger's own `wanted − recorded`, the pricing
    count from the worklist's roster — so Home can never be a step ahead of the screen it links. */
 
-type Loaded<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'failed' }
+type Loaded<T> = (
+  | { readonly state: 'loading' }
+  | { readonly state: 'ready'; readonly value: T }
+  | { readonly state: 'failed'; readonly failure: Failure }
+) & {
+  /** Read again. What is drawn stays until the new answer lands. */
+  readonly retry: () => void
+  readonly put: (value: T) => void
+}
 
-function useLoad<T>(load: () => Promise<T>, again = 0, ready = true): Loaded<T> {
-  const [result, setResult] = useState<Loaded<T>>({ state: 'loading' })
-  useEffect(() => {
-    if (!ready) return
-    let alive = true
-    load()
-      .then((value) => {
-        if (alive) setResult({ state: 'ready', value })
-      })
-      .catch(() => {
-        if (alive) setResult({ state: 'failed' })
-      })
-    return () => {
-      alive = false
-    }
-    // `again` is the one reason to read twice: a write this screen made (the automatic match).
-    // `ready` is the one reason to wait: the read starts when it turns true and not before.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [again, ready])
-  return result
+/** One of Home's reads. A failure is kept, so the screen can say whether the server answered. A
+ *  failed re-read keeps the last answer drawn. `ready` holds the read back until it turns true. */
+function useLoad<T>(load: () => Promise<T>, ready = true): Loaded<T> {
+  const { data, failure, retry, put } = useRead(load, '', ready)
+  return useMemo(
+    (): Loaded<T> =>
+      data !== null
+        ? { state: 'ready', value: data, retry, put }
+        : failure !== null
+          ? { state: 'failed', failure, retry, put }
+          : { state: 'loading', retry, put },
+    [data, failure, retry, put],
+  )
+}
+
+/** How often the run list is read again while a run is running. */
+const LIVE_RUNS_MS = 4000
+
+/** A panel that could not be read, at the size it has while it reads. A server that answered offers
+ *  the read again here. One that did not has the banner's Retry, and its return reads by itself. */
+function PanelUnread({ what, failure, onRetry }: { readonly what: string; readonly failure: Failure; readonly onRetry: () => void }) {
+  return (
+    <div className="home-unread">
+      <div className="home-unread-hold" aria-hidden="true">
+        <Loading rows={4} shape="rows" className="home-skel-rows" />
+      </div>
+      <div className="home-unread-say">
+        {serverDidNotAnswer(failure) ? (
+          <p className="home-empty">The server did not answer.</p>
+        ) : (
+          <FailureNotice compact failure={failure} title={`${what} could not be read.`} onRetry={onRetry} retryLabel="Try Again" />
+        )}
+      </div>
+    </div>
+  )
 }
 
 /* ---- the hero deck ----------------------------------------------------------------------
@@ -221,7 +249,7 @@ const titled = (el: HTMLElement | null) => {
 }
 
 /** The ranked sentence. Renders what `standing.ts` decided and judges nothing itself. */
-function StandingLine({ standing: say }: { readonly standing: Standing | null }) {
+function StandingLine({ standing: say, onRetry }: { readonly standing: Standing | null; readonly onRetry: () => void }) {
   if (say === null) {
     /* The row's own element, so its box is the row's own rule. */
     return (
@@ -276,6 +304,7 @@ function StandingLine({ standing: say }: { readonly standing: Standing | null })
       {say.href === null ? (
         <div className="home-standing-row" data-press="no">
           {body}
+          {say.retry ? <UnreadLine onRetry={onRetry} /> : null}
         </div>
       ) : (
         <a className="home-standing-row" href={say.href}>
@@ -472,6 +501,11 @@ function runCards(run: RunSummary): number | null {
   return typeof n === 'number' ? n : null
 }
 
+/** The read failed and the server is the one that said so. */
+function answeredNo<T>(read: Loaded<T>): boolean {
+  return read.state === 'failed' && !serverDidNotAnswer(read.failure)
+}
+
 export function Home() {
   const [restDeck] = useState(deckPlayed)
   useEffect(markDeckPlayed, [])
@@ -501,27 +535,32 @@ export function Home() {
       return a.box - b.box
     })
   }, [boxes, recency])
-  const [runsRead, setRunsRead] = useState(0)
-  const runs = useLoad<RunSummary[]>(getRuns, runsRead)
+  const runs = useLoad<RunSummary[]>(getRuns)
   const orders = useLoad<OrdersPayload>(getOrders)
   /* THE TWO WHOLE-STORE READS START AFTER FIRST PAINT: once the cheap reads that draw the tiles have
      answered. They feed one figure and the standing line, and the standing line is held until they
      answer anyway (`settled`), so waiting changes nothing on screen and keeps four slots for the rest. */
   const tilesRead = [status, boxes, orders, runs].every((r) => r.state !== 'loading')
-  const pricing = useLoad<PricingWorklist>(() => getPricingWorklist(), 0, tilesRead)
-  const book = useLoad(async () => (await getPricingCorpus()).corpus, 0, tilesRead)
+  const pricing = useLoad<PricingWorklist>(() => getPricingWorklist(), tilesRead)
+  const book = useLoad(async () => (await getPricingCorpus()).corpus, tilesRead)
   /* A VISIT TO HOME RUNS A DUE LIVE CHECK (the owner's Q3 ruling): a send whose wait ended
      while the app was closed is checked here, by itself. */
   const liveCheck = useLiveCheck()
   /* AND A VISIT TO HOME MATCHES A FINISHED READING (the owner's Q4 ruling, on Q3's two halves):
      a run whose reading ended while the app was closed is matched here, by itself. */
+  const runRows = runs.state === 'ready' ? runs.value : null
+  const readRunsAgain = runs.retry
   useEffect(() => {
-    if (runs.state !== 'ready') return
-    void matchWaiting(runs.value).then((asked) => {
+    if (runRows === null) return
+    void matchWaiting(runRows).then((asked) => {
       /* THE RUN MOVED ON (or stopped on a problem), so the spine reads the runs again. */
-      if (asked) setRunsRead((n) => n + 1)
+      if (asked) readRunsAgain()
     })
-  }, [runs])
+  }, [runRows, readRunsAgain])
+  /* A RUNNING RUN IS WATCHED, so one that finishes while Home is open stops saying it is running. A
+     read that fails keeps the last list, and the poll asks again. */
+  const liveRuns = runRows === null ? 0 : runRows.filter((run) => run.live).length
+  usePoll({ enabled: liveRuns > 0, fn: getRuns, onData: runs.put, liveMs: LIVE_RUNS_MS, idleMs: LIVE_RUNS_MS })
   /* The hero's own newest-captured cards, off a lean top-K route rather than the whole card
      map (D192, item 2) — on its own load so no panel above waits on it, and `deckFromCards`
      below applies exactly the same filter/sort/slice it always has over the smaller result. */
@@ -529,6 +568,27 @@ export function Home() {
   /* THE HISTORY RIBBON NEEDS EVERY CARD'S `captured_at`, which the deck's three cards cannot
      give: three cards are one sitting, one block. Its own lean read, its own load. */
   const history = useLoad<Record<string, CaptureStamp>>(async () => (await getCaptureHistory()).cards)
+  const reads = [status, boxes, runs, orders, pricing, book, shelf, history]
+  const latestReads = useRef(reads)
+  latestReads.current = reads
+  const retryFailed = useCallback(() => {
+    for (const read of latestReads.current) if (read.state === 'failed') read.retry()
+  }, [])
+  /* THE SERVER IS BACK: every failed read runs again by itself. It fires only on a change. */
+  useEffect(() => onServerReachable((ok) => (ok ? retryFailed() : undefined)), [retryFailed])
+  /* A RUN THAT ENDED MOVED THE COUNTS, so they are read again before the line ranks on old ones. */
+  const wasLive = useRef(0)
+  const { retry: readStatusAgain } = status
+  const { retry: readWorklistAgain } = pricing
+  const { retry: readBookAgain } = book
+  useEffect(() => {
+    if (liveRuns < wasLive.current) {
+      readStatusAgain()
+      readWorklistAgain()
+      readBookAgain()
+    }
+    wasLive.current = liveRuns
+  }, [liveRuns, readStatusAgain, readWorklistAgain, readBookAgain])
   const fromCards = deckFromCards(shelf.state === 'ready' ? shelf.value : null)
   const deck = fromCards.length > 0 ? (lastNamedDeck = fromCards) : lastNamedDeck
   const deckBox = newestBox(boxes.state === 'ready' ? boxes.value : null)
@@ -598,6 +658,13 @@ export function Home() {
     unconfirmed: liveCheck.status?.unconfirmed.copies ?? null,
     book: book.state === 'ready' ? book.value : null,
     bookFailed: book.state === 'failed',
+    answered: {
+      status: answeredNo(status),
+      orders: answeredNo(orders),
+      pricing: answeredNo(pricing),
+      runs: answeredNo(runs),
+      book: answeredNo(book),
+    },
   })
 
   /* Shipping: the export the hub last read, if one is in hand. */
@@ -647,7 +714,9 @@ export function Home() {
             ? `${count(captured, 'card')} to identify`
             : reviewTotal === 0
               ? 'nothing waiting'
-              : '',
+              : status.state === 'failed'
+                ? 'status not read'
+                : '',
       tone:
         (reviewTotal !== null && reviewTotal > 0) || (captured !== null && captured > 0)
           ? 'warn'
@@ -790,7 +859,7 @@ export function Home() {
       actions={deckArt}
     >
       <div className="home-hero-body">
-        <StandingLine standing={say} />
+        <StandingLine standing={say} onRetry={retryFailed} />
         <div className="home-actions">
           <Button
             variant="primary"
@@ -840,7 +909,7 @@ export function Home() {
             {boxes.state === 'loading' ? (
               <Loading rows={4} shape="rows" className="home-skel-rows" />
             ) : boxes.state === 'failed' ? (
-              <p className="home-empty">The server did not answer.</p>
+              <PanelUnread what="Boxes" failure={boxes.failure} onRetry={boxes.retry} />
             ) : boxes.value.length === 0 ? (
               <p className="home-empty">No boxes yet. Capture a card to make the first one.</p>
             ) : (
@@ -887,7 +956,7 @@ export function Home() {
             {runs.state === 'loading' ? (
               <Loading rows={4} shape="rows" className="home-skel-rows" />
             ) : runs.state === 'failed' ? (
-              <p className="home-empty">The server did not answer.</p>
+              <PanelUnread what="Runs" failure={runs.failure} onRetry={runs.retry} />
             ) : runs.value.length === 0 ? (
               <p className="home-empty">No runs yet. Identify cards from Review.</p>
             ) : (
@@ -917,8 +986,8 @@ export function Home() {
                           the join's `cards_in`; a run not yet joined shows no number. */}
                       <span className="home-run-meta">
                         {/* The spaces keep the three facts apart for a reader that skips the CSS seam. */}
-                        <span>{absoluteDate(run.updated_at ?? run.created_at)}</span>{' '}
-                        <span>{clockTime(run.updated_at ?? run.created_at)}</span>
+                        <span>{absoluteDate(run.created_at ?? run.updated_at)}</span>{' '}
+                        <span>{clockTime(run.created_at ?? run.updated_at)}</span>
                         {cards === null ? null : (
                           <>
                             {' '}
@@ -927,7 +996,7 @@ export function Home() {
                         )}
                       </span>
                     </span>
-                    <span className="home-run-when">{whenLabel(run.updated_at ?? run.created_at)}</span>
+                    <span className="home-run-when">{whenLabel(run.created_at ?? run.updated_at)}</span>
                     <StagePill stage={stageOf(run)} />
                   </a>
                 )

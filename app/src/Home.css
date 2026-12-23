@@ -383,3 +383,9 @@ a.home-deck:hover { text-decoration: none; }
 a.home-deck:hover .home-deck-card-1 { transform: translateY(-4px) rotate(0deg); box-shadow: var(--bn-shadow-3); }
 a.home-deck:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 6px; }
 .home-deck[data-empty='true'] .home-deck-card { opacity: 0.35; }
+
+/* A panel that could not be read holds its loading size: the hidden skeleton and the words share one cell. */
+.home-unread { display: grid; }
+.home-unread > * { grid-area: 1 / 1; min-width: 0; }
+.home-unread-hold { visibility: hidden; }
+.home-unread-say { align-self: center; }

@@ -13,6 +13,8 @@ export type Read<T> = {
   readonly loading: boolean
   /** Read again. What the screen drew stays until the new answer lands. */
   readonly retry: () => void
+  /** Take an answer the caller read itself, as a poll does. */
+  readonly put: (data: T) => void
 }
 
 /** Reads once for each `key`, and again on `retry`. `ready` holds the read back until it turns true. */
@@ -29,7 +31,8 @@ export function useRead<T>(read: () => Promise<T>, key: string | number = '', re
         if (alive) setResult({ key, data, failure: null })
       })
       .catch((err: unknown) => {
-        if (alive) setResult({ key, data: null, failure: describeFailure(err) })
+        // A second read that fails keeps the last answer for this key beside the failure.
+        if (alive) setResult((was) => ({ key, data: was?.key === key ? was.data : null, failure: describeFailure(err) }))
       })
     return () => {
       alive = false
@@ -37,5 +40,8 @@ export function useRead<T>(read: () => Promise<T>, key: string | number = '', re
   }, [key, again, ready])
   const mine = result?.key === key ? result : null
   const retry = useCallback(() => setAgain((n) => n + 1), [])
-  return { data: mine?.data ?? null, failure: mine?.failure ?? null, loading: mine === null, retry }
+  const current = useRef(key)
+  current.current = key
+  const put = useCallback((data: T) => setResult({ key: current.current, data, failure: null }), [])
+  return { data: mine?.data ?? null, failure: mine?.failure ?? null, loading: mine === null, retry, put }
 }

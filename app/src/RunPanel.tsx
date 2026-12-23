@@ -717,7 +717,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           </span>
         </span>
         <span className="run-row-side">
-          <span className="run-row-when">{whenLabel(row.updated_at ?? row.created_at)}</span>
+          <span className="run-row-when">{whenLabel(row.created_at ?? row.updated_at)}</span>
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />
@@ -900,7 +900,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       ? `${count(detail.scope.cards)} ticked cards`
                       : 'Whole box'}
                   </span>
-                  <span>{whenLabel(detail.updated_at ?? detail.created_at)}</span>
+                  <span>{whenLabel(detail.created_at ?? detail.updated_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}
