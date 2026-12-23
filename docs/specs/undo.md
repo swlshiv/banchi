@@ -34,6 +34,11 @@ one thing in the product. `kit/undo.ts`'s `useUndoHotkey` is the one primitive t
 kit-adoption` fails a screen that binds `U` itself. Pricing's price field keeps a field-scoped `U` for
 typing. That exception is listed in `scripts/kit-adoption-allow.json`.
 
+A screen's keys are silent under a sheet, dialog, drawer or full-size photo (`useScreenKeys` in
+`app/src/kit/overlay.tsx`). `U` is the one exception: a toast draws above every layer, so `U` presses the
+newest `Undo` a toast on screen still offers. With no such toast it does nothing, and it never reaches the
+screen's own write behind the layer.
+
 Rank decides the fast path. Rank never decides which rows draw a control. `U` and a toast's own Undo reach
 only the newest reversible write. Every sold row keeps its own Undo until that write is built on. This
 holds on Inventory and on Cards to pull. Fulfillment's "Pulled today" list works the same way. Inventory follows the same receipt rule: a newer receipt with an Undo, whether a sale, move or retire, spends the Undo on every older standing receipt (`remember` in `app/src/Inventory.tsx`). A `U` or a toast's Undo

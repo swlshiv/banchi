@@ -38,10 +38,9 @@ import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { PositionBar } from './PositionBar'
 import { placePartsOf, placeWordsOf, sayPlace } from './position'
-import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useUndoHotkey } from './kit'
+import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useScreenKeys, useUndoHotkey } from './kit'
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
 import { UNNAMED_BOX } from './kit/data'
-import { isEditableTarget } from './keys'
 import { useSearch } from './useSearch'
 import './Fulfillment.css'
 
@@ -718,20 +717,15 @@ export function Fulfillment() {
    * only control is itself (closing it, on click or Escape), so nothing needs to cycle by Tab. */
   useOverlayLayer(zoomOverlay, { active: zoom, onEscape: () => setZoom(false), trap: false })
 
-  /* THE ONE BINDING THIS SCREEN ANSWERS TO ON ITS OWN, no shell to carry it (D5). `?` opens
-   * the small reference below; `isEditableTarget` yields to typing, `App.tsx`'s own rule for
-   * the same key. Escape closing the sheet itself is the kit Modal's own job now (its capture
-   * listener stops the key reaching here at all while the sheet is the top layer), which is
-   * also why this no longer needs `showKeys` in its own deps. */
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === '?' && !event.repeat && !isEditableTarget(event.target)) {
-        setShowKeys((held) => !held)
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  /* THE ONE BINDING THIS SCREEN ANSWERS TO ON ITS OWN, no shell to carry it (D5). `?` opens and
+   * closes the small reference below. A screen key (`useScreenKeys`); the zoomed photo and the
+   * reference are this screen's own layers, so `?` is heard under them. */
+  useScreenKeys(
+    (event) => {
+      if (event.key === '?') setShowKeys((held) => !held)
+    },
+    { ownLayer: '.ff-zoom, .ff-keys' },
+  )
 
   const soldSet = useMemo(() => new Set(soldHere), [soldHere])
 

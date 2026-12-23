@@ -19,12 +19,11 @@
  * one press (Mark sold / Undo) `CardLocations`'s own `renderAction` slot calls per copy.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CardThumb, Icon, Loading, Notice, overlayOpen, Pill, QueuedNote } from './kit'
+import { CardThumb, Icon, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
 import { toast } from './kit/toast'
 import { sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel } from './orderView'
 import { SectionTitle } from './SectionTitle'
-import { isEditableTarget } from './keys'
 import { cancel, queueWrite, sayQueued, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
 import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSale, walkPlan } from './server'
@@ -1280,42 +1279,36 @@ export function stepPickAndReveal(walk: OrderWalk, direction: 1 | -1): void {
   if (takeKey !== null) revealPick(takeKey)
 }
 
+/** The walk's own card sheet on a phone. It is the walk, so the walk's keys and `U` are heard under it. */
+export const WALK_SHEET = '.orders-card-sheet'
+
 /** THE WALK'S KEYS (the owner's redesign): `1`..`9` mark the 1st..9th copy of the CURRENT pick sold, in
  *  the order its rows are drawn, through the same press the button makes (`onSell`, so the same receipt,
  *  toast and Undo); `←` and `→` page to the previous and next pick. Never with a modifier (⌘←/⌘→ step the
- *  shell's workflow ring), never out of a text field, and a held digit sells once. */
+ *  shell's workflow ring), never out of a text field or under a layer, and a held digit sells once. */
 export function useWalkKeys(walk: OrderWalk): void {
-  const held = useRef(walk)
-  held.current = walk
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const now = held.current
-      if (now.rows.length === 0 || now.held) return
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-      if (isEditableTarget(event.target)) return
-      /* A LAYER OVER THE WALK OWNS THE KEYBOARD (the lightbox, a dialog), as the shell's own keys
-         ask. The walk's own card sheet on a phone is not such a layer: it is the walk. */
-      if (overlayOpen() && document.querySelector('[data-bn-overlay]:not(.orders-card-sheet)') !== null) return
+  useScreenKeys(
+    (event) => {
+      if (walk.rows.length === 0 || walk.held || event.shiftKey) return
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
-        stepPickAndReveal(now, event.key === 'ArrowRight' ? 1 : -1)
+        stepPickAndReveal(walk, event.key === 'ArrowRight' ? 1 : -1)
         return
       }
       if (!/^[1-9]$/.test(event.key) || event.repeat) return
       /* THE PANE IS HIDDEN BELOW ITS BREAKPOINT until the sheet opens, and a key must not sell a copy nobody can see.
          The CSS decides when it is drawn, so ask the CSS: no second copy of the breakpoint here to drift. */
       const pane = document.querySelector('.orders-cardcol')
-      if ((pane === null || getComputedStyle(pane).display === 'none') && document.querySelector('.orders-card-sheet') === null) return
-      const line = currentLineOf(now)
+      if ((pane === null || getComputedStyle(pane).display === 'none') && document.querySelector(WALK_SHEET) === null) return
+      const line = currentLineOf(walk)
       if (line === null) return
-      const copy = groupOf(line.take, keyedCopiesOf(line, now.openSpares), now.facts, now.rawCards).copies[Number(event.key) - 1]
-      if (copy === undefined || now.soldKeys.has(copy.key) || copy.state === 'sold' || copy.state === 'retired') return
+      const copy = groupOf(line.take, keyedCopiesOf(line, walk.openSpares), walk.facts, walk.rawCards).copies[Number(event.key) - 1]
+      if (copy === undefined || walk.soldKeys.has(copy.key) || copy.state === 'sold' || copy.state === 'retired') return
       event.preventDefault()
-      now.onSell(copy, line.take)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+      walk.onSell(copy, line.take)
+    },
+    { repeats: true, ownLayer: WALK_SHEET },
+  )
 }
 
 /** The copies of a take that are not at its stop: spares the solver did not pick. */

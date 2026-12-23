@@ -6,6 +6,7 @@ import { Button, IconButton, useLeave } from './index'
 import { usePageRoute } from './Page'
 import { setSheetOpen } from '../server'
 import { closeSheet, useOpenSheet, type OpenSheet } from './sheets'
+import { isEditableTarget } from '../keys'
 import './dialog.css'
 
 /* ONE SHEET, ONE MODAL, ONE POPOVER, AND ONE STACK OF LAYERS (UX-057, UX-090, UX-091).
@@ -135,9 +136,60 @@ function overlayIsDevMode(): boolean {
   return devOverride ?? import.meta.env.DEV
 }
 
-/** True while an overlay layer is open. The shell asks this before it takes a key of its own. */
-export function overlayOpen(): boolean {
-  return stack.length > 0
+/** A layer that belongs to the screen asking, so its keys are still heard under it: a selector the
+ *  layer's panel matches, or a ref to a control the top layer draws. */
+export type OwnLayer = string | RefObject<Element | null>
+
+/** True while an overlay layer is open, `own` aside. */
+export function overlayOpen(own?: OwnLayer): boolean {
+  if (own === undefined) return stack.length > 0
+  if (typeof own === 'string') return stack.some((root) => !root.matches(own))
+  const top = stack[stack.length - 1]
+  return top !== undefined && !top.contains(own.current)
+}
+
+/* ---- a screen's own keys ----------------------------------------------------------------------
+   THE ONE DOOR FOR A KEY A SCREEN TAKES ON THE WHOLE WINDOW. A key pressed under a sheet, a
+   dialog, a drawer or a full-size photo must never act on the screen behind it: the person cannot
+   see what it would change. Each listener carried its own guard, and only some asked. ESLint
+   refuses a `keydown` listener on `window` or `document` outside the kit. The keys a layer owns
+   (Escape and Tab below) are not screen keys. */
+export type ScreenKeyRules = {
+  /** A held key's repeats are heard too. */
+  readonly repeats?: boolean
+  /** Heard while the person types in a field. */
+  readonly inFields?: boolean
+  /** Heard with Cmd, Ctrl or Alt held. */
+  readonly withModifiers?: boolean
+  /** Heard under every layer: the handler itself decides what a layer allows. */
+  readonly underLayers?: boolean
+  readonly ownLayer?: OwnLayer
+  /** Heard on the way down, before the other listeners. */
+  readonly capture?: boolean
+}
+
+/** `useScreenKeys` for a caller that arms from an effect of its own (`trigger.ts`). */
+export function listenScreenKeys(onKey: (event: KeyboardEvent) => void, rules: ScreenKeyRules = {}): () => void {
+  const { repeats, inFields, withModifiers, underLayers, ownLayer, capture = false } = rules
+  const listener = (event: KeyboardEvent) => {
+    if (!repeats && event.repeat) return
+    if (!withModifiers && (event.metaKey || event.ctrlKey || event.altKey)) return
+    if (!inFields && isEditableTarget(event.target)) return
+    if (!underLayers && overlayOpen(ownLayer)) return
+    onKey(event)
+  }
+  window.addEventListener('keydown', listener, capture)
+  return () => window.removeEventListener('keydown', listener, capture)
+}
+
+/** A screen's own keys. Silent under a layer, in a field, with Cmd, Ctrl or Alt held, and on a held
+ *  key's repeats, unless `rules` says otherwise. Registered once, in a layout effect, so no press is
+ *  dropped, and it always calls the newest handler. `rules` is read at registration. */
+export function useScreenKeys(onKey: (event: KeyboardEvent) => void, rules: ScreenKeyRules = {}): void {
+  const latest = useRef(onKey)
+  latest.current = onKey
+  const first = useRef(rules)
+  useLayoutEffect(() => listenScreenKeys((event) => latest.current(event), first.current), [])
 }
 
 export type OverlayLayerOptions = {
@@ -599,6 +651,7 @@ export function ConfirmSheet({
   confirmLabel,
   tone = 'danger',
   busy,
+  enterConfirms,
 }: {
   readonly open: boolean
   readonly onClose: () => void
@@ -608,7 +661,23 @@ export function ConfirmSheet({
   readonly confirmLabel: string
   readonly tone?: 'danger' | 'primary'
   readonly busy?: boolean
+  /** Enter confirms. First focus is Cancel, whose native Enter would cancel, so this takes Enter
+   *  first, in the capture phase. */
+  readonly enterConfirms?: boolean
 }) {
+  useLayoutEffect(() => {
+    if (!open || enterConfirms !== true) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter') return
+      event.preventDefault()
+      event.stopPropagation()
+      // A held key's repeats are swallowed, never a confirm (and never Cancel's native click).
+      if (event.repeat || busy === true) return
+      onConfirm()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open, enterConfirms, busy, onConfirm])
   return (
     <OverlayFrame
       kind="modal"
