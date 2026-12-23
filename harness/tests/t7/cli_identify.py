@@ -23,6 +23,7 @@ import time
 
 from contextlib import contextmanager, suppress
 from decimal import Decimal
+from http import HTTPStatus
 from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,7 +39,8 @@ from pipeline import games, join, livecheck, routing, tcgcsv, variant
 from pipeline import skus as sku_pipeline
 from store.skus import SkuRow
 from server import capture_server, pipeline_routes, ports, send_routes
-from store import db, files, master, submissions
+from store import cache as cache_mod
+from store import db, files, master, photos, submissions
 from store.session import Store
 from harness.tests.t7.common import (
     CANDIDATES,
@@ -47,11 +49,13 @@ from harness.tests.t7.common import (
     JPEG,
     NEVER_BOUND_IDENTITY_SNAPSHOT,
     REPO_ROOT,
+    QuietHandler,
     RIFTBOUND_EXPORT,
     _as_http,
     _bind,
     _refusal_text,
     _seed_sku_table,
+    _spawn_server,
     answers,
     append_history,
     capture_payload,
@@ -65,6 +69,7 @@ from harness.tests.t7.common import (
     photo_of,
     quiet,
     refusal,
+    request,
     sdk_http,
     seam_run,
     store_tables,
@@ -4620,6 +4625,9 @@ def check_rescue_stranded_run(checks: Checks) -> None:
             flags={"max_edge": 1200},
             joined=True,
             emitted={"pushed": 133},
+            # The source was compared, and one of its sends got no reply.
+            reconciled=True,
+            unconfirmed=["1/1"],
         )
         run.write_identifications(stranded_payload(moved))
         export = write_export(run.path("export.csv"))
@@ -4710,6 +4718,19 @@ def check_rescue_stranded_run(checks: Checks) -> None:
             rescued.manifest.get("model"),
             "claude-haiku-4-5-20251001",
             "while the reading itself carries over: these are the same answers, re-addressed",
+        )
+        checks.equal(
+            pipeline_routes._phase(dict(rescued.manifest), False), "join",
+            "a rescued run has been read, so it waits for its match and never reads as not started",
+        )
+        checks.equal(
+            pipeline_routes._phase(dict(rescued.manifest, joined=True, emitted={"listed": ["x"]}), False),
+            "reconcile",
+            "and the source's compare is not carried: once filed, it still waits for its own",
+        )
+        checks.equal(
+            pipeline_routes._summary(rescued.directory)["unconfirmed"], 0,
+            "and the source's unanswered send is not shown on the rescued run",
         )
         checks.equal(
             sorted(rescued.read_identifications()["cards"]),
@@ -8105,20 +8126,22 @@ def _images_per_card(client) -> list:
 
 
 def _identify_stubbed(
-    home, answer, indexes, *, crops=None, budget=None, client=None, box=None, extra=(), said=None
+    home, answer, indexes, *, crops=None, budget=None, client=None, box=None, extra=(), said=None, bare=False
 ):
     """One `banchi identify` over cards 1..n in a fresh capture folder. -> (exit code or the
     exception text, the stub client). `budget` is `--retry-budget`; None keeps the default.
 
     `box` presses over the cards the store already holds in that box (`_capture_cards`), and `indexes`
     is then unused. `client` carries one stub across two presses, `extra` adds flags, and `said`
-    collects the lines the run printed."""
+    collects the lines the run printed. `bare` names no cards at all, as a collect of a run does."""
     from unittest import mock
 
     from cli import __main__ as cli_entry
     from cli import cmd_identify
 
-    if box is None:
+    if bare:
+        where = []
+    elif box is None:
         caps = Path(home) / "captures" / "cards" / "box3"
         caps.mkdir(parents=True)
         for index in indexes:
@@ -9082,6 +9105,396 @@ def check_paid_retry_without_a_crop_is_not_sent(checks: Checks) -> None:
         )
 
 
+# ------------------------------------------------------ a paid read can be collected, and every run says what became of it
+
+
+@contextmanager
+def _fake_children():
+    """The server's child processes, stood in for: nothing starts and nothing is spent. Yields the
+    children a press or a collect made, each with its argv. A child is alive until `returncode` is set."""
+    spawned: list = []
+
+    class Child:
+        def __init__(self, argv, **_kwargs):
+            self.argv = list(argv)
+            self.pid = 424242 + len(spawned)
+            self.returncode = None
+            spawned.append(self)
+
+        def poll(self):
+            return self.returncode
+
+    with mock.patch.object(pipeline_routes.subprocess, "Popen", Child):
+        yield spawned
+
+
+def _run_dirs() -> list:
+    root = files.runs_dir()
+    return sorted(d for d in root.iterdir() if d.is_dir()) if root.is_dir() else []
+
+
+def _press(**selection):
+    """`POST /pipeline/identify` for the paid read. -> (the refusal or None, the answer or None)."""
+    try:
+        _status, body = pipeline_routes.do_pipeline_identify({"confirm": True, "engine": "haiku", **selection})
+    except pipeline_routes.PipelineRefusal as refused:
+        return refused, None
+    return None, body
+
+
+def _cut_off_run(count: int = 2) -> _StubClient:
+    """A paid press whose batch was sent and whose results never arrived. The newest run is that run."""
+    _capture_cards(count)
+    client = _StubClient(_by_place())
+    client.messages.batches.during[1] = _drop_the_line
+    _press_box(client)
+    return client
+
+
+def check_paid_run_is_collected_naming_no_cards(checks: Checks) -> None:
+    """A run whose batch was sent is finished from its run alone: the selection is the run's own."""
+    with isolated_home():
+        client = _cut_off_run()
+        run_dir = runs.latest()
+        checks.ok(bool(run_dir.batch_ids) and not run_dir.collected, "the run is sent and not collected (control)")
+        outcome = _press_box(client, bare=True, extra=("--run-dir", str(run_dir.directory)))
+        checks.equal(outcome, 0, "a resume that names the run and no cards exits 0")
+        checks.equal((_name_at("3/1"), _name_at("3/2")), ("Pikachu", "Charizard"), "and saves the paid answers")
+        checks.equal(len(client.messages.batches.sent), 1, "and sends nothing new")
+        checks.equal(_claimed_keys(), [], "and lets the claim go")
+
+
+def check_paid_batch_past_an_hour_is_waited_for(checks: Checks) -> None:
+    """The service allows a batch 24 hours. One that ends after two is collected, not given up. The clock is synthetic."""
+    now = [0.0]
+
+    class Clock:
+        @staticmethod
+        def monotonic():
+            return now[0]
+
+        @staticmethod
+        def sleep(seconds):
+            now[0] += max(seconds, 1)
+
+    with isolated_home():
+        _capture_cards(1)
+        client = _StubClient(_by_place())
+        client.messages.batches.retrieve = lambda batch_id: SimpleNamespace(
+            id=batch_id, processing_status="ended" if now[0] > 2 * 3600 else "in_progress", request_counts=None
+        )
+        said: list = []
+        with mock.patch.object(batch, "time", Clock):
+            outcome = _press_box(client, said=said)
+        checks.equal(outcome, 0, "a batch that takes two hours ends the press with 0")
+        checks.equal(_name_at("3/1"), "Pikachu", "and its answer is saved")
+        checks.ok("did not run" not in "\n".join(said), "and nothing says the read did not run", "\n".join(said))
+
+
+def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
+    """`POST /pipeline/runs/<name>/collect` starts one child into that run, and none while it runs."""
+    with isolated_home():
+        _cut_off_run()
+        run_dir = runs.latest().directory
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+        try:
+            with _fake_children() as spawned:
+                path = f"/pipeline/runs/{run_dir.name}/collect"
+                status, body, _ = request(port, "POST", path, payload={"confirm": True})
+                checks.ok(status in (200, 202), "a sent, uncollected run can be collected from the server",
+                          f"{status} {body!r}")
+                argv = spawned[0].argv if spawned else []
+                checks.equal(len(spawned), 1, "by one child")
+                checks.ok(
+                    "identify" in argv and "--run-dir" in argv and str(run_dir) in argv,
+                    "which finishes that run and opens no other", repr(argv),
+                )
+                status, body, _ = request(port, "POST", path, payload={"confirm": True})
+                checks.equal((status, len(spawned)), (409, 1), "a second collect while the first runs is refused")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
+
+
+def check_paid_press_that_died_before_sending_reads_failed(checks: Checks) -> None:
+    """A child that ends before any batch leaves a run that reads failed, with its reason, or no run."""
+    from cli import __main__ as cli_entry
+    from cli import cmd_identify
+
+    marker = "t7marker-no-key-on-this-mac"
+
+    def no_client(*_args, **_kwargs):
+        raise batch.BatchError(f"could not construct the Anthropic client: {marker}")
+
+    def row_of(directory):
+        return None if not directory.is_dir() else pipeline_routes._summary(directory)
+
+    def phase_of(row):
+        return None if row is None else row["phase"]
+
+    with isolated_home():
+        _capture_cards(2)
+        with _fake_children() as spawned:
+            refused, _ = _press(box=3)
+        checks.ok(refused is None and len(spawned) == 1, "the press starts a child (control)", repr(refused))
+        child = spawned[0]
+        run_dir = _run_dirs()[-1]
+        with open(run_dir / "console.log", "a", encoding="utf-8") as log, quiet(), \
+                mock.patch.object(batch, "_client", no_client):
+            code = cmd_identify.run(
+                cli_entry.build_parser().parse_args(child.argv[1:]), lambda line: log.write(f"{line}\n")
+            )
+        child.returncode = code or 1
+        checks.ok(
+            code != 0 and (not run_dir.is_dir() or not runs.open_run(run_dir).batch_ids),
+            "the child died and sent nothing (control)",
+        )
+        row = row_of(run_dir)
+        checks.ok(row is None or row["phase"] == "failed",
+                  "a press that died before sending reads failed, never waiting to be read", repr(phase_of(row)))
+        checks.ok(row is None or marker in json.dumps(row), "and its row carries why", json.dumps(row))
+
+    with isolated_home():
+        _capture_cards(2)
+        with _fake_children() as spawned:
+            _press(box=3)
+            run_dir = _run_dirs()[-1]
+            checks.equal(phase_of(row_of(run_dir)), "identifying", "a child still running is reading (control)")
+            spawned[0].returncode = -9  # killed: it printed and recorded nothing
+            row = row_of(run_dir)
+        checks.ok(row is None or row["phase"] == "failed", "a killed child's run reads failed too", repr(phase_of(row)))
+
+    with isolated_home():
+        _capture_cards(2)
+        with mock.patch.object(pipeline_routes.subprocess, "Popen", side_effect=OSError("no such file")):
+            try:
+                refused, _ = _press(box=3)
+            except OSError as exc:  # the refusal is the control, however it is raised
+                refused = exc
+        checks.ok(refused is not None, "a child that cannot start refuses the press (control)")
+        left = [phase_of(row_of(d)) for d in _run_dirs()]
+        checks.ok(all(phase == "failed" for phase in left), "and leaves no run waiting to be read", repr(left))
+
+    with isolated_home():
+        terminal = runs.create("t7-terminal-preflight")
+        terminal.set(selection={"box": [3]})
+        unsure = runs.create("t7-unconfirmed")
+        unsure.set(started_by="app", submitted=["3/1"], unconfirmed=["3/1"])
+        checks.ok(
+            pipeline_routes._summary(terminal.directory)["phase"] != "failed",
+            "a terminal's run that is still preparing is not failed (control)",
+        )
+        checks.ok(
+            pipeline_routes._summary(unsure.directory)["phase"] != "failed",
+            "nor is a send that got no reply: the service may hold it (control)",
+        )
+
+
+def check_paid_second_press_is_refused_while_the_first_starts(checks: Checks) -> None:
+    """The first child has written no claim yet. A press over its cards is refused at the press."""
+    with isolated_home():
+        _capture_cards(2)
+        _capture_cards(1, box=4)
+        with _fake_children() as spawned:
+            first, _ = _press(box=3)
+            checks.ok(first is None and len(spawned) == 1, "the first press starts (control)", repr(first))
+            second, _ = _press(box=3)
+            checks.equal(
+                (getattr(second, "status", None), len(spawned), len(_run_dirs())),
+                (HTTPStatus.CONFLICT, 1, 1),
+                "a second press over the same cards is refused, with no second child and no second run",
+            )
+            before = len(spawned)
+            other, _ = _press(box=4)
+            checks.ok(other is None and len(spawned) == before + 1, "a press over other cards starts (control)",
+                      repr(other))
+            for child in spawned:
+                child.returncode = 1
+            before = len(spawned)
+            again, _ = _press(box=3)
+            checks.ok(again is None and len(spawned) == before + 1,
+                      "the same cards can be pressed again once the first child ended (control)", repr(again))
+
+
+def check_paid_quote_ceiling_covers_the_retry(checks: Checks) -> None:
+    """The quote's "at most" counts every send the press may make. Rates are raised so cents show the difference."""
+    from decimal import Decimal
+
+    from identify import cost, match
+
+    def figure(lines, prefix):
+        found = next((x for x in lines if x.startswith(prefix)), None)
+        return None if found is None else Decimal(found.split("$")[1].split()[0])
+
+    def quote(*extra) -> list:
+        lines: list = []
+        outcome = _press_box(_StubClient(_by_place()), extra=("--dry-run", *extra), said=lines)
+        checks.equal(outcome, 0, f"the dry run {extra} exits 0 (control)")
+        return lines
+
+    with isolated_home():
+        _capture_cards(2)
+        with mock.patch.object(cost, "INPUT_PER_MTOK", Decimal(1000)), \
+                mock.patch.object(cost, "OUTPUT_PER_MTOK", Decimal(5000)):
+            one_send = figure(quote(), "estimated cost")
+            with mock.patch.object(match, "MEASURE_MAX", 0), \
+                    mock.patch.object(match, "status", lambda: {"ready": True}), \
+                    mock.patch.object(match, "preflight", lambda _requests: {"can_read": 2, "unread": {}}):
+                free = ("--engine", "marqo-b")
+                no_retry = figure(quote(*free, "--retry-budget", "0"), "at most")
+                one_retry = figure(quote(*free, "--retry-budget", "1"), "at most")
+    checks.ok(one_send is not None and one_send > 0, "one send of the cards has a price (control)", repr(one_send))
+    checks.ok(
+        no_retry is not None and one_send <= no_retry <= one_send + Decimal("0.01"),
+        "with no retry, at most is one send (control)", f"{no_retry} against {one_send}",
+    )
+    checks.ok(
+        one_retry is not None and one_retry >= 2 * one_send,
+        "with one retry, at most covers the second send too", f"{one_retry} against {one_send}",
+    )
+
+
+def check_run_selection_leaves_a_reused_place(checks: Checks) -> None:
+    """A run names its photographs. A card shot again into a place the run used is not the run's."""
+    from pipeline import selection as selection_mod
+
+    def keys(photographs) -> list:
+        out, _scanned = selection_mod.resolve(
+            selection_mod.Selection(run="r"), files.home(),
+            read_inventory=lambda: Store().read().inventory,
+            run_keys=lambda _name: ["3/1", "3/2"], run_photos=lambda _name: photographs,
+        )
+        return sorted(c.key for c in out)
+
+    with isolated_home():
+        _capture_cards(2)
+        taken = {photos.digest_of(photo_of(3, index).stem) for index in (1, 2)}
+        checks.equal(keys(taken), ["3/1", "3/2"], "the run's own cards where they stood (control)")
+        _undo_capture(2)
+        _new_photo()
+        checks.equal(keys(taken), ["3/1"], "a new card in a used place is not pulled into the old run")
+        checks.equal(keys(None), ["3/1", "3/2"], "a run that cannot name its photographs is read by its keys (control)")
+
+
+def check_card_first_made_by_the_read_keeps_its_claims(checks: Checks) -> None:
+    """A card the store never held is made when its answer lands, with every claim its capture made."""
+    from cli import cmd_identify
+    from codes import products
+
+    claims = {"set_hint": "SV09", "rarity_claim": ["Common"], "product": products.KEYS[0], "note": "a corner is bent"}
+    with isolated_home() as home:
+        caps = Path(home) / "claim-caps"
+        _paid_caps(caps, [(5, 1)])
+        sidecar_file = caps / "5-001.json"
+        written = {**json.loads(sidecar_file.read_text("utf-8")), **claims, "variant": "normal"}
+        sidecar_file.write_text(json.dumps(written), "utf-8")
+        run = runs.create("t7-claims")
+        with mock.patch.dict(os.environ, {"BANCHI_HARNESS": "1"}), \
+                mock.patch.object(cmd_identify.batch, "run_batch", _paid_transport({"5/1": DUNSPARCE_PAYLOAD})):
+            code, lines = _paid_press(run.directory, caps)
+        card = _held_card("5/1")
+        checks.ok(code == 0 and card is not None, "the read makes the card (control)", "\n".join(lines))
+        want = {**claims, "metadata_finish": ["normal"], "game": "pokemon"}
+        for name in master.CAPTURE_CLAIM_FIELDS:
+            if name == "photo":
+                continue
+            got = getattr(card, name, None)
+            got = list(got) if isinstance(got, (list, tuple)) else got
+            checks.equal(got, want.get(name), f"the card keeps its capture's `{name}`")
+
+
+def check_free_reader_keeps_the_stored_set_code(checks: Checks) -> None:
+    """The free reader's answer has no set code. Saving it keeps the one a paid read stored."""
+    from cli import cmd_identify
+
+    answer = {"name": "Annie", "number": "001/024", "finish": "unknown", "confidence": "high"}
+
+    def save(engine):
+        item = cmd_identify.Item(capture=sidecar.load(photo_of(3, 1)))
+        cmd_identify._attach_registry(item)
+        item.identification = dict(answer)
+        item.engine = engine
+        with Store().write() as writable:
+            wrote = cmd_identify.record_adopted(writable, item, "b")
+        checks.ok(wrote, f"the {engine} answer is saved (control)")
+        return _held_card("3/1").read_set_code or None
+
+    with isolated_home():
+        _capture_cards(1, game="riftbound")
+        with Store().write() as writable:
+            writable.inventory.record_identification(
+                "3/1", name="Annie", number="001/024", printed_total="", confidence="high", set_code="OGN", run="a"
+            )
+        checks.equal(_held_card("3/1").read_set_code, "OGN", "a paid read stored a set code (control)")
+        checks.equal(save(cache_mod.ENGINE_MATCHER), "OGN", "the free reader's answer keeps it")
+        checks.equal(save(cache_mod.ENGINE_HAIKU), None, "a paid read that sees no code replaces it (control)")
+
+
+def check_paid_run_already_joined_is_not_told_to_wait(checks: Checks) -> None:
+    """The join at the end of a press finds the run not waiting. The press never says it waits at join."""
+    from cli import cmd_identify
+
+    def press(outcome) -> str:
+        with isolated_home() as home:
+            caps = Path(home) / "joined-caps"
+            _paid_caps(caps, [(5, 1)])
+            run = runs.create("t7-already-joined")
+            with mock.patch.dict(os.environ, {}), \
+                    mock.patch.object(pipeline_routes, "do_run_match", lambda _name, _payload: outcome), \
+                    mock.patch.object(cmd_identify.batch, "run_batch", _paid_transport({"5/1": DUNSPARCE_PAYLOAD})):
+                os.environ.pop("CI", None)
+                os.environ.pop("BANCHI_HARNESS", None)
+                code, lines = _paid_press(run.directory, caps)
+        checks.equal(code, 0, "the press exits 0 (control)")
+        return "\n".join(lines)
+
+    text = press({"ran": False, "reason": "not_waiting"})
+    checks.ok("waits at join" not in text, "a run that is not waiting for a join is not told it waits", text)
+    text = press({"ran": True, "ok": False, "problem": {"code": "match_refused", "message": "no export"}})
+    checks.ok("waits at join" in text, "a join that was refused still says the run waits (control)", text)
+
+
+def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
+    """A finish or a game corrected after the answers landed, then a join: the join does what was asked."""
+    from cli import __main__ as cli_entry
+
+    normal, reverse = "8608459", "8608464"
+
+    def waiting_run() -> Path:
+        _capture_cards(2, variant="normal", set_hint="SV09")
+        client = _StubClient(lambda _cid, _params, _round: _succeeded(_message(text=json.dumps(DUNSPARCE_PAYLOAD))))
+        with mock.patch.dict(os.environ, {"BANCHI_HARNESS": "1"}):
+            checks.equal(_press_box(client), 0, "the paid run is read and waits at join (control)")
+        return runs.latest().directory
+
+    def join(run_dir) -> tuple:
+        with quiet() as said:
+            cli_entry.main(["join", str(run_dir), "--export", str(FIXTURE_EXPORT)])
+        table = run_dir / "pricing.json"
+        rows = json.loads(table.read_text("utf-8"))["skus"] if table.is_file() else []
+        bound = {f"{at['box']}/{at['index']}": row["sku"] for row in rows for at in row.get("positions") or []}
+        return bound, said.getvalue()
+
+    with isolated_home():
+        run_dir = waiting_run()
+        capture_server.do_put_card(3, 1, {"variant": "reverse_holo", "cid": cid_at(3, 1)})
+        bound, text = join(run_dir)
+        checks.equal(bound.get("3/2"), normal, "an uncorrected card binds as it was claimed (control)")
+        checks.equal(bound.get("3/1"), reverse, "a finish corrected after the read is the one the join binds")
+
+    with isolated_home():
+        run_dir = waiting_run()
+        capture_server.do_put_card(3, 1, {"game": "riftbound", "cid": cid_at(3, 1)})
+        bound, text = join(run_dir)
+        checks.equal(bound.get("3/2"), normal, "the card whose game stayed still joins (control)")
+        checks.ok("3/1" not in bound, "a card whose game changed after the read is not joined as the old game",
+                  f"{bound}\n{text}")
+        checks.ok("join again" not in text.lower(), "and nothing promises that joining again will work", text)
+
+
 CHECKS = (
     check_cli_seams,
     check_code_ledger,
@@ -9158,4 +9571,15 @@ CHECKS = (
     check_paid_retry_that_did_not_arrive_keeps_the_run_open,
     check_paid_lost_reply_keeps_the_claim,
     check_paid_retry_without_a_crop_is_not_sent,
+    check_paid_run_is_collected_naming_no_cards,
+    check_paid_batch_past_an_hour_is_waited_for,
+    check_paid_run_is_collected_from_the_server,
+    check_paid_press_that_died_before_sending_reads_failed,
+    check_paid_second_press_is_refused_while_the_first_starts,
+    check_paid_quote_ceiling_covers_the_retry,
+    check_run_selection_leaves_a_reused_place,
+    check_card_first_made_by_the_read_keeps_its_claims,
+    check_free_reader_keeps_the_stored_set_code,
+    check_paid_run_already_joined_is_not_told_to_wait,
+    check_join_uses_the_claims_the_card_makes_now,
 )
