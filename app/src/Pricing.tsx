@@ -80,7 +80,6 @@ import type {
   WithheldRecord,
 } from './types'
 import { WITHHOLD_KEYS, WITHHOLD_LABELS, WITHHOLD_REASONS, type WithholdReason } from './holds'
-import { isEditableTarget } from './keys'
 import { FLAT_KEY, subThresholdSkus } from './readiness'
 import { isWithheld, rowShare, runChip } from './standing'
 import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
@@ -138,6 +137,7 @@ import {
   useFacetParams,
   useSortParam,
   useUndoHotkey,
+  useScreenKeys,
   useViewParam,
 } from './kit'
 import type { FilterFacet, SortOption, SortValue } from './kit'
@@ -2686,34 +2686,20 @@ export function Pricing() {
 
   /* `T` OPENS THE PRODUCT VIEW for the row under the pointer or the focused one, from anywhere
      that is not a field (UX-075). An open overlay owns the keyboard. */
-  useEffect(() => {
-    const down = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.defaultPrevented) return
-      if (holdFor !== null || ruleOpen || runsOpen || photoFor !== null) return
-      if (document.querySelector('[aria-modal="true"]') !== null) return
-      if (isEditableTarget(event.target)) return
-      if (event.key.toLowerCase() !== 't') return
-      const aim = hovered.current ?? focusedSku()
-      const row = aim === null ? undefined : rows.find((one) => one.sku === aim)
-      if (row === undefined) return
-      event.preventDefault()
-      openProduct(row)
-    }
-    window.addEventListener('keydown', down)
-    return () => window.removeEventListener('keydown', down)
-  }, [focusedSku, holdFor, ruleOpen, runsOpen, photoFor, rows, openProduct])
+  useScreenKeys((event) => {
+    if (event.defaultPrevented || event.key.toLowerCase() !== 't') return
+    const aim = hovered.current ?? focusedSku()
+    const row = aim === null ? undefined : rows.find((one) => one.sku === aim)
+    if (row === undefined) return
+    event.preventDefault()
+    openProduct(row)
+  })
 
   /* FINDING #11 (the Opus review round): `U` used to be a second, hand-rolled copy of the
    * shared hotkey (`kit/undo.ts`'s own comment: "a screen that still binds `U` itself is
-   * what `make kit-adoption` fails"). `useUndoHotkey` is the one `U` primitive now — it
-   * already yields to a repeat, a modifier and an editable target on its own; the panels
-   * this screen owns (`holdFor`/`ruleOpen`/`runsOpen`/`photoFor`, any open dialog) are what
-   * only this screen knows about, so they gate the callback it is given. */
-  useUndoHotkey(() => {
-    if (holdFor !== null || ruleOpen || runsOpen || photoFor !== null) return null
-    if (document.querySelector('[aria-modal="true"]') !== null) return null
-    return undo.length === 0 ? null : () => undoLast()
-  })
+   * what `make kit-adoption` fails"). `useUndoHotkey` is the one `U` primitive now, and it
+   * yields to a repeat, a modifier, a field and an open layer on its own. */
+  useUndoHotkey(() => (undo.length === 0 ? null : () => undoLast()))
 
   const onKey = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>, sku: PricingSku) => {

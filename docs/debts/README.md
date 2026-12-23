@@ -12,8 +12,8 @@ never reused. The numbers with no entry are:
 1, 4, 5, 7, 10, 12, 13, 15, 16, 17, 18, 21, 24, 25, 28, 29,
 35, 36, 37, 38, 40, 42, 43, 45, 46, 47, 49, 51, 52, 53, 54, 55,
 56, 57, 58, 66, 71, 72, 73, 74, 75, 76, 78, 79, 80, 81, 87, 88,
-92, 93, 94, 95, 97, 98, 105, 107, 108, 111, 112, 116, 117, 120, 124, 127,
-128, 131
+92, 93, 94, 95, 97, 98, 105, 106, 107, 108, 111, 112, 113, 116, 117, 120, 124, 126, 127,
+128, 131, 132, 133
 ```
 
 ## How to find one
@@ -86,10 +86,8 @@ DEBT101 a sent copy whose SKU left the live export is refused every time
 DEBT102 a send writes its import file outside the store lock
 DEBT103 A nightly sweep that stops still ends the job with exit 0
 DEBT104 a death between an Unhold's receipt write and its store commit leaves the mark without the change
-DEBT106 a package install in design-check can fail a shard on a mirror stall
 DEBT109 the assertion after Escape goes red on the CI runner, and the cause is unread
 DEBT110 the merge-speed guard's 10 s wall-clock backstop can fail on a loaded machine
-DEBT113 two design-check tests went red once on main, with no cause read
 DEBT114 the waiting-page scan misses some address and credential shapes
 DEBT115 a new copy's tick on the pricing list outlives a change to its price
 DEBT118 a new code file with no map line passes the commit and fails only in make check and CI
@@ -98,11 +96,8 @@ DEBT121 a hold take-off writes a price with no posting
 DEBT122 the owner's 2 to 4 second saves are not fully reproduced
 DEBT123 a card retired as lost has no screen that takes it off TCGplayer
 DEBT125 each export fetch keeps a new copy of the whole catalog
-DEBT126 the pre-commit code-layout check passes lowercase, spaced and en-dash code shapes, and skips added lines that start with two plus signs
 DEBT129 the compliance scorecard rewrite drops its STALE003 marks, so tree-cites reds every PR
 DEBT130 an ste-disable-line STALE003 mark silences its whole line, and nothing limits marks to gitignored cites
-DEBT132 One byte that is not UTF-8 in .env stops every read of the file
-DEBT133 The live export follows a same-host redirect to plain http with the cookie
 DEBT134 No TCGplayer login-page sample tells a login page from a maintenance page
 DEBT135 The sign-in press has had no live run
 DEBT136 No check fails when a warning covers a control
