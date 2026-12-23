@@ -2455,11 +2455,11 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
 }) => {
   /* THE STEP THAT MAKES THE PRESS REAL, and the one an operator cannot guess. `#/inventory`'s
      Manage box → Rarity rewrites a whole box's claim and its capture sidecars, and on its own
-     it changes NOTHING here: `cli/resolve.py` reads the claim off the RUN record with no store
-     fallback, so a join over the old run reads the old claim. The re-identify is what rewrites
-     it, and it is free — the cache is keyed on the photograph and the claim never reaches the
-     model. Without this sentence the operator corrects the box, re-joins, sees the same 141
-     questions, and concludes the correction did not work. */
+     it changes nothing on this run: the run's rows and queue are what the last Join wrote. A
+     Join reads each card's claims as the card makes them now (`current_claims` in
+     `cli/resolve.py`), so pressing Join again is enough, and it is free. Without this sentence
+     the operator corrects the box, sees the same questions, and concludes the correction did
+     not work. */
   await open(page, { detail: { joined: true, counts: { cards_in: 40, skus: 30, queued_main: 12, queued_parked: 3 } } })
   await openRun(page)
 
@@ -2468,7 +2468,7 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
   await expect(page.locator('.runs-correction')).toHaveCount(0)
   const head = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head')
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
-  await expect(page.getByText('Fixed a rarity on Inventory? Identify and match again.')).toBeVisible()
+  await expect(page.getByText('Fixed a rarity or a finish on Inventory? Press Join again. It is free.')).toBeVisible()
 })
 
 test('and it is not drawn on a run that has never been joined', async ({ page }) => {
