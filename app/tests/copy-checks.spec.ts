@@ -1249,8 +1249,9 @@ for (const [when, at, day] of [
       await page.clock.setFixedTime(new Date(at))
       await seedPopulatedCodes(page)
       const box = delivery === 'physical' ? 2 : null
-      await page.route(/\/codes\/lot$/, (route) =>
-        route.fulfill({
+      await page.route(/\/codes\/lots$/, (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        return route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
@@ -1266,16 +1267,16 @@ for (const [when, at, day] of [
             sample: [],
             note: 'PREVIEW. Nothing is reserved.',
           }),
-        }),
-      )
-      await page.goto('/#/codes')
+        })
+      })
+      await page.goto(`/${hashOf('codes')}`)
       await page.getByRole('button', { name: /Build a Lot/ }).first().click()
       const sheet = page.getByRole('dialog', { name: 'Build a Lot' })
       if (delivery === 'digital') {
         await sheet.getByRole('button', { name: 'Digital' }).click()
         await sheet.getByPlaceholder('1000').fill('3')
       } else {
-        await sheet.getByText('Choose a box…').click()
+        await sheet.getByRole('button', { name: /Choose a box/ }).click()
         await page.getByRole('option', { name: /SV commons/ }).click()
       }
       await sheet.getByRole('button', { name: 'Plan the lot' }).click()

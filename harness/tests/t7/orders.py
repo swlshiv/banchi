@@ -2882,7 +2882,7 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
                     taken = refused.code
                 checks.equal(taken, today, f"at {wall} Central, {today} is taken as a cutoff")
                 refusal(
-                    checks, lambda: preview(cutoff=tomorrow), "cutoff_in_future",
+                    checks, lambda day=tomorrow: preview(cutoff=day), "cutoff_in_future",
                     f"at {wall} Central, {tomorrow} is after today and refuses",
                 )
 
