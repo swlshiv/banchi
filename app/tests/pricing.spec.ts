@@ -317,6 +317,8 @@ async function open(
      *  to render through exactly this window, asserting a completed empty answer during a
      *  request that had not finished. */
     pricingDelayMs?: number
+    /** Holds the worklist read until the case resolves it, so the loading face is measured for as long as the case needs. */
+    pricingHold?: Promise<unknown>
     /** What `POST /pipeline/send` answers, as a function of the body the card sent — the one
      *  press (`D273`). `status` other than 200 answers the server's
      *  refusal envelope with `code`. Default: a send that went live. */
@@ -327,7 +329,7 @@ async function open(
     /** What `GET /pipeline/sends` answers, as a function of what the page has already sent (the
      *  wire so far). A function and not a queue: the page may read the status more than once on
      *  arrival, and a queue would hand the second read an answer meant for later. Default:
-     *  nothing sent, nothing due. */
+     *  nothing sent, nothing due. A `refused` key answers that refusal envelope instead, and a promise holds the read. */
     sends?: (wire: Wire[]) => unknown
     /** What `POST /pipeline/live-check` answers. Default: ran, nothing to confirm. */
     liveCheck?: (body: Record<string, unknown>) => unknown
@@ -377,9 +379,14 @@ async function open(
   /* THE ONE PRESS AND ITS STATUS, stubbed so no case can reach the server that would reach
      TCGplayer. Every body lands in `wire`, which is what the cases assert against. */
   await page.route(/\/pipeline\/sends$/, async (route) => {
-    const next = options.sends?.(wire) ?? SENDS_NONE
+    const answer = options.sends?.(wire) ?? SENDS_NONE
     wire.push({ method: 'GET', path: '/pipeline/sends', body: null })
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(next) })
+    const next = (await answer) as { refused?: { status: number; code: string } }
+    await route.fulfill({
+      status: next.refused?.status ?? 200,
+      contentType: 'application/json',
+      body: JSON.stringify(next.refused === undefined ? next : { error: { code: next.refused.code, message: 'The server said no.' } }),
+    })
   })
   await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
@@ -765,6 +772,7 @@ async function open(
      payload: they are the corpus's, read through `/pricing` above. */
   await page.route(/\/pipeline\/pricing/, async (route) => {
     if (options.pricingDelayMs !== undefined) await new Promise((r) => setTimeout(r, options.pricingDelayMs)) // keep: stubbed answer held options.pricingDelayMs ms on purpose, a latency fixture
+    await options.pricingHold
     const listed = options.worklist?.runs ??
       options.runs ?? [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 }]
     const given = typeof options.skus === 'function' ? options.skus(wire) : options.skus
@@ -2290,6 +2298,18 @@ test('r5: at 390 two taken-back warnings fold to one line each, and stay until D
   await warned.nth(0).getByRole('button', { name: 'Dismiss' }).click()
   await expect.poll(() => wire.filter((r) => r.path.endsWith('/dismiss')).length).toBe(1)
   await expect(page.locator('.send-taken-back')).toHaveCount(1)
+})
+
+/* A PRICE REFRESH THAT FAILED STOPS THE PRESS BEFORE TCGPLAYER IS ASKED (`refresh_before_send`), and a second press can fix it. */
+test('a send refused for prices of an older day says nothing was sent, and offers Try again', async ({ page }) => {
+  const wire = await open(page, { send: () => ({ status: 409, code: 'prices_stale' }) })
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const refusal = page.locator('.send-failure')
+  await expect(refusal, 'nothing was sent, so the card never asks the owner to check what is live').not.toContainText(/check what is live/i)
+  await expect(refusal, 'the title says nothing was sent').toContainText(/nothing was sent/i)
+  await refusal.getByRole('button', { name: 'Try again' }).click({ timeout: 5_000 })
+  await expect.poll(() => sendPosts(wire).length, { message: 'Try again sends again' }).toBe(2)
 })
 
 test('a live check that cannot run refuses the send, says why, and offers Try again', async ({ page }) => {
@@ -7914,6 +7934,71 @@ test('ux-wave1: the Send button does not move when the last-send warning arrives
   expect(Math.abs((later?.y ?? -1e9) - (first?.y ?? 1e9)), `Send top moved from ${first?.y}px to ${later?.y}px when the warning landed`).toBeLessThanOrEqual(1)
 })
 
+/* A FAILED READ OF THE SEND STATUS KEEPS WHAT IS KNOWN AND HOLDS SEND. The route's own failure is a 503 while the store is busy or down. */
+const SENDS_UNREAD = { refused: { status: 503, code: 'store_unavailable' } }
+/** Send's reason, as its own `aria-describedby` resolves it. */
+const sendReason = (send: Locator) =>
+  send.evaluate((btn) =>
+    (btn.getAttribute('aria-describedby') ?? '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
+      .join(' '),
+  )
+
+test('a failed re-read of the send status keeps the last-send warning, says so, and leaves Send off', async ({ page }) => {
+  const short = sendSummary({
+    state: 'short',
+    published_at: null,
+    held: false,
+    takeable: 3,
+    checked_at: new Date().toISOString(),
+    check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+  })
+  let down = false
+  await open(page, { sends: () => (down ? SENDS_UNREAD : { ...SENDS_NONE, sends: [short] }) })
+  const send = page.locator('.pricing-emit')
+  await expect(page.locator('.send-short-check'), 'the warning is drawn from the first read').toHaveCount(1)
+  await expect(send, 'Send starts off').toBeDisabled()
+
+  down = true
+  const failed = page.waitForResponse((r) => r.url().endsWith('/pipeline/sends') && r.status() === 503)
+  await page.locator('.send-card').getByRole('button', { name: 'Refresh', exact: true }).click()
+  await failed
+  await expect.soft(page.locator('.send-card'), 'the card says the last sends could not be read').toContainText(/could not read your last sends/i, { timeout: 5_000 })
+  await expect(page.locator('.send-short-check'), 'the warning stays through a failed read').toHaveCount(1)
+  await expect(send, 'Send stays off through a failed read').toBeDisabled()
+})
+
+test('a first read of the send status that fails holds Send with its reason, and Try again reads it', async ({ page }) => {
+  let down = true
+  await open(page, { sends: () => (down ? SENDS_UNREAD : SENDS_NONE) })
+  const card = page.locator('.send-card')
+  const send = page.locator('.pricing-emit')
+  await expect.soft(card, 'the card says the last sends could not be read').toContainText(/could not read your last sends/i, { timeout: 5_000 })
+  await expect(send, 'Send is off while the last sends are unknown').toBeDisabled()
+  expect(await sendReason(send), "Send's reason names the last sends").toMatch(/last send/i)
+
+  down = false
+  await card.getByRole('button', { name: 'Try again' }).click()
+  await expect(send, 'Send is on once the last sends are read').toBeEnabled()
+  await expect(card, 'the read-failure line is gone').not.toContainText(/could not read your last sends/i)
+})
+
+test('a first read of the send status that is still running is not a failure', async ({ page }) => {
+  let answer: (status: unknown) => void = () => {}
+  const held = new Promise((resolve) => {
+    answer = resolve
+  })
+  const wire = await open(page, { sends: () => held })
+  const card = page.locator('.send-card')
+  await expect.poll(() => wire.some((r) => r.path === '/pipeline/sends'), { message: 'the first read was asked' }).toBe(true)
+  await expect(page.locator('.pricing-emit'), 'Send is drawn').toHaveCount(1)
+  await expect(card).not.toContainText(/could not read/i)
+  answer(SENDS_NONE)
+  await expect(page.locator('.pricing-emit')).toBeEnabled()
+})
+
 /* ---- THE SEND BAR'S STATUS TILES (the owner's Preflight pick) ------------------------------------
  * The bar says where pricing stands in three tiles, not one line of prose. The hooks this block
  * reads, named so the build and this file agree:
@@ -8119,6 +8204,37 @@ test('send tiles: at 820 the bar keeps its height from first paint, and a ready 
     Math.abs(edited!.height - pending!.height),
     `the bar moved from ${pending!.height}px to ${edited!.height}px when a copy became ready`,
   ).toBeLessThanOrEqual(1)
+})
+
+/* THE PRESS GETS LONGER WHEN THE WORKLIST LANDS. Where the doors sit behind More, the send-status line keeps its own row, so the act
+ * row is the same height loading and loaded, not only where both labels happen to leave the line the same room. 896 to 960 is where
+ * the shorter label alone would leave the line beside it; the narrower widths are controls. */
+test('send tiles: with a column of 899px or less, the act row keeps its height as the longer press lands (D313)', async ({ page }) => {
+  await setViewport(page, { width: 768, height: 900 })
+  let land: () => void = () => {}
+  const pricingHold = new Promise<void>((resolve) => (land = resolve))
+  await open(page, { pricingHold, skus: Array.from({ length: 120 }, (_, i) => pricedRow(i + 1)), decisions: NO_PRICE_DECISIONS })
+  const act = page.locator('.pricing-bar .send-act')
+  const widths = [800, 848, 880, 896, 912, 928, 944, 960]
+  const measure = async () => {
+    const found = new Map<number, number>()
+    for (const width of widths) {
+      await setViewport(page, { width, height: 900 })
+      await settleMotion(page)
+      const column = (await page.locator('.bn-page').boundingBox())!.width
+      if (column <= 899) found.set(width, Math.round((await act.boundingBox())!.height))
+    }
+    return found
+  }
+  await expect(page.locator('.pricing-row'), 'the worklist is still loading').toHaveCount(0)
+  const loading = await measure()
+  land()
+  await expect(page.locator('.pricing-row')).toHaveCount(120)
+  await expect(page.getByRole('button', { name: 'Send all 120 SKUs to TCGplayer' })).toBeVisible()
+  const loaded = await measure()
+  expect(loading.size, 'widths with a column of 899px or less were measured').toBeGreaterThan(5)
+  const moved = [...loading].filter(([width, height]) => loaded.get(width) !== height).map(([width, height]) => `${width}: ${height} to ${loaded.get(width)}`)
+  expect(moved, 'viewport widths where the act row changed height when the worklist landed').toEqual([])
 })
 
 test('send tiles: a price typed on a row is counted by the priced tile\'s typed figure', async ({ page }) => {
