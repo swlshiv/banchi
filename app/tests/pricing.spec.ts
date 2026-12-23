@@ -326,7 +326,7 @@ async function open(
     /** What `GET /pipeline/sends` answers, as a function of what the page has already sent (the
      *  wire so far). A function and not a queue: the page may read the status more than once on
      *  arrival, and a queue would hand the second read an answer meant for later. Default:
-     *  nothing sent, nothing due. */
+     *  nothing sent, nothing due. A `refused` key answers that refusal envelope instead, and a promise holds the read. */
     sends?: (wire: Wire[]) => unknown
     /** What `POST /pipeline/live-check` answers. Default: ran, nothing to confirm. */
     liveCheck?: (body: Record<string, unknown>) => unknown
@@ -376,9 +376,14 @@ async function open(
   /* THE ONE PRESS AND ITS STATUS, stubbed so no case can reach the server that would reach
      TCGplayer. Every body lands in `wire`, which is what the cases assert against. */
   await page.route(/\/pipeline\/sends$/, async (route) => {
-    const next = options.sends?.(wire) ?? SENDS_NONE
+    const answer = options.sends?.(wire) ?? SENDS_NONE
     wire.push({ method: 'GET', path: '/pipeline/sends', body: null })
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(next) })
+    const next = (await answer) as { refused?: { status: number; code: string } }
+    await route.fulfill({
+      status: next.refused?.status ?? 200,
+      contentType: 'application/json',
+      body: JSON.stringify(next.refused === undefined ? next : { error: { code: next.refused.code, message: 'The server said no.' } }),
+    })
   })
   await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
@@ -2288,6 +2293,18 @@ test('r5: at 390 two taken-back warnings fold to one line each, and stay until D
   await warned.nth(0).getByRole('button', { name: 'Dismiss' }).click()
   await expect.poll(() => wire.filter((r) => r.path.endsWith('/dismiss')).length).toBe(1)
   await expect(page.locator('.send-taken-back')).toHaveCount(1)
+})
+
+/* A PRICE REFRESH THAT FAILED STOPS THE PRESS BEFORE TCGPLAYER IS ASKED (`refresh_before_send`), and a second press can fix it. */
+test('a send refused for prices of an older day says nothing was sent, and offers Try again', async ({ page }) => {
+  const wire = await open(page, { send: () => ({ status: 409, code: 'prices_stale' }) })
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const refusal = page.locator('.send-failure')
+  await expect(refusal, 'nothing was sent, so the card never asks the owner to check what is live').not.toContainText(/check what is live/i)
+  await expect(refusal, 'the title says nothing was sent').toContainText(/nothing was sent/i)
+  await refusal.getByRole('button', { name: 'Try again' }).click({ timeout: 5_000 })
+  await expect.poll(() => sendPosts(wire).length, { message: 'Try again sends again' }).toBe(2)
 })
 
 test('a live check that cannot run refuses the send, says why, and offers Try again', async ({ page }) => {
@@ -7693,6 +7710,71 @@ test('ux-wave1: the Send button does not move when the last-send warning arrives
   await expect(page.locator('.send-short-check'), 'the warning arrives on a later status read').toHaveCount(1, { timeout: 30_000 })
   const later = await send.boundingBox()
   expect(Math.abs((later?.y ?? -1e9) - (first?.y ?? 1e9)), `Send top moved from ${first?.y}px to ${later?.y}px when the warning landed`).toBeLessThanOrEqual(1)
+})
+
+/* A FAILED READ OF THE SEND STATUS KEEPS WHAT IS KNOWN AND HOLDS SEND. The route's own failure is a 503 while the store is busy or down. */
+const SENDS_UNREAD = { refused: { status: 503, code: 'store_unavailable' } }
+/** Send's reason, as its own `aria-describedby` resolves it. */
+const sendReason = (send: Locator) =>
+  send.evaluate((btn) =>
+    (btn.getAttribute('aria-describedby') ?? '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
+      .join(' '),
+  )
+
+test('a failed re-read of the send status keeps the last-send warning, says so, and leaves Send off', async ({ page }) => {
+  const short = sendSummary({
+    state: 'short',
+    published_at: null,
+    held: false,
+    takeable: 3,
+    checked_at: new Date().toISOString(),
+    check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+  })
+  let down = false
+  await open(page, { sends: () => (down ? SENDS_UNREAD : { ...SENDS_NONE, sends: [short] }) })
+  const send = page.locator('.pricing-emit')
+  await expect(page.locator('.send-short-check'), 'the warning is drawn from the first read').toHaveCount(1)
+  await expect(send, 'Send starts off').toBeDisabled()
+
+  down = true
+  const failed = page.waitForResponse((r) => r.url().endsWith('/pipeline/sends') && r.status() === 503)
+  await page.locator('.send-card').getByRole('button', { name: 'Refresh', exact: true }).click()
+  await failed
+  await expect.soft(page.locator('.send-card'), 'the card says the last sends could not be read').toContainText(/could not read your last sends/i, { timeout: 5_000 })
+  await expect(page.locator('.send-short-check'), 'the warning stays through a failed read').toHaveCount(1)
+  await expect(send, 'Send stays off through a failed read').toBeDisabled()
+})
+
+test('a first read of the send status that fails holds Send with its reason, and Try again reads it', async ({ page }) => {
+  let down = true
+  await open(page, { sends: () => (down ? SENDS_UNREAD : SENDS_NONE) })
+  const card = page.locator('.send-card')
+  const send = page.locator('.pricing-emit')
+  await expect.soft(card, 'the card says the last sends could not be read').toContainText(/could not read your last sends/i, { timeout: 5_000 })
+  await expect(send, 'Send is off while the last sends are unknown').toBeDisabled()
+  expect(await sendReason(send), "Send's reason names the last sends").toMatch(/last send/i)
+
+  down = false
+  await card.getByRole('button', { name: 'Try again' }).click()
+  await expect(send, 'Send is on once the last sends are read').toBeEnabled()
+  await expect(card, 'the read-failure line is gone').not.toContainText(/could not read your last sends/i)
+})
+
+test('a first read of the send status that is still running is not a failure', async ({ page }) => {
+  let answer: (status: unknown) => void = () => {}
+  const held = new Promise((resolve) => {
+    answer = resolve
+  })
+  const wire = await open(page, { sends: () => held })
+  const card = page.locator('.send-card')
+  await expect.poll(() => wire.some((r) => r.path === '/pipeline/sends'), { message: 'the first read was asked' }).toBe(true)
+  await expect(page.locator('.pricing-emit'), 'Send is drawn').toHaveCount(1)
+  await expect(card).not.toContainText(/could not read/i)
+  answer(SENDS_NONE)
+  await expect(page.locator('.pricing-emit')).toBeEnabled()
 })
 
 /* ---- THE SEND BAR'S STATUS TILES (the owner's Preflight pick) ------------------------------------

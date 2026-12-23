@@ -1031,7 +1031,7 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
 
 
 def _markdown_blocks(conflict: dict, step: str) -> PipelineRefusal:
-    """The listing send's refusal when a mark-down's claim holds some of its cards."""
+    """A send's refusal when a mark-down's claim holds some of its cards."""
     stamp = str(conflict.get("stamp") or "")
     count = len(conflict.get("skus") or [])
     started = store_clock.parse(conflict.get("started_at"))
@@ -1640,10 +1640,9 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
             _forget_sent_ticks(record)
         return dict(answer, **notes)
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
-        _settle(directory, caught)
         if (held or left_out) and isinstance(caught, PipelineRefusal) and caught.code == "nothing_to_send":
             _name_held(caught, held, _names(live_path), left_out)
-        raise
+        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
 
 
 def _forget_sent_ticks(record: dict) -> None:
@@ -1887,6 +1886,44 @@ def _settle(directory: Path, caught: BaseException) -> None:
     )
 
 
+def _reached_tcgplayer(directory: Path) -> bool:
+    """May this receipt's press have made something live? A receipt that cannot be read is taken as yes."""
+    if not (directory / RECEIPT).is_file():
+        return False
+    try:
+        record = _read(directory)
+    except (OSError, ValueError):
+        return True
+    return bool(record.get("published_at")) or record.get("phase") in (PHASE_SENDING, PHASE_PUBLISHING)
+
+
+def _end_press(settle: Callable[[Exception], None], may_be_live: Callable[[], bool], caught: Exception) -> NoReturn:
+    """A press raised: settle it, then raise what the screen is told. EVERY PRESS ENDS HERE.
+
+    ONCE PRICES MAY BE LIVE THE ANSWER IS NEVER A PLAIN ERROR. A disk or a store that fails there
+    (the claim's release, the receipt's write) answers `send_unknown`, and a claim still held is
+    left for the live check to settle. A `PipelineRefusal` is the press's own typed answer and
+    passes as it is.
+    """
+    try:
+        settle(caught)
+    except PipelineRefusal:
+        raise
+    except Exception as failed:  # noqa: BLE001 — a settle that fails too must not hide the hold
+        if not may_be_live():
+            raise
+        files.log_cause("settling a send", failed)
+    if isinstance(caught, PipelineRefusal) or not may_be_live():
+        raise caught
+    files.log_cause("a send that may be live", caught)
+    raise PipelineRefusal(
+        HTTPStatus.CONFLICT,
+        "send_unknown",
+        f"Banchi could not finish recording this send, so it may be live. Do not send it again: "
+        f"Banchi checks what is live after {clock(store_clock.now() + _lag())} and says what happened.",
+    ) from caught
+
+
 def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
     """Steps 5 and on: push, publish, and name what happened. Every exit writes the receipt."""
     stamp = record["stamp"]
@@ -2112,11 +2149,15 @@ def do_sends() -> dict:
         for _, record in receipts
         if state_of(record, now) in ("waiting", "unknown") or _polled(record, now)
     ]
-    pending += _markdown_waits()
+    # EACH MARK-DOWN'S OWN WORD: a mark-down writes no receipt, so without it a screen cannot tell
+    # a press still running from none at all.
+    markdowns: Dict[str, str] = {}
+    pending += _markdown_waits(markdowns)
     unreadable = _unreadable_claims()
     check_at = min((moment for moment in pending if moment is not None and moment > now), default=None)
     return {
         "sends": shown,
+        "markdowns": markdowns,
         "unconfirmed": {
             "copies": sum(int(record.get("copies_total") or 0) for _, record in unconfirmed),
             "stamps": [stamp for stamp, _ in unconfirmed],
@@ -2911,8 +2952,11 @@ def do_markdown_send(stamp: str, payload: dict) -> dict:
         try:
             return _markdown_send(stamp, directory, progress)
         except Exception as caught:  # noqa: BLE001 — every failure after the claim ends known
-            _markdown_settle(stamp, directory, progress, caught)
-            raise
+            _end_press(
+                lambda failed: _markdown_settle(stamp, directory, progress, failed),
+                lambda: bool(progress.get("pushing")),
+                caught,
+            )
 
 
 def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> dict:
@@ -2947,6 +2991,11 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
             )
     if conflicts:
         other, shared = conflicts[0]
+        # ANOTHER PRICE CHANGE HOLDS THESE CARDS: running or waiting on the check, in the listing send's own words.
+        if other.stamp.startswith(MARKDOWN_CLAIM):
+            raise _markdown_blocks(
+                {"stamp": other.stamp, "skus": shared, "started_at": other.started_at}, "sent"
+            )
         # A SEND THAT IS NOT RUNNING, WAITING ON THE CHECK, IS `send_held` (round 7, R6-4): the
         # card read "already running" over a send that had stopped and only waits to be read.
         waiting = _STAMP.match(other.stamp) and state_of(_read(sends_dir() / other.stamp)) == "unknown"
@@ -3122,19 +3171,19 @@ def _markdown_settle(
 ) -> None:
     """A mark-down press raised after it claimed: release it or hold it, never neither.
 
-    The press's own exits (a clean refusal released, a hold written, a publish recorded) are
-    left alone, and the caller re-raises. Anything else: before the push began, nothing can be
-    waiting at TCGplayer, so the claim is released; after, the outcome is unknown and held.
+    The press's own exits (a clean refusal released, a hold written) are left alone, and so is a
+    publish recorded: a claim still held after one is the live check's to release. Anything else:
+    before the push began, nothing can be waiting at TCGplayer, so the claim is released; after,
+    the outcome is unknown and held.
     """
     if not progress.get("claimed"):
+        return
+    record = pipeline_routes._read_push(directory) or {}
+    if record.get("published_at"):
         return
     claim = f"{MARKDOWN_CLAIM}{stamp}"
     held = Store().read().send_claims.get(claim)
     if held is None or not held.live:
-        return
-    record = pipeline_routes._read_push(directory) or {}
-    if record.get("published_at"):
-        _release(claim, "published")
         return
     if _markdown_unknown(record):
         return
@@ -3184,12 +3233,24 @@ def _markdown_wait(claim: Optional["sendclaims.SendClaim"], stamp: str) -> Optio
     return started + timedelta(seconds=tcg_export.TIMEOUT_S) + _lag()
 
 
-def _markdown_records() -> List[Tuple[str, Optional[datetime]]]:
+def _markdown_word(record: dict) -> Optional[str]:
+    """What a mark-down's own record says of its press, or None where nothing says it went anywhere."""
+    if _markdown_unknown(record):
+        return "unknown"
+    if record.get("published_at"):
+        return "live"
+    return "not_live" if (record.get("unknown") or {}).get("resolved") == "not_live" else None
+
+
+def _markdown_records(words: Optional[Dict[str, str]] = None) -> List[Tuple[str, Optional[datetime]]]:
     """Every mark-down whose outcome the check must resolve, with the moment it can.
 
     TWO KINDS. A receipt that says unknown (an unclear publish, a held error), and a LIVE CLAIM
     NO RUNNING PRESS HOLDS: a press whose server died at the live read, the push or the
     publish, which wrote no receipt saying so (the round-2 review, F2).
+
+    `words`, when passed, is filled for the screen: `sending`, `unknown`, `live` or `not_live` by
+    stamp, for every mark-down that has a word. A stamp absent from it sent nothing.
     """
     out: List[Tuple[str, Optional[datetime]]] = []
     seen = set()
@@ -3198,18 +3259,25 @@ def _markdown_records() -> List[Tuple[str, Optional[datetime]]]:
         if _markdown_unknown(record):
             out.append((stamp, store_clock.parse((record or {}).get("check_after"))))
             seen.add(stamp)
+        word = _markdown_word(record or {})
+        if words is not None and word is not None:
+            words[stamp] = word
     for claim in Store().read().send_claims.live(strict=False):
         if claim.kind != sendclaims.KIND_MARKDOWN or not claim.stamp.startswith(MARKDOWN_CLAIM):
             continue
         stamp = claim.stamp[len(MARKDOWN_CLAIM):]
-        if stamp in seen or _claim_running(claim):
+        running = _claim_running(claim)
+        if words is not None:
+            # A CLAIM STILL HELD IS NOT SETTLED, whatever its record says.
+            words[stamp] = "sending" if running else "unknown"
+        if stamp in seen or running:
             continue
         out.append((stamp, _markdown_wait(claim, stamp)))
     return out
 
 
-def _markdown_waits() -> List[Optional[datetime]]:
-    return [wait for _, wait in _markdown_records()]
+def _markdown_waits(words: Optional[Dict[str, str]] = None) -> List[Optional[datetime]]:
+    return [wait for _, wait in _markdown_records(words)]
 
 
 def _markdown_due_list(now: datetime) -> List[str]:
@@ -3496,8 +3564,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
     try:
         answer = _push_and_publish(directory, record, "")
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
-        _settle(directory, caught)
-        raise
+        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
     return {"take_off": master_take_off_state(box, index), "send": answer["send"]}
 
 
