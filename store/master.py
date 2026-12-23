@@ -261,6 +261,8 @@ IDENTITY_READ = "read"
 # `check_bound_by` below refuses one the way `check_retire_reason` already refuses a bad
 # `retire_reason`.
 BOUND_BY_ACTS = ("join", "answer", "group_answer", "correction", "confirm", "migration")
+# The acts where a person chose the card's row.
+PERSON_BOUND_BY = ("answer", "group_answer", "correction", "confirm")
 
 # docs/specs/identity-follows-sku.md §4.3 (lane 7): THE ALLOW LIST `make docs-audit`'s
 # `identity writers` row reads — a CONSTANT THIS MODULE EXPORTS, never a copy of it typed

@@ -130,6 +130,11 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     once per `_resolve_one()` in `run_merged`, before `merge.plan` runs, reaches the merged
     path the identical way.
 
+    A PERSON'S ANSWER WINS OVER THE READER'S NAME. A card that holds this SKU because a person
+    chose it (`master.PERSON_BOUND_BY`), or whose question a person closed, is never held back:
+    nothing would ask about it again, so holding it would drop it from the send and from Review.
+    Held back therefore means an entry really opens in Review.
+
     A DEPARTED POSITION IS NEVER TOUCHED, dispute or not — a sold or retired card is not this
     run's to withhold. A withheld copy leaves the SKU's pool too (D147), so it cannot back a
     row.
@@ -141,10 +146,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     thing read off that photograph, so it is the only thing that can contradict it" —
     written for exactly this comparison, just run again here because a re-identification
     between `join` and `emit` can make a bind the join approved disagree with the store as
-    it now stands. `docs/specs/identity-follows-sku.md` §4.1 calls this case a defensive
-    backstop that "never fires after D253" — measured true for every ordinary press, and
-    now provable false only by planting a re-identification between the two, which is
-    exactly what `scripts/identity-cli-selftest.py` does.
+    it now stands.
 
     THE CLOSURE INVARIANT IS KEPT, NOT JUST THE COUNT. `pipeline/join.py:JoinReport.ok`
     (`harness/tests/t3_join_coverage.py`'s own "closure check... proves no card went in
@@ -184,7 +186,10 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     keep.append(position)
                     continue
                 card = snapshot.inventory.cards.get(key)
-                if card is not None and join.name_disputes(card.read_name, [match.row]):
+                answered = card is not None and card.sku == sku and (
+                    card.bound_by in master.PERSON_BOUND_BY or snapshot.review.closed(key)
+                )
+                if card is not None and not answered and join.name_disputes(card.read_name, [match.row]):
                     disputed_positions.append(
                         {
                             "key": key,
