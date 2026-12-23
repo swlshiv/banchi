@@ -3803,7 +3803,8 @@ function PullStage({
   }, [walk])
 
   const select = (key: string) => {
-    /* "Pick a buyer again" after a failed read: a buyer already walked leaves the key set as it is, so ask again. */
+    /* "Pick a buyer again" after a failed read: a buyer already walked can leave the key set as it is, so ask again.
+       Where the set does change, this extra answer is for the old set and is dropped. */
     if (walk.failure !== null && (key === selectedKey || walkTicked.has(key))) walk.retry()
     walkTo(key)
     setBuyersOpen(false)
