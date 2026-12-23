@@ -81,7 +81,7 @@ A tombstone would be a third thing the store has to explain: not captured, not s
 
 **Undo is the newest capture in a box, never an arbitrary one.** Deleting from the middle leaves a gap the high-water mark cannot reuse. Later it looks like the permanent gap a sale leaves, and those two mean different things. Restrict the operation. Do not teach the allocator to fill holes. This entry's first paragraph makes a printed position label worth trusting, and nothing that renumbers may exist.
 
-**The capture screen shows ten rows, clickable from the sidebar.** Each row is one of the session's ten most recent captures into the current box, newest first. Each row is its own control. A row is not a delete, because the rule above forbids a mid-box delete here. Before, the control was one card and one button.
+**The capture undo strip is the sitting's whole stack, newest first, across boxes** (D164, undo covers the whole sitting). Each row is its own control. A row is not a delete, because the rule above forbids a mid-box delete here.
 
 **Pressing row N undoes N cards:** that row and every card captured after it. It is the same route N times, newest first. That is the only thing the sentence above permits. Card N-1 is not the newest until card N is gone. A per-row delete of a middle card would be ruling 1's mid-box remove. That remove slides every higher card down one index, which would renumber the very rows it was pressed from. D37 refuses that for the review screen's worklist. The mid-box remove stays on `#/inventory`.
 
@@ -89,7 +89,7 @@ A tombstone would be a third thing the store has to explain: not captured, not s
 
 **A walk refused partway stops and says how far it got.** The next delete is legal only because the one before it succeeded. Carrying on would aim at a card that is no longer the newest. The count is the only thing that says where the operator is. The cards that went and the cards that did not both leave the list either way.
 
-**The stack is this session's captures. Where the server is ahead, it collapses to one row.** A capture that committed and lost its response leaves the store holding cards this session never took. So does a capture the other device made into the same box (D5 puts two people on two devices). Those cards have no label, no photograph and no count. Offering to undo back to a row underneath them would delete somebody else's captures sight unseen. So the depth is exactly one until the two agree. One ordinary undo restores agreement.
+**With no sitting in hand, one row offers the server's newest card in the box** (D164). The server refuses an undo of any card that is not the newest in its box. So another device's captures (D5 puts two people on two devices) are not deleted sight unseen.
 
 A sale is the opposite case. `sold` is a state. The record stays, and the gap is permanent.
 

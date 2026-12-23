@@ -4,11 +4,11 @@
 
 The same calc was already written twice in `App.css`: once for `.bn-shell-main`'s padding and once for `.bn-tabbar`'s own height. A third copy, wrongly, was the flat 64px half of CaptureScreen's budget. Three hand-written copies of one fact are three chances for one to drift. The third had already drifted.
 
-**The fix is one property, declared once, where the bar is sized.** `--bn-tabbar-h` is declared in `App.css` inside the `@media (max-width: 767px)` block that draws `.bn-tabbar`. Both of that file's own hard-coded copies now read it. `CaptureScreen.css`'s stage budget reads the same property rather than a literal 64px. A change to the safe-area inset, or to the bar's own height, reaches both files from one declaration.
+**The fix is one property, declared once, where the bar is sized.** `--bn-tabbar-h` is declared in `App.css` inside the `@media (max-width: 639px)` block that draws `.bn-tabbar`. Both of that file's own hard-coded copies now read it. `CaptureScreen.css`'s stage budget reads the same property rather than a literal 64px. A change to the safe-area inset, or to the bar's own height, reaches both files from one declaration.
 
 **The remaining budget was also wrong by a few pixels, before this change.** Subtracting the old flat 64px from the old 356px literal gives a rest-of-page budget of 292px. A mechanical swap would have kept that number. A real render at 390x667 with a 34px safe-area inset (`app/tests/phone.spec.ts`, the new shutter case) showed the problem. At 292px the shutter's bottom edge still reached under one pixel into the bar's top edge. The original 356px literal had never been checked to the pixel, at a bar height nobody had varied. `CaptureScreen.css`'s budget is now 298px. That closes the measured gap and adds 1px of margin against subpixel rounding. Three heights confirm it is clear.
 
-**A property fails in one place, not three.** Staying wrong is now visible in one place instead of hiding in three. `Pricing.css`'s ship bar hard-codes the same `calc(64px + env(safe-area-inset-bottom))` a fourth time, in its own toast-clearance calc. It is a candidate to read `--bn-tabbar-h` too. That file is outside this change's scope. It is named here so the next session reads this entry before it adds a fifth copy.
+**A property fails in one place, not three.** Staying wrong is now visible in one place instead of hiding in three. `Pricing.css`'s `.pricing-bar` reads `--bn-tabbar-h`. Its toast clearance, `body:has(.pricing-bar) .bn-toasts`, still hard-codes the same `calc(64px + env(safe-area-inset-bottom))`. It is a candidate to read `--bn-tabbar-h` too. It is named here so the next session reads this entry before it adds another copy.
 
 **Why this is its own entry, not an amendment to D117.** The layout primitive, `--bn-tabbar-h` with CaptureScreen's stage budget reading it, is a fact about the shell's own chrome. D117's "What is NOT decided here" leaves that outside its scope. The sweep change that this bug's guard also required is a fact about the sweep. A covered control's centre now fails on its own. That change is recorded as an amendment to D117, beside the entry that documents `owns()`'s three forgiving clauses.
 
@@ -20,4 +20,4 @@ The same calc was already written twice in `App.css`: once for `.bn-shell-main`'
 
 ### Not mechanized
 
-**Whether a future consumer of the tab bar's height reads `--bn-tabbar-h`, rather than writing a fifth literal.** `Pricing.css`'s own copy is named above and not fixed here, because touching it is outside this change's scope. Nothing stops a sixth copy from being written the same way the third one was.
+**Whether a future consumer of the tab bar's height reads `--bn-tabbar-h`, rather than writing another literal.** The `Pricing.css` toast clearance is such a copy. Nothing stops another from being written the same way the third one was.

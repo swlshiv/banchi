@@ -75,7 +75,7 @@ DECISION_SPEC = IndexSpec("decisions_corpus.py", "docs/decisions", "CLAUDE.md",
 # heading may or may not carry the word) OR `## DEBT-<slug> — Title` (still unclaimed). The
 # captured group never includes the literal `DEBT`, so the index line always PREFIXES it —
 # `DEBT` + a number = `DEBT<n>`, `DEBT` + a slug = `DEBT-<slug>` — matching every line
-# `docs/debts/`'s own index already carries (`DEBT1  The reverse direction...`).
+# `docs/debts/`'s own index already carries (`DEBT2  The map's reach`).
 DEBT_HEADING_RE = re.compile(r"^##\s+(?:DEBT)?([1-9][0-9]{0,2}|-[a-z][a-z0-9]*(?:-[a-z0-9]+)+)"
                              r"\s*[—-]\s*(.+)$")
 DEBT_LINE_RE = re.compile(r"^DEBT(?:[1-9][0-9]{0,2}|-[a-z][a-z0-9]*(?:-[a-z0-9]+)+)\s")
