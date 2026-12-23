@@ -4206,6 +4206,8 @@ function PullStage({
   const openBuyers = walkedGroups.filter((group) => group.orders.some((one) => shownKeys.has(one.key))).length
   const walkDone = walkedGroups.length > 0 && walkedGroups.every((group) => walkableOf(group).length === 0)
   const doneSay = walkDone ? buyerDoneSay(walkedGroups.flatMap((group) => group.orders)) : null
+  /* Nothing to ship, so no tick and no press to Shipping. */
+  const doneCanceled = walkDone && allCanceled(walkedGroups.flatMap((group) => group.orders))
   /* A walk over shipped orders alone says no to-pick count: "0 to pick" over rows to pick is untrue.
      Read off the walked orders, never the walked buyers: the buyer on show may walk none. */
   const saysToPick = shownKeys.size === 0 || openShownKeys.size > 0
@@ -4251,14 +4253,16 @@ function PullStage({
         </p>
       )}
       {doneSay !== null ? (
-        <div className="orders-walk-done">
+        <div className={doneCanceled ? 'orders-walk-done is-canceled' : 'orders-walk-done'}>
           <p>
-            <Icon name="check" size={16} /> {doneSay}
+            {doneCanceled ? null : <Icon name="check" size={16} />} {doneSay}
           </p>
-          <a className="bn-btn bn-btn-primary" href="#/shipping">
-            <Icon name="truck" size={16} />
-            Go to Shipping
-          </a>
+          {doneCanceled ? null : (
+            <a className="bn-btn bn-btn-primary" href="#/shipping">
+              <Icon name="truck" size={16} />
+              Go to Shipping
+            </a>
+          )}
         </div>
       ) : (
         <>
@@ -4577,21 +4581,26 @@ function ManagePanel({
 /* ================================================================== a buyer, in the list */
 
 
-/** What a walk with no open order left reads, over the walked buyers' orders. "All N Sold" only where N is above zero:
- *  a buyer whose orders were all canceled sold nothing, and "All 0 Sold" says the opposite of why
- *  the walk is empty. With nothing recorded, "Shipped" reads only when an order is terminal and
- *  not canceled (the feed shipped it, nothing was recorded here); otherwise the orders were stood
- *  down (`not_shipping`) and nothing shipped, so it reads "Not Shipping". `status` is the feed's
- *  own word, as `store/orders.py`'s `is_canceled_status` spells canceled; `terminal` is
- *  `is_terminal_status`. */
+/** Every one of these orders was canceled, so none of them has anything to ship. */
+function allCanceled(orders: BuyerGroup['orders']): boolean {
+  return orders.length > 0 && orders.every((one) => isCanceled(one.status))
+}
+
+/** What a walk with no open order left reads, over the walked buyers' orders. All canceled is asked
+ *  first: a copy sold before the cancel is named beside it, never read as "All N Sold", which
+ *  invites shipping it. "All N Sold" only where N is above zero. With nothing recorded, "Shipped"
+ *  reads only when an order is terminal and not canceled (the feed shipped it, nothing was recorded
+ *  here); otherwise the orders were stood down (`not_shipping`) and nothing shipped, so it reads
+ *  "Not Shipping". `status` is the feed's own word, as `store/orders.py`'s `is_canceled_status`
+ *  spells canceled; `terminal` is `is_terminal_status`. */
 function buyerDoneSay(orders: BuyerGroup['orders']): string {
   const sold = orders.reduce((sum, one) => sum + one.recorded, 0)
-  if (sold > 0) return `All ${sold} Sold`
-  const canceled = (one: BuyerGroup['orders'][number]) => isCanceled(one.status)
-  if (orders.length > 0 && orders.every(canceled)) {
-    return orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
+  if (allCanceled(orders)) {
+    const said = orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
+    return sold > 0 ? `${said}, ${sold} Already Sold` : said
   }
-  if (orders.some((one) => one.terminal && !canceled(one))) return 'Shipped'
+  if (sold > 0) return `All ${sold} Sold`
+  if (orders.some((one) => one.terminal && !isCanceled(one.status))) return 'Shipped'
   return 'Not Shipping'
 }
 
@@ -4693,6 +4702,8 @@ function statusWords(status: Status, group: BuyerGroup, answers: ReadonlyMap<str
 function statusPill(status: Status, group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>) {
   /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. */
   if (isShippedOnly(group)) return SHIPPED_PILL
+  /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
+  if (status === 'done' && allCanceled(group.orders)) return CANCELED_PILL
   const label = statusWords(status, group, answers)
   const flagged = statusOrdersOf(group).flatMap((order) => (answers.get(order.key)?.lines ?? []).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
   const sealedOnly = flagged.some((reason) => reason === 'not_a_single') && !flagged.some((reason) => reason === 'sku_unseen' || reason === 'sku_unknown')

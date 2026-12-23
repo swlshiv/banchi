@@ -1224,9 +1224,17 @@ test('a copy sold at stop A leaves stop B\'s line and chip unpicked: a sale coun
 /** The lone shipped buyer (no open sibling), with one of its four copies already sold. A shipped
  *  order that still owes copies is under Done, not under Open (D063), and is walkable from there. So
  *  the case checks that the default list has no buyer, then opens the buyer's row under Done. */
-async function openLoneShipped(page: Page, plan?: WalkPlan): Promise<void> {
+async function openLoneShipped(page: Page, plan?: WalkPlan, shipped = 1): Promise<void> {
   const gone = new Set(['3/21'])
-  await open(page, { plan: plan ?? shippedPlan(gone, 2, 1), orders: payloadOf([shippedOrder(1)], [shippedResolved(1)]), cards: shippedCards(gone) })
+  const orders = [shippedOrder(1)]
+  const answers = [shippedResolved(1)]
+  if (shipped === 2) {
+    const number = 'ORD-SHIPPED-2'
+    const key = `TCGplayer:${number}`
+    orders.push({ ...shippedOrder(1), key, number })
+    answers.push({ ...shippedResolved(1), key, number, lines: shippedResolved(1).lines.map((one) => ({ ...one, order: number, order_key: key })) })
+  }
+  await open(page, { plan: plan ?? shippedPlan(gone, 2, 1), orders: payloadOf(orders, answers), cards: shippedCards(gone) })
   const row = page.locator('.orders-index-row', { hasText: 'Ada Lovelace' })
   /* The empty title is drawn only once the ledger is read, so the absence below is a loaded view's. */
   await expect(page.getByText('Nothing is owed'), 'Open, the default filter, shows no buyer').toBeVisible()
@@ -1271,14 +1279,18 @@ test('a shipped order with unmarked cards reads "Shipped" and "not marked sold",
   await expect(sheet.locator('.orders-line-remaining'), 'the line\'s figure').toHaveText('3 not marked sold')
 })
 
-test('a shipped walk with no card in a box says one sentence and offers no Fold', async ({ page }) => {
-  await setViewport(page, DESK)
-  await openLoneShipped(page, walkPlanOf([]))
-  const empty = page.locator('.orders-walk-empty')
-  await expect(empty, 'the walk has landed empty, and says why in the shipped words').toHaveText('No unmarked card on these shipped orders is in a box.')
-  await expect(page.getByText('No unmarked card on these shipped orders is in a box.'), 'said once').toHaveCount(1)
-  await expect(page.locator('.orders-walk-tools').getByRole('button', { name: /Sections?$/ }), 'no section, so no Fold').toHaveCount(0)
-})
+for (const shipped of [1, 2]) {
+  const title = shipped === 1 ? 'a shipped walk with no card in a box says one sentence and offers no Fold' : 'an empty walk of two shipped orders speaks of two'
+  const said = `No unmarked card on ${shipped === 1 ? 'this shipped order' : 'these shipped orders'} is in a box.`
+  test(title, async ({ page }) => {
+    await setViewport(page, DESK)
+    await openLoneShipped(page, walkPlanOf([]), shipped)
+    const empty = page.locator('.orders-walk-empty')
+    await expect(empty, 'the walk has landed empty, and says why in the shipped words').toHaveText(said)
+    await expect(page.getByText(said), 'said once').toHaveCount(1)
+    await expect(page.locator('.orders-walk-tools').getByRole('button', { name: /Sections?$/ }), 'no section, so no Fold').toHaveCount(0)
+  })
+}
 
 /* ---------------------------------------------------------------- 3. the head keeps the card it stands on after a sale */
 
