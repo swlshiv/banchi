@@ -108,7 +108,12 @@ deleted to lower a price, and the quantity is not a variable.
   records each move (`pipeline/sendguard.py:live_moves`). Round 8 added three rules. A move
   under the store's floor is refused and never offered back. A move carries its count of live
   copies, and a count that is not TCGplayer's is refused. A live row with copies and no price
-  is a move too. Moves to more than one price are listed card by card before the press.
+  is a move too. Every live price the press changes is listed card by card before the press, in a list
+  that opens under the button: each listed card's suggested or typed price, and each live copy that moves.
+- **A live listing's suggestion sits on its card's one row.** A card with a run row and nothing left to
+  add keeps that row, and takes the listing's group, price now, suggestion and tick. A card with copies to
+  add, whose own price would move nothing, takes the suggestion with a tick too. A suggestion the owner
+  keeps is saved as the card's price before the send, so the new copies and the live copies carry it.
 - **The live price the screen shows (round 7).** The worklist reads what TCGplayer holds off
   the newest live export on disk. Every send and every check writes one. A price change and a
   move are named against it. A refusal carries each refused row as data, so the card says

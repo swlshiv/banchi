@@ -430,7 +430,7 @@ function OwedTakeOffsLine({
       action={
         <>
           <Button variant="quiet" size="sm" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
-            {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the moves list's does. */}
+            {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the price list's does. */}
             <span className="send-toggle">
               <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${cards}`}</span>
               <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${cards}`}</span>
@@ -479,7 +479,7 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
 
 /** KEPT SUGGESTIONS THE PRESS CHANGED, on one compact line: a price that moved a few cents since the person loaded the list
  *  (sent at the fresh one), and a suggestion left out because it changed further or is gone. The sentence counts and the fold
- *  names (`MovesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
+ *  names (`PricesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
  *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both kinds of left-out row: a
  *  Needs-you row is unticked, a Suggested row is ticked again by default at its new price. */
 function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
@@ -530,7 +530,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
       title={`${said.join(' and ')}. Their prices changed ${since}.`}
       action={
         <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} aria-controls={listId} words="word-only-control">
-          {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the moves list's does. */}
+          {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the price list's does. */}
           <span className="send-toggle">
             <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${cards}`}</span>
             <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${cards}`}</span>
@@ -741,36 +741,98 @@ function ResendPrices({
   )
 }
 
-/** EVERY LIVE COPY A PRESS MOVES, BEFORE THE PRESS, when they move to more than one price (the
- *  owner's ruling names the copies AND their price; round 8, R7-2). One price fits the button's
- *  own words; more than one is listed here, card by card, the way the guard's trims are listed
- *  after a press. */
-function MovesList({ moves }: { readonly moves: readonly LiveMove[] }) {
+/** The name and set a price line is told apart by: two printings of one card share a name. */
+export type PriceCards = ReadonlyMap<string, { readonly name: string; readonly set: string }>
+
+/** EVERY LIVE PRICE A PRESS CHANGES, BEFORE THE PRESS (D273): each listed card's suggested or typed price,
+ *  and each card whose new copies move its live ones. One line that is always there, so no tick adds or
+ *  removes one. `pending` holds its room, empty, while the worklist loads. The lines are drawn only while the
+ *  list is open: a closed list of hundreds would redraw on every tick. */
+export function PricesList({
+  prices,
+  moves,
+  cards,
+  pending = false,
+}: {
+  readonly prices: readonly PriceChange[]
+  readonly moves: readonly LiveMove[]
+  readonly cards: PriceCards
+  readonly pending?: boolean
+}) {
   const [open, setOpen] = useState(false)
-  if (new Set(moves.map((move) => Number(move.price))).size < 2) return null
-  const total = count(moves.reduce((sum, move) => sum + move.copies, 0), 'Live Copy', 'Live Copies')
+  const listId = useId()
+  const none = prices.length === 0 && moves.length === 0
+  const off = none || pending
+  const shown = open && !off
+  const card = (sku: string, name?: string) => (
+    <span className="send-name" data-typed>
+      {cards.get(sku)?.name || name || sku}
+      <span className="send-owed-set">{cards.get(sku)?.set}</span>
+    </span>
+  )
+  const price = (value: string | null) => (value === null ? 'no price' : <Money value={Number(value)} />)
   return (
-    <Notice tone="info" compact className="send-moves send-live-moves" title="Live copies this press moves to their new price.">
-      <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
-        {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES: "Show" and "Hide" differ in width, so a panel title beside it could wrap
-            in one state and not the other, and the bar would change height as the list opened. The other state is a hidden span. */}
-        <span className="send-toggle">
-          <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${total}`}</span>
-          <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${total}`}</span>
-        </span>
-      </Button>
-      <ul className="send-names" hidden={!open}>
-        {moves.map((move) => (
-          <li key={move.sku}>
-            <span className="send-name">{move.name || move.sku}</span>
-            <span className="send-figure">
-              {`${count(move.copies, 'live copy', 'live copies')}, `}
-              {move.was === null ? 'no price' : <Money value={Number(move.was)} />}
-              {' to '}
-              <Money value={Number(move.price)} />
-            </span>
+    <Notice
+      tone="info"
+      compact
+      className={`send-moves send-live-moves send-prices${pending ? ' send-prices-pending' : ''}`}
+      title={off && !pending ? 'This press changes no live price.' : 'Live prices this press changes.'}
+      action={
+        <Button
+          variant="quiet"
+          icon={shown ? 'chevronUp' : 'chevronDown'}
+          onClick={() => setOpen((on) => !on)}
+          aria-expanded={shown}
+          aria-controls={listId}
+          disabled={off}
+          data-off={off ? 'true' : undefined}
+          words="word-only-control"
+        >
+          {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES: "Show" and "Hide" differ in width, so the sentence beside it could
+              wrap in one state and not the other, and the bar would change height as the list opened. */}
+          <span className="send-toggle">
+            <span aria-hidden={shown ? undefined : 'true'} data-hidden={shown ? undefined : 'true'}>Hide Every Price</span>
+            <span aria-hidden={shown ? 'true' : undefined} data-hidden={shown ? 'true' : undefined}>Show Every Price</span>
+          </span>
+        </Button>
+      }
+    >
+      <ul className="send-names" id={listId} hidden={!shown}>
+        {!shown || prices.length === 0 ? null : (
+          <li className="send-more">
+            Price changes <Count value={prices.length} />
           </li>
-        ))}
+        )}
+        {!shown
+          ? null
+          : prices.map((change) => (
+              <li key={`price-${change.sku}`}>
+                {card(change.sku)}
+                <span className="send-figure">
+                  {price(change.was)}
+                  {' to '}
+                  <Money value={Number(change.price)} />
+                </span>
+              </li>
+            ))}
+        {!shown || moves.length === 0 ? null : (
+          <li className="send-more">
+            Live copies that move <Count value={moves.reduce((sum, move) => sum + move.copies, 0)} />
+          </li>
+        )}
+        {!shown
+          ? null
+          : moves.map((move) => (
+              <li key={`move-${move.sku}`}>
+                {card(move.sku, move.name)}
+                <span className="send-figure">
+                  {`${count(move.copies, 'live copy', 'live copies')}, `}
+                  {price(move.was)}
+                  {' to '}
+                  <Money value={Number(move.price)} />
+                </span>
+              </li>
+            ))}
       </ul>
     </Notice>
   )
@@ -1089,6 +1151,8 @@ export function SendCard({
   units,
   listed = [],
   liveMoves = [],
+  cards,
+  onBeforePress,
   settled,
   saveFailed,
   saveUnconfirmed,
@@ -1115,6 +1179,10 @@ export function SendCard({
    *  round 7), off the same fresh read. The button names them, and the server refuses a move it
    *  was not told of. */
   readonly liveMoves?: readonly LiveMove[]
+  /** The names and sets the list of changed prices draws. */
+  readonly cards: PriceCards
+  /** Runs as a press of the whole list begins, before it waits for the save: what it writes is sent. */
+  readonly onBeforePress?: () => void
   /** True when every price typed on the screen is saved. A press waits for it. */
   readonly settled: boolean
   /** True when the last save failed. A press refuses rather than sending old prices. */
@@ -1255,6 +1323,7 @@ export function SendCard({
   }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, liveMoves, confirmed, onSent])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
+    if (rows === null) onBeforePress?.()
     setOnly(rows)
     setIntent(next)
     setFailure(null)
@@ -1367,7 +1436,7 @@ export function SendCard({
                "Send 1 copy, 2 live copies move to $19.99". */
             (
               <>
-                {`Send ${pressCarries(skus, copies ?? 0, priceChanges.length)}, `}
+                {`Send ${pressCarries(skus, copies ?? 0, priceChanges.length + listed.length)}, `}
                 <MovesPhrase moves={liveMoves} />
               </>
             )
@@ -1454,7 +1523,7 @@ export function SendCard({
           variant="primary"
           size="lg"
           icon="send"
-          className="pricing-emit send-press"
+          className="pricing-emit send-press send-press-wide"
           busy={phase === 'sending' || phase === 'waiting' || running}
           disabled={busy || empty || incomplete || unread}
           aria-describedby={[incomplete ? whyId : null, unread ? unreadId : null].filter(Boolean).join(' ') || undefined}
@@ -1548,7 +1617,7 @@ export function SendCard({
 
       {sent !== null && sent.kind === 'download' ? <TookOff taken={sent.taken_off} download /> : null}
 
-      <MovesList moves={liveMoves} />
+      <PricesList prices={[...priceChanges, ...listed]} moves={liveMoves} cards={cards} />
 
       {offered.length > 0 ? (
         <ResendPrices rows={offered} busy={busy} held={unread} onSend={() => resend(offered)} />
