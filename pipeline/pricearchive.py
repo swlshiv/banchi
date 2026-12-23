@@ -334,6 +334,11 @@ class UnresolvedLedgerName(ValueError):
     ledger-only subject exactly as it does to a live fetch."""
 
 
+class UnknownLedgerGroup(UnresolvedLedgerName):
+    """No set in the list handed over prefixes the name. It is the one refusal of a name that a
+    saved list, standing in for a list the catalog did not send, can cause."""
+
+
 def _longest_group_prefix(remainder: str, groups: Dict[str, dict]) -> Optional[Tuple[str, str]]:
     """The longest prefix of `remainder` that, followed by `": "`, names a real group in
     `groups` (`pipeline/pricehistory.py:Market.groups`'s own return shape — keyed by
@@ -426,7 +431,7 @@ def parse_ledger_name(name: str, groups: Dict[str, dict]) -> dict:
     line = line.strip()
     match = _longest_group_prefix(remainder, groups)
     if match is None:
-        raise UnresolvedLedgerName(
+        raise UnknownLedgerGroup(
             f"No group tcgcsv lists for {line!r} prefixes {remainder!r} — either the "
             "mirror does not carry that set or this name is not shaped like a real export"
         )
@@ -458,7 +463,9 @@ def _ledger_export_rows(
     BOTH DIRECTIONS, PER `CLAUDE.md`. `refusals` names, by SKU, every one of `skus` that
     could not be resolved and why — no name, a name that does not fit the grammar, or a
     product line/group the catalog mirror does not carry. Never dropped, never resolved on
-    a partial match.
+    a partial match. A set that only a saved list lacks, served because the refresh failed, is
+    not "not carried": the refusal says so and holds that failure's own text, so a lost call
+    there reads as one (`pipeline/pricehistory.py` `lost_call`).
 
     ONE `Market.groups` CALL PER DISTINCT PRODUCT LINE SEEN, NEVER PER SKU — `Market.groups`
     is already a cached, whole-category read; asking it once per line and reusing the
@@ -478,6 +485,7 @@ def _ledger_export_rows(
     refusals: Dict[str, str] = {}
     groups_by_line: Dict[str, Optional[Dict[str, dict]]] = {}
     unanswered: Dict[str, str] = {}  # product line -> the network text its lookup failed with
+    stale: Dict[str, str] = {}  # product line -> why its set list is the saved one
 
     for sku, name in candidates.items():
         if not name:
@@ -499,6 +507,9 @@ def _ledger_export_rows(
                 groups_by_line[product_line] = None
                 if any(signature in str(exc) for signature in pricehistory.NETWORK_SIGNATURES):
                     unanswered[product_line] = str(exc)
+            else:
+                stale_why = getattr(market, "groups_stale_why", None)  # a stand-in may have none
+                stale[product_line] = stale_why(category_id) if stale_why else ""
         groups = groups_by_line[product_line]
         if groups is None:
             why = unanswered.get(product_line)
@@ -510,7 +521,11 @@ def _ledger_export_rows(
         try:
             row = parse_ledger_name(name, groups)
         except UnresolvedLedgerName as exc:
-            refusals[sku] = str(exc)
+            why = stale.get(product_line) if isinstance(exc, UnknownLedgerGroup) else ""
+            refusals[sku] = (
+                f"the catalog did not answer with a new set list, and the saved {product_line!r} "
+                f"list does not hold the set of {name!r}: {why}" if why else str(exc)
+            )
             continue
         row[tcgcsv.SKU_COLUMN] = sku
         rows[sku] = row

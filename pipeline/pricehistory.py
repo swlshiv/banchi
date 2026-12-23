@@ -1185,6 +1185,8 @@ class Market:
         # `_attempted`'s latch once `OFFLINE_WAIT_SECONDS` has passed, so a stale catalogue
         # list is asked for again after an outage and not only after a restart.
         self._stale_since: Dict[str, float] = {}
+        # `slug -> the refusal that failed refresh raised`, so a reader can tell a lost call from a 403.
+        self._stale_why: Dict[str, str] = {}
 
     # ------------------------------------------------------------------------ caching
 
@@ -1273,9 +1275,10 @@ class Market:
         self.requests += 1
         try:
             payload = self._fetch(url)
-        except PriceHistoryError:
+        except PriceHistoryError as exc:
             if stale is not None:
                 self._stale_since[slug] = self._now()
+                self._stale_why[slug] = str(exc)
                 return stale
             raise
         self._stale_since.pop(slug, None)
@@ -1292,6 +1295,12 @@ class Market:
         """True while `slug`'s last refresh FAILED and `get` answered with the stale list. An
         answer built on it, a set it lacks, says nothing about the catalogue."""
         return slug in self._stale_since
+
+    def groups_stale_why(self, category_id: int) -> str:
+        """The failed refresh's own refusal while this category's saved set list stands in for a
+        new one (`serving_stale`), else an empty string."""
+        slug = f"tcgcsv/{int(category_id)}/groups"
+        return self._stale_why[slug] if self.serving_stale(slug) else ""
 
     # -------------------------------------------------------------------- the catalog
 

@@ -73,12 +73,18 @@ with its log as `say`, once per US Central day. It notes this command's exit 1 a
 
 WHEN A `--write` PASS ENDS 1. The rule is written here only: the job and the records point here.
 Every bucket already written stays. The pass ends 1 in three cases.
-- The store could not be read.
-- The pass stopped early. It stops at an HTTP 403 before any answer, at an HTTP 403 after its one
-  back-off, at a failed batch that holds a lost call, and at the third failed batch in a row
+- The store could not be read or written.
+- The pass stopped early. It stops at an HTTP 403 in a batch when no batch so far, that one
+  included, read a SKU whole or read a bucket. It stops at an HTTP 403 after its one back-off, at a
+  failed batch that holds a lost call, and at the third failed batch in a row
   (`pipeline.pricearchive.REFUSED_BATCHES_TO_STOP`).
 - The pass reached its end, but a call was lost or a batch failed on the way. A lost catalog lookup
-  for a sold SKU counts, also when no SKU is left to read. D231 names the lookups that do not count.
+  for a sold SKU counts, also when no SKU is left to read. So does a saved set list that lacks the
+  set of a sold SKU, when the call for a new list was lost. D231 names the lookups that do not count.
+
+A 403 on the catalog lookup that names a sold SKU, before the first batch, does not stop the pass
+and does not make it end 1. In a batch, a 403 counts the same from the price-history service and
+from the catalog lookup for a card's product.
 
 A LOST CALL is one the network layer gives up on: it got no answer, or an HTTP status that a second
 ask can change (`pipeline.pricehistory.LOST_CALL_MESSAGES`).
@@ -93,6 +99,8 @@ a good pass.
 
 from __future__ import annotations
 
+import functools
+import sqlite3
 import time
 from collections import Counter
 from typing import Dict, List
@@ -156,21 +164,41 @@ def _format_window(seconds: int) -> str:
     return f"{seconds // 60} minute(s)"
 
 
-def _read_archive(say):
+# What a store that cannot be read or written raises: the store's own refusals, and sqlite's. A
+# file that is no database raises at the open, a damaged page at whichever later read meets it.
+_STORE_FAULTS = (files.StoreError, sqlite3.Error, OSError)
+
+
+def _say_store_fault(exc: Exception, say) -> int:
+    say(f"the store could not be read or written: {exc}")
+    return 1
+
+
+def _ends_on_store_fault(press):
+    """A press that meets a store fault says so in one line and ends 1."""
+
+    @functools.wraps(press)
+    def guarded(args, say) -> int:
+        try:
+            return press(args, say)
+        except _STORE_FAULTS as exc:
+            return _say_store_fault(exc, say)
+
+    return guarded
+
+
+def _read_store(say):
+    """One snapshot of the store, or None once it has said why there is none."""
     try:
-        return Store().read().archive
-    except (files.StoreError, OSError, ValueError, TypeError) as exc:
-        say(f"the store could not be read: {exc}")
+        return Store().read()
+    except (*_STORE_FAULTS, ValueError, TypeError) as exc:
+        _say_store_fault(exc, say)
         return None
 
 
-def _preview(rows: Dict[str, dict], ranges, say) -> int:
-    """No network call. Names the subjects, the ranges, and what the archive already holds
-    for them — the shape every other free press in this repo previews with."""
-    current = _read_archive(say)
-    if current is None:
-        return 1
-
+def _preview(rows: Dict[str, dict], ranges, current, say) -> int:
+    """No network call. Names the subjects, the ranges, and what the archive (`current`)
+    already holds for them — the shape every other free press in this repo previews with."""
     index = archive_walk.freshness_index(current.entries.values())
     now = int(time.time())
     ttl = archive_walk.RESUME_TTL_SECONDS
@@ -191,7 +219,13 @@ def _preview(rows: Dict[str, dict], ranges, say) -> int:
     return 0
 
 
+@_ends_on_store_fault
 def _sweep(args, say) -> int:
+    # One read of the store serves the whole pass up to the review queue: every write below opens
+    # its own transaction.
+    snapshot = _read_store(say)
+    if snapshot is None:
+        return 1
     # Built before the subject list, not only before a `--write` pass — resolving a sealed
     # SKU's own SET NAME (D231) needs
     # `Market.category_id`/`.groups`,
@@ -209,11 +243,12 @@ def _sweep(args, say) -> int:
     ledger_refusals: Dict[str, str] = {}
     fallback_rows: Dict[str, dict] = {}
     # Read once: the catalog tail, `resolve_by_sku` and every chunk's `sweep` share it.
-    export_index = archive_walk.merged_export_rows_by_sku()
+    export_index = archive_walk.merged_export_rows_by_sku(snapshot)
     rows = archive_walk.rows_from_store(
-        market=market, refusals=ledger_refusals, fallback_rows=fallback_rows,
+        snapshot, market=market, refusals=ledger_refusals, fallback_rows=fallback_rows,
         include_catalog=True, export_rows=export_index,
     )
+    current = snapshot.archive
     ranges = pricehistory.RANGES
     if ledger_refusals:
         say(f"{len(ledger_refusals)} order-ledger sku(s) could not be resolved to a "
@@ -239,11 +274,8 @@ def _sweep(args, say) -> int:
         "(the catalog share is capped per pass)")
 
     if not args.write:
-        return _preview(rows, ranges, say)
+        return _preview(rows, ranges, current, say)
 
-    current = _read_archive(say)
-    if current is None:
-        return 1
     attempts_path = archive_walk.attempts_file()
     attempts = archive_walk.load_attempts(attempts_path)
 
@@ -307,8 +339,9 @@ def _sweep(args, say) -> int:
         # before getting others blocked is not told two different stories about the same
         # pass.
         this_chunk_answered = len(chunk) - len(refusals)
-        # A SKU read in part is refused too, so a bucket is its own proof the host answered.
-        had_signal = answered_so_far > 0 or this_chunk_answered > 0 or bool(buckets)
+        # A SKU read in part is refused too, so a bucket, of this batch or an earlier one, is its
+        # own proof the host answered.
+        had_signal = answered_so_far > 0 or this_chunk_answered > 0 or total_buckets + len(buckets) > 0
         refusals, blocked_count = archive_walk.classify_refusals(
             refusals, had_earlier_success=had_signal
         )
@@ -346,9 +379,9 @@ def _sweep(args, say) -> int:
                    answered=t["answered"], refused=t["refused"])
             for r, t in totals.items()
         ]
-        with Store().write() as snapshot:
-            snapshot.archive.upsert(buckets)
-            snapshot.archive.record_pass(commit_sources)
+        with Store().write() as writable:
+            writable.archive.upsert(buckets)
+            writable.archive.record_pass(commit_sources)
 
         say(f"  [{i}/{len(chunks)}] {len(chunk)} sku(s) read -> {len(buckets)} bucket(s), "
             f"{len(refusals)} refused  ({done}/{len(needed)} done)")
@@ -483,11 +516,13 @@ def _sweep(args, say) -> int:
     return 1 if stopped_early or outage else 0
 
 
+@_ends_on_store_fault
 def _show(args, say) -> int:
-    current = _read_archive(say)
-    if current is None:
+    snapshot = _read_store(say)
+    if snapshot is None:
         return 1
 
+    current = snapshot.archive
     entries = dict(current.entries)
     sources = current.sources_payload()
     say(f"{len(entries)} bucket(s) archived, over {len(sources)} range(s) last swept")
