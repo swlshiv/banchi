@@ -672,12 +672,12 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .dfitwrap .dsizer { display: block; position: relative; overflow: hidden; }
 /* .dcue is the cue that more lies below: a picture that scrolls has it, and so does the overview rail on the wide layout. */
 .dfitwrap .dtop, .dcue { display: none; }
-/* macOS draws a `scrollbar-width` bar over the content with no gutter, so a press on it would count as a press on the picture. A styled bar takes 8px of its own. */
+/* macOS draws a `scrollbar-width` bar over the content with no gutter, so a press on it would count as a press on the picture. A styled bar takes 8px of its own, at the side of a box that scrolls and at the foot of one that slides. */
 .dfitwrap.scroll { overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
-.dfitwrap.scroll::-webkit-scrollbar { width: 8px; }
-.dfitwrap.scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--pic-cue) 55%, #fff); border-radius: 4px; }
-@media (forced-colors: active) { .dfitwrap.scroll::-webkit-scrollbar-thumb { background: CanvasText; } }
-@supports not selector(::-webkit-scrollbar) { .dfitwrap.scroll { scrollbar-width: thin; } }
+.dfitwrap.scroll::-webkit-scrollbar, .dfitwrap.slide::-webkit-scrollbar { width: 8px; height: 8px; }
+.dfitwrap.scroll::-webkit-scrollbar-thumb, .dfitwrap.slide::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--pic-cue) 55%, #fff); border-radius: 4px; }
+@media (forced-colors: active) { .dfitwrap.scroll::-webkit-scrollbar-thumb, .dfitwrap.slide::-webkit-scrollbar-thumb { background: CanvasText; } }
+@supports not selector(::-webkit-scrollbar) { .dfitwrap.scroll, .dfitwrap.slide { scrollbar-width: thin; } }
 .dfitwrap.scroll .dtop { display: block; position: sticky; top: 0; z-index: 1; height: 12px; margin-bottom: -12px; background: linear-gradient(rgb(22 27 34 / 0.28), rgb(22 27 34 / 0)); opacity: 0; pointer-events: none; }
 .dfitwrap.scroll.scrolled .dtop { opacity: 1; }
 .scroll .dcue { display: flex; position: sticky; bottom: 0; z-index: 1; height: 40px; margin-top: -40px; align-items: flex-end; justify-content: center; padding-bottom: 8px; background: linear-gradient(rgb(22 27 34 / 0), rgb(22 27 34 / 0.28)); pointer-events: none; }
@@ -690,6 +690,14 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .rail.spent { visibility: hidden; }
 }
 .dcue .dmore { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--pic-cue); color: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--on-pic-cue); font: 600 12px/1 var(--body); white-space: nowrap; }
+/* A wide picture on a phone keeps reading size and slides sideways in its box (fitFrame, READING). */
+.dfitwrap.slide, .dfitwrap.scroll.slide { overflow-x: auto; overscroll-behavior-x: contain; }
+.dfitwrap.slide:not(.scroll) { overflow-y: hidden; }
+/* A 28px fade at the right edge while more lies there. The mask reaches 2px past the box, so the picked card's ring stays. */
+.dfitwrap.slide:not(.at-right) { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 30px), transparent calc(100% - 2px)) -2px -2px / calc(100% + 4px) calc(100% + 4px) no-repeat no-clip; mask: linear-gradient(90deg, #000 calc(100% - 30px), transparent calc(100% - 2px)) -2px -2px / calc(100% + 4px) calc(100% + 4px) no-repeat no-clip; }
+/* The top shade and the More cue stay in view while the picture slides. */
+.dfitwrap.slide .dtop, .dfitwrap.slide .dcue { left: 0; }
+.opt .opic .ofold { justify-self: center; font-size: 13.5px; color: var(--muted); }
 .samptag { padding: 0 8px; border-radius: 999px; background: var(--chip); color: var(--ink); font: 600 12px/22px var(--body); white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .dfitwrap.scroll .dcue, .dfitwrap.scroll .dtop { transition: opacity 150ms linear; } }
 .dsheet { position: fixed; inset: 0; z-index: 20; background: var(--ground); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -2291,9 +2299,13 @@ function optPic(it, o, dif) {
   if (!has && !it.look) return h("span", { class: "opic" });
   if (!has) return h("p", { class: "stake due dwarn", role: "status" }, glyph("due"), h("span", {}, "No picture for this option. Ask the session for one design per option."));
   const open = (e) => { e.preventDefault(); e.stopPropagation(); openViewer(it, o); };
-  const pic = fitFrame(mine[0].slug, o.label, true, mine[0].focus, 1, mine[0].size, mine[0].drawn, null, stateOf(mine[0]), 480);
+  const pic = fitFrame(mine[0].slug, o.label, true, mine[0].focus, 1, mine[0].size, mine[0].drawn, null, stateOf(mine[0]), 480, mine[0].device);
   // A press on the scrollbar is no press on the picture. The click that follows it, wherever a drag ends, opens nothing and picks nothing.
-  const onBar = (e) => { const r = pic.getBoundingClientRect(); return pic.classList.contains("scroll") && e.clientX >= r.left + pic.clientLeft + pic.clientWidth && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+  const onBar = (e) => {
+    const r = pic.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+      && ((pic.classList.contains("scroll") && e.clientX >= r.left + pic.clientLeft + pic.clientWidth) || (pic.classList.contains("slide") && e.clientY >= r.top + pic.clientTop + pic.clientHeight));
+  };
   pic.addEventListener("pointerdown", (e) => {
     // Only the main button fires a click, so another button arms nothing.
     if (e.button !== 0 || !onBar(e)) return;
@@ -2969,7 +2981,7 @@ function buildCard(it) {
     h("button", { class: "btn alt", type: "button", id: "keptkeep-" + it.id, onclick: () => keepPick(it) }, it.kind === "task" ? "Keep it done" : "Keep my pick"), ...cardSend(it));
   if (it.kind === "decision") {
     // data-d names each option's pictures, so a pick keeps the frames already drawn (see syncOpts).
-    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "")).join("+")).join() : null });
+    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "") + "~" + (d.device || "")).join("+")).join() : null });
     (it.options || []).forEach((o) => opts.append(optCard(it, o, d.choice)));
     const rec = recLine(it);
     if (rec) put(rec);
@@ -5115,6 +5127,11 @@ const allDesigns = () => state.items.filter((it) => !isAnswered(it)).flatMap((it
 const MIN_PIC = 120; // a capped picture is never narrower than this, however tall the mockup
 const PHONE_H = 844; // a picture that scrolls draws as wide as a FIT_W x PHONE_H phone picture gets in its box
 const FIT_W = 390;
+const READING = 0.68; // below this scale a mockup's text cannot be read on a phone
+const onPhone = () => window.matchMedia("(max-width: 520px)").matches;
+// A two-screen device shows two halves, with the fold at half its drawn width.
+const twoScreen = (device) => /\bduo\b.*\b(open|unfolded)\b/i.test(String(device || ""));
+const crossesFold = (box, dw) => !box || (box.x < dw / 2 && box.x + box.w > dw / 2);
 // The smallest box that holds every box given, or null for none.
 const unionBox = (bs) => (bs.length ? bs.reduce((a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; }) : null);
 let FITS = [];
@@ -5130,7 +5147,7 @@ const fitScript = (focus) => '<script>(function(){var F=' + JSON.stringify(focus
 // `size` ({w, h}) is the declared size of what the card shows: the focused element, else the whole mockup. It holds the height until the mockup reports its own.
 // `drawn` is the width in mockup pixels the design is laid out at (default FIT_W). The frame has that width, and the scale is the width it has divided by it.
 // `head` (the viewer's) runs before each fit, and the same observer watches the viewer title, so a caption shown or hidden is fitted around.
-function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state, maxH) {
+function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state, maxH, device) {
   const DW = drawn > 0 ? drawn : FIT_W, key = slug + "|" + (focus || "") + (state ? "|" + state : "");
   const f = h("iframe", { class: "dframe dfit", title, sandbox: "allow-scripts" });
   f.srcdoc = withState(DESIGN_HTML[slug] || "<p style='font:15px system-ui;padding:20px'>This design is missing from the page.</p>", state) + LIGHT_SCRIPT + fitScript(focus);
@@ -5138,44 +5155,59 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
   // A capped picture draws in a sizer, so a taller one scrolls inside its box. Its wrap is no tab stop of its own; the button round it is.
   const sizer = maxH ? h("div", { class: "dsizer" }, f) : null;
   const wrap = h("div", { class: "dfitwrap" + (inert ? " inert" : ""), ...(maxH ? { tabindex: "-1", "aria-hidden": "true" } : {}) }, ...(maxH ? [h("div", { class: "dtop" }), sizer, scrollCue()] : [f]));
-  if (maxH) { f.inert = true; wrap.addEventListener("scroll", () => picEdges(wrap), { passive: true }); }
+  if (maxH) f.inert = true;
+  wrap.addEventListener("scroll", () => picEdges(wrap), { passive: true });
   let po;
   const fit = () => {
     if (head) head();
     const c = FIT[key], ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
     let box = focus ? (c && c.f) || (size ? { x: 0, y: 0, w: size.w, h: size.h } : null) : null;
+    // A two-screen shot on a phone card shows its part only when the part fits one half. Else the card says to open it, and draws the whole shot.
+    const crosses = !window.__noSlide && !!c && onPhone() && twoScreen(device) && crossesFold(box, DW);
+    const folded = !!maxH && crosses;
+    if (folded) box = null;
     // The viewer's Whole screen drops the part; a wipe gives both its pictures one box.
     if (wrap.pair) box = unionBox(wrap.pair.map((k) => FIT[k] && FIT[k].f).filter(Boolean));
     if (wrap.whole) box = null;
     const ht = c ? c.h : (!focus && size ? size.h : 200);
     const bw = box ? Math.max(box.w, 1) : DW;
     let sc = Math.min(maxScale || 1, ww / bw, maxH ? Math.max(maxH / Math.max(box ? box.h : ht, 1), MIN_PIC / bw) : Infinity);
+    // On a phone, a card picture drawn wider than a phone keeps reading size and slides, where its width alone would take it under. Height never decides this.
+    // The full-screen view of a shot the card says to open does the same, unless it shows the Whole screen.
+    // The design check sets __noSlide, which turns off this slide and the fold rule above, so its floor judges each part
+    // fitted to the card width, as a wide screen draws it. No reader's page sets it.
+    const slide = (maxH ? !window.__noSlide && !folded && DW > FIT_W && onPhone() : crosses && !wrap.whole) && ww / bw < READING;
+    if (slide) sc = READING;
     // A box more than 4 times as tall as it is wide would pass maxH. It keeps its scale and scrolls in a maxH box. A pass of 1px or less counts as fitting.
     const scroll = !!maxH && Math.ceil(Math.max(box ? box.h : ht, 1) * sc) > maxH + 1;
     if (maxH) wrap.classList.toggle("scroll", scroll);
+    wrap.classList.toggle("slide", slide);
+    if (!slide) wrap.scrollLeft = 0;
     const g = scroll && wrap.isConnected ? Math.max(wrap.offsetWidth - wrap.clientWidth - 2, 0) : 0; // the scrollbar's gutter, plus any border past 1px; the box grows by it so the scrollbar takes none of the picture's width
     // At the floor scale a tall picture is too narrow to read, so it widens to a phone picture's width. The column is floored, as clientWidth rounds up and the box would pass it.
-    const room = scroll && wrap.parentElement ? Math.max(Math.floor(wrap.parentElement.getBoundingClientRect().width) - 2 - g, 1) : Infinity;
-    if (scroll) sc = Math.min(maxScale || 1, room / bw, maxH * FIT_W / PHONE_H / bw);
+    const room = scroll && !slide && wrap.parentElement ? Math.max(Math.floor(wrap.parentElement.getBoundingClientRect().width) - 2 - g, 1) : Infinity;
+    if (scroll && !slide) sc = Math.min(maxScale || 1, room / bw, maxH * FIT_W / PHONE_H / bw);
     const pw = Math.min(Math.ceil(bw * sc), room); // ceil can pass the room by 1px from float error
+    let bar = 0; // the sideways scrollbar's height, which the box grows by
     if (maxH) {
-      wrap.style.width = pw + 2 + g + "px";
+      wrap.style.width = (slide ? ww + 2 : pw + 2 + g) + "px";
       sizer.style.width = pw + "px"; sizer.style.height = Math.ceil((box ? box.h : ht) * sc) + "px";
-      const o = wrap.closest(".opic"); if (o) picHint(o, scroll);
+      const o = wrap.closest(".opic"); if (o) { foldNote(o, folded); picHint(o); }
       if (!po && wrap.parentElement && window.ResizeObserver) { po = new ResizeObserver(fit); po.observe(wrap.parentElement); }
     }
+    if (slide && wrap.isConnected) bar = Math.max(wrap.offsetHeight - wrap.clientHeight - 2, 0);
     f.style.height = ht + "px";
     // The viewer centres a part narrower than its stage.
     const mid = box && !maxH ? Math.max((ww - box.w * sc) / 2, 0) : 0;
     f.style.transform = (box ? "translate(" + (mid - box.x * sc) + "px," + -box.y * sc + "px) " : "") + "scale(" + sc + ")";
     if (scroll) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = maxH + "px"; }
-    else if (c || !size) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = Math.min(maxH || Infinity, Math.ceil((box ? box.h : ht) * sc)) + "px"; }
+    else if (c || !size || slide) { wrap.style.aspectRatio = ""; wrap.style.maxHeight = ""; wrap.style.height = Math.min(maxH || Infinity, Math.ceil((box ? box.h : ht) * sc)) + bar + "px"; }
     else {
       // Declared size only: the height follows the width by aspect ratio, so the first paint is already the right height.
       const dw = focus ? size.w : DW;
       wrap.style.height = ""; wrap.style.aspectRatio = dw + " / " + size.h; wrap.style.maxHeight = Math.min(maxH || Infinity, Math.ceil(size.h * (maxScale || 1))) + "px";
     }
-    if (scroll) picEdges(wrap);
+    if (scroll || slide) picEdges(wrap);
   };
   wrap.fitKey = key;
   FITS.push({ f, key, fit });
@@ -5183,13 +5215,25 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
   fit(); return wrap;
 }
 const SCROLL_HINT = ". Arrow keys scroll its picture";
-// A picture that scrolls says so in its button's name. A repaint copies the plain name back, so it is set again.
-function picHint(o, on = !!o.querySelector(".dfitwrap.scroll")) { const l = (o.getAttribute("aria-label") || "").replace(SCROLL_HINT, "") + (on ? SCROLL_HINT : ""); if (l !== o.getAttribute("aria-label")) o.setAttribute("aria-label", l); }
+const FOLD_HINT = "Open to read across the fold";
+// A picture that scrolls or slides, or one to open to read, says so in its button's name. A repaint copies the plain name back, so it is set again.
+function picHint(o) {
+  const w = o.querySelector(".dfitwrap"), on = !!w && (w.classList.contains("scroll") || w.classList.contains("slide"));
+  const l = (o.getAttribute("aria-label") || "").replace(SCROLL_HINT, "").replace(". " + FOLD_HINT, "") + (o.querySelector(".ofold") ? ". " + FOLD_HINT : "") + (on ? SCROLL_HINT : "");
+  if (l !== o.getAttribute("aria-label")) o.setAttribute("aria-label", l);
+}
+// The line under a two-screen shot whose part does not fit one half.
+function foldNote(o, on) {
+  const old = o.querySelector(".ofold"), view = o.querySelector(".view");
+  if (!on) { if (old) old.remove(); } else if (!old && view) view.before(h("span", { class: "ofold", "aria-hidden": "true" }, FOLD_HINT));
+}
 function scrollCue() { return h("div", { class: "dcue", "aria-hidden": "true" }, h("span", { class: "dmore" }, "↓ More")); }
-// Marks a box that scrolls: a picture's shade at the top shows once it is scrolled, and the cue (a picture's or the rail's) goes at its end.
-function picEdges(w) { w.classList.toggle("scrolled", w.scrollTop > 0); w.classList.toggle("at-end", w.scrollTop + w.clientHeight >= w.scrollHeight - 1); }
+// Marks a box that scrolls or slides: a picture's shade at the top shows once it is scrolled, the cue (a picture's or the rail's) goes at its end, and the right edge's fade goes once slid to the end.
+function picEdges(w) { w.classList.toggle("scrolled", w.scrollTop > 0); w.classList.toggle("at-end", w.scrollTop + w.clientHeight >= w.scrollHeight - 1); w.classList.toggle("at-right", w.scrollLeft + w.clientWidth >= w.scrollWidth - 1); }
 // While the picture's button has focus, the arrow, page and end keys scroll a picture that scrolls. At an end the key is left to the page.
 function picKeys(e, w) {
+  const across = w.classList.contains("slide") && { ArrowLeft: -40, ArrowRight: 40 }[e.key];
+  if (across) { const sl = w.scrollLeft; w.scrollLeft = sl + across; if (w.scrollLeft !== sl) e.preventDefault(); return; }
   if (!w.classList.contains("scroll")) return;
   const st = w.scrollTop, pg = w.clientHeight - 40;
   const to = { ArrowDown: st + 40, ArrowUp: st - 40, PageDown: st + pg, PageUp: st - pg, Home: 0, End: w.scrollHeight }[e.key];
@@ -5214,7 +5258,7 @@ const openStateLabel = (d) => "Open the " + stateWords(stateOf(d)) + " state of 
 let dWhole = false, dWipe = false, wipeAt = 0.5;
 const wideView = window.matchMedia("(min-width: 961px)");
 const stageHead = () => { capFit(); requestAnimationFrame(wipeSize); };
-function stageFrame(d) { const k = d.slug + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label; if (!STAGE[k]) { STAGE[k] = fitFrame(d.slug, designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d)); $("dStage").append(STAGE[k]); } return STAGE[k]; }
+function stageFrame(d) { const k = d.slug + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label + "|" + (d.device || ""); if (!STAGE[k]) { STAGE[k] = fitFrame(d.slug, designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d), undefined, d.device); $("dStage").append(STAGE[k]); } return STAGE[k]; }
 // The design a wipe compares with: the next option's, at the same width where it has one. Only the viewer of one item knows its options.
 function wipeOther(d) {
   const keys = [...new Set(dList.map((x) => x.optKey).filter(Boolean))];
@@ -5362,57 +5406,137 @@ function render() {
   $("qCount").textContent = state.loaded ? String(state.items.filter((i) => !isAnswered(i)).length) : "";
 }
 
-// The hosted page (marked by #hostConfig, which no Worker route injects yet) has no artifact database. hostDb reads GET /state and lays the open page mail over the view, behind
-// the calls the page makes on that database. It reads only: every write rejects. Decision page-moves-off-claude-artifacts, "The hosted page's reads".
+// The hosted page (marked by #hostConfig, which no Worker route injects yet) has no artifact database. hostDb answers the calls the page makes on that
+// database: it reads GET /state, and a write goes out as page mail (POST /send) or takes open mail back (POST /undo). Decision page-moves-off-claude-artifacts.
 const HOST_POLL_MS = 30000;
 const hostConfig = () => { try { const c = JSON.parse($("hostConfig").textContent); return c && typeof c.addr === "string" && c.addr ? c : null; } catch (e) { return null; } };
 const MAIL_HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
 const MAIL_DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const isDoc = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const mailTime = (v) => { const t = typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
-function newestTime(answer) {
+// The newest of a record's `at` and messages[].at, as the string it is written in, or null.
+function newestStamp(answer) {
   if (!isDoc(answer)) return null;
   const nodes = [answer, ...(Array.isArray(answer.messages) ? answer.messages : [])];
-  const times = nodes.map((n) => (isDoc(n) ? mailTime(n.at) : null)).filter((t) => t !== null);
-  return times.length ? Math.max(...times) : null;
+  const stamps = nodes.map((n) => (isDoc(n) && mailTime(n.at) !== null ? n.at : null)).filter(Boolean);
+  return stamps.sort((a, b) => mailTime(b) - mailTime(a))[0] || null;
+}
+const newestTime = (answer) => mailTime(newestStamp(answer));
+const notNewer = (record, held) => newestTime(held) !== null && newestTime(record) <= newestTime(held);
+const own = (map, id) => (Object.hasOwn(map, id) ? map[id] : undefined);
+function parkedLine(view, id) {
+  const parked = view.meta.page && view.meta.page.parked;
+  return Array.isArray(parked) && parked.some((p) => isDoc(p) && parkKey(p.id) === id);
+}
+const answerTarget = (view, id) => (id.startsWith("park.") ? parkedLine(view, id) : !!own(view.items, id));
+const parseMail = ({ id, text }) => {
+  const head = MAIL_HEADER.exec(text), at = text.indexOf("\n\n");
+  let body = null;
+  try { body = JSON.parse(text.slice(at + 2)); } catch (e) {}
+  return head && at >= 0 && isDoc(body) ? { id: String(id), from: head[2], kind: head[4], re: head[5], body } : null;
+};
+function undoBody(body) {
+  const act = body.act ?? null, prior = body.prior;
+  if ((body.coll !== "answers" && body.coll !== "asks") || prior === undefined || ![null, "withdraw", "unwithdraw"].includes(act)) return false;
+  if (body.coll === "asks") { if (act !== null || prior !== null) return false; }
+  else if (prior !== null && newestTime(prior) === null) return false;
+  return act === "unwithdraw" ? prior !== null : mailTime(body.of) !== null;
+}
+// The port of store_write.py undo_writes.
+function undoMail(view, id, body) {
+  const { coll, prior } = body, act = body.act ?? null, docs = view[coll], stored = own(docs, id);
+  const item = own(view.items, id), last = item && item.lastAnswer;
+  const used = prior !== null && notNewer(prior, last);
+  if (act === "unwithdraw") {
+    const isOpen = id.startsWith("park.") ? parkedLine(view, id) : !!item && (item.status !== "closed" || (item.arbiter === true && prior.choice === "overturn"));
+    if (stored === undefined && isOpen && !used) docs[id] = prior;
+    return;
+  }
+  if (stored === undefined || newestTime(stored) !== mailTime(body.of)) return;
+  if (act !== "withdraw" && prior !== null) {
+    const kept = used && prior.followup === true && mailTime(prior.at) === mailTime(last.at);
+    if (kept || !used) docs[id] = prior; else delete docs[id];
+    return;
+  }
+  // A message newer than `at` was added over a kept answer, and that answer's receipt still holds.
+  if (act === null && coll === "answers" && mailTime(stored.at) === newestTime(stored) && stored.act !== "close") delete view.receipts[id];
+  delete docs[id];
 }
 // A second copy of store_write.py capture and captured_writes, which the page cannot import: one case list (overlay_cases.json) runs against both.
-function overlayMail(view, mail) {
-  const messages = mail.map(({ text }) => {
-    const head = MAIL_HEADER.exec(text), at = text.indexOf("\n\n");
-    let body = null;
-    try { body = JSON.parse(text.slice(at + 2)); } catch (e) {}
-    return head && at >= 0 && isDoc(body) ? { from: head[2], kind: head[4], re: head[5], body } : null;
-  }).filter(Boolean);
+// The messages apply in the order given.
+function overlayMail(view, messages) {
   // Asks first: capture refuses a read mark whose ask is not stored yet and leaves it open, so the mark lands after the ask.
-  messages.sort((a, b) => (b.kind === "ask") - (a.kind === "ask"));
-  for (const { from, kind, re, body } of messages) {
+  for (const { from, kind, re, body } of [...messages].sort((a, b) => (b.kind === "ask") - (a.kind === "ask"))) {
     if (!from.startsWith("page/")) continue;
     const id = kind === "answer" ? re : body.id;
     if (typeof id !== "string" || !MAIL_DOC_ID.test(id)) continue;
     if (kind === "answer") {
-      const item = Object.hasOwn(view.items, id) ? view.items[id] : null;
-      const parked = view.meta.page && view.meta.page.parked;
-      const held = [Object.hasOwn(view.answers, id) ? newestTime(view.answers[id]) : null, newestTime(item && item.lastAnswer)];
-      const target = id.startsWith("park.") ? Array.isArray(parked) && parked.some((p) => isDoc(p) && parkKey(p.id) === id) : !!item;
-      const sent = newestTime(body);
-      if (!target || sent === null || held.some((t) => t !== null && sent <= t)) continue;
+      const item = own(view.items, id), sent = newestTime(body);
+      if (!answerTarget(view, id) || sent === null || notNewer(body, own(view.answers, id)) || notNewer(body, item && item.lastAnswer)) continue;
       view.answers[id] = body;
     } else if (kind === "ask") {
       if (!Object.hasOwn(view.asks, id)) view.asks[id] = body;
     } else if (kind === "read" && (body.coll === "items" || body.coll === "asks") && Object.hasOwn(view[body.coll], id)) {
       if (body.dismissed === null || mailTime(body.dismissed) !== null) view[body.coll][id] = { ...view[body.coll][id], dismissed: body.dismissed };
-    }
+    } else if (kind === "undo" && undoBody(body)) undoMail(view, id, body);
   }
+}
+// True once the view holds what a kept send says, or has moved past it, so the page lets the send go.
+function settled(view, { kind, re, body, was }) {
+  if (kind === "answer") {
+    const item = own(view.items, re);
+    return !answerTarget(view, re) || notNewer(body, own(view.answers, re)) || notNewer(body, item && item.lastAnswer);
+  }
+  if (kind === "ask") return Object.hasOwn(view.asks, body.id);
+  if (kind === "read") {
+    const doc = own(view[body.coll], body.id);
+    // A value that is neither this mark's nor the one it was sent over is a later mark, from another device.
+    const now = doc && (doc.dismissed ?? null);
+    return doc ? now === body.dismissed || now !== was : body.coll === "items";
+  }
+  if (body.coll !== "answers") return false;
+  if (!answerTarget(view, body.id)) return true;
+  const stored = own(view.answers, body.id), item = own(view.items, body.id);
+  if (body.act === "unwithdraw") return notNewer(body.prior, stored) || notNewer(body.prior, item && item.lastAnswer);
+  return newestTime(stored) !== null && newestTime(stored) > mailTime(body.of);
 }
 function hostDb(addr) {
   // One read's snapshots go out in this order, whatever order the page subscribed in: the meta before the answers (keepRouted reads the answers
   // held before this read), the receipts and the items before the answers.
   const ORDER = ["meta", "groups", "receipts", "items", "answers", "asks"];
+  const STORE_KEY = "waiting.sent." + addr;
   const subs = [];
-  let docs = null, etag = null, reads = 0, applied = 0, polling = false;
+  let raw = null, docs = null, etag = null, reads = 0, applied = 0, polling = false, writes = 0, seenWrites = 0, stamp = 0;
+  // What this device sent that the view does not show yet, laid over the view after capture takes the mail, over a reload too. `receipts` holds
+  // each receipt an Undo deleted, which no mail kind carries, so it stays hidden while the view still has that one.
+  let kept = { sends: [], receipts: {} };
+  try { const k = JSON.parse(localStorage.getItem(STORE_KEY)); if (k && Array.isArray(k.sends) && isDoc(k.receipts)) kept = k; } catch (e) {}
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch (e) {} };
+  const taken = new Set(); // mail ids this page took back, so a read that started before cannot bring one back
+  const done = []; // each answer write of this visit, which an Undo takes back
+  const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
   const snap = (data) => ({ exists: data !== undefined, data: () => (data === undefined ? undefined : structuredClone(data)) });
+  const laid = (mail, sends) => {
+    const view = structuredClone(raw.view), ids = new Set(mail.map((m) => m.id));
+    // Mail ids sort by send time, the order capture takes them in.
+    overlayMail(view, [...mail, ...sends.filter((s) => !ids.has(s.id))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+    return view;
+  };
+  const openMail = () => raw.mail.map(parseMail).filter((m) => m && !taken.has(m.id));
+  const derive = () => {
+    if (!raw) return;
+    const view = laid(openMail(), kept.sends.map((s) => ({ ...s, from: "page/" })));
+    for (const [id, was] of Object.entries(kept.receipts)) if (JSON.stringify(own(view.receipts, id)) === was) delete view.receipts[id];
+    feed.lastSend = view.meta.lastSend;
+    docs = { items: view.items, answers: view.answers, asks: view.asks, groups: view.groups, receipts: view.receipts, meta: view.meta.page ? { page: view.meta.page } : {} };
+  };
+  const prune = () => {
+    const open = new Set(raw.mail.map((m) => String(m.id)));
+    kept.sends = kept.sends.filter((s) => open.has(s.id) || !settled(raw.view, s));
+    for (const [id, was] of Object.entries(kept.receipts)) if (JSON.stringify(own(raw.view.receipts, id)) !== was) delete kept.receipts[id];
+    save();
+  };
   // A subscriber hears of a read only when its own collection or doc changed, as the artifact database does.
   const emit = (sub) => {
     const now = JSON.stringify((sub.id === null ? docs[sub.c] : held(sub.c, sub.id)) ?? null);
@@ -5422,7 +5546,7 @@ function hostDb(addr) {
   };
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
   const read = async () => {
-    const n = ++reads;
+    const n = ++reads, before = writes;
     let got, tag;
     try {
       const headers = { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") };
@@ -5437,11 +5561,14 @@ function hostDb(addr) {
     if (n < applied || !isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return;
     if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return;
     applied = n;
-    overlayMail(view, mail);
-    feed.lastSend = view.meta.lastSend;
-    docs = { items: view.items, answers: view.answers, asks: view.asks, groups: view.groups, receipts: view.receipts, meta: view.meta.page ? { page: view.meta.page } : {} };
+    raw = { view, mail };
+    prune();
+    derive();
+    // The page changes its own state as it writes, so the first read after a write tells every subscriber again.
+    if (writes !== seenWrites) subs.forEach((s) => { delete s.last; });
+    seenWrites = before;
     [...subs].sort((a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c)).forEach(emit);
-    etag = tag;
+    etag = writes === before ? tag : null;
   };
   const subscribe = (c, id, next) => {
     subs.push({ c, id, next });
@@ -5451,11 +5578,147 @@ function hostDb(addr) {
     setInterval(() => { if (!document.hidden) read(); }, HOST_POLL_MS);
     window.addEventListener("focus", read);
   };
+  // One POST. A lost reply (no reply, or a 5xx) is sent once more at once, with the same payload.
+  const post = async (path, payload) => {
+    const once = async () => {
+      try {
+        const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, body: JSON.stringify(payload) });
+        await res.text();
+        return res.status;
+      } catch (e) { return 0; }
+    };
+    const status = await once();
+    return status === 0 || status >= 500 ? { status: await once(), retried: true } : { status, retried: false };
+  };
+  const fail = (status) => ({ code: status ? String(status) : "offline" });
+  const mailId = () => { stamp = Math.max(Date.now(), stamp + 1); return "p-" + stamp.toString(36) + "-" + Math.random().toString(36).slice(2, 10); };
+  // Sends one mail and keeps it. Returns the mail id.
+  const send = async (kind, body, re = null, extra = {}) => {
+    const id = mailId(), { status } = await post("/send", { addr, id, re, kind, body: JSON.stringify(body) });
+    if (status !== 200) throw fail(status);
+    kept.sends.push({ id, kind, re, body: structuredClone(body), ...extra });
+    save();
+    return id;
+  };
+  // Takes one open mail back: "done", "taken" (capture has it) or "gone" (neither open nor taken).
+  const unsend = async (id) => {
+    const { status, retried } = await post("/undo", { addr, id });
+    if (status === 409) return "taken";
+    if (status === 200 || (status === 404 && retried)) return "done";
+    if (status === 404) return "gone";
+    throw fail(status);
+  };
+  const forget = (gone) => { kept.sends = kept.sends.filter((s) => !gone(s)); save(); };
+  const drop = (id) => { taken.add(id); forget((s) => s.id === id); };
+  const takeBack = async (id) => {
+    const got = await unsend(id);
+    if (got === "gone") throw fail(404);
+    if (got === "done") drop(id);
+    return got;
+  };
+  const undoSendOf = (coll, id, of, prior, act) => send("undo", { coll, id, of, prior, at: new Date().toISOString(), ...(act ? { act } : {}) });
+  const unwithdrawn = (s, id) => s.kind === "undo" && s.body.act === "unwithdraw" && s.body.id === id;
+  // An Undo of one answer write. A failure leaves the entry, so the Undo can be tried again.
+  const undoWrite = async (h) => {
+    const id = h.id;
+    if (h.type === "send") {
+      if (await takeBack(h.mail) === "taken") { await undoSendOf("answers", id, newestStamp(h.after), h.before ?? null); drop(h.mail); }
+    } else {
+      // A withdrawn answer that was open mail is sent again first, as only a new send gives the writer that answer, and no failure below then loses it.
+      if (h.open) { await send("answer", h.before, id); h.open = false; }
+      // Each open withdraw mail is taken back. Taken ones are answered by one unwithdraw, which restores the record.
+      const captured = [];
+      for (const mail of [...h.mails]) {
+        if (await takeBack(mail) === "taken") captured.push(mail); else h.mails.splice(h.mails.indexOf(mail), 1);
+      }
+      if (captured.length) {
+        await undoSendOf("answers", id, null, h.before, "unwithdraw");
+        captured.forEach(drop);
+      }
+    }
+    done.splice(done.indexOf(h), 1);
+  };
+  const withdraw = async (id) => {
+    const before = held("answers", id), mails = new Map();
+    if (raw) openMail().filter((m) => m.from.startsWith("page/") && m.kind === "answer" && m.re === id).forEach((m) => mails.set(m.id, m));
+    kept.sends.filter((s) => s.kind === "answer" && s.re === id).forEach((s) => mails.set(s.id, { ...s, from: "page/" }));
+    let open = false, named;
+    const captured = [], sent = [];
+    // Sends withdraw mail for the answer the store holds once it has captured all it took (the view, then the mail it has that the view may not
+    // show), unless that answer is named already. It goes out before an open mail is taken back, so a failed send loses no pick.
+    const name = async () => {
+      const rest = kept.sends.filter((s) => !mails.has(s.id) && !sent.includes(s.id)).map((s) => ({ ...s, from: "page/" }));
+      const stored = raw ? own(laid(captured, rest).answers, id) : undefined;
+      if (!stored || JSON.stringify(stored) === named) return;
+      sent.push(await undoSendOf("answers", id, newestStamp(stored), stored, "withdraw"));
+      named = JSON.stringify(stored);
+    };
+    try {
+      // Oldest first, so a failure leaves the newest pick open or taken.
+      for (const [mid, m] of [...mails].sort((a, b) => newestTime(a[1].body) - newestTime(b[1].body))) {
+        await name();
+        const got = await unsend(mid);
+        if (got === "taken") captured.push(m); else { drop(mid); open = open || got === "done"; }
+      }
+      await name();
+    } catch (e) {
+      // Not withdrawn, so no withdraw mail of this call stays to act on the store.
+      for (const mail of sent) try { if (await unsend(mail) === "done") drop(mail); } catch (x) {}
+      throw e;
+    }
+    captured.forEach((m) => taken.add(m.id));
+    forget((s) => (s.kind === "answer" && s.re === id) || unwithdrawn(s, id));
+    // An Undo sends `before` again only when no withdraw mail names it: an open withdraw of it would delete the answer sent again.
+    done.push({ id, type: "withdraw", before, mails: sent, open: open && JSON.stringify(before) !== named });
+  };
+  const setAnswer = async (id, data) => {
+    const want = JSON.stringify(data), undone = done.findLast((h) => h.id === id && JSON.stringify(h.before) === want);
+    if (undone) return undoWrite(undone);
+    const before = held("answers", id), mail = await send("answer", data, id);
+    forget((s) => unwithdrawn(s, id));
+    done.push({ id, type: "send", before, after: structuredClone(data), mail });
+  };
+  const deleteAsk = async (id) => {
+    const found = kept.sends.find((s) => s.kind === "ask" && s.body.id === id), m = found ? { mail: found.id, at: found.body.at } : askMails.get(id);
+    if (!m) throw { code: "no-mail" };
+    if (await takeBack(m.mail) === "taken") { await undoSendOf("asks", id, m.at, null); drop(m.mail); }
+    forget((s) => s.kind === "read" && s.body.coll === "asks" && s.body.id === id);
+  };
+  const write = async (run) => {
+    writes++;
+    etag = null;
+    try { return await run(); }
+    finally { writes++; etag = null; derive(); }
+  };
   const readOnly = () => Promise.reject({ code: "read-only" });
-  return { collection: (c) => ({
-    onSnapshot: (next) => subscribe(c, null, next),
-    doc: (id) => ({ onSnapshot: (next) => subscribe(c, id, next), get: async () => snap(held(c, id)), set: readOnly, update: readOnly, delete: readOnly }),
-  }) };
+  const docRef = (c, id) => {
+    // Undo and Withdraw both delete an answer. Withdraw alone reads the record first.
+    let looked = false;
+    const ref = { onSnapshot: (next) => subscribe(c, id, next), get: async () => { looked = true; return snap(held(c, id)); }, set: readOnly, update: readOnly, delete: readOnly };
+    if (c === "answers") {
+      ref.set = (data) => write(() => setAnswer(id, data));
+      ref.delete = () => write(async () => {
+        if (looked) return withdraw(id);
+        const last = done.findLast((h) => h.id === id && h.type === "send");
+        if (!last) throw { code: "no-mail" };
+        return undoWrite(last);
+      });
+    } else if (c === "asks") {
+      ref.set = (data) => write(async () => { const mail = await send("ask", data); askMails.set(id, { mail, at: data.at }); });
+      ref.delete = () => write(() => deleteAsk(id));
+    } else if (c === "receipts") {
+      ref.delete = () => write(async () => { const was = raw && own(raw.view.receipts, id); if (was) { kept.receipts[id] = JSON.stringify(was); save(); } });
+    }
+    if (c === "items" || c === "asks") ref.update = ({ dismissed }) => write(async () => {
+      const was = (raw && own(raw.view[c], id)?.dismissed) ?? null;
+      const mail = await send("read", { coll: c, id, dismissed, at: new Date().toISOString() }, null, { was });
+      forget((s) => s.id !== mail && s.kind === "read" && s.body.coll === c && s.body.id === id);
+    });
+    return ref;
+  };
+  // The page tells Claude by comment. Here the mail a write sends is what wakes the session.
+  const comments = { canSendToClaude: async () => "available", sendToClaude: async () => ({ threadId: "mail" }), anchorFor: async () => null };
+  return { comments, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
 }
 
 render(); renderAsks();
@@ -5465,7 +5728,7 @@ render(); renderAsks();
   try { db = host ? hostDb(host.addr) : await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { state.db = false; state.loaded = true; render(); renderAsks(); return; }
   state.db = db; renderAskForm();
-  try { state.comments = (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
+  try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
   db.collection("items").onSnapshot((s) => {
     const all = s.docs.map((d) => { const v = d.data(); return v && { ...v, id: d.id, ...(v.options != null && !Array.isArray(v.options) ? { options: [], optionsBad: true } : {}) }; }).filter(Boolean);
