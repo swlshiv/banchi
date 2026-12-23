@@ -6776,7 +6776,7 @@ def do_pricing_clear(payload: dict) -> dict:
             ) from None
         except ValueError:
             raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
+                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup with make restore."
             ) from None
 
         plan = corpus.clearable(
@@ -6940,7 +6940,7 @@ def do_pricing_restore(payload: dict) -> dict:
             ) from None
         except ValueError:
             raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
+                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup with make restore."
             ) from None
 
         # A NEWER KEPT CLEAR THAT TOOK THE SAME SKU HOLDS THE LATER ANSWER ("until it's built

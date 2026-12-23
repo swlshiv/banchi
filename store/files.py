@@ -300,7 +300,7 @@ def read_json(path: Path, default: Optional[Any] = None) -> Any:
     try:
         return json.loads(path.read_text("utf-8"))
     except json.JSONDecodeError as exc:
-        raise StoreError(f"The store file {Path(path).name} is damaged and could not be read. Restore it from a backup.") from exc
+        raise StoreError(f"The store file {Path(path).name} is damaged and could not be read. Restore it from a backup with make restore.") from exc
 
 
 def append_jsonl(path: Path, record: Any) -> None:
@@ -355,5 +355,5 @@ def read_jsonl(path: Path):
         try:
             out.append(json.loads(line))
         except json.JSONDecodeError as exc:
-            raise StoreError(f"Line {lineno} of the store file {Path(path).name} is damaged and could not be read. Restore it from a backup.") from exc
+            raise StoreError(f"Line {lineno} of the store file {Path(path).name} is damaged and could not be read. Restore it from a backup with make restore.") from exc
     return out

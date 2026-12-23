@@ -182,7 +182,7 @@ class Corpus:
             return cls()
         if not isinstance(payload, dict):
             raise decisions_mod.MalformedDecisions(
-                f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. Restore it from a backup."
+                f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. Restore it from a backup with make restore."
             )
         policy = payload.get("policy") or {}
         answers: Dict[str, Answer] = {}
@@ -286,7 +286,7 @@ class Corpus:
             return cls.parse(json.loads(target.read_text("utf-8")))
         except json.JSONDecodeError as exc:
             raise decisions_mod.MalformedDecisions(
-                f"The store's price settings file ({target.name}) is damaged and could not be read. Restore it from a backup."
+                f"The store's price settings file ({target.name}) is damaged and could not be read. Restore it from a backup with make restore."
             ) from exc
 
     # ------------------------------------------------------------------------ writing
