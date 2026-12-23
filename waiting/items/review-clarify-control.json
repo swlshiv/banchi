@@ -7,7 +7,7 @@
   "options": [
     {
       "gain": "Many cards are answered in one press, and undo is there.",
-      "how": "You state a fact such as Not Promo, check the count, and every card it decides is answered together. The fact lasts for one sitting.",
+      "how": "You state a fact such as Not Promo, check the count, and every card it decides is answered together, for one sitting.",
       "id": "build-clarify",
       "key": "a",
       "label": "Build Clarify",
