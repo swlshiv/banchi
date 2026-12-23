@@ -673,8 +673,8 @@ such a box says one fact twice.
 Place labels draw no dots. A pooled line draws them in CSS (D218). The box and section are a tracked muted stack, and the card number a figure beside them. `aria-label` speaks the server label as a sentence (`sayPlace` in `app/src/position.ts`), in the past tense once departed.
 
 - **A tracked key is a word.** `--bn-tracking-caps` goes on `BOX` / `SECTION` / `CARD`. The box
-  and section values keep `letter-spacing: 0`. The card number on a position label is tracked
-  -0.02em (`.position-num`).
+  and section values keep `letter-spacing: 0`. In the stacked label the card number is
+  tracked -0.02em (`.position-num`). In the run form it is 0 (`.position-run-num`).
 - **Every owner site sets ONE number, `--pos-slot`, and the path and the key derive from
   it.** Each site sets it in its own stylesheet. It is per-site because 44px down a seven-copy
   list costs 86px more and drops a copy below the fold.
@@ -718,7 +718,7 @@ the irreversible one carried none.
 **AND THE OTHER HALF OF THAT CORRECTION LANDED ON 2026-08-30 (D57), WHICH IS WHY THE SENTENCE
 ABOVE IS PAST TENSE ON THE OWNER'S SCREEN.** D28 gave the irreversible action an undo. It left the reversible one carrying three guards, because taking a press off mark-sold was not what it was asked to do. The owner asked for one tap to mark a card sold, with the button changing to undo. On `#/inventory` the sale writes on one press now. The way back is an `Undo` in the copy row plus the receipt that outlives it. That is this rule as written, applied at last to the most reversible write in the product. The
 photograph it used to confirm against is on the same screen, in the card band, at 449x627.
-**`#/fulfillment` keeps the photograph and the two-step pull.** Its sale's Undo has no clock (`docs/specs/undo.md` §11.1), and the table below asserts it.
+**`#/fulfillment` keeps the photograph and the two-step pull.** Its sale's Undo has no clock (`docs/specs/undo.md` §11.1), and the table below asserts that the Undo is there.
 
 D28 fixes the premise rather than the rule. The review answer's Undo has no clock. It lasts until the answer is built on, for the last ten answers. The candidate list stops moving between cards, so the slip is rarer to begin with.
 
@@ -804,7 +804,7 @@ rebuild**. It was renamed with the sheet and is still one variable. It is re-bas
 **"As large as the viewport allows" replaced "full width at the top" on 2026-08-13, after
 building it.** Full column width is right on a phone and wrong on a laptop. A card is 63×88, so at a 656px column it draws over 900px tall. The sentence and the first candidate fall off the screen. These are the two things you are comparing the photo *against*. The first implementation instead centred the image inside a full-width panel. It drew a correct photograph beside an equal area of empty surface inside one border, and looked like a bug.
 
-So the rule is a cap on **height**, with width free to bind first. On a phone the photo is capped at 34vh, so the answers stay above the fold (D28). On a laptop the height cap keeps the sentence and a candidate visible beneath it. The number is a judgement and lives in `app/src/ReviewQueue.css` rather than here. What this section fixes is that the photo is the largest thing on the screen. What you compare it to also stays in view with it. This is a judging screen: the photograph has to be big enough to settle whether the foil matches the toggle. That is the disagreement that put the card in this queue.
+So the rule is a cap on **height**, with width free to bind first. On a phone the photo is capped at 34vh, so the answers stay above the fold (D28). On a laptop the height cap keeps the sentence and a candidate visible beneath it. The number is a judgement, and its home is `--rv-photo-h` in `app/src/ReviewQueue.css`. What this section fixes is that the photo is the largest thing on the screen. What you compare it to also stays in view with it. This is a judging screen: the photograph has to be big enough to settle whether the foil matches the toggle. That is the disagreement that put the card in this queue.
 
 **Worked expensive-first — and the sentence that used to follow this one was already false
 before the split touched it.** `store/queues.py:sort_key` gained a **starvation tier ahead of price** on 2026-08-24: an entry past `STARVATION_DAYS` outranks every priced card, oldest first. It was needed because an unpriced `no_catalog_row` has no market and sorted last *permanently*. Box 2 left 47 entries queued, counted and unreachable. `bandOf` is price-only and cannot see that
@@ -864,7 +864,7 @@ there pushes the card's own copies down the page (D39).
 **Step titles take the section rank, not a second page title.** Controls sit at the kit's own
 `--bn-control-h`.
 
-**The run panel folds the run's files behind `Files`** (UX-020), and each step opens on its head.
+**The run panel folds the run's files behind `Files`** (UX-020), and each step's body folds behind its head.
 The spend button is still absent rather than disabled until its preflight has answered.
 
 **Reason codes: Review shows the human reason, and the code is on hover in the queue list**
