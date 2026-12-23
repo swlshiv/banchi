@@ -100,7 +100,7 @@ def _frame(payload: str, card_fraction: float = 0.75, blank: bool = False):
 
 
 def _scan_after_a_renumber(c: Checks, rng) -> None:
-    """A card in front is removed, so every sidecar behind it names an old position. `banchi scan`
+    """A card in front was removed, so every sidecar behind it names an old position. `banchi scan`
     over `<home>/photos` writes each code onto the card whose photograph it read, and skips and names
     a photograph with no card, or whose card is of another game. No message here prints a code."""
     import hashlib
@@ -109,7 +109,6 @@ def _scan_after_a_renumber(c: Checks, rng) -> None:
     from cli import cmd_scan
     from codes import ledger
     from harness.tests.home import isolated_home
-    from server import capture_server
     from store import photos
     from store.session import Store
 
@@ -121,8 +120,7 @@ def _scan_after_a_renumber(c: Checks, rng) -> None:
         return out.getvalue()
 
     blobs = {name: jpeg(_BASE_QUERY + code) for name, code in codes.items()}
-    blobs["junk"] = jpeg("", blank=True)
-    blobs["single"] = blobs["junk"] + b"single"
+    blobs["single"] = jpeg("", blank=True)
     cids = {name: hashlib.sha256(blob).hexdigest() for name, blob in blobs.items()}
 
     def file_photo(home, name, index, game):
@@ -132,7 +130,7 @@ def _scan_after_a_renumber(c: Checks, rng) -> None:
     with isolated_home() as home:
         (home / "inventory").mkdir(parents=True, exist_ok=True)
         # (name, the record's game, the sidecar's claim). The last one's game was corrected on the record.
-        held = [("junk", "pokemon", "pokemon"), ("first", "pokemon_code", "pokemon_code"),
+        held = [("first", "pokemon_code", "pokemon_code"),
                 ("single", "pokemon", "pokemon"), ("second", "pokemon_code", "pokemon_code"),
                 ("other_game", "pokemon", "pokemon_code")]
         with Store().write() as snapshot:
@@ -140,9 +138,8 @@ def _scan_after_a_renumber(c: Checks, rng) -> None:
                 card, _ = snapshot.inventory.allocate_capture(1, capture_id=name, cid=cids[name], game=game)
                 if name in ("single", "other_game"):
                     card.name, card.number = "Charizard ex", "199"
-                file_photo(home, name, index, claimed)
-        file_photo(home, "orphan", 3, "pokemon_code")
-        capture_server.do_remove_card(1, 1, {"cid": cids["junk"]})
+                file_photo(home, name, index + 1, claimed)
+        file_photo(home, "orphan", 2, "pokemon_code")
 
         said = []
         args = type("A", (), {"capture_dir": str(home / "photos"), "box": None, "dry_run": False})()
