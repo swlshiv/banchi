@@ -1960,7 +1960,12 @@ test('a product picked with the mouse closes its list, and the note names no lan
 
 /* ENTER ON A NUMBER TAKES THAT NUMBER, never a box whose number only holds it. */
 test('Enter on a box number with no such box makes that box, not the one that contains the digit', async ({ page }) => {
-  const fourteen = { boxes: [{ ...HAND_BOXES.boxes[0]!, box: 14, bid: 34, name: 'Fourteen' }] }
+  // Ten boxes hold the digit, one more than the list draws, so its note about Enter is on screen.
+  const fourteen = {
+    boxes: [14, 24, 34, 40, 41, 42, 43, 44, 45, 46].map((box) => ({
+      ...HAND_BOXES.boxes[0]!, box, bid: 100 + box, name: box === 14 ? 'Fourteen' : `Drawer ${box}`,
+    })),
+  }
   await open(page, undefined, GAMES, fourteen)
   const made: unknown[] = []
   await page.route(/\/boxes$/, (route) => {
@@ -1975,6 +1980,8 @@ test('Enter on a box number with no such box makes that box, not the one that co
   await page.keyboard.press('b')
   await expect(page.locator('.capture-opt').filter({ hasText: /Fourteen/ })).toBeVisible()
   await page.keyboard.type('4')
+  await expect(page.locator('.capture-entrymeta'), 'the readout is of a box Enter does not take').toHaveText('New box')
+  await expect(page.locator('.capture-opennote').filter({ hasText: 'boxes match' })).toContainText('press Enter to make Box 4')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await storedSetup(page))?.box, { message: 'Enter took box 14 for a typed 4' }).toBe(4)
   expect(made).toEqual([{ box: 4 }])
@@ -1983,21 +1990,32 @@ test('Enter on a box number with no such box makes that box, not the one that co
 /* A FAILED READ SAYS SO AND OFFERS TO ASK AGAIN. */
 const ASK_AGAIN = /ask again|try again|read again|retry/i
 
-test('a box list that cannot be read says so, and asking again fills it', async ({ page }) => {
-  await open(page, undefined, GAMES, HAND_BOXES)
-  let fail = true
-  await page.route(/\/boxes$/, (route) =>
-    fail
-      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }) })
-      : route.fallback(),
-  )
-  await page.keyboard.press('b')
-  const again = page.getByRole('button', { name: ASK_AGAIN })
-  await expect(again, 'the failed box read said nothing').toBeVisible()
-  fail = false
-  await again.click()
-  await expect(again).toHaveCount(0)
-})
+for (const [width, height] of [
+  [1440, 900],
+  [820, 1180],
+] as const) {
+  test(`a box list that cannot be read says so in view, and asking again fills it, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    const many = {
+      boxes: Array.from({ length: 9 }, (_, i) => ({ ...HAND_BOXES.boxes[0]!, box: i + 1, bid: 200 + i, name: `Drawer ${i + 1}` })),
+    }
+    await open(page, undefined, GAMES, many)
+    let fail = true
+    await page.route(/\/boxes$/, (route) =>
+      fail
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }) })
+        : route.fallback(),
+    )
+    await page.keyboard.press('b')
+    const again = page.getByRole('button', { name: ASK_AGAIN })
+    await expect(again, 'the failed box read said nothing').toBeVisible()
+    // In view at rest, with no scroll of the list.
+    await expect(again).toBeInViewport({ ratio: 1 })
+    fail = false
+    await again.click()
+    await expect(again).toHaveCount(0)
+  })
+}
 
 test('a set list the app did not answer is not blamed on TCGplayer, and is asked for again', async ({ page }) => {
   let fail = true

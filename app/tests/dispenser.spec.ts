@@ -460,7 +460,7 @@ for (const [width, height] of [[1440, 900], [820, 1100]] as const) {
     await setViewport(page, { width, height })
     const wire = await held(page, (n) => n <= 2)
     const notice = unsaved(page)
-    const title = notice.getByText('Box 5, Card 1 was not saved')
+    const title = notice.getByText(/Dispenser box\W+Card 1 was not saved/)
     await expect(title).toBeVisible()
     const retry = page.getByRole('button', { name: 'Retry saving' })
     await expect(retry).toBeVisible()
@@ -661,4 +661,80 @@ test('a motion fire swallowed by a save still out leaves a warning that stays af
   await expect.poll(wire.answered).toBe(1)
   await expect(warned.first()).toBeVisible()
   expect(wire.posts()).toBe(1)
+})
+
+/* ---- A held photo that Retry saving cannot send: a claim refusal comes back every time ---- */
+test('a held photo refused for its claim names the reload way out, in the halt and after Resume', async ({ page }) => {
+  await ready(page, true, true)
+  const wire = await slowCapture(page, 100, () => true, 'variant_invalid')
+  await captureButton(page).click()
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+  await expect(page.locator('.capture-halt-text'), 'the halt names no way out').toContainText('Reload the page')
+  await expect(page.getByText('A photo cannot be sent. Read the notice above.').first()).toBeAttached()
+  await page.getByRole('button', { name: /^Resume captures/ }).click()
+  await expect(unsaved(page), 'Resume took the way out off the screen').toContainText('Reload the page')
+})
+
+test('two held photos that cannot be sent are both counted by the way out', async ({ page }) => {
+  await ready(page, true)
+  const wire = await slowCapture(page, slowThenQuick, () => true, 'variant_invalid')
+  await twoCards(page, wire)
+  await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
+  await expect(unsaved(page)).toContainText('That drops all 2 photos')
+  await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
+})
+
+/* ---- S between two cards: only a card pressed before it can stop it ---- */
+/** Card 1's save is held, S is pressed behind it, and card 2 lands while S waits. */
+async function sectionBetweenCards(page: Page, wire: Awaited<ReturnType<typeof slowCapture>>, beforeCard2?: () => Promise<void>) {
+  wire.hold()
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await cardLanded(page, 1)
+  await sceneTo(page, CARD)
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
+  await page.keyboard.press('s')
+  await beforeCard2?.()
+  await cardLanded(page, 2)
+  await sceneTo(page, CARD - 40)
+}
+
+test('a card pressed behind an S that wrote nothing is neither sent nor held, and the viewfinder says so', async ({ page }) => {
+  await ready(page, true)
+  const writesMade = await countWrites(page)
+  const wire = await slowCapture(page, slowThenQuick, (n) => n <= 2)
+  await sectionBetweenCards(page, wire)
+  await expect.poll(() => keptIds(page), { message: 'card 2 is photographed behind the S' }).toBe(2)
+  wire.release()
+  await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
+  await expect(unsaved(page)).toBeVisible()
+  await expect(page.locator('.capture-stage-warn'), 'card 2 is not named as unrecorded').toContainText('1 card passed')
+  await expect(unsaved(page), 'card 2 is held, to be sent in front of the divider').not.toContainText('2 photos')
+  await page.getByRole('button', { name: 'Retry saving' }).click()
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(3)
+  await expect(unsaved(page)).toHaveCount(0)
+  expect(wire.posts()).toBe(3)
+  expect(writesMade.opened()).toBe(0)
+})
+
+test('a frame that fails on a card pressed after S does not drop the S', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.createImageBitmap.bind(window)
+    window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
+      if ((window as unknown as { __failGrab?: boolean }).__failGrab === true) throw new Error('no frame')
+      return real(...args)
+    }) as typeof window.createImageBitmap
+  })
+  await ready(page, true)
+  const writesMade = await countWrites(page)
+  const wire = await slowCapture(page, 100)
+  await sectionBetweenCards(page, wire, () =>
+    page.evaluate(() => {
+      ;(window as unknown as { __failGrab: boolean }).__failGrab = true
+    }),
+  )
+  await expect(page.getByText(/Captures stopped/i).first()).toBeVisible({ timeout: 8_000 })
+  wire.release()
+  await expect.poll(writesMade.opened, { timeout: 8_000, message: 'the divider the hand placed was not written' }).toBe(1)
 })

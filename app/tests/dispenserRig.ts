@@ -94,6 +94,8 @@ export async function slowCapture(
   page: Page,
   ms: number | ((post: number) => number),
   failIf: (post: number) => boolean = () => false,
+  /** The code a failed POST carries. */
+  failCode = 'capture_failed',
 ): Promise<{
   posts: () => number
   answered: () => number
@@ -134,7 +136,7 @@ export async function slowCapture(
         void route.fulfill({
           status: 500,
           contentType: 'application/json',
-          body: JSON.stringify({ error: { code: 'capture_failed', message: 'The capture failed.' } }),
+          body: JSON.stringify({ error: { code: failCode, message: 'The capture failed.' } }),
         })
         return
       }

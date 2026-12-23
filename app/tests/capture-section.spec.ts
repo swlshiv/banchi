@@ -9,6 +9,7 @@ import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { afterPaint, settleMotion } from './motionSettled'
 import { connectCanvasCamera, linesSaying } from './canvasCamera'
+import { armMotion, CARD, injectScene } from './dispenserRig'
 
 /* SUB-BOX CAPTURE, LANE B — the Capture screen's own section picker
  * (docs/specs/subbox-capture.md §5). Lane A (the store, the server, the harness) is proved by
@@ -2237,4 +2238,355 @@ test('Background Match: a press whose answer is lost says so and shows what the 
   await toggle.click()
   await expect.poll(() => linesSaying(page, words), { message: 'the failed press said nothing' }).toBeGreaterThan(before)
   await expect(toggle, 'the switch shows the old state').toHaveAttribute('aria-checked', 'true')
+
+  // The same press again, and now the re-read fails too: nothing the toast says may rest on that read.
+  await page.route(/\/pipeline\/match\/sweep$/, (route) => route.abort('connectionreset'))
+  await toggle.click()
+  await expect(toggle, 'a switch nothing could read still shows a state').toContainText('Unavailable')
+  await expect(
+    page.getByText('The switch now shows what the store holds'),
+    'the toast claims what the switch shows',
+  ).toHaveCount(0)
+})
+
+/* ---- A CARD IS PHOTOGRAPHED INTO THE RIGHT PLACE, OR THE SCREEN STOPS AND SAYS WHY ---- */
+
+const PICKS_KEY = 'banchi.capture.sections'
+const HALF_AN_HOUR_AND_MORE = 31 * 60_000
+
+/** Rewrites box 5's stored pick under the live screen: `ageMs` puts its clock back, as a pause would, and
+ *  `token` names another layout, as a re-space elsewhere would. With no entry it writes one, as a second tab. */
+async function storePick(page: Page, patch: { ageMs?: number; token?: string; div?: string }): Promise<void> {
+  await page.evaluate(
+    ({ key, ageMs, token, div }) => {
+      // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST.
+      const all = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, { div: string; at: number; token: string }>
+      const held = all['bid:15'] ?? { div: '6', at: 0, token: 'tok1' }
+      all['bid:15'] = { div: div ?? held.div, at: Date.now() - ageMs, token: token ?? held.token }
+      // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST.
+      localStorage.setItem(key, JSON.stringify(all))
+    },
+    { key: PICKS_KEY, ageMs: patch.ageMs ?? 0, token: patch.token, div: patch.div },
+  )
+}
+
+const storedPick = (page: Page, box: string) =>
+  page.evaluate(
+    // eslint-disable-next-line no-restricted-syntax -- READING THE KEY UNDER TEST.
+    ([store, at]) => (JSON.parse(localStorage.getItem(store!) ?? '{}') as Record<string, { div: string; token: string }>)[at!],
+    [PICKS_KEY, box],
+  )
+
+async function pickRares(page: Page): Promise<void> {
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+  await expect(sectionRow(page)).toContainText('Rares')
+}
+
+/** Keeps every request that matches back until the returned release, then hands it to the handler below. */
+async function holdRoute(page: Page, url: RegExp, method = 'POST'): Promise<() => void> {
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(url, async (route) => {
+    if (route.request().method() !== method) return route.fallback()
+    await gate
+    return route.fallback()
+  })
+  return release
+}
+
+/** Motion armed on an empty stand, its baseline taken. */
+async function motionOn(page: Page): Promise<void> {
+  await armMotion(page)
+  await injectScene(page)
+  const hud = page.locator('.capture-motion-hud')
+  await expect(hud).toContainText('fires 0')
+  await expect(hud).not.toContainText('baseline pending')
+}
+
+/** Puts a picture in front of the lens: a new one is a new card to the motion machine. */
+const feed = (page: Page, level: number) =>
+  page.evaluate((base) => {
+    ;(window as unknown as { __scene: { base: number } }).__scene.base = base
+  }, level)
+
+const halted = (page: Page) => page.locator('.capture-halt')
+const passedLine = (page: Page) => page.locator('.capture-halt-count')
+const useLast = (page: Page) => page.getByRole('button', { name: 'Use the last section' })
+
+type Posted = { section?: string; layout_token?: string; capture_id?: string }
+
+test('a card whose answer re-keys the box leaves an expired pick expired, and the next press stops', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    wire.bumpToken()
+    const label = 'Box 5, Section 2, Card 11'
+    return route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        box: 5, index: 11, key: '5/11', label, section: 2, card: 11, section_div: '6', layout_token: 'tok2',
+        new_box: false, created: true, photo: '/tmp/5-11.jpg', capture_id: null,
+        place: { box_total: 11, located: true, label },
+      }),
+    })
+  })
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  // The sitting ends while the save is out.
+  await storePick(page, { ageMs: HALF_AN_HOUR_AND_MORE })
+  release()
+  await expect.poll(async () => (await storedPick(page, 'bid:15'))?.token, { message: 'the answer did not re-key the pick' }).toBe('tok2')
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await page.keyboard.press('c')
+  await expect(halted(page), 'a re-keyed pick was stamped fresh').toContainText('your section pick expired')
+  expect(posts).toHaveLength(1)
+})
+
+test('a press before the box list answers sends the stored pick and its token', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  const release = await holdRoute(page, /\/boxes$/, 'GET')
+  await page.reload()
+  await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
+  await connectCanvasCamera(page)
+  const posts = capturePosts(page) as Posted[]
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  release()
+  expect(posts[0], 'the card was sent with no section, so it files last').toMatchObject({ section: '6', layout_token: 'tok1' })
+})
+
+test('a stored pick written by another tab is not sent once the sections are on screen', async ({ page }) => {
+  await open(page)
+  await expect(sectionRow(page)).toContainText('Section 3 of 3')
+  await storePick(page, { div: '6' })
+  const posts = capturePosts(page) as Posted[]
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0]?.section, 'the card went to a section this screen does not show').toBeUndefined()
+})
+
+test('U on an S whose pick has since expired brings no pick back without the stop', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await page.keyboard.press('s')
+  await expect(sectionRow(page)).toContainText('Section 3 of 4')
+  await storePick(page, { ageMs: HALF_AN_HOUR_AND_MORE })
+  await page.keyboard.press('u')
+  await expect.poll(() => wire.closes.length).toBe(1)
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect(halted(page), 'U stamped the old pick fresh').toContainText('your section pick expired')
+  expect(posts).toEqual([])
+})
+
+test('the motion fire that trips the expired-pick stop is counted at the stop', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  await storePick(page, { ageMs: HALF_AN_HOUR_AND_MORE })
+  await feed(page, CARD)
+  await expect(halted(page)).toContainText('your section pick expired')
+  await expect(passedLine(page), 'the card that tripped the stop is not counted').toContainText('1 card')
+})
+
+test('a motion card refused section_gone is photographed again, under a new id, once the section is chosen', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  wire.bumpToken()
+  const posts = capturePosts(page) as Posted[]
+  await feed(page, CARD)
+  await expect(halted(page)).toContainText('Nothing was written')
+  await useLast(page).click()
+  await expect.poll(() => posts.length, { message: 'the card at the lens was never taken again' }).toBe(2)
+  expect(posts[1]?.section).toBeUndefined()
+  expect(posts[1]?.capture_id, 'the refused id was reused').not.toBe(posts[0]?.capture_id)
+})
+
+test('a held photo refused section_gone on Retry saving is re-aimed by the answer and saves', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  let first = true
+  await page.route(/\/capture$/, (route) => {
+    if (!first) return route.fallback()
+    first = false
+    return route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }),
+    })
+  })
+  const posts = capturePosts(page) as Posted[]
+  await page.keyboard.press('c')
+  const retry = page.getByRole('button', { name: 'Retry saving' })
+  await expect(retry).toBeVisible()
+  wire.bumpToken()
+  await retry.click()
+  await expect(useLast(page), 'the refused held photo is offered no section to go to').toBeVisible()
+  await useLast(page).click()
+  await retry.click()
+  await expect(page.locator('.capture-unsaved'), 'the held photo is refused for good').toHaveCount(0)
+  expect(posts.at(-1)?.section).toBeUndefined()
+})
+
+test('a fire declined while the refused card was saving means that card is counted, not taken again', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  const release = await holdRoute(page, /\/capture$/)
+  wire.bumpToken()
+  const posts = capturePosts(page)
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await feed(page, CARD - 40)
+  await expect(page.locator('.capture-motion-hud')).toContainText('dropped 1')
+  release()
+  await expect(halted(page)).toContainText('Nothing was written')
+  await expect(halted(page), 'another card is at the lens').not.toContainText('photographed again')
+  await expect(passedLine(page)).toContainText('1 card')
+  await useLast(page).click()
+  await expect(halted(page)).toHaveCount(0)
+  await afterPaint(page)
+  expect(posts).toHaveLength(1)
+})
+
+test('a change of trigger with the section stop up keeps the count of cards that passed', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  wire.bumpToken()
+  await feed(page, CARD)
+  await expect(halted(page)).toContainText('Nothing was written')
+  await feed(page, CARD - 40)
+  await expect(passedLine(page)).toContainText('2 cards')
+  await page.getByRole('button', { name: /Trigger/ }).click()
+  await page.getByRole('button', { name: 'key', exact: true }).click()
+  await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
+  await expect(passedLine(page), 'the count went with the mode').toContainText('2 cards')
+})
+
+test('a refusal that lands after a box change leaves that box\'s pick, counts the card and takes no other', async ({ page }) => {
+  const six = {
+    ...sixRow('empty-last'),
+    cards: 5,
+    fill: 5,
+    on_hand: 5,
+    next_index: 6,
+    sections_detail: [
+      { section: 1, start: 1, end: 3, count: 3, name: null, div: '1' },
+      { section: 2, start: 4, end: null, count: 2, name: null, div: '4' },
+    ] as Span[],
+  }
+  const wire = await open(page, { boxes: [BOX, six] })
+  await pickBox(page, 6)
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await pickBox(page, 5)
+  await pickRares(page)
+  await motionOn(page)
+  const release = await holdRoute(page, /\/capture$/)
+  wire.bumpToken()
+  const posts = capturePosts(page)
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await pickBox(page, 6)
+  await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  release()
+  await expect(halted(page)).toContainText('Nothing was written')
+  await expect(sectionRow(page), "box 5's refusal cleared box 6's pick").toContainText('Section 1 of 2')
+  expect((await storedPick(page, 'bid:16'))?.div).toBe('1')
+  await expect(passedLine(page), 'the refused card is not counted').toContainText('1 card')
+  await useLast(page).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await afterPaint(page)
+  expect(posts).toHaveLength(1)
+})
+
+test('the section stop is up, and says it is checking, before the box has been read again', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  wire.bumpToken()
+  const release = await holdRoute(page, /\/boxes$/, 'GET')
+  await page.keyboard.press('c')
+  await expect(page.getByRole('button', { name: 'Checking the box' }), 'no stop until the box read answers').toBeVisible()
+  release()
+  await expect(page.getByRole('button', { name: 'Keep Rares' })).toBeVisible()
+})
+
+/** The card pressed before S is refused, so S writes no divider. `u` presses U while S waits on that card. */
+async function dropS(page: Page, wire: Awaited<ReturnType<typeof open>>, u = false): Promise<void> {
+  await page.keyboard.press('c')
+  await expect.poll(wire.grabHeld).toBe(true)
+  await page.keyboard.press('s')
+  if (u) await page.keyboard.press('u')
+  wire.bumpToken()
+  await wire.releaseGrab()
+  await expect(halted(page)).toContainText('Nothing was written')
+}
+
+test('an S behind a card that was not recorded says that no section was started', async ({ page }) => {
+  const wire = await open(page, { holdGrab: true })
+  await pickRares(page)
+  await dropS(page, wire)
+  await expect(page.locator('.capture-section-note'), 'S was dropped with no word').toContainText('No section was started')
+  expect(wire.opens).toEqual([])
+})
+
+test('a U pressed while such an S waits deletes nothing', async ({ page }) => {
+  const wire = await open(page, { holdGrabAt: 2 })
+  const deletes = await headCard(page, 11)
+  await pickRares(page)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute('aria-label', /Card 11$/)
+  await dropS(page, wire, true)
+  await afterPaint(page)
+  expect(deletes, 'U deleted the card before the divider that was never written').toEqual([])
+})
+
+test('a motion fire that finds the pick gone takes no photo, and the viewfinder says a card passed', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  await storePick(page, { token: 'tok-old' })
+  const posts = capturePosts(page)
+  await feed(page, CARD)
+  await expect(page.locator('.capture-stage-warn'), 'the card passed with no word').toContainText('1 card passed')
+  expect(posts).toEqual([])
+})
+
+test('a press that finds the pick gone takes no photo and says so', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await storePick(page, { token: 'tok-old' })
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => linesSaying(page, /No photo taken/), { message: 'the press got no answer' }).toBeGreaterThan(0)
+  expect(posts).toEqual([])
+})
+
+test('leaving the page while an S is still out asks first', async ({ page }) => {
+  await open(page)
+  const asks = () =>
+    page.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    })
+  expect(await asks(), 'an idle screen asks before it is left').toBe(false)
+  const release = await holdRoute(page, /\/boxes\/5\/sections/)
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/boxes\/5\/sections/.test(r.url()))
+  await page.keyboard.press('s')
+  await sent
+  await expect.poll(asks, { message: 'a reload during S loses the divider it cannot undo' }).toBe(true)
+  release()
+  await expect.poll(asks).toBe(false)
 })
