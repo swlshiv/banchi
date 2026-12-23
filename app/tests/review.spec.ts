@@ -694,8 +694,9 @@ test('an Undo refused because the card has left says so, and the Undo comes down
   await expect(undo).toHaveCount(0)
 })
 
-/** A group of three answered, and its Undo refused for each card in `left` as a card that has gone. */
-async function undoGroupWithDeparted(page: Page, left: number[]): Promise<void> {
+/** A group of three answered, and its Undo refused for each card in `left` as a card that has gone, and for card `missing`
+ *  as a card with no record. */
+async function undoGroupWithDeparted(page: Page, left: number[], missing?: number): Promise<void> {
   await open(page, [uniform(1), uniform(2), uniform(3), TWO_ROW_ODD_ONE])
   await page.route(/\/group-answer$/, (route) =>
     route.fulfill({
@@ -718,6 +719,10 @@ async function undoGroupWithDeparted(page: Page, left: number[]): Promise<void> 
   )
   await page.route(/\/review\/2\/\d+\/answer$/, async (route) => {
     const index = Number(/\/review\/2\/(\d+)\//.exec(route.request().url())?.[1])
+    if (index === missing) {
+      const error = { code: 'card_not_found', message: NO_CARD_SENTENCE }
+      return route.fulfill({ ...DEPARTED, status: 404, body: JSON.stringify({ error }) })
+    }
     if (!left.includes(index)) return route.fallback()
     const message = departedSentence(index)
     await route.fulfill({ ...DEPARTED, body: JSON.stringify({ error: { code: 'card_departed', message } }) })
@@ -729,6 +734,8 @@ async function undoGroupWithDeparted(page: Page, left: number[]): Promise<void> 
 }
 
 const departedSentence = (index: number) => `Box 2, Section 1, Card ${index} has left the inventory (sold). Nothing was written.`
+/* The server's sentence for a card with no record names the box and no card. */
+const NO_CARD_SENTENCE = 'No card at that place in Box 2. Nothing was changed. Reload the page and pick the card again.'
 
 test('a group Undo with one card that has left says how many answers were undone', async ({ page }) => {
   await undoGroupWithDeparted(page, [2])
@@ -738,16 +745,15 @@ test('a group Undo with one card that has left says how many answers were undone
   await expect(refusal).toContainText('Nothing was written for that card.')
 })
 
-test('a group Undo with two cards that have left says the server sentences alone, and offers Reload', async ({ page }) => {
-  await undoGroupWithDeparted(page, [1, 2])
+test('a group Undo with two refusals puts the row label in front of the one that names no card', async ({ page }) => {
+  /* Card 2 is refused first: the walk goes on past a card that has left, and stops at any other refusal. */
+  await undoGroupWithDeparted(page, [2], 3)
 
   const refusal = page.locator('.review-refusal')
-  const said = (index: number) => departedSentence(index).replace('Nothing was written.', 'Nothing was written for that card.')
-  const title = refusal.locator('.bn-notice-title')
-  await expect(title).toContainText('1 answer was undone.')
-  /* No row label stands in front of either sentence: the server's own already names the card. */
-  const either = [`1 answer was undone. ${said(1)} ${said(2)}`, `1 answer was undone. ${said(2)} ${said(1)}`]
-  expect(either).toContain((await title.innerText()).trim())
+  const departed = departedSentence(2).replace('Nothing was written.', 'Nothing was written for that card.')
+  await expect(refusal.locator('.bn-notice-title')).toHaveText(
+    `1 answer was undone. ${departed} ${uniform(3).label}: ${NO_CARD_SENTENCE}`,
+  )
   await expect(refusal.getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
 })
 
