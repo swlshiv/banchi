@@ -5516,6 +5516,9 @@ function hostDb(addr) {
   try { const k = JSON.parse(localStorage.getItem(STORE_KEY)); if (k && Array.isArray(k.sends) && isDoc(k.receipts)) kept = k; } catch (e) {}
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch (e) {} };
   const taken = new Set(); // mail ids this page took back, so a read that started before cannot bring one back
+  // Whether the latest /state read to end was good (applied, or a 304). An overtaken read says nothing.
+  let asking = false, good = false, ended = 0;
+  const readEnded = (n, ok) => { if (n > ended) { ended = n; good = ok; } };
   const done = []; // each answer write of this visit, which an Undo takes back
   const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
@@ -5540,6 +5543,7 @@ function hostDb(addr) {
     for (const [id, was] of Object.entries(kept.receipts)) if (JSON.stringify(own(raw.view.receipts, id)) !== was) delete kept.receipts[id];
     save();
   };
+  const emitAll = () => [...subs].sort((a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c)).forEach(emit);
   // A subscriber hears of a read only when its own collection or doc changed, as the artifact database does.
   const emit = (sub) => {
     const now = JSON.stringify((sub.id === null ? docs[sub.c] : held(sub.c, sub.id)) ?? null);
@@ -5547,31 +5551,61 @@ function hostDb(addr) {
     sub.last = now;
     sub.next(sub.id === null ? { docs: Object.entries(docs[sub.c]).map(([id, data]) => ({ id, ...snap(data) })) } : snap(held(sub.c, sub.id)));
   };
+  // /state lists open mail only, so GET /mail tells a kept send that is off that list and not yet in the view: "gone" (taken back, so it is let
+  // go) from "taken" (the writer has it, noted on the send so it is never asked about again). A "gone" send is only forgotten, not put in `taken`:
+  // the reply can be wrong, and a later read that lists the mail shows it again. Only the sends in `known`, confirmed before the
+  // good read began, are asked about. One ask at a time, so many kept sends make no burst. Lost GitHub access also reads "gone", so a failed
+  // /state read stops the asks. A failed or lost reply keeps the send, and the next good read asks again.
+  const unshown = (s) => good && kept.sends.includes(s) && !s.captured && !raw.mail.some((m) => String(m.id) === s.id) && !settled(raw.view, s);
+  const askState = async (id) => {
+    try {
+      const res = await fetch("/mail?addr=" + encodeURIComponent(addr) + "&id=" + encodeURIComponent(id), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
+      const text = await res.text();
+      return res.status === 200 ? JSON.parse(text).state : null;
+    } catch (e) { return null; }
+  };
+  const askGone = async (known) => {
+    if (asking) return;
+    asking = true;
+    try {
+      for (const s of kept.sends.filter((s) => known.has(s.id))) {
+        if (!unshown(s)) continue;
+        const state = await askState(s.id);
+        if (state === "taken") { s.captured = true; save(); }
+        if (state === "gone" && unshown(s)) { forget((x) => x === s); derive(); emitAll(); }
+      }
+    } finally { asking = false; }
+  };
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
   const read = async () => {
-    const n = ++reads, before = writes;
+    const n = ++reads, before = writes, known = new Set(kept.sends.map((s) => s.id));
     let got, tag;
     try {
       const headers = { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") };
       if (etag) headers["if-none-match"] = etag;
       const res = await fetch("/state?addr=" + encodeURIComponent(addr), { headers, cache: "no-store" });
       const text = await res.text(); // read on every status: an unread body leaves the request open
+      if (res.status === 304) { readEnded(n, true); askGone(known); } // a good read with nothing new: an ask that failed is tried again
+      else if (res.status !== 200) readEnded(n, false);
       if (res.status !== 200) return;
       tag = res.headers.get("etag");
       got = JSON.parse(text);
-    } catch (e) { return; }
+    } catch (e) { return readEnded(n, false); }
     const view = got && got.view, mail = got && got.mail;
-    if (n < applied || !isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return;
-    if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return;
+    if (n < applied) return;
+    if (!isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return readEnded(n, false);
+    if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return readEnded(n, false);
     applied = n;
+    readEnded(n, true);
     raw = { view, mail };
     prune();
     derive();
     // The page changes its own state as it writes, so the first read after a write tells every subscriber again.
     if (writes !== seenWrites) subs.forEach((s) => { delete s.last; });
     seenWrites = before;
-    [...subs].sort((a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c)).forEach(emit);
+    emitAll();
     etag = writes === before ? tag : null;
+    askGone(known); // not awaited: what /state gave is drawn already
   };
   const subscribe = (c, id, next) => {
     subs.push({ c, id, next });
@@ -5621,7 +5655,7 @@ function hostDb(addr) {
   };
   const undoSendOf = (coll, id, of, prior, act) => send("undo", { coll, id, of, prior, at: new Date().toISOString(), ...(act ? { act } : {}) });
   const unwithdrawn = (s, id) => s.kind === "undo" && s.body.act === "unwithdraw" && s.body.id === id;
-  // An Undo of one answer write. A failure leaves the entry, so the Undo can be tried again.
+  // An Undo of one answer write. A failure leaves the entry in `done`. The page offers no second press: undoSend closes the Sent panel.
   const undoWrite = async (h) => {
     const id = h.id;
     if (h.type === "send") {
