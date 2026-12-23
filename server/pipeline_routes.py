@@ -5962,16 +5962,28 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
     if payload.get("write"):
         argv.append("--write")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
+    # ANSWERED BY THE FILE BEING THERE RATHER THAN BY A FLAG, which is the rule
+    # `_markdown_summary` already states one function up. `_apply` exits 0 with nothing
+    # written when every row was refused — a single unreadable price does it — and this
+    # used to answer `wrote: true` over an `import.csv` that does not exist.
+    wrote = bool(payload.get("write")) and code == 0 and (directory / cmd_reprice.IMPORT).is_file()
+    from server import send_routes
+
+    unconfirmed = send_routes.markdown_unconfirmed(stamp)
+    published_at = (_read_push(directory) or {}).get("published_at")
     return {
         "ok": code == 0,
         "exit_code": code,
-        # ANSWERED BY THE FILE BEING THERE RATHER THAN BY A FLAG, which is the rule
-        # `_markdown_summary` already states one function up. `_apply` exits 0 with nothing
-        # written when every row was refused — a single unreadable price does it — and this
-        # used to answer `wrote: true` over an `import.csv` that does not exist.
-        "wrote": bool(payload.get("write"))
-        and code == 0
-        and (directory / cmd_reprice.IMPORT).is_file(),
+        "wrote": wrote,
+        # WHAT THE FILE CARRIES, since a refused price is left out of it: the screen counts
+        # these, never the prices it asked for.
+        **({"skus": cmd_reprice._skus_in(directory / cmd_reprice.IMPORT)} if wrote else {}),
+        # A PUBLISHED MARK-DOWN IS NEVER SENT AGAIN, so a screen whose send got no answer
+        # knows nothing went.
+        **({"published_at": published_at} if published_at else {}),
+        # A SEND NOBODY CONFIRMED YET means the next send is refused, so a screen whose send got no
+        # answer knows its own prices did not go.
+        **({"unconfirmed": True} if unconfirmed else {}),
         "console": console,
         "stamp": stamp,
         # THE NEW DIGEST, SO THE SCREEN CAN ADOPT IT. `apply --write` moves the corpus behind
@@ -6172,8 +6184,13 @@ def do_markdown_table(stamp: str) -> dict:
     except (OSError, ValueError):
         pass
     _floor_presets(rows, None if book is None else _policy_threshold(book))
+    from server import send_routes
+
+    sent = send_routes.markdown_sent(directory)
     return {
         "stamp": stamp,
+        # WHAT THIS READ SENT, once it is published: the screen never works it out from a field.
+        **({"sent": sent} if sent else {}),
         "asked": payload.get("asked") or {},
         "counts": payload.get("counts") or {},
         "source": payload.get("source") or {},
