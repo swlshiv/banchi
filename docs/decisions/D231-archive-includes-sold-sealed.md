@@ -45,7 +45,9 @@ succeeds on the same case.
 already argues a blank Number is an expected shape one hop downstream. This entry does not
 invent that case.
 
-**Every unparseable name is a named refusal, never a drop.** This is `CLAUDE.md`'s
+**An unparseable name is a named refusal, never a drop, when nothing identifies the SKU.**
+A sold SKU with a row in the `skus` table (any game, any condition), or with an
+archived productId, is read with no name parse. The refusal is `CLAUDE.md`'s
 both-directions rule. An unshaped name, an uncatalogued product line, and a group the
 mirror's own list does not carry all report the SKU and why. `rows_from_store`'s new
 `refusals` out-parameter carries them. `cli/cmd_pricearchive.py` prints them before the
@@ -80,9 +82,8 @@ table (the whole catalog, read from catalog exports) in Near Mint, Near Mint Foi
 sold-price history for the price research in PR #964, not only the owner's own names.
 `Unopened` is the orchestrator's reversible pick, not an owner ruling.
 
-- `cards` and the ledger always win a SKU they answer. A ledger refusal that has an included
-  catalog row becomes a sold subject built from that row, ranked by revenue in the head. The
-  head is never capped.
+- `cards` and the ledger always win a SKU they answer. A sold SKU the store identifies (above)
+  is in the head, ranked by revenue. The head is never capped.
 - Every other catalog SKU is the tail, after the head, stalest first: SKUs never asked about
   and with no archived bucket, then the newest read, SKU as the tiebreak. A SKU's newest read
   is the later of its newest bucket across all ranges and its last attempt. Newest, not
