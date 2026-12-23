@@ -1561,7 +1561,7 @@ function ReleaseListings({
               <Notice tone={plan.frees_box ? 'info' : 'warn'}>
                 Each SKU gives up only what other boxes cannot cover.{' '}
                 {/* A SKU gives up more than this box holds only where a copy elsewhere is closed on Review. */}
-                {plan.listings.some((row) => Object.values(row.releases).reduce((sum, n) => sum + n, 0) > row.copies_here)
+                {plan.listings.some((row) => Object.values(row.releases).reduce<number>((sum, n) => sum + (n ?? 0), 0) > row.copies_here)
                   ? 'A copy closed on Review covers no listing. '
                   : null}
                 {plan.frees_box ? (
