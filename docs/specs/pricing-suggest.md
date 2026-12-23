@@ -65,8 +65,8 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. So
   a price typed over a ticked box forgets the tick, and a tick over a typed price puts the suggestion in the field
   instead of it. A release puts back the price a hold replaced for the next send, and forgets the tick. A restore of
-  cleared prices draws each as saved, or as typed where it was typed this visit. A saved price that is TCGplayer's or
-  the suggestion's changes nothing. So D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
+  cleared prices draws each as saved, or as typed where it was typed this visit. On a later visit, a saved price that
+  is TCGplayer's or the suggestion's changes nothing. So D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
   lapses by price drift and never by a clock. A new copy of a listed card that shows the suggestion takes
   the same kept tick. Not covered: the tick on a new copy under Needs you with no suggestion to hold it against,
   which is still held for the visit.
