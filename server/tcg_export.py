@@ -29,7 +29,8 @@ WHAT REPLACES IT, since a guarantee deleted and not replaced is a regression:
     than taking it verbatim, so a test that redirects the download cannot leave a second
     request pointed at TCGplayer with the operator's session attached. One redirect hop is
     followed, deliberately, and the cookie is not re-sent across a host change: a redirect
-    is a destination somebody else chose.
+    is a destination somebody else chose. A redirect to anything but https (or this machine,
+    for a test) is refused and nothing is sent there.
 
     IT SAID "ONE HOST, ONE METHOD, ONE ROUTE" UNTIL 2026-09-06, AND IT WAS TRUE FOR ABOUT
     A DAY. It was written on 2026-08-30 over a single GET, and D65 landed the same day —
@@ -115,7 +116,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 import envfile  # noqa: E402
-from pipeline import setnames  # noqa: E402
+from pipeline import net, setnames  # noqa: E402
 from server import portal_http  # noqa: E402
 
 # The seller portal's own download. A constant rather than something a request can name: a
@@ -351,9 +352,7 @@ def endpoint() -> str:
     override = (envfile.get_live(URL_ENV) or "").strip()
     if not override:
         return DEFAULT_URL
-    parsed = urlparse(override)
-    loopback = parsed.hostname in ("127.0.0.1", "::1", "localhost")
-    if parsed.scheme == "https" or (parsed.scheme == "http" and loopback):
+    if net.login_may_go(override):
         return override
     raise FetchRefusal(
         "tcg_url_invalid",
@@ -604,6 +603,30 @@ def match_sets(hints, sets, aliases=None) -> Tuple[Tuple[int, ...], Tuple[str, .
     return tuple(dict.fromkeys(matched)), tuple(dict.fromkeys(missed))
 
 
+def _follow_once(url: str, following: str, cookie: str) -> Tuple[dict, bytes]:
+    """The one redirect hop a download takes from `url`: `(headers, body)` of `following`.
+
+    THE ONE HOME OF THE REDIRECT RULE, for both downloads. A redirect is a destination somebody
+    else chose. A target that is not https (or this machine, `net.login_may_go`) is refused unsent,
+    another host is asked without the cookie, and a second redirect is refused.
+    """
+    if not net.login_may_go(following):
+        raise FetchRefusal(
+            "tcg_unexpected_response",
+            "TCGplayer redirected the download to an address that is not https, so this app did not "
+            "follow it and did not send your sign-in there. Nothing was written.",
+        )
+    same_host = urlparse(following).netloc == urlparse(url).netloc
+    status, headers, body = _open(following, cookie=cookie if same_host else None)
+    if _check_response(status, headers, following) is not None:
+        raise FetchRefusal(
+            "tcg_unexpected_response",
+            "TCGplayer redirected the download twice. One hop is followed; a chain is "
+            "not. Nothing was written.",
+        )
+    return headers, body
+
+
 def live_endpoint() -> str:
     """Where the live-inventory download comes from. Follows `endpoint()`'s override.
 
@@ -641,23 +664,11 @@ def fetch_live() -> bytes:
     url = live_endpoint()
     if "?" not in url:
         url = f"{url}?{urlencode(LIVE_QUERY)}"
-    status, headers, body = _open(url, cookie=_session())
+    cookie = _session()
+    status, headers, body = _open(url, cookie=cookie)
     following = _check_response(status, headers, url)
     if following is not None:
-        same_host = urlparse(following).netloc == urlparse(url).netloc
-        if urlparse(following).scheme not in ("https", "http"):
-            raise FetchRefusal(
-                "tcg_unexpected_response",
-                "TCGplayer redirected the download somewhere this will not follow. "
-                "Nothing was written.",
-            )
-        status, headers, body = _open(following, cookie=_session() if same_host else None)
-        if _check_response(status, headers, following) is not None:
-            raise FetchRefusal(
-                "tcg_unexpected_response",
-                "TCGplayer redirected the download twice. One hop is followed; a chain is "
-                "not. Nothing was written.",
-            )
+        headers, body = _follow_once(url, following, cookie)
     checked = _check_body(body, headers)
     # THE HEADER-ONLY ANSWER, WHICH IS THIS ENDPOINT'S SILENT FAILURE MODE. Measured: a request
     # the portal cannot satisfy comes back 200 with a well-formed 216-byte header and no rows.
@@ -686,8 +697,7 @@ def fetch(scope: Scope) -> bytes:
     with one field named `model` holding `JSON.stringify(model)` and submits it. A plain JSON
     body is what a reader would write first and it answers 500.
 
-    One deliberate redirect hop, as before: the cookie is not re-sent across a host change,
-    because a redirect is a destination somebody else chose.
+    One deliberate redirect hop, as before (`_follow_once`).
     """
     return _post_export(scope.model())
 
@@ -695,11 +705,8 @@ def fetch(scope: Scope) -> bytes:
 def _post_export(model: dict) -> bytes:
     """One export request, whatever scope built the body. The transport, and nothing else.
 
-    EXTRACTED SO THE LIVE PATH CANNOT DRIFT FROM THE CATALOGUE ONE. The redirect rule below is
-    the part that would rot in a copy: one hop is followed, the cookie is NOT re-sent across a
-    host change because a redirect is a destination somebody else chose, and a chain is refused.
-    A second implementation of that would be a second place to get it wrong, on the one call in
-    this repo that carries the operator's session.
+    The redirect rule is `_follow_once`, shared with `fetch_live`: a second implementation would be
+    a second place to get it wrong, on a call that carries the operator's session.
     """
     url = endpoint()
     cookie = _session()
@@ -712,18 +719,5 @@ def _post_export(model: dict) -> bytes:
     )
     following = _check_response(status, headers, url)
     if following is not None:
-        same_host = urlparse(following).netloc == urlparse(url).netloc
-        if urlparse(following).scheme not in ("https", "http"):
-            raise FetchRefusal(
-                "tcg_unexpected_response",
-                "TCGplayer redirected the download somewhere this will not follow. "
-                "Nothing was written.",
-            )
-        status, headers, body = _open(following, cookie=cookie if same_host else None)
-        if _check_response(status, headers, following) is not None:
-            raise FetchRefusal(
-                "tcg_unexpected_response",
-                "TCGplayer redirected the download twice. One hop is followed; a chain is "
-                "not. Nothing was written.",
-            )
+        headers, body = _follow_once(url, following, cookie)
     return _check_body(body, headers)

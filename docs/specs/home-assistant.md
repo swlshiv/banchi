@@ -57,7 +57,7 @@ Each row names the role in section 4 that answers it. "None" means no role here 
 | Access | Plain http on a LAN name is not a secure context. The Fulfiller's phone loses `crypto.randomUUID` and any camera use. | `useCamera`, `server.ts` | R5 |
 | Access | No way in from outside the house. | None found | R5 |
 | Load | Slow reads are GIL-bound inside the server (`/orders`, `/inventory`, `/boxes`, `/search`, `/pricing`). | DEBT11, lean-server spec | None. Lean-server spec, PR #852. |
-| Ops | Dev and prod share the Mac. Test fleets wedged the live server, and branch code reached :8000 twice. | DEBT11, DEBT16, D158 | R6 |
+| Ops | Dev and prod share the Mac. Test fleets wedged the live server, and branch code reached :8000 twice. | DEBT11, D122, D158 | R6 |
 
 ## 3. The shape: the Green fetches and keeps, the Mac writes
 
@@ -157,7 +157,7 @@ One writer stays one writer (D88, D138). The Green never writes `store.sqlite`.
 
 - **What.** The Studio runs prod: the store, capture and the heavy readers. The Green stays the
   always-on edge (R1 to R5). This MacBook becomes a dev machine and a client.
-- **Solves.** Dev and prod stop sharing a machine (DEBT16, D158). The laptop can leave the house.
+- **Solves.** Dev and prod stop sharing a machine (D122, D158). The laptop can leave the house.
 - **Plan.** Lean-server spec section 7 is the move plan. This role adds the edge in front of it.
 
 ## 5. Order

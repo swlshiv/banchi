@@ -1369,15 +1369,30 @@ def _sold_to_order(capture_id: str, number: str, status: str, quantity: int = 1,
     capture_server.do_order_pull({"source": "TCGplayer", "number": number, "sku": "9191486", "targets": target})
 
 
+def _pin_changed_at(checks: Checks, number: str, before_sale: timedelta) -> None:
+    """Set the order's `changed_at` to the `sold` event's `at` minus `before_sale`. Both stamps
+    are whole milliseconds from the real clock, so a case that left them to it could tie."""
+    key = order_store.order_key("TCGplayer", number)
+    sold = [e["at"] for e in Store().history_at("4/1") if e.get("event") == master.SOLD][-1]
+    stamp = (datetime.fromisoformat(sold) - before_sale).isoformat(timespec="milliseconds")
+    with Store().write() as snapshot:
+        snapshot.ledger.orders[key].changed_at = stamp
+    checks.equal(
+        Store().read().ledger.get(key).changed_at, stamp,
+        f"precondition: {number} is stamped {before_sale // timedelta(milliseconds=1)} ms before the sale",
+    )
+
+
 def check_undo_order_shipped_before_sale(checks: Checks) -> None:
     """`docs/specs/undo.md` section 11.1, UN-7, read as its own rule: a sale is built on once its
     order ships AFTER the sale, not once the order is merely terminal. An order the feed
     already marked shipped before the sale was recorded is not built on, and its sale can still
     be undone. The order's own `changed_at` is the one fact that orders the two events.
 
-    The two cases pin both sides of the rule. The before case is the red one: the undo of a
-    sale whose order shipped earlier must succeed. The after case is the green control: a
-    shipment that lands after the sale still refuses the undo with `sale_built_on`."""
+    The before case: the undo of a sale whose order shipped earlier succeeds. The after case: a
+    shipment that lands after the sale refuses the undo with `sale_built_on`. The tie case: a
+    `changed_at` equal to the sale's stamp orders nothing, so it refuses on both routes, for a
+    shipped order and for one shipped and then canceled."""
     checks.note("")
     checks.note("UN-7, read as the rule: a sale is built on once its order ships after the sale")
 
@@ -1385,6 +1400,7 @@ def check_undo_order_shipped_before_sale(checks: Checks) -> None:
         # The feed had the order shipped when Banchi first fetched it, and the card sold to it
         # afterwards: the fetch's `changed_at` is earlier than the sale.
         _sold_to_order("un7-before", "UN7-BEFORE", "Shipped - In Transit")
+        _pin_changed_at(checks, "UN7-BEFORE", timedelta(milliseconds=1))
         back = answers(
             checks,
             lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
@@ -1407,6 +1423,18 @@ def check_undo_order_shipped_before_sale(checks: Checks) -> None:
             "sale_built_on",
             "UN-7: an order that shipped AFTER the sale still refuses that sale's undo",
         )
+
+    for capture_id, number, later, label in (
+        ("tie-shipped", "TIE-SHIPPED", (), "a shipment stamped in the sale's millisecond"),
+        ("tie-canceled", "TIE-CANCELED", ("Canceled",), "a cancel stamped in the sale's millisecond"),
+    ):
+        def tied(capture_id=capture_id, number=number, later=later):
+            _sold_to_order(capture_id, number, "Ready to Ship")
+            for status in ("Shipped - In Transit", *later):
+                _feed_order(number, status)
+            _pin_changed_at(checks, number, timedelta(0))
+
+        _refused_on_both_routes(checks, capture_id, label, tied, lambda c: None)
 
 
 def _label_made(snapshot, order: str) -> bool:
