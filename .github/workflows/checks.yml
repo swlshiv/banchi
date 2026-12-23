@@ -418,7 +418,7 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           workflow: .github/workflows/checks.yml
-          scope-skips: '{"ci-check":["pr_full"],"mutation-report":["pr_full"],"already-passed":["pr_full"],"browser-scope":["pr_full"],"design-check":["pr_full"],"design-check-passed":["pr_full"]}'
+          scope-skips: '{"ci-check":["pr_full"],"mutation-report":["pr_full"],"already-passed":["pr_full"],"design-check":["pr_full"],"design-check-passed":["pr_full"]}'
 
   # D133's guard as its own check on the PR, so a refusal reads as what it is rather than as one
   # red line inside ninety seconds of `make ci-check` (which runs it too, as `revert-guard`).
