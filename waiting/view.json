@@ -8231,6 +8231,53 @@
       "title": "May the design review press every button on a sealed copy of your data?",
       "why": "Writes land only on a disposable copy, and sends are stopped by a block."
     },
+    "review-script-yesno": {
+      "added": "2026-12-23T00:40:32-06:00",
+      "context": "Goal: every screen and control is reviewed on a copy of your real data without harm.\nProblem (risk): the review presses buttons that store and send, so may it run under the second draft of its script?\nBased on (notes): the review session reports that two of its six safety checks have passed, and that the second draft holds a second reader's changes.\nDeparts from: main \u2014 adds a scripted review on a sealed copy.\nWaiting on: the press phase; the review session acts next.",
+      "home": "step design-pass",
+      "kind": "decision",
+      "n": 301,
+      "options": [
+        {
+          "gain": "Every screen is reviewed on real data, with send success and refusal shown by faked replies.",
+          "how": "The review presses every control on a sealed copy, with send replies faked.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "The Mac carries load, and Claude's models read buyer names."
+        },
+        {
+          "gain": "Nothing can be stored or sent.",
+          "how": "Nothing is pressed.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "The review stays limited to reading the code."
+        }
+      ],
+      "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
+      "port": false,
+      "rank": 21,
+      "rankWhy": "The press phase waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/banchi",
+      "short": "Design review script",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May the design review press every button on a sealed copy, under the second draft of its script?",
+      "why": "Writes land only on a disposable copy, and sends are stopped."
+    },
     "scheduled-orders-pull": {
       "added": "2026-12-22T23:51:10-06:00",
       "context": "Goal: your orders are already in Banchi when you sit down, without pressing Fetch.\nProblem (goal): no scheduled orders pull exists, and your earlier rule says an unattended fetch needs its own ruling, so it needs your word.\nBased on (notes): a session reports that the fetch-and-save loop lives in the Orders screen, so a scheduled pull first moves it into the server.\nDeparts from: orders come in only by a press of Fetch \u2014 adds a pull that needs no press.\nWaiting on: the build of the orders pull; the refresh session acts next.",
