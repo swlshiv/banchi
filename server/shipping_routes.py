@@ -27,10 +27,12 @@ TWO COSTS, RECORDED RATHER THAN DISCOVERED:
   The demo-mirror scrub drops every row (`scripts/demo-mirror.py`). The batch itself is still
   never written anywhere.
 
-A CANCELED ORDER IS LEFT OUT OF THE FILE. The read and the stamps press each ask the ledger
-which orders it holds as canceled. Such an order keeps its row, marked `canceled`, and
-carries no pick location. `parcel_count` and the `stamps` tally count the file's rows, so the
-parcel lane's count less `parcel_count` is the number left out. A shipped order stays in.
+A CANCELED ORDER IS LEFT OUT OF THE FILE. The read, the stamps press and the download each ask
+the ledger which orders it holds as canceled. At a read or a press such an order keeps its
+row, marked `canceled`, and carries no pick location. `parcel_count` and the `stamps` tally
+count the file's rows as that reply rendered them, so the parcel lane's count less
+`parcel_count` is the number left out. A cancel the ledger learns later is left out of the
+download, and the screen reads it off the ledger's orders. A shipped order stays in.
 
 THE LABEL ROUTES (D326, T4 and T5). Every shape below is the contract the screen reads.
 
@@ -216,7 +218,8 @@ class _Batch:
     `rows` and went to the caller's writer in the same press. `None` when no writer was passed.
 
     `parcels` HOLDS THE CANCELED ONES TOO, and `blob` and `parcel_count` leave them out, so
-    each press can ask the ledger again.
+    each press can ask the ledger again. `filed` is what `blob` was rendered from, stamps and
+    all. The download renders it again, less any order canceled since.
 
     `stamps` IS THE TALLY AND NOT THE STRINGS. What each parcel carries is on the parcel and
     what each row carries is in `rows`; this is the four counts the screen draws, and `None`
@@ -232,6 +235,7 @@ class _Batch:
     shipments: int
     blob: bytes
     parcels: Tuple[pirateship.Parcel, ...] = field(default=())
+    filed: Tuple[pirateship.Parcel, ...] = field(default=())
     stamps: Optional[Dict[str, int]] = None
     envelope: Tuple[shipping.Shipment, ...] = field(default=())
     ship_to_saved: Optional[Dict[str, int]] = None
@@ -578,6 +582,7 @@ def do_shipping_batches(
         shipments=len(export.shipments),
         blob=blob,
         parcels=parcels,
+        filed=going,
         envelope=tuple(
             shipment
             for shipment, routing in zip(export.shipments, routings)
@@ -685,7 +690,7 @@ def do_shipping_stamps(
         "unstamped": sum(1 for parcel in parcels if not parcel.stamps),
     }
 
-    updated = replace(held, rows=rows, parcel_count=len(parcels), blob=blob, stamps=tally)
+    updated = replace(held, rows=rows, parcel_count=len(parcels), blob=blob, filed=parcels, stamps=tally)
     # IDEMPOTENT BECAUSE EVERY PARCEL'S `stamps` IS SET AND NEVER ADDED TO — `()` above where
     # the order earned none, so a second press re-asks the ledger rather than compounding
     # what the first wrote. The held set is left unstamped besides, so what a later press
@@ -695,10 +700,15 @@ def do_shipping_stamps(
     return _payload(str(batch), updated)
 
 
-def do_shipping_file(batch: str, filename: str) -> Tuple[bytes, str]:
+def do_shipping_file(
+    batch: str,
+    filename: str,
+    canceled_numbers: Optional[CanceledSource] = None,
+) -> Tuple[bytes, str]:
     """`GET /shipping/batches/<batch>/file?name=<f>` — the import CSV's bytes.
 
-    `do_pipeline_file`'s signature exactly, so the dispatch site is two lines.
+    THE LEDGER IS ASKED AGAIN HERE, because a cancel can reach it after the read. The held set
+    is only ever narrowed, so no row the screen marks as left out comes back into the file.
 
     THE NAME IS CHECKED BY MEMBERSHIP AND NOT BY PATTERN, because this batch has exactly one
     file: membership IS the shape check, and `""`, `pricing.json` and `../../inventory.json`
@@ -711,7 +721,8 @@ def do_shipping_file(batch: str, filename: str) -> Tuple[bytes, str]:
             "That file is not part of this batch. The batch has one file, {}.".format(IMPORT_FILENAME),
         )
     held = _recall(batch)
-    return held.blob, "text/csv"
+    canceled = canceled_numbers() if canceled_numbers is not None else frozenset()
+    return pirateship.render(_going(held.filed, canceled)), "text/csv"
 
 
 def do_shipping_forget(batch: str) -> dict:

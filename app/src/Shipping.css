@@ -136,6 +136,13 @@
 /* Truncated like the stage bar's pill for the same name; the full name is in `title`. */
 .shipping-file-title { font-family: var(--bn-font-mono); font-size: var(--bn-fs-base); font-weight: 600; color: var(--bn-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shipping-file-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); line-height: 1.45; }
+/* A refused file says nothing about the export that is held, so its sentence is marked and toned. */
+.shipping-file-meta.shipping-note-warn,
+.shipping-file-meta.shipping-note-danger { color: var(--bn-ink); font-weight: 600; }
+.shipping-note-warn > .bn-icon,
+.shipping-note-danger > .bn-icon { margin-right: var(--bn-1-5); vertical-align: -2px; }
+.shipping-note-warn > .bn-icon { color: var(--bn-warn); }
+.shipping-note-danger > .bn-icon { color: var(--bn-danger); }
 /* D218: the count, the memory note and the disk note are sibling spans; the seam is CSS. */
 .shipping-file-meta > span:not(:first-child)::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
 .shipping-file-actions { grid-column: 2; display: flex; gap: var(--bn-2); flex-wrap: wrap; }

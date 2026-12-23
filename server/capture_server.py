@@ -13655,8 +13655,8 @@ def _save_ship_to(names: Sequence[Tuple[str, str]]) -> Dict[str, int]:
 def _canceled_numbers() -> Set[str]:
     """The shipping file's cancel check: the folded numbers of the orders the ledger holds as canceled.
 
-    The read and the stamps press of `server/shipping_routes.py` ask, so a canceled order is left
-    out of the Pirate Ship file. It sees the ledger's last order fetch and no later cancel.
+    The read, the stamps press and the download of `server/shipping_routes.py` ask, so a canceled
+    order is left out of the Pirate Ship file. It sees what the ledger holds at that moment.
     """
     return Store().read().ledger.canceled_numbers()
 
@@ -17192,7 +17192,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             match = _SHIPPING_FILE_RE.match(path)
             if match:
                 wanted = parse_qs(parsed.query, keep_blank_values=True).get("name") or [""]
-                blob, kind = shipping_routes.do_shipping_file(match.group(1), wanted[0])
+                blob, kind = shipping_routes.do_shipping_file(match.group(1), wanted[0], _canceled_numbers)
                 return self._send(
                     HTTPStatus.OK,
                     blob,

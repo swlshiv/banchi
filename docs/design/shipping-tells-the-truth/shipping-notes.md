@@ -33,7 +33,8 @@ The `PROPOSED` block in the mockup's CSS is the only new CSS. Everything above i
 The mockup agrees with the red cases already on this branch in `app/tests/shipping.spec.ts`.
 
 - The pill and the count come from the ledger join the row already uses. "Closed" is: not open, not canceled or shipped, and a line short.
-- "Not in the file" must say what the server did. Send that fact on `app/src/types.ts` `ShippingRow`, so a cancel that arrives after the read cannot make the row and the file disagree. The left-out count is the parcel lane's count less `parcel_count`.
+- "Not in the file" must say what the server does. `app/src/types.ts` `ShippingRow` carries what the last reply did, and the download asks the ledger again. A parcel row the ledger now holds as canceled is left out too, so the counts take it off.
+- "Read it again to download." is said only where the card has something to download.
 - Start a timer at each reply from `expires_in`, and check the deadline again when the page becomes visible, because a sleeping device delays timers. The timer gives "Export expired". `no_such_batch` on Locations, or a server restart, gives "Export not held". After expiry, keep "Export expired".
 - A press on "Forget This File" that answers `no_such_batch` clears to the drop zone, with "Banchi was no longer holding this file." The person asked for it to go.
 - Hold room by construction: the `.shipping-swap` cell for the meta line, the file row and the button label, and the kit's `Slot` with a `ghost` for the hidden buttons and the stamp note. The ghost is spans: it holds no link and no `shipping-download` class.
@@ -42,5 +43,5 @@ The mockup agrees with the red cases already on this branch in `app/tests/shippi
 
 ## Not drawn
 
-- The refused replacement file (lane item 7). Put its sentence in the file card's meta cell with `.shipping-swap` and `shipping-note`. A notice above the cards, as today, pushes the whole screen down.
+- The refused replacement file (lane item 7). Its sentence sits in the file card's meta cell with `.shipping-swap` and `shipping-note`, toned with the alert mark, and names both files. A notice above the cards pushes the whole screen down.
 - A shipped count on the file card. The lane brief asks for the row only. On a phone the lanes start folded, so a shipped row is unseen until its lane is opened.

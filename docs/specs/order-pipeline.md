@@ -222,7 +222,8 @@ corners are the true answer for it.
 filled or stood-down line gives none. An order with a line that the store cannot cover gets no
 location, because a short pick list reads as a complete one. Two orders for one card may name
 the same copy, since no order claims a copy (D212). A canceled order gets none and is left out
-of the file.
+of the file. The download asks the ledger again, so a cancel that reaches it after the read is
+left out too.
 
 **All three corners or none.** An order that needs more positions than the label has corners
 gets none, and it is counted unstamped. There is no fourth corner to say "and two more", and a
