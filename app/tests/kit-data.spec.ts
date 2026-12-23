@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest, settleAnimations } from './shell'
 import { settleFonts } from './fontsReady'
 import { canonicalNumber, compactText, foldText, matchQuery, queryTokens } from '../src/kit/match'
-import { absoluteDate, atClockTime, relativeDate } from '../src/dates'
+import { absoluteDate, atClockTime, clockTime, relativeDate } from '../src/dates'
 import { moneyGrouped, moneySigned } from '../src/money'
 import { STATUS_TONES, boxesMostRecentFirst } from '../src/kit/dataRules'
 import { setViewport } from './phoneSwitch'
@@ -211,7 +211,9 @@ test('yesterday counts calendar days, never blocks of 24 hours', () => {
     expect.soft(say('2026-12-22T00:30', '2026-12-23T01:00'), '24 hours, one day back').toBe('yesterday')
     expect.soft(say('2026-03-08T00:30', '2026-03-09T23:00'), 'one day back over the spring change').toBe('yesterday')
     expect.soft(say('2026-12-22T23:00', '2026-12-23T00:01'), 'an hour ago, across midnight').toBe('1 hour ago')
-    expect.soft(clock('2026-12-22T20:00', '2026-12-23T00:01'), 'last evening').toBe('at 8:00 PM yesterday')
+    /* The day word is the subject. The hour comes from `clockTime`, whose formatter keeps the zone the process
+       started in. */
+    expect.soft(clock('2026-12-22T20:00', '2026-12-23T00:01'), 'last evening').toBe(`at ${clockTime(new Date('2026-12-22T20:00'))} yesterday`)
   } finally {
     if (was === undefined) delete process.env.TZ
     else process.env.TZ = was

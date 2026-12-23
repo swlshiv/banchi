@@ -2523,7 +2523,11 @@ def check_order_ledger(checks: Checks) -> None:
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
-            modules.add(node.module)
+            # `from store import clock` names a module of the package, so each name counts.
+            if node.module in {"store", "pipeline"}:
+                modules.update(f"{node.module}.{alias.name}" for alias in node.names)
+            else:
+                modules.add(node.module)
     checks.equal(
         sorted(imported & {"urllib", "http", "socket", "requests", "subprocess", "pathlib"}),
         [],
@@ -2533,11 +2537,12 @@ def check_order_ledger(checks: Checks) -> None:
     )
     checks.equal(
         sorted(m for m in modules if m.split(".")[0] in {"store", "pipeline"}),
-        ["store.rows"],
+        ["store.clock", "store.rows"],
         "and nothing from `pipeline`, which is why OrderLine is declared twice: the edge "
         "runs the other way and a cycle is what reusing the resolver's would cost. "
-        "`store.rows` is the one package import (D88): a container with no I/O, which is "
-        "what lets the two maps be tables without this module learning what a table is",
+        "The package imports are two, neither with I/O: `store.rows` (D88), a container, "
+        "which is what lets the two maps be tables without this module learning what a "
+        "table is, and `store.clock`, the one home of the US Central day",
     )
 
     # ------------------------------------ 9. a pull on a canceled order or a stood-down line

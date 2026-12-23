@@ -21,6 +21,26 @@ const fn = (mod: unknown, name: string): ((...a: unknown[]) => string) => {
   return f as (...a: unknown[]) => string
 }
 
+/** Runs `body` with the global clock held at `now`, for the reads that take no `now` of their own. */
+function atNow(now: number, body: (RealDate: DateConstructor) => void): void {
+  const RealDate = globalThis.Date
+  class Fixed extends RealDate {
+    constructor(...args: unknown[]) {
+      // @ts-expect-error spread into the base constructor
+      super(...(args.length === 0 ? [now] : args))
+    }
+    static now(): number {
+      return now
+    }
+  }
+  globalThis.Date = Fixed as unknown as DateConstructor
+  try {
+    body(RealDate)
+  } finally {
+    globalThis.Date = RealDate
+  }
+}
+
 /* 1. AGO PHRASE */
 const NOW = new Date('2026-06-15T12:00:00Z').getTime()
 const AGES: ReadonlyArray<readonly [string, number]> = [
@@ -33,23 +53,10 @@ const AGES: ReadonlyArray<readonly [string, number]> = [
 
 for (const [label, ms] of AGES) {
   test(`readingAgo says what relativeDate says at ${label}`, () => {
-    const RealDate = globalThis.Date
-    class Fixed extends RealDate {
-      constructor(...args: unknown[]) {
-        // @ts-expect-error spread into the base constructor
-        super(...(args.length === 0 ? [NOW] : args))
-      }
-      static now(): number {
-        return NOW
-      }
-    }
-    globalThis.Date = Fixed as unknown as DateConstructor
-    try {
+    atNow(NOW, (RealDate) => {
       const at = new RealDate(NOW - ms).toISOString()
       expect(readingAgo(at)).toBe(dates.relativeDate(at, new RealDate(NOW)))
-    } finally {
-      globalThis.Date = RealDate
-    }
+    })
   })
 }
 
@@ -127,6 +134,44 @@ test('relativeDateShort says 2d ago, 5h ago, 5m ago and just now', () => {
   expect(short(AT(26 * 3_600_000), now)).toBe('1d ago')
   expect(short(AT(2 * 86_400_000), now)).toBe('2d ago')
   expect(short(null, now)).toBe('—')
+
+  /* ONE READING, ONE AGE: the chip, the fact, the amber dot and the box's bound sit on one pane, and from
+     24 hours all four count calendar days. */
+  const was = process.env.TZ
+  process.env.TZ = 'America/Chicago'
+  try {
+    const read = (stamp: string, at: string) => {
+      let said = { chip: '', fact: '', bound: '' as string | null, amber: false }
+      atNow(new Date(at).getTime(), () => {
+        const seen = new Date(stamp).toISOString()
+        said = {
+          chip: dates.relativeDateShort(seen),
+          fact: dates.relativeDate(seen),
+          bound: cardState.readingBound(seen),
+          amber: cardState.staleReading(seen),
+        }
+      })
+      return said
+    }
+
+    const two = read('2026-12-21T17:00', '2026-12-23T09:00') // 40 hours, two calendar days
+    expect.soft(two.chip, 'the Live chip, two calendar days back').toBe('2d ago')
+    expect.soft(two.fact, 'the Listed fact, two calendar days back').toBe('2 days ago')
+    expect.soft(two.bound, "the box's bound, two calendar days back").toBe('Recent, 2 days')
+    expect.soft(two.amber, 'the dot is at rest two days back').toBe(false)
+
+    const three = read('2026-12-20T17:00', '2026-12-23T09:00') // 64 hours, three calendar days
+    expect.soft(three.chip, 'the Live chip, three calendar days back').toBe('3d ago')
+    expect.soft(three.amber, 'the amber dot beside a chip that says 3d ago').toBe(true)
+
+    const long = read('2026-11-01T00:10', '2026-11-01T23:50') // 24 h 40 m inside the 25 hour day
+    expect.soft(long.chip, 'the Live chip inside the 25 hour day').toBe('24h ago')
+    expect.soft(long.fact, 'the Listed fact inside the 25 hour day').toBe('24 hours ago')
+    expect.soft(long.bound, "the box's bound inside the 25 hour day").toBe('Recent, 24 hours')
+  } finally {
+    if (was === undefined) delete process.env.TZ
+    else process.env.TZ = was
+  }
 })
 
 test('the hero age chip is drawn by relativeDateShort', () => {
@@ -139,18 +184,7 @@ test('the hero age chip is drawn by relativeDateShort', () => {
 test('readingBound says Recent, or Recent with the coarse age, and never a date', () => {
   const bound = (cardState as unknown as Record<string, unknown>).readingBound
   if (typeof bound !== 'function') throw new Error('export "readingBound" is missing')
-  const RealDate = globalThis.Date
-  class Fixed extends RealDate {
-    constructor(...args: unknown[]) {
-      // @ts-expect-error spread into the base constructor
-      super(...(args.length === 0 ? [NOW] : args))
-    }
-    static now(): number {
-      return NOW
-    }
-  }
-  globalThis.Date = Fixed as unknown as DateConstructor
-  try {
+  atNow(NOW, (RealDate) => {
     const at = (ms: number): string => new RealDate(NOW - ms).toISOString()
     expect(bound(null)).toBeNull()
     expect(bound(at(30_000))).toBe('Recent')
@@ -158,9 +192,7 @@ test('readingBound says Recent, or Recent with the coarse age, and never a date'
     expect(bound(at(86_400_000 + 60_000))).toBe('Recent, 1 day')
     expect(bound(at(3 * 86_400_000 + 60_000))).toBe('Recent, 3 days')
     expect(bound(at(10 * 86_400_000))).toBe('Recent, 10 days')
-  } finally {
-    globalThis.Date = RealDate
-  }
+  })
 })
 
 /* 5b. LEFTOVER COPIES, inline. Tight on purpose: only a ternary whose two arms are one noun and its

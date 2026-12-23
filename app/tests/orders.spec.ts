@@ -6200,12 +6200,16 @@ test('landing view: the last sale leaves the buyer on screen', async ({ page }) 
 
 /* THE BAND'S LIVE DOT (card-detail spec, item 4): the live dot at rest for a recent reading, amber
    from STALE_READING_DAYS on. Provisional by the owner's word, so the boundary is what is guarded. */
+
+/* The ages count calendar days, so the two cases below read at midday Central, never at the run's own time. */
+const READ_AT = '2026-12-22T12:00:00-06:00'
 for (const [days, cls] of [
   [2, 'bn-dot-live'],
   [3, 'bn-dot-warn'],
 ] as const) {
   test(`a listing read ${days} days ago draws the ${cls} dot`, async ({ page }) => {
-    const at = new Date(Date.now() - days * 86_400_000 - 60_000).toISOString()
+    const at = new Date(Date.parse(READ_AT) - days * 86_400_000 - 60_000).toISOString()
+    await page.clock.setFixedTime(new Date(READ_AT))
     const plan = walkPlanOf([
       walkPlanStop({ takes: [walkPlanTake({ listed: { pushed: 0, staged: 0, live: 1 }, live_as_of: at })] }),
     ])
@@ -6220,7 +6224,8 @@ for (const [ms, chip] of [
   [5 * 3_600_000 + 60_000, '5h ago'],
 ] as const) {
   test(`a listing read ${chip} draws the short age chip`, async ({ page }) => {
-    const at = new Date(Date.now() - ms).toISOString()
+    const at = new Date(Date.parse(READ_AT) - ms).toISOString()
+    await page.clock.setFixedTime(new Date(READ_AT))
     const plan = walkPlanOf([
       walkPlanStop({ takes: [walkPlanTake({ listed: { pushed: 0, staged: 0, live: 1 }, live_as_of: at })] }),
     ])
