@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capture asks for a section</title>
+<style>
+/* ---- tokens: copied from app/src/tokens.css and app/src/kit.css, the names this page reads, both themes ---- */
+:root {
+  color-scheme: light;
+  --bn-bg: #f4f5f8; --bn-surface: #ffffff; --bn-surface-2: #eceef2; --bn-surface-3: #f7f8fa;
+  --bn-ink: #0f1217; --bn-ink-2: #3b414b; --bn-ink-3: #666c76; --bn-ink-4: #7f8791;
+  --bn-line: rgba(15, 18, 23, 0.08); --bn-line-strong: rgba(15, 18, 23, 0.16);
+  --bn-accent: #3d5af1; --bn-accent-hover: #2f4bd9; --bn-accent-press: #2540c2;
+  --bn-accent-tint: rgba(61, 90, 241, 0.10); --bn-accent-tint-2: rgba(61, 90, 241, 0.18); --bn-on-accent: #ffffff;
+  --bn-ok: #15803d; --bn-ok-tint: rgba(22, 163, 74, 0.12);
+  --bn-warn: #b45309; --bn-warn-tint: rgba(217, 119, 6, 0.13);
+  --bn-live: #d63d2b;
+  --bn-shadow-1: 0 1px 2px rgba(15, 18, 23, 0.05), 0 0 0 1px rgba(15, 18, 23, 0.05);
+  --bn-shadow-2: 0 2px 4px rgba(15, 18, 23, 0.05), 0 8px 24px -8px rgba(15, 18, 23, 0.18), 0 0 0 1px rgba(15, 18, 23, 0.05);
+  --bn-btn-bg: var(--bn-surface); --bn-btn-shadow: var(--bn-shadow-1);
+  --bn-stage-bg: #0c0e12; --bn-stage-bg-2: #171b25; --bn-stage-surface: #1b2029; --bn-stage-ink: #eef0f4;
+  --bn-font-display: 'Manrope', 'Inter', system-ui, sans-serif;
+  --bn-font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bn-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --bn-fs-2xs: 10px; --bn-fs-xs: 11px; --bn-fs-sm: 12px; --bn-fs-md: 13px; --bn-fs-base: 14px; --bn-fs-lg: 16px; --bn-fs-xl: 18px; --bn-fs-2xl: 22px; --bn-fs-3xl: 28px;
+  --bn-tracking-caps: 0.06em; --bn-tracking-tight: -0.02em;
+  --bn-lh-snug: 1.25; --bn-lh-base: 1.4;
+  --bn-0-5: 2px; --bn-1: 4px; --bn-1-5: 6px; --bn-2: 8px; --bn-3: 12px; --bn-4: 16px; --bn-5: 20px; --bn-6: 24px; --bn-7: 32px; --bn-8: 40px;
+  --bn-r-xs: 4px; --bn-r-sm: 6px; --bn-r: 8px; --bn-r-lg: 12px; --bn-r-full: 999px;
+  --bn-control-h-sm: 28px; --bn-control-h: 34px; --bn-control-h-lg: 40px;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bn-bg: #0c0e12; --bn-surface: #14171c; --bn-surface-2: #090b0e; --bn-surface-3: #1b1f26;
+  --bn-ink: #eef0f4; --bn-ink-2: #b9bfc9; --bn-ink-3: #838b98; --bn-ink-4: #707886;
+  --bn-line: rgba(255, 255, 255, 0.08); --bn-line-strong: rgba(255, 255, 255, 0.16);
+  --bn-accent: #7f90ff; --bn-accent-hover: #93a2ff; --bn-accent-press: #6b7dfa;
+  --bn-accent-tint: rgba(127, 144, 255, 0.14); --bn-accent-tint-2: rgba(127, 144, 255, 0.24); --bn-on-accent: #0c0e12;
+  --bn-ok: #3ddc84; --bn-ok-tint: rgba(61, 220, 132, 0.14);
+  --bn-warn: #f5a524; --bn-warn-tint: rgba(245, 165, 36, 0.14);
+  --bn-live: #ff6a58;
+  --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --bn-shadow-2: 0 2px 4px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --bn-btn-bg: var(--bn-surface-3); --bn-btn-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+/* The touch sizes, as tokens.css sets them under (hover: none) and (pointer: coarse). The mockup
+   turns them on with ptr=coarse, since a desktop render cannot ask for a coarse pointer. */
+@media (hover: none) and (pointer: coarse) { :root { --bn-control-h-sm: 40px; --bn-control-h: 42px; --bn-control-h-lg: 46px; } }
+:root[data-pointer='coarse'] { --bn-control-h-sm: 40px; --bn-control-h: 42px; --bn-control-h-lg: 46px; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bn-bg); color: var(--bn-ink); font-family: var(--bn-font-ui); font-size: var(--bn-fs-base); line-height: var(--bn-lh-base); }
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.sm { width: 13px; height: 13px; }
+
+/* ==== mockup chrome: never part of the screen ==================================================== */
+.mk-sample { position: sticky; top: 0; z-index: 30; padding: var(--bn-2) var(--bn-4); background: var(--bn-warn-tint); color: var(--bn-ink); font-size: var(--bn-fs-md); font-weight: 600; border-bottom: 1px solid var(--bn-line-strong); backdrop-filter: blur(8px); }
+.mk-sample span { font-weight: 400; color: var(--bn-ink-2); }
+.mk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-4); padding: var(--bn-2) var(--bn-4); border-bottom: 1px dashed var(--bn-line-strong); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.mk-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-1); }
+.mk-group b { font-weight: 600; color: var(--bn-ink-3); margin-right: var(--bn-1); }
+.mk-bar button { font: inherit; font-size: var(--bn-fs-sm); padding: var(--bn-1) var(--bn-2); border-radius: var(--bn-r-sm); border: 1px dashed var(--bn-line-strong); background: transparent; color: var(--bn-ink-2); cursor: pointer; }
+.mk-bar button[aria-pressed='true'] { border-style: solid; border-color: var(--bn-accent); color: var(--bn-accent); background: var(--bn-accent-tint); }
+.mk-bar button:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+.mk-tag { position: absolute; z-index: 5; top: -9px; right: 8px; padding: 0 var(--bn-1-5); font-size: var(--bn-fs-xs); line-height: 16px; font-weight: 600; white-space: nowrap; border: 1px dashed currentColor; border-radius: var(--bn-r-xs); background: var(--bn-surface); pointer-events: none; }
+.mk-today { position: relative; outline: 1px dashed var(--bn-ink-4); outline-offset: 3px; border-radius: var(--bn-r-sm); }
+.mk-today > .mk-tag { color: var(--bn-ink-3); }
+.mk-new { position: relative; outline: 1.5px dashed var(--bn-accent); outline-offset: 3px; border-radius: var(--bn-r-xs); }
+.mk-new > .mk-tag { color: var(--bn-accent); }
+html:not([data-tags='off']) .mk-today, html:not([data-tags='off']) .mk-new { padding-top: 12px; margin-top: 6px; }
+html[data-tags='off'] .mk-tag { display: none; }
+html[data-tags='off'] .mk-today, html[data-tags='off'] .mk-new { outline: none; }
+
+/* ==== the app shell ============================================================================= */
+.shell { display: grid; grid-template-columns: 236px 1fr; min-height: calc(100vh - 80px); }
+.nav { border-right: 1px solid var(--bn-line); padding: var(--bn-5) var(--bn-3); display: flex; flex-direction: column; gap: 2px; background: var(--bn-surface); }
+.nav-brand { font-family: var(--bn-font-display); font-weight: 700; font-size: var(--bn-fs-xl); letter-spacing: var(--bn-tracking-tight); padding: var(--bn-2) var(--bn-3) var(--bn-5); }
+.nav-brand i { font-style: normal; color: var(--bn-live); }
+.nav-cap { font-size: var(--bn-fs-xs); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; font-weight: 600; color: var(--bn-ink-3); padding: var(--bn-4) var(--bn-3) var(--bn-1-5); }
+.nav-link { display: flex; align-items: center; gap: var(--bn-3); padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); color: var(--bn-ink-2); font-size: var(--bn-fs-base); }
+.nav-link.is-on { background: var(--bn-accent-tint); color: var(--bn-accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--bn-accent); }
+.nav-link span { flex: 1; }
+
+.main { padding: var(--bn-6) var(--bn-7); min-width: 0; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: var(--bn-6); }
+.title { display: flex; align-items: center; gap: var(--bn-3); margin: 0; font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); letter-spacing: var(--bn-tracking-tight); font-weight: 700; }
+.title svg { color: var(--bn-ink-3); width: 20px; height: 20px; }
+.stats { display: flex; gap: var(--bn-6); }
+.stat { display: flex; flex-direction: column; padding-left: var(--bn-6); border-left: 1px solid var(--bn-line); }
+.stat:first-child { border-left: 0; padding-left: 0; }
+.stat strong { font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xl); font-weight: 600; }
+.stat span { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
+.grid { display: grid; grid-template-columns: 340px minmax(380px, 420px) 1fr; gap: var(--bn-6); align-items: start; }
+.rail { display: flex; flex-direction: column; gap: var(--bn-4); }
+.panel { background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); padding: var(--bn-4) var(--bn-3); }
+.field-name { font-size: var(--bn-fs-xs); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; font-weight: 600; color: var(--bn-ink-3); margin: 0 var(--bn-1) var(--bn-2); }
+
+/* Row (size lg), as the Box and Section rows draw */
+.row { display: grid; grid-template-columns: auto auto 1fr auto auto; align-items: center; gap: var(--bn-2); min-height: 54px; padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); background: var(--bn-surface-3); border: 1px solid var(--bn-line); margin-bottom: var(--bn-1-5); }
+.kbd { font-family: var(--bn-font-mono); font-size: var(--bn-fs-2xs); color: var(--bn-ink-3); border: 1px solid var(--bn-line-strong); border-radius: var(--bn-r-xs); min-width: 18px; height: 18px; line-height: 16px; padding: 0 var(--bn-1); text-align: center; display: inline-block; }
+.row-label { font-size: var(--bn-fs-xs); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; font-weight: 600; color: var(--bn-ink-3); }
+.row-val { display: flex; flex-direction: column; min-width: 0; line-height: var(--bn-lh-snug); text-align: right; }
+.row-val strong { font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-val span { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
+.row-lg .row-val { text-align: left; grid-column: 3; }
+.row-lg .row-val strong { font-size: var(--bn-fs-lg); color: var(--bn-accent); }
+.row .chev { color: var(--bn-ink-4); }
+/* The separator is drawn by CSS, never typed. */
+.part + .part::before { content: '\00B7'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
+
+/* Buttons, as app/src/kit.css draws .bn-btn and its variants */
+.btn { --btn-h: var(--bn-control-h); display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-2); height: var(--btn-h); padding: 0 var(--bn-4); border-radius: var(--bn-r); border: 1px solid transparent; font: inherit; font-weight: 600; font-size: var(--bn-fs-base); background: var(--bn-btn-bg); box-shadow: var(--bn-btn-shadow); color: var(--bn-ink); cursor: pointer; transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease; }
+.btn:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+.btn-block { width: 100%; }
+.btn-xl { --btn-h: 52px; font-size: var(--bn-fs-lg); border-radius: var(--bn-r-lg); padding: 0 var(--bn-6); }
+.btn-lg { --btn-h: var(--bn-control-h-lg); border-radius: var(--bn-r-lg); padding: 0 var(--bn-5); }
+.btn-sm { --btn-h: var(--bn-control-h-sm); padding: 0 var(--bn-3); font-size: var(--bn-fs-sm); border-radius: var(--bn-r-sm); }
+.btn-primary { background: var(--bn-accent); color: var(--bn-on-accent); }
+.btn-primary .kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
+.btn-tint { color: var(--bn-accent-hover); background: var(--bn-accent-tint); box-shadow: none; }
+.btn-tint:hover { background: var(--bn-accent-tint-2); }
+.btn-tint .kbd { color: inherit; border-color: currentColor; }
+.btn-ghost { background: transparent; box-shadow: none; color: var(--bn-ink-2); }
+.btn-ghost:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
+.btn-split { justify-content: space-between; padding: 0 var(--bn-3); }
+.controls { display: flex; flex-direction: column; gap: var(--bn-2); margin-top: var(--bn-2); }
+.dealer-said { margin: 0 var(--bn-1); min-block-size: 2lh; font-size: var(--bn-fs-sm); line-height: 1.45; color: var(--bn-ink-3); }
+
+.section { display: flex; flex-direction: column; gap: var(--bn-1-5); padding-top: var(--bn-1-5); }
+.note-ok { color: var(--bn-ok); }
+.note-ok svg { display: inline-block; vertical-align: -2px; margin-right: var(--bn-1-5); }
+.inline-label { font-weight: 600; color: var(--bn-ink); }
+
+/* NEW: the note slot holds two layers in one grid cell: today's note, and the ask. Only one is
+   seen at a time; the other is visibility:hidden, so it keeps its box. The cell is always the
+   taller of the two, by construction, at every pointer size: nothing below moves when the ask
+   comes or goes (D313). Hidden also takes a layer out of the tab order and out of what a screen
+   reader reads. */
+.note-cell { display: grid; font-size: var(--bn-fs-sm); line-height: 1.45; margin: 0 var(--bn-1); }
+.note-cell > * { grid-area: 1 / 1; min-width: 0; }
+.note-layer { margin: 0; block-size: 2lh; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+html[data-state='asking'] .note-layer { visibility: hidden; }
+html:not([data-state='asking']) .ask { visibility: hidden; }
+
+/* The ask, pick: one sentence, then its two answers in a row. */
+.ask { display: flex; flex-direction: column; gap: var(--bn-1-5); align-self: start; }
+/* One line, always: the count grows while the person captures, and a second line would grow the
+   cell and move Review. The question comes first, so a clip only ever cuts the count. */
+.ask-say { margin: 0; block-size: 1lh; color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask-say strong { font-weight: 600; color: var(--bn-ink); }
+.ask-answers { display: flex; gap: var(--bn-2); }
+.ask-answers .btn-tint { flex: 1 1 auto; }
+.ask-answers .btn:not(.btn-tint) { flex: 0 0 auto; }
+
+/* Option "lit": the Section button above is the yes. The ask is the sentence and Not now, side by side. */
+html[data-opt='lit'] .ask { flex-direction: row; align-items: center; gap: var(--bn-2); }
+html[data-opt='lit'] .ask-say { white-space: normal; block-size: 2lh; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex: 1 1 auto; }
+html[data-opt='lit'] .ask-answers .btn-tint { display: none; }
+html[data-opt='lit'][data-state='asking'] .section-btn { color: var(--bn-accent-hover); background: var(--bn-accent-tint); box-shadow: none; }
+html[data-opt='lit'][data-state='asking'] .section-btn .kbd { color: inherit; border-color: currentColor; }
+
+.onward { margin-top: var(--bn-2); padding-top: var(--bn-2); border-top: 1px solid var(--bn-line); }
+.film { display: flex; gap: var(--bn-2); padding: 0 var(--bn-1); }
+.film i { display: block; width: 44px; height: 61px; border-radius: var(--bn-r-xs); background: var(--bn-surface-2); border: 1px solid var(--bn-line); }
+
+/* the stage, as the viewfinder draws it: always dark */
+.stage { background: var(--bn-stage-bg); color: var(--bn-stage-ink); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-2); padding: var(--bn-3); }
+.stage-top { display: flex; gap: var(--bn-1-5); margin-bottom: var(--bn-3); }
+.stage-pill { font-size: var(--bn-fs-sm); padding: 2px var(--bn-2); border-radius: var(--bn-r-full); background: var(--bn-stage-surface); color: var(--bn-stage-ink); }
+.stage-pill.is-on { background: var(--bn-accent-tint-2); }
+.stage-frame { aspect-ratio: 63 / 88; border-radius: var(--bn-r); background: var(--bn-stage-bg-2); display: grid; place-items: center; }
+.stage-empty { font-size: var(--bn-fs-sm); color: var(--bn-stage-ink); }
+.stage-foot { display: flex; align-items: center; justify-content: space-between; margin-top: var(--bn-3); font-size: var(--bn-fs-sm); color: var(--bn-stage-ink); }
+.last { min-height: 420px; }
+.last-card { width: 70%; margin: var(--bn-4) auto; aspect-ratio: 63 / 88; border-radius: 10px; background: var(--bn-surface-2); border: 1px solid var(--bn-line); display: grid; place-items: center; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
+.last-meta { text-align: center; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
+/* ---- 820: icon nav, the viewfinder left and the rail right (as the app lays it out) ---- */
+@media (max-width: 1099px) {
+  .shell { grid-template-columns: 64px 1fr; }
+  .nav { padding: var(--bn-4) var(--bn-2); align-items: center; }
+  .nav-brand { font-size: var(--bn-fs-base); padding: var(--bn-1) 0 var(--bn-4); }
+  .nav-cap, .nav-link span, .nav-link .kbd { display: none; }
+  .nav-link { padding: var(--bn-3); }
+  .main { padding: var(--bn-4) var(--bn-5); }
+  .grid { grid-template-columns: 1fr 288px; gap: var(--bn-5); }
+  .grid > .stage { grid-column: 1; grid-row: 1; }
+  .grid > .rail { grid-column: 2; grid-row: 1; }
+  .grid > .last { display: none; }
+}
+@media (max-width: 560px) {
+  .shell { grid-template-columns: 1fr; }
+  .nav { display: none; }
+  .main { padding: var(--bn-4); }
+  .grid { grid-template-columns: 1fr; }
+  .grid > .rail { grid-column: 1; grid-row: 2; }
+  .head { flex-direction: column; gap: var(--bn-3); }
+}
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+
+/* state switching for the words that differ by state */
+[data-s] { display: none; }
+html[data-state='hidden'] [data-s~='hidden'],
+html[data-state='asking'] [data-s~='asking'],
+html[data-state='not-now'] [data-s~='not-now'],
+html[data-state='started'] [data-s~='started'] { display: revert; }
+</style>
+</head>
+<body>
+<div class="mk-sample">Sample. <span>No box, card or figure on this page is real. Designer kind: informed.</span></div>
+
+<div class="mk-bar" role="toolbar" aria-label="Mockup controls">
+  <div class="mk-group"><b>State</b>
+    <button data-set="s=hidden">Capturing</button>
+    <button data-set="s=asking">Asking</button>
+    <button data-set="s=not-now">After Not Now</button>
+    <button data-set="s=started">After New Section</button>
+  </div>
+  <div class="mk-group"><b>Theme</b>
+    <button data-set="t=light">Light</button>
+    <button data-set="t=dark">Dark</button>
+  </div>
+  <div class="mk-group"><b>Answers</b>
+    <button data-set="opt=buttons" title="The ask carries both answers">Own two buttons</button>
+    <button data-set="opt=lit" title="Hides the ask's own New Section button; the Section button above is the yes">Section button is the yes</button>
+  </div>
+  <div class="mk-group"><b>Pointer</b>
+    <button data-set="ptr=fine">Mouse</button>
+    <button data-set="ptr=coarse">Touch</button>
+  </div>
+  <div class="mk-group"><b>Show</b>
+    <button data-toggle="tags" title="Hide or show the Today and New tags">Tags</button>
+  </div>
+</div>
+
+<div class="shell">
+  <nav class="nav" aria-label="Main">
+    <div class="nav-brand">banchi<i>.</i></div>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span><kbd class="kbd">,H</kbd></a>
+    <div class="nav-cap">Workflow</div>
+    <a class="nav-link is-on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg><span>Capture</span><kbd class="kbd">,C</kbd></a>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg><span>Review</span><kbd class="kbd">,Q</kbd></a>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg><span>Pricing</span><kbd class="kbd">,P</kbd></a>
+    <div class="nav-cap">Sell</div>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M3 4h3l2 11h11l2-8H7"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg><span>Orders</span><kbd class="kbd">,O</kbd></a>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="7" width="12" height="10"/><path d="M14 10h4l3 3v4h-7"/><circle cx="6" cy="18" r="1.5"/><circle cx="17" cy="18" r="1.5"/></svg><span>Shipping</span><kbd class="kbd">,S</kbd></a>
+    <div class="nav-cap">Library</div>
+    <a class="nav-link"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>Inventory</span><kbd class="kbd">,I</kbd></a>
+  </nav>
+
+  <main class="main">
+    <header class="head">
+      <h1 class="title"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg>Capture</h1>
+      <div class="stats">
+        <div class="stat"><strong>54</strong><span>captured</span></div>
+        <div class="stat"><strong>55</strong><span>next card</span></div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="rail">
+        <section class="panel" aria-label="Shooting">
+          <p class="field-name">Shooting</p>
+
+          <div class="mk-today">
+            <span class="mk-tag">Today: Box and Section rows, unchanged</span>
+            <div class="row row-lg">
+              <kbd class="kbd">B</kbd>
+              <svg class="i" viewBox="0 0 24 24" style="color:var(--bn-ink-3)"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+              <span class="row-val">
+                <span class="row-label">Box</span>
+                <strong data-typed>RB Epics</strong>
+              </span>
+              <span></span>
+              <svg class="i sm chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+            <div class="row">
+              <span><kbd class="kbd">[</kbd> <kbd class="kbd">]</kbd></span>
+              <span class="row-label">Section</span>
+              <span class="row-val">
+                <strong data-s="hidden asking not-now">Section 3 of 3</strong>
+                <strong data-s="started">Section 4 of 4</strong>
+                <span>next card 55</span>
+              </span>
+              <span></span>
+              <svg class="i sm chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+          </div>
+
+          <div class="controls">
+            <button class="btn btn-primary btn-xl btn-block" type="button"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg>Capture <kbd class="kbd">C</kbd></button>
+            <button class="btn btn-lg btn-block" type="button"><svg class="i sm" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>Start dispenser</button>
+            <p class="dealer-said">Connected.</p>
+          </div>
+
+          <div class="section">
+            <div class="mk-today">
+              <span class="mk-tag">Today: Section button, must not move</span>
+              <button class="btn btn-block section-btn" type="button" id="section-button"><svg class="i sm" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3l-2 18M16 3l-2 18"/></svg>Section <kbd class="kbd">S</kbd></button>
+            </div>
+
+            <div class="mk-new">
+              <span class="mk-tag">New: the note line holds the ask too</span>
+              <div class="note-cell" id="section-note">
+                <!-- Layer one: today's note, today's live region. Seen in every state but asking. -->
+                <p class="note-layer" role="status" aria-live="polite">
+                  <span data-s="hidden asking" class="note-ok"><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Section <span class="inline-label"><span class="part">Section 3</span><span class="part">from card 41</span></span></span>
+                  <span data-s="started" class="note-ok"><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Section <span class="inline-label"><span class="part">Section 4</span><span class="part">from card 55</span></span></span>
+                </p>
+                <!-- Layer two: the ask. Always in the box, seen only while asking. -->
+                <div class="ask" id="section-ask">
+                  <!-- Its own live region, text only, so the buttons are not read out with it. The
+                       sentence is put in when the ask shows; the line keeps 1lh while empty. -->
+                  <p class="ask-say" role="status" aria-live="polite"><span data-s="asking"><strong>Start a new section?</strong> Section 3 has 14 cards.</span></p>
+                  <div class="ask-answers">
+                    <button class="btn btn-sm btn-tint" type="button" id="ask-start"><svg class="i sm" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3l-2 18M16 3l-2 18"/></svg>New Section <kbd class="kbd">S</kbd></button>
+                    <button class="btn btn-sm" type="button" id="ask-later">Not Now</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="onward mk-today" id="review-onward">
+            <span class="mk-tag">Today: Review, must not move</span>
+            <button class="btn btn-block btn-split" type="button"><span style="display:flex;gap:8px;align-items:center"><svg class="i sm" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Review</span><svg class="i sm" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Recent captures">
+          <p class="field-name">Recent</p>
+          <div class="film"><i></i><i></i><i></i><i></i><i></i></div>
+        </section>
+      </div>
+
+      <section class="stage" aria-label="Viewfinder">
+        <div class="stage-top"><span class="stage-pill">Off</span><span class="stage-pill is-on">Manual</span></div>
+        <div class="stage-frame"><span class="stage-empty">Sample: no card under the camera</span></div>
+        <div class="stage-foot"><span>RB Epics</span><span>Tuning</span></div>
+      </section>
+
+      <section class="panel last" aria-label="Last capture">
+        <p class="field-name">Last capture</p>
+        <div class="last-card">Sample card</div>
+        <p class="last-meta"><span class="part">Section 3</span><span class="part">card 54</span></p>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var states = ['hidden', 'asking', 'not-now', 'started'];
+  var state = { s: 'asking', t: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', opt: 'buttons', ptr: 'fine', tags: '1' };
+  function read() {
+    var q = new URLSearchParams(location.hash.slice(1));
+    ['s', 't', 'opt', 'ptr', 'tags'].forEach(function (k) { if (q.has(k)) state[k] = q.get(k); });
+    if (states.indexOf(state.s) < 0) state.s = 'asking';
+  }
+  function paint() {
+    root.dataset.state = state.s;
+    root.dataset.theme = state.t === 'dark' ? 'dark' : 'light';
+    root.dataset.opt = state.opt === 'lit' ? 'lit' : 'buttons';
+    if (state.ptr === 'coarse') root.dataset.pointer = 'coarse'; else delete root.dataset.pointer;
+    root.dataset.tags = state.tags === '0' ? 'off' : 'on';
+    document.querySelectorAll('[data-set]').forEach(function (b) {
+      var kv = b.dataset.set.split('=');
+      b.setAttribute('aria-pressed', String(state[kv[0]] === kv[1]));
+    });
+    document.querySelectorAll('[data-toggle]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(state[b.dataset.toggle] !== '0'));
+    });
+  }
+  function write() {
+    var q = new URLSearchParams();
+    Object.keys(state).forEach(function (k) { q.set(k, state[k]); });
+    history.replaceState(null, '', '#' + q.toString());
+    paint();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mk-bar button');
+    if (b) {
+      if (b.dataset.set) { var kv = b.dataset.set.split('='); state[kv[0]] = kv[1]; }
+      if (b.dataset.toggle) { var k = b.dataset.toggle; state[k] = state[k] === '0' ? '1' : '0'; }
+      write();
+      return;
+    }
+    // The screen's own answers, so a reviewer can press them.
+    if (e.target.closest('#ask-later')) { state.s = 'not-now'; write(); }
+    else if (e.target.closest('#ask-start') || (e.target.closest('#section-button') && state.s === 'asking')) { state.s = 'started'; write(); }
+  });
+  addEventListener('hashchange', function () { read(); paint(); });
+  read(); paint();
+})();
+</script>
+</body>
+</html>
