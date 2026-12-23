@@ -2841,6 +2841,22 @@ class Inventory:
         )
         return card
 
+    def keep_identity_as_read(self, key: str) -> None:
+        """A card with no stored read reads as its identity, which a bind or an unbind replaces. Keep it
+        as the read, or the next join finds no reading (`cli/resolve.py` `card_reading`)."""
+        card = self.cards.get(key)
+        if card is None or card.read_name is not None or not (card.name or card.number):
+            return
+        self.record_identification(
+            key,
+            name=card.name or "",
+            number=card.number,
+            printed_total=card.printed_total,
+            confidence=card.confidence,
+            detected_finish=card.detected_finish,
+            set_code=card.read_set_code,
+        )
+
     def unbind_sku(
         self,
         key: str,

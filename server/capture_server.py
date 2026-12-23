@@ -3995,6 +3995,32 @@ def do_inventory_copies(
     return {"cards": cards, "listings": listings}
 
 
+# The claims a join reads: `cli/resolve.py` `current_claims`, and the game it partitions by.
+JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
+
+
+def _unbind_join_match(snapshot, key: str, changed) -> None:
+    """A claim a join reads was corrected on a card a join bound: the binding goes, so the next join
+    reads the card again. A SKU a person chose stays. So does the SKU of a copy that may be out at
+    TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
+    the SKU goes while the other copies on hand cover every one that is out."""
+    card = snapshot.inventory.cards.get(key)
+    if card is None or card.bound_by != "join" or not card.sku or card.state in master.TERMINAL_STATES:
+        return
+    if not set(changed) & set(JOIN_CLAIM_FIELDS):
+        return
+    listing = snapshot.inventory.listings.get(card.sku)
+    out = 0 if listing is None else listing.held + listing.live
+    others = [
+        other for other in snapshot.inventory.cards.where(sku=card.sku)
+        if other.state not in master.TERMINAL_STATES and master.position_key(other.box, other.index) != key
+    ]
+    if out > len(others):
+        return
+    snapshot.inventory.keep_identity_as_read(key)
+    snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
+
+
 def do_put_card(box: int, index: int, payload: dict) -> dict:
     """Correct a capture claim on one card that already exists: set hint, variant, game, rarity claim, note.
 
@@ -4153,6 +4179,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         # shape also carries both fields from one PUT without a second event.
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
+            _unbind_join_match(snapshot, key, changed)
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
@@ -4370,6 +4397,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
 
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
+            _unbind_join_match(snapshot, key, changed)
 
     _requeue_free_read([key for _at, key, _changed in applied])
 
