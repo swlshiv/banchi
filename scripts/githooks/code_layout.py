@@ -11,17 +11,21 @@ never spelled, so that this file cannot match its own rule.
   - Joined by hyphens, en dashes or em dashes: any case, with a digit in at least one group.
   - Joined by hyphens or dashes, in capitals: refused with no digit too, and also inside a
     longer chain.
-  - Joined by spaces, in capitals: a letter somewhere, and a digit in a group that is not a
-    record id (one letter and two digits), so a sentence in capitals that cites one passes.
+  - Joined by spaces, in capitals: at least one word that mixes letters and digits and is not
+    a record id (one letter and a number). A number on its own does not count.
   - Joined by spaces, in lowercase or mixed case: at least two words that mix letters and
-    digits, one of them more than a single letter and a number. A number with its unit (a CSS
-    size) does not count, and a match whose letters are all SVG path commands passes.
+    digits, one of them more than a name (one or two letters and a number). A match whose
+    letters are all SVG path commands passes.
+
+In both spaced shapes a number with its unit or suffix, or a size written as two numbers
+around an x, is not a word that mixes letters and digits.
 
 The `narrow` form is the write hook's: the match stands alone, mixes letters and digits, and
 has no group of one repeated character, so prose about the layout stays writable.
 
 LEFT OUT ON PURPOSE, because ordinary text has the same shape: no separator at all
-(identifiers), and about one code in five joined by spaces in lowercase or mixed case.
+(identifiers), about one code in thirty joined by spaces in capitals, and about one in five
+joined by spaces in lowercase or mixed case.
 """
 
 import json
@@ -33,13 +37,17 @@ SIZES = (3, 4, 3, 3)
 DASHES = "\\-\u2013\u2014"
 DASH = "[%s]" % DASHES
 SPACE = "[ \t\u00a0]+"
-# A number with its unit or suffix, as CSS and prose write them.
+# A number with its unit or suffix, as CSS and prose write them, or a size around an x.
 UNIT = re.compile(
-    "[0-9]+(?:px|em|rem|ex|ch|lh|vw|vh|dvh|dvw|svh|svw|lvh|lvw|pt|pc|cm|mm|fr|ms|deg"
-    "|st|nd|rd|th|xx|s|h|d|k|x|p)"
+    "[0-9]+(?:px|em|rem|ex|ch|lh|vw|vh|dvh|dvw|svh|svw|lvh|lvw|pt|pc|fr|deg"
+    "|mm|cm|m|km|in|ft|mg|g|kg|lb|oz|ml|l|bit|kb|mb|gb|tb|hz|khz|mhz|ghz|v|w|kw|fps"
+    "|am|pm|ms|s|sec|min|h|hr|hrs|d|yr|st|nd|rd|th|xx|k|p|x[0-9]*)",
+    re.IGNORECASE,
 )
-# A record id or a short name: one letter and a number.
-SHORT_ID = re.compile("[A-Za-z][0-9]+")
+# One letter and a number.
+RECORD_ID = re.compile("[A-Za-z][0-9]+")
+# One or two letters and a number: a record id, or a name such as a file format.
+NAME = re.compile("[A-Za-z]{1,2}[0-9]+")
 SVG_COMMANDS = frozenset("MmZzLlHhVvCcSsQqTtAa")
 
 
@@ -59,20 +67,22 @@ def _dashed(groups):
     return any(_has_digit(g) for g in groups)
 
 
+def _mixed_words(groups):
+    """The groups that mix letters and digits, less each number with its unit."""
+    return [
+        g for g in groups if _has_digit(g) and _has_letter(g) and not UNIT.fullmatch(g)
+    ]
+
+
 def _spaced_capitals(groups):
-    record_id = re.compile("[A-Z][0-9]{2}")
-    return any(_has_letter(g) for g in groups) and any(
-        _has_digit(g) and not record_id.fullmatch(g) for g in groups
-    )
+    return any(not RECORD_ID.fullmatch(g) for g in _mixed_words(groups))
 
 
 def _spaced_any_case(groups):
     if all(c in SVG_COMMANDS for c in "".join(groups) if c.isalpha()):
         return False
-    words = [
-        g for g in groups if _has_digit(g) and _has_letter(g) and not UNIT.fullmatch(g)
-    ]
-    return len(words) >= 2 and not all(SHORT_ID.fullmatch(g) for g in words)
+    words = _mixed_words(groups)
+    return len(words) >= 2 and not all(NAME.fullmatch(g) for g in words)
 
 
 SHAPES = (
