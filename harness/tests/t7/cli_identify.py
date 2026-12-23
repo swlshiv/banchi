@@ -1727,11 +1727,11 @@ def _correction_brings_back_a_stood_down_card(checks: Checks) -> None:
                 f"setup ({act}): the card is stood down",
             )
             checks.equal(_marked_stood_down(4), [key], f"(scope, {act}) the card reads stood down")
-            answers(checks, lambda: route(4, 1, {**body, "cid": cid_at(4, 1)}), f"setup: the {act}")
+            answers(checks, lambda route=route, body=body: route(4, 1, {**body, "cid": cid_at(4, 1)}), f"setup: the {act}")
             checks.equal(_marked_stood_down(4), [], f"a {act} brings the stood-down card back")
             answers(
                 checks,
-                lambda: route(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
+                lambda route=route: route(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
                 f"setup: the {act} is undone",
             )
             checks.equal(_marked_stood_down(4), [key], f"and the {act}'s undo stands it down again")
@@ -4244,6 +4244,23 @@ def _stood_down_is_marked_and_comes_back(checks: Checks, stand_down) -> None:
         )
         checks.equal(_marked_stood_down(4), [], "the card brought back carries no mark")
 
+    for open_name, closed_name in (("review", "parked"), ("parked", "review")):
+        with isolated_home():
+            capture_server.do_capture(capture_payload(4))
+            _one_open_one_closed(4, 1, open_name, closed_name)
+            stand_down("4/1", "not_listing")
+            back = answers(
+                checks,
+                lambda: capture_server.do_review_stand_down(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
+                f"setup: the card stood down in {open_name} is brought back",
+            )
+            checks.equal(
+                ((back or {}).get("queues_reopened"), _questions_closed("4/1", (open_name, closed_name))),
+                ([open_name], (False, True)),
+                f"Bring Back reopens only what the stand-down closed: {open_name}, never the older "
+                f"closed question in {closed_name}",
+            )
+
 
 def _stood_down_backs_nothing(checks: Checks, stand_down, send) -> None:
     """A stood-down card is in no send, so it keeps no other copy's listing alive and lifts no send
@@ -4298,6 +4315,67 @@ def _stood_down_backs_nothing(checks: Checks, stand_down, send) -> None:
             0,
             "the live guard trims the send: one copy is live and one is sellable, so none goes",
         )
+
+    _stood_down_twin_in_another_box(checks, stand_down)
+
+
+def _stood_down_twin_in_another_box(checks: Checks, stand_down) -> None:
+    """One copy sent: the sellable one in box 4, stood-down ones elsewhere. Only box 4's copy backs
+    the listing, so its `listed` count, its release plan and its delete say so."""
+    sku = "8926937"
+
+    def standing(box: int, others: tuple) -> None:
+        for other in others:
+            capture_server.do_capture(capture_payload(other, game="riftbound"))
+            key = f"{other}/1"
+            with Store().write() as snapshot:
+                snapshot.inventory.set_state(key, master.IDENTIFIED)
+                _bind(snapshot, key, sku, game="riftbound")
+                snapshot.parked.upsert(entry(other, 1, market="0.05"))
+            stand_down(key, "not_listing")
+
+    def listed(box: int) -> int:
+        return next(row["listed"] for row in capture_server.do_boxes()["boxes"] if row["box"] == box)
+
+    def releases(box: int) -> list:
+        return [row["releases"] for row in capture_server.do_box_listings(box)["listings"]]
+
+    for others in ((6,), (6, 7)):
+        said = f"with stood-down copies in boxes {list(others)}"
+        with isolated_home() as home:
+            _sent_wrong_card(home, 4, sku, pushed=1)
+            standing(4, others)
+            checks.equal(listed(4), 1, f"{said}: the sellable copy's box counts it as listed")
+            checks.equal(releases(4), [{"pushed": 1}], f"{said}: and its release plan gives the one copy up")
+            checks.ok(
+                _refusal_text(lambda: capture_server.do_delete_box(4)) is not None,
+                f"(control, {said}) the box delete is held before the release",
+            )
+            answers(
+                checks,
+                lambda: capture_server.do_release_box_listings(4, {"confirm": True}),
+                f"{said}: the release is confirmed",
+            )
+            answers(checks, lambda: capture_server.do_delete_box(4), f"{said}: then the box is deleted")
+
+        with isolated_home() as home:
+            _sent_wrong_card(home, 4, sku, pushed=1)
+            standing(4, others)
+            checks.equal(
+                (listed(6), releases(6)),
+                (0, [{}]),
+                f"(control, {said}) a stood-down copy's box lists nothing and releases nothing",
+            )
+            answers(
+                checks,
+                lambda: capture_server.do_delete_box(6),
+                f"(control, {said}) and it is deleted with no release",
+            )
+            checks.equal(
+                Store().read().inventory.listings[sku].pushed,
+                1,
+                f"(control, {said}) the sent copy is still counted",
+            )
 
 
 def check_run_realignment(checks: Checks) -> None:

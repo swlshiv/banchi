@@ -293,6 +293,8 @@ test('a card stood down on Review says it is not sent, and Bring Back to Review 
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ position: '2/1', box: 2, index: 1, stood_down: false, undone: true }) })
   })
 
+  await expect(page.locator('.browse-hero-sub').getByText('Stood Down', { exact: true })).toBeVisible()
+
   const note = page.locator('.card-stood-down')
   await expect(note).toContainText('It is not sent until you bring it back.')
   const back = note.getByRole('button', { name: 'Bring Back to Review' })

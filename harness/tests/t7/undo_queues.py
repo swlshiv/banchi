@@ -3287,12 +3287,20 @@ def _answer_refuses_a_departed_card(checks: Checks) -> None:
             "an answer to a sold card refuses and says the card has left",
         )
         checks.equal(Store().read().inventory.cards["8/2"].sku, None, "and the sold card gains no SKU")
-        said_left(
+        group = _refusal_text(
             lambda: capture_server.do_review_group_answer(
                 {"answers": [dict(pick, box=8, index=i, cid=cid_at(8, i)) for i in (3, 4)]}
-            ),
+            )
+        )
+        checks.ok(
+            group is not None and "left" in group[1],
             "a group answer holding a sold card refuses and says a card has left",
-            code=None,
+            f"got {group!r}",
+        )
+        checks.ok(
+            group is not None and group[1].count("Section 1, Card 2") == 1,
+            "a refused group names the sold card's place once, its own sentence naming it already",
+            f"got {group!r}",
         )
         inventory = Store().read().inventory
         checks.equal(
@@ -3510,7 +3518,7 @@ def check_group_answer(checks: Checks) -> None:
             )
             checks.ok(
                 # D196: same fix — the raw key is gone, the said place is not.
-                "Section 1, Card 6" in str(caught) and "4/6" not in str(caught) and "not_in_queue" not in str(caught),
+                str(caught).count("Section 1, Card 6") == 1 and "4/6" not in str(caught) and "not_in_queue" not in str(caught),
                 "and the failing position is named in plain words, so one 409 still "
                 "reports per position, said the way the screens say it",
                 f"message was: {caught}",
