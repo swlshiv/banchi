@@ -13,7 +13,8 @@ import { roundsToNothing } from './money'
  * `usePoll`, about 3 s while a worker reads or the reader has cards to look at, and 20 s otherwise, over the keys-scoped sweep read.
  *
  * EVERY CARD IN SCOPE LANDS IN EXACTLY ONE COUNT. The server splits the unanswered ones (matched, paid, unread, unhinted);
- * a card that also has an open review row counts only in "waiting for you".
+ * a card that also has an open review row counts only in "waiting for you". One kind is in no count: a free answer banked
+ * for a card that is not identified yet, which the health line names.
  *
  * IT HOLDS ITS LOADED SIZE FROM THE FIRST PAINT (D313): the four figures sit in equal columns with the number above the
  * label, so a figure gaining a digit moves nothing; the health line and the press row always take their room. */
@@ -158,7 +159,7 @@ export function ReviewBand({
   if (loaded) {
     if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
     else if (sweep.on && sweep.down === true) parts.push('The free reader is not running')
-    else if (sweep.on && sweep.fault !== undefined) parts.push(`Free reading paused because ${sweep.fault}`)
+    else if (sweep.on && sweep.fault !== undefined) parts.push(`Paused, the store could not be used because ${sweep.fault}`)
     else if (sweep.running) parts.push('Matching now')
     if ((sweep.unadopted ?? 0) > 0) parts.push(`${sweep.unadopted} matched, not filed yet`)
     if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)

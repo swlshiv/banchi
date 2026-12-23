@@ -1465,7 +1465,7 @@ def ensure_sweep() -> None:
     the capture server."""
     try:
         conn = store_db.open_read_only(store_db.path(files.inventory_dir()))
-    except (FileNotFoundError, OSError):
+    except Exception:  # noqa: BLE001  a busy or damaged store must not end the setup loop, which calls this
         return
     try:
         on = store_db.match_sweep_on(conn)

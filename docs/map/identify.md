@@ -16,7 +16,7 @@ Prompt, Batch API transport, sidecars, image prep.
   - Tested by: `harness/tests/t6_geometry.py`
 - `identify/match.py` — The free reader (D2, the owner picks the engine per run): a photograph and each stock photo become one `768`-number fingerprint (Marqo ecommerce-B's image tower, ONNX, on onnxruntime), and the nearest stock fingerprints are the candidates.
   - Decisions: `D319`, `D213`, `D2`, `D3`, `D76`, `D88`, `D170`, `D301`
-- `identify/matchconst.py` — The few constants the background reader's watcher needs (served games, the model pin, the store's home), standard library only, because the watcher cannot import the `store` package (about `17` MB).
+- `identify/matchconst.py` — The few constants the background reader's watcher needs (served games, the model pin, the store's home, the free reader's engine name), standard library only, because the watcher cannot import the `store` package (about `17` MB).
   - Decisions: `D2`, `D43`
 - `identify/prompt.py` — The identification prompt and its fingerprint.
   - Decisions: `D23`, `D3`, `D22`, `D2`, `D333`

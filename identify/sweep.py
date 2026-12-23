@@ -203,7 +203,7 @@ def folder_signature(folder: str) -> str:
             seen = sorted((e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in entries)
     except OSError:
         return ""
-    return hashlib.sha1(repr(seen).encode("utf-8")).hexdigest()
+    return hashlib.sha256(repr(seen).encode("utf-8")).hexdigest()
 
 
 def _held_record() -> Dict[str, list]:
