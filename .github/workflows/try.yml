@@ -152,7 +152,7 @@ jobs:
             lines.push('```')
           }
           if (passed + failed + flaky === 0) {
-            const why = 'No case ran, so this proves nothing: every selected case was skipped, or the run stopped before one ran. Read the log.'
+            const why = 'No case ran, so this proves nothing: every selected case was skipped, or the run stopped before it wrote a count. Read the log.'
             lines.push('', why)
             console.error(why)
             process.exitCode = 1
