@@ -342,6 +342,32 @@ test('R10: manual mode, a server halt with a held photo keeps its banner and Res
   await expect(unsaved(page)).toHaveCount(0)
 })
 
+/* A FULL DISK is named in words wherever the failed save is read: a restart frees no space. */
+const FULL_DISK = {
+  status: 507,
+  code: 'disk_full',
+  message: "The Mac's disk is full. Free some space, then check what was saved and try again.",
+}
+
+test('in Motion a full disk is named on the not-saved notice, which has no halt banner', async ({ page }) => {
+  await ready(page, true)
+  const wire = await slowCapture(page, slowThenQuick, (n) => n <= 2, FULL_DISK)
+  await twoCards(page, wire)
+  await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
+  await expect(unsaved(page)).toContainText('Nothing after it was sent. The disk on the Mac is full. Free some space, then press Retry saving.')
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+})
+
+test('in Manual a full disk is named on the halt banner, and the notice does not say it twice', async ({ page }) => {
+  await ready(page, true, true)
+  await slowCapture(page, 300, () => true, FULL_DISK)
+  await captureButton(page).click()
+  const halt = page.locator('.capture-halt')
+  await expect(halt).toContainText('Captures stopped — the disk on the Mac is full.')
+  await expect(halt).toContainText('Free some space, then press Retry saving.')
+  await expect(unsaved(page)).toContainText('Nothing after it was sent. Press Retry saving.')
+})
+
 test('R11: a camera halt keeps its banner and Resume', async ({ page }) => {
   await ready(page, true, true)
   await slowCapture(page, 100)

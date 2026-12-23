@@ -8462,6 +8462,40 @@ def check_pricing_clear(checks: Checks) -> None:
         )
 
     _check_clear_on_a_full_disk(checks)
+    _check_clear_cut_short(checks)
+
+
+def _check_clear_cut_short(checks: Checks) -> None:
+    """A kill between a clear's two writes leaves a kept clear whose prices never left the file.
+    It offers no Undo, and the next clear replaces it."""
+    typed = {"2000": "4.50", "2001": "0.29"}
+    with synced_home():
+        book = corpus.Corpus()
+        book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+        book.write()
+        older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+        # THE STATE THE KILL LEAVES: the record is written, and prices.json is as it was.
+        corpus.write_last_clear({sku: {"value": value} for sku, value in typed.items()}, 2000)
+
+        read = pipeline_routes.do_pricing_corpus()
+        checks.equal(
+            [row["id"] for row in read["clears"]],
+            [older],
+            "a kept clear whose prices are all still in the file is not listed",
+        )
+        checks.equal(
+            (read["last_clear"] or {}).get("id"),
+            older,
+            "and is not offered as the last clear",
+        )
+
+        pipeline_routes.do_pricing_clear({})
+        kept = corpus.read_clears()
+        checks.equal(
+            [sorted(row["cleared"]) for row in kept],
+            [["9000"], ["2000", "2001"]],
+            "the next clear replaces it, so one record holds each cleared price",
+        )
 
 
 def _check_clear_on_a_full_disk(checks: Checks) -> None:
