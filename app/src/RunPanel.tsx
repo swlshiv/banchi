@@ -415,9 +415,10 @@ function cutOff(detail: RunDetail): boolean {
 
 const NO_REASON = 'The read stopped before anything was sent.'
 
-/* A SEND THAT GOT NO REPLY may be billed, and the sentence says what to do about it. */
+/* What to do about a send that got no reply. It does not say "May be billed": the step's own money
+ * words say that at every width (`identifyCost`, `moneyLine`). */
 const UNSURE =
-  'The send was not confirmed, so these cards may be billed. Check the Anthropic console for the batch. If it is not there, release these cards above and press Identify Again.'
+  'The send was not confirmed. Check the Anthropic console for the batch. If it is not there, release these cards above and press Identify Again.'
 
 /* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
  * person shares one grid cell, so the block is as tall as its tallest state from the first paint and

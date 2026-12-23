@@ -4005,7 +4005,7 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
     TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
     the SKU goes while the other copies on hand cover every one that is out."""
     card = snapshot.inventory.cards.get(key)
-    if card is None or card.bound_by != "join" or not card.sku or card.state in master.TERMINAL_STATES:
+    if card is None or card.bound_by != "join" or not card.sku or not master.is_on_hand(card):
         return
     if not set(changed) & set(JOIN_CLAIM_FIELDS):
         return
@@ -4013,7 +4013,7 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
     out = 0 if listing is None else listing.held + listing.live
     others = [
         other for other in snapshot.inventory.cards.where(sku=card.sku)
-        if other.state not in master.TERMINAL_STATES and master.position_key(other.box, other.index) != key
+        if master.is_on_hand(other) and master.position_key(other.box, other.index) != key
     ]
     if out > len(others):
         return
