@@ -1042,6 +1042,143 @@ def case_a_link_that_did_not_land_the_right_bytes_is_caught() -> None:
           "order exists for: the only good copy is never dropped on an unverified move")
 
 
+def _cards_cli(action: str):
+    """`banchi cards <action> --write` over the throwaway home. Returns (exit code, output)."""
+    from cli import cmd_cards
+
+    lines: List[str] = []
+    args = type("A", (), {"cards_action": action, "write": True, "limit": None})()
+    code = cmd_cards.run(args, lines.append)
+    return code, "\n".join(str(line) for line in lines)
+
+
+def _files_under(home: Path, pattern: str) -> List[bytes]:
+    return [p.read_bytes() for p in home.rglob(pattern) if p.is_file()]
+
+
+def case_a_store_with_photographs_still_to_move_refuses_remove_and_move() -> None:
+    """A renumber or a move shifts records, and a photograph at a legacy `(box, index)` address does
+    not follow: the card then shows its neighbor's photograph. So each door refuses until
+    `banchi cards photos --write` has run, and names it. After the move, the same door works."""
+    from server import capture_server
+    from store import photos
+    from store.session import Store
+
+    def aim():
+        return {"to_box": 4, "section": "1", "layout_token": Store().read().inventory.layout_token(4)}
+
+    doors = {
+        "remove": lambda cid: capture_server.do_remove_card(3, 2, {"cid": cid}),
+        "move one card": lambda cid: capture_server.do_move_card(3, 2, dict(aim(), cid=cid)),
+        "move several cards": lambda cid: capture_server.do_move_cards(3, dict(aim(), indices=[2], cid=[cid])),
+    }
+    for door, press in doors.items():
+        home = fresh_home()
+        digests = seed_legacy_store(home, 3, 4)
+        open_store(home)
+        held = names(home)
+        legacy = [photos.legacy_path(3, i, home) for i in range(1, 5)]
+        before = [p.read_bytes() for p in legacy]
+        try:
+            press(digests["3/2"])
+            refusal = None
+        except capture_server.BadRequest as exc:
+            refusal = str(exc)
+        check(refusal is not None and "banchi cards photos --write" in refusal,
+              f"{door}: refused on a store whose photographs are not moved, naming the command "
+              f"(got {refusal!r})")
+        equal(names(home), held, f"{door}: and no record changed")
+        check(all(p.is_file() for p in legacy) and [p.read_bytes() for p in legacy] == before,
+              f"{door}: and every photograph is still where it was")
+
+    home = fresh_home()
+    digests = seed_legacy_store(home, 3, 4)
+    open_store(home)
+    code, _ = _cards_cli("photos")
+    equal(code, 0, "control: the move runs clean")
+    capture_server.do_remove_card(3, 2, {"cid": digests["3/2"]})
+    after = {at: card.cid for at, _key, card in Store().read().inventory.records_in(3)}
+    equal(after, {1: digests["3/1"], 2: digests["3/3"], 3: digests["3/4"]},
+          "control: after the move the same remove works")
+    check(all(photos.sha256_of(photos.path(d, home)) == d for d in after.values()),
+          "control: and each card keeps its own photograph")
+
+
+def case_a_photograph_that_is_not_the_cards_is_never_deleted() -> None:
+    """Card A is at its name, and the file at A's legacy address is another card's only photograph
+    (what a remove on an unmoved store left behind). The move keeps those bytes and that card's
+    claims, and files neither under A."""
+    from store import photos
+    from store.session import Store
+
+    for named_sidecar in (True, False):
+        shape = "A has a sidecar" if named_sidecar else "A has no sidecar"
+        home = fresh_home()
+        mine, theirs = photo_bytes("mine"), photo_bytes("theirs")
+        cid_a, cid_b = (hashlib.sha256(b).hexdigest() for b in (mine, theirs))
+        with Store().write() as snapshot:
+            snapshot.inventory.allocate_capture(3, capture_id="a", cid=cid_a, game="pokemon")
+            snapshot.inventory.allocate_capture(3, capture_id="b", cid=cid_b, game="pokemon")
+        photos.write(cid_a, mine, home)
+        if named_sidecar:
+            photos.write_sidecar(cid_a, {"box": 3, "index": 1, "note": "claims of A"}, home)
+        stray = photos.legacy_path(3, 1, home)
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        stray.write_bytes(theirs)
+        stray.with_suffix(photos.SIDECAR_SUFFIX).write_text(
+            json.dumps({"box": 3, "index": 1, "note": "claims of B"})
+        )
+
+        _, said = _cards_cli("photos")
+
+        check(theirs in _files_under(home, "*.jpg"),
+              f"{shape}: the other card's only photograph still exists after `cards photos --write`")
+        check(photos.sha256_of(photos.path(cid_a, home)) == cid_a, f"{shape}: A's own is unchanged")
+        if stray.is_file():
+            check("3/1" in said or stray.name in said, f"{shape}: a file left at A's address is named")
+        if not photos.path(cid_b, home).is_file():
+            check("STAMPED `photos_relocated`." not in said,
+                  f"{shape}: the store is not stamped while B's photograph is not at its name")
+        check(any(b"claims of B" in blob for blob in _files_under(home, "*.json")),
+              f"{shape}: B's claims still exist")
+        sidecar = photos.sidecar_path(cid_a, home)
+        check(not sidecar.is_file() or "claims of B" not in sidecar.read_text(),
+              f"{shape}: and B's claims are not filed as A's")
+
+    # Control: a run killed between the photograph and the sidecar leaves a sidecar with no
+    # photograph beside it, and the card still ends up with a sidecar at its name.
+    home = fresh_home()
+    mine = photo_bytes("resume")
+    cid_a = hashlib.sha256(mine).hexdigest()
+    with Store().write() as snapshot:
+        snapshot.inventory.allocate_capture(3, capture_id="a", cid=cid_a, game="pokemon")
+    photos.write(cid_a, mine, home)
+    left = photos.legacy_path(3, 1, home).with_suffix(photos.SIDECAR_SUFFIX)
+    left.parent.mkdir(parents=True, exist_ok=True)
+    left.write_text(json.dumps({"box": 3, "index": 1, "game": "pokemon"}))
+    _cards_cli("photos")
+    check(photos.sidecar_path(cid_a, home).is_file(),
+          "control: an interrupted run's sidecar still reaches the card's name")
+
+
+def case_the_move_never_says_a_rerun_verifies_contents() -> None:
+    """A file at a card's name is counted `already` without being read, so the command says that
+    contents are not checked and names `cards audit`, which does read them."""
+    from store import photos
+
+    home = fresh_home()
+    digests = seed_legacy_store(home, 3, 2)
+    open_store(home)
+    _cards_cli("photos")
+    photos.path(digests["3/1"], home).write_bytes(photo_bytes("3/1")[:20])
+
+    _, said = _cards_cli("photos")
+    check("re-run verifies" not in said, "a damaged photograph is not covered by a claim that a re-run verifies")
+    check("cards audit" in said, "and the command names `cards audit`")
+    code, _ = _cards_cli("audit")
+    check(code != 0, "control: `cards audit` does fail on that store")
+
+
 def case_a_reshoot_is_excused_by_a_recorded_digest_and_never_by_the_fact() -> None:
     """D172 §7 item 1, settled. The excuse must come from a RECORDED digest.
 
@@ -1382,6 +1519,9 @@ CASES = [
     case_two_captures_cannot_compose_one_photograph_path,
     case_the_relocation_verifies_every_file_and_resumes,
     case_a_link_that_did_not_land_the_right_bytes_is_caught,
+    case_a_store_with_photographs_still_to_move_refuses_remove_and_move,
+    case_a_photograph_that_is_not_the_cards_is_never_deleted,
+    case_the_move_never_says_a_rerun_verifies_contents,
     case_a_reshoot_is_excused_by_a_recorded_digest_and_never_by_the_fact,
     case_the_audit_says_not_known_rather_than_passing_over_nothing,
     case_only_a_store_with_photographs_left_behind_reports_a_residue,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Protects: The weekly demo mirror never publishes a bundle that names a card whose photograph it did not commit, and removes its throwaway worktree on every exit path. The public demo shows a buyer's full name and still refuses any address-shaped value; a deploy holds the last good demo when the recording's wire digest differs from the tree's; the mirror refreshes weekly.
+# Protects: The weekly demo mirror never publishes a bundle that names a card whose photograph it did not commit, and removes its throwaway worktree on every exit path, except a tree a session still stands in. The public demo shows a buyer's full name and still refuses any address-shaped value; a deploy holds the last good demo when the recording's wire digest differs from the tree's; the mirror refreshes weekly.
 """The weekly mirror ships every photograph its bundle names (D295, D172).
 Incident: `.gitignore`'s bare `photos` also matched demo-assets/mirror/photos/, `git add` skipped
 the new photographs without a word, and the bundle merged naming cards with no photograph.
@@ -14,12 +14,15 @@ comes back. Five cases, each through `run()`: unchanged, Stop, unexpected error,
 background writer left in the tree. Each asserts no folder, no git registration and no admin entry
 remain.
 
+A tree the janitor reports a session in is the exception: it stays, with its files, and the log says why.
+
 The last block, `policy_rulings()`, holds the owner's demo rulings (D295): buyer names, the
 `assert_scrubbed` check, the deploy hold and the weekly refresh. Its docstring says what each proves.
 Run: python3 scripts/demo-mirror-daily-photos-selftest.py"""
 import atexit
 import contextlib
 import csv
+import hashlib
 import importlib.util
 import io
 import json
@@ -659,6 +662,45 @@ m.HERE = pathlib.Path(sys.argv[5])
 open(sys.argv[4], "w").write(repr(m.drop_tree(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]))))
 """
 
+# The janitor's exit 3: a session still stands in the tree, so the tree and its uncommitted file stay.
+_, leaked = leaked_tree("session-tree")
+daily.HERE, was = fake_here(3), daily.HERE
+try:
+    text = daily.drop_tree(leaked.parents[2], leaked)
+except Exception as e:
+    text = e
+finally:
+    daily.HERE = was
+case("drop_tree leaves the tree and its files when the janitor exits 3", (leaked / "x.json").is_file(),
+     "the folder or its uncommitted file is gone; drop_tree returned %r" % (text,))
+case("drop_tree says a session holds the tree it left",
+     isinstance(text, str) and leaked.name in text and "session" in text.lower(),
+     "returned %r" % (text,))
+
+HELD = "demo-mirror-daily-1000000006"
+
+
+def held_setup(clone):
+    """The previous run's tree, on the job's branch, with an uncommitted file and a session in it."""
+    held = clone / ".claude" / "worktrees" / HELD
+    git(clone, "worktree", "add", "-q", "-B", daily.BRANCH, str(held), "HEAD")
+    (held / "unsaved.txt").write_text("keep")
+
+
+daily.HERE, was = fake_here(3), daily.HERE
+try:
+    outcome, _, clone = drive(daily, origin, merge_fake, "held", step_unchanged, held_setup)
+finally:
+    daily.HERE = was
+held = clone / ".claude" / "worktrees" / HELD
+logged = (RF / "held.log").read_text() if (RF / "held.log").exists() else ""
+why = " ".join(line for line in logged.splitlines() if HELD in line)
+case("sweep: a tree a session stands in is kept, uncommitted file included", (held / "unsaved.txt").is_file(),
+     "the held tree was removed (run() ended %r)" % (outcome,))
+case("sweep: the log says a session holds the tree and that the next run cannot start",
+     "session" in why.lower() and ("next run" in why.lower() or "branch" in why.lower()),
+     "log lines naming the tree: %r" % why)
+
 if shutil.which("lsof"):
     # The job's parent stands in the leaked folder (a shell the owner left there). The dropper is its child.
     clone, leaked = leaked_tree("ancestor")
@@ -1090,6 +1132,159 @@ def policy_rulings():
              "%r lacks an Hour or a Minute" % (when,))
         need("StartInterval" not in payload, "a StartInterval beside the calendar entry would fire more often")
 
+    # ---- code cards: a code is a bearer instrument, so the public mirror holds none of it
+    def fake_code():
+        """A code in the printed 3-4-3-3 layout, built at run time. No failure message prints one."""
+        chars = "Q7" + uuid.uuid4().hex.upper()
+        return "-".join((chars[:3], chars[3:7], "K" + chars[7:9], "4" + chars[9:11]))
+
+    def bare_code():
+        """A code value in no printed layout, as a read that lost its dashes would store it."""
+        return "Z9" + uuid.uuid4().hex.upper()[:14]
+
+    def code_snapshot(label, number, read_number):
+        """A snapshot with one code card and one Pokemon single, their photographs at the source home,
+        and a run record that carries the code. Returns (run folder, snapshot, code cid, single cid)."""
+        from store import photos
+        from store.session import Store
+
+        base = fresh(label)
+        real = base / "real"
+        blobs = {"code": b"code-card-photo-" + label.encode(), "single": b"single-photo-" + label.encode()}
+        cids = {k: hashlib.sha256(v).hexdigest() for k, v in blobs.items()}
+        with env(BANCHI_HOME=str(real)):
+            with Store().write() as snap:
+                card, _ = snap.inventory.allocate_capture(1, capture_id="code", cid=cids["code"], game="pokemon_code")
+                card.number, card.read_number = number, read_number
+                card, _ = snap.inventory.allocate_capture(1, capture_id="single", cid=cids["single"], game="pokemon")
+                card.name, card.number = "Charizard ex", "199"
+            for key, blob in blobs.items():
+                photos.write(cids[key], blob, real)
+        snapshot = base / "snapshot"
+        shutil.copytree(real / "inventory", snapshot / "inventory", ignore=shutil.ignore_patterns("photos"))
+        run = snapshot / "runs" / "2026-01-01-box1-01"
+        run.mkdir(parents=True)
+        (run / "codes.jsonl").write_text(json.dumps({"code": number, "box": 1, "index": 1}) + "\n")
+        (run / "identifications.json").write_text(json.dumps({"cards": [{"box": 1, "index": 1, "number": number}]}))
+        (run / "pricing.json").write_text(json.dumps({"rows": []}))
+        (snapshot / "SOURCE").write_text(str(real) + "\n")
+        return base, snapshot, cids["code"], cids["single"]
+
+    @contextlib.contextmanager
+    def mirror_without_decoder(demo_mirror, snapshot, **patch):
+        """`build()` with a photo step that finds no QR (a smeared one), in threads: the module is
+        loaded by path, so a process pool could not import it."""
+        import concurrent.futures
+
+        def undecoded(job):
+            key, source, target = job
+            Path(target).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            return key, "ok", Path(target).stat().st_size
+
+        patch.update(SNAPSHOT=snapshot, prepare_photo=undecoded)
+        saved = {name: getattr(demo_mirror, name) for name in patch}
+        pool = concurrent.futures.ProcessPoolExecutor
+        concurrent.futures.ProcessPoolExecutor = concurrent.futures.ThreadPoolExecutor
+        for name, value in patch.items():
+            setattr(demo_mirror, name, value)
+        try:
+            yield
+        finally:
+            concurrent.futures.ProcessPoolExecutor = pool
+            for name, value in saved.items():
+                setattr(demo_mirror, name, value)
+
+    def build_code_home():
+        demo_mirror = load("scripts/demo-mirror.py")
+        number = fake_code()
+        base, snapshot, code_cid, single_cid = code_snapshot("codebuild", number, fake_code())
+        home = base / "home"
+        with env(BANCHI_HOME=str(home)):
+            with mirror_without_decoder(demo_mirror, snapshot), contextlib.redirect_stdout(io.StringIO()):
+                demo_mirror.build(home, 1)
+        return home, code_cid, single_cid, number
+
+    def mirror_cards(home):
+        from store import Store
+
+        with env(BANCHI_HOME=str(home)):
+            return {card.cid: card for card in Store().read().inventory.cards.values()}
+
+    def codes_no_photo():
+        from store import photos
+
+        home, code_cid, single_cid, _ = build_code_home()
+        cards = mirror_cards(home)
+        need(bool(cards[single_cid].photo) and photos.path(single_cid, home).is_file(),
+             "control: the single beside the code card lost its photograph")
+        need(not cards[code_cid].photo, "the code card's record still points at a photograph")
+        need(not photos.path(code_cid, home).exists(), "the code card's photograph is in the mirror home")
+
+    def codes_no_number():
+        home, code_cid, single_cid, _ = build_code_home()
+        cards = mirror_cards(home)
+        need(cards[single_cid].number == "199", "control: the single's number is gone")
+        need(not cards[code_cid].number, "the code card keeps its number")
+        need(not cards[code_cid].read_number, "the code card keeps its read number")
+
+    def codes_not_in_runs():
+        home, _, _, number = build_code_home()
+        need((home / "runs" / "2026-01-01-box1-01" / "pricing.json").is_file(),
+             "control: the run record with no code is gone")
+        held_by = sorted(p.name for p in (home / "runs").rglob("*") if p.is_file() and number in p.read_text("utf-8"))
+        need(not held_by, "a copied run record carries a code card's code: %s" % ", ".join(held_by))
+
+    def mirror_end(label, number, read_number, served):
+        """`main()` to its end, the recording replaced by one that puts `served` in the bundle.
+        Returns (refusal or None, whether the commit step ran, what was printed)."""
+        demo_mirror = load("scripts/demo-mirror.py")
+        base, snapshot, _, _ = code_snapshot(label, number, read_number)
+        bundle, committed, printed, refusal = base / "bundle.json", [], io.StringIO(), None
+        bundle.write_text('{"responses": {}}')
+
+        def record(home):
+            bundle.write_text(json.dumps({"responses": {"/search?q=x": {"body": {"hits": [{"said": served}]}}}}))
+
+        with env(BANCHI_HOME=str(base / "home")):
+            with mirror_without_decoder(demo_mirror, snapshot, APP_BUNDLE=bundle, record=record,
+                                        commit_output=lambda: committed.append(True)):
+                with argv("demo-mirror.py", "--home", str(base / "home"), "--jobs", "1"), \
+                        contextlib.redirect_stdout(printed):
+                    try:
+                        demo_mirror.main()
+                    except (AssertionError, SystemExit) as exc:
+                        refusal = str(exc)
+        return refusal, bool(committed), printed.getvalue()
+
+    def need_refused(got, value):
+        refusal, committed, printed = got
+        need(refusal is not None and not committed, "the bundle that holds it was accepted and committed")
+        need(value not in refusal and value not in printed, "the refusal echoes the code")
+
+    def codes_check_passes_clean():
+        refusal, committed, _ = mirror_end("clean", bare_code(), bare_code(), "Charizard ex 199/198 sv3pt5-199")
+        need(refusal is None and committed, "a bundle with no code was refused: %s" % refusal)
+
+    def codes_check_refuses_the_number():
+        number = bare_code()
+        need_refused(mirror_end("leaknumber", number, bare_code(), "number " + number), number)
+
+    def codes_check_refuses_the_read_number():
+        read_number = bare_code()
+        need_refused(mirror_end("leakread", bare_code(), read_number, read_number), read_number)
+
+    def codes_check_refuses_the_shape():
+        stray = fake_code()
+        need_refused(mirror_end("leakshape", bare_code(), bare_code(), "see " + stray), stray)
+
+    policy("codes: the mirror holds no photograph of a code card", codes_no_photo)
+    policy("codes: the mirror holds no number or read number of a code card", codes_no_number)
+    policy("codes: no copied run record carries a code card's code", codes_not_in_runs)
+    policy("codes: a bundle with no code is committed (control)", codes_check_passes_clean)
+    policy("codes: a bundle holding a code card's number is refused", codes_check_refuses_the_number)
+    policy("codes: a bundle holding a code card's read number is refused", codes_check_refuses_the_read_number)
+    policy("codes: a bundle holding the 3-4-3-3 shape is refused", codes_check_refuses_the_shape)
     policy("names: a full name is kept", names_full_name_kept)
     policy("names: a one-word name is kept and a missing buyer stays missing", names_one_word_kept)
     policy("names: the shipping export carries the full name and every address field blank", names_shipping_export)

@@ -214,6 +214,42 @@ python3 -c 'import time; time.sleep(0.5)'
 live_gone="$(python3 "$JANITOR" --live "$live_tree" --sessions "$tmp/td-none" 2>&1; echo "rc=$?")"
 said "control: with nothing running in it the tree is free: exit 0" "rc=0" "$live_gone"
 
+# ------------------------------------------------- A SESSION RECORD THAT WILL NOT PARSE
+# The record is `<pid>.json`. Half written or corrupt, it counts as live only while that pid is alive
+# and is not the leaving session itself: one bad file must not keep every tree on the machine.
+echo
+echo "  -- a session record that cannot be read --"
+
+printf 'open("%s", "w").write("x")\n' "$tmp/down-ran" > "$live_tree/scripts/serve.py"
+dead_pid="$(python3 -c "import subprocess; p = subprocess.Popen(['true']); p.wait(); print(p.pid)")"
+
+torn() {   # torn <file-name> <--teardown|--live> -> the janitor's words and rc
+  mkdir -p "$tmp/td-torn"
+  rm -f "$tmp/td-torn"/*.json "$tmp/down-ran"
+  printf '{"pid": ' > "$tmp/td-torn/$1"
+  python3 "$JANITOR" "$2" "$live_tree" --sessions "$tmp/td-torn" 2>&1; echo "rc=$?"
+}
+
+out="$(torn "$busy_pid.json" --teardown)"
+said "AN UNREADABLE RECORD OF A LIVE PROCESS KEEPS THE SERVER: exit 3" "rc=3" "$out"
+[ -f "$tmp/down-ran" ] && bad "the server was stopped under an unreadable record of a live process" \
+  || ok "and serve.py down did not run"
+out="$(torn "$busy_pid.json" --live)"
+said "AND --live KEEPS THE TREE for it: exit 3" "rc=3" "$out"
+
+for name in "$dead_pid.json" "$$.json" notes.json; do
+  case "$name" in
+    "$$.json") why="the leaving session's own" ;;
+    notes.json) why="a file named for no process" ;;
+    *) why="a dead process's" ;;
+  esac
+  out="$(torn "$name" --teardown)"
+  if [ -f "$tmp/down-ran" ]; then ok "control: $why unreadable record does not keep the server"
+  else bad "$why unreadable record kept the server up"; printf '%s\n' "$out" | sed 's/^/         /'; fi
+  out="$(torn "$name" --live)"
+  said "control: nor does $why record keep the tree" "rc=0" "$out"
+done
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "janitor self-test: $pass passed"

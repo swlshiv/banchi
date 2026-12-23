@@ -99,6 +99,75 @@ def _frame(payload: str, card_fraction: float = 0.75, blank: bool = False):
     return frame.convert("RGB")
 
 
+def _scan_after_a_renumber(c: Checks, rng) -> None:
+    """A card in front is removed, so every sidecar behind it names an old position. `banchi scan`
+    over `<home>/photos` writes each code onto the card whose photograph it read, and skips and names
+    a photograph with no card, or whose card is of another game. No message here prints a code."""
+    import hashlib
+    import io
+
+    from cli import cmd_scan
+    from codes import ledger
+    from harness.tests.home import isolated_home
+    from server import capture_server
+    from store import photos
+    from store.session import Store
+
+    codes = {name: _a_code(rng) for name in ("first", "second", "orphan", "other_game")}
+
+    def jpeg(payload, blank=False):
+        out = io.BytesIO()
+        _frame(payload, blank=blank).save(out, "JPEG", quality=88)
+        return out.getvalue()
+
+    blobs = {name: jpeg(_BASE_QUERY + code) for name, code in codes.items()}
+    blobs["junk"] = jpeg("", blank=True)
+    blobs["single"] = blobs["junk"] + b"single"
+    cids = {name: hashlib.sha256(blob).hexdigest() for name, blob in blobs.items()}
+
+    def file_photo(home, name, index, game):
+        photos.write(cids[name], blobs[name], home)
+        photos.write_sidecar(cids[name], {"box": 1, "index": index, "game": game, "product": "booster"}, home)
+
+    with isolated_home() as home:
+        (home / "inventory").mkdir(parents=True, exist_ok=True)
+        # (name, the record's game, the sidecar's claim). The last one's game was corrected on the record.
+        held = [("junk", "pokemon", "pokemon"), ("first", "pokemon_code", "pokemon_code"),
+                ("single", "pokemon", "pokemon"), ("second", "pokemon_code", "pokemon_code"),
+                ("other_game", "pokemon", "pokemon_code")]
+        with Store().write() as snapshot:
+            for index, (name, game, claimed) in enumerate(held, start=1):
+                card, _ = snapshot.inventory.allocate_capture(1, capture_id=name, cid=cids[name], game=game)
+                if name in ("single", "other_game"):
+                    card.name, card.number = "Charizard ex", "199"
+                file_photo(home, name, index, claimed)
+        file_photo(home, "orphan", 3, "pokemon_code")
+        capture_server.do_remove_card(1, 1, {"cid": cids["junk"]})
+
+        said = []
+        args = type("A", (), {"capture_dir": str(home / "photos"), "box": None, "dry_run": False})()
+        c.equal(cmd_scan.run(args, said.append), 0, "`banchi scan <home>/photos` runs")
+        out = "\n".join(said)
+        cards = {card.cid: card for card in Store().read().inventory.cards.values()}
+        by_code = {entry.code: entry for entry in ledger.read()}
+
+        for name in ("single", "other_game"):
+            c.ok((cards[cids[name]].name, cards[cids[name]].number) == ("Charizard ex", "199"),
+                 f"after the renumber the {name} card keeps its name and number",
+                 f"name {cards[cids[name]].name!r}")
+        for name, position in (("first", (1, 1)), ("second", (1, 3))):
+            c.ok(cards[cids[name]].number == codes[name],
+                 f"the {name} code card carries the code read off its own photograph")
+            entry = by_code.get(codes[name])
+            at = None if entry is None else (entry.box, entry.index)
+            c.ok(at == position, f"and its ledger line names where the {name} code card is now",
+                 f"line at {at}, want {position}")
+        c.ok(codes["orphan"] not in by_code, "a photograph with no card adds no ledger line")
+        c.ok(cids["orphan"][:12] in out, "and is named as skipped")
+        c.ok(codes["other_game"] not in by_code, "a photograph whose card is another game adds no ledger line")
+        c.ok(cids["other_game"][:12] in out or "1/4" in out, "and is named as skipped")
+
+
 def run() -> Result:
     from codes import ledger, products, qr
     from codes import scan as codescan
@@ -284,6 +353,9 @@ def run() -> Result:
              "AND THE UNCLAIMED CODE REACHES NEITHER LANE. Treating it as a booster would be "
              "right most of the time, which is exactly the problem: the times it is wrong a "
              "premium code leaves in a penny lot and nobody ever finds out")
+
+    # ------------------------------------------- 4b. `banchi scan` over the photograph store
+    _scan_after_a_renumber(c, rng)
 
     # -------------------------------------------------------------- 5. the lot builder
     from codes import lots
