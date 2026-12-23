@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 767743d99523482d0c5163a7828a0576ec999351
+Built from commit 0b7e9c6c3dde98ec973d3912e8ececc815487b99
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -356,8 +356,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `126-code-layout-hook-shapes` | The pre-commit `code-layout` check matches only the uppercase, hyphen-joined printed code, so a code written in lowercase, with spaces, or with an en dash commits clean. | [`docs/debts/126-code-layout-hook-shapes.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/126-code-layout-hook-shapes.md) |
 | `129-compliance-drops-marks` | `docs/health/compliance.md` is rewritten on each compliance-check run, which drops the two `ste-disable-line STALE003` marks on its rows, so the shared tree check then flags two cites of a gitignored file and every pull request goes red. | [`docs/debts/129-compliance-drops-marks.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/129-compliance-drops-marks.md) |
 | `130-stale003-mark-silences-line` | An `ste-disable-line STALE003` mark silences STALE003 for every cite on its line, and no check limits a mark to a cite of a gitignored file, so a later mark on a line with a dead cite passes. | [`docs/debts/130-stale003-mark-silences-line.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/130-stale003-mark-silences-line.md) |
-| `132-env-parse-strict-decode` | `envfile.py` `_parse` reads `.env` with a strict UTF-8 decode and catches only `OSError`, so a byte that is not UTF-8 (a Latin-1 character in a comment, for example) makes `get`, `get_live` and `load` raise `UnicodeDecodeError`. | [`docs/debts/132-env-parse-strict-decode.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/132-env-parse-strict-decode.md) |
-| `133-export-redirect-plain-http` | `server/tcg_export.py` `fetch_live` follows one redirect and compares only the host (`netloc`) of the new URL with the old one, so a redirect from https to `http://` on the same host is followed and sends the session cookie in plain text. | [`docs/debts/133-export-redirect-plain-http.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/133-export-redirect-plain-http.md) |
 | `134-login-page-sample` | Neither TCGplayer host's 200 web page can be told apart as a login page or a maintenance page, because the repo holds no real login-page sample. | [`docs/debts/134-login-page-sample.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/134-login-page-sample.md) |
 | `135-session-no-screen-control` | Nobody has pressed Use Chrome's Sign-in against the real Chrome, Keychain and TCGplayer hosts. | [`docs/debts/135-session-no-screen-control.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/135-session-no-screen-control.md) |
 | `136-warning-covers-control` | No check fails when a floating warning covers a control, except on the Section row. | [`docs/debts/136-warning-covers-control.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/136-warning-covers-control.md) |
