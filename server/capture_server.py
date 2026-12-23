@@ -6515,16 +6515,14 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
     """
     box = int(box)
     inventory = snapshot.inventory
-    down = snapshot.stood_down()
-    copies_here: Dict[str, int] = {}
-    backing_here: Set[str] = set()  # the SKUs with a copy here that can back a listing
+    keys_here: Dict[str, List[str]] = {}
     for key, (sku_raw, state) in inventory.cards.select(("sku", "state"), box=box):
         if not sku_raw or state in master.TERMINAL_STATES:
             continue
-        sku = str(sku_raw)
-        copies_here[sku] = copies_here.get(sku, 0) + 1
-        if key not in down:
-            backing_here.add(sku)
+        keys_here.setdefault(str(sku_raw), []).append(key)
+    copies_here = {sku: len(keys) for sku, keys in keys_here.items()}
+    held = any(sku in inventory.listings and _stages_held(inventory.listings[sku]) for sku in copies_here)
+    down = snapshot.stood_down() if held else set()
 
     elsewhere: Dict[str, Dict[int, int]] = {}
     stood_elsewhere: Dict[str, int] = {}
@@ -6547,7 +6545,7 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
             continue
         before = {stage: max(0, int(getattr(entry, stage) or 0)) for stage in master.LISTING_STAGES}
         spare = sum(elsewhere.get(sku, {}).values())
-        if sku in backing_here:
+        if any(key not in down for key in keys_here[sku]):
             spare -= stood_elsewhere.get(sku, 0)
         cards = run_resolve._rows_for(inventory, [sku])[sku]
         trial = replace(entry)

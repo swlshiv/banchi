@@ -3529,7 +3529,6 @@ def _owed_entries() -> List[dict]:
     of the receipts. Two pulls of one SKU are one entry: the take-off is sized per SKU."""
     snapshot = Store().read()
     inventory = snapshot.inventory
-    down = snapshot.stood_down()
     receipts = _receipts()
     outstanding = _outstanding_takes(receipts)
     session = _has_session()
@@ -3542,6 +3541,7 @@ def _owed_entries() -> List[dict]:
         key=lambda card: card.state_at or "",
         reverse=True,
     )
+    down = snapshot.stood_down() if pulled else set()
     seen: set = set()
     owed: List[dict] = []
     for card in pulled:
