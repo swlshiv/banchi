@@ -407,31 +407,64 @@ def closing_event(events, key: str, names) -> Optional[dict]:
     return None
 
 
-def _reason_on_record(events_at, key: str) -> Optional[str]:
-    """The reason the history says this card is stood down for, or None. For a stand-down written
-    before the entry carried it."""
+def _line_on_record(events_at, key: str) -> Optional[dict]:
+    """The history line that says this card is stood down, or None. For a stand-down written before
+    the entry carried it."""
     line = closing_event(events_at(key), key, STAND_DOWN_LINES)
     if line is None or line.get("event") != STOOD_DOWN or line.get("undone"):
         return None
-    return str(line.get("reason") or STOOD_DOWN)
+    return line
 
 
-def lift_stand_down(review: Queue, parked: Queue, position: str, events_at) -> Optional[str]:
+def keep_stand_down(review: Queue, parked: Queue, position: str, stand_down_lines, events_at) -> None:
+    """Mark the entry of a card that only the history says is stood down. Run it before the card takes
+    a new position: the history line stays at the old one."""
+    closed = [
+        (queue, entry)
+        for queue in (review, parked)
+        for entry in (queue.entries.get(position),)
+        if entry is not None and entry.cleared_by_human
+    ]
+    if not closed or any(entry.stood_down for _, entry in closed):
+        return
+    # An answered card is closed and unmarked too, and `events_at` reads its whole box.
+    if not any(str(line.get("position")) == position for line in stand_down_lines()):
+        return
+    line = _line_on_record(events_at, position)
+    if line is None:
+        return
+    # One entry carries the mark, the one whose queue the line names: the other may hold a question
+    # that an earlier act closed.
+    for queue, entry in [pair for pair in closed if pair[0].name == line.get("queue")] or closed:
+        entry.stood_down = str(line.get("reason") or STOOD_DOWN)
+        queue.entries[position] = entry
+
+
+def lift_stand_down(
+    review: Queue, parked: Queue, position: str, stand_down_lines, events_at
+) -> Tuple[Optional[str], List[str]]:
     """A person has said what this card is, so it is stood down no longer. The reason it was stood
-    down for, for the history line its undo reads, or None where it was not."""
-    closed = [e for e in (review.entries.get(position), parked.entries.get(position)) if e is not None and e.cleared_by_human]
-    if not closed:
-        return None
-    reason = next((e.stood_down for e in closed if e.stood_down), None) or _reason_on_record(events_at, position)
+    down for and the queues whose entry carried the mark, both for the history line its undo reads;
+    `(None, [])` where it was not."""
+    keep_stand_down(review, parked, position, stand_down_lines, events_at)
+    marked = [
+        (queue.name, entry.stood_down)
+        for queue in (review, parked)
+        for entry in (queue.entries.get(position),)
+        if entry is not None and entry.cleared_by_human and entry.stood_down
+    ]
+    if not marked:
+        return None, []
     answered(review, parked, position)
-    return reason
+    return marked[0][1], [name for name, _ in marked]
 
 
-def put_stand_down(review: Queue, parked: Queue, position: str, reason: str) -> None:
-    """Stand a closed card down again: the undo of the act that brought it back."""
+def put_stand_down(review: Queue, parked: Queue, position: str, reason: str, names) -> None:
+    """Stand a closed card down again, on the entries in the queues `names`: the undo of the act that
+    brought it back."""
     for queue in (review, parked):
         entry = queue.entries.get(position)
-        if entry is not None and entry.cleared_by_human:
+        if queue.name in names and entry is not None and entry.cleared_by_human:
             entry.stood_down = reason
             queue.entries[position] = entry
 
@@ -451,7 +484,7 @@ def stood_down(review: Queue, parked: Queue, stand_down_lines, events_at) -> Set
     unmarked -= down
     if unmarked:
         unmarked &= {str(line.get("position")) for line in stand_down_lines()}
-    down.update(key for key in unmarked if _reason_on_record(events_at, key) is not None)
+    down.update(key for key in unmarked if _line_on_record(events_at, key) is not None)
     return down
 
 

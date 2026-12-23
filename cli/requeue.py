@@ -115,7 +115,7 @@ SKIP_SENTENCES = {
                  "re-identify it to refresh the evidence",
     UNJOINABLE: "this game has no lookup strategy",
     DEPARTED: "the card has left the box — sold, retired or moved",
-    HOLDS_ANOTHER: "the card already has another product than the catalogue settles on, so a person decides",
+    HOLDS_ANOTHER: "holds another product, so answer it on Review",
 }
 
 

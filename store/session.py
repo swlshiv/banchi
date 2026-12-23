@@ -125,6 +125,10 @@ class Snapshot:
         """The positions of the cards a person stood down (`store/queues.py` `stood_down`)."""
         return queues.stood_down(self.review, self.parked, self.stand_down_lines, self.events_at)
 
+    def keep_stand_down(self, key: str) -> None:
+        """Run before the card at `key` takes a new position (`store/queues.py` `keep_stand_down`)."""
+        queues.keep_stand_down(self.review, self.parked, key, self.stand_down_lines, self.events_at)
+
     @property
     def queue_summary(self) -> str:
         """What every run report leads with (v2 §5.5)."""

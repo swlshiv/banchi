@@ -63,6 +63,10 @@ import {
   undoStandDown,
   refusalToast,
   cardAim,
+  gotNoAnswer,
+  noAnswerToast,
+  unconfirmedWrite,
+  ServerError,
 } from './server'
 import type { CardAim } from './types'
 import type { BoxRecord, CandidateRow, CatalogLookup, InventoryCard, Listing, PricingPayload, SearchGroup } from './types'
@@ -633,7 +637,7 @@ export function CardHeroHead({
               rule, moved with the rest of the head. The dead copy of this component always
               drew the pill; that was the divergence this move fixes. */}
           {card.state === IDENTIFIED ? null : <Pill tone={stateTone(card.state)}>{stateLabel(card.state)}</Pill>}
-          {card.stood_down === true ? <Pill tone="warn">Stood Down</Pill> : null}
+          {card.stood_down === true ? <Pill tone="warn">Closed on Review</Pill> : null}
           {postChips}
         </p>
         {/* THE SIDE FACTS: history, quieter than the lead figures and equal to each other. Hidden
@@ -992,7 +996,8 @@ export function CardDetailsSection({
  *  there is gone after a reload, so the card's own pane says so and holds the way back. */
 function StoodDown({ card }: { readonly card: InventoryCard }) {
   const [busy, setBusy] = useState(false)
-  const [back, setBack] = useState(false)
+  /* What a press learned: the card is back on Review, or another act had already brought it back or answered it. */
+  const [now, setNow] = useState<'closed' | 'waiting' | 'open'>('closed')
 
   const bringBack = () => {
     setBusy(true)
@@ -1000,22 +1005,37 @@ function StoodDown({ card }: { readonly card: InventoryCard }) {
     // `screen-freshness`): the card the caller handed over is re-read by the caller.
     afterWrite(() => undoStandDown(cardAim(card)))
       .then((result) => {
-        setBack(result.undone)
+        if (result.undone) setNow('waiting')
         toast({ kind: 'ok', icon: 'undo', title: 'Back in Review', body: 'The card is waiting for an answer again.' })
       })
       .catch((err: unknown) => {
-        toast({ ...refusalToast(err, 'The card was not brought back') })
+        if (err instanceof ServerError && err.code === 'not_stood_down') {
+          setNow('open')
+          toast({ ...refusalToast(err, 'Nothing to bring back') })
+          return
+        }
+        toast(
+          gotNoAnswer(err)
+            ? noAnswerToast(err, () =>
+                unconfirmedWrite('return to Review', 'If this card still says Closed on Review, press Bring Back to Review again.'),
+              )
+            : refusalToast(err, 'The card was not brought back'),
+        )
       })
       .finally(() => setBusy(false))
   }
 
+  const note = {
+    closed: 'Not sent until you bring it back.',
+    waiting: 'This card is waiting on Review again.',
+    open: 'This card is no longer closed on Review.',
+  }[now]
+
   return (
     <div className="card-stood-down">
-      <p className="card-correction-note">
-        {back ? 'This card is waiting on Review again.' : 'Stood down on Review. It is not sent until you bring it back.'}
-      </p>
+      <p className="card-correction-note">{note}</p>
       <div className="bn-actions-stack">
-        <Button variant="quiet" size="sm" icon="undo" busy={busy} disabled={back} onClick={bringBack}>
+        <Button variant="quiet" size="sm" icon="undo" busy={busy} disabled={now !== 'closed'} onClick={bringBack}>
           Bring Back to Review
         </Button>
       </div>

@@ -5075,6 +5075,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             # `cli/resolve.py` writes, one forgotten `places` argument away from being
             # served. D56's rule is that a rendering nobody can correct is joined at read
             # time and not stored, and `_queue_row` already does exactly that.
+            snapshot.keep_stand_down(old_key)
             for queue in (snapshot.review, snapshot.parked):
                 entry = queue.entries.pop(old_key, None)
                 if entry is None:
@@ -5262,6 +5263,7 @@ def _move_one(
     # `sections_for` lookup went with it; nothing else here wanted it.
     review_moved = False
     parked_moved = False
+    snapshot.keep_stand_down(key)
     for queue in (snapshot.review, snapshot.parked):
         entry = queue.entries.pop(key, None)
         if entry is None:
@@ -5385,6 +5387,7 @@ def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
 
     found = photo_for(inventory, restored)
     restored.photo = str(found) if found is not None else None
+    snapshot.keep_stand_down(new_key)
     for queue in (snapshot.review, snapshot.parked):
         entry = queue.entries.pop(new_key, None)
         if entry is None:
@@ -6445,6 +6448,7 @@ def do_undo_section_move(payload: dict) -> dict:
             tomb.photo = photo
             tomb.cid = arrived.cid
             del inventory.cards[new_key]
+            snapshot.keep_stand_down(new_key)
             for queue in (snapshot.review, snapshot.parked):
                 held = queue.entries.pop(new_key, None)
                 if held is not None:
@@ -8583,9 +8587,12 @@ def _close_questions(snapshot, key: str) -> Dict[str, object]:
     """A person has just said what this card is: close its open questions and bring it back if it was
     stood down (D37). The fields for the history line, so the undo of that act reopens only these
     queues and stands down only what it brought back."""
-    lifted = queues.lift_stand_down(snapshot.review, snapshot.parked, key, snapshot.events_at)
+    lifted, marked = queues.lift_stand_down(
+        snapshot.review, snapshot.parked, key, snapshot.stand_down_lines, snapshot.events_at
+    )
     closed = [queue.name for queue in (snapshot.review, snapshot.parked) if queue.close(key)]
-    return {"queues_closed": closed or None, **({"lifted_stand_down": lifted} if lifted else {})}
+    brought_back = {"lifted_stand_down": lifted, "stand_down_queues": marked} if lifted else {}
+    return {"queues_closed": closed or None, **brought_back}
 
 
 def _reopen_questions(snapshot, key: str, event: dict) -> None:
@@ -8593,7 +8600,10 @@ def _reopen_questions(snapshot, key: str, event: dict) -> None:
     for name in event.get("queues_closed") or ():
         snapshot.queue(name).reopen(key)
     if event.get("lifted_stand_down"):
-        queues.put_stand_down(snapshot.review, snapshot.parked, key, str(event["lifted_stand_down"]))
+        queues.put_stand_down(
+            snapshot.review, snapshot.parked, key, str(event["lifted_stand_down"]),
+            event.get("stand_down_queues") or (queues.MAIN, queues.PARKED),
+        )
 
 
 def _answer_listing_disputed(
