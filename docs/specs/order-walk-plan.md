@@ -283,12 +283,12 @@ below hold for the walk in that screen.
 
 `app/src/OrdersWalkPane.tsx:useOrderWalk` fetches `POST /orders/walk-plan` again when the key set
 changes, and never on a press. On a return (window focus, or the tab becoming visible) it fetches
-once more, after a 300 ms debounce and silently. A plan is drawn and sold from only for the key set
-it was read for. While a read is out, the old plan stands dimmed. A read that fails for a new key set
-leaves no plan: the card panel says so and offers Try Again. A failed read for the same key set keeps
-its plan. That read keeps any figure a write answered since
+once more, after a 300 ms debounce and silently. That read keeps any figure a write answered since
 the read was issued (`keepNewerOwed`). A write's answer sets its own order's `owed` (`applyOwed`),
-and nothing else on the plan moves. The screen's re-reads after a write (`useRereadOnWrite` in
+and nothing else on the plan moves. A plan is drawn and sold from only for the key set it was read
+for. While a read is out, the old plan stands dimmed. A read that fails for a new key set leaves no
+plan: the card panel says so and offers Try Again. A failed read for the same key set keeps its plan.
+The screen's re-reads after a write (`useRereadOnWrite` in
 `app/src/Orders.tsx`, whatever the write's outcome) re-read the orders and the store, not the plan. An
 answer for any other key set is dropped, whenever it lands. There is no `Re-plan` control. A new order that arrives is not in the walked set, so it does not touch the
 walk. A copy that goes while the walk is open marks its own row and moves nothing around it (D313).
