@@ -383,10 +383,10 @@ export function unconfirmedCopyMove(name: string, place: string | null): Unconfi
   return unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`)
 }
 
-/** THE MOVE BACK OF A NAMED CARD (a move's Undo once a box has changed) THAT GOT NO ANSWER. The receipt stays, so `key`, the undo
- *  key, is the press. `place` is where the move put the card. */
-export function unconfirmedMoveUndo(name: string, place: string, key: string): Unconfirmed {
-  return unconfirmedWrite('undo', `${name}, ${place}. Press ${key} to try again. If the card already went back, that press is refused.`)
+/** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
+ *  press, so a touch screen has one. `place` is where the move put the card. */
+export function unconfirmedMoveUndo(name: string, place: string): Unconfirmed {
+  return unconfirmedWrite('undo', `${name}, ${place}. Press Try Again. A card that already went back is not moved twice.`)
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */

@@ -219,7 +219,10 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 `Inventory.tsx`'s Move-to-box receipt carries Undo (`undoMove`). It survives until the move is built on
 (`move_built_on`). Then its Undo is an ordinary move back (`moveBack`), into the section the card came from. When that
 box's sections changed, it uses the section that holds the card's old place now. When the store names no section, the
-screen says that the card stays and to use Move, and the receipt goes. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
+screen says that the card stays, offers Show Card to reach it and use Move there, and the receipt goes. A move's Undo
+that did not go through and can still be pressed keeps the receipt, and its toast carries Try Again: no answer, a boxes
+read that failed, or a card that is sold, retired or being read (`moveUndoFailed`). After a move back the walk follows
+the card, if it still stood on a place the card left. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
 
 ### 11.7 The owner's rulings
 

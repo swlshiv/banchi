@@ -13,7 +13,7 @@ Links: `#s=<state>&t=<theme>&w=<1440|820>`. Add `v=new` or `v=today` for one scr
 Themes: `light`, `dark`, `abyssal-bloom`, `carnival-midway`. Sizes: 1440 and 820 wide. The frame heights are
 assumed. Each New frame prints how far the parts that stay on screen moved when the state appeared.
 
-The CSS and the icon paths are the app's own, copied whole. The sidebar, the photograph, the neighbour line and the
+The CSS and the icon paths are the app's own, copied whole. The sidebar, the photograph, the neighbor line and the
 position bar are dashed stand-ins.
 
 No item needs the owner. Each follows a shipped pattern or a repo rule.
@@ -66,13 +66,14 @@ No item needs the owner. Each follows a shipped pattern or a repo rule.
 
 ## A move that cannot be undone
 
-7. **The message.** A refusal toast, amber, with no press and no clock: "Hollow Heron stays in Spares." and "The
-   sections of Drawer A changed, so Undo cannot put it back. Use Move." A card with no name reads "This card". The
-   card's row keeps its Move button.
+7. **The message.** A refusal toast, amber, with one press, "Show Card", and no clock: "Hollow Heron stays in
+   Spares." and "The sections of Drawer A changed, so Undo cannot put it back. Show the card, then use Move." A card
+   with no name reads "This card". The built screen differs from the mockup, which draws a second row for the live
+   card: the walk stands on the old record, where Move is refused, so the press takes it to the card.
    Gain: it says where the card is and what to press, with no server words.
    Loss: the person opens Move by hand.
    Pick: no card number, because the number the receipt holds may be old. No Move press in the toast, because the
-   brief asks only for the words.
+   section must be the person's own pick.
 
 8. **The receipt goes.** Drop the receipt and its toast, so no Undo and no `U` offers this move
    (`app/src/Inventory.tsx`, `undoNow`). The next `U` reaches the write before it, as after any spent receipt.
@@ -80,11 +81,14 @@ No item needs the owner. Each follows a shipped pattern or a repo rule.
 9. **When this message is true.** Use it only when the answer proves that nothing moved: the section is gone, the
    layout changed, or the server cannot name the section. If the card has left the box it went to, say the server's
    refusal, and drop the receipt and its toast too. That refusal is permanent, so a kept receipt would fail at every
-   later `U`. Only a 5xx or a lost connection keeps the receipt, because the card may have moved. There, use the
-   "The store did not confirm" wording (`app/src/server.ts`, `gotNoAnswer` and `unconfirmedWrite`).
+   later `U`. A card that is sold, retired or being read keeps the receipt, because a later press can work. So does a
+   5xx or a lost connection, because the card may have moved. There, use the "The store did not confirm" wording
+   (`app/src/server.ts`, `gotNoAnswer` and `unconfirmedWrite`). A failed boxes read between the two tries says that
+   the card stays and that the boxes could not be read. Each kept case is one toast with "Try Again", which a touch
+   screen can press. It replaces the one before it and goes when the receipt goes.
 
 10. **A move back that works** to the end of a section keeps today's "Move undone" toast. Its body names where the
-    card landed. It needs no new drawing.
+    card landed. The walk follows the card, if it still stood on a place the card left. It needs no new drawing.
 
 ## Words
 

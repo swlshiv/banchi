@@ -7265,7 +7265,7 @@ function rail(read) {
 function copyRow(box, section, card, of, current) {
   return `<li class="card-locations-row is-nobar${current ? ' is-current' : ''}"${zone('Copy row in ' + box)}${current ? '' : ' id="moved-row"'}>
     <span class="card-locations-place"><span class="card-locations-label"><span class="card-locations-identity" role="group"><span class="card-locations-identity-fact card-locations-identity-box">${box}</span><span class="card-locations-identity-fact">Section ${section}</span><span class="card-locations-identity-fact card-locations-identity-card">Card <b class="card-locations-identity-num">${card}</b> of ${of}</span></span></span></span>
-    <span class="nb mk-today">Today: neighbour line and position bar, not drawn</span>
+    <span class="nb mk-today">Today: neighbor line and position bar, not drawn</span>
     <span class="card-locations-action"><span class="inventory-copy-actions">${iconBtn('sold', 'Mark Sold', 'xl', 'card-locations-sell', '', 'var(--sale-w)')}${iconBtn('archive', 'Retire', 'xl')}${iconBtn('moveTo', 'Move', 'xl')}</span></span></li>`
 }
 function pane() {

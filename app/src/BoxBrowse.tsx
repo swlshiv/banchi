@@ -2275,13 +2275,15 @@ export function BoxBrowse({
        * PREVIOUS shelf's stale data — the fetch for the new shelf has not landed yet. Without
        * this check the jump was abandoned right there, before the box it just switched to had
        * any chance to answer. */
-      if (rowsShelf !== shelf) return
+      /* AND NO READ IS OUT: a card a write has just put here is in the re-read, not in the rows on screen. */
+      if (rowsShelf !== shelf || loadsOut.current > 0) return
       setJump(null)
       return
     }
     if (!inQuery.some((candidate) => candidate.key === jump)) {
       if (!searching) setJump(null)
-      else setQuery('')
+      /* A search still being read may name the card: only an answer that leaves it out drops the query. */
+      else if (!loading) setQuery('')
       return
     }
     const landing = shelfOf(row)
@@ -2303,7 +2305,7 @@ export function BoxBrowse({
     setSelected(jump)
     listRef.current?.focus(FOCUS)
     setJump(null)
-  }, [jump, rows, rowsShelf, inQuery, searching, setQuery, shelf])
+  }, [jump, rows, rowsShelf, inQuery, searching, loading, setQuery, shelf])
 
   useEffect(() => {
     onSelect?.(selectedRow)

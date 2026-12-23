@@ -207,6 +207,7 @@ function loneCopy(row: Row): SearchCopy | null {
        fact on its card and must pass it on, or this one copy is the only one in the product that
        cannot be aimed at. */
     capture_id: row.card.capture_id,
+    cid: row.card.cid,
     has_photo: row.card.photo !== null,
     place,
   }
@@ -299,6 +300,8 @@ type Receipt = {
 
 const MOVE_BUILT_ON = 'move_built_on'
 const SECTION_GONE = 'section_gone'
+/* The refusals of a move back that a later press can clear: the sale or the retirement is undone, or the paid read lands. */
+const CLEARS_LATER: ReadonlySet<string> = new Set(['card_sold', 'card_retired', 'card_being_read'])
 
 /* THE MOVE BACK (UN-14) is an ordinary move, so the server asks for a section and that box's layout token. It names the
  * section the card came from. When the server says that aim is gone, it names the section that holds the card's old place
@@ -307,7 +310,7 @@ const SECTION_GONE = 'section_gone'
 async function moveBack(at: CardAim, receipt: Receipt, aim: MoveSection | null): Promise<MoveResult | 'stays' | { unread: unknown }> {
   const put = async (section: MoveSection) => {
     try {
-      return await moveCard(at, receipt.box, section)
+      return await afterWrite(() => moveCard(at, receipt.box, section))
     } catch (err) {
       if (refusalCode(err) !== SECTION_GONE) throw err
       return 'stays' as const
@@ -393,14 +396,10 @@ function InventoryWalk({
    * screen's own copies list already knows the target's box (`SearchCopy.place.box`, off
    * `CopiesFor`'s own `useSearch()`), so it is handed over rather than re-derived. */
   const [goTo, setGoTo] = useState<{ key: string; at: number; box: number | null } | null>(null)
+  const goToCard = useCallback((key: string, box: number | null) => setGoTo((asked) => ({ key, at: (asked?.at ?? 0) + 1, box })), [])
   const walkTo = useCallback(
-    (copy: SearchCopy) =>
-      setGoTo((asked) => ({
-        key: copy.key,
-        at: (asked?.at ?? 0) + 1,
-        box: copy.place.located === false ? null : copy.place.box,
-      })),
-    [],
+    (copy: SearchCopy) => goToCard(copy.key, copy.place.located === false ? null : copy.place.box),
+    [goToCard],
   )
 
   /* THE RE-READ TRIGGER the walk, the copies panel and the counts read on. `afterWrite` bumps it after every write on
@@ -482,6 +481,15 @@ function InventoryWalk({
 
   /* The toast standing for each receipt, by copy key, so an undo from the row can take it down. */
   const toasts = useRef<Map<string, number>>(new Map())
+  /* The toast of a move's Undo that did not go through, by the same key. One stands at a time, and it goes with its
+     receipt, so no old "Try Again" stands beside the answer or reaches a later write on the key. */
+  const undoFailures = useRef<Map<string, number>>(new Map())
+  const dropUndoFailure = useCallback((key: string) => {
+    const standing = undoFailures.current.get(key)
+    if (standing === undefined) return
+    dismissToast(standing)
+    undoFailures.current.delete(key)
+  }, [])
 
   /* The open orders' claims on copies, re-read with every write and allowed to fail without
      anybody hearing: the walk is whole without the ledger. */
@@ -527,6 +535,7 @@ function InventoryWalk({
     commitReceipts((held) => [receipt, ...held.filter((standing) => standing.key !== receipt.key)])
     const previous = toasts.current.get(receipt.key)
     if (previous !== undefined) dismissToast(previous)
+    dropUndoFailure(receipt.key)
     /* A toast's Undo reaches only the newest reversible write (`docs/specs/undo.md` §3): every receipt before this one
        stops offering it, and its label keeps its box so no toast moves (D313). A receipt with no Undo is not a write
        to reverse, so it takes nothing from the ones before it. */
@@ -546,7 +555,7 @@ function InventoryWalk({
     })
     toastId.current = id
     toasts.current.set(receipt.key, id)
-  }, [commitReceipts])
+  }, [commitReceipts, dropUndoFailure])
 
   const sellNow = useCallback(
     async (copy: SearchCopy) => {
@@ -760,30 +769,55 @@ function InventoryWalk({
         dismissToast(standing)
         toasts.current.delete(key)
       }
+      dropUndoFailure(key)
     },
-    [commitReceipts],
+    [commitReceipts, dropUndoFailure],
   )
+
+  /* A move's Undo that did not go through and can still be pressed. The press on this toast is the one a touch screen
+     has, and it reaches this receipt whatever was written since. */
+  const keepUndo = useCallback(
+    (receipt: Receipt, failure: Failure, title: string, body?: string) => {
+      dropUndoFailure(receipt.key)
+      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body, action: { label: 'Try Again', onPress: () => doUndoRef.current(receipt) } })
+      undoFailures.current.set(receipt.key, id)
+    },
+    [dropUndoFailure],
+  )
+  const moveUndoFailed = useCallback(
+    (receipt: Receipt, err: unknown) => {
+      const failure = describeFailure(err)
+      if (gotNoAnswer(err)) {
+        const said = unconfirmedMoveUndo(receipt.move?.name ?? 'This card', receipt.place)
+        keepUndo(receipt, failure, said.title, said.body)
+      } else if (isFinalUndoRefusal(failure) && !CLEARS_LATER.has(failure.code)) {
+        /* The same press is refused every time. */
+        dropReceipt(receipt.key)
+        report(failure)
+      } else {
+        keepUndo(receipt, failure, failure.message)
+      }
+    },
+    [keepUndo, dropReceipt],
+  )
+
+  /* The card the walk stands on, for an Undo to read when its answer lands. */
+  const standingOn = useRef<string | null>(null)
+  standingOn.current = selected?.key ?? null
 
   const undoNow = useCallback(
     async (receipt: Receipt) => {
       setBusyKey(receipt.key)
-      let movedBack = false
-      /* WHERE THE REMEDY ACTUALLY PUT IT (finding #5, the Opus review round): the remedy
-       * lands at a FRESH index in the origin box, never the tombstoned one, so `receipt.place`
-       * — the copy's place from BEFORE the original move — names the wrong shelf once this
-       * runs. `result.card.label` is the server's own answer to the move-back itself. */
+      /* WHERE A MOVE'S UNDO PUT THE CARD BACK, off the server's own answer. `receipt.place` is where the move had put
+       * it, so it never names a card that went back. A move back lands at a FRESH index in the origin box. */
       let movedBackTo: string | null = null
-      /* N2 — THE TOAST NAMES WHERE THE CARD LANDED BACK, NEVER WHERE IT HAD GONE.
-       * `receipt.place` is the destination `doMove` recorded when it moved OUT — reusing it
-       * here would say "Moved to ME01 spares" a second time about a press that undid exactly
-       * that. Only the move undo's own response carries the restored place. */
-      let restoredPlace: string | null = null
       try {
         if (receipt.kind === 'sale') await afterWrite(() => undoSale(cardAim(receipt)))
         else if (receipt.kind === 'retirement') await afterWrite(() => undoRetire(cardAim(receipt)))
         else {
           const result = await afterWrite(() => undoMove(cardAim(receipt)))
-          restoredPlace = result.card.place?.label ?? null
+          const label = result.card.place?.label ?? null
+          movedBackTo = label === null ? null : sayPlace(label)
         }
       } catch (err) {
         /* `not_sold` / `not_retired` / `not_moved` is success — the copy is not in the state
@@ -797,40 +831,43 @@ function InventoryWalk({
          * the tombstoned one. */
         if (receipt.kind === 'move' && refusalCode(err) === MOVE_BUILT_ON && receipt.move !== undefined) {
           const { current, aim, name, from, to } = receipt.move
+          const there = `${current.box}/${current.index}`
           try {
-            const result = await afterWrite(() => moveBack(current, receipt, aim))
+            const result = await moveBack(current, receipt, aim)
             if (result === 'stays') {
-              /* The card did not move, and this receipt can never move it: say where it is and what to press. */
+              /* The card did not move, and this receipt can never move it. The row the walk stands on is the old
+                 record, where Move is refused, so the press shows the card where it is. */
               dropReceipt(receipt.key)
               const why = aim === null ? `Undo cannot put it back in ${from}.` : `The sections of ${from} changed, so Undo cannot put it back.`
-              toast({ kind: 'refusal', tone: 'warn', title: `${name ?? 'This card'} stays in ${to}.`, body: `${why} Use Move.` })
+              toast({
+                kind: 'refusal',
+                tone: 'warn',
+                title: `${name ?? 'This card'} stays in ${to}.`,
+                body: `${why} Show the card, then use Move.`,
+                action: { label: 'Show Card', onPress: () => goToCard(there, current.box) },
+              })
               setBusyKey(null)
               return
             }
             if ('unread' in result) {
-              report(describeFailure(result.unread))
+              keepUndo(receipt, describeFailure(result.unread), `${name ?? 'This card'} stays in ${to}.`, 'Undo could not read your boxes, so nothing moved.')
               setBusyKey(null)
               return
             }
-            movedBack = true
             movedBackTo = result.card.label === undefined ? null : sayPlace(result.card.label)
+            /* The walk stood on a place the card has left, so it follows the card. A walk the person has moved
+               elsewhere stays where it is (D313). */
+            if (standingOn.current === receipt.key || standingOn.current === there) goToCard(result.to, receipt.box)
           } catch (remedyErr) {
-            const failure = describeFailure(remedyErr)
-            if (gotNoAnswer(remedyErr)) {
-              const said = unconfirmedMoveUndo(name ?? 'This card', receipt.place, UNDO_KEY_LABEL)
-              toast({ kind: 'refusal', tone: failureTone(failure), title: said.title, body: said.body })
-            } else {
-              report(failure)
-              /* The card has left the place the move put it: the same press is refused every time. */
-              if (isFinalUndoRefusal(failure)) dropReceipt(receipt.key)
-            }
+            moveUndoFailed(receipt, remedyErr)
             setBusyKey(null)
             return
           }
         } else {
           const settled = receipt.kind === 'sale' ? NOT_SOLD : receipt.kind === 'retirement' ? NOT_RETIRED : NOT_MOVED
           if (refusalCode(err) !== settled) {
-            report(describeFailure(err))
+            if (receipt.kind === 'move') moveUndoFailed(receipt, err)
+            else report(describeFailure(err))
             setBusyKey(null)
             return
           }
@@ -849,23 +886,19 @@ function InventoryWalk({
         /* ONE VOCABULARY (UN-5, finding #15, the Opus review round, `docs/specs/undo.md`
          * §11.9): every reversal reads "<what it undid> undone", whether the write went
          * through the ordinary reversal route or, for a move, back through `moveCard`
-         * itself (`movedBack`) — a distinction the operator has no reason to see. */
+         * itself (`moveBack`) — a distinction the operator has no reason to see. */
         title:
           receipt.kind === 'sale'
             ? 'Sale undone'
             : receipt.kind === 'retirement'
               ? 'Retirement undone'
               : 'Move undone',
-        body: movedBack
-          ? (movedBackTo ?? receipt.place)
-          : receipt.kind === 'move'
-            ? sayPlace(restoredPlace ?? receipt.place)
-            : receipt.place,
+        body: receipt.kind === 'move' ? (movedBackTo ?? `Back in ${receipt.move?.from ?? UNNAMED_BOX}.`) : receipt.place,
         ttlMs: 4000,
       })
       setBusyKey(null)
     },
-    [releaseRank, dropReceipt],
+    [releaseRank, dropReceipt, keepUndo, moveUndoFailed, goToCard],
   )
 
   /* A PRESS OF U, OR OF A TOAST'S UNDO. It targets the receipt standing when it is pressed, and when a write is out it waits
