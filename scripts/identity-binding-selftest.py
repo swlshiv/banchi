@@ -67,18 +67,18 @@ def ok(condition: bool, label: str, detail: object = "") -> None:
 
 def sku_row(
     sku: str, name: str, number: str, *, line: str = "Pokemon", set_name: str = "Sword & Shield",
-    rarity: str = "Common", market: str = "1.00",
+    rarity: str = "Common", market: str = "1.00", condition: str = "Near Mint",
 ) -> SkuRow:
     """One `SkuRow`, the six fact cells and a `raw` shaped exactly as `pipeline/skus.py:
     row_from_csv` builds it, so `held_review_candidates`'s own reads off `.raw` (the SKU,
     the market price) have something real to find."""
     return SkuRow(
         product_line=line, set_name=set_name, product_name=name, number=number,
-        rarity=rarity, condition="Near Mint", grade="Near Mint", printing=None,
+        rarity=rarity, condition=condition, grade="Near Mint", printing=None,
         first_seen=1, last_seen=1, source="fixture.csv", raw={
             "TCGplayer Id": sku, "Product Line": line, "Set Name": set_name,
             "Product Name": name, "Number": number, "Rarity": rarity,
-            "Condition": "Near Mint", "TCG Market Price": market,
+            "Condition": condition, "TCG Market Price": market,
         },
     )
 
@@ -222,6 +222,34 @@ def main() -> int:
        "no matching digest falls back to the card's current fields")
     ok(ib.backfill_read(None, identifications, "Old", "0", "0") == ("Old", "0", "0"),
        "no cid at all falls back too — never a KeyError")
+
+    # A STORED READING IS NEVER REPLACED BY THE LISTING'S OWN NAME. A bound card's identity
+    # fields are the SKU's, so a fallback onto them erases what the camera read.
+    stored_row = sku_row("450", "Punch First", "010/202")
+
+    def stored(read_name, read_number, read_total, *, cid, identifications):
+        bound = card(
+            20, sku="450", identity_source=IDENTITY_SKU, bound_by="join", cid=cid,
+            name="Punch First", number="010", printed_total="202", read_name=read_name,
+            read_number=read_number, read_printed_total=read_total,
+        )
+        got = ib.plan_migration([bound], {"450": stored_row}, [], identifications).plans[0]
+        return got.read_name, got.read_number, got.read_printed_total
+
+    old_photo = {"digest-old": {"identification": {
+        "name": "Punch First", "number": "10", "printed_total": "202"}}}
+    newer = ("Riposte", "44", "202")
+    got = stored(*newer, cid="digest-none", identifications=old_photo)
+    ok(got == newer, "no identification matches the cid: the stored reading is kept", got)
+    got = stored(*newer, cid="digest-old", identifications=old_photo)
+    ok(got == newer,
+       "the matching identification is the first photograph's (the free reader's path): "
+       "the stored reading is kept", got)
+    got = stored("", "44", "202", cid="digest-old", identifications=old_photo)
+    ok(got == ("", "44", "202"), "a stored blank name is a reading too, and is kept", got)
+    got = stored(None, None, None, cid="digest-old", identifications=old_photo)
+    ok(got == ("Punch First", "10", "202"),
+       "control: a card with no stored reading is still backfilled from its identification", got)
 
     # ------------------------------------------------------------------- classify_card
     print("\nclassify_card — every class, tested in §7.2's own order")
@@ -457,10 +485,75 @@ def main() -> int:
        "the OTHER product this name also names is tagged `name` (D253's name set)", tags)
     ok(len(candidates) == 2, "no product is listed twice", candidates)
 
+    # THE CHOICES ARE THE LISTABLE ROWS. Each product's table order starts with a played row.
+    def offered(
+        rows, *, detected=None, claimed=None, condition="Near Mint", read_name="Abra",
+        read_number=None, read_total=None, bound="800", game="pokemon",
+    ):
+        table = {row.raw["TCGplayer Id"]: row for row in rows}
+        held_card = card(
+            21, sku=bound, game=game, read_name=read_name, read_number=read_number,
+            read_printed_total=read_total,
+        )
+        held_card.detected_finish = detected
+        held_card.metadata_finish = claimed
+        held_card.condition = condition
+        plan = ib.plan_migration([held_card], table, [], {})
+        entry_ = ib.held_review_entry(held_card, table[bound], plan)
+        return sorted(c["sku"] for c in entry_.candidates if c["sku"] != bound)
+
+    listing = sku_row("800", "Wrong Card", "001/202")
+    abra = [
+        listing,
+        sku_row("801", "Abra", "063/202", condition="Lightly Played"),
+        sku_row("802", "Abra", "063/202", condition="Near Mint"),
+        sku_row("803", "Abra", "063/202", condition="Near Mint Holofoil"),
+        sku_row("804", "Abra", "063/202", condition="Near Mint Reverse Holofoil"),
+        sku_row("805", "Abra", "063/202", condition="Lightly Played Holofoil"),
+    ]
+    got = offered(abra, detected="holo")
+    ok(got == ["803"],
+       "a camera-read finish offers that finish's listable row only, whatever the listing's "
+       "condition on the card says", got)
+    got = offered(abra, claimed="holo")
+    ok(got == ["803"], "a claimed finish offers that finish's listable row only", got)
+    got = offered(abra, condition=None)
+    ok(got == ["802", "803", "804"],
+       "an unknown finish offers one listable row per finish, never a played one", got)
+    by_number = [
+        listing,
+        sku_row("811", "Kadabra", "064/202", condition="Damaged"),
+        sku_row("812", "Kadabra", "064/202", condition="Near Mint"),
+    ]
+    got = offered(by_number, read_number="64", read_total="202")
+    ok(got == ["812"], "a product found by the read number offers its listable row too", got)
+    sealed = [listing, sku_row("821", "Abra Box", "", condition="Unopened")]
+    got = offered(sealed, read_name="Abra Box")
+    ok(got == ["821"], "control: a sealed product's Unopened row is still offered", got)
+
+    twins = [
+        sku_row("830", "Eevee", "133/202"),
+        sku_row("831", "Eevee (Pokemon Center Exclusive)", "133/202"),
+    ]
+    got = offered(twins, bound="830", read_name="Eevee")
+    ok(got == ["831"],
+       "a different product with the listing's own set and number is offered too", got)
+
+    # One product in several finishes stays ONE product to D162's uniqueness question.
+    finishes = {r.raw["TCGplayer Id"]: r for r in abra[1:]}
+    one = ib.plan_migration(
+        [card(22, sku="802", cid="digest-abra")], finishes, [],
+        {"digest-abra": {"identification": {
+            "name": "Abra", "number": "9", "printed_total": "202"}}},
+    )
+    ok(one.plans[0].cls == ib.T4U,
+       "control: one name in several finish rows is still unique (T4u), never held",
+       one.plans[0].cls)
+
     entry = ib.held_review_entry(
         card(8, sku="402", state=IDENTIFIED, read_name="Swain, Visionary",
              read_number="065", read_printed_total="166"),
-        swain_a, ib.MigrationPlan(plans=[], products_by_line={"Pokemon": [swain_a, swain_b]}),
+        swain_a, ib.plan_migration([], {"402": swain_a, "403": swain_b}, [], {}),
     )
     ok(entry.reason == "listing_disputed", "the review entry's reason is +listing_disputed",
        entry.reason)
