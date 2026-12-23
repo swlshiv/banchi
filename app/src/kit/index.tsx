@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type {
   ButtonHTMLAttributes, CSSProperties, ReactNode, Ref,
   FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent,
@@ -352,6 +352,23 @@ export function IconButton({
     if (timer.current !== null) window.clearTimeout(timer.current)
     timer.current = null
   }
+  /* A BUTTON THAT STOPS BEING DRAWN TAKES ITS TIP WITH IT. The tip sits on `<body>`, and a button hidden under a still
+     pointer (the X of Review's queue drawer, closed by Escape) hears no mouseleave. `display: none` on the button or on a
+     box around it takes its size to nothing, which the observer reports. */
+  const held = hovering || focusVisible || longPress
+  useLayoutEffect(() => {
+    const button = btnRef.current
+    if (!held || button === null) return
+    const observer = new ResizeObserver(() => {
+      if (button.getClientRects().length > 0) return
+      setHovering(false)
+      setFocusVisible(false)
+      setLongPress(false)
+      setDismissed(false)
+    })
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [held])
   const classes = ['bn-btn', 'bn-icon-btn', className ?? ''].filter(Boolean).join(' ')
   /* Shared with both the `<button>` and `<a>` forms — the face and the badge never differ by
      tag. No `style` override on `<Icon>` (round 3's own bug): `Icon.tsx` spreads `rest` onto
