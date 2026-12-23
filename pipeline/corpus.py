@@ -274,7 +274,8 @@ class Corpus:
 
         A STORE THAT HAS NEVER PRICED ANYTHING IS NOT A BROKEN STORE, which is the same
         posture `cli/runs.py` takes to a runs directory that does not exist yet. The first
-        answer creates the file.
+        answer creates the file. A store that HAS priced and lost the file is refused in
+        `cli/` (`cli/cmd_prices.py` `lost_prices`), because this module reads no store.
         """
         from store import files  # local: `pipeline/` must not import `store/` at module scope
 

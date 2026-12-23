@@ -72,7 +72,7 @@ from collections import OrderedDict
 from datetime import datetime
 from typing import Dict, List, Sequence, Tuple
 
-from cli import resolve, runs
+from cli import cmd_prices, resolve, runs
 from pipeline import corpus, decisions, games, join, merge, pricing, routing, sendguard, tcgcsv
 from pipeline import skus as skus_walk
 from pathlib import Path
@@ -1478,6 +1478,10 @@ def run(args, say) -> int:
         _quantities_for(args)
     except decisions.MalformedDecisions as refusal:
         say(str(refusal))
+        return 1
+    # BEFORE THE FRESHNESS GATE, which fetches and joins: every send path stops here.
+    if lost := cmd_prices.lost_prices():
+        say(lost)
         return 1
 
     # ONE RUN OR SEVERAL, AND THE SINGLE-RUN PATH IS UNTOUCHED. A send of one still writes the

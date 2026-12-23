@@ -152,7 +152,8 @@ class _Session:
         self.fresh = False  # the run was created by this worker and holds no joined card yet
         self.resumed = False
         self.recover = False  # the open run's last join did not finish: its cards join again
-        self.waiting = 0  # cards named and left unjoined for want of a fresh export (the worker says so)
+        self.waiting = 0  # cards named and left unjoined for want of a price (the worker says so)
+        self.prices_lost = False  # `cmd_prices.lost_prices` answered: that is why they wait
 
     def resume(self, store) -> None:
         """Pick up the newest `match-sweep` run while it holds fewer than `RUN_CARDS` cards (a
@@ -299,7 +300,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
     prep read, and applies the prepared join. A card or export that moved sends the chunk back to
     the prep, twice at most, then it only banks the answers. After the lock closes the run gets a
     press's join record (corpus seed, `pricing.json`, manifest). Returns how many were accepted."""
-    from cli import cmd_join, resolve, runs
+    from cli import cmd_join, cmd_prices, resolve, runs
     from pipeline import corpus, games, pricing, routing, skus as skus_walk, tcgcsv
 
     paths: dict = {}
@@ -316,6 +317,10 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
     # PRICES NEED THE PRESS'S FRESH EXPORT (`_export_for`): the join below runs only when every game's
     # covering export is from today. Otherwise the chunk NAMES its cards and they wait at join.
     priced = bool(paths) and {g: _export_for(g, fresh=True) for g in paths} == paths
+    # A LOST prices.json PRICES NOTHING, and is asked before this chunk's own store write makes
+    # listings: the cards are named and wait at join, where the press says why.
+    if priced and cmd_prices.lost_prices():
+        priced, session.prices_lost = False, True
     if paths and not priced:
         session.leave_joined()
     threshold = pricing.check_threshold(corpus.Corpus.read().policy_for(None)["threshold"]) if priced else None
@@ -383,7 +388,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
     if resolved is not None:
         # FILES, OUTSIDE ANY LOCK, each safe to write again: `resume` finishes a run whose record
         # is missing, and the join over the same keys writes the same files.
-        cmd_join.seed_corpus(run, resolved)
+        cmd_join.seed_corpus(run, resolved, checked=True)
         cmd_join.write_pricing_table(run, table, at)
         resolve.record_cards(run, session.keys, store.read().inventory)
         run.set(selection={"keys": list(session.keys)}, cards=run.manifest["cards"])
@@ -499,7 +504,8 @@ def sweep_worker(say) -> int:
         return 1
     say(f"sweep           {accepted} matched, {tried} left for a press")
     if session.waiting:
-        say(f"sweep           {session.waiting} named, not priced: no export from today, so they wait at join")
+        why = "prices.json is missing" if session.prices_lost else "no export from today"
+        say(f"sweep           {session.waiting} named, not priced: {why}, so they wait at join")
     return 0
 
 

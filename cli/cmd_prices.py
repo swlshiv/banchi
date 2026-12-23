@@ -1,4 +1,5 @@
-"""`banchi prices` — the pricing corpus: fold the run files in, and look at what is in it.
+"""`banchi prices` — the pricing corpus: fold the run files in, look at what is in it, and answer
+for a lost one.
 
 WHY THERE IS A COMMAND AT ALL. `pipeline/corpus.py` moved the listing answer out of the run
 directory and into one file for the store (D86, amended). Eight run directories on this
@@ -21,10 +22,58 @@ over a corpus that already holds answers keeps the corpus's and retires the file
 from __future__ import annotations
 
 import json
+from typing import Optional
 
 from cli import runs
 from pipeline import corpus, decisions, pricing
 from store import files
+from store.session import Store
+
+#: The one way to accept the default price settings where the file is gone.
+ACCEPT_DEFAULTS = "./banchi prices defaults --write"
+
+
+class PricesLost(RuntimeError):
+    """The join-time seed met a store that has priced before and no `prices.json`."""
+
+
+def lost_prices() -> Optional[str]:
+    """The refusal for a store that has priced before and has no `prices.json`, else None.
+
+    `Corpus.read` answers an empty corpus for a missing file, which is right for a new store and
+    releases every held card in any other. A posted price or a listing says the store is not new.
+    ASK BEFORE THIS COMMAND'S OWN STORE WRITE: a join makes listings from the export's live
+    counts, so a new store has some by the time it seeds its first file.
+    """
+    if files.prices_path().is_file():
+        return None
+    store = Store()
+    if not (len(store.read().inventory.listings) or store.postings_count()):
+        return None
+    return (
+        f"REFUSING: {corpus.FILENAME} is missing, and this store has posted prices or listings. "
+        "Every held card would go out at the default price. Restore it from a backup (make "
+        "restore brings back what the backup holds), or accept the default price settings with "
+        f"{ACCEPT_DEFAULTS}. Nothing was written."
+    )
+
+
+def _defaults(args, say) -> int:
+    """Write a `prices.json` of default settings where there is none. Never over a file, damaged
+    or not: that would drop the holds it carries."""
+    target = files.prices_path()
+    with files.exclusive(files.inventory_dir()):
+        if target.is_file():
+            say(f"{target} is already there, so nothing was written.")
+            return 1
+        if not args.write:
+            say(f"would write      {target} with default price settings: no held cards and no "
+                f"typed prices. Re-run with --write.")
+            return 0
+        corpus.Corpus().write()
+    say(f"written          {target}")
+    say("                 default price settings. No card is held and no price is typed.")
+    return 0
 
 
 def _run_answers():
@@ -191,4 +240,6 @@ def _show(args, say) -> int:
 def run(args, say) -> int:
     if args.prices_command == "adopt":
         return _adopt(args, say)
+    if args.prices_command == "defaults":
+        return _defaults(args, say)
     return _show(args, say)

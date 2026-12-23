@@ -19,6 +19,8 @@ The per-SKU half is what a price is. TCGplayer prices per SKU globally. D7 state
 
 **A send never prices from an export older than today.** `emit` refuses the old reading and refreshes it first (`refresh_before_send`), because a market price moves between joins. The corpus stays the answer. Only the market reading under it is renewed.
 
+**A lost file is not an empty one.** A missing `prices.json` reads as no holds and the default rule. So `join` and `emit` refuse over a store that has posted prices or listings and has no file (`cli/cmd_prices.py` `lost_prices`). The owner restores the file, or accepts default settings with `banchi prices defaults --write`. A new store still works.
+
 **Kept whole: the cap.** It is arithmetic over positions, not an answer. Centralizing does not change it. See "The cap is D59's defect one register up" below.
 
 **Migration.** `banchi prices adopt` previews by default, because it holds a real decision. Ruling: newest wins. Three of the eight contested SKUs are a `withheld` hold answered by a later price. Newest-wins resolves those to the price, the direction that cost money. The command names those three.
