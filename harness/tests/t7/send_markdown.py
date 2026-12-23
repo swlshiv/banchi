@@ -429,7 +429,7 @@ def check_markdown_floor(checks: Checks) -> None:
         (3, 2, "Articuno", "161", None),
     ]
 
-    def live_export(path, *, asking):
+    def live_export(path, *, asking, market=None, low=None):
         source = tcgcsv.read_export(FIXTURE_EXPORT)
         by_sku = source.by_sku()
         rows = []
@@ -437,6 +437,8 @@ def check_markdown_floor(checks: Checks) -> None:
             row = dict(by_sku[sku])
             row[tcgcsv.LIVE_QUANTITY_COLUMN] = "1" if sku in asking else "0"
             row[tcgcsv.PRICE_COLUMN] = f"{Decimal(asking.get(sku, '0')):.4f}"
+            row[tcgcsv.MARKET_PRICE_COLUMN] = (market or {}).get(sku, row[tcgcsv.MARKET_PRICE_COLUMN])
+            row[tcgcsv.LOW_PRICE_COLUMN] = (low or {}).get(sku, row[tcgcsv.LOW_PRICE_COLUMN])
             rows.append(row)
         tcgcsv.write_csv(path, source.header, rows)
         return Path(path)
@@ -559,6 +561,67 @@ def check_markdown_floor(checks: Checks) -> None:
             "operator presses, which is the figure on the screen in front of them",
             said,
         )
+
+        # ------------------------------------------- the mark-down's ready-made rules (D103)
+        def cut_to(figure):
+            moved = corpus.Corpus.read()
+            moved.threshold = figure
+            moved.write()
+
+        def presets_of(rows):
+            row = next((one for one in rows if one.get("sku") == DUNSPARCE_SKU), {})
+            return tuple(
+                Decimal(value) if value is not None else None
+                for value in ((row.get("presets") or {}).get(name)
+                              for name in ("market_match", "market_undercut_5", "low_undercut_1"))
+            )
+
+        cut_to("0.14")
+        low_export = live_export(
+            home / "live-low.csv", asking={DUNSPARCE_SKU: "0.35"},
+            market={DUNSPARCE_SKU: "0.20"}, low={DUNSPARCE_SKU: "0.16"},
+        )
+        markdowns = files.inventory_dir() / cmd_reprice.DIRNAME
+        before = set(markdowns.iterdir())
+        command(checks, "reprice", "list", str(low_export), "--days", "7", "--percent", "10", "--again", "--write")
+        fresh = sorted(set(markdowns.iterdir()) - before)
+        checks.ok(len(fresh) == 1, "the low-priced read wrote one new mark-down", str(fresh))
+        lens = fresh[-1] if fresh else directory
+        survey = lens / cmd_reprice.SURVEY
+        payload = json.loads(survey.read_text())
+        checks.equal(
+            presets_of(payload["skus"]),
+            (Decimal("0.20"), Decimal("0.19"), Decimal("0.16")),
+            "a new mark-down read writes preset prices floored at the store's $0.14",
+        )
+
+        for row in payload["skus"]:
+            row["presets"] = {name: "0.40" for name in row.get("presets") or {}}
+        survey.write_text(json.dumps(payload))
+        frozen = survey.read_bytes()
+        checks.equal(
+            presets_of(pipeline_routes.do_markdown_table(lens.name)["skus"]),
+            (Decimal("0.20"), Decimal("0.19"), Decimal("0.16")),
+            "the mark-down table serves a frozen $0.40 preset at the card's own price",
+        )
+        # THE PRESS WRITES THE FIGURE THE TABLE SERVED, AND THE FILE CARRIES THAT FIGURE.
+        served = presets_of(pipeline_routes.do_markdown_table(lens.name)["skus"])[0]
+        directory = lens
+        target, code, said = hand_priced("20200101-000103", str(served))
+        upload = target / cmd_reprice.IMPORT
+        checks.equal(
+            {row[tcgcsv.SKU_COLUMN]: row[tcgcsv.PRICE_COLUMN]
+             for row in tcgcsv.read_export(upload).rows} if upload.is_file() else None,
+            {DUNSPARCE_SKU: "0.20"},
+            "Match Market on a mark-down puts the card's $0.20 in the upload file, not $0.40",
+        )
+        cut_to("0.18")
+        checks.equal(
+            presets_of(pipeline_routes.do_markdown_table(lens.name)["skus"]),
+            (Decimal("0.20"), Decimal("0.19"), Decimal("0.18")),
+            "the mark-down table follows a floor changed after the read",
+        )
+        checks.ok(survey.read_bytes() == frozen, "and serving rewrites no mark-down on disk")
 
 
 def check_markdown_lens(checks: Checks) -> None:

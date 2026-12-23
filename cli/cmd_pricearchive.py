@@ -69,17 +69,20 @@ when, and (with `--sku`) one SKU's own buckets across every range it has been re
 THE DAILY PRICE JOB CALLS `run` TOO, on the owner's word ("nightly, on the Mac").
 `scripts/price-refresh-daily.py` runs `sweep --write` in its own process after a good refresh,
 with its log as `say`, once per US Central day, and ends 0 when this command's exit 1 stops the pass.
-Exit 1 means the pass stopped (a second throttle, or a host that refused from the first sku) or
-the store was unreadable. A pass that was answered but wrote no bucket, a night with nothing left
-to read, and no sku all end 0.
+Exit 1 means the pass stopped (a second throttle, a host that refused from the first sku, or
+a host that gave a whole batch no answer), a call got no answer (`pricehistory.LOST_CALL_MESSAGES`)
+or the store was unreadable. A pass that was answered but wrote no bucket, a night with nothing
+left to read, and no sku all end 0.
 No launch agent of this command's own exists (D224).
 """
 
 from __future__ import annotations
 
 import time
+from collections import Counter
 from typing import Dict, List
 
+from pipeline import net
 from pipeline import pricearchive as archive_walk
 from pipeline import pricehistory
 from store import files
@@ -222,7 +225,7 @@ def _sweep(args, say) -> int:
     # (D254, owner's ruling 2026-09-23). Read once, here, so
     # every chunk's own `sweep()` call sees the same archive and the same export cache
     # rather than each chunk re-deriving `export_rows` off disk.
-    _resolved, _verified, tiers = archive_walk.resolve_by_sku(rows, current, export_index)
+    _resolved, verified, tiers = archive_walk.resolve_by_sku(rows, current, export_index)
     tier_counts: Dict[str, int] = {}
     for tier in tiers.values():
         tier_counts[tier] = tier_counts.get(tier, 0) + 1
@@ -261,6 +264,8 @@ def _sweep(args, say) -> int:
     backed_off_already = False
     pass_start = time.monotonic()  # asleep is not elapsed: a Mac that slept mid-pass must not inflate the pace
     stopped_early = False
+    throttled = False  # the host answered 403
+    outage = False  # the host did not answer, so the pass ends failed
 
     for i, chunk in enumerate(chunks, start=1):
         buckets, sources, refusals, resolved_via_ledger = archive_walk.sweep(
@@ -268,21 +273,37 @@ def _sweep(args, say) -> int:
             archive=current, export_rows=export_index,
         )
         all_resolved_via_ledger.extend(resolved_via_ledger)
-        # Every SKU in the chunk was sent to the market, answered or not, so each is stamped:
-        # the catalog tail orders by it (`rows_from_store`). A chunk a throttle stop never
-        # reaches is never stamped.
-        attempts.update(dict.fromkeys(chunk, int(time.time())))
-        archive_walk.save_attempts(attempts_path, attempts)
         # ONE SIGNAL, USED TWICE — whether to rewrite a 403's message and whether to treat
         # it as a throttle worth backing off for. Computed from THIS chunk's own answered
         # count too, not only earlier chunks', so a chunk that itself answers some SKUs
         # before getting others blocked is not told two different stories about the same
         # pass.
         this_chunk_answered = len(chunk) - len(refusals)
-        had_signal = answered_so_far > 0 or this_chunk_answered > 0
+        # A SKU read in part is refused too, so a bucket is its own proof the host answered.
+        had_signal = answered_so_far > 0 or this_chunk_answered > 0 or bool(buckets)
         refusals, blocked_count = archive_walk.classify_refusals(
             refusals, had_earlier_success=had_signal
         )
+        # AN OUTAGE IS NOT A NIGHT WITH NO SALE. One lost call fails the pass. A batch is the
+        # host's own failure when the network refused all of it and either a call was lost or it
+        # held as many products as make a degraded host (`net.PAUSE_AFTER_FAILURES`). One product
+        # that keeps answering 500 is neither, however few SKUs its batch holds.
+        lost = {sku for sku, why in refusals.items() if why in pricehistory.LOST_CALL_MESSAGES}
+        host_down = (
+            not blocked_count and not buckets and len(refusals) == len(chunk)
+            and not any(map(archive_review.is_identification_refusal, refusals.values()))
+            and (lost or len({verified.get(sku, sku) for sku in chunk}) >= net.PAUSE_AFTER_FAILURES)
+        )
+        outage = outage or bool(lost) or host_down
+        # Every SKU sent to the market is stamped, for the catalog tail's order (`rows_from_store`).
+        # One whose call was lost, or whose batch the host answered nothing, is stamped as owed
+        # instead, so the next start asks for it. A chunk a throttle stop never reaches is left
+        # alone.
+        owed = chunk if host_down else lost
+        asked_at = int(time.time())
+        attempts.update({sku: archive_walk.OWED if sku in owed else asked_at for sku in chunk})
+        archive_walk.save_attempts(attempts_path, attempts)
+        throttled = throttled or blocked_count > 0
         for source in sources:
             totals[source.range]["answered"] += source.answered
             totals[source.range]["refused"] += source.refused
@@ -302,6 +323,13 @@ def _sweep(args, say) -> int:
 
         say(f"  [{i}/{len(chunks)}] {len(chunk)} sku(s) read -> {len(buckets)} bucket(s), "
             f"{len(refusals)} refused  ({done}/{len(needed)} done)")
+
+        if host_down:
+            say("")
+            say("the price service answered nothing in this batch — stopping this pass here. "
+                "Every bucket committed above is safe, and the next run asks again.")
+            stopped_early = True
+            break
 
         if blocked_count and not had_signal:
             # A 403 with no answer yet this pass is not a throttle `classify_refusals` can call
@@ -363,9 +391,9 @@ def _sweep(args, say) -> int:
 
     # A REFUSAL THAT NAMES THE CARD'S OWN IDENTIFICATION, NEVER ONE ABOUT THE NETWORK, GOES
     # TO THE REVIEW QUEUE WITH ITS PHOTO (`cli/archive_review.py`, this task's own rule off
-    # `CLAUDE.md`: "ambiguity goes to the review queue with its photo"). `Queue.upsert`
-    # (D167's own primitive) makes this idempotent for free — an already-queued position is
-    # refreshed in place rather than duplicated, and an answered one is never re-asked.
+    # `CLAUDE.md`: "ambiguity goes to the review queue with its photo"). `archive_review.apply`
+    # refreshes a card already waiting for this reason, never re-asks an answered one (D167), and
+    # leaves one that waits for another reason or in Parked as it is.
     id_refusals = {
         sku: message
         for sku, message in all_refusals.items()
@@ -379,18 +407,16 @@ def _sweep(args, say) -> int:
         build = archive_review.queue_entries(matches, views)
         entries = build.entries
         if entries:
+            tally: Counter = Counter()
             with Store().write() as writable:
-                added = archive_review.apply(writable.review, entries)
+                archive_review.apply(writable.review, entries, writable.parked, tally)
             say("")
             say(
-                f"queued           {added} card(s) sent to the review queue, "
-                f"identification unresolved, with their photograph"
+                f"review queue     {tally['new']} new, {tally['refreshed']} refreshed, "
+                f"{tally['other_reason']} left for another reason, {tally['answered']} answered "
+                f"already, {tally['parked']} left in Parked"
             )
-            if added < len(entries):
-                say(
-                    f"                   {len(entries) - added} already queued or answered — "
-                    "left exactly as they stand (D167)"
-                )
+            say("                   a new card goes in with its photograph, identification unresolved")
         # CLAUDE.md's own hard rule, "never drop a card without saying so" (review round,
         # HIGH finding, 2026-09-24, widened lane 7). A bound card matched this sweep's own
         # refusal but could not be queued — no recorded reading, or no photograph on record
@@ -409,9 +435,24 @@ def _sweep(args, say) -> int:
     say("")
     say(f"written          {total_buckets} bucket(s) folded in across up to {len(chunks)} "
         "commit(s), never deleting one this pass did not mention")
-    if total_buckets == 0 and not stopped_early:
+    if outage and not stopped_early:
+        say("some calls got no answer from the price service, so this pass ends as failed. "
+            "The next run asks again.")
+    if total_buckets == 0 and not stopped_early and not all_refusals:
         say("every sku asked for was answered with no sale, so the pass wrote nothing")
-    return 1 if stopped_early else 0
+
+    # THE SAVED DELAY COMES DOWN ONLY ON A CLEAN PASS (`eased_pace`). Unthrottled, `market` is
+    # the one this pass started with, so its count is the whole pass's.
+    if not throttled and not outage:
+        eased = archive_walk.eased_pace(starting_delay, market.requests)
+        if eased < starting_delay:
+            archive_walk.save_pace(
+                pace_file, eased, requests_made=market.requests,
+                elapsed_seconds=time.monotonic() - pass_start, at=int(time.time()),
+            )
+            say(f"no throttle in {market.requests} request(s): the next run waits {eased:.2f}s "
+                f"between requests (was {starting_delay:.2f}s)")
+    return 1 if stopped_early or outage else 0
 
 
 def _show(args, say) -> int:

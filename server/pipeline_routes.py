@@ -2395,7 +2395,8 @@ def _read_pricing(table: Path) -> dict:
     raised before: `OSError` for a file that is not there, `ValueError` for one that will not parse.
 
     COPIED: the top dict, the `skus` list, each entry and each entry's `positions` list and position.
-    NOT COPIED: everything deeper (`row`, `snap`, `presets` and the rest), which no route edits.
+    NOT COPIED: everything deeper (`row`, `snap`, `presets` and the rest), which no route edits
+    in place; `_floor_presets` gives an entry a new `presets`.
     `_follow_positions`, `_relabel_positions` and the loops that draw a table are the editors; a new
     one that edits deeper copies there first."""
     held = _PRICING_TABLES.get(table, lambda path: json.loads(path.read_text("utf-8")))
@@ -2815,13 +2816,16 @@ def _relabel_positions(table, snapshot: Optional["Snapshot"] = None) -> None:
 def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dict:
     """`GET /pipeline/runs/<name>/pricing` — the per-SKU table and this run's answers.
 
-    FREE, READ-ONLY, AND IT CREATES NOTHING. It opens files the run directory already holds
-    and computes no price: `cli/cmd_join.py` wrote every figure in `pricing.json` through
-    `pipeline/pricing.py`, which is the only place in this repo allowed to. This route is a
-    reader, and `app/src/server.ts` already records that the app may not compute rules the
-    pipeline owns — that rule reaches the server that feeds it.
+    FREE, READ-ONLY, AND IT CREATES NOTHING. It opens files the run directory already holds.
+    `cli/cmd_join.py` wrote the figures in `pricing.json` through `pipeline/pricing.py`, which
+    is the only place in this repo allowed to compute one. This route is a reader, and
+    `app/src/server.ts` already records that the app may not compute rules the pipeline owns —
+    that rule reaches the server that feeds it.
 
-    IT DOES COMPOSE ONE THING, AND IT IS NOT A PRICE. Every position label in the table is
+    ONE FIGURE IS PRICED AGAIN AS IT IS SERVED: the presets (`_floor_presets`), because the
+    floor can change after the join (D9).
+
+    IT ALSO COMPOSES A LABEL. Every position label in the table is
     re-rendered against the live store before it goes out and the stored one is never served
     — D58 on D56's rule, the same treatment `capture_server._queue_row` gives the review
     queue, argued at `_relabel_positions`. So this handler now reads the store as well as the
@@ -2884,12 +2888,15 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     # that would not draw AT ALL because its answers file is malformed is a screen that cannot
     # show you the file.
     answers = None
+    floor: Optional[str] = None
     try:
         book = reads.book if reads is not None and reads.book is not None else corpus.Corpus.read()
+        floor = _policy_threshold(book, directory.name)
         wanted = {str(row.get("sku")) for row in pricing.get("skus") or []}
         answers = book.scoped_to(wanted, run_name=directory.name).to_payload()
     except Exception:  # noqa: BLE001 - see above: a bad corpus must not blank the table
         answers = None
+    _floor_presets(pricing.get("skus") or [], floor)
     held_cutoff, held_readings = _held_market(
         (str(row.get("sku")) for row in pricing.get("skus") or [] if row.get("sku")),
         reads if reads is not None and reads.snapshot is not None else None,
@@ -3090,8 +3097,22 @@ def _run_owed(manifest: dict, pricing: dict, answers: Optional[dict]) -> List[di
 # CAP is spent per run against a global limit whatever the answers do.
 
 
-def _policy_threshold(book) -> str:
-    """The store's stored D9 cut-off, as a string, for a screen to draw and compare against.
+def _floor_presets(rows: Iterable, floor: Optional[str]) -> None:
+    """Give each row its presets again, priced from its stored export row at `floor` as it stands now (D9).
+
+    A run's table and a survey hold the figures of the day they were written, and the floor moves.
+    The files on disk are not rewritten. No readable floor, and no stored row, is no price:
+    never a floor the owner did not set.
+    """
+    cut = None if floor is None else pricing_mod.check_threshold(floor)
+    for entry in rows:
+        if isinstance(entry, dict):
+            cells = (entry.get("row") or {}) if cut is not None else {}
+            entry["presets"] = pricing_mod.preset_prices(cells, cut)
+
+
+def _policy_threshold(book, run_name: Optional[str] = None) -> str:
+    """The store's stored D9 cut-off, or one run's own, as a string, for a screen to draw and compare against.
 
     NEVER `None` AND NEVER A REFUSAL. The empty-store branch of `do_pipeline_worklist`
     answers `None` for both figures because there is nothing on screen to draw them over;
@@ -3100,7 +3121,7 @@ def _policy_threshold(book) -> str:
     anyway rather than blanking a heading the rows are already sorted under.
     """
     try:
-        return str(pricing_mod.check_threshold(book.policy_for()["threshold"]))
+        return str(pricing_mod.check_threshold(book.policy_for(run_name)["threshold"]))
     except (ValueError, AttributeError, KeyError, TypeError):
         return str(pricing_mod.THRESHOLD)
 
@@ -4064,10 +4085,12 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             owner = snapshot.inventory.cards.get(
                 next(iter(ledger.own(sku, loaded_names)), "")
             )
-            leg = dict(built)
-            leg["run"] = (owner.run if owner is not None else None) or next(
+            run_name = (owner.run if owner is not None else None) or next(
                 iter(sorted(loaded_names)), ""
             )
+            _floor_presets([built], _policy_threshold(book, run_name))
+            leg = dict(built)
+            leg["run"] = run_name
             leg["add_to_quantity"] = 0
             built["in"] = [leg]
             merged[sku] = built
@@ -6148,6 +6171,7 @@ def do_markdown_table(stamp: str) -> dict:
         rows = [{**row, "group": groups[row["sku"]]} if row["sku"] in groups else row for row in rows]
     except (OSError, ValueError):
         pass
+    _floor_presets(rows, None if book is None else _policy_threshold(book))
     return {
         "stamp": stamp,
         "asked": payload.get("asked") or {},
