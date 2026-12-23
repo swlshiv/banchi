@@ -1294,19 +1294,18 @@ def _check_only_first_wait_is_shorter(checks: Checks) -> None:
     checks.note("TIME IN LINE — only the first lock wait is shorter")
     limit = files.LOCK_TIMEOUT_SECONDS
     waits: list = []
-    with isolated_home():
-        with files.exclusive(files.inventory_dir()), _clock_that_can_jump(sleep_moves_it=True):
-            try:
-                files.lock_wait_reset(spent=limit - 10.0)
-                for _ in range(2):
-                    before = files.lock_wait_seconds()
-                    try:
-                        with files.exclusive(files.inventory_dir()):
-                            pass
-                    except files.LockTimeout:
-                        waits.append(round(files.lock_wait_seconds() - before))
-            finally:
-                files.lock_wait_reset()
+    with isolated_home(), files.exclusive(files.inventory_dir()), _clock_that_can_jump(sleep_moves_it=True):
+        try:
+            files.lock_wait_reset(spent=limit - 10.0)
+            for _ in range(2):
+                before = files.lock_wait_seconds()
+                try:
+                    with files.exclusive(files.inventory_dir()):
+                        pass
+                except files.LockTimeout:
+                    waits.append(round(files.lock_wait_seconds() - before))
+        finally:
+            files.lock_wait_reset()
     checks.equal(waits[:1], [10], "the first wait for the store lock is shorter by the time spent in line")
     checks.equal(
         waits[1:],
