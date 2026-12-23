@@ -349,7 +349,6 @@ from pipeline import routing  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
 from pipeline import walkplan  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
-from cli import runs as cli_runs  # noqa: E402
 from server import match  # noqa: E402
 from store import Store, db, files, master, numbers, photos, queues  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
