@@ -1020,9 +1020,8 @@ test.describe('#/pricing card words', () => {
     })
     await openCard(page)
     await expect(card(page).locator('.hfloat-h')).toContainText('90')
-    const legend = card(page).locator('.hfloat-legend')
-    await expect(legend, '3-day buckets are called weeks').not.toContainText(/week/i)
-    await expect(legend, 'the legend does not say how wide a bucket is').toContainText(/3[ -]days?/i)
+    await expect(card(page).locator('.hfloat-legend'), '3-day buckets are called weeks').not.toContainText(/week/i)
+    await expect(card(page), 'the card does not say how wide a bucket is').toContainText(/\b3[ -]days?/i)
   })
 
   test('prices that answered empty read "not carried", and nothing says the sales failed', async ({ page }) => {
@@ -1031,11 +1030,12 @@ test.describe('#/pricing card words', () => {
     await expect(card(page)).not.toContainText(SALES_UNREAD)
   })
 
-  test('prices that could not be read are never called "not carried"', async ({ page }) => {
+  test('prices that could not be read are never called "not carried", and Try Again draws them', async ({ page }) => {
+    let failing = true
     let asked = 0
     await page.route(/\/pipeline\/price-facts/, (route) => {
       asked += 1
-      return route.fulfill(refuse)
+      return failing ? route.fulfill(refuse) : factsOf(route)
     })
     await openCard(page)
     await expect.poll(() => asked).toBeGreaterThan(0)
@@ -1043,11 +1043,70 @@ test.describe('#/pricing card words', () => {
     /* The history still carries Market, so its figure shows the facts have settled. */
     await expect(facts.locator('.bn-money').first()).toBeVisible()
     await expect(facts, 'a failed read says TCGplayer does not carry the price').not.toContainText('not carried')
+    failing = false
+    await card(page).getByRole('button', { name: /try again|retry/i }).click()
+    await expect(facts.locator('.hfloat-quiet').first(), 'Try Again did not read the prices again').toHaveText('not carried')
   })
 
-  test('sales that could not be read are said so on the card', async ({ page }) => {
-    await page.route(/\/orders$/, (route) => route.fulfill(refuse))
+  test('prices nobody has read are not called "not carried"', async ({ page }) => {
+    let asked = 0
+    await page.route(/\/pipeline\/price-facts/, (route) => {
+      asked += 1
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sku: 'x', name: null, at: null, through: null, prices: null, shelf: null, days: [], facts: {} }) })
+    })
+    await openCard(page)
+    await expect.poll(() => asked).toBeGreaterThan(0)
+    const facts = card(page).locator('.hfloat-facts')
+    await expect(facts.locator('.bn-money').first()).toBeVisible()
+    await afterPaint(page)
+    await expect(facts, 'no price was read, and the card says TCGplayer does not carry it').not.toContainText('not carried')
+  })
+
+  test('sales that could not be read are said so on the card, and Try Again draws the sale marks', async ({ page }) => {
+    let failing = true
+    let sku = ''
+    await page.route(/\/orders$/, (route) => {
+      const sale = order({ placed_at: '2026-08-27T12:00:00+00:00', lines: [{ ...line().line, sku, unit_price: '1.40' }] })
+      return failing ? route.fulfill(refuse) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([sale], [])) })
+    })
+    await page.goto(PRICING)
+    await expect(page.locator('.pricing-row')).toHaveCount(2)
+    sku = await skuOfRow(page, 0)
     await openCard(page)
     await expect(card(page), 'the card draws no sale marks and says nothing').toContainText(SALES_UNREAD)
+    failing = false
+    await card(page).getByRole('button', { name: /try again|retry/i }).click()
+    await expect(card(page).locator('.producthistory-fill-mark').first(), 'Try Again did not read the sales again').toBeAttached()
+  })
+
+  test('a history that could not be read offers Try Again, which draws it', async ({ page }) => {
+    let failing = true
+    await page.route(HISTORY, (route) =>
+      failing
+        ? route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'history_unreachable', message: 'A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.' } }) })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(productHistory()) }),
+    )
+    await page.goto(PRICING)
+    await expect(page.locator('.pricing-row')).toHaveCount(2)
+    await listPrice(page, 0).click()
+    await expect(card(page)).toHaveAttribute('data-state', 'ready')
+    const retry = card(page).getByRole('button', { name: /try again|retry/i })
+    await expect(retry, 'the card says Try again and has nothing to press').toBeVisible()
+    failing = false
+    await retry.click()
+    await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
+  })
+
+  test('a card with no history at all is not said to be unread', async ({ page }) => {
+    await page.route(HISTORY, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...productHistory(), source: 'live', history_begins: null, never_sold: true, ranges: [] }) }),
+    )
+    await page.goto(PRICING)
+    await expect(page.locator('.pricing-row')).toHaveCount(2)
+    await listPrice(page, 0).click()
+    await expect(card(page)).toHaveAttribute('data-state', 'ready')
+    const box = card(page).locator('.hfloat-chart')
+    await expect(box).toContainText(/\w/)
+    await expect(box, 'the history was read and is empty, and the card says it has not been read').not.toContainText(/has been read|not (been )?read/i)
   })
 })

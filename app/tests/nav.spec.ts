@@ -1284,7 +1284,10 @@ test('a crash in a sheet over a screen leaves words and a way to reload, never a
 
 test('"Go home" on a crashed Home opens Home again', async ({ page }) => {
   await stub(page)
+  /* Crash the first load only: a door that loads the app again must not crash it again. */
   await page.addInitScript(() => {
+    if (window.name === 'home-crashed') return
+    window.name = 'home-crashed'
     ;(window as unknown as { __crashHome?: boolean }).__crashHome = true
   })
   await page.route(/\/src\/Home\.tsx(\?|$)/, async (route) => {
