@@ -347,6 +347,8 @@ async function open(
     savedFailures?: number
     /** The master-set take-offs still owed (`GET /pipeline/sends/owed`), one entry per SKU. Default: none owed. */
     takeOffsOwed?: OwedRow[]
+    /** The held cards' take-offs that the next send makes, beside the owed list on the same read (`held_take_offs`). Default: none. */
+    heldTakeOffs?: { sku: string; name: string; copies: number }[]
     /** The owed list the read answers once a take-off is in the wire, so a case can drop the entry a press took. Default: `takeOffsOwed`. */
     takeOffsOwedAfterPress?: OwedRow[]
     /** The owed list a read answers after the press's own re-read, such as a Refresh's. Default: `takeOffsOwedAfterPress`. */
@@ -440,7 +442,7 @@ async function open(
     const readsSincePress = wire.slice(at).filter((call) => call.method === 'GET' && call.path === '/pipeline/sends/owed').length
     const afterPress = pressed && options.takeOffsOwedAfterPress !== undefined ? options.takeOffsOwedAfterPress : (options.takeOffsOwed ?? [])
     const owed = pressed && readsSincePress > 1 && options.takeOffsOwedLater !== undefined ? options.takeOffsOwedLater : afterPress
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ owed }) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ owed, held_take_offs: options.heldTakeOffs ?? [] }) })
     if (pressed) options.onOwedAfterPress?.()
   })
   /* HOLD AND UNHOLD (D273, R-S4): the copies the owner took down by hand. Each POST is recorded; a failure option answers it with a refusal or a 5xx. */
@@ -2417,6 +2419,118 @@ test('Download writes the file, and its copies are named until they are found', 
   await back.getByRole('button', { name: /^Take 4 copies back$/i }).click()
   await expect.poll(() => wire.filter((r) => r.path.endsWith('/take-back')).length).toBe(1)
   await expect(page.locator('.send-short-check')).toHaveCount(0)
+})
+
+/* A HOLD TAKES THE LIVE COPIES OFF WITH THE NEXT PRESS, so a held live card is something to send by itself. */
+for (const [when, options] of [
+  ['every batch is sent', { worklist: { runs: [], skus: [] } }],
+  ['the loaded batch holds no ready copy', { skus: [liveSku('8608459', 'Dunsparce')] }],
+] as const) {
+  test(`a held card that is live lights Send when ${when}`, async ({ page }) => {
+    const wire = await open(page, {
+      ...(options as Parameters<typeof open>[1]),
+      heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies: 3 }],
+    })
+    const press = page.locator('.send-press')
+    await expect(press, 'the card draws a Send press').toBeVisible()
+    await expect(press, 'and it is on').toBeEnabled()
+    await expect(page.locator('.pricing-bar'), 'the card counts the copies that come off').toContainText(/\b3 copies\b/)
+    await press.click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    expect(sendPosts(wire)[0]?.body).toMatchObject({ confirm: true, ...('worklist' in options ? { runs: [] } : {}) })
+  })
+}
+
+test('with no held card and nothing ready, Send stays off', async ({ page }) => {
+  await open(page, { skus: [liveSku('8608459', 'Dunsparce')] })
+  await expect(page.locator('.send-press')).toBeDisabled()
+})
+
+/* A FILE WRITTEN AND NEVER SAVED IS FETCHED AGAIN FROM ITS RECEIPT, on a visit that did not write it. */
+const writtenFile = { kind: 'download', published_at: null, copies: 4, files: ['import.csv'] }
+const shortFile = {
+  ...writtenFile,
+  state: 'short',
+  takeable: 4,
+  checked_at: '2026-09-24T12:18:00+00:00',
+  check: { export: 'live.csv', found: 0, expected: 4, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 4, found: 0 }] },
+}
+for (const [when, receipt, card, options] of [
+  ['written and not yet checked', { ...writtenFile, state: 'written' }, '.send-unconfirmed', {}],
+  ['checked and not found', shortFile, '.send-short-check', {}],
+  ['written, with every batch gone from the list', { ...writtenFile, state: 'written' }, '.send-unconfirmed', { worklist: { runs: [], skus: [] } }],
+] as const) {
+  test(`a file ${when} can be fetched again after a reload`, async ({ page }) => {
+    const sent = sendSummary(receipt)
+    await open(page, {
+      ...(options as Parameters<typeof open>[1]),
+      sends: () => ({ ...SENDS_NONE, sends: [sent] }),
+    })
+    const link = page.locator(`${card} a[download="import.csv"]`)
+    await expect(link, 'the receipt offers its file').toBeVisible()
+    expect(await link.getAttribute('href')).toContain(`/pipeline/sends/${String(sent.stamp)}/file?name=import.csv`)
+  })
+}
+
+test('a send that went to TCGplayer by itself offers no file', async ({ page }) => {
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ ...shortFile, kind: 'send' })] }) })
+  await expect(page.locator('.send-short-check')).toBeVisible()
+  await expect(page.locator('.send-card a[download]')).toHaveCount(0)
+})
+
+/* THE TITLE IS WORDED FROM THE CODE, so each of these refusals has its own. */
+for (const [code, says] of [
+  ['copies_in_file', /\bfile\b/i],
+  ['not_live', /not live/i],
+] as const) {
+  test(`a press refused as ${code} never says TCGplayer already has the copies`, async ({ page }) => {
+    await open(page, { send: () => ({ status: 409, code }) })
+    await sendPress(page).click()
+    const refusal = page.locator('.send-failure')
+    await expect(refusal).toContainText(says)
+    await expect(refusal).not.toContainText(/already at TCGplayer/i)
+  })
+}
+
+/* A SEND OF PRICE CHANGES ALONE HOLDS NO COPY, so no state of it speaks of copies or of taking any back. */
+for (const [code, status] of [
+  ['tcg_write_refused', 502],
+  ['send_unknown', 409],
+  ['already_sent', 409],
+] as const) {
+  test(`a price-only send refused as ${code} speaks of the price, never of copies`, async ({ page }) => {
+    const wire = await open(page, { skus: [liveSku('8608459', 'Dunsparce')], send: () => ({ status, code }) })
+    const price = page.getByLabel('Price for Dunsparce')
+    await price.fill('30.00')
+    await price.press('Tab')
+    await page.locator('.send-press').click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    const refusal = page.locator('.send-failure')
+    await expect(refusal).toContainText(/price/i)
+    await expect(refusal).not.toContainText(/\bcop(y|ies)\b/i)
+  })
+}
+
+const priceOnly = { copies: 0, prices: 1, rows: 1, published_at: null, take_back_after: '2026-09-24T12:17:00+00:00', check_after: '2026-09-24T12:17:00+00:00' }
+const unclearUpload = { stage: 'publish', upload_id: 'u-1', staged: false, file: 'import.csv', at: '2026-09-24T12:00:05+00:00' }
+
+test('an unconfirmed price-only send promises no copy back', async ({ page }) => {
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ ...priceOnly, state: 'unknown', held: true, unknown: unclearUpload })] }) })
+  const card = page.locator('.send-unknown')
+  await expect(card).toContainText('1 price change')
+  await expect(card).not.toContainText(/come back|\bcop(y|ies)\b/i)
+})
+
+test('an unconfirmed send of copies still says they can come back', async ({ page }) => {
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ state: 'unknown', held: true, published_at: null, unknown: unclearUpload })] }) })
+  await expect(page.locator('.send-unknown')).toContainText('come back')
+})
+
+test('a written price-only file gives no time to take anything back', async ({ page }) => {
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ ...priceOnly, kind: 'download', state: 'written' })] }) })
+  const card = page.locator('.send-unconfirmed')
+  await expect(card).toContainText('1 price change')
+  await expect(card).not.toContainText(/take (them|it) back|\bcop(y|ies)\b/i)
 })
 
 test('a send TCGplayer did not confirm is held, names the upload waiting, and offers no second send', async ({
