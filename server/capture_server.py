@@ -615,13 +615,8 @@ def _normalize_origin(origin: str) -> str:
     NOT defaulted in — `http://localhost` and `http://localhost:80` are the same origin to a
     browser and this treats them as different, which errs toward refusing rather than toward
     admitting, and the refusal names the string it wanted.
-
-    A dot at the end of the host is dropped, as `session_routes.names_this_mac` drops it from a
-    `Host`: `my-mac.local.` is the fully written form of `my-mac.local`, and a page opened at it
-    may write where the plain name may.
     """
-    folded = origin.strip().rstrip("/").lower()
-    return re.sub(r"\.(?=(?::[0-9]+)?$)", "", folded)
+    return origin.strip().rstrip("/").lower()
 
 
 def allowed_origins() -> Tuple[str, ...]:
@@ -16283,10 +16278,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
 
           the ACAO value   an allowed origin is echoed back, because `*` and credentials do
                            not mix and because echoing is what makes the browser's own check
-                           agree with this server's. It is echoed AS SENT, not as `_origin`
-                           folds it, because the browser compares it byte for byte. Anyone else
-                           gets no ACAO at all, except on `/status`, which answers `*` — see
-                           the CORS block above.
+                           agree with this server's. Anyone else gets no ACAO at all, except
+                           on `/status`, which answers `*` — see the CORS block above.
           the method list  an unknown origin is told GET and OPTIONS only, so its preflight
                            for a DELETE fails IN THE BROWSER and the request is never sent.
                            The dispatcher refuses it as well; this is the belt to that
@@ -16300,7 +16293,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         known = origin is not None and origin in allowed_origins()
         methods = ALL_METHODS if (origin is None or known) else SAFE_METHODS
         path = urlparse(self.path).path.rstrip("/") or "/"
-        allow = ((("Access-Control-Allow-Origin", self.headers.get("Origin").strip()),) if known
+        allow = ((("Access-Control-Allow-Origin", origin),) if known
                  else (("Access-Control-Allow-Origin", "*"),) if path == "/status" else ())
         return allow + (
             ("Access-Control-Allow-Methods", ", ".join(methods)),
@@ -16543,8 +16536,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     "unknown_host",
                     f"This server does not answer to the name in that address. Nothing was read or "
                     f"written. On the Mac, open Banchi at localhost with the same port. On another device, "
-                    f"use the Mac's name that ends in .local. To make changes from there, or to use "
-                    f"another name, that address must be listed in {ORIGINS_ENV}.",
+                    f"use the Mac's name that ends in .local. To use another name, add its address to "
+                    f"{ORIGINS_ENV}.",
                 )
             # The router's own normalization, so no spelling of a path reaches a route past this.
             if self.command in ("GET", "HEAD"):
