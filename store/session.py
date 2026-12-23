@@ -190,6 +190,7 @@ class Store:
                 orders=bound(Ledger.ORDERS, "orders"),
                 fulfilment=bound(Ledger.FULFILMENT, "fulfilment"),
                 labels=bound(Ledger.LABELS, "labels"),
+                synced_at=db.orders_synced_at(conn),
             ),
             submissions=Submissions(entries=bound(Submissions.ENTRIES, "submissions")),
             send_claims=SendClaims(entries=bound(SendClaims.ENTRIES, "send_claims")),
@@ -253,6 +254,7 @@ class Store:
                 # BEFORE THE COMMIT, so a box row and the mark that says its id is spent land
                 # together or not at all. `set_box_ids_issued` never lowers the stored figure.
                 db.set_box_ids_issued(conn, snapshot.inventory.box_ids_issued)
+                db.set_orders_synced_at(conn, snapshot.ledger.synced_at)
                 conn.execute("COMMIT")
                 snapshot.inventory.events = []
                 snapshot.postings.entries = []

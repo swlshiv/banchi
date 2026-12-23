@@ -88,6 +88,8 @@ PHOTOS_RELOCATED = "photos_relocated"
 # The background reader's switch (`identify/sweep.py`): "on" or absent. A store row, not a device
 # key, because it is a fact about this store and not about the browser that flipped it.
 MATCH_SWEEP = "match_sweep"
+# The `meta` key holding `Ledger.synced_at`, when the last complete order sync ended.
+ORDERS_SYNCED_AT = "orders_synced_at"
 # FIVE, FOR THE SAME REASON FOUR WAS. `docs/specs/stable-card-id.md` §5's warning about a
 # concurrent step landing under one number applies to every schema bump since, not only the
 # one it was written about — so this one is claimed the same way: added as its own step,
@@ -1706,6 +1708,21 @@ def box_ids_issued(conn: sqlite3.Connection) -> int:
         return max(0, int(row[0]))
     except (TypeError, ValueError):
         return 0
+
+
+def orders_synced_at(conn: sqlite3.Connection) -> Optional[str]:
+    """When the last complete order sync ended, or None."""
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (ORDERS_SYNCED_AT,)).fetchone()
+    return str(row[0]) if row and row[0] else None
+
+
+def set_orders_synced_at(conn: sqlite3.Connection, value: Optional[str]) -> None:
+    """Record it. None, or the figure the file already holds, writes nothing."""
+    if value is None or value == orders_synced_at(conn):
+        return
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (ORDERS_SYNCED_AT, value)
+    )
 
 
 def match_sweep_on(conn: sqlite3.Connection) -> bool:
