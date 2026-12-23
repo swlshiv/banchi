@@ -3509,8 +3509,7 @@ test('a second sale does not take the first sale undo away', async ({ page }) =>
 })
 
 /** Two sales, Charizard and then Iono, and the X on Iono's receipt. */
-async function sellTwoAndCloseReceipt(page: Page, wire: Wire[]): Promise<void> {
-  await openList(page, wire)
+async function sellTwoAndCloseReceipt(page: Page): Promise<void> {
   await openCard(page, 'Charizard ex')
   await sellOpenCard(page)
   await expect(view(page).locator('.ff-receipt')).toHaveCount(1)
@@ -3525,7 +3524,8 @@ test('finding #1 (the delta review round, low item 7) — the sheet holds exactl
   page,
 }) => {
   const wire: Wire[] = []
-  await sellTwoAndCloseReceipt(page, wire)
+  await openList(page, wire)
+  await sellTwoAndCloseReceipt(page)
 
   const closed = view(page).locator('.ff-done-row', { hasText: 'Iono' })
   await expect(closed.getByRole('button', { name: 'Undo' }), 'the closed sale is not in Pulled today with its own Undo').toBeVisible()
@@ -4170,20 +4170,31 @@ test('the failed-undo message and its Undo live and die together, and neither le
   await expect(receipt.getByRole('button', { name: 'Undo' })).toBeVisible()
 })
 
-test('finding #11 (the Opus review round) — `U` itself still undoes the newest sale a minute later, with its receipt closed', async ({
+test('finding #11 (the Opus review round) — `U` itself still undoes the newest sale a minute later, with its receipt open or closed', async ({
   page,
 }) => {
   /* `useUndoHotkey` reads no clock (`kit/undo.ts`) — this is the shared hook's own proof on
-   * this screen, pressing the key rather than only checking the button stayed visible. Two sales, and the X on the newer
-   * one: `U` must not move on to the older card. */
+   * this screen, pressing the key rather than only checking the button stayed visible. */
   await page.clock.install()
   const wire: Wire[] = []
-  await sellTwoAndCloseReceipt(page, wire)
+  await openList(page, wire)
+
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect(receiptFor(page, 'Box 3, Section 1, Card 7').getByRole('button', { name: 'Undo' })).toBeVisible()
 
   await page.clock.runFor(60_000)
   await page.keyboard.press('u')
-  await expect.poll(() => reversals(wire).length, 'U sends one reversal').toBe(1)
-  expect(reversals(wire)[0]!.url, 'U reversed an older sale than the newest one').toContain('/inventory/1/3/sold')
+  await expect.poll(() => reversals(wire).length).toBe(1)
+  expect(reversals(wire)[0]!.url).toContain('/inventory/3/7/sold')
+  await expect(page.getByRole('button', { name: 'Charizard ex' })).toBeVisible()
+
+  // Two sales, and the X on the newer one: `U` must not move on to the older card.
+  await sellTwoAndCloseReceipt(page)
+  await page.clock.runFor(60_000)
+  await page.keyboard.press('u')
+  await expect.poll(() => reversals(wire).length, 'U sends one more reversal').toBe(2)
+  expect(reversals(wire)[1]!.url, 'U reversed an older sale than the newest one').toContain('/inventory/1/3/sold')
 })
 
 /* ------------------------------------------------------------------ finding a card by name
