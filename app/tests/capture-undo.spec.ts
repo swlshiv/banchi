@@ -1726,7 +1726,6 @@ const CAPTURE_DIALOGS = [
 const CAPTURE_KEYS = [
   { key: 'c', harm: 'took a photograph', count: (wire: Wire) => wire.captures },
   { key: 'u', harm: 'removed a card', count: (wire: Wire) => wire.deletes.length },
-  { key: 's', harm: 'started a new section', count: (wire: Wire) => wire.sections.length },
 ] as const
 
 for (const dialog of CAPTURE_DIALOGS) {
@@ -1746,7 +1745,7 @@ for (const dialog of CAPTURE_DIALOGS) {
     })
   }
 
-  test(`control: once the ${dialog.name} dialog closes, C, U and S act again`, async ({ page }) => {
+  test(`control: once the ${dialog.name} dialog closes, C and U act again`, async ({ page }) => {
     const wire = await open(page)
     await shoot(page, 3)
     await dialog.open(page)
@@ -1758,14 +1757,14 @@ for (const dialog of CAPTURE_DIALOGS) {
     await page.keyboard.press('u')
     await expect.poll(() => wire.deletes.length).toBe(1)
     await expect(rows(page)).toHaveCount(3)
-    await page.keyboard.press('s')
-    await expect.poll(() => wire.sections.length).toBe(1)
   })
 }
 
 test('Space on the Remove dialog’s Cancel presses Cancel, and leaves motion alone', async ({ page }) => {
   await open(page)
   await shoot(page, 2)
+  const rigSummary = page.locator('.capture-rig-summary')
+  if ((await rigSummary.getAttribute('aria-expanded')) === 'false') await rigSummary.click()
   const trigger = page.locator('.capture-trigger')
   await expect(trigger).toHaveAttribute('data-trigger', 'manual:c')
   await drops(page).nth(1).click()

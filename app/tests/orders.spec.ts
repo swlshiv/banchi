@@ -7417,7 +7417,18 @@ async function manageSheetUp(page: Page): Promise<Locator> {
   return sheet
 }
 
-test('with the Manage sheet open, the walk and buyer keys do nothing behind it', async ({ page }) => {
+/** The page's own "Add Orders" sheet, which stays reachable with two buyers ticked, with the focus on the sheet itself. */
+async function storeSheetUp(page: Page): Promise<Locator> {
+  await openStore(page)
+  const sheet = page.locator('[data-bn-overlay="sheet"]')
+  await expect(sheet).toBeVisible()
+  await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await sheet.focus()
+  await expect(sheet).toBeFocused()
+  return sheet
+}
+
+test('with a sheet open, the walk and buyer keys do nothing behind it', async ({ page }) => {
   const wire = await open(page, { orders: secondBuyerPayload().payload })
   await stubWalkPlan(page, bothPlan())
   await startWalk(page)
@@ -7425,7 +7436,7 @@ test('with the Manage sheet open, the walk and buyer keys do nothing behind it',
   await expect(page.locator('.orders-walk-list')).toContainText('Sunrise')
   const hero = page.locator('.browse-card .browse-hero-name')
   await expect(hero).toHaveText('Volcanion')
-  await manageSheetUp(page)
+  await storeSheetUp(page)
   const address = page.url()
 
   await page.keyboard.press('1')
@@ -7440,7 +7451,7 @@ test('with the Manage sheet open, the walk and buyer keys do nothing behind it',
   expect.soft(wire.filter((one) => one.path.endsWith('/orders/pull')), 'a digit sold a copy behind the sheet').toHaveLength(0)
 })
 
-test('control: once the Manage sheet closes, J and Arrow Down act again', async ({ page }) => {
+test('control: once the sheet closes, J and Arrow Down act again', async ({ page }) => {
   await open(page, { orders: secondBuyerPayload().payload })
   await stubWalkPlan(page, bothPlan())
   await startWalk(page)
@@ -7448,7 +7459,7 @@ test('control: once the Manage sheet closes, J and Arrow Down act again', async 
   await expect(page.locator('.orders-walk-list')).toContainText('Sunrise')
   const hero = page.locator('.browse-card .browse-hero-name')
   await expect(hero).toHaveText('Volcanion')
-  const sheet = await manageSheetUp(page)
+  const sheet = await storeSheetUp(page)
   await page.keyboard.press('Escape')
   await expect(sheet).toBeHidden()
   await page.getByRole('heading', { name: 'Orders' }).click()
