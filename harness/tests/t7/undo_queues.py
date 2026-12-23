@@ -26,6 +26,7 @@ from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
     _refusal_text,
+    ARTICUNO_SKU,
     CANDIDATES,
     DUNSPARCE_REVERSE_SKU,
     DUNSPARCE_SKU,
@@ -3232,6 +3233,73 @@ def check_review_answer(checks: Checks) -> None:
             "and the failed reversal changed nothing",
         )
 
+    _answer_refuses_a_departed_card(checks)
+
+
+def _answer_refuses_a_departed_card(checks: Checks) -> None:
+    """A card that has left takes no answer and no Undo: its SKU is what its sale points at."""
+    chosen = CANDIDATES[1]
+    pick = {"sku": chosen["sku"], "condition": chosen["condition"]}
+
+    def said_left(fn, label: str, code: Optional[str] = "card_departed") -> None:
+        got = _refusal_text(fn)
+        checks.ok(
+            got is not None and (code is None or got[0] == code) and "left" in got[1],
+            label,
+            f"got {got!r}",
+        )
+
+    with isolated_home():
+        for _ in range(4):
+            capture_server.do_capture(capture_payload(8))
+        with Store().write() as snapshot:
+            for index in (1, 2, 3, 4):
+                snapshot.inventory.set_state(f"8/{index}", master.IDENTIFIED)
+                one_row = {"candidates": [dict(chosen)]} if index > 2 else {}
+                snapshot.review.upsert(entry(8, index, market="12.00", **one_row))
+            _seed_sku_table(snapshot, CANDIDATES)
+
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(8, 1, dict(pick, cid=cid_at(8, 1))),
+            "setup: a card is answered",
+        )
+        for index in (1, 2, 4):
+            answers(
+                checks,
+                lambda: capture_server.do_mark_sold(8, index, {"cid": cid_at(8, index)}),
+                f"setup: card {index} is sold",
+            )
+
+        said_left(
+            lambda: capture_server.do_review_answer(8, 1, {"undo": True, "cid": cid_at(8, 1)}),
+            "the Undo of an answer on a sold card refuses and says the card has left",
+        )
+        checks.equal(
+            Store().read().inventory.cards["8/1"].sku,
+            chosen["sku"],
+            "and the sold card keeps its SKU",
+        )
+        said_left(
+            lambda: capture_server.do_review_answer(8, 2, dict(pick, cid=cid_at(8, 2))),
+            "an answer to a sold card refuses and says the card has left",
+        )
+        checks.equal(Store().read().inventory.cards["8/2"].sku, None, "and the sold card gains no SKU")
+        said_left(
+            lambda: capture_server.do_review_group_answer(
+                {"answers": [dict(pick, box=8, index=i, cid=cid_at(8, i)) for i in (3, 4)]}
+            ),
+            "a group answer holding a sold card refuses and says a card has left",
+            code=None,
+        )
+        inventory = Store().read().inventory
+        checks.equal(
+            (inventory.cards["8/3"].sku, inventory.cards["8/4"].sku),
+            (None, None),
+            "and the group writes no SKU onto either card",
+        )
+
+
 # ------------------------------------------------------------------------ the group answer
 
 
@@ -5277,6 +5345,12 @@ def check_queue_refresh_command(checks: Checks) -> None:
             "N - 1 OPEN ENTRIES SURVIVE BY NAME: the one the catalogue settles is the only "
             "one gone. The sold card and the unread card are kept, and so are the three "
             "that refreshed. None is dropped without being named",
+        )
+        checks.equal(
+            Store().read().inventory.cards["1/4"].sku,
+            ARTICUNO_SKU,
+            "THE CARD THAT LEFT THE QUEUE LEFT WITH A PRODUCT: it carries the SKU the catalogue "
+            "settled it on",
         )
         stored_after = stored_payloads("queues", {"queue": queues.MAIN})
         checks.equal(

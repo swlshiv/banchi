@@ -25,6 +25,7 @@ from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 from harness.tests import Checks
+from cli import __main__ as cli_entry
 from cli import cmd_reconcile, resolve, runs
 from identify import batch, prompt, sidecar
 from pipeline import games, join, livecheck, routing, tcgcsv, variant
@@ -36,10 +37,13 @@ from pipeline import games, join, livecheck, routing, tcgcsv, variant
 from pipeline import skus as sku_pipeline
 from store.skus import SkuRow
 from server import capture_server, pipeline_routes, ports, send_routes
-from store import db, files, master
+from store import db, files, master, queues
 from store.session import Store
 from harness.tests.t7.common import (
+    ARTICUNO_SKU,
     CANDIDATES,
+    DUNSPARCE_REVERSE_SKU,
+    DUNSPARCE_SKU,
     FIXTURE_EXPORT,
     card_photo,
     JPEG,
@@ -638,6 +642,7 @@ def check_review_catalog(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("REVIEW CATALOG — GET /review/<box>/<index>/catalog, and D77's answer")
+    _search_uses_the_newest_export(checks)
 
     with isolated_home() as home:
         # A run holding the riftbound export, exactly as an app-driven join leaves it: the
@@ -735,13 +740,20 @@ def check_review_catalog(checks: Checks) -> None:
             "card_not_found",
             "a lookup for a card that does not exist refuses",
         )
-        refusal(
+        # D166: THE EXPORT BELONGS TO THE GAME, so a card with no run is searched all the same.
+        held = files.inventory_dir() / files.EXPORTS_DIRNAME / "riftbound"
+        held.mkdir(parents=True)
+        shutil.copy(RIFTBOUND_EXPORT, held / "export-tcgplayer-t7.csv")
+        no_run = answers(
             checks,
-            lambda: capture_server.do_review_catalog(1, 2, ""),
-            "no_run_recorded",
-            "a card with no run has no export to look in, and says so rather than guessing "
-            "which run on disk might have been the one",
+            lambda: capture_server.do_review_catalog(1, 2, "191/219"),
+            "a card with no run is searched in the game's own export",
         )
+        if no_run is not None:
+            checks.ok(
+                any(str(row["number"]) == "191/219" for row in no_run["rows"]),
+                "and finds its row there",
+            )
 
         # --- the answer, and the guard that stays standing ---
 
@@ -906,6 +918,67 @@ def check_review_catalog(checks: Checks) -> None:
         )
 
 
+def _search_uses_the_newest_export(checks: Checks) -> None:
+    """D166: catalog search reads the newest export of the card's game, whatever run it came from.
+
+    The newest Riftbound export alone holds `Zed, Newly Printed`. A Pokemon export newer still is
+    there to show that "newest" is read per game."""
+    with isolated_home() as home:
+        now = time.time()
+        held = files.inventory_dir() / files.EXPORTS_DIRNAME
+        for game in ("riftbound", "pokemon"):
+            (held / game).mkdir(parents=True)
+
+        def run_with(name: str, manifest: dict) -> None:
+            directory = home / "runs" / name
+            directory.mkdir(parents=True)
+            (directory / "manifest.json").write_text(
+                json.dumps({"created_at": "2026-08-29T22:37:47+00:00", **manifest})
+            )
+
+        old = home / "runs" / "2026-08-29-box1-01" / "export.csv"
+        run_with("2026-08-29-box1-01", {"joined": True, "exports": {"riftbound": {"path": str(old)}}})
+        shutil.copy(RIFTBOUND_EXPORT, old)
+        os.utime(old, (now - 10_000, now - 10_000))
+        run_with("2026-08-30-box1-01", {"joined": False})
+        gone = home / "pkmnscan" / "runs" / "2026-08-31-box1-01" / "export.csv"
+        run_with("2026-08-31-box1-01", {"joined": True, "exports": {"riftbound": {"path": str(gone)}}})
+
+        source = tcgcsv.read_export(RIFTBOUND_EXPORT)
+        newer = dict(source.rows[0])
+        newer.update({"TCGplayer Id": "7777777", "Product Name": "Zed, Newly Printed", "Number": "999/999"})
+        newest = held / "riftbound" / "export-tcgplayer-t7-new.csv"
+        tcgcsv.write_csv(newest, source.header, [*source.rows, newer])
+        os.utime(newest, (now - 100, now - 100))
+        shutil.copy(FIXTURE_EXPORT, held / "pokemon" / "export-tcgplayer-t7-new.csv")
+
+        cards = (
+            (1, "2026-08-29-box1-01", "a card whose run holds an older export"),
+            (2, "2026-08-30-box1-01", "a card whose run was never joined"),
+            (3, "2026-08-31-box1-01", "a card whose run records an export that is not on disk"),
+        )
+        for _ in cards:
+            capture_server.do_capture(capture_payload(1, game="riftbound"))
+        with Store().write() as snapshot:
+            for index, run_name, _why in cards:
+                card = snapshot.inventory.cards[f"1/{index}"]
+                card.game = "riftbound"
+                card.run = run_name
+
+        for index, _run, why in cards:
+            found = answers(
+                checks,
+                lambda: capture_server.do_review_catalog(1, index, "Newly Printed"),
+                f"{why} is searched",
+            )
+            if found is not None:
+                checks.equal(
+                    (found["game"], [str(row["name"]) for row in found["rows"]]),
+                    ("riftbound", ["Zed, Newly Printed"]),
+                    f"{why} is searched in the newest export of its own game",
+                )
+
+
 def check_correct_answer(checks: Checks) -> None:
     """POST /inventory/<box>/<index>/correct — D252.
 
@@ -920,6 +993,7 @@ def check_correct_answer(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("CORRECT A LISTED ANSWER — POST /inventory/<box>/<index>/correct")
+    _answer_undo_after_a_correction(checks)
 
     # Two real rows off the committed Riftbound export, not invented ones.
     old_sku, old_name, old_number = "8926937", "Acceptable Losses", "179/298"
@@ -1471,6 +1545,65 @@ def check_correct_answer(checks: Checks) -> None:
             "999/999",
             "but NUMBER IS UNTOUCHED — the old line never recorded what it replaced, and a "
             "MISSING key means leave the field exactly where it stands, never guess `None`",
+        )
+
+
+def _answer_undo_after_a_correction(checks: Checks) -> None:
+    """Undo of a Review answer puts back only its own answer: a correction made after it stands."""
+    answered_sku, corrected_sku = "8926937", "8925897"
+    with isolated_home() as home:
+        run_dir = home / "runs" / "2026-09-23-box4-01"
+        run_dir.mkdir(parents=True)
+        shutil.copy(RIFTBOUND_EXPORT, run_dir / "export.csv")
+        (run_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-09-23T00:00:00+00:00",
+                    "joined": True,
+                    "exports": {"riftbound": {"path": str(run_dir / "export.csv")}},
+                }
+            )
+        )
+        capture_server.do_capture(capture_payload(4, game="riftbound"))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("4/1", master.IDENTIFIED)
+            snapshot.inventory.cards["4/1"].game = "riftbound"
+            snapshot.inventory.cards["4/1"].run = "2026-09-23-box4-01"
+            sku_pipeline.apply_rows(
+                tcgcsv.read_export(run_dir / "export.csv").rows, at=int(time.time()),
+                source="export.csv", skus=snapshot.skus, events=snapshot.inventory.events,
+            )
+            snapshot.review.upsert(
+                entry(
+                    4, 1,
+                    candidates=[{"sku": answered_sku, "name": "Acceptable Losses", "set": "Origins",
+                                 "number": "179/298", "condition": "Near Mint", "market": "1.00"}],
+                )
+            )
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(
+                4, 1, {"sku": answered_sku, "condition": "Near Mint", "cid": cid_at(4, 1)}
+            ),
+            "setup: the card is answered on Review",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_correct_answer(4, 1, {"sku": corrected_sku, "cid": cid_at(4, 1)}),
+            "setup: the card is then corrected on Inventory",
+        )
+        refused = _refusal_text(
+            lambda: capture_server.do_review_answer(4, 1, {"undo": True, "cid": cid_at(4, 1)})
+        )
+        checks.ok(
+            refused is not None,
+            "the Undo of the older answer refuses once a correction was built on it",
+        )
+        after = Store().read()
+        checks.equal(
+            (after.inventory.cards["4/1"].sku, after.review.entries["4/1"].cleared_by_human),
+            (corrected_sku, True),
+            "and the correction stands: the card keeps the corrected SKU and no question reopens",
         )
 
 
@@ -3828,6 +3961,99 @@ def check_review_stand_down(checks: Checks) -> None:
             still.sku,
             answered["sku"],
             "and the answer is still on the card after that refusal",
+        )
+
+    _stood_down_stays_down(checks)
+
+
+def _stood_down_stays_down(checks: Checks) -> None:
+    """A card the owner stood down stays down in both queues and in every later join or send, until
+    the owner brings it back. Dunsparce 120/159 with no finish is a question; with `normal` the
+    catalogue settles it."""
+    low = {DUNSPARCE_SKU: "0.10", DUNSPARCE_REVERSE_SKU: "0.10"}
+
+    def open_entries() -> list:
+        snap = Store().read()
+        return [(q.name, e.position) for q in (snap.review, snap.parked) for e in q.open_entries]
+
+    def stand_down(key: str, reason: str) -> None:
+        box, index = (int(part) for part in key.split("/"))
+        answers(
+            checks,
+            lambda: capture_server.do_review_stand_down(box, index, {"reason": reason, "cid": cid_at(box, index)}),
+            f"setup: {key} is stood down ({reason})",
+        )
+
+    def send(run_dir) -> None:
+        with quiet():
+            cli_entry.main(["emit", str(run_dir.directory)])
+
+    # --- a question closed in one list is not asked again in the other --------------------
+    for first, second, closed_in, routed_to in ((None, low, "review", "parked"), (low, None, "parked", "review")):
+        with isolated_home() as home:
+            run_dir, _ = seam_run(checks, [(1, 1, "Dunsparce", "120", None)], market=first)
+            checks.equal(open_entries(), [(closed_in, "1/1")], f"(scope) the card waits in {closed_in}")
+            stand_down("1/1", "not_listing")
+            export = write_export(home / "moved-price.csv", market=second)
+            command(checks, "join", str(run_dir.directory), "--export", str(export))
+            checks.equal(
+                open_entries(),
+                [],
+                f"stood down in {closed_in}, a later join that routes it to {routed_to} asks nothing",
+            )
+
+    # --- a later join that can settle it gives it no product ------------------------------
+    for reason in queues.STAND_DOWN_REASONS:
+        with isolated_home():
+            seam_run(checks, [(1, 1, "Dunsparce", "120", None)])
+            stand_down("1/1", reason)
+            later = runs.create("t7-later-look")
+            later.write_identifications(identifications_for([(1, 1, "Dunsparce", "120", "normal")]))
+            export = write_export(later.path("export.csv"))
+            command(checks, "join", str(later.directory), "--export", str(export))
+            send(later)
+            inventory = Store().read().inventory
+            listing = inventory.listings.get(DUNSPARCE_SKU)
+            checks.equal(
+                (inventory.cards["1/1"].sku, 0 if listing is None else listing.pushed),
+                (None, 0),
+                f"stood down ({reason}): a later join that resolves the card binds nothing and a send lists nothing",
+            )
+            checks.equal(open_entries(), [], f"stood down ({reason}): and it asks nothing again")
+            answers(
+                checks,
+                lambda: capture_server.do_review_stand_down(1, 1, {"undo": True, "cid": cid_at(1, 1)}),
+                f"(control, {reason}) the owner brings the card back",
+            )
+            command(checks, "join", str(later.directory), "--export", str(export))
+            checks.equal(
+                Store().read().inventory.cards["1/1"].sku,
+                DUNSPARCE_SKU,
+                f"(control, {reason}) and the same join then gives it its product",
+            )
+
+    # --- a card that already carries a SKU, then stood down -------------------------------
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [(1, 1, "Articuno", "161", None), (1, 2, "Articuno", "161", None)])
+        with Store().write() as writable:
+            for index in (1, 2):
+                writable.parked.upsert(entry(1, index, market="0.05"))
+            writable.inventory.record_identification(
+                "1/2", name="Charizard", number="161", printed_total="159", confidence="high",
+            )
+        stand_down("1/1", "wasted_position")
+        stand_down("1/2", "wasted_position")
+        send(run_dir)
+        listing = Store().read().inventory.listings.get(ARTICUNO_SKU)
+        checks.equal(
+            0 if listing is None else listing.pushed,
+            0,
+            "a send carries no stood-down card, one that already holds a SKU included",
+        )
+        checks.equal(
+            open_entries(),
+            [],
+            "and a send does not ask again, in the other list, about a stood-down card whose read disputes its row",
         )
 
 
