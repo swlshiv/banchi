@@ -12,7 +12,6 @@ import {
   getStatus,
   onServerReachable,
   photoUrl,
-  serverDidNotAnswer,
   type Failure,
 } from './server'
 import { useRead } from './useRead'
@@ -38,7 +37,7 @@ import { placeWordsOf } from './position'
 import { runBoxLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
 import { useLiveCheck } from './liveCheck'
-import { matchWaiting, waitingForMatch } from './autoMatch'
+import { matchesOut, matchWaiting, onMatches, waitingForMatch } from './autoMatch'
 import { storedBoxRecency } from './deviceMemory'
 import './Home.css'
 
@@ -101,8 +100,7 @@ function PanelUnread({ what, failure, busy, onRetry }: { readonly what: string; 
         ) : (
           <FailureNotice
             compact
-            /* A read that got no answer from the server can pass on a second press, whatever its kind says. */
-            failure={serverDidNotAnswer(failure) ? { ...failure, kind: 'retry' } : failure}
+            failure={failure}
             title={failure.status === 0 ? `${what} got no answer.` : `${what} could not be read.`}
             onRetry={onRetry}
             busy={busy}
@@ -579,33 +577,39 @@ export function Home() {
      answered. They feed one figure and the standing line, and the standing line is held until they
      answer anyway (`settled`), so waiting changes nothing on screen and keeps four slots for the rest. */
   const tilesRead = [status, boxes, orders, runs].every((r) => r.state !== 'loading')
-  const pricing = useLoad<PricingWorklist>(() => getPricingWorklist(), tilesRead)
-  const book = useLoad(async () => (await getPricingCorpus()).corpus, tilesRead)
+  const runRows = runs.state === 'ready' ? runs.value : null
+  /* THE COUNTS WAIT FOR A MATCH, the one this list still owes included, because a match changes them. So each is
+     read once, and the list is known to owe one before either read can start. */
+  const [askedOut, setAskedOut] = useState(matchesOut)
+  const matching = askedOut > 0 || (runRows !== null && waitingForMatch(runRows).length > 0)
+  const pricing = useLoad<PricingWorklist>(() => getPricingWorklist(), tilesRead && !matching)
+  const book = useLoad(async () => (await getPricingCorpus()).corpus, tilesRead && !matching)
   /* A VISIT TO HOME RUNS A DUE LIVE CHECK (the owner's Q3 ruling): a send whose wait ended
      while the app was closed is checked here, by itself. */
   const liveCheck = useLiveCheck()
   /* AND A VISIT TO HOME MATCHES A FINISHED READING (the owner's Q4 ruling, on Q3's two halves):
      a run whose reading ended while the app was closed is matched here, by itself. */
-  const runRows = runs.state === 'ready' ? runs.value : null
   const readRunsAgain = runs.retry
   const { retry: readStatusAgain } = status
   const { retry: readWorklistAgain } = pricing
   const { retry: readBookAgain } = book
-  /* A COUNT, since a second run can finish while the first one's match is out. */
-  const [matching, setMatching] = useState(0)
-  /* Before paint, so the line never draws counts a match is about to change. */
+  /* ANY SCREEN'S MATCH ENDING READS HOME AGAIN, one asked before this mount included. The count and the reads
+     change in one commit, so a held read starts once. Subscribed before the ask below, so it hears it. */
+  useLayoutEffect(
+    () =>
+      onMatches((out) => {
+        setAskedOut(out)
+        if (out > 0) return
+        readRunsAgain()
+        readStatusAgain()
+        readWorklistAgain()
+        readBookAgain()
+      }),
+    [readRunsAgain, readStatusAgain, readWorklistAgain, readBookAgain],
+  )
   useLayoutEffect(() => {
-    if (runRows === null || waitingForMatch(runRows).length === 0) return
-    setMatching((out) => out + 1)
-    void matchWaiting(runRows).then(() => {
-      /* THE RUN MOVED ON (or stopped on a problem), and a match changes what is owed, so the counts are read again. */
-      setMatching((out) => out - 1)
-      readRunsAgain()
-      readStatusAgain()
-      readWorklistAgain()
-      readBookAgain()
-    })
-  }, [runRows, readRunsAgain, readStatusAgain, readWorklistAgain, readBookAgain])
+    if (runRows !== null) void matchWaiting(runRows)
+  }, [runRows])
   /* A RUNNING RUN IS WATCHED, so one that finishes while Home is open stops saying it is running. A
      read that fails keeps the last list, and the poll asks again. */
   const liveRuns = runRows === null ? 0 : runRows.filter((run) => run.live).length
@@ -691,22 +695,28 @@ export function Home() {
      its null invariant. */
   /* DRAWN ONCE, WHEN EVERY READ IT RANKS ON HAS ANSWERED (D313). Ranked read by read, the sentence was
      re-drawn each time one landed, and its words moved. Until then the frame stands. */
-  const settled = [status, orders, pricing, runs, book].every((r) => r.state !== 'loading')
-  /* WHILE A MATCH OR A READ AFTER IT IS OUT, the worklist drawn is the old one, so the line does not rank on it:
-     it never says Clear over a run that is being matched. */
-  const stale = matching > 0 || status.busy || pricing.busy || book.busy
+  /* A MATCH HOLDS THE TWO COUNT READS, so the line does not wait for them then, and once drawn it stays drawn
+     while they are read: it says what is out instead. */
+  const counting = pricing.state === 'loading' || book.state === 'loading'
+  const drawn = useRef(false)
+  const settled = [status, orders, runs].every((r) => r.state !== 'loading') && (!counting || matching || drawn.current)
+  /* A failed read being tried again keeps its own sentence and its press, so it is not one of these. */
+  const rereading = counting || [status, runs, pricing, book].some((r) => r.busy && r.failure === null)
   const statusNow = ranked(status)
   const pricingNow = ranked(pricing)
+  const runsNow = ranked(runs)
   const bookNow = ranked(book)
   const say = !settled ? null : standing({
+    matching,
+    rereading,
     status: statusNow.state === 'ready' ? statusNow.value : null,
     statusFailed: statusNow.state === 'failed',
     orders: orders.state === 'ready' ? orders.value : null,
     ordersFailed: orders.state === 'failed',
-    pricing: pricingNow.state === 'ready' && !stale ? pricingNow.value : null,
+    pricing: pricingNow.state === 'ready' ? pricingNow.value : null,
     pricingFailed: pricingNow.state === 'failed',
-    runs: runs.state === 'ready' ? runs.value : null,
-    runsFailed: runs.state === 'failed',
+    runs: runsNow.state === 'ready' ? runsNow.value : null,
+    runsFailed: runsNow.state === 'failed',
     unconfirmed: liveCheck.status?.unconfirmed.copies ?? null,
     book: bookNow.state === 'ready' ? bookNow.value : null,
     bookFailed: bookNow.state === 'failed',
@@ -714,16 +724,19 @@ export function Home() {
       status: answeredNo(statusNow),
       orders: answeredNo(orders),
       pricing: answeredNo(pricingNow),
-      runs: answeredNo(runs),
+      runs: answeredNo(runsNow),
       book: answeredNo(bookNow),
     },
     press: {
       status: needsPress(statusNow),
       orders: needsPress(orders),
       pricing: needsPress(pricingNow),
+      /* A failed re-read keeps the list drawn, so no panel offers it and the line does. */
+      runs: runs.state === 'ready' && needsPress(runsNow),
       book: needsPress(bookNow),
     },
   })
+  if (say !== null) drawn.current = true
   const retrying = reads.some((read) => read.failure !== null && read.busy)
 
   /* Shipping: the export the hub last read, if one is in hand. */

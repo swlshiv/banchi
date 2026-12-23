@@ -99,7 +99,11 @@ export type StandingInput = {
   /** Which failed reads something answered. A failed read not marked here got no answer. */
   readonly answered?: { readonly status?: boolean; readonly orders?: boolean; readonly pricing?: boolean; readonly runs?: boolean; readonly book?: boolean }
   /** Which failed reads wait for a press. One not marked here is read again when the server is back. */
-  readonly press?: { readonly status?: boolean; readonly orders?: boolean; readonly pricing?: boolean; readonly book?: boolean }
+  readonly press?: { readonly status?: boolean; readonly orders?: boolean; readonly pricing?: boolean; readonly runs?: boolean; readonly book?: boolean }
+  /** A run's match is out, or is about to be asked, so the pricing counts are about to change. */
+  readonly matching?: boolean
+  /** A count is being read again, so what is in hand may be old. */
+  readonly rereading?: boolean
 }
 
 /** A held or unlisted answer: the row stays back on purpose. */
@@ -415,6 +419,23 @@ export function standing(input: StandingInput): Standing | null {
     }
   }
 
+  /* EVERY RANK BELOW READS COUNTS A MATCH OR A SECOND READ CHANGES, so none of them speaks, Clear least of all,
+     while one is out. A failed worklist still says so below, with its press. */
+  if (!input.pricingFailed && (input.matching === true || input.rereading === true)) {
+    return {
+      key: 'checking',
+      tone: 'live',
+      icon: 'play',
+      lead: 'Working',
+      say: [t(input.matching === true ? ' — matching cards to TCGplayer.' : ' — reading the counts.')],
+      href: null,
+      kbd: null,
+      behind: unread,
+      problem,
+      running: false,
+    }
+  }
+
   /* 4 — the pricing worklist: what is ready to send, and what owes a price. */
   if (pricing === null || readyCopies === null || needsPrice === null || blocked === null) {
     const retry = input.press?.pricing === true
@@ -489,6 +510,31 @@ export function standing(input: StandingInput): Standing | null {
     }
   }
 
+  /* 4d — a run that was read and has no match. The worklist lists matched runs only, so no rank above counts
+         it. A stopped match waits for its own press on the run. */
+  const unmatched = runs === null ? [] : runs.filter((r) => !r.live && r.phase === 'join')
+  if (unmatched.length > 0) {
+    const one = unmatched.length === 1 ? unmatched[0]! : null
+    const stopped = unmatched.every((r) => r.match_problem != null)
+    const words = stopped
+      ? ' could not be matched to TCGplayer.'
+      : unmatched.length === 1
+        ? ' is not matched to TCGplayer yet.'
+        : ' are not matched to TCGplayer yet.'
+    return {
+      key: 'unmatched',
+      tone: 'warn',
+      icon: 'alert',
+      lead: 'Waiting on you',
+      say: [t(' — '), n(unmatched.length), t(unmatched.length === 1 ? ' run' : ' runs'), t(words)],
+      href: one === null ? '#/runs' : `#/runs?run=${encodeURIComponent(one.run)}`,
+      kbd: null,
+      behind: unread,
+      problem,
+      running: live !== null && live.length > 0,
+    }
+  }
+
   /* 5 — the machine has the ball. Not "waiting on you": there is nothing to do but wait, and
          a line that says otherwise is asking for a press that would do nothing. */
   if (live !== null && live.length > 0) {
@@ -548,12 +594,16 @@ export function standing(input: StandingInput): Standing | null {
     return { ...unknown('pricing-answers-failed', 'your typed prices could not be read.', problem), retry: input.press?.book === true }
   }
   if (runs === null) {
-    if (input.runsFailed && input.answered?.runs) return unknown('runs-unknown', 'the run list could not be read.', problem)
-    return unknown(
-      'runs-unknown',
-      input.runsFailed ? 'the run list did not answer.' : 'the run list is still loading.',
-      problem,
-    )
+    const retry = input.press?.runs === true
+    if (input.runsFailed && input.answered?.runs) return { ...unknown('runs-unknown', 'the run list could not be read.', problem), retry }
+    return {
+      ...unknown(
+        'runs-unknown',
+        input.runsFailed ? 'the run list did not answer.' : 'the run list is still loading.',
+        problem,
+      ),
+      retry,
+    }
   }
   return {
     key: 'clear',

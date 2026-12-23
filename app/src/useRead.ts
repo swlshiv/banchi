@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { describeFailure, type Failure } from './server'
+import { describeFailure, serverDidNotAnswer, type Failure } from './server'
 
 /* ONE READ THAT SAYS WHY IT HAS NOTHING, AND CAN BE ASKED AGAIN. */
 
@@ -19,7 +19,14 @@ export type Read<T> = {
   readonly put: (data: T) => void
 }
 
-/** Reads once for each `key`, and again on `retry`. `ready` holds the read back until it turns true. */
+/** `describeFailure` for a read. One that got no answer may pass on a second press, so it offers one: the code a
+ *  dropped connection carries is a refusal for a change only. */
+export function describeReadFailure(err: unknown): Failure {
+  const failure = describeFailure(err)
+  return serverDidNotAnswer(failure) ? { ...failure, kind: 'retry' } : failure
+}
+
+/** Reads once for each `key`,and again on `retry`. `ready` holds the read back until it turns true. */
 export function useRead<T>(read: () => Promise<T>, key: string | number = '', ready = true): Read<T> {
   /* `again` is the ask this answer is for, so a press reads busy on its own frame. */
   const [result, setResult] = useState<{ readonly key: string | number; readonly again: number; readonly data: T | null; readonly failure: Failure | null } | null>(null)
@@ -35,7 +42,7 @@ export function useRead<T>(read: () => Promise<T>, key: string | number = '', re
       })
       .catch((err: unknown) => {
         // A second read that fails keeps the last answer for this key beside the failure.
-        if (alive) setResult((was) => ({ key, again, data: was?.key === key ? was.data : null, failure: describeFailure(err) }))
+        if (alive) setResult((was) => ({ key, again, data: was?.key === key ? was.data : null, failure: describeReadFailure(err) }))
       })
     return () => {
       alive = false

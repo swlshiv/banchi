@@ -16,6 +16,35 @@ import type { RunSummary } from './types'
 
 const asked = new Set<string>()
 
+/* THE MATCHES THIS SITTING HAS OUT, whichever screen asked, so a screen that mounts meanwhile still waits for them. */
+let out = 0
+const listeners = new Set<(out: number) => void>()
+
+const moved = (by: number) => {
+  out += by
+  for (const listener of listeners) listener(out)
+}
+
+export const matchesOut = (): number => out
+
+/** `listener` hears the number of matches out each time it changes. Answers the unsubscribe. */
+export function onMatches(listener: (out: number) => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** Counts `ask` as a match that is out until it settles. */
+export async function whileMatching<T>(ask: () => Promise<T>): Promise<T> {
+  moved(1)
+  try {
+    return await ask()
+  } finally {
+    moved(-1)
+  }
+}
+
 /** The runs in `runs` that wait for their match and have not been asked this sitting. */
 export function waitingForMatch(runs: readonly RunSummary[]): readonly RunSummary[] {
   return runs.filter((row) => row.phase === 'join' && !row.live && row.match_problem == null && !asked.has(row.run))
@@ -26,13 +55,16 @@ export function waitingForMatch(runs: readonly RunSummary[]): readonly RunSummar
  *  refused call is not retried here: the run's next read says what happened. */
 export async function matchWaiting(runs: readonly RunSummary[]): Promise<boolean> {
   const waiting = waitingForMatch(runs)
+  if (waiting.length === 0) return false
   for (const row of waiting) asked.add(row.run)
-  for (const row of waiting) {
-    try {
-      await matchRun(row.run)
-    } catch {
-      /* The row says what happened on its next read. */
+  await whileMatching(async () => {
+    for (const row of waiting) {
+      try {
+        await matchRun(row.run)
+      } catch {
+        /* The row says what happened on its next read. */
+      }
     }
-  }
-  return waiting.length > 0
+  })
+  return true
 }

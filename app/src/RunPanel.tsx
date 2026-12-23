@@ -27,7 +27,7 @@ import { COMMANDS, StageBar, StagePill, matchProblemSignedOut, matchProblemTitle
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import { boxOf, runBoxLabel } from './runScope'
 import { roundsToNothing } from './money'
-import { matchWaiting } from './autoMatch'
+import { matchWaiting, whileMatching } from './autoMatch'
 import { relativeDate } from './dates'
 import './RunPanel.css'
 
@@ -449,7 +449,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       signIn.reset()
       setAnsweredMatch(null)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
-      const answer = await afterWrite(() => matchRun(openRun, true))
+      const answer = await afterWrite(() => whileMatching(() => matchRun(openRun, true)))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
     })
 

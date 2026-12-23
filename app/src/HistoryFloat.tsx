@@ -38,6 +38,7 @@ import { createPortal } from 'react-dom'
 import { titleCase } from './CardHero'
 import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, type Failure } from './server'
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
+import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
 import { bucketDays, historyFailureTitle, ProductChart, type Fill } from './ProductHistory'
 import './HistoryFloat.css'
@@ -142,7 +143,7 @@ export function HistoryFloat({
     const timer = window.setTimeout(() => {
       getFloatHistory(sku)
         .then((payload) => alive && setAnswer({ sku, again, payload, failure: null }))
-        .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeFailure(error) }))
+        .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeReadFailure(error) }))
       getFloatPriceFacts(sku)
         /* The specimen's cards are in no store, so an answer with no price draws the sample's too. */
         .then((f) => alive && setFacts({ sku, again, prices: f.prices ?? sample?.prices ?? null, failed: false }))
