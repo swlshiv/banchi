@@ -211,6 +211,10 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string }> = {
     headline: 'Captures stopped — the server hit a problem.',
     resume: 'Wait a moment, then resume. If it repeats, restart the app on the Mac.',
   },
+  disk_full: {
+    headline: 'Captures stopped — the disk on the Mac is full.',
+    resume: 'Free some space, check whether that card was recorded, then resume.',
+  },
 }
 
 /** A finish member drawn as a word. The KEY — `reverse_holo` — is what the claim stores,

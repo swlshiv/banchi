@@ -416,7 +416,7 @@ def stage_snapshot(named, staged):
         finally:
             conn.close()
     except sqlite3.Error as exc:
-        raise Refused("%s is not a sound copy of the store: %s." % (named, exc)) from None
+        raise Refused("%s could not be copied and checked: %s." % (named, exc)) from None
     with open(staged, "rb+") as handle:
         os.fsync(handle.fileno())
     return counts
