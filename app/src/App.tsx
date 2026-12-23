@@ -1,7 +1,6 @@
 import { flushSync } from 'react-dom'
 import { Component, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentType, ErrorInfo, ReactNode } from 'react'
-import { isEditableTarget } from './keys'
 import { tabTitle } from './tabTitle'
 import { nextTheme, rememberRail, storedRail, storedTheme, themeLabel } from './deviceMemory'
 import { enterReadScope, getStatus, leaveReadScope, onServerBoot, onServerReachable, ServerError } from './server'
@@ -10,7 +9,7 @@ import { matchQuery } from './kit/match'
 import { usePoll } from './usePoll'
 import { confirmLeave } from './useLeaveWarning'
 import { Button, Icon, IconButton, Kbd, Lockup, Modal, Page, PageRouteContext, Sheet, SheetHost,
-  appliedTheme, applyTheme, syncThemeColor, openSheet, overlayOpen, readTheme, stampTheme, type IconName, type Theme } from './kit'
+  appliedTheme, applyTheme, syncThemeColor, openSheet, useScreenKeys, readTheme, stampTheme, type IconName, type Theme } from './kit'
 import { BLOCK, PARAMS, ROMAN_TRACK_SOLVED } from './kit/lockupGeometry'
 import { Toaster, toast } from './kit/toast'
 import { SearchField } from './SearchField'
@@ -394,17 +393,13 @@ export function go(path: string): void {
 function useLeader(enabled: boolean, path: string): number | null {
   const [arm, setArm] = useState<number | null>(null)
   useEffect(() => {
-    if (!enabled) {
-      setArm(null)
-      return
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (isEditableTarget(event.target)) return
-      /* NO GLOBAL KEY ACTS UNDER AN OPEN LAYER. A sheet, a modal, the palette or the drawer owns
-         the keyboard while it is open (kit/overlay.tsx's one stack), so the chord never arms
-         behind one and never jumps the page out from under it. */
-      if (overlayOpen()) return
+    if (!enabled) setArm(null)
+  }, [enabled])
+  /* NO GLOBAL KEY ACTS UNDER AN OPEN LAYER: a screen key is silent there (`useScreenKeys`), so the
+     chord never arms behind a sheet and never jumps the page out from under it. */
+  useScreenKeys(
+    (event) => {
+      if (!enabled) return
       if (event.key === LEADER) {
         event.preventDefault()
         event.stopPropagation()
@@ -418,10 +413,9 @@ function useLeader(enabled: boolean, path: string): number | null {
       const target = ROUTES.find((candidate) => candidate.hotkey === event.key.toLowerCase())
       if (target === undefined) return
       go(target.path)
-    }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [enabled, arm])
+    },
+    { capture: true, repeats: true },
+  )
   useEffect(() => {
     setArm(null)
   }, [path])
@@ -452,13 +446,10 @@ const RING: readonly Route[] = GROUPS.flatMap((group) => navRows(group.id)).filt
 const STEP_SHORTCUTS = 'Meta+ArrowLeft Meta+ArrowRight'
 
 function useRouteStep(enabled: boolean, path: string): void {
-  useEffect(() => {
-    if (!enabled) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey) return
+  useScreenKeys(
+    (event) => {
+      if (!enabled || event.altKey) return
       if (!event.metaKey && !event.ctrlKey) return
-      if (isEditableTarget(event.target)) return
-      if (overlayOpen()) return
       const step = STEP_KEYS.find((candidate) => candidate.key === event.key)
       if (step === undefined) return
       const at = RING.findIndex((candidate) => candidate.path === path)
@@ -467,10 +458,9 @@ function useRouteStep(enabled: boolean, path: string): void {
       const target = RING[at + step.delta]
       if (target === undefined) return
       go(target.path)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [enabled, path])
+    },
+    { withModifiers: true, repeats: true },
+  )
 }
 
 /* ---- server presence ----------------------------------------------------------------- */
@@ -1420,33 +1410,33 @@ export function App() {
     })
   }, [])
 
-  useEffect(() => {
-    if (!chrome) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        setPalette((open) => !open)
-        return
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key === '.') {
-        /* The rail is under the layer, so the key is the layer's (UX-014). */
-        if (overlayOpen()) return
-        event.preventDefault()
-        toggleRail()
-        return
-      }
-      /* `?` IS THE ONLY UNMODIFIED KEY THE SHELL TAKES, and it yields to typing and to an open
-         layer. A question mark is a legitimate character in a box name, a card name and a
-         search — `keys.ts` is the one place that judgement is made. Escape is not handled here:
-         every layer takes its own from the kit's one stack (kit/overlay.tsx). */
-      if (event.key === '?' && !event.repeat && !isEditableTarget(event.target) && !overlayOpen()) {
-        event.preventDefault()
-        setKeysOpen(true)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [chrome, toggleRail])
+  /* ⌘K OPENS AND CLOSES THE PALETTE, its own layer, from anywhere, a field included. */
+  useScreenKeys(
+    (event) => {
+      if (!chrome || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      event.preventDefault()
+      setPalette((open) => !open)
+    },
+    { withModifiers: true, inFields: true, underLayers: true, repeats: true },
+  )
+  /* ⌘. folds the rail. The rail is under a layer, so under one the key is the layer's (UX-014). */
+  useScreenKeys(
+    (event) => {
+      if (!chrome || !(event.metaKey || event.ctrlKey) || event.key !== '.') return
+      event.preventDefault()
+      toggleRail()
+    },
+    { withModifiers: true, inFields: true, repeats: true },
+  )
+  /* `?` IS THE ONLY UNMODIFIED KEY THE SHELL TAKES, and it yields to typing and to an open
+     layer. A question mark is a legitimate character in a box name, a card name and a
+     search — `keys.ts` is the one place that judgement is made. Escape is not handled here:
+     every layer takes its own from the kit's one stack (kit/overlay.tsx). */
+  useScreenKeys((event) => {
+    if (!chrome || event.key !== '?') return
+    event.preventDefault()
+    setKeysOpen(true)
+  })
 
   const commands = useMemo<Command[]>(() => {
     /* EVERY SCREEN, THE OFF-NAV ONES INCLUDED (UX-003). The Fulfiller's opens in its own tab,
