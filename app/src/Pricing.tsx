@@ -649,9 +649,9 @@ function byValue(a: PricingSku, b: PricingSku): number {
 
 /** THE ORDER IS TAKEN ONCE, ON ARRIVAL (D313, D181). A price typed on a row may give it a flag,
  *  and the chip appears on the row; the row does not move under the hand. The next load re-ranks. */
-type Arrival = { key: object; needs: ReadonlySet<string>; order: ReadonlyMap<string, number> }
+type Arrival = { key: string; needs: ReadonlySet<string>; order: ReadonlyMap<string, number> }
 
-function takeArrival(key: object, rows: readonly PricingSku[]): Arrival {
+function takeArrival(key: string, rows: readonly PricingSku[]): Arrival {
   const needs = new Set<string>()
   const flagged: PricingSku[] = []
   const rest: PricingSku[] = []
@@ -892,6 +892,8 @@ export function Pricing() {
   /** Which runs the worklist is over; EMPTY means "whatever still has work in it" (D86, D156). */
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(runsInHash()))
   const [work, setWork] = useState<PricingWorklist | null>(null)
+  /** WHICH LOAD THE ROWS ARE FROM. Only `load` moves it, never a write's re-read, so what is taken once per load keys on it. */
+  const [landed, setLanded] = useState(0)
   /** SKU -> presets read again since `work` was loaded (`rereadTicks`): the server's figures at the floor in force. */
   const [repriced, setRepriced] = useState<ReadonlyMap<string, PricingSku['presets']> | null>(null)
   /** THE MARKDOWN STAMP ON THE HASH, and the table it names (D103). Null is the one list, which reads no
@@ -1111,6 +1113,7 @@ export function Pricing() {
       const table = markdown === null ? newestTable : readTable
       if (reads !== null) setMarkdowns(reads.markdowns)
       setWork(answer)
+      setLanded(mine)
       setRepriced(null)
       setSheet(table)
       setBook(held.corpus)
@@ -1156,8 +1159,7 @@ export function Pricing() {
     if ((readView && kind !== 'other') || (kind !== 'tick' && kind !== 'other')) return
     const walk = loadWalk.current
     const fresh = await getPricingWorklist([...picked].sort())
-    /* THE PRESETS LIE OVER THE ROWS AND NOT IN THE WORKLIST: a new worklist re-takes the arrival order and the stored holds, and rows
-       would move (D313). Nothing is laid where no figure differs, or over a newer load. */
+    /* THE FRESH PRESETS LIE OVER THE ROWS. Nothing is laid where no figure differs, or over a newer load. */
     const drawnNow = new Map(latestRows.current.map((one) => [one.sku, one.presets]))
     const presetsMoved = fresh.skus.some((one) => drawnNow.has(one.sku) && JSON.stringify(drawnNow.get(one.sku)) !== JSON.stringify(one.presets))
     if (presetsMoved && walk === loadWalk.current) setRepriced(new Map(fresh.skus.map((one) => [one.sku, one.presets])))
@@ -1165,7 +1167,8 @@ export function Pricing() {
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
     const tickMoved = (one: LiveListing) => ticked.has(one.sku) && ticked.get(one.sku) !== one.ticked
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
-    /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS: a new object would re-run what is read once per load (the stored holds, D313). */
+    /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival order nor the stored holds, which key
+       on the load (`loadKey`), so no row moves (D313). */
     setWork((held) => {
       if (held === null) return held
       const ticks = held.live !== undefined && held.live.some(tickMoved)
@@ -1636,14 +1639,17 @@ export function Pricing() {
     [readView, answerFor, listed],
   )
 
+  /* The load, and the read opened by its stamp: a stamp on the hash swaps the rows before its own load lands. */
+  const loadKey = `${landed}:${stamp ?? ''}`
+
   /* THE ARRIVAL ORDER, TAKEN ONCE PER LOAD. It orders the new copies; a live listing sits in the
      group the server put it in. */
   const [arrival, setArrival] = useState<Arrival | null>(null)
   useEffect(() => {
     if (table === null || book === null) return
-    if (arrival !== null && arrival.key === table) return
-    setArrival(takeArrival(table, partitioned.filter((row) => !listed.has(row.sku))))
-  }, [table, book, arrival, partitioned, listed])
+    if (arrival !== null && arrival.key === loadKey) return
+    setArrival(takeArrival(loadKey, partitioned.filter((row) => !listed.has(row.sku))))
+  }, [table, loadKey, book, arrival, partitioned, listed])
 
   /** THE PAIRS THE LIVE TAB WOULD SEND, and nothing else. A price written ON THIS VISIT (typed,
    *  a preset, or "Mark down") that is not the price the read showed. And a price stored on an
@@ -1754,7 +1760,7 @@ export function Pricing() {
   const storedHolds = useMemo(
     () => new Set(book === null ? [] : partitioned.filter((row) => isWithheld(answerFor(row))).map((row) => row.sku)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load: a later write is not a stored hold
-    [table, book === null],
+    [loadKey, book === null],
   )
   /* A RELEASE DROPS ITS ROW FROM THEM, so a hold taken again this visit keeps the row where it is. */
   const [released, setReleased] = useState<{ of: ReadonlySet<string>; skus: ReadonlySet<string> }>({ of: new Set(), skus: new Set() })
