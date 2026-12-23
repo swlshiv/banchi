@@ -102,6 +102,7 @@
                                            (D227)
     GET    /pipeline/products/<sku>/realized   what this seller got for that product against the
                                            archived market on each sale date. Read-only (DEBT70)
+    POST   /pipeline/runs/<name>/collect   save a sent run's answers. One child, sends nothing
     POST   /pipeline/runs/<name>/<step>    join | emit | reconcile. Free, run in the request
     GET    /pipeline/markdowns             every stale-listing markdown, newest first (D100)
     POST   /pipeline/markdowns             which live listings are not selling, and what each
@@ -766,6 +767,8 @@ _PRODUCT_REALIZED_RE = re.compile(r"^/pipeline/products/([A-Za-z0-9._-]+)/realiz
 # three above and the same remedy: `scope` is `[a-z]+`, so `_RUN_STEP_RE` would answer it
 # `no_such_step` if this were declared after it. GET only — it presses nothing.
 _RUN_SCOPE_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/scope$")
+# A collect of a sent run, before `_RUN_STEP_RE` for the same reason: `collect` is `[a-z]+` too.
+_RUN_COLLECT_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/collect$")
 _RUN_STEP_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/([a-z]+)$")
 
 # The stale-listing markdown (D100). A stamp is `YYYYMMDD-HHMMSS` and nothing else mints one,
@@ -17692,6 +17695,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.OK,
                     pipeline_routes.do_run_match(match.group(1), self._body()),
                 )
+            match = _RUN_COLLECT_RE.match(path)
+            if match:
+                status, body = pipeline_routes.do_run_collect(match.group(1), self._body())
+                return self._json(status, body)
             match = _RUN_STEP_RE.match(path)
             if match:
                 return self._json(

@@ -1122,6 +1122,44 @@ def _needed_games(
     )
 
 
+# The status `current_claims` gives a record whose card changed game after it was read.
+GAME_CHANGED = "game_changed"
+
+
+def current_claims(payload: Dict[str, Any], inventory: master.Inventory, *, by_key: bool = True) -> Dict[str, Any]:
+    """The run's payload with each card's claims as the card makes them NOW: finish, set hint and rarity.
+
+    A card is followed by the `cid` its record holds, or read at the record's key where it holds none.
+    `by_key=False` reads no key, for a caller that did not realign the payload first. A card the store
+    no longer has keeps the record. A card whose GAME changed after it was read loses its answer, so it
+    goes to Review and is never joined as the old game.
+    """
+    cards: Dict[str, Any] = {}
+    for key, record in (payload.get("cards") or {}).items():
+        if record.get("cid"):
+            found = inventory.cards.where(cid=record["cid"])
+            held = found[0] if found else None
+        else:
+            held = inventory.cards.get(key) if by_key else None
+        if held is None:
+            cards[key] = record
+            continue
+        finish = held.metadata_finish
+        if finish is None and record.get("variant_from_flag"):
+            finish = record.get("metadata_finish")  # `--variant` filled it, and no card holds it
+        now = {**record, "metadata_finish": finish, "set_hint": held.set_hint, "rarity_claim": held.rarity_claim}
+        changed = "game" in record and (record["game"] or games.DEFAULT_GAME) != (held.game or games.DEFAULT_GAME)
+        if changed and record.get("identification"):
+            now.update(
+                game=held.game,
+                identification=None,
+                status=GAME_CHANGED,
+                error="the game on this card was changed after it was read, so that answer is not used",
+            )
+        cards[key] = now
+    return {**payload, "cards": cards}
+
+
 def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
     """game -> position labels, for every card this run will hand to a catalog.
 
@@ -1140,6 +1178,7 @@ def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
     if not run.store_backed:  # a store-read payload is at today's slots by construction
         payload = realign(payload, inventory, run)[0]
         refuse_reallocated(payload, inventory, run)
+        payload = current_claims(payload, inventory)
     return _needed_games(payload.get("cards") or {}, inventory)
 
 
@@ -1172,7 +1211,7 @@ def _refuse_uncovered(
     lines.append(
         "If a card's game claim is wrong, correct it on #/inventory: open the card and "
         "press Correct claims, then pick the Game, or Set claims on the box operations "
-        "panel for many cards at once. Then join again."
+        "panel for many cards at once. Then join again: a card whose game changed goes to Review."
     )
     lines.append("Nothing was joined, nothing was written, and no queue was touched.")
     raise runs.RunError("\n".join(lines))
@@ -2183,6 +2222,7 @@ def load(
     # every read below at this run's keys assumes the box is this run's drawer.
     if not run.store_backed:
         refuse_reallocated(payload, snapshot.inventory, run)
+        payload = current_claims(payload, snapshot.inventory)
     return _resolve(
         run,
         payload,
@@ -2527,11 +2567,9 @@ def _resolve(
         # something has to branch on it before the card is built. Three sources in order:
         # what the run recorded, then the live record, then Pokemon.
         #
-        # THE STORE IS THE SECOND SOURCE AND NOT THE FIRST, deliberately. A run is a
-        # measurement of what the sidecars said when identify ran; the record is what the
-        # card says now. Where they differ the run's own copy is the one that explains what
-        # was submitted — the same reason `set_hint` comes off the run. The record covers the
-        # case where the run's payload predates this field.
+        # THE STORE IS THE SECOND SOURCE HERE because `current_claims` already compared the two: a
+        # record that reaches this line with an answer names the game the card was read as and still is.
+        # The card covers a payload that predates this field.
         #
         # RESOLVED ABOVE THE FAILURE BRANCHES, not merely above the card build, since the
         # pooled ruling reached the reports: a pre-join failure's line needs the game to
@@ -2655,9 +2693,7 @@ def _resolve(
                 # STRING NOBODY REGISTERED IS CARRIED THROUGH UNCHANGED, not coerced:
                 # `join.lookup_for` refuses it by name.
                 game=game,
-                # D23's stack claim, off the run record alone — no store fallback, the
-                # same posture as `set_hint` and `metadata_finish` two arguments up: the
-                # run is the record of what the sidecars claimed when identify ran.
+                # D23's stack claim, off the payload, which `current_claims` filled from the card.
                 rarity_claim=_rarity_claim(record.get("rarity_claim")),
                 confidence=identification.get("confidence"),
                 second_look=_second_look(record.get("second_look")),

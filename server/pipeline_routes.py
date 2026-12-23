@@ -1160,16 +1160,42 @@ def _claim_conflict(captures: Sequence["sidecar.Capture"], snapshot=None) -> Opt
         # A live claim that will not parse is not "no conflict": the write's own check refuses,
         # and the press is told so now, in the same refusal shape a held card gets.
         raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None
-    if not live:
-        return None
-    overlap = held.overlap(_send_keys(captures))
+    keys = _send_keys(captures)
+    overlap = held.overlap(keys) if live else []
     if not overlap:
-        return None
+        return _starting_conflict(keys)
     return {
         "cards": sum(len(shared) for _, shared in overlap),
         "receipts": [sub.receipt for sub, _ in overlap],
         "runs": [sub.run for sub, _ in overlap if sub.run],
         "sentence": claims.conflict_sentence(overlap),
+    }
+
+
+def _starting_conflict(keys: Sequence[str]) -> Optional[dict]:
+    """The same answer for a read that has started and not yet written its claim: its child hashes and
+    reads before it claims. The run's manifest holds what the press named until `submitted` is written."""
+    root = files.runs_dir()
+    if not root.is_dir():
+        return None
+    wanted = set(keys)
+    cards: Set[str] = set()
+    runs_held: List[str] = []
+    for directory in root.iterdir():
+        manifest = _manifest(directory)
+        if "submitted" in manifest or not wanted.intersection(manifest.get("pressed") or ()):
+            continue
+        if _live_pid(directory) is None:
+            continue
+        cards |= wanted.intersection(manifest["pressed"])
+        runs_held.append(directory.name)
+    if not cards:
+        return None
+    return {
+        "cards": len(cards),
+        "receipts": [],
+        "runs": runs_held,
+        "sentence": f"{len(cards)} of these cards {'is' if len(cards) == 1 else 'are'} in a read that is starting",
     }
 
 
@@ -2227,7 +2253,7 @@ def _spawn(send: Send, captures) -> dict:
         capture_dir=str(roots[0]) if len(roots) == 1 else None,
         scope=_scope_for_send(captures),
         selection=send.selection.describe(),
-        started_by="app",
+        pressed=_send_keys(captures),
         flags_from_app=send.flags,
     )
 
@@ -2235,29 +2261,46 @@ def _spawn(send: Send, captures) -> dict:
         [str(BANCHI), "identify", *send.selection.flags(), "--run-dir", str(run.directory)]
         + send.flags
     )
-    console = run.directory / CONSOLE
     try:
-        with open(console, "ab", buffering=0) as log:
-            log.write(f"$ {' '.join(argv)}\n".encode("utf-8"))
-            child = subprocess.Popen(  # noqa: S603
-                argv,
-                cwd=str(REPO_ROOT),
-                env=_env(),
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                # DETACHED, and this is the whole reason a run survives a restart of this
-                # server: a child in the server's own process group dies with it, and a
-                # Batch job killed halfway is paid for and not collected.
-                start_new_session=True,
-            )
+        child = _start_child(run.directory, argv)
     except OSError as exc:
         files.log_cause('identify spawn', exc)
+        run.set(started_by="app", failed_reason=f"The read could not be started because {files.plain_cause(exc)}.")
         raise PipelineRefusal(
             HTTPStatus.INTERNAL_SERVER_ERROR,
             "spawn_failed",
             f"Could not start the identify run for {send.selection.sentence()} because {files.plain_cause(exc)}. Try again, and if it repeats, restart the app on the Mac.",
         ) from None
+    # WRITTEN ONCE THE CHILD IS HELD: an app run with no child and no batch reads as failed.
+    run.set(started_by="app")
+    return {
+        "run": run.directory.name,
+        "path": str(run.directory),
+        "pid": child.pid,
+        "selection": send.selection.describe(),
+        "scope": _scope_for_send(captures),
+        "cards": len(captures),
+        "argv": argv,
+    }
+
+
+def _start_child(run_dir: Path, argv: List[str]) -> subprocess.Popen:
+    """Start one detached child of this run, and hold its handle and its marker. Raises `OSError`."""
+    console = run_dir / CONSOLE
+    with open(console, "ab", buffering=0) as log:
+        log.write(f"$ {' '.join(argv)}\n".encode("utf-8"))
+        child = subprocess.Popen(  # noqa: S603
+            argv,
+            cwd=str(REPO_ROOT),
+            env=_env(),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            # DETACHED, and this is the whole reason a run survives a restart of this
+            # server: a child in the server's own process group dies with it, and a
+            # Batch job killed halfway is paid for and not collected.
+            start_new_session=True,
+        )
     # THE HANDLE FIRST, THE MARKER SECOND. `_live_pid` reads the handle for a run this server
     # owns, so a poll landing between the two still reads the run as live; the reverse order
     # leaves a window in which the marker names a pid the table has never heard of and the run
@@ -2269,17 +2312,60 @@ def _spawn(send: Send, captures) -> dict:
     # it to go on while the child lives. `_live_pid` still only ever READS it: it is the
     # 4s-polled path, and cases 1 and 2 never open it. A child that exits before this line
     # runs leaves a marker naming a dead pid, which `_live_pid`'s signal-0 probe reads honestly.
-    _remember_child(run.directory, child)
-    (run.directory / PID_FILE).write_text(f"{child.pid}\n")
-    return {
-        "run": run.directory.name,
-        "path": str(run.directory),
+    _remember_child(run_dir, child)
+    (run_dir / PID_FILE).write_text(f"{child.pid}\n")
+    return child
+
+
+# One press at a time between the check that no read holds these cards and the child that does.
+_PRESS_LOCK = threading.Lock()
+
+
+def do_run_collect(name: str, payload: dict) -> Tuple[HTTPStatus, dict]:
+    """`POST /pipeline/runs/<name>/collect` — save the answers of a run whose batch was sent and never
+    collected. One child, `identify --run-dir` with no cards: it sends nothing and spends nothing."""
+    if payload.get("confirm") is not True:
+        raise PipelineRefusal(
+            HTTPStatus.BAD_REQUEST, "confirm_required", "Collecting needs your confirmation. It sends nothing new."
+        )
+    directory = _open_run(name)
+    with _PRESS_LOCK:
+        manifest = _manifest(directory)
+        if _live_pid(directory) is not None:
+            raise PipelineRefusal(HTTPStatus.CONFLICT, "run_still_running", "This run is still going. Watch it here.")
+        if not _collectable(manifest):
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "nothing_to_collect",
+                "This run has no sent cards waiting to be saved. Reload the page.",
+            )
+        if _answers_expired(manifest):
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "answers_expired",
+                f"These cards were sent more than {ANSWERS_KEPT_DAYS} days ago, and the answers are no longer kept.",
+            )
+        argv = [str(BANCHI), "identify", "--run-dir", str(directory)]
+        try:
+            child = _start_child(directory, argv)
+        except OSError as exc:
+            files.log_cause('identify collect spawn', exc)
+            raise PipelineRefusal(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                "spawn_failed",
+                f"Could not start collecting because {files.plain_cause(exc)}. Try again, and if it repeats, restart the app on the Mac.",
+            ) from None
+        run_files.open_run(directory).set(collect_started=clock.now_iso())
+    started = {
+        "run": directory.name,
+        "path": str(directory),
         "pid": child.pid,
-        "selection": send.selection.describe(),
-        "scope": _scope_for_send(captures),
-        "cards": len(captures),
+        "selection": manifest.get("selection"),
+        "scope": manifest.get("scope"),
+        "cards": len(manifest.get("submitted") or []),
         "argv": argv,
     }
+    return HTTPStatus.ACCEPTED, {"started": [started], "failed": []}
 
 
 def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
@@ -2333,17 +2419,18 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     # against another press; this one can be beaten by a press landing between the read and the
     # spawn, and its job is to answer the ordinary double-click AT THE PRESS with a sentence
     # instead of with a dead run on the screen.
-    conflict = _claim_conflict(captures)
-    if conflict is not None:
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "cards_already_claimed",
-            conflict["sentence"]
-            + ". Two live batches over one card is two invoices for one answer. Watch that "
-            "run, or release its claim on this screen if its holder is gone. Nothing in this "
-            "send was started.",
-        )
-    return HTTPStatus.ACCEPTED, {"started": [_spawn(send, captures)], "failed": []}
+    with _PRESS_LOCK:
+        conflict = _claim_conflict(captures)
+        if conflict is not None:
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "cards_already_claimed",
+                conflict["sentence"]
+                + ". Two live batches over one card is two invoices for one answer. Watch that "
+                "run, or release its claim on this screen if its holder is gone. Nothing in this "
+                "send was started.",
+            )
+        return HTTPStatus.ACCEPTED, {"started": [_spawn(send, captures)], "failed": []}
 
 
 # --------------------------------------------------------------------------- reading runs
@@ -2487,8 +2574,11 @@ def _phase(manifest: dict, live: bool) -> str:
     # (`identifications.json`) or live (the store's own `Card` rows), so `joined` is checked
     # first: a run that reached `join` skipped `collected` legitimately and must not be read
     # as "not started".
-    if not (manifest.get("collected") or manifest.get("joined")):
-        return "identify" if manifest.get("batch_ids") else "ready"
+    # A RESCUE RUN HOLDS ITS SOURCE'S ANSWERS AND NO ACTS OF ITS OWN: it is read, and waits for its match.
+    if not (manifest.get("collected") or manifest.get("joined") or manifest.get(cmd_rescue.RESCUED_FROM)):
+        if manifest.get("batch_ids"):
+            return "identify"
+        return "failed" if _died_unsent(manifest) else "ready"
     if not manifest.get("joined"):
         return "join"
     # A RECORD NAMING NOTHING IS NOT AN EMIT. Truthiness of the dict was the test, and
@@ -2503,6 +2593,53 @@ def _phase(manifest: dict, live: bool) -> str:
     if not manifest.get("reconciled"):
         return "reconcile"
     return "done"
+
+
+# How long the service keeps a batch's answers, in days.
+ANSWERS_KEPT_DAYS = 29
+
+
+def _died_unsent(manifest: dict) -> bool:
+    """For a run with no batch and no child: whether it ended having sent nothing. Its own process
+    recorded why, or the app started it and no send began. An unconfirmed send is never this."""
+    if manifest.get("unconfirmed"):
+        return False
+    if manifest.get("failed_reason"):
+        return True
+    return manifest.get("started_by") == "app" and not manifest.get("sent_games")
+
+
+def _send_unsure(manifest: dict) -> bool:
+    """For a run with no batch and no child: a send began, and nothing recorded how it ended."""
+    return bool(
+        manifest.get("sent_games") and not manifest.get("batch_ids") and not manifest.get("collected")
+        and not manifest.get("joined") and not manifest.get("failed_reason")
+        and not manifest.get(cmd_rescue.RESCUED_FROM)
+    )
+
+
+def _collectable(manifest: dict) -> bool:
+    """A run with a sent batch whose answers are not saved."""
+    return bool(
+        not manifest.get("collected") and not manifest.get("joined")
+        and run_files.out_ids(manifest.get("batch_ids") or [], manifest)
+    )
+
+
+def _answers_expired(manifest: dict) -> bool:
+    try:
+        sent = datetime.fromisoformat(str(manifest.get("created_at")))
+        return datetime.now(timezone.utc) - sent > timedelta(days=ANSWERS_KEPT_DAYS)
+    except (TypeError, ValueError):
+        return False  # no time on record: unknown is not expired
+
+
+def _unsent(manifest: dict) -> Optional[int]:
+    """How many of this run's cards no batch holds, or None where the run did not record it."""
+    if not isinstance(manifest.get("batched"), int):
+        return None
+    left = len(manifest.get("submitted") or []) - manifest["batched"] - len(manifest.get("unconfirmed") or [])
+    return max(left, 0)
 
 
 def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
@@ -2527,6 +2664,11 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     if names is None:
         names = _box_names()
     drawer = _run_drawer(box, bid, directory.name, manifest.get("created_at"), names)
+    phase = _phase(manifest, pid is not None)
+    cut_off = pid is None and _collectable(manifest)
+    unsure = len(manifest.get("unconfirmed") or [])
+    if not unsure and phase == "ready" and _send_unsure(manifest):
+        unsure = len(manifest.get("submitted") or manifest["sent_games"])
     return {
         "run": directory.name,
         "path": str(directory),
@@ -2552,12 +2694,25 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "started_by": manifest.get("started_by"),
         "live": pid is not None,
         "pid": pid,
-        "phase": _phase(manifest, pid is not None),
+        "phase": phase,
+        # WHY A RUN THAT SENT NOTHING ENDED. A killed process recorded none.
+        "failed_reason": (
+            str(manifest.get("failed_reason") or "The read stopped before anything was sent, and it gave no reason.")
+            if phase == "failed" else None
+        ),
+        # A COLLECT: when the running one was pressed, whether the last one stopped, whether the answers
+        # are past their keeping time, and how many of the run's cards were never sent.
+        "collecting_since": manifest.get("collect_started") if pid is not None else None,
+        "collect_stopped": bool(cut_off and manifest.get("collect_started")),
+        "answers_expired": bool(cut_off and _answers_expired(manifest)),
+        "unsent": _unsent(manifest) if _collectable(manifest) else None,
+        # Whether a paid press now would read with the model that read this run.
+        "current_model": cost.is_current(manifest.get("model")),
         "batch_ids": manifest.get("batch_ids") or [],
         "collected": bool(manifest.get("collected")),
         "joined": bool(manifest.get("joined")),
         # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
-        "unconfirmed": len(manifest.get("unconfirmed") or []),
+        "unconfirmed": unsure,
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "counts": manifest.get("counts") or {},
@@ -2572,7 +2727,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # only for as long as it is the thing in the way.
         "match_problem": (
             (_read_match(directory) or {}).get("problem")
-            if _phase(manifest, pid is not None) == "join"
+            if phase == "join"
             else None
         ),
     }
@@ -2609,7 +2764,10 @@ def _usage(manifest: dict) -> dict:
     tokens_out = usage.get("output_tokens")
     if any(not isinstance(n, int) or isinstance(n, bool) for n in (tokens_in, tokens_out)):
         return usage
-    usage["cost_usd"] = cost.recorded(tokens_in, tokens_out)
+    figure = cost.recorded(tokens_in, tokens_out, manifest.get("model"))
+    if figure is None:  # read by a model with no rate here: no figure, never today's rates over it
+        return usage
+    usage["cost_usd"] = figure
     usage["cost_backfilled"] = True
     return usage
 
@@ -8880,8 +9038,13 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
             "Nothing has been identified for this run yet. Identify it first.",
         )
 
+    # A card's game and set as it claims them now. A card whose game changed is not in the fetch,
+    # unless no other card is left: then its new game's export lets the join file it in Review.
+    cards = run_resolve.current_claims({"cards": cards}, Store().read().inventory, by_key=False)["cards"]
+    counted = [r for r in cards.values() if r.get("status") != run_resolve.GAME_CHANGED] or list(cards.values())
+
     by_game: Dict[str, dict] = {}
-    for record in cards.values():
+    for record in counted:
         game = record.get("game") or game_registry.DEFAULT_GAME
         hint = (record.get("set_hint") or "").strip()
         held = by_game.setdefault(game, {"cards": 0, "hinted": 0, "hints": set()})

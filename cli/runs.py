@@ -548,6 +548,12 @@ class Run:
         return target
 
 
+def out_ids(batch_ids, manifest: dict) -> List[str]:
+    """The batches of a run's latest send. A second send into a used run starts after the older ids,
+    whose answers belong to the cards as they were then."""
+    return list(batch_ids)[int(manifest.get("batches_before") or 0):]
+
+
 def create(label: str, root: Optional[Path] = None) -> Run:
     """`runs/<YYYY-MM-DD>-<label>-<nn>`, with `nn` the next free ordinal for that day."""
     base = Path(root) if root else files.runs_dir()

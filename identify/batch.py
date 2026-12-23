@@ -40,7 +40,7 @@ MAX_REQUESTS_PER_BATCH = 1_000
 MAX_PAYLOAD_BYTES = 180 * 1024 * 1024
 
 DEFAULT_POLL_SECONDS = 15
-DEFAULT_TIMEOUT_SECONDS = 3_600  # most batches land in minutes; the API's own cap is 24h
+DEFAULT_TIMEOUT_SECONDS = 25 * 3_600  # past the API's own 24h cap: a paid batch is waited for, never given up
 
 # NAMED HERE RATHER THAN LEFT TO THE SDK'S OWN READ OF THE ENVIRONMENT, so the one place this
 # product resolves a paid credential is greppable. `_client` says why it is resolved at all.
@@ -296,6 +296,11 @@ def _chunks(items: Sequence[ImageRequest]) -> Iterator[List[ImageRequest]]:
         size += item.payload_bytes
     if current:
         yield current
+
+
+def chunk_sizes(items: Sequence[ImageRequest]) -> List[int]:
+    """How many of `items` each batch `run_batch` creates will hold, in the order it creates them."""
+    return [len(chunk) for chunk in _chunks(items)]
 
 
 def _text_of(message) -> str:
