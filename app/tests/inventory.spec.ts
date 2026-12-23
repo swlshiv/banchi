@@ -6470,7 +6470,7 @@ test('UN-14 back — the row of a record that moved offers no Mark Sold, Retire 
 /** A move back the server cannot place, on a card with thirty copies ahead of the one that moved, so its row is far
  *  down the list. The toast it leaves carries Show Card. The window is short, so the page itself can scroll. */
 async function strandedAmongMany(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 600 })
+  await setViewport(page, { width: 1440, height: 600 })
   const { cards } = await openAimed(page)
   for (let index = 1; index <= 30; index += 1) {
     cards[`7/${index}`] = inteleon({ index, box: 7, boxName: 'ME01 spares', boxTotal: 41, section: 1, sectionStart: 1, sectionEnd: 41 })
