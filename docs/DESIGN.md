@@ -758,10 +758,12 @@ add one, and do not write a rule about it either.
 **This section specified a screen that now exists, and reads as a description of it.**
 `app/src/ReviewQueue.tsx` and `app/src/ReviewQueue.css` render it at `#/review`.
 
-**WHAT WAS RE-CHECKED AGAINST THE TREE ON 2026-09-03, WHEN THE FRONT END WAS REBUILT, AND WHAT
-WAS NOT.** Re-checked and repaired: the token names this section used to quote, the reason-code
-vocabulary, the price-band citations, and the photograph's cap variable. Read as still true and NOT re-measured: every pixel figure below. All of them were taken at 1440x900 against a populated queue before the rebuild. The screen is one this checkout's empty store cannot draw (D43).
-A session that opens this screen over a real queue should re-measure them and say so here. Read every statement below as *does* and hold it against the screen: one card at a time, photo first, photo beside the choices above 900px. The sentence. The candidate rows with their keys. The human label over the machine string. A type scale that steps down with the price, and a parked row dimmed rather than merely lower. The old header said "NONE OF THIS IS BUILT" and told you to read every line as *shall*. It survived the screen by one commit. That is exactly the drift it was written to prevent, pointing the other way.
+**The pixel figures below measure an earlier layout, not this one.** An empty store cannot draw
+this screen (D43). A session that opens it over a real queue can measure it. Read every statement
+below as *does* and hold it against the screen: one card at a time, photo first, photo beside the
+choices above 900px. The sentence. The candidate rows with their keys. The human reason, with its
+code on hover. A type scale that steps down with the price, and a parked row dimmed rather than
+merely lower.
 
 **Built met a real queue at Gate B (2026-08-22), and this paragraph previously said it
 never had.** The run put real entries in both queue files. The owner answered 16 of them on this screen through the answer route. The §10.2 measurements were taken, and the gates corpus's `GateB` record holds them. What that run could *not* test is the one number called out below. Its queue was uniformly sub-threshold commons. So the price-banded type hierarchy has still never seen the mixed-value list it was designed for. The rest of this section now describes a screen that has done its job once.
@@ -772,8 +774,8 @@ stops short of what this section asks: keys are drawn on the first nine candidat
 The hardest screen in the product is also the one the owner spends hours in. So its shape is part of the design and not left to step 7.
 
 **One card at a time, photo first — with one narrow exception since D29.** A
-queue where every entry shares a reason code AND offers the same single candidate may be
-answered as a group. Gate B is the evidence D4 did not have: 16 of 53 entries, every one the same reason. Detection agreed with itself across every duplicate pair. This was one systematic fact about the rig's lighting: sixteen identical taps. Anything looser stays one card at a time, because a bulk write over cards a human has not compared is what D4 exists to prevent.
+group needs one shared reason, one candidate per card and one grade. SKUs may differ, and
+`name_disputed` never groups (D29). Gate B is the evidence D4 did not have: 16 of 53 entries, every one the same reason. Detection agreed with itself across every duplicate pair. This was one systematic fact about the rig's lighting: sixteen identical taps. Anything looser stays one card at a time, because a bulk write over cards a human has not compared is what D4 exists to prevent.
 
 **The group confirm (D29, built 2026-08-23) is this screen's one solid fill, and the fill
 rule survives it**: the fill means "exactly one thing to do". D29's eligibility (one shared reason, one candidate per card, one condition) is precisely what reduces the state to one action. So there is no second answer for the fill to be biased against. Reason chips in the rail filter the worklist. `G` opens the group offer. Enter confirms over the grid of photographs: the grid IS the confirmation. And `U` reverses the whole group.
@@ -791,7 +793,8 @@ The photograph's height cap exists precisely because everything stacks in one co
 sentence plus the first candidate must stay in view. Put the choices beside the photograph and
 the cap stops having anything to buy.
 
-**The phone keeps the single column, byte for byte.** The split is a desktop layout, and nothing below 900px is re-tuned. That is what preserves the half of the old rule that was actually about the phone. What the old sentence got wrong was treating one layout for both as free. It was being paid for by the laptop, in the currency this screen exists to spend.
+**Below 900px the card stacks in one column with its own sizing.** The split is a desktop layout.
+One layout for both is not free: the laptop pays for it, in the currency this screen exists to spend.
 
 **The height cap is REBASED, not retired.** Retiring it was the instruction, and it is refused. The cap is ONE variable that the photograph's `max-height` and the frame that reserves its space both read. *Their being the same expression is what makes D28's reservation exact*.
 Deleting the variable deletes the reservation. Its value moved from `48vh` to the height that
@@ -801,7 +804,7 @@ rebuild**. It was renamed with the sheet and is still one variable. It is re-bas
 **"As large as the viewport allows" replaced "full width at the top" on 2026-08-13, after
 building it.** Full column width is right on a phone and wrong on a laptop. A card is 63×88, so at a 656px column it draws over 900px tall. The sentence and the first candidate fall off the screen. These are the two things you are comparing the photo *against*. The first implementation instead centred the image inside a full-width panel. It drew a correct photograph beside an equal area of empty surface inside one border, and looked like a bug.
 
-So the rule is a cap on **height**, with width free to bind first. On a phone the column is narrow and the photo is genuinely full width. On a laptop the height cap keeps the sentence and a candidate visible beneath it. The number is a judgement and lives in `app/src/ReviewQueue.css` rather than here. What this section fixes is that the photo is the largest thing on the screen. What you compare it to also stays in view with it. This is a judging screen: the photograph has to be big enough to settle whether the foil matches the toggle. That is the disagreement that put the card in this queue.
+So the rule is a cap on **height**, with width free to bind first. On a phone the photo is capped at 34vh, so the answers stay above the fold (D28). On a laptop the height cap keeps the sentence and a candidate visible beneath it. The number is a judgement and lives in `app/src/ReviewQueue.css` rather than here. What this section fixes is that the photo is the largest thing on the screen. What you compare it to also stays in view with it. This is a judging screen: the photograph has to be big enough to settle whether the foil matches the toggle. That is the disagreement that put the card in this queue.
 
 **Worked expensive-first — and the sentence that used to follow this one was already false
 before the split touched it.** `store/queues.py:sort_key` gained a **starvation tier ahead of price** on 2026-08-24: an entry past `STARVATION_DAYS` outranks every priced card, oldest first. It was needed because an unpriced `no_catalog_row` has no market and sorted last *permanently*. Box 2 left 47 entries queued, counted and unreachable. `bandOf` is price-only and cannot see that
@@ -825,14 +828,16 @@ precondition rather than a pointer: **a mixed-value lot**, not merely another ru
   conflicting claims in the sentence. This is the common case.
 - *Solid fill* — there is exactly one thing to do. Pull-confirm, mark-sold.
 
-**Read that second example as the FULFILLER's mark-sold since 2026-08-30 (D57).** His is a `PullConfirm` and still carries the fill. The owner's writes on one press from a quiet row control. `#/inventory` draws no solid fill at all now that its confirm panel is gone. That is this rule satisfied rather than bent. It says where a fill MAY go, never that a screen must have one. And `#/runs` has drawn none since it existed.
+**Read that second example as the FULFILLER's mark-sold since 2026-08-30 (D57).** His is a `PullConfirm` and still carries the fill. The owner's writes on one press from a quiet row control. `#/inventory` fills the phone's `Mark Sold` bar, the Move dialog, the Manage box sheet's own presses and the empty state. This rule says where a fill MAY go, never that a screen must have one.
 
 **A screen with two answers gets no fill.** This is the rule, and it exists because every
 alternative is biased. Filling the pricier candidate teaches the queue to drift toward over-listing. That is against the whole point of `pipeline/variant.py` treating the capture toggle as a claim worth preserving. Filling the toggle's answer is defensible on D3 grounds but
 makes the fill mean two different things on two screens. Reserving it for single-action screens means that its meaning never has to be learned twice. It is why the Fulfiller's pull-confirm is the loudest thing he ever sees.
 
-**The third fill in the product is the run panel's spend button** (D33, 2026-08-24; on `#/runs` since D39). It is listed here so a later session reading the rule does not find it as an unexplained exception. `app/src/RunPanel.tsx` draws exactly one solid fill: the control
-that starts a paid identification run. **The screen around it draws none**. `Runs.css` says so in its own comment, because a box picker with thirteen chips defines a screen with more than one answer. It satisfies the rule literally rather than by argument. The button **does not exist** until the free preflight has answered. At the moment it is drawn, the card count and the estimate are on screen directly above it. The only remaining action is to spend or not to. Every other control on that panel is an outline, including all three free steps. This is because a free re-runnable step is never the only thing to do.
+**The run's spend button is a solid fill** (D33). It is in `app/src/RunsComposer.tsx`, in Review's
+runs sheet. The button **does not exist** until the free preflight has answered. At the moment it is
+drawn, the card count and the estimate are on screen directly above it. The only remaining action is
+to spend or not to. `app/src/RunPanel.tsx` fills `Fetch from TCGplayer` and the link to Pricing.
 
 **Absent, not disabled, and that distinction is the load-bearing half.** A disabled button is one attribute away from being pressable. That attribute is what a later refactor removes without noticing. An element that is not rendered has to be deliberately re-added.
 `app/tests/run-panel.spec.ts` asserts the absence rather than the disablement for exactly
@@ -851,33 +856,16 @@ sentence is drawn before the press and repeated in the receipt.
 **The panel is NOT folded, and none of the Fulfillment floors reach it.** It is an owner
 surface at the 4–16 end of the scale. This paragraph used to argue the fold on `BoxOps`' measured grounds: ~250px, reached once a box. That sits above the card detail on the screen whose question is *where is this card*. The owner overruled it. Box and run keep their buttons in place, with no click-in function. D33 carries the argument.
 
-**What replaces the fold's saving is the panel's own MEASURE, and this sentence has now been
-rewritten three times.** It first read *the ROW*: `.browse-boxrun` put the run panel and `BoxOps` side by side at `1fr 1fr` beneath the card. So the pair cost one panel's height instead of two.
-Then the pair stood in a third COLUMN beside the card, where it cost the card's column nothing at
-all. Then the BOX left that column for the walk's. It did so because the left column IS the box, and the panel was re-listing sections the walk already draws (D38).
+**`#/inventory` has no run strip.** That screen's question is *where is this card*, and a run panel
+there pushes the card's own copies down the page (D39).
 
-**Then the column itself went (2026-08-26), and the reason is the one axis none of the three
-rewrites had checked.** A grid row is as tall as its tallest cell. This panel shared row 1 with the card, while the card's own copies were row 2. So the copies began wherever the console ended: y=938 with it closed and **y=1599 with a run picked**. That left 1039px of white below the card on a 2214px page. The answer to *where is this card* was positioned by a panel about something else, at an
-unbounded height. The panel became the last row of the content column, at the full width. It drew **625px closed against 799** and **1143px open against 1461**. There was no code change, because 1024px unwraps its head, its notes and its free steps.
+**`#/runs` redirects to Review, where runs draw in a sheet** (D291).
 
-**AND THEN THE PANEL LEFT THE SCREEN (D39, 2026-08-29), WHICH IS WHERE FOUR RELOCATIONS INSIDE
-ONE ROUTE WERE ALWAYS HEADED.** The owner gave the pipeline `#/runs`. Every measurement above stands as evidence about the days it was taken, and none of it is rewritten. What it adds up to is the finding. The tallest thing this product draws was being fitted into a column whose question is *where is this card*. Each fix moved it somewhere that was better on one axis. What
-remains here is `BoxRuns`: one row saying whether anything is running over this box, and the
-control that hands a carried selection over. **It must never become two rows**, for the reason
-the whole sequence above documents.
+**Step titles take the section rank, not a second page title.** Controls sit at the kit's own
+`--bn-control-h`.
 
-**AND ON 2026-08-29 IT MOVED AGAIN, TO THE HEADER ROW, WHICH IS THIS FILE'S OWN RULE APPLIED TO
-IT (D38).** The page-chrome section above says the title "shares a line with the screen's controls
-and counts" and that "the first row of real content sits within 150px of the top of the viewport".
-A box's run state and a link to `#/runs` are a count and a control. In the content column, that line was missing this file's floor by 1014-1422px. Its y was set by the copy count and by whether the claims editor happened to be open. It was measured at 1164 on a six-copy card and 1572 on an eleven-copy one. In the header it is at y=62 on every card. The never-two-rows rule stops being a promise and becomes structural: on a shared line it cannot wrap without moving the whole page. So `BoxRuns.css` sets `flex-wrap: nowrap` there and says why.
-
-**One rule of this section moved with it and one did not.** `#/runs` is a route of its own. It takes the kit's page chrome like every other owner screen: `.bn-page` and `PageHeader`, with the scope and the controls on the title row. That is where the four published numbers this file used to carry went (16px, a 20px title, a one-line lede, first content inside 150px); see
-"Layout, density, and the widths this was drawn at" above for what replaced them and what that
-cost. The density paragraph below is unchanged and still describes the panel.
-
-**The density this section describes is kept and is no longer forced.** Step titles at the section rank rather than a second page title. Controls sit at the kit's own `--bn-control-h` rather than a height this screen invents. All of it was right on its own terms, and none of it was caused only by a 370px track.
-
-**Nothing folds, which is the half the owner ruled on.** No disclosure, no cap, no internal scroller. Every step head and note draws in every state. The spend button is still absent rather than disabled until its preflight has answered. What changed is reading order. `app/tests/run-panel.spec.ts` asserts the ruling as an absence: `<details>` and `<summary>` at zero inside the panel. That is the one form of it no future relocation can quietly falsify.
+**The run panel folds the run's files behind `Files`** (UX-020), and each step opens on its head.
+The spend button is still absent rather than disabled until its preflight has answered.
 
 **Reason codes: Review shows the human reason, and the code is on hover in the queue list**
 (D196). The pipeline defines named strings, and the screen labels every live one. Six come from the variant ladder in
