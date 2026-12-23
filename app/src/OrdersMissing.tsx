@@ -197,10 +197,20 @@ function hold(node: HTMLElement | null, height: number | null, as: '' | 'failed'
   node.dataset.held = as
 }
 
+/** After a failed read the walk's missing group scrolls in the room left, and `Orders.css` never makes that room less
+ *  than its heading and first card. Measured, since a card's height follows its words. A folded group keeps the last. */
+function floorFirstCard(column: HTMLElement): void {
+  const group = column.querySelector<HTMLElement>(':scope > .orders-missing')
+  const card = group?.querySelector<HTMLElement>('.orders-missing-card')
+  if (!group || !card || card.getClientRects().length === 0) return
+  const end = card.getBoundingClientRect().bottom - group.getBoundingClientRect().top + group.scrollTop
+  group.style.setProperty('--orders-missing-first', `${Math.ceil(end)}px`)
+}
+
 /** A SALE MOVES NOTHING (D313). A card a sale makes missing joins the end of the walk list, and the buyer list
  *  stands under the walk, so the walk column keeps the height it had and scrolls in place. A FAILED READ MOVES NOTHING
  *  EITHER: the walk column and the card column keep at least the height of the plan they drew, until a read lands (the
- *  walk column grows only to show the failure notice whole). A first read that fails has no such frame. A class for
+ *  walk column grows only to show the failure notice and the first missing card whole). A first read that fails has no such frame. A class for
  *  `getSnapshotBeforeUpdate`, which reads the height before the change is drawn. */
 export class HoldWalkHeight extends Component<HoldProps> {
   /** The cards that arrived by a sale. The column stays held while one of them is still listed. */
@@ -219,6 +229,8 @@ export class HoldWalkHeight extends Component<HoldProps> {
         hold(column, heights.column, 'failed')
         hold(this.props.beside.current, heights.beside)
       }
+      /* On every update while held: a second failed buyer brings other cards. */
+      if (column.dataset.held === 'failed') floorFirstCard(column)
       return
     }
     if (before.failed) {
