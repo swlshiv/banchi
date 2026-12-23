@@ -20,13 +20,12 @@
 # the codes track handles real cards" come due. Re-enabled 2026-08-23 with the narrowing
 # below.
 #
-# THE NARROWED CODE RULE. The printed layout is four hyphen-separated uppercase
-# alphanumeric groups of length three, four, three, three (described in words here, and
-# assembled from parts below, so this file's own diff never matches the commit-time
-# pattern). A candidate with that shape blocks only when ALL of these hold:
+# THE NARROWED CODE RULE. The shapes are scripts/githooks/code_layout.py, the one pattern the
+# commit hook reads too. This hook asks for its `narrow` form, so a match blocks only when
+# ALL of these hold:
 #
-#   - it stands alone: not flanked by another letter, digit or hyphen, so a window inside
-#     a longer hyphen chain or a token glued into an identifier never fires;
+#   - it stands alone: not flanked by another letter, digit, hyphen or dash, so a window
+#     inside a longer chain or a token glued into an identifier never fires;
 #   - it mixes letters AND digits, so a letters-only alphabet-walk prose example and a
 #     phone-shaped digits-only run both pass;
 #   - no group is one character repeated, so the all-X layout placeholder and its
@@ -44,10 +43,9 @@
 # digits, no repeated group, standing alone — which the guard cannot tell from a live
 # code and is SUPPOSED to block; the message names the placeholder convention that
 # passes. FALSE-NEGATIVE BUDGET: roughly 2% of real codes (letters-only, or carrying an
-# all-same group, under a uniform-alphabet estimate) pass this hook and are caught at
-# commit time by the pre-commit's deliberately broad twin of this rule. The pair is the
-# design: PreToolUse narrow so it is never muted, commit-time broad so nothing tracked
-# ever carries a code.
+# all-same group, under a uniform-alphabet estimate) pass this hook; the hyphen and dash
+# forms of those are caught at commit time by the pre-commit's broad form of this rule. The
+# pair is the design: PreToolUse narrow so it is never muted, commit-time broad.
 
 set -uo pipefail
 
@@ -85,28 +83,7 @@ esac
 # kept, the rest starred out) — never the full string, so a real code is not repeated
 # into stderr. Empty verdict means pass, and any failure inside python lands in the
 # `|| verdict=""` arm: fail open, per the header.
-verdict="$(printf '%s' "$payload" | python3 -c '
-import json, re, sys
-try:
-    tool_input = json.load(sys.stdin).get("tool_input", {})
-    text = tool_input.get("content", "") or tool_input.get("new_string", "")
-    if isinstance(text, str) and text:
-        g3 = "[A-Z0-9]{3}"
-        g4 = "[A-Z0-9]{4}"
-        body = "-".join((g3, g4, g3, g3))
-        shape = re.compile("(?<![A-Za-z0-9-])" + body + "(?![A-Za-z0-9-])")
-        for match in shape.finditer(text):
-            candidate = match.group(0)
-            groups = candidate.split("-")
-            if any(len(set(group)) == 1 for group in groups):
-                continue  # a group of one repeated character is a placeholder
-            if not (re.search("[0-9]", candidate) and re.search("[A-Z]", candidate)):
-                continue  # letters-only prose example, or a digits-only run
-            print(groups[0] + "-****-***-***")
-            break
-except Exception:
-    pass
-' 2>/dev/null)" || verdict=""
+verdict="$(printf '%s' "$payload" | python3 "$(dirname "$0")/githooks/code_layout.py" write 2>/dev/null)" || verdict=""
 
 if [ -n "$verdict" ]; then
   # The layout in the message is assembled at runtime so this file never carries it.
