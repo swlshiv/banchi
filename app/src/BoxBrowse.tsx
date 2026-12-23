@@ -1,4 +1,4 @@
-import { relativeDate } from './dates'
+import { sinceText, toDate } from './dates'
 import { count } from './kit/dataRules'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
@@ -670,9 +670,9 @@ function openQuestion(
   return inParked === undefined ? null : { entry: inParked, queue: 'parked' }
 }
 
+/** The day the card has waited since, the one Review says. */
 function waitingFor(firstSeen: string): string {
-  const at = Date.parse(firstSeen)
-  return Number.isNaN(at) ? 'unknown age' : relativeDate(at)
+  return toDate(firstSeen) === null ? 'unknown age' : `Since ${sinceText(firstSeen)}`
 }
 
 /** The box named on the hash — `#/inventory?box=3`, the way the home screen links here. */

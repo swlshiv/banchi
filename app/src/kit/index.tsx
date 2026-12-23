@@ -934,6 +934,7 @@ export function Retry({
   detail,
   onRetry,
   busy,
+  disabled,
   retryLabel = 'Try again',
   compact,
   className,
@@ -944,6 +945,8 @@ export function Retry({
   readonly detail?: ReactNode
   readonly onRetry: () => void
   readonly busy?: boolean
+  /** The press is off without being busy: something else holds it, and says why. */
+  readonly disabled?: boolean
   readonly retryLabel?: string
   readonly compact?: boolean
   readonly className?: string
@@ -957,7 +960,7 @@ export function Retry({
       compact={compact}
       className={['bn-retry', className].filter(Boolean).join(' ')}
       action={
-        <Button size="sm" icon="refresh" busy={busy} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+        <Button size="sm" icon="refresh" busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
           {retryLabel}
         </Button>
       }
@@ -977,19 +980,23 @@ export function FailureNotice({
   onRetry,
   busy,
   compact,
+  retryLabel,
+  className,
 }: {
   readonly failure: { readonly code: string; readonly message: string; readonly kind?: 'refusal' | 'retry' }
   readonly title?: ReactNode
   readonly onRetry?: () => void
   readonly busy?: boolean
   readonly compact?: boolean
+  readonly retryLabel?: string
+  readonly className?: string
 }) {
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} />
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} className={className} />
     )
   }
-  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} />
+  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className} />
 }
 
 /* ---- Reload ---------------------------------------------------------------------------------- */
