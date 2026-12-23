@@ -3535,8 +3535,8 @@ export function CaptureScreen() {
    *  the box, and if a section still stands at the SAME ORDINAL the operator picked, the halt
    *  offers "Keep section N"; either way it also offers "Use the last section". One of those
    *  two presses is the only way past it — there is no generic Resume for this halt (see the
-   *  `Halt` type). Never called from `doSection`: an S is the operator pressing right now, and
-   *  its own inline refusal already carries the server's sentence. */
+   *  `Halt` type). `doSection` calls it only for an S with a card pressed behind it: with none,
+   *  its own inline refusal carries the server's sentence. */
   const handleSectionMismatch = useCallback(
     async (code: string, text: string, about: AimedAt, retake: boolean, lens?: string) => {
       sectionStopRef.current = true
@@ -3674,7 +3674,8 @@ export function CaptureScreen() {
     const ahead = sectionInFlightRef.current
     const behind = sectionWaitRef.current
     const aim = aimNow()
-    const about: AimedAt = { box, bid: boxBid, section: pickedSection }
+    // A pick the box list does not show yet names no section of that list.
+    const about: AimedAt = { box, bid: boxBid, section: pickAhead() !== null ? null : pickedSection }
     const lens = lensMark()
     busyRef.current = true
     grabbingRef.current = true
@@ -3952,6 +3953,7 @@ export function CaptureScreen() {
     haltIfPickExpired,
     dropGonePick,
     notePickAhead,
+    pickAhead,
     cardNotRecorded,
     product,
     rarityClaim,
@@ -4326,8 +4328,10 @@ export function CaptureScreen() {
     // READ BEFORE THE AWAIT: the section the pick names and the box's own last section, as
     // this render already has them — a `boxRecords` update from the response below must
     // never move which section this S was ASKED to go after.
-    const priorPicked = pickedSection
-    const priorLast = lastSection
+    // While the box list lags the pick, its sections say nothing of it: the S answer's own do.
+    const lagging = pickAhead() !== null
+    const priorPicked = lagging ? null : pickedSection
+    const priorLast = lagging ? null : lastSection
     const pressed = aimNow()
     // Every card pressed before this S, its grab included: the divider is written behind them.
     const cardsAhead = applyTail.current
@@ -4370,15 +4374,20 @@ export function CaptureScreen() {
         /* THE NEW SECTION IS THE ONE DIRECTLY AFTER THE PICK, never the array's last entry any
          * more (subbox-capture.md 1.3) — that was only ever true because every S used to go at
          * the back. `?? null` because `noUncheckedIndexedAccess` is on and is right to be. */
-        const priorOrdinal = priorPicked?.section ?? spans.find((span) => span.div === aim.div)?.section
+        // A card ahead that re-keyed the box leaves the ordinals read at the press behind too.
+        const byAnswer = lagging || rekey !== null
+        const priorOrdinal = (byAnswer ? undefined : priorPicked?.section) ?? spans.find((span) => span.div === aim.div)?.section
         const opened =
           priorOrdinal === undefined
             ? (spans[spans.length - 1] ?? null)
             : (spans.find((span) => span.section === priorOrdinal + 1) ?? null)
         // THE OWNER'S HAND WAS ON A MIDDLE SECTION, NOT THE BACK OF THE BOX (Q1) — every
         // section after it moved up one ordinal, and no card number in any of them changed.
-        const renumbered =
-          priorPicked !== null && priorLast !== null && priorPicked.section < priorLast.section
+        const renumbered = byAnswer
+          ? opened !== null && opened.section < spans.length
+            ? { from: opened.section, to: spans.length - 1 }
+            : null
+          : priorPicked !== null && priorLast !== null && priorPicked.section < priorLast.section
             ? { from: priorPicked.section + 1, to: priorLast.section }
             : null
         // A new section is a fresh count: the old section's Not Now no longer applies.
@@ -4452,11 +4461,14 @@ export function CaptureScreen() {
         // can never block a good press. Every other refusal keeps the server's own words.
         const empty = err instanceof ServerError && err.code === 'section_empty'
         /* No divider is confirmed, so a card pressed behind this S is not sent: it would file in front of the
-         * divider the hand has placed. An empty section takes the card anyway, and a refused section refuses
-         * the card too, which raises its stop. */
-        if (!empty && !isSectionRefusal(err)) waiting.dropped = true
+         * divider the hand has placed. An empty section is the one refusal that takes the card anyway. */
+        if (!empty) waiting.dropped = true
         const dropsCard = waiting.dropped && pressRef.current > waiting.upTo
         const unconfirmed = dropsCard && gotNoAnswer(err)
+        // A refused section is stale for that card too, and pressing S again repeats it: the stop asks first.
+        const stopped = dropsCard && isSectionRefusal(err)
+        if (dropsCard && isSectionRefusal(err))
+          void sectionMismatchRef.current(err.code, describe(err).text, { box, bid: boxBid, section: priorPicked }, false)
         setSectionNote({
           done: false,
           place: null,
@@ -4467,9 +4479,14 @@ export function CaptureScreen() {
                 text: `${priorPicked === null && priorLast === null ? 'This section' : `Section ${(priorPicked ?? priorLast)!.section}`} is still empty. Capture a card first.`,
                 code: null,
               }
-            : unconfirmed
+            : stopped
               ? {
-                  text: 'The store did not confirm the new section, so the next card was not saved. Reload the page to check the sections, then capture that card.',
+                  text: 'No section was started, and the next card was not saved. Choose a section, press S, then capture that card.',
+                  code: null,
+                }
+              : unconfirmed
+              ? {
+                  text: 'The store did not confirm the new section, so the next card was not saved. Reload the page. Pick the new section if it is there, or press S if it is not. Then capture that card.',
                   code: null,
                 }
               : dropsCard
@@ -4486,7 +4503,7 @@ export function CaptureScreen() {
     })()
     sectionInFlightRef.current = run
     await run
-  }, [aimNow, box, boxBid, haltIfPickExpired, lastSection, notePickAhead, photoHeld, pickSection, pickedSection, refreshShotLabels, sectionPickKey, setPendingDivider])
+  }, [aimNow, box, boxBid, haltIfPickExpired, lastSection, notePickAhead, photoHeld, pickAhead, pickSection, pickedSection, refreshShotLabels, sectionPickKey, setPendingDivider])
 
   /* The seam, with both implementations behind it now. The key trigger is Gate B's; the
    * motion trigger is Gate C's, and the screen still does not know which one is armed —

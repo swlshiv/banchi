@@ -225,8 +225,8 @@ it shares their trigger primitive.
   halt's "What the server said" does.
 - `S` and a capture wait for each other, so the divider goes where it was pressed.
 - A card pressed behind an `S` that the server did not confirm is not sent, and the viewfinder
-  says to feed it again. An empty section and a section refusal are the exceptions: the server
-  judges that card itself.
+  says to feed it again. An empty section is the one exception, and takes the card. Where the
+  `S` was refused because the section had moved, the section stop goes up too.
 - `U` takes the divider back out while it is the last one and no card is behind it (UN-15,
   `DELETE /boxes/<box>/sections?div=<key>`). The tab keeps that undo across a reload. After that, the remedy is the dividers editor on
   `#/inventory`. A `resectioned` history line carries the layout it moved from.
