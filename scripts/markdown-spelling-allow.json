@@ -425,12 +425,6 @@
         "judgement"
       ]
     },
-    "docs/decisions/*-worktrees-provision-node-modules.md": {
-      "lane": "docs-sweep",
-      "SPELLING": [
-        "behaviour"
-      ]
-    },
     "docs/specs/code-cards.md": {
       "lane": "docs-sweep",
       "SPELLING": [
