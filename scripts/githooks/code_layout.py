@@ -12,19 +12,18 @@ never spelled, so that this file cannot match its own rule.
   - Joined by hyphens or dashes, in capitals: refused with no digit too, and also inside a
     longer chain.
   - Joined by spaces, in capitals: at least one word that mixes letters and digits and is not
-    a record id (one letter and a number). A number on its own does not count.
+    a name (one or two letters and a number: a record id, a set code, a file format).
   - Joined by spaces, in lowercase or mixed case: at least two words that mix letters and
-    digits, one of them more than a name (one or two letters and a number). A match whose
-    letters are all SVG path commands passes.
+    digits, one of them not a name. A match whose letters are all SVG path commands passes.
 
 In both spaced shapes a number with its unit or suffix, or a size written as two numbers
-around an x, is not a word that mixes letters and digits.
+around an x, is not a word that mixes letters and digits, and a number on its own is not one.
 
 The `narrow` form is the write hook's: the match stands alone, mixes letters and digits, and
 has no group of one repeated character, so prose about the layout stays writable.
 
 LEFT OUT ON PURPOSE, because ordinary text has the same shape: no separator at all
-(identifiers), about one code in thirty joined by spaces in capitals, and about one in five
+(identifiers), about one code in twelve joined by spaces in capitals, and about one in five
 joined by spaces in lowercase or mixed case.
 """
 
@@ -44,9 +43,7 @@ UNIT = re.compile(
     "|am|pm|ms|s|sec|min|h|hr|hrs|d|yr|st|nd|rd|th|xx|k|p|x[0-9]*)",
     re.IGNORECASE,
 )
-# One letter and a number.
-RECORD_ID = re.compile("[A-Za-z][0-9]+")
-# One or two letters and a number: a record id, or a name such as a file format.
+# One or two letters and a number: a record id, a set code, or a name such as a file format.
 NAME = re.compile("[A-Za-z]{1,2}[0-9]+")
 SVG_COMMANDS = frozenset("MmZzLlHhVvCcSsQqTtAa")
 
@@ -75,7 +72,7 @@ def _mixed_words(groups):
 
 
 def _spaced_capitals(groups):
-    return any(not RECORD_ID.fullmatch(g) for g in _mixed_words(groups))
+    return any(not NAME.fullmatch(g) for g in _mixed_words(groups))
 
 
 def _spaced_any_case(groups):
