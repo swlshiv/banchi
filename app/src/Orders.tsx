@@ -229,6 +229,8 @@ type LastCheck = {
   readonly at: number
   readonly matched: number | null
   readonly statuses: readonly string[] | null
+  /** The window asked for: absent is the ordinary one, so two different windows never compare. */
+  readonly range?: string | undefined
 }
 
 /** Whether two remembered scopes are the same question. Order-insensitive; null is its own
@@ -255,12 +257,14 @@ function readLastCheck(): LastCheck | null {
     if (typeof at !== 'number' || !Number.isFinite(at)) return null
     const matched = (parsed as { matched?: unknown }).matched
     const scope = (parsed as { statuses?: unknown }).statuses
+    const range = (parsed as { range?: unknown }).range
     return {
       at,
       matched: typeof matched === 'number' && Number.isFinite(matched) ? matched : null,
       /* A check written before D91 carries no scope. Absent reads as null — "everything" —
          which is exactly what that press asked for, so an upgrade does not invent a mismatch. */
       statuses: Array.isArray(scope) ? scope.filter((one): one is string => typeof one === 'string') : null,
+      ...(typeof range === 'string' ? { range } : {}),
     }
   } catch {
     /* Private mode, a blocked origin, a half-written value: no previous check, which the receipt
@@ -334,16 +338,22 @@ function Fig({ n, of }: { readonly n: number; readonly of: string }) {
   )
 }
 
-/** Each order a fetch or a paste could not take, by number, with why. */
-function UnreadOrders({ orders }: { readonly orders: readonly UnreadOrder[] }) {
+/** Each order a fetch or a paste could not take, by number, with why. One the store already holds
+ *  is still there as it was, so it was not updated. An order with no number is named by `reason`. */
+function UnreadOrders({ orders }: { readonly orders: readonly Omit<UnreadOrder, 'source'>[] }) {
   if (orders.length === 0) return null
   return (
     <div className="orders-paste-dropped orders-unread" role="status">
       <Icon name="alert" size={14} />
       <ul>
-        {orders.map((one) => (
-          <li key={one.number}>
-            Order <span className="bn-mono">{one.number}</span> was not stored. {one.reason}
+        {orders.map((one, at) => (
+          <li key={`${one.number} ${at}`}>
+            {one.number === '' ? null : (
+              <>
+                Order <span className="bn-mono">{one.number}</span> was not {one.held === true ? 'updated' : 'stored'}.{' '}
+              </>
+            )}
+            {one.reason}
           </li>
         ))}
       </ul>
@@ -397,7 +407,11 @@ function FetchReceipt({
         last checked {whenWord(receipt.previous.at, now)}
         {/* A comparison this press cannot honestly make says so, rather than going quiet. The
             two figures are counts of different questions and subtracting them is nonsense. */}
-        {sameScope(receipt.previous.statuses, receipt.asked) ? null : ' (different statuses)'}
+        {receipt.previous.range !== receipt.range
+          ? ' (different date range)'
+          : sameScope(receipt.previous.statuses, receipt.asked)
+            ? null
+            : ' (different statuses)'}
       </span>,
     )
   } else {
@@ -1467,7 +1481,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      the hub (`hub.busy`). Either one disables every Pull and both wells. */
   const busy = hub.busy ?? localBusy
   const [pasteNote, setPasteNote] = useState<string | null>(null)
-  const [pasteUnread, setPasteUnread] = useState<readonly UnreadOrder[]>([])
+  const [pasteUnread, setPasteUnread] = useState<readonly Omit<UnreadOrder, 'source'>[]>([])
   const [dropped, setDropped] = useState<string[]>([])
   /** The last fetch's receipt. It outlives the well it was pressed from, because the remainder
    *  it names is the reason to press again. */
@@ -1636,7 +1650,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       return
     }
     setPasteNote(null)
-    setPasteUnread([])
+    setPasteUnread(reading.refused)
     setDropped(reading.dropped)
     void (async () => {
       setBusy('ingest')
@@ -1647,7 +1661,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         setHub({ paste: '' })
         /* `wrote_nothing` is the honest answer to "did that work" for a second identical paste. */
         setPasteNote(done.summary)
-        setPasteUnread(done.unread ?? [])
+        setPasteUnread([...reading.refused, ...(done.unread ?? [])])
       } catch (err) {
         if (!live.current) return
         setFailure(noAnswerFailure(err, () => unconfirmedListRead('paste')))
@@ -1773,7 +1787,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             await paceWait(Math.max(0, pace))
             if (stopLoop.current || !live.current) break
           }
-          writeLastCheck({ at, matched: null, statuses: null })
+          writeLastCheck({ at, matched: null, statuses: null, range })
           /* A fetched batch can bring an order naming a SKU never asked about before: both reads run. */
           rereadNow()
           return
@@ -1834,7 +1848,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           /* THE COMPARISON IS ONLY DRAWN WHERE THE QUESTION DID NOT CHANGE. Two `matched` figures
              taken under different status filters are counts of different things, and subtracting
              them would put a confident "12 new" under a press that merely narrowed. */
-          const comparable = sameScope(previous?.statuses ?? null, wanted)
+          const comparable = previous?.range === range && sameScope(previous?.statuses ?? null, wanted)
           setReceipt({
             at,
             previous,
@@ -1857,7 +1871,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             unread: [...(found.unread ?? []), ...(written?.unread ?? [])],
             range,
           })
-          writeLastCheck({ at, matched, statuses: wanted })
+          writeLastCheck({ at, matched, statuses: wanted, range })
         }
         await runOne()
         if (!live.current) return
@@ -2515,7 +2529,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         storeFailed={storeFailed}
         onRereadStore={() => void rereadStore()}
         failure={failure}
-        fetchTrouble={fetchTrouble}
+        fetchTrouble={storeOpen && expired === null ? null : fetchTrouble}
         signInRefused={expired !== null}
         busy={busy}
         emptyWell={wellOf(false)}
@@ -2569,6 +2583,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
       <Sheet open={storeOpen} onClose={() => setStoreOpen(false)} title="Add Orders" icon="plus" className="orders-store-sheet">
         {wellOf(true)}
+        {/* The page behind the sheet is out of sight, so a refused press is said here. */}
+        {expired === null ? fetchTrouble : null}
         <div className="orders-signin">
           <SignInRow signIn={signIn} />
           <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
@@ -2869,6 +2885,7 @@ function syntheticCard(row: WalkRow): InventoryCard {
 function OrderPickPane({
   walk,
   owedBySku,
+  shippedBySku,
   showBuyers,
   boxes,
   sections,
@@ -2877,6 +2894,7 @@ function OrderPickPane({
   readonly boxes: readonly BoxRecord[]
   readonly walk: OrderWalk
   readonly owedBySku: ReadonlyMap<string, number>
+  readonly shippedBySku: ReadonlyMap<string, number>
   readonly showBuyers: boolean
 }) {
   const { currentRow, currentGroup, currentWhere, currentCard } = walk
@@ -2903,14 +2921,14 @@ function OrderPickPane({
       seenTakes.add(r.takeKey)
       takes.push(r.take)
     }
-    peak.current = reachablePickPeak(takes, owedBySku, walk.homedKeys, peak.current)
-  }, [walk.rows, owedBySku, walk.homedKeys])
+    peak.current = reachablePickPeak(takes, owedBySku, walk.homedKeys, peak.current, shippedBySku)
+  }, [walk.rows, owedBySku, walk.homedKeys, shippedBySku])
   const reach = peak.current
   if (currentRow === null || currentGroup === null || currentWhere === null) return null
   const where = currentWhere
   const spareOpen = walk.openSpares.has(currentRow.takeKey)
 
-  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.homedKeys)
+  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.homedKeys, shippedBySku)
   /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and never a "short" off the server's lagging figure. */
   const picked = figure.done
   const elsewhere = !picked && figure.here < figure.of
@@ -3772,8 +3790,9 @@ function PullStage({
   /* MEMOIZED ON ITS INPUTS: `OrderPickPane` derives its chip reserve from this map once per plan, so a
      fresh map every render would rerun that derivation every render. It sits above `PullStage`'s early
      returns, which a hook may not follow. */
-  const owedBySku = useMemo(() => {
+  const [owedBySku, shippedBySku] = useMemo(() => {
     const out = new Map<string, number>()
+    const shipped = new Map<string, number>()
     for (const key of shownKeys) {
       // A stood-down line owes zero on the walk (`pipeline/walkplan.py:demand`'s own filter,
       // D037) — `ResolvedLine.owed` does not know this, so it is read here off the same
@@ -3788,9 +3807,10 @@ function PullStage({
       for (const line of answers.get(key)?.lines ?? []) {
         if (closedSkus.has(line.sku)) continue
         out.set(line.sku, (out.get(line.sku) ?? 0) + line.owed)
+        if (ordersByKey.get(key)?.open === false) shipped.set(line.sku, (shipped.get(line.sku) ?? 0) + line.owed)
       }
     }
-    return out
+    return [out, shipped] as const
   }, [shownKeys, ordersByKey, answers])
   const shownWalking = useHeld(walking, walk.pending)
   const shownGroup = allGroups.find((group) => group.key === shownKey) ?? null
@@ -3799,7 +3819,10 @@ function PullStage({
   const walkedGroups = allGroups.filter(
     (group) => group.key === shownKey || shownTicked.has(group.key),
   )
-  const missing = missingCards(shownKeys, walkedGroups, answers, walkedGroups.length > 1)
+  /* "Not in boxes" is said of open orders alone (D63): a shipped order's unmarked cards are walked
+     where they are in boxes, and are never called missing. */
+  const openShownKeys = new Set([...shownKeys].filter((key) => ordersByKey.get(key)?.open === true))
+  const missing = missingCards(openShownKeys, walkedGroups, answers, walkedGroups.length > 1)
   const latePictures = useLatePictures(missing)
 
   /* THE SKIP LINK'S LANDING SPOT (interaction review, "32 tab stops"). A Tab-only pass has to
@@ -4123,7 +4146,7 @@ function PullStage({
 
   /* The strip's closing count: the copies the walked orders want that no box holds. */
   let notInBoxes = 0
-  for (const key of shownKeys) for (const line of answers.get(key)?.lines ?? []) notInBoxes += Math.max(0, line.outstanding)
+  for (const key of openShownKeys) for (const line of answers.get(key)?.lines ?? []) notInBoxes += Math.max(0, line.outstanding)
 
   /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
      moves nothing. No sections: large in the card pane (in the walk column where the pane is hidden).
@@ -4135,8 +4158,13 @@ function PullStage({
   const openBuyers = walkedGroups.filter((group) => group.orders.some((one) => shownKeys.has(one.key))).length
   const walkDone = walkedGroups.length > 0 && walkedGroups.every((group) => walkableOf(group).length === 0)
   const doneSay = walkDone ? buyerDoneSay(walkedGroups.flatMap((group) => group.orders)) : null
-  /* A walk over shipped orders alone says no to-pick count: "0 to pick" over rows to pick is untrue. */
-  const saysToPick = !(walkedGroups.length > 0 && walkedGroups.every(isShippedOnly))
+  /* A walk over shipped orders alone says no to-pick count: "0 to pick" over rows to pick is untrue.
+     Read off the walked orders, never the walked buyers: the buyer on show may walk none. */
+  const saysToPick = shownKeys.size === 0 || openShownKeys.size > 0
+  const onShipped = shippedToPick(
+    [...shownKeys].flatMap((key) => ordersByKey.get(key) ?? []),
+    answers,
+  )
 
   /* A finished walk of several buyers has no one buyer to head it, and no count worth saying. */
   const walkHead =
@@ -4146,7 +4174,7 @@ function PullStage({
           <h2 className="orders-walk-title">{countOf(openBuyers, 'buyer')}</h2>
           {saysToPick ? (
             <p className="orders-walk-sub">
-              {countOf(cardsToPull, 'card')} to pick
+              {countOf(cardsToPull, 'card')} to pick{onShipped > 0 ? `, ${onShipped} on shipped orders` : null}
             </p>
           ) : null}
         </div>
@@ -4200,11 +4228,18 @@ function PullStage({
             walk={walk}
             hideSold={hideSold}
             owedBySku={owedBySku}
+            shippedBySku={shippedBySku}
             showBuyers={walkedGroups.length > 1}
             onPick={openCardSheet}
             folded={foldedSections}
             onToggleSection={toggleSection}
           />
+          {!saysToPick && walk.plan !== null && walk.rows.length === 0 ? (
+            <p className="orders-walk-note">
+              <Icon name="info" size={14} />
+              No unmarked card on these shipped orders is in a box.
+            </p>
+          ) : null}
           {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
         </>
       )}
@@ -4273,7 +4308,7 @@ function PullStage({
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
             <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={holdsStrip} />
             {missingInPane ? <MissingCards cards={missing} late={latePictures} place="pane" /> : null}
-            <OrderPickPane walk={walk} owedBySku={owedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
+            <OrderPickPane walk={walk} owedBySku={owedBySku} shippedBySku={shippedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
           </div>
         </div>
       </div>
@@ -4283,7 +4318,7 @@ function PullStage({
         title={walk.currentRow?.take.name ?? 'The card'}
         className="orders-card-sheet"
       >
-        <OrderPickPane walk={walk} owedBySku={owedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
+        <OrderPickPane walk={walk} owedBySku={owedBySku} shippedBySku={shippedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
       </Sheet>
 
       <Sheet open={buyersOpen} onClose={() => setBuyersOpen(false)} title="Buyers" icon="list" className="orders-buyers-sheet">
@@ -4514,14 +4549,32 @@ function buyerDoneSay(orders: BuyerGroup['orders']): string {
  *  still want (`openCopiesOwed`). `short` is the copies that cannot be pulled: per line, what it owes less what is
  *  on hand (`outstanding`), so owed less short is the cards in the walk. `sold` counts every
  *  order the buyer has, open or done. */
-function figuresOf(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>): { owed: number; sold: number; short: number } {
+function figuresOf(
+  group: BuyerGroup,
+  answers: ReadonlyMap<string, ResolvedOrder>,
+): { owed: number; sold: number; short: number; shipped: number | null } {
   const owed = openCopiesOwed(group.orders)
   let short = 0
   for (const order of group.open) {
     for (const line of answers.get(order.key)?.lines ?? []) short += line.outstanding
   }
   const sold = group.orders.reduce((sum, order) => sum + order.recorded, 0)
-  return { owed, sold, short: Math.min(short, owed) }
+  /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. */
+  const walkable = walkableOf(group)
+  const mixed = group.open.length > 0 && walkable.some((order) => !order.open)
+  return { owed, sold, short: Math.min(short, owed), shipped: mixed ? shippedToPick(walkable, answers) : null }
+}
+
+/** The cards in boxes that shipped orders have not marked sold. The walk lists them beside the open
+ *  orders' picks, so they are said apart and never added to "to pick" (D63, D212). */
+function shippedToPick(orders: readonly OrderRow[], answers: ReadonlyMap<string, ResolvedOrder>): number {
+  let count = 0
+  for (const order of orders) {
+    if (order.open) continue
+    const closed = new Set(order.progress.filter((row) => row.closed_at != null).map((row) => row.sku))
+    for (const line of answers.get(order.key)?.lines ?? []) if (!closed.has(line.sku)) count += pickOf(line)
+  }
+  return count
 }
 
 /** What "Needs a look" is about, in words (UX-200, review finding 1 and 5). "1 card not in
@@ -4588,6 +4641,8 @@ function statusWords(status: Status, group: BuyerGroup, answers: ReadonlyMap<str
 
 /** The one status a buyer shows, as pill props: words, tone and icon. */
 function statusPill(status: Status, group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>) {
+  /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. */
+  if (isShippedOnly(group)) return { label: 'Shipped', tone: 'default' as const, icon: 'truck' as const }
   const label = statusWords(status, group, answers)
   const flagged = statusOrdersOf(group).flatMap((order) => (answers.get(order.key)?.lines ?? []).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
   const sealedOnly = flagged.some((reason) => reason === 'not_a_single') && !flagged.some((reason) => reason === 'sku_unseen' || reason === 'sku_unknown')
@@ -4701,6 +4756,9 @@ function OrderPanel({
             <>
               <Stat size="sm" value={figures.owed - figures.short} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
               <Stat size="sm" value={figures.short} label="not in boxes" valueClassName="bn-live-count bn-live-count-start" />
+              {figures.shipped === null ? null : (
+                <Stat size="sm" value={figures.shipped} label="on shipped orders" valueClassName="bn-live-count bn-live-count-start" />
+              )}
             </>
           )}
           <Stat size="sm" value={figures.sold} label="sold" valueClassName="bn-live-count bn-live-count-start" />
@@ -4873,7 +4931,7 @@ function OrderDetail({
             </>
           ) : (
             <>
-              <b>{owedCopies}</b> remaining
+              <b>{owedCopies}</b> {order.open ? 'remaining' : 'not marked sold'}
               {order.recorded === 0 ? null : <i>{order.recorded} already sold</i>}
             </>
           )}

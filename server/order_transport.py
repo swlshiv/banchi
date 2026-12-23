@@ -291,15 +291,18 @@ _ORDER_REFUSALS = {
     "order_response_too_large": "TCGplayer's answer for it was too large to read.",
 }
 # These may clear by themselves, so the order is still to come. A rate limit ends the detail calls
-# at once, the others at the second one, so an outage costs two waits and not a hundred.
-_NO_ANSWER = "TCGplayer did not answer for it. Fetch again later."
+# at once, the others at the third IN A ROW: an answer proves the service is up, so two bad orders
+# never end them, and an outage costs three waits and not a hundred.
 _TRANSIENT_REFUSALS = {
     "order_rate_limited": "TCGplayer asked for a slower pace. Wait a minute, then fetch again.",
-    "order_unavailable": _NO_ANSWER,
-    "order_unreachable": _NO_ANSWER,
-    "order_unexpected_response": _NO_ANSWER,
+    "order_unavailable": "TCGplayer answered with an error of its own. Fetch again later.",
+    "order_unreachable": "TCGplayer did not answer for it. Fetch again later.",
+    "order_unexpected_response": "TCGplayer answered in a way Banchi did not expect. Fetch again later.",
 }
-_TRANSIENT_LIMIT = 2
+_TRANSIENT_LIMIT = 3
+# The orders whose last detail call failed that way. The next press asks them last, so orders that
+# keep failing never stand in front of the others. In the process: a restart only forgets the order.
+_UNANSWERED: set = set()
 
 
 # ------------------------------------------------------------------- pure, socket-free bits
@@ -1017,8 +1020,9 @@ def fetch_open_orders(
     the next press because the ledger will then know these.
 
     ONE BAD ORDER NEVER TAKES THE OTHERS WITH IT. A refusal about one order names it in `unread`.
-    A refusal that may clear by itself ends the calls (`_TRANSIENT_LIMIT`) and keeps what was
-    read; with nothing read it is raised, as a session or seller-key refusal always is.
+    So does one that may clear by itself, and the calls go on. A rate limit, or `_TRANSIENT_LIMIT`
+    such failures in a row, ends them and keeps what was read. With nothing read it is raised, as a
+    session or seller-key refusal always is. An order that failed that way is asked last next time.
 
     IT NEVER SLEEPS. Fifteen pages plus a hundred details is 115 requests against the 120 a
     minute the bridge extension holds itself to. A route that slept its way through 370 would
@@ -1077,7 +1081,10 @@ def fetch_open_orders(
             fresh.append(entry)
         elif wanted is None or status in wanted:
             (fresh if was is None else held).append(entry)
-    queue = (fresh if skip_known else fresh + held)[:ceiling]
+    queue = sorted(
+        fresh if skip_known else fresh + held,
+        key=lambda entry: str(entry["orderNumber"]).casefold() in _UNANSWERED,
+    )[:ceiling]
 
     # THE SUMMARY IS PASSED IN so the detail's `createdAt`/`status` can fall back to the
     # search's `orderDate`/`orderStatus`. The two endpoints spell the same two facts
@@ -1086,10 +1093,11 @@ def fetch_open_orders(
     orders: List[Dict[str, Any]] = []
     unread: List[Dict[str, Any]] = []
     settled = set()  # read, or never readable: neither is still to come
-    failures = 0
+    failures = 0  # in a row
     stopped: Optional[FetchRefusal] = None
     for entry in queue:
         number = entry["orderNumber"]
+        folded = str(number).casefold()
         try:
             orders.append(_detail(number, cookie, entry))
         except FetchRefusal as exc:
@@ -1100,11 +1108,15 @@ def fetch_open_orders(
                     raise
                 failures += 1
                 unread.append({"orderNumber": number, "reason": reason})
+                if exc.code != "order_rate_limited":
+                    _UNANSWERED.add(folded)
                 if exc.code == "order_rate_limited" or failures >= _TRANSIENT_LIMIT:
                     stopped = exc
                     break
                 continue
             unread.append({"orderNumber": number, "reason": reason})
+        failures = 0
+        _UNANSWERED.discard(folded)
         settled.add(number)
     if stopped is not None and not orders:
         raise stopped

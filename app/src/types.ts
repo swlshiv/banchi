@@ -4095,8 +4095,9 @@ export type OrderCloseResult = {
 /** One order line a close moved. */
 export type ClosedLine = { source: string; number: string; sku: string }
 
-/** An order a fetch or an ingest could not take, and why, in a sentence for the screen. */
-export type UnreadOrder = { source: string; number: string; reason: string }
+/** An order a fetch or an ingest could not take, and why, in a sentence for the screen. `held` is
+ *  true when the store already has that order, so only its refresh failed. */
+export type UnreadOrder = { source: string; number: string; reason: string; held?: boolean }
 
 /** `POST /orders/reconcile-backlog` preview (`{preview: true}`) — `writes_nothing`, exactly as
  *  `POST /orders/fetch`'s own preview carries it. `breakdown` is grouped by the feed's own

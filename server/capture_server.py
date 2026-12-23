@@ -5759,15 +5759,20 @@ def _cross(
     return block, pairs
 
 
+def _open_order_keys(owing: Iterable[order_store.OrderRecord]) -> Set[str]:
+    """Which of `Ledger.unfulfilled`'s orders the screen draws as open: not in a terminal status (D63)."""
+    return {record.key for record in owing if not order_store.is_terminal_status(record.status)}
+
+
 def _owed_line(snapshot, moved: Dict[str, str]) -> Optional[str]:
     """How many of the moved cards open orders want, as one sentence, or None for none.
 
     `moved` is `{cid: sku}` of the cards that moved. `walkplan.demand` is the one reading of
     what open orders still owe per SKU, and a copy is fungible (D212), so the count is, per
-    SKU, the lesser of the copies moved and the copies owed. An open order is one the Orders
-    screen draws as open: owing copies and not in a terminal status."""
+    SKU, the lesser of the copies moved and the copies owed. An open order is
+    `_open_order_keys`'s."""
     ledger = snapshot.ledger
-    keys = [r.key for r in ledger.unfulfilled() if not order_store.is_terminal_status(r.status)]
+    keys = sorted(_open_order_keys(ledger.unfulfilled()))
     wanted = {w.sku: w.wanted for w in walkplan.demand(ledger, keys)}
     held: Dict[str, int] = {}
     for sku in moved.values():
@@ -14154,11 +14159,7 @@ def do_orders(images: Optional["stockimages.StockImages"] = None) -> dict:
     # An unrecognised status changes nothing: `is_terminal_status` answers `False` for it,
     # so the order stays exactly as open as `unfulfilled` alone would have made it.
     unfulfilled = ledger.unfulfilled()  # once per request (D88: one snapshot, reused)
-    open_keys = {
-        record.key
-        for record in unfulfilled
-        if not order_store.is_terminal_status(record.status)
-    }
+    open_keys = _open_order_keys(unfulfilled)
     # WHAT IS RESOLVED IS A DIFFERENT, WIDER SET AS OF 2026-09-16, AND THE OLD TERMINAL
     # EXCLUSION FROM RESOLUTION IS GONE. It existed only to stop a Canceled or
     # already-Shipped order from competing for a physical copy a live order needed — D113's
@@ -14761,8 +14762,9 @@ def do_order_ingest(payload: dict) -> dict:
     unchanged and the report says `unchanged`. A paste records no sync time either: only the
     store of a complete fetch does (`_note_order_sync`).
 
-    EACH ORDER IS STORED ON ITS OWN. One the ledger cannot hold is named in `unread`
-    (`{source, number, reason}`) and the rest are stored; `keys` names the stored ones.
+    EACH ORDER IS STORED ON ITS OWN. One that cannot be read or held is named in `unread`
+    (`{source, number, reason, held}`, `held` when the ledger already has that order) and the rest
+    are stored; `keys` names the stored ones. With none readable the post is refused.
 
     EVERY LEVEL IS ALLOWLISTED BEFORE IT IS READ. The three tuples are the PII backstop and
     their comment has the argument: an unprojected paste carrying `shippingAddress` or
@@ -14792,14 +14794,36 @@ def do_order_ingest(payload: dict) -> dict:
             f"Paste what is open.",
         )
 
-    records = [_ingest_record(at, entry) for at, entry in enumerate(raw, start=1)]
+    records: List[order_store.OrderRecord] = []
+    bad: List[Tuple[dict, BadRequest]] = []
+    for at, entry in enumerate(raw, start=1):
+        try:
+            records.append(_ingest_record(at, entry))
+        except BadRequest as exc:
+            # The PII allowlist refuses the whole post; anything else is that order's own.
+            if exc.code == "field_not_settable":
+                raise
+            bad.append((entry if isinstance(entry, dict) else {}, exc))
+    if not records:
+        raise bad[0][1]
 
     global _orders_awaiting_store
     report = order_store.IngestReport()
     stored: List[str] = []
     unread: List[dict] = []
     with Store().write() as snapshot:
+        for entry, exc in bad:
+            source, number = str(entry.get("source") or ""), str(entry.get("number") or "")
+            unread.append(
+                {
+                    "source": source,
+                    "number": number,
+                    "reason": str(exc),
+                    "held": snapshot.ledger.find(source, number) is not None,
+                }
+            )
         for record in records:
+            held = record.key in snapshot.ledger.orders
             try:
                 one = snapshot.ledger.ingest([record])
             except order_store.DuplicateOrderLine:
@@ -14810,6 +14834,7 @@ def do_order_ingest(payload: dict) -> dict:
                         "source": record.source,
                         "number": record.number,
                         "reason": "It lists the same card on two lines.",
+                        "held": held,
                     }
                 )
                 continue
@@ -14911,7 +14936,7 @@ def do_order_fetch(payload: dict) -> dict:
             -> {range, total, by_status: [{status, count, known}], writes_nothing: true}
         {"statuses": [...] | "all_statuses": true, "skip_known"?, "range"?}
             -> {orders: [...], matched, skipped_known, detailed, remaining, names: [...],
-                unread: [{source, number, reason}]}
+                unread: [{source, number, reason, held}]}
 
     The preview walks the search pages — one request per 25 orders, NO detail call — and
     counts the window by the status STRING the wire returned, verbatim; `known` beside each is
@@ -15037,9 +15062,10 @@ def do_order_fetch(payload: dict) -> dict:
         wanted_statuses = statuses
 
     ledger = Store().read().ledger
+    known = _known_orders(ledger)
     try:
         result = order_transport.fetch_open_orders(
-            wanted, statuses=wanted_statuses, known=_known_orders(ledger), skip_known=skip_known
+            wanted, statuses=wanted_statuses, known=known, skip_known=skip_known
         )
     except order_transport.FetchRefusal as exc:
         raise BadRequest(HTTPStatus.BAD_REQUEST, exc.code, exc.message) from None
@@ -15100,6 +15126,7 @@ def do_order_fetch(payload: dict) -> dict:
                 "source": ORDER_FETCH_SOURCE,
                 "number": entry["orderNumber"],
                 "reason": entry["reason"],
+                "held": str(entry["orderNumber"]).strip().casefold() in known,
             }
             for entry in result.unread
         ],
@@ -15981,7 +16008,7 @@ def do_order_close(payload: dict) -> dict:
             "closed": closed,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.
-            "still_open": len(ledger.unfulfilled()),
+            "still_open": len(_open_order_keys(ledger.unfulfilled())),
         }
 
 
@@ -16051,11 +16078,7 @@ def _reconcile_candidates(
     SORTED, so two callers computing the same predicate over the same ledger see candidates in
     the same order — the same discipline `do_orders`'s own `sequence` keeps.
     """
-    open_keys = {
-        record.key
-        for record in ledger.unfulfilled()
-        if not order_store.is_terminal_status(record.status)
-    }
+    open_keys = _open_order_keys(ledger.unfulfilled())
     out: List[order_store.OrderRecord] = []
     for key, record in sorted(ledger.orders.items()):
         if key not in open_keys:
@@ -16175,7 +16198,7 @@ def do_order_reconcile(payload: dict) -> dict:
             "lines": lines,
             "closed": closed,
             "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
-            "still_open": len(ledger.unfulfilled()),
+            "still_open": len(_open_order_keys(ledger.unfulfilled())),
         }
 
 
