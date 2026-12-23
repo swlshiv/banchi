@@ -492,7 +492,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free, server-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, about 70 s here.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, about 70 s here.
       - name: Unit tests
         run: make unit
 

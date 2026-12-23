@@ -133,8 +133,9 @@ reads first. It also journals each card move. The journal replays over any file 
 so a document fetched after a sale shows the sale.
 
 The dev server answers the same names from memory, so `VITE_DEMO=1 npm --prefix app run dev` shows
-the demo after `make demo-mirror-install`. It splits on the first ask, so restart it after a new install.
-`app/tests/unit/demo-dev-data.unit.ts` starts that command and fails when it has no data.
+the demo. It reads the installed recording. With none installed it reads the committed mirror,
+photographs included. A build never falls back. The server splits on the first ask, so restart it after a
+new install. `app/tests/unit/demo-dev-data.unit.ts` starts that command and fails when it has no data or no photograph.
 
 Measured, with the split: Home's first load is 8.32 MB decoded (it was 87.9 MB), under
 `HOME_FIRST_LOAD_BUDGET_BYTES` (8.5 MiB) in `app/tests/demo-coverage.spec.ts`. The budget sits just above

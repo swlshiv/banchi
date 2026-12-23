@@ -1,4 +1,4 @@
-// Protects: `VITE_DEMO=1 npm --prefix app run dev` serves the recorded demo, so a developer or a cloud session sees data and never an empty store.
+// Protects: `VITE_DEMO=1 npm --prefix app run dev` serves the recorded demo and its photographs, with no install step first.
 // Governs: `app/demoSplit.ts` `demoSplit` (its dev-server half), D295
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer, type AddressInfo } from 'node:net'
@@ -9,8 +9,6 @@ import { test, expect } from './unit'
 import { DEMO_DATA_DIR } from '../../src/demoShared'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-// The committed mirror, so this needs no `make demo-mirror-install` and changes nothing in the checkout.
-const MIRROR = resolve(ROOT, 'demo-assets', 'mirror', 'bundle')
 
 async function freePort(): Promise<number> {
   const probe = createServer()
@@ -33,7 +31,7 @@ test('the demo dev server answers with recorded data', async () => {
   let log = ''
   const child = spawn('npm', ['--prefix', 'app', 'run', 'dev', '--', '--port', String(port)], {
     cwd: ROOT,
-    env: { ...process.env, VITE_DEMO: '1', BANCHI_DEMO_BUNDLE: MIRROR, DEMO_BASE: '/' },
+    env: { ...process.env, VITE_DEMO: '1', DEMO_BASE: '/' },
     detached: true,
   })
   dev = child
@@ -57,7 +55,11 @@ test('the demo dev server answers with recorded data', async () => {
     expect(index[key], `the index holds no ${key}`).toBeDefined()
   }
   const recent = (await read(index['/inventory/recent']!))['/inventory/recent'] as { body: { cards: object } }
-  expect(Object.keys(recent.body.cards).length, "Home's deck has no cards").toBeGreaterThan(0)
+  const [first] = Object.keys(recent.body.cards)
+  expect(first, "Home's deck has no cards").toBeDefined()
+
+  const photo = await fetch(`${base}demo/photos/${first}.jpg`)
+  expect(photo.headers.get('content-type'), `the photograph of ${first}`).toContain('image/jpeg')
 
   const missing = await fetch(`${base}${DEMO_DATA_DIR}/no-such-file.json`)
   expect(missing.status, 'an unknown file is a 404, never the page').toBe(404)

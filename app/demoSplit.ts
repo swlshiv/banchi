@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { DECK_POOL, DEMO_DATA_DIR, canonical, historyCards, recentCards } from './src/demoShared'
@@ -10,8 +10,9 @@ import { DECK_POOL, DEMO_DATA_DIR, canonical, historyCards, recentCards } from '
  * JSON files under `demo-data/` and one index of canonical key to file, so `app/src/demoServer.ts`
  * fetches a screen's data when the screen asks and Home never waits on the whole recording.
  *
- * A build writes the files. The dev server answers the same names from memory: it splits on the
- * first ask and keeps the result, so a recording installed later needs a restart.
+ * A build writes the files from the installed recording. The dev server answers the same names from
+ * memory, and with nothing installed it reads the committed mirror, photographs included, so it needs
+ * no install step. It splits on the first ask and keeps the result, so a later install needs a restart.
  *
  * A file holds a whole route family (`/boxes`, `/pipeline/price-now`) when the family is small, and
  * one response when it is large (`/pipeline/pricing`, `/inventory`), so a first ask costs one request
@@ -26,11 +27,9 @@ const FAMILY_BYTES = 1024 * 1024
 
 type Entry = { status: number; body: unknown }
 
-/** Where the recorder's chunks are. `BANCHI_DEMO_BUNDLE` points a test at the committed mirror. */
-function bundleDir(): string {
-  const named = process.env.BANCHI_DEMO_BUNDLE
-  return named ? resolve(named) : join(dirname(fileURLToPath(import.meta.url)), 'demo', 'bundle')
-}
+const APP = dirname(fileURLToPath(import.meta.url))
+const INSTALLED = join(APP, 'demo', 'bundle')
+const MIRROR = join(APP, '..', 'demo-assets', 'mirror')
 
 /** The recording as `demo-data/` holds it: file name to JSON text, `index.json` included. */
 function splitRecording(dir: string): Map<string, string> {
@@ -83,21 +82,36 @@ export function demoSplit(): Plugin {
   return {
     name: 'demo-split',
     generateBundle() {
-      for (const [file, source] of splitRecording(bundleDir())) {
+      for (const [file, source] of splitRecording(INSTALLED)) {
         this.emitFile({ type: 'asset', fileName: `${DEMO_DATA_DIR}/${file}`, source })
       }
     },
     configureServer(server) {
+      const { base, logger } = server.config
+      const fromMirror = !existsSync(INSTALLED)
       let files: Map<string, string> | null = null
-      // Registered directly, so it answers before Vite's page fallback does.
-      server.middlewares.use(`${server.config.base}${DEMO_DATA_DIR}`, (req, res) => {
-        files ??= splitRecording(bundleDir())
+      // Registered directly, so each answers before Vite's page fallback does.
+      server.middlewares.use(`${base}${DEMO_DATA_DIR}`, (req, res) => {
+        if (files === null) {
+          files = splitRecording(fromMirror ? join(MIRROR, 'bundle') : INSTALLED)
+          if (files.size === 1) logger.warn('demo: the recording is empty, so every screen is too')
+        }
         const body = files.get((req.url ?? '').replace(/^\//, '').split('?')[0]!)
         res.statusCode = body === undefined ? 404 : 200
         res.setHeader('Content-Type', 'application/json')
         res.setHeader('Cache-Control', 'no-store')
         res.end(body ?? '{}')
       })
+      // The installed photographs are in `public/`, which Vite serves itself.
+      if (fromMirror) {
+        server.middlewares.use(`${base}demo/photos`, (req, res) => {
+          const name = /^\/(\d+\/\d+\.jpg)(?:\?|$)/.exec(req.url ?? '')?.[1]
+          const file = name === undefined ? null : join(MIRROR, 'photos', name)
+          if (file === null || !existsSync(file)) return void res.writeHead(404).end()
+          res.setHeader('Content-Type', 'image/jpeg')
+          createReadStream(file).on('error', () => res.destroy()).pipe(res)
+        })
+      }
     },
   }
 }
