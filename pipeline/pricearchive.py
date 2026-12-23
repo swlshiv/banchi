@@ -91,6 +91,11 @@ CHUNK_SKUS = 20
 # across nights: never-asked SKUs first, then the longest unasked or unread.
 CATALOG_SKUS_PER_PASS = 600
 
+# The attempt stamp of a SKU whose answer is still owed: its call was lost, or its batch was
+# answered nothing. It sorts with the never-asked SKUs, even when a range read before the loss left
+# a new bucket.
+OWED = 0
+
 # How long a SKU's own buckets are trusted fresh enough that a RESUMED SWEEP skips it
 # (D224), NEVER `pipeline/pricehistory.py:HISTORY_TTL_SECONDS` — that
 # constant is one hour, argued for a different reader with a different need (the live
@@ -646,9 +651,9 @@ def rows_from_store(
     archived productId identifies it: it is a subject that ranks by revenue in the head with the
     other sold SKUs. The head is never capped. Every other catalog SKU forms the
     tail, appended after the head (merging it before `rank_by_revenue` would let a catalog
-    SKU outrank a card the owner holds), STALEST FIRST: a SKU never asked about and with no
-    archived bucket, then by the newest of its bucket `at` across every range and its last
-    attempt in `load_attempts`, SKU as the tiebreak. NEWEST, NOT OLDEST: the archive never
+    SKU outrank a card the owner holds), STALEST FIRST: a SKU whose answer is `OWED`, or never
+    asked about and with no archived bucket, then by the newest of its bucket `at` across every
+    range and its last attempt in `load_attempts`, SKU as the tiebreak. NEWEST, NOT OLDEST: the archive never
     deletes, so a range that stopped answering keeps its old `at` for good and would pin the
     SKU to the front every night. The attempt stamp covers a SKU that answered no bucket or
     was refused: it leaves no `at`, so by buckets alone it would look never-read every night
@@ -719,8 +724,9 @@ def rows_from_store(
             attempts = load_attempts(attempts_file())
 
         def staleness(sku: str) -> Tuple[int, int, str]:
-            newest = max(max(index.get(sku, {}).values(), default=0), attempts.get(sku, 0))
-            return (1, newest, sku) if newest else (0, 0, sku)
+            asked = attempts.get(sku)
+            newest = max(max(index.get(sku, {}).values(), default=0), asked or 0)
+            return (1, newest, sku) if newest and asked != OWED else (0, 0, sku)
 
         for sku in sorted(tail, key=staleness)[:catalog_limit]:
             ranked[sku] = tail[sku]
@@ -756,8 +762,10 @@ def sweep(
     (`D231`, `rows_from_store`'s `fallback_rows` out-parameter).
     `cards` stays the PREFERRED source — this only fires for a SKU `readings_for_rows`
     could not resolve on its first attempt, and only when `fallback_rows` names a
-    different, ledger-derived row for that same SKU to try instead. A SKU with no fallback
-    row, or one whose fallback row ALSO fails to resolve, is still a refusal, named exactly
+    different, ledger-derived row for that same SKU to try instead. A refusal that is about
+    the call (`pricehistory.NETWORK_SIGNATURES`) is not the row's fault, so it is not retried
+    and stays. A retry that reads in part keeps its own refusal beside the reading.
+    A SKU with no fallback row, or one whose fallback row ALSO fails to resolve, is still a refusal, named exactly
     as it would be with no fallback at all — the retry's own reason replaces the first
     attempt's, since it is the one that actually decided the SKU's fate.
     `resolved_via_fallback` names every SKU the retry rescued, sorted, so a caller can
@@ -780,7 +788,10 @@ def sweep(
     resolved_via_fallback: List[str] = []
     if fallback_rows:
         retry_rows = {
-            sku: fallback_rows[sku] for sku in refusals if sku in fallback_rows
+            sku: fallback_rows[sku]
+            for sku, message in refusals.items()
+            if sku in fallback_rows
+            and not any(signature in message for signature in pricehistory.NETWORK_SIGNATURES)
         }
         if retry_rows:
             retry_resolved, retry_verified, _retry_tiers = resolve_by_sku(
@@ -794,7 +805,7 @@ def sweep(
                     readings[sku] = retry_readings[sku]
                     refusals.pop(sku, None)
                     resolved_via_fallback.append(sku)
-                elif sku in retry_refusals:
+                if sku in retry_refusals:
                     # The retry's own reason replaces the card row's — it is the one that
                     # decided this SKU never resolved this pass, and printing the FIRST
                     # attempt's reason once a second, different attempt has also been made
@@ -1053,7 +1064,7 @@ def attempts_file() -> Path:
 
 
 def load_attempts(path: Path) -> Dict[str, int]:
-    """`sku -> the time a pass last sent a request for it`, answered or not. A missing or
+    """`sku -> the time a pass last sent a request for it`, or `OWED`. A missing or
     unreadable file is an empty table, never an error: the worst case is a SKU asked twice."""
     try:
         asked = json.loads(path.read_text("utf-8"))["asked"]

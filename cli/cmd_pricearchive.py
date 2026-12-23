@@ -273,18 +273,14 @@ def _sweep(args, say) -> int:
             archive=current, export_rows=export_index,
         )
         all_resolved_via_ledger.extend(resolved_via_ledger)
-        # Every SKU in the chunk was sent to the market, answered or not, so each is stamped:
-        # the catalog tail orders by it (`rows_from_store`). A chunk a throttle stop never
-        # reaches is never stamped.
-        attempts.update(dict.fromkeys(chunk, int(time.time())))
-        archive_walk.save_attempts(attempts_path, attempts)
         # ONE SIGNAL, USED TWICE — whether to rewrite a 403's message and whether to treat
         # it as a throttle worth backing off for. Computed from THIS chunk's own answered
         # count too, not only earlier chunks', so a chunk that itself answers some SKUs
         # before getting others blocked is not told two different stories about the same
         # pass.
         this_chunk_answered = len(chunk) - len(refusals)
-        had_signal = answered_so_far > 0 or this_chunk_answered > 0
+        # A SKU read in part is refused too, so a bucket is its own proof the host answered.
+        had_signal = answered_so_far > 0 or this_chunk_answered > 0 or bool(buckets)
         refusals, blocked_count = archive_walk.classify_refusals(
             refusals, had_earlier_success=had_signal
         )
@@ -292,13 +288,21 @@ def _sweep(args, say) -> int:
         # host's own failure when the network refused all of it and either a call was lost or it
         # held as many products as make a degraded host (`net.PAUSE_AFTER_FAILURES`). One product
         # that keeps answering 500 is neither, however few SKUs its batch holds.
-        lost = any(message in pricehistory.LOST_CALL_MESSAGES for message in refusals.values())
+        lost = {sku for sku, why in refusals.items() if why in pricehistory.LOST_CALL_MESSAGES}
         host_down = (
             not blocked_count and not buckets and len(refusals) == len(chunk)
             and not any(map(archive_review.is_identification_refusal, refusals.values()))
             and (lost or len({verified.get(sku, sku) for sku in chunk}) >= net.PAUSE_AFTER_FAILURES)
         )
-        outage = outage or lost or host_down
+        outage = outage or bool(lost) or host_down
+        # Every SKU sent to the market is stamped, for the catalog tail's order (`rows_from_store`).
+        # One whose call was lost, or whose batch the host answered nothing, is stamped as owed
+        # instead, so the next start asks for it. A chunk a throttle stop never reaches is left
+        # alone.
+        owed = chunk if host_down else lost
+        asked_at = int(time.time())
+        attempts.update({sku: archive_walk.OWED if sku in owed else asked_at for sku in chunk})
+        archive_walk.save_attempts(attempts_path, attempts)
         throttled = throttled or blocked_count > 0
         for source in sources:
             totals[source.range]["answered"] += source.answered

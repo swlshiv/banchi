@@ -6,4 +6,4 @@
 
 **Closes when.** `#/pricing` shows the archive step's sentence when it stopped early, or the owner rules that the log is enough.
 
-**Two known limits.** A pass whose every request answers a plain 500 ends ok when no batch holds three products (`pipeline/net.py` `PAUSE_AFTER_FAILURES`), so the day's sweep is spent and nothing more is read until tomorrow. A failed refresh repeats all four refresh steps at every start of the job and skips the sweep until the refresh succeeds.
+**Two known limits.** A pass whose host answers a plain 500, even to most requests, ends ok unless a batch of three products or more is refused whole (`pipeline/net.py` `PAUSE_AFTER_FAILURES`). The day's sweep is then spent, and the saved delay can come down. A failed refresh repeats all four refresh steps at every start of the job and skips the sweep until the refresh succeeds.
