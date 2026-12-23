@@ -7692,3 +7692,121 @@ test('a search that matches only a hidden buyer says he is hidden and shows him 
   await expect(restRows(page)).toHaveCount(1)
   await expect(restRows(page)).toContainText('Bob')
 })
+
+/* A KEY PRESSED UNDER AN OPEN SHEET NEVER ACTS ON THE SCREEN BEHIND IT. The person cannot see what
+   the key would change there. The one exception is `U` while a toast on screen offers that undo. */
+
+/** The open Manage sheet, with the hand off every field, so no typing guard can answer for the sheet. */
+async function manageSheetUp(page: Page): Promise<Locator> {
+  await openManage(page, 'overview')
+  const sheet = page.locator('[data-bn-overlay="sheet"].orders-manage-sheet')
+  await expect(sheet).toBeVisible()
+  await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  expect(await page.evaluate(() => document.activeElement?.matches('input, textarea, select') ?? false)).toBe(false)
+  return sheet
+}
+
+/** The page's own "Add Orders" sheet, which stays reachable with two buyers ticked, with the focus on the sheet itself. */
+async function storeSheetUp(page: Page): Promise<Locator> {
+  await openStore(page)
+  const sheet = page.locator('[data-bn-overlay="sheet"]')
+  await expect(sheet).toBeVisible()
+  await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await sheet.focus()
+  await expect(sheet).toBeFocused()
+  return sheet
+}
+
+test('with a sheet open, the walk and buyer keys do nothing behind it', async ({ page }) => {
+  const wire = await open(page, { orders: secondBuyerPayload().payload })
+  await stubWalkPlan(page, bothPlan())
+  await startWalk(page)
+  await page.locator('.orders-index-item', { hasText: 'Nora Second' }).locator('.orders-index-tick input').check()
+  await expect(page.locator('.orders-walk-list')).toContainText('Sunrise')
+  const hero = page.locator('.browse-card .browse-hero-name')
+  await expect(hero).toHaveText('Volcanion')
+  await storeSheetUp(page)
+  const address = page.url()
+
+  await page.keyboard.press('1')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('j')
+  await afterPaint(page)
+  await expect.soft(hero, 'J moved the walk to another card behind the sheet').toHaveText('Volcanion')
+
+  await page.keyboard.press('ArrowDown')
+  await afterPaint(page)
+  expect.soft(page.url(), 'Arrow Down changed the selected buyer behind the sheet').toBe(address)
+  expect.soft(wire.filter((one) => one.path.endsWith('/orders/pull')), 'a digit sold a copy behind the sheet').toHaveLength(0)
+})
+
+test('control: once the sheet closes, J and Arrow Down act again', async ({ page }) => {
+  await open(page, { orders: secondBuyerPayload().payload })
+  await stubWalkPlan(page, bothPlan())
+  await startWalk(page)
+  await page.locator('.orders-index-item', { hasText: 'Nora Second' }).locator('.orders-index-tick input').check()
+  await expect(page.locator('.orders-walk-list')).toContainText('Sunrise')
+  const hero = page.locator('.browse-card .browse-hero-name')
+  await expect(hero).toHaveText('Volcanion')
+  const sheet = await storeSheetUp(page)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await page.getByRole('heading', { name: 'Orders' }).click()
+
+  await page.keyboard.press('j')
+  await expect(hero).not.toHaveText('Volcanion')
+  const address = page.url()
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(() => page.url()).not.toBe(address)
+})
+
+/** One sale marked from the pick card, its receipt toast on screen. */
+async function soldOne(page: Page): Promise<Wire[]> {
+  const wire = await open(page, {
+    pull: {
+      undone: false,
+      order_key: `TCGplayer:${ORDER_NUMBER}`,
+      sku: SKU,
+      newly: 1,
+      recorded: 1,
+      outstanding: 0,
+      places: [place()],
+      sales: [{ card: { place: place({ label: 'Box 3 · departed', slot: null, section: null, card: null }) } }],
+    },
+    walkPlan: walkPlanOf([walkPlanStop()]),
+  })
+  await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+  return wire
+}
+
+test('with a sheet open and no toast offering the undo, U leaves the sale standing', async ({ page }) => {
+  const wire = await soldOne(page)
+  const pulls = () => wire.filter((one) => one.path.endsWith('/orders/pull'))
+  await page.locator('.bn-toast-receipt').getByRole('button', { name: 'Dismiss' }).click()
+  await expect(page.locator('.bn-toast-receipt')).toHaveCount(0)
+  const sheet = await manageSheetUp(page)
+
+  await page.keyboard.press('u')
+  await afterPaint(page)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  expect(pulls(), 'U undid a sale out of sight, behind the sheet').toHaveLength(1)
+
+  /* Control: the same key works once the sheet is gone. */
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  await expect.poll(() => pulls().length).toBe(2)
+  expect(pulls()[1]?.body).toMatchObject({ undo: true })
+})
+
+test('with a sheet open, U takes back the sale a toast on screen still offers to undo', async ({ page }) => {
+  const wire = await soldOne(page)
+  const pulls = () => wire.filter((one) => one.path.endsWith('/orders/pull'))
+  await manageSheetUp(page)
+  await expect(page.locator('.bn-toast-receipt').getByRole('button', { name: /Undo/ })).toBeVisible()
+
+  await page.keyboard.press('u')
+  await expect.poll(() => pulls().length).toBe(2)
+  expect(pulls()[1]?.body).toMatchObject({ undo: true })
+})

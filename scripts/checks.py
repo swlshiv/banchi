@@ -391,7 +391,9 @@ CHECKS = (
                    "(`x.includes(y.toLowerCase())`) is caught too. An "
                    "eslint-disable-next-line exemption still silences a real hit, and the "
                    "same finding under `tests/` is not a finding (the tests/-exemption "
-                   "block).",
+                   "block). SCREEN_KEY_RULES too: a `keydown` listener on `window` or "
+                   "`document` is a finding in a screen, and not in `app/src/kit/` or a "
+                   "file listed as a layer's own key.",
         "needs": ("python3", "node", "app deps"),
         "writes": "",
         "commit_path": False,
