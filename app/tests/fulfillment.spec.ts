@@ -3577,9 +3577,15 @@ test('finding #1 (the delta review round, low item 7) — the sheet holds exactl
   await expect(view(page).locator('.ff-receipt'), 'the X closes the receipt panel, and no older receipt takes its place').toHaveCount(0)
   await expect(view(page).locator('.ff-done-row', { hasText: 'Charizard ex' }).getByRole('button', { name: 'Undo' })).toBeVisible()
 
+  // The focus follows the sale to its row, and not to its Undo, so a second Enter takes nothing back. Soft, so the
+  // older-receipt claim below is read in the same run.
+  await expect.soft(closed, 'the X did not leave the focus on the closed sale row').toBeFocused({ timeout: 3000 })
+
   await closed.getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByRole('button', { name: 'Iono' })).toBeVisible()
   expect(wire.at(-1)!.url, 'the reversal named the closed sale').toContain('/inventory/1/3/sold')
+  await expect(closed, 'the undone sale is still in Pulled today').toHaveCount(0)
+  await expect(view(page).locator('.ff-receipt'), 'taking the closed sale back opened an older receipt').toHaveCount(0)
 })
 
 test('the undo is still there after walking into another card', async ({ page }) => {
@@ -3703,7 +3709,10 @@ test('a queued Undo whose receipt is spent by the time it runs is skipped: no re
 test('an X pressed while an Undo waits still lets that Undo run once the sale saves', async ({ page }) => {
   const wire: Wire[] = []
   const held = gate()
-  await openList(page, wire, { holdSold: (undo, key) => (!undo && key === IONO_KEY ? held.promise : null) })
+  const reversal = gate()
+  await openList(page, wire, {
+    holdSold: (undo, key) => (undo ? reversal.promise : key === IONO_KEY ? held.promise : null),
+  })
 
   await openCard(page, 'Charizard ex')
   await sellOpenCard(page)
@@ -3721,6 +3730,15 @@ test('an X pressed while an Undo waits still lets that Undo run once the sale sa
   held.release()
   await expect.poll(() => reversals(wire).length, 'the queued Undo still runs once the sale saves').toBe(1)
   expect(reversals(wire)[0]!.url, 'the reversal is of Charizard, the receipt whose Undo was pressed').toContain(CHARIZARD_SOLD)
+
+  // The reversal is still out, and its receipt is closed, so the row's Undo is the one that has to read busy.
+  const row = view(page).locator('.ff-done-row', { hasText: 'Charizard ex' })
+  await expect(row.getByRole('button', { name: 'Undo' }), 'the row Undo looks idle while its undo is out').toHaveAttribute(
+    'data-busy',
+    'true',
+  )
+  reversal.release()
+  await expect(row, 'the reversal lands and the row goes').toHaveCount(0)
 })
 
 test('control: at rest the sheet Undo and the Pulled today Undo keep today\'s look and carry no queued mark', async ({ page }) => {
@@ -3786,6 +3804,12 @@ test('a sale the server cannot reverse offers no undo, and says why', async ({ p
   ).toHaveCount(0)
   await expect(receipt).toContainText('You cannot take this one back here.')
   await battery(page, 'sale with no undo')
+
+  await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+  const row = view(page).locator('.ff-done-row', { hasText: 'Charizard ex' })
+  await expect(row, 'the closed sale is not in Pulled today').toHaveCount(1)
+  await expect(row, 'the row lost the words that say it cannot be taken back').toContainText('You cannot take this one back here.')
+  await expect(row.getByRole('button', { name: 'Undo' })).toHaveCount(0)
 })
 
 /* EVERY FINAL "NO" TO AN UNDO, in the server's own words. Each is a 409 that no second press can clear, so the card stays
@@ -3877,7 +3901,19 @@ test('a card the other device already sold is not this device sale, and gets no 
   page,
 }) => {
   const wire: Wire[] = []
-  const store = await openList(page, wire)
+  // His older sale reports no way back, so its Pulled today row draws no Undo.
+  const mood: Mood = {
+    sold: (undo, key, states) =>
+      key === IONO_KEY ? { status: 200, body: { position: key, undone: undo, restores_to: null } } : soldModel(undo, key, states),
+  }
+  const store = await openList(page, wire, mood)
+
+  // An older sale of his own, so there is an older receipt for the X to open by mistake.
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await expect(view(page).locator('.ff-receipt-name')).toHaveText('Iono')
+  // The re-read after that sale is answered first, so it cannot take Charizard off the list below.
+  await expect.poll(() => mood.listReads?.some((sent) => sent >= wire.length)).toBe(true)
 
   // The other device sells it while his list is on screen. Nothing tells him.
   store['3/7'] = 'sold'
@@ -3900,12 +3936,21 @@ test('a card the other device already sold is not this device sale, and gets no 
     'an undo of the other device real sale was on screen',
   ).toHaveCount(0)
 
-  // One call, and never a reversal. This is the assertion the bug would have failed.
-  expect(wire.map((call) => call.undo)).toEqual([false])
+  // His own sale and the refused one, and never a reversal. This is the assertion the bug would have failed.
+  expect(wire.map((call) => call.undo)).toEqual([false, false])
   // And the card is off his list, because the re-read agreed with the refusal.
   await expect(page.getByRole('button', { name: 'Charizard ex' })).toHaveCount(0)
   await expect(view(page)).not.toContainText('already_sold')
   await battery(page, 'already sold elsewhere')
+
+  // He pulled nothing, so the X leaves no trace of the card, and opens no older receipt.
+  await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+  await expect(view(page).locator('.ff-receipt'), 'the X opened an older receipt').toHaveCount(0)
+  await expect(view(page).locator('.ff-done-row', { hasText: 'Iono' }), 'his own older sale left Pulled today').toHaveCount(1)
+  await expect(
+    view(page).locator('.ff-done-row', { hasText: 'Charizard ex' }),
+    'a card he never pulled stands in Pulled today',
+  ).toHaveCount(0)
 })
 
 /* Through an order the reversal is two calls: the other device's undo already released the pull, so `/orders/pull` answers
@@ -4222,7 +4267,8 @@ test('finding #11 (the Opus review round) — `U` itself still undoes the newest
    * this screen, pressing the key rather than only checking the button stayed visible. */
   await page.clock.install()
   const wire: Wire[] = []
-  await openList(page, wire)
+  const mood: Mood = {}
+  await openList(page, wire, mood)
 
   await openCard(page, 'Charizard ex')
   await sellOpenCard(page)
@@ -4240,6 +4286,38 @@ test('finding #11 (the Opus review round) — `U` itself still undoes the newest
   await page.keyboard.press('u')
   await expect.poll(() => reversals(wire).length, 'U sends one more reversal').toBe(2)
   expect(reversals(wire)[1]!.url, 'U reversed an older sale than the newest one').toContain('/inventory/1/3/sold')
+  await expect(page.getByRole('button', { name: 'Iono' })).toBeVisible()
+
+  // Both sales of this round are taken back, then one more is made and closed, so no receipt is open.
+  await page.keyboard.press('u')
+  await expect(page.getByRole('button', { name: 'Charizard ex' })).toBeVisible()
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+
+  // Every receipt is closed and no row is drawn on a card view or in a search, so a refused U has to say so somewhere.
+  mood.sold = (undo, key, states) =>
+    undo ? refuses('store_busy', 'The staged import is locked; retry after batch.') : soldModel(undo, key, states)
+  const receipt = view(page).locator('.ff-receipt')
+
+  await openCard(page, 'Pidgeot ex')
+  await expect(receipt).toHaveCount(0)
+  await page.keyboard.press('u')
+  await expect.poll(() => reversals(wire).length, 'U on a card view sends a reversal').toBe(4)
+  await expect(receipt, 'a U refused on a card view says nothing').toContainText('Press Undo again')
+  await expect(receipt).toContainText('Charizard ex')
+
+  await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await searchBox(page).fill('Pidgeot')
+  await expect(view(page).locator('.card-locations-copy')).not.toHaveCount(0)
+  // Out of the field, where U is a letter.
+  await searchBox(page).blur()
+  await expect(receipt).toHaveCount(0)
+  await page.keyboard.press('u')
+  await expect.poll(() => reversals(wire).length, 'U in a search sends a reversal').toBe(5)
+  await expect(receipt, 'a U refused in a search says nothing').toContainText('Press Undo again')
+  await expect(view(page)).not.toContainText('store_busy')
 })
 
 /* ------------------------------------------------------------------ finding a card by name

@@ -15,8 +15,8 @@ from being committed — which is exactly what happened once.
 
 from __future__ import annotations
 
-import contextlib
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -51,6 +51,12 @@ _from_file: set = set()
 FROM_FILE_ENV = "BANCHI_ENV_FROM_FILE"
 
 
+def _read_text(path: Path) -> str:
+    """`.env` as text, the one decode for every reader and the writer. `surrogateescape` carries a
+    byte that is not UTF-8 through, so one such byte stops no read and is written back unchanged."""
+    return path.read_bytes().decode("utf-8", "surrogateescape")
+
+
 def _parse(path: Path) -> dict:
     """`.env` as a plain dict. No environment, no cache, no side effect.
 
@@ -61,7 +67,7 @@ def _parse(path: Path) -> dict:
     """
     out: dict = {}
     try:
-        text = path.read_text("utf-8")
+        text = _read_text(path)
     except OSError:
         return out
     for line in text.splitlines():
@@ -198,8 +204,7 @@ def is_shadowed(name: str) -> bool:
     """True when a real environment variable owns `name`, so a value in `.env` is never read
     (`get_live`'s precedence). Names only: it returns no value."""
     # NO `.env` READ HERE. `_from_file` and the inherited marker already say which names came from
-    # the file, so a name outside both is a real variable, and a file that holds a byte `_parse`
-    # cannot decode cannot stop this answer.
+    # the file, so a name outside both is a real variable.
     return name in os.environ and name not in _from_file and name not in _inherited()
 
 
@@ -207,7 +212,7 @@ def holders(name: str, path: Path | None = None) -> int:
     """How many lines of `.env` define `name`. More than one is a stray: `_parse` keeps the
     last, and `set_value` replaces that one."""
     try:
-        text = (path or ENV_FILE).read_bytes().decode("utf-8", "surrogateescape")
+        text = _read_text(path or ENV_FILE)
     except OSError:
         return 0
     return sum(1 for line in text.splitlines() if (_parse_line(line) or ("",))[0] == name)
@@ -245,12 +250,11 @@ def set_value(name: str, value: str, path: Path | None = None) -> str:
 
     target = Path(os.path.realpath(path))
     try:
-        raw = target.read_bytes()
+        text = _read_text(target)
         mode = target.stat().st_mode & 0o7777
     except FileNotFoundError:
-        raw, mode = b"", 0o600
-    # `surrogateescape` carries any byte that is not UTF-8 through unchanged.
-    lines = raw.decode("utf-8", "surrogateescape").splitlines(keepends=True)
+        text, mode = "", 0o600
+    lines = text.splitlines(keepends=True)
 
     winner = None
     for index, line in enumerate(lines):
@@ -284,8 +288,18 @@ def _replace(target: Path, data: bytes, mode: int) -> None:
         os.chmod(temp_name, mode)
         os.replace(temp_name, target)
     except BaseException:
-        with contextlib.suppress(OSError):
+        try:
             os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            # THE COPY HOLDS EVERY SECRET IN THE FILE, so the owner is told where it is. Its path
+            # only, never a byte of it.
+            print(
+                f"settings: a temporary copy of .env could not be removed. Delete it: {temp_name}",
+                file=sys.stderr,
+                flush=True,
+            )
         raise
 
 
