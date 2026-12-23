@@ -486,7 +486,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
       ) : null}
 
       {payload.never_sold && !hasSales ? (
-        <Notice tone="info">This product has never been recorded to sell over the ranges read here.</Notice>
+        <Notice tone="info">No sales are on record for this card.</Notice>
       ) : null}
 
       {payload.ranges.length > 0 ? (
