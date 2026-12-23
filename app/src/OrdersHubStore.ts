@@ -37,8 +37,12 @@ export type HubState = {
   readonly arriving: boolean | null
   readonly paste: string
   readonly batch: ShippingBatch | null
+  /** When the server will drop `batch`, in this device's milliseconds. */
+  readonly heldUntil: number | null
+  /** Why the server no longer holds `batch`, or null while it does. The rows stay on screen. */
+  readonly lost: 'expired' | 'gone' | null
   readonly lanes: ReadonlySet<ShippingLane>
-  /** The server-restart notice for the Ship stage. */
+  /** A notice over the Ship stage's drop zone. */
   readonly gone: string | null
   /** A write in flight from OUTSIDE any mounted hub — an undo pressed on a toast — so every Pull
    *  stays disabled while it runs, in whichever hub is mounted by the time it answers. */
@@ -63,6 +67,8 @@ let state: HubState = {
   arriving: null,
   paste: '',
   batch: null,
+  heldUntil: null,
+  lost: null,
   lanes: new Set(SHIP_LANES),
   gone: null,
   busy: null,
@@ -84,9 +90,25 @@ export function hubState(): HubState {
   return state
 }
 
+/* THE HELD EXPORT AND ITS END. The server holds an export in memory for a limited time, so the
+ * clock for it lives here, where it runs whichever screen is mounted. When the time runs out, or
+ * the server says the file is gone, the rows stay on screen and every press that needs the file
+ * leaves. Nothing moves, because the person did not ask for anything (D313). */
+let expiry: ReturnType<typeof setTimeout> | undefined
+
+/** A new answer starts the export's clock over, and taking it off the stage stops it. The demo
+ *  replays a recording that no server holds, so it never runs out. */
+function holding(batch: ShippingBatch | null): Pick<HubState, 'heldUntil' | 'lost'> {
+  clearTimeout(expiry)
+  if (batch === null || __BN_DEMO__) return { heldUntil: null, lost: null }
+  const left = batch.expires_in * 1000
+  expiry = setTimeout(() => loseBatch('expired'), left)
+  return { heldUntil: Date.now() + left, lost: null }
+}
+
 export function setHub(patch: Partial<HubState> | ((current: HubState) => Partial<HubState>)): void {
   const next = typeof patch === 'function' ? patch(state) : patch
-  state = { ...state, ...next }
+  state = { ...state, ...next, ...(next.batch === undefined ? {} : holding(next.batch)) }
   for (const listener of listeners) listener()
 }
 
@@ -94,21 +116,23 @@ export function useHub(): HubState {
   return useSyncExternalStore(subscribe, hubState, hubState)
 }
 
-/* THE BOOT NOTICE (D73), RAISED WHERE THE BATCH LIVES. The export is held in the capture
- * server's memory and nowhere else, so a restart takes it with it — and a download link would go
- * on pointing at a batch that no longer exists. `onServerBoot` fires ONCE, at the request that
- * first sees the new boot id, and that request can come from any screen: the Pull stage's own
- * `GET /orders`, the inventory, the capture screen. A listener mounted with the Ship stage missed
- * every one of those and drew the stale batch again on the way back. This one outlives every
- * stage, and it says nothing while no batch is held — there is no export to be gone. */
-export const BATCH_GONE_NOTICE =
-  'The capture server restarted, so the export it was holding is gone. Read the file again.'
+/** The server no longer holds the export. The first reason given stands. */
+export function loseBatch(why: 'expired' | 'gone'): void {
+  if (state.batch === null || state.lost !== null) return
+  clearTimeout(expiry)
+  setHub({ lost: why })
+}
 
+/* A sleeping device delays timers, so the deadline is read again when the page is seen. */
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (state.heldUntil !== null && Date.now() >= state.heldUntil) loseBatch('expired')
+  })
+}
+
+/* A RESTART (D73) takes the export with it. `onServerBoot` fires ONCE, at the request that first
+ * sees the new boot id, and that request can come from any screen, so the listener lives here and
+ * outlives every stage. */
 onServerBoot(() => {
-  /* THE WALK NO LONGER HAS A FROZEN SET TO CLEAR HERE (§13 supersedes D97's own note): it is a
-     live read of the selected order plus every ticked one, held in `Orders.tsx`'s own component
-     state, and a server restart simply means its next `POST /orders/walk-plan` re-solves over
-     whatever the store holds now — the same as any other re-read after a boot. */
-  if (state.batch === null) return
-  setHub({ batch: null, gone: BATCH_GONE_NOTICE })
+  loseBatch('gone')
 })

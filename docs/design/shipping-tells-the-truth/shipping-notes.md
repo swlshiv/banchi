@@ -21,7 +21,7 @@ The `PROPOSED` block in the mockup's CSS is the only new CSS. Everything above i
 7. **An expired or dropped export stays on screen.** The lanes and rows stay. The file card changes in place: warn edge, warn icon, "Export expired" or "Export not held", one sentence, and "Read an Export" in the Replace button's place. The import card says "Nothing to download". Locations and Download are gone but keep their room.
    Sentences: "It was held for 30 minutes. Read it again to download." and "Banchi no longer holds this file. Read it again to download."
    Gain: nothing moves (D313), the person keeps their place mid-packing, and no control is left that cannot work. Loss: the import card is mostly blank, and the names stay on screen until they are cleared or read again. Pick: this.
-   Departs from: `app/src/OrdersHubStore.ts` `BATCH_GONE_NOTICE`, where a restart clears the batch and shows a notice over an empty drop zone. A restart now takes this same in-place state.
+   Departs from: the earlier restart behavior, which cleared the batch and showed a notice over an empty drop zone. A restart now takes this same in-place state (`app/src/OrdersHubStore.ts` `loseBatch`).
 8. **The trash button clears the list.** On a gone export it is "Clear This List", not "Forget This File": there is no file left to forget, and the press sends nothing.
    Gain: the person can clear the names. Loss: one button has two names. Pick: this.
 9. **Not the Mac: the reason sits under the button.** "This file holds buyers’ addresses, so only the Mac downloads it. There, read the export, press Locations, then Download." It is the button's `aria-describedby`.

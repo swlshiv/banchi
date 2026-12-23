@@ -2,12 +2,13 @@ import { byteSize, count } from './kit/dataRules'
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 
 import { readUpload } from './csvUpload'
-import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, ShipTo, type IconName } from './kit'
+import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, Pill, ShipTo, Slot, type IconName, type PillTone } from './kit'
 import { toast } from './kit/toast'
-import { SHIP_LANES, setHub, useHub } from './OrdersHubStore'
+import { SHIP_LANES, hubState, loseBatch, setHub, useHub, type HubState } from './OrdersHubStore'
 import { describeFailure, fillShippingStamps, forgetShippingExport, readShippingExport, shippingFileUrl, failureTone } from './server'
 import type { Failure } from './server'
-import { shipToOf } from './orderBuyers'
+import { pulledOf, shipToOf } from './orderBuyers'
+import { isCanceled } from './revenueMath'
 import type { OrderRow, OrdersPayload, ShippingLane, ShippingReason, ShippingRow } from './types'
 import './Shipping.css'
 
@@ -43,9 +44,9 @@ const IS_DEMO = __BN_DEMO__
  *
  * NO SERVER READ ON MOUNT. The server holds no list of batches; there is nothing to read until
  * the operator hands this stage a file. The batch itself lives in the hub store so a switch to
- * the Pull stage and back does not lose it — and the D73 boot notice is raised THERE, by a
- * listener that outlives this stage: a restart is observed by whichever request first sees the
- * new boot id, and that request is usually another screen's (see `OrdersHubStore.ts`). */
+ * the Pull stage and back does not lose it — and its end is heard THERE, by a clock and a D73
+ * boot listener that outlive this stage: a restart is observed by whichever request first sees
+ * the new boot id, and that request is usually another screen's (see `OrdersHubStore.ts`). */
 
 /* Not exported. Nothing outside this file has ever read it — `Orders.tsx` carries its own
  * `ORDER_LANE_LABEL` — and the export was enough on its own to stop React Refresh updating
@@ -96,7 +97,28 @@ const REASON_SAYS: Record<ShippingReason, string> = {
   no_weight_data: 'Unweighed',
   no_value_data: 'No value on the row, so the threshold cannot be asked.',
   sub_single_weight: 'Lighter per item than one card, so the weight model does not apply here.',
+  outside_us: 'Ships outside the US, so a US envelope will not do.',
 }
+
+/** What the ledger says of a row that is not live work, and the file of a canceled one. */
+type RowStatus = 'canceled' | 'shipped' | 'closed'
+
+const STATUS_PILL: Record<RowStatus, { readonly tone: PillTone; readonly icon: IconName; readonly says: string }> = {
+  canceled: { tone: 'warn', icon: 'x', says: 'Canceled' },
+  shipped: { tone: 'warn', icon: 'truck', says: 'Already Shipped' },
+  closed: { tone: 'default', icon: 'minus', says: 'Closed' },
+}
+
+/* An export the server no longer holds. The card names which end it met. */
+const LOST_SAYS: Record<'expired' | 'gone', { readonly label: string; readonly why: string }> = {
+  expired: { label: 'Export expired', why: 'It was held for 30 minutes. Read it again to download.' },
+  gone: { label: 'Export not held', why: 'Banchi no longer holds this file. Read it again to download.' },
+}
+
+/* A refused download shows nothing, so away from the Mac the press is off and this stands under it. */
+const MAC_ONLY_SAYS =
+  'The file holds buyers’ addresses, so it downloads on the Mac only. Read this export again on the Mac to ' +
+  'download it. Press Locations on the Mac as well, because pick locations filled here do not carry over.'
 
 /** The two reasons that ARE a lane's own rule, restated: `LANE_HEAD` already says "cards only,
  *  under $50" and "$50 or more". A card whose reason is one of these carries no fact its lane
@@ -134,6 +156,7 @@ function figuresOf(row: ShippingRow): string[] {
     parts.push(`${Number(row.weight_per_item_oz).toFixed(2)} oz each`)
   }
   if (row.item_count !== null) parts.push(`${count(row.item_count, 'item')}`)
+  if (row.shipping_method) parts.push(row.shipping_method)
   return parts
 }
 
@@ -153,7 +176,7 @@ function qualityTitleOf(row: ShippingRow): string {
 }
 
 function keptOf(seconds: number): string {
-  return `kept ${Math.round(seconds / 60)} min`
+  return `kept ${Math.ceil(seconds / 60)} min`
 }
 
 /** Whether the viewport is a phone, for the one thing that changes shape there: a freshly
@@ -178,7 +201,11 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
   const batch = hub.batch
   const lanes = hub.lanes
   const gone = hub.gone
+  const lost = hub.lost
   const [failure, setFailure] = useState<Failure | null>(null)
+  /* A replacement file the server refused. The held export stays, and this is said on its card,
+     until the export's own end changes what the card has to say. */
+  const [refused, setRefused] = useState<{ readonly failure: Failure; readonly lost: HubState['lost'] } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [over, setOver] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
@@ -189,6 +216,7 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
     setBusy('read')
     setHub({ gone: null })
     setFailure(null)
+    setRefused(null)
     try {
       const answer = await readShippingExport(await readUpload(chosen))
       /* EVERY READ STARTS WITH EVERY LANE SHOWING ITS OWN CONTENT — except on a phone, where D61
@@ -207,8 +235,9 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
         body: `Read ${count(answer.shipments, 'order')} from ${answer.name}.`,
       })
     } catch (err) {
-      setFailure(describeFailure(err))
-      setHub({ batch: null })
+      const said = describeFailure(err)
+      if (hubState().batch === null) setFailure(said)
+      else setRefused({ failure: said, lost: hubState().lost })
     } finally {
       setBusy(null)
       /* Cleared so the SAME file can be picked again — a native file input fires no `change`
@@ -268,14 +297,22 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
   const onForget = () => {
     void (async () => {
       if (batch === null) return
-      setBusy('forget')
       setFailure(null)
+      setRefused(null)
+      /* The server has nothing left to forget, so the press clears the list and sends nothing. */
+      if (lost !== null) {
+        setHub({ batch: null, gone: null })
+        return
+      }
+      setBusy('forget')
       try {
         await forgetShippingExport(batch.batch)
         setHub({ batch: null, gone: null })
         toast({ kind: 'status', icon: 'trash', title: 'Export forgotten', body: batch.name })
       } catch (err) {
-        setFailure(describeFailure(err))
+        const said = describeFailure(err)
+        if (said.code === 'no_such_batch') setHub({ batch: null, gone: 'Banchi was no longer holding this file.' })
+        else setFailure(said)
       } finally {
         setBusy(null)
       }
@@ -295,6 +332,7 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
       if (batch === null) return
       setBusy('stamps')
       setFailure(null)
+      setRefused(null)
       try {
         const filled = await fillShippingStamps(batch.batch)
         setHub({ batch: filled, gone: null })
@@ -314,7 +352,9 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
               : `${counts.stamped} of ${filled.parcel_count} rows carry one; ${counts.unstamped} do not.`,
         })
       } catch (err) {
-        setFailure(describeFailure(err))
+        const said = describeFailure(err)
+        if (said.code === 'no_such_batch') loseBatch('gone')
+        else setFailure(said)
       } finally {
         setBusy(null)
       }
@@ -343,11 +383,22 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
     return out
   }, [payload])
 
-  const picker = (label: string, icon: IconName, variant: 'primary' | 'default' = 'default') => (
+  /* `room` is the other label this place takes, so a change of label moves nothing. */
+  const picker = (label: string, icon: IconName, variant: 'primary' | 'default' = 'default', room?: string) => (
     <label className={`bn-btn shipping-pick${variant === 'primary' ? ' bn-btn-primary' : ''}`}>
       <Icon name={icon} size={16} />
-      {label}
+      {room === undefined ? (
+        label
+      ) : (
+        <span className="shipping-swap shipping-swap-btn">
+          <span data-ghost aria-hidden="true">
+            {room}
+          </span>
+          <span>{label}</span>
+        </span>
+      )}
       <input
+        aria-label={label}
         type="file"
         accept=".csv,text/csv"
         ref={pick}
@@ -357,6 +408,9 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
       />
     </label>
   )
+
+  const refusal = refused !== null && refused.lost === lost ? refused.failure : null
+  const why = refusal?.message ?? (lost === null ? null : LOST_SAYS[lost].why)
 
   /* THE KIT'S NOTICE, NOT THIS SCREEN'S. Tone, title and the reason code in its own slot: a
      refusal here is drawn exactly as a refusal on Runs or Pricing is.
@@ -442,21 +496,32 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
     return (
       <div className="shipping-stage">
         {notices}
+        {refusal === null ? null : (
+          <Notice tone={failureTone(refusal)} className="shipping-note" title={refusal.message} code={refusal.code} />
+        )}
         <div className="bn-panel">
           <EmptyState
-            icon="inbox"
-            title="Export has no orders"
-            body={`${batch.name} was read and accepted. It is simply empty — read the file for a day that has orders.`}
+            icon={lost === null ? 'inbox' : 'alert'}
+            title={lost === null ? 'Export has no orders' : LOST_SAYS[lost].label}
+            body={
+              lost === null ? (
+                `${batch.name} was read and accepted. It is simply empty — read the file for a day that has orders.`
+              ) : (
+                <span className="shipping-note" role="status">
+                  {LOST_SAYS[lost].why}
+                </span>
+              )
+            }
             actions={
               <>
-                {picker('Replace', 'upload', 'primary')}
+                {picker(lost === null ? 'Replace' : 'Read an Export', 'upload', 'primary')}
                 {/* ICON-MAP.md "Shipping": stays WORDS, alone in an empty state. `danger-solid`
                     (not the quieter `danger` the loaded state used before its own button
                     became an IconButton): the kit's R2-icon-only-button rule only leaves a
                     vocabulary-verb label ("Forget…") unflagged on `primary` or `danger-solid`,
                     and this is the one other action offered here, beside primary. */}
                 <Button variant="danger-solid" icon="trash" onClick={onForget} busy={busy === 'forget'} disabled={busy !== null}>
-                  Forget this export
+                  {lost === null ? 'Forget this export' : 'Clear This List'}
                 </Button>
               </>
             }
@@ -470,43 +535,93 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
 
   const stamps = batch.stamps
   const saved = batch.ship_to_saved ?? null
-  /* A refused download shows nothing, so where the server would refuse it the press is off. */
   const macOnly = batch.file.downloads_here === false
+  /* The parcel lane lists every order, and the file leaves the canceled ones out. */
+  const leftOut = batch.lane_counts.parcel - batch.parcel_count
+
+  const meta = (
+    <>
+      <span>{count(batch.shipments, 'order')}</span>
+      <span>{keptOf(batch.expires_in)}</span>
+      {saved === null || saved.named + saved.unchanged === 0 ? null : (
+        <span>{saved.named > 0 ? `Ship To saved on ${count(saved.named, 'order')}` : 'Ship To already saved'}</span>
+      )}
+    </>
+  )
+  const fileRow = (
+    <span className="shipping-file-row">
+      <span className="shipping-file-name" title={batch.file.name}>
+        {batch.file.name}
+      </span>
+      <span className="shipping-file-size">{byteSize(batch.file.bytes)}</span>
+      {leftOut > 0 ? (
+        <span className="shipping-left-out">
+          <Icon name="x" size={13} />
+          {count(leftOut, 'canceled order')} left out
+        </span>
+      ) : null}
+    </span>
+  )
+  /* THE COUNT IS SAID ONCE, ON THE DOWNLOAD BUTTON BELOW (TXT-05): a second count
+     here duplicated it in the same breath as the lede above and the tab beside it.
+     This line keeps only what the button cannot say — the stamp state. */
+  const stampNote =
+    stamps === null
+      ? 'Blank'
+      : `${stamps.stamped} of ${batch.parcel_count} carry a pick location, ${stamps.unstamped} do not — all three corners or none.`
+  const stampsLabel = stamps === null ? 'Locations' : 'Refill'
+  const downloadFace = (
+    <>
+      <span>Download</span>
+      <span className="shipping-download-count">{count(batch.parcel_count, 'order')}</span>
+    </>
+  )
 
   return (
     <div className="shipping-stage">
       {notices}
 
       <div className="shipping-files">
-        <section className="bn-panel shipping-file-card" aria-label="The export that was read">
-          <span className="shipping-file-icon" aria-hidden="true">
-            <Icon name="list" size={18} />
+        <section
+          className={`bn-panel shipping-file-card${lost === null ? '' : ' shipping-file-card-gone'}`}
+          aria-label="The export that was read"
+        >
+          <span className={`shipping-file-icon${lost === null ? '' : ' shipping-file-icon-warn'}`} aria-hidden="true">
+            <Icon name={lost === null ? 'list' : 'alert'} size={18} />
           </span>
           <div className="shipping-file-text">
-            <span className="bn-label">Export loaded</span>
+            <span className="bn-label">{lost === null ? 'Export loaded' : LOST_SAYS[lost].label}</span>
             <span className="shipping-file-title" title={batch.name}>
               {batch.name}
             </span>
-            <span className="shipping-file-meta">
-              <span>
-                {count(batch.shipments, 'order')}
-              </span>
-              <span>{keptOf(batch.expires_in)}</span>
-              {saved === null || saved.named + saved.unchanged === 0 ? null : (
-                <span>
-                  {saved.named > 0
-                    ? `Ship To saved on ${count(saved.named, 'order')}`
-                    : 'Ship To already saved'}
+            {why === null ? (
+              <span className="shipping-file-meta">{meta}</span>
+            ) : (
+              <span className="shipping-swap">
+                <span className="shipping-file-meta" data-ghost aria-hidden="true">
+                  {meta}
                 </span>
-              )}
-            </span>
+                <span className="shipping-file-meta shipping-note" role="status">
+                  {why}
+                </span>
+              </span>
+            )}
           </div>
           <div className="shipping-file-actions">
-            {picker('Replace', 'upload')}
+            {lost === null
+              ? picker('Replace', 'upload', 'default', 'Read an Export')
+              : picker('Read an Export', 'upload', 'primary', 'Replace')}
             {/* ICON-MAP.md "Shipping": Forget converts (UX-108's risk note applies to the
                 empty-state Button below, not this one — this drops the read batch from
                 memory only, and reading the file again brings it straight back). */}
-            <IconButton icon="trash" label="Forget This File" tone="danger" onClick={onForget} busy={busy === 'forget'} disabled={busy !== null} />
+            <IconButton
+              icon="trash"
+              label={lost === null ? 'Forget This File' : 'Clear This List'}
+              tone="danger"
+              onClick={onForget}
+              busy={busy === 'forget'}
+              disabled={busy !== null}
+            />
           </div>
         </section>
 
@@ -518,36 +633,38 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
             <div className="shipping-file-text">
               <span className="bn-label">Pirate Ship import</span>
               <span className="shipping-file-title">Nothing to download</span>
-              <span className="shipping-file-meta">No orders in the parcel lane.</span>
+              <span className="shipping-file-meta">
+                {leftOut <= 0
+                  ? 'No orders in the parcel lane.'
+                  : leftOut === 1
+                    ? 'The only parcel order is canceled.'
+                    : `All ${leftOut} parcel orders are canceled.`}
+              </span>
             </div>
           </section>
         ) : (
           <section className="bn-panel shipping-ship" aria-label="The Pirate Ship import">
-            <span className="shipping-file-icon shipping-file-icon-accent" aria-hidden="true">
+            <span
+              className={`shipping-file-icon${lost === null ? ' shipping-file-icon-accent' : ''}`}
+              aria-hidden="true"
+            >
               <Icon name="download" size={18} />
             </span>
             <div className="shipping-file-text">
               <span className="bn-label">Pirate Ship import</span>
-              <span className="shipping-file-row">
-                <span className="shipping-file-name" title={batch.file.name}>
-                  {batch.file.name}
+              {lost === null ? (
+                fileRow
+              ) : (
+                <span className="shipping-swap">
+                  <span data-ghost aria-hidden="true">
+                    {fileRow}
+                  </span>
+                  <span className="shipping-file-title">Nothing to download</span>
                 </span>
-                <span className="shipping-file-size">{byteSize(batch.file.bytes)}</span>
-              </span>
-              {/* THE COUNT IS SAID ONCE, ON THE DOWNLOAD BUTTON BELOW (TXT-05): a second count
-                  here duplicated it in the same breath as the lede above and the tab beside it.
-                  This line keeps only what the button cannot say — the stamp state. */}
-              <p className="shipping-ship-note">
-                {stamps === null
-                  ? 'Blank'
-                  : `${stamps.stamped} of ${batch.parcel_count} carry a pick location, ${stamps.unstamped} do not — all three corners or none.`}
-              </p>
-              {macOnly ? (
-                <p className="shipping-ship-note" id={macOnlyId}>
-                  The file holds buyers’ addresses, so it downloads on the Mac only. Read this export
-                  again on the Mac to download it there.
-                </p>
-              ) : null}
+              )}
+              <Slot as="p" className="shipping-ship-note" show={lost === null} ghost={stampNote}>
+                {stampNote}
+              </Slot>
               <details className="shipping-caveats">
                 <summary>
                   <Icon name="info" size={14} /> Limitations
@@ -555,24 +672,39 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
                 <p>Manual</p>
               </details>
             </div>
-            <div className="shipping-file-actions">
+            {/* A file the server let go keeps the room of its presses and holds none of them. */}
+            <Slot
+              className="shipping-file-actions"
+              show={lost === null}
+              ghost={
+                <>
+                  <span className="bn-btn">
+                    <Icon name="pin" size={16} />
+                    {stampsLabel}
+                  </span>
+                  <span className="bn-btn bn-btn-primary">
+                    <Icon name="download" size={16} />
+                    {downloadFace}
+                  </span>
+                  {macOnly ? <p className="shipping-ship-note shipping-off-why">{MAC_ONLY_SAYS}</p> : null}
+                </>
+              }
+            >
               {/* BEFORE THE DOWNLOAD, BECAUSE IT CHANGES WHAT THE DOWNLOAD CONTAINS. The file is
                   re-rendered server-side on this press, so an operator who grabs the CSV first
                   gets blank corners — reading order is the only thing that says so here. */}
-              <Button
-                variant="default"
-                icon="pin"
-                onClick={onStamps}
-                busy={busy === 'stamps'}
-                disabled={busy !== null}
-              >
-                {stamps === null ? 'Locations' : 'Refill'}
+              <Button variant="default" icon="pin" onClick={onStamps} busy={busy === 'stamps'} disabled={busy !== null}>
+                {stampsLabel}
               </Button>
               {macOnly ? (
-                <Button variant="primary" icon="download" aria-disabled="true" aria-describedby={macOnlyId}>
-                  <span>Download</span>
-                  <span className="shipping-download-count">{count(batch.parcel_count, 'order')}</span>
-                </Button>
+                <>
+                  <Button variant="primary" icon="download" aria-disabled="true" aria-describedby={macOnlyId}>
+                    {downloadFace}
+                  </Button>
+                  <p className="shipping-ship-note shipping-off-why" id={macOnlyId}>
+                    {MAC_ONLY_SAYS}
+                  </p>
+                </>
               ) : (
                 <a
                   className="bn-btn bn-btn-primary shipping-file shipping-download"
@@ -580,13 +712,10 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
                   download={batch.file.name}
                 >
                   <Icon name="download" size={16} />
-                  <span>Download</span>
-                  <span className="shipping-download-count">
-                    {count(batch.parcel_count, 'order')}
-                  </span>
+                  {downloadFace}
                 </a>
               )}
-            </div>
+            </Slot>
           </section>
         )}
       </div>
@@ -651,6 +780,18 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
                     const figures = figuresOf(row)
                     const known = ledger.get(row.order.trim().toLowerCase()) ?? null
                     const sentence = reasonSentenceOf(row)
+                    const pulled = known === null ? null : pulledOf(known)
+                    const canceled = row.canceled === true || (known !== null && isCanceled(known.status))
+                    const status: RowStatus | null = canceled
+                      ? 'canceled'
+                      : known === null
+                        ? null
+                        : known.terminal
+                          ? 'shipped'
+                          : !known.open && pulled?.done === false
+                            ? 'closed'
+                            : null
+                    const pill = status === null ? null : STATUS_PILL[status]
                     /* ONE NAME WHEN THE BUYER SHIPS TO THEMSELVES. The buyer is the ledger's, so a row
                        for an order Banchi has not read in has only the file's name. */
                     const boughtBy =
@@ -660,22 +801,30 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
                     return (
                       <li
                         key={row.order}
-                        className={`shipping-row bn-stagger-item shipping-row-${row.lane}`}
+                        className={`shipping-row bn-stagger-item shipping-row-${row.lane}${canceled ? ' shipping-row-out' : ''}`}
                         style={{ '--i': at } as CSSProperties}
                       >
                         <div className="shipping-row-top">
                           <span className="shipping-order">
                             {known === null ? row.order : <OrderLink orderKey={known.key}>{row.order}</OrderLink>}
                           </span>
-                          {quality === null ? null : (
-                            <span
-                              className={`shipping-quality shipping-quality-${row.certain ? 'certain' : 'inferred'}`}
-                              title={qualityTitleOf(row)}
-                              aria-label={qualityTitleOf(row)}
-                            >
-                              <Icon name={row.certain ? 'check' : 'circle'} size={11} aria-hidden="true" />
-                            </span>
-                          )}
+                          <span className="shipping-row-marks">
+                            {pill === null ? null : (
+                              <Pill size="sm" tone={pill.tone} icon={pill.icon}>
+                                {pill.says}
+                              </Pill>
+                            )}
+                            {/* No mark on a canceled row: a green check there reads as go. */}
+                            {quality === null || canceled ? null : (
+                              <span
+                                className={`shipping-quality shipping-quality-${row.certain ? 'certain' : 'inferred'}`}
+                                title={qualityTitleOf(row)}
+                                aria-label={qualityTitleOf(row)}
+                              >
+                                <Icon name={row.certain ? 'check' : 'circle'} size={11} aria-hidden="true" />
+                              </span>
+                            )}
+                          </span>
                         </div>
                         {row.ship_to == null ? null : <ShipTo bare name={row.ship_to} by={boughtBy} />}
                         {sentence === null ? null : <p className="shipping-says">{sentence}</p>}
@@ -697,18 +846,26 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
                             </span>
                           </div>
                         )}
-                        {row.stamp === null && known === null ? null : (
+                        {!canceled && row.stamp === null && known === null ? null : (
                           <div className="shipping-row-foot">
-                            {row.stamp === null ? null : (
+                            {canceled ? (
+                              <span className="shipping-left-out">
+                                <Icon name="x" size={13} />
+                                {/* Only the server's fact says what the file did. */}
+                                {row.canceled === true && row.lane === 'parcel' ? 'Not in the file' : 'Do not pack'}
+                              </span>
+                            ) : row.stamp === null ? null : (
                               <span className="shipping-stamp">
                                 <Icon name="pin" size={13} />
                                 {row.stamp}
                               </span>
                             )}
-                            {known === null ? null : (
-                              <span className={`shipping-pull${known.open ? '' : ' shipping-pull-done'}`}>
-                                <Icon name={known.open ? 'hand' : 'check'} size={12} />
-                                {known.open ? `${known.recorded} of ${known.wanted} pulled` : 'every copy pulled'}
+                            {pulled === null ? null : (
+                              <span
+                                className={`shipping-pull${status !== null ? ' shipping-pull-still' : pulled.done ? ' shipping-pull-done' : ''}`}
+                              >
+                                <Icon name={pulled.done ? 'check' : 'hand'} size={12} />
+                                {pulled.done ? 'every copy pulled' : `${pulled.pulled} of ${pulled.wanted} pulled`}
                               </span>
                             )}
                           </div>
