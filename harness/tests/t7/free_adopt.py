@@ -45,6 +45,7 @@ from server import capture_server
 from store import cache as cache_mod
 from store import clock, files, master
 from store import session as store_session
+from store.queues import QueueEntry
 from store.session import Store
 
 MATCHER, HAIKU = cache_mod.ENGINE_MATCHER, cache_mod.ENGINE_HAIKU
@@ -209,6 +210,24 @@ def _join(keys, export: Path) -> None:
     with quiet():
         code = cmd_join.run(cli_entry.build_parser().parse_args(argv), lambda _l: None)
     assert code == 0, f"the join exited {code}"
+
+
+def _refresh(export: Path, *, write: bool = False) -> list:
+    """`queue refresh`, the verb a person runs: a preview, or with `write` the real pass. Returns what it said."""
+    from cli import __main__ as cli_entry
+    from cli import cmd_queue
+
+    lines: list = []
+    argv = ["queue", "refresh", "--export", str(export), *(["--write"] if write else [])]
+    with quiet():
+        code = cmd_queue.run(cli_entry.build_parser().parse_args(argv), lines.append)
+    assert code == 0, f"the refresh exited {code}"
+    return lines
+
+
+def _counted_as(lines: list, label: str) -> int | None:
+    """The number on the refresh's `<label> <n>` line, None when it has no such line."""
+    return next((int(line[len(label):].split()[0]) for line in lines if line.startswith(label + " ")), None)
 
 
 def _card(key: str) -> tuple:
@@ -569,6 +588,37 @@ def check_free_match_against_claim_goes_to_review(checks: Checks) -> None:
         _join([bound], export)
         checks.ok(sku is not None and left(bound) == (sku, []), "3. a card already bound keeps its product and is not asked about again",
                   f"was {sku!r}, now {left(bound)!r}")
+
+
+def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
+    """A queue refresh reads the ladder again over every open entry. A free match stays one signal there."""
+    mismatch = "rarity_claim_mismatch"
+    checks.note("")
+    checks.note("QUEUE REFRESH AND THE FREE MATCH: a rarity claim still holds it, and the preview says so")
+    with isolated_home():
+        free = _shoot(ARTICUNO, rarity_claim=["Common"])
+        export = _seed_export()
+        _sweep(_results((free,), {free: ARTICUNO}))
+        paid = _shoot(ARTICUNO, rarity_claim=["Common"])
+        with Store().write() as snap:  # the control: the same claim, read by the paid reader
+            snap.cache.put(paid, dict(ARTICUNO), "sha-paid", "fp", engine=HAIKU)
+            snap.inventory.record_identification(paid, name="Articuno", number="161", printed_total="159", confidence="high", run=None)
+            card = snap.inventory.cards[paid]
+            snap.review.upsert(QueueEntry(
+                position=paid, box=card.box, index=card.index, label="seeded", photo="p.jpg",
+                read={"name": "Articuno", "number": "161"}, confidence="high", reason=mismatch, market=None, candidates=[],
+            ))
+        held = sorted([(free, mismatch), (paid, mismatch)])
+        checks.equal(_review((free, paid)), held, "(precondition) both cards wait in Review")
+
+        preview = _refresh(export)
+        checks.equal(_counted_as(preview, "resolves now"), 1, "1. the preview counts one entry leaving: the paid read's, not the free match")
+        checks.equal(_review((free, paid)), held, "1. and writes nothing")
+
+        _refresh(export, write=True)
+        checks.equal(_review((free,)), [(free, mismatch)], "2. after --write the free match is still held for Review")
+        checks.equal(Store().read().inventory.cards[free].sku, None, "2. and bound to nothing")
+        checks.equal(_review((paid,)), [], "control: a paid read whose own name agrees releases the claim on a refresh")
 
 
 def check_moved_between_prep_and_lock(checks: Checks) -> None:
@@ -989,6 +1039,7 @@ CHECKS = (
     check_moved_between_prep_and_lock,
     check_edited_during_read,
     check_free_match_against_claim_goes_to_review,
+    check_queue_refresh_keeps_free_hold,
     check_one_run_across_restarts,
     check_join_record_recovery,
 )

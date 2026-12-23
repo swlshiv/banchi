@@ -1534,6 +1534,28 @@ test('a disputed name is never swept into a group, even a uniform one', async ({
   await expect(page.getByRole('button', { name: /Answer all/i })).toHaveCount(0)
 })
 
+/* A `match audit` warning asks whether one filed card is the card in one photograph. */
+test('the free reader’s audit rows are never offered as a group', async ({ page }) => {
+  const audit = (index: number): Entry => ({ ...uniform(index), reason: 'free_reader_disagrees' })
+  await open(page, [audit(1), audit(2), audit(3)])
+  await expect(page.locator('.review-card')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Answer all/i })).toHaveCount(0)
+})
+
+test('an old audit row with no listing to choose says what the free reader saw and opens the search', async ({ page }) => {
+  /* The server serves no candidate without a SKU, so such a row arrives with none. */
+  const old: Entry = {
+    ...entry(61, 'free_reader_disagrees', '0.31', []),
+    read: { name: 'Death from Below', number: '186', set: '' },
+  }
+  await open(page, [old, uniform(2)])
+  const sentence = page.locator('.review-sentence')
+  await expect(sentence).toContainText('The free reader sees')
+  await expect(sentence).toContainText('Death from Below')
+  await expect(sentence).toContainText('which is not the card it is filed as')
+  await expect(page.locator('.review-catalog')).toBeVisible()
+})
+
 /* ------------------------------------------------------------- D218: no typed interpunct */
 
 /* THE DOT SWEEP (D218), MUTATION-PROVED. `scripts/user-strings.mjs` cannot see a component's
@@ -2309,6 +2331,10 @@ test.describe('the Review summary band', () => {
     unhinted: number
     /** keys that carry a free-reader row AND an open review row */
     alsoReview: string[]
+    /** what stopped the last read, when it was not a photograph */
+    fault?: string
+    /** matched cards that are not identified yet */
+    unadopted?: number
     /** runs when a spend lands, so a case can move the cards the way the server would */
     onSpend: (() => void) | null
   }
@@ -2365,7 +2391,7 @@ test.describe('the Review summary band', () => {
       if (wire.hold !== null) await wire.hold
       const count = (fate: Fate) => keys.filter((key) => wire.fates[key] === fate).length
       return route.fulfill(
-        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread') }),
+        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread'), fault: wire.fault, unadopted: wire.unadopted }),
       )
     })
     await page.route(/\/queues$/, (route) =>
@@ -2470,10 +2496,13 @@ test.describe('the Review summary band', () => {
       })
 
       test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
-        const wire = await seed(page, { running: true, aside: 2, unhinted: 2 })
+        /* the longest line the band can say: a pause, cards not filed, cards set aside and cards with no set */
+        const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'it was busy for too long', unadopted: 128 })
         await setViewport(page, size)
         await openReview(page)
-        await expect(health(page)).toHaveText(/matching now/i)
+        await expect(health(page)).toHaveText(/paused, the store could not be used/i)
+        await expect(health(page)).toHaveAttribute('title', 'The store could not be used because it was busy for too long.')
+        await expect(health(page)).toHaveText(/128 matched, not filed yet/i)
         await expect(health(page)).toHaveText(/2 set aside/i)
         await expect(health(page)).toHaveText(/2 need a set named/i)
         await expect(press(page)).toBeVisible()
@@ -2503,6 +2532,8 @@ test.describe('the Review summary band', () => {
         wire.running = false
         wire.aside = 0
         wire.unhinted = 0
+        wire.fault = undefined
+        wire.unadopted = 0
         await expect(health(page)).not.toHaveText(/set aside/i, { timeout: 8_000 }) // keep: waits one 3s poll tick
         await settleMotion(page)
         const short = await boxes()

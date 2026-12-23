@@ -135,6 +135,32 @@ def check_weekly_recheck_asks_only_the_old_no_photo(checks: Checks) -> None:
         checks.equal(again.asked, [], "a second look at once asks nothing")
 
 
+def check_cut_prepare_keeps_a_no_photo_answer(checks: Checks) -> None:
+    checks.note("")
+    checks.note("PHOTO RECHECK — a Prepare with no network does not unsay that a printing has no photo")
+    rows = [("p1", "Missing", "u1", match.S_NO_PHOTO, 2)]
+
+    def prepare(stock, fetch):
+        with mock.patch.object(match, "_session", lambda *_a, **_k: _Embedder()), quiet(), match.Index() as index:
+            match.build_index(index, [("pokemon", "Set A")], stock, model=_model(), fetch=fetch)
+
+    with isolated_home():
+        stock = _seed(rows)
+        asked = []
+
+        def cut(url):
+            asked.append(url)
+            return None, "URLError"
+
+        prepare(stock, cut)
+        checks.equal(asked, ["u1"], "(precondition) the Prepare asks the printing again")
+        counts = match.status()
+        checks.equal((_row("p1")[0], counts.get("no_image"), counts.get("unreadable")), (match.S_NO_PHOTO, 1, 0),
+                     "with no answer this time, the printing stays one with no photo")
+        prepare(stock, _fetcher({"u1"}))
+        checks.equal(_row("p1")[0], match.S_OK, "control: a Prepare that gets the photo fingerprints it")
+
+
 def check_recent_check_asks_nothing(checks: Checks) -> None:
     checks.note("")
     checks.note("PHOTO RECHECK — checked under 7 days ago, nothing is asked")
@@ -569,6 +595,7 @@ def check_recheck_guards(checks: Checks) -> None:
 
 CHECKS = (
     check_weekly_recheck_asks_only_the_old_no_photo,
+    check_cut_prepare_keeps_a_no_photo_answer,
     check_recent_check_asks_nothing,
     check_gained_photo_is_matchable_and_retried,
     check_no_url_rows_are_reread_once_per_set,

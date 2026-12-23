@@ -702,6 +702,85 @@ def check_sweep_crash_stays_free(checks: Checks) -> None:
         checks.equal(sorted(_queue()), sorted(keys), "settle_inflight alone leaves the dead worker's cards queued")
 
 
+def _bad_claim(key: str) -> None:
+    """A finish claim the card's game does not have: the join raises on this card's own data."""
+    with Store().write() as snap:
+        snap.inventory.cards[key].metadata_finish = "no-such-finish"
+
+
+def _worker_until_done(cards: dict, *, runs: int = 6) -> list:
+    """The worker as the watcher restarts it: again after each non-zero exit, at most `runs` times.
+    `cards` maps a key to the answer the fake reader accepts for it. Returns the exit codes."""
+    from cli import cmd_match
+    from harness.tests.t7 import free_adopt as fa  # lazy: it imports this module
+
+    codes: list = []
+    _switch(True)
+    with fa._fake_matcher(fa._results(None, cards)), quiet():
+        while len(codes) < runs and (not codes or codes[-1] != 0):
+            codes.append(cmd_match.sweep_worker(lambda _line: None))
+    return codes
+
+
+def check_sweep_bad_claim_is_set_aside(checks: Checks) -> None:
+    from harness.tests.t7 import free_adopt as fa
+
+    checks.note("")
+    checks.note("SWEEP BAD CLAIM — one card's own bad data ahead of good cards: it is set aside and the rest are read")
+    with isolated_home():
+        bad, good, other = (fa._shoot(fa.ARTICUNO) for _ in range(3))
+        fa._seed_export()
+        _bad_claim(bad)
+        codes = _worker_until_done({k: fa.ARTICUNO for k in (bad, good, other)})
+        cards = Store().read().inventory.cards
+        checks.equal(sorted(sweep.aside()), [bad], "the card with the bad claim is set aside, and it alone")
+        checks.equal((cards[good].state, cards[other].state), (master.IDENTIFIED, master.IDENTIFIED),
+                     "and the good cards behind it are identified")
+        checks.equal((codes[-1], cards[bad].state), (0, master.CAPTURED),
+                     f"and the worker ends clean with the bad card still captured (exits {codes})")
+
+
+def check_sweep_damaged_prices_sets_nothing_aside(checks: Checks) -> None:
+    from harness.tests.t7 import free_adopt as fa
+
+    checks.note("")
+    checks.note("SWEEP DAMAGED PRICES — a prices.json with a bad value is nobody's card: nothing is set aside")
+    with isolated_home():
+        keys = [fa._shoot(fa.ARTICUNO) for _ in range(2)]
+        fa._seed_export()
+        answers = {k: fa.ARTICUNO for k in keys}
+        prices = files.prices_path()
+        prices.parent.mkdir(parents=True, exist_ok=True)
+        prices.write_text(json.dumps({"policy": {"threshold": "lots"}}), "utf-8")
+        codes = _worker_until_done(answers, runs=3)
+        checks.equal(codes, [1, 1, 1], "(precondition) the damaged price file stops the worker every time")
+        checks.equal(sweep.aside(), {}, "no card is set aside for it")
+        checks.equal(sorted(_queue()), sorted(keys), "and every card stays queued to be read free again")
+        prices.unlink()
+        _worker_until_done(answers, runs=1)
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].state for k in keys], [master.IDENTIFIED] * 2, "control: with the file gone both cards are identified")
+
+
+def check_sweep_bad_session_card_spares_the_chunk(checks: Checks) -> None:
+    """A worker's chunk is joined together with the cards its run already holds. A fault in one of
+    those is not the new card's."""
+    from harness.tests.t7 import free_adopt as fa
+
+    checks.note("")
+    checks.note("SWEEP BAD SESSION CARD — a card already in the run goes bad: a good chunk of one is not set aside")
+    with isolated_home():
+        earlier = fa._shoot(fa.ARTICUNO)
+        fa._seed_export()
+        _worker_until_done({earlier: fa.ARTICUNO}, runs=1)
+        checks.equal(Store().read().inventory.cards[earlier].state, master.IDENTIFIED, "(precondition) the run holds a card")
+        _bad_claim(earlier)
+        good = fa._shoot(fa.ARTICUNO)
+        _worker_until_done({good: fa.ARTICUNO}, runs=1)
+        checks.ok(good not in sweep.aside(), "the good card read alone is not set aside for the run's bad card",
+                  f"set aside: {sorted(sweep.aside())}")
+
+
 def check_run_route_defaults_free(checks: Checks) -> None:
     """`docs/specs/identify-engine-pick.md` "The wire": `RunSend` engine defaults to `marqo-b`. A direct
     caller that omits `engine` must get the free read, never the CLI's own haiku default."""
@@ -1168,6 +1247,9 @@ CHECKS = (
     check_sweep_lock,
     check_sweep_crash,
     check_sweep_crash_stays_free,
+    check_sweep_bad_claim_is_set_aside,
+    check_sweep_damaged_prices_sets_nothing_aside,
+    check_sweep_bad_session_card_spares_the_chunk,
     check_run_route_defaults_free,
     check_sweep_runtime_cause,
     check_sweep_cid_guard,

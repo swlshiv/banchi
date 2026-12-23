@@ -18,7 +18,7 @@ from unittest import mock
 
 from harness.tests import Checks
 from harness.tests.t7 import free_adopt as fa
-from harness.tests.t7.common import ARTICUNO_SKU, cid_at, isolated_home, quiet
+from harness.tests.t7.common import ARTICUNO_SKU, answers, cid_at, isolated_home, quiet
 from identify import match, sweep
 from store.queues import QueueEntry
 from store import files, master
@@ -236,6 +236,19 @@ def check_match_audit_entry_outlives_join(checks: Checks) -> None:
         checks.equal(fa._review((warned,)), [(warned, REASON)], "the audit's warning is still in Review after the run is joined again")
         checks.equal(fa._review((stale,)), [], "control: a join question the join no longer asks is released")
 
+        with Store().write() as snap:  # the same question again, for the refresh to release
+            card = snap.inventory.cards[stale]
+            snap.review.upsert(QueueEntry(
+                position=stale, box=card.box, index=card.index, label="seeded", photo="p.jpg",
+                read={"name": "Articuno", "number": "161"}, confidence="low", reason="name_disputed", market=None, candidates=[],
+            ))
+        preview = fa._refresh(export)
+        checks.equal((fa._counted_as(preview, "unchanged"), fa._counted_as(preview, "resolves now")), (1, 1),
+                     "a refresh preview counts the warning as unchanged and only the join's question as leaving")
+        fa._refresh(export, write=True)
+        checks.equal(fa._review((warned,)), [(warned, REASON)], "the audit's warning is still in Review after a queue refresh")
+        checks.equal(fa._review((stale,)), [], "control: a refresh releases a question the ladder no longer asks")
+
 
 def _pick(name, number, total="219"):
     return {"name": name, "number": number, "printed_total": total, "finish": "unknown", "confidence": "high"}
@@ -279,4 +292,46 @@ def check_match_audit_sku(checks: Checks) -> None:
             checks.equal("disagree" in _line(lines, keys[name]), case[4], f"SKU. {name}: {'disagrees' if case[4] else 'agrees'}")
 
 
-CHECKS = (check_match_audit, check_match_audit_edges, check_match_audit_sku, check_match_audit_entry_outlives_join)
+def check_match_audit_answers(checks: Checks) -> None:
+    """An audit row is a question a person can answer: with the free reader's pick or with the filed
+    listing. A candidate with no SKU is evidence, and the queue read does not offer it."""
+    checks.note("")
+    checks.note("MATCH AUDIT ANSWERS: the row takes the pick's listing or the filed one, and serves no choice without a SKU")
+    from server import capture_server
+
+    with isolated_home():
+        takes, keeps, unlisted = keys = [fa._shoot(fa.ARTICUNO) for _ in range(3)]
+        fa._seed_export()  # holds listings for Dunsparce 120, none for Death from Below
+        fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
+        checks.equal({Store().read().inventory.cards[k].sku for k in keys}, {ARTICUNO_SKU}, "(precondition) all three are filed as the one Articuno listing")
+        _audit(["--write"], {takes: fa.DUNSPARCE, keeps: fa.DUNSPARCE, unlisted: DEATH})
+
+        rows = {f"{row['box']}/{row['index']}": row for row in capture_server.do_queues()["review"]}
+        checks.equal(sorted(rows), sorted(keys), "(precondition) the queue read serves all three rows")
+        served = {k: rows[k]["candidates"] if k in rows else [] for k in keys}
+        checks.ok(all(c.get("sku") for offered in served.values() for c in offered),
+                  "1. the queue read serves no candidate without a SKU", repr(served[unlisted]))
+        checks.equal([c.get("sku") for c in served[unlisted]], [ARTICUNO_SKU],
+                     "2. a pick with no listing offers the filed listing alone")
+        stored = Store().read().review.entries.get(unlisted)
+        checks.ok(stored is not None and any(c.get("name") == DEATH["name"] and not c.get("sku") for c in stored.candidates),
+                  "3. while the stored row keeps the pick's name as evidence")
+
+        def answer(key: str, *, filed: bool):
+            row = next((c for c in served[key] if c.get("sku") and (c["sku"] == ARTICUNO_SKU) is filed), None)
+            checks.ok(row is not None, f"4. the row offers the {'filed listing' if filed else 'free pick'}", repr(served[key]))
+            if row is None:
+                return
+            box, index = map(int, key.split("/"))
+            body = {"sku": row["sku"], "condition": row["condition"], "cid": cid_at(box, index)}
+            answers(checks, lambda: capture_server.do_review_answer(box, index, body), "4. and the answer route takes it")
+            entry = Store().read().review.entries.get(key)
+            checks.equal((Store().read().inventory.cards[key].sku, bool(entry and entry.cleared_by_human)),
+                         (row["sku"], True), "4. the card carries the chosen listing and its question is answered")
+
+        answer(takes, filed=False)
+        answer(keeps, filed=True)
+
+
+CHECKS = (check_match_audit, check_match_audit_edges, check_match_audit_sku, check_match_audit_entry_outlives_join,
+          check_match_audit_answers)

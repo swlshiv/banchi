@@ -3906,6 +3906,17 @@ test('a prepared reader says how many stock photos it holds, and the quote is op
   await expect(page.getByRole('button', { name: 'Check what it will read' })).toBeEnabled()
 })
 
+test('a ready reader that is refreshing shows no one-time setup', async ({ page }) => {
+  await open(page, {
+    matchState: { running: true, progress: { state: 'running', phase: 'fingerprints', done: 1, total: 3, message: '' } },
+  })
+  await atReading(page, 9, 'free')
+  await expect(page.locator('.runs-match-ready')).toContainText(/Ready\. 52,?000 stock photos read/)
+  await expect(page.locator('.runs-match-ready')).toContainText('Reading stock photos, 1 of 3 sets')
+  await expect(page.locator('.runs-composer')).not.toContainText('one-time setup')
+  await expect(page.getByRole('button', { name: 'Refresh stock photos' })).toBeDisabled()
+})
+
 test('a counted free quote says it was counted, and gives the free read and the second look', async ({
   page,
 }) => {
