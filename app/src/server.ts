@@ -274,8 +274,8 @@ export class ServerError extends Error {
    *  `origin_blocked` is the newest and the only one that is a CLAIM ABOUT THE SERVER rather
    *  than about this client: it is raised when a request got no answer AND a plain read still
    *  answers, so the server is up. Either the browser refused to send it because of this page's
-   *  address, or its connection dropped, and the page cannot tell which. It was `unreachable`
-   *  until 2026-09-06, which sent the operator to restart a server that was running. */
+   *  address, or its connection dropped, and the page cannot tell which. It was once
+   *  `unreachable`, which sent the operator to restart a server that was running. */
   readonly code: string
 
   /** The HTTP status, or 0 when no response arrived at all. Zero rather than a plausible

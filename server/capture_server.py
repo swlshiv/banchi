@@ -568,7 +568,7 @@ ALL_METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS")
 # this process serve `app/dist/` beside its own routes, so the product's own page is
 # same-origin with the server it writes to, and a browser sends `Origin` on a same-origin
 # write. The list named only the dev port, so the FIRST WRITE THE OWNER MADE FROM THE REAL
-# APP WAS REFUSED — a box delete, 403 `origin_not_allowed`, reported 2026-09-11. Reads were
+# APP WAS REFUSED — a box delete, 403 `origin_not_allowed`. Reads were
 # ungated, so every screen drew correctly and only writing was broken: D43's own failure
 # shape, arriving through the one control meant to stop a page writing where it should not,
 # for the third time.
