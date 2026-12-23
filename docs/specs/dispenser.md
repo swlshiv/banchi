@@ -53,7 +53,8 @@ card's photo is taken.
 - A press that would undo while a save is out says so and does nothing.
 - While any photo is unsaved, every control that adds, moves or re-claims cards (Capture, Start, Resume, Section, undo, box and section pick) waits until Retry saving succeeds. A failed save shows one notice that names the card.
 - No photo within `SAVE_WAIT_MS` (3000, exported) after COMPLETE: stop, send STOP, and say "Stopped: no
-  photo came after the last card. Check the tray." Stop cancels the wait. If the settle after the last
+  photo came after the last card. Check the tray." A photo saved after that line, or after the not-saved
+  one, clears it. Stop cancels the wait. If the settle after the last
   START read as an empty stand, the stage also says the baseline is likely wrong and offers Re-baseline.
   Dealing stops after one such card, so the three-in-a-row sentence (motion-trigger spec §3) never shows.
 - `createDealer({ onMark })` reports `photo-taken`, `save-answered`, `start-sent`, `complete` and `photo-refused` with the card number.

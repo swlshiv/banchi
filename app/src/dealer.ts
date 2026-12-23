@@ -403,7 +403,16 @@ export function createDealer({
         owed = false
         clearTimeout(owedTimer)
       }
-      if (state !== 'dealing') return save()
+      if (state !== 'dealing') {
+        // A photo came and was saved after all, so the line that says none did is no longer true.
+        return save().then((v) => {
+          if (note === SAID_NO_PHOTO || note === SAID_NOT_SAVED) {
+            note = null
+            publish()
+          }
+          return v
+        })
+      }
       const ticket = { card: owedPhoto ? 0 : sent }
       out.add(ticket)
       onMark?.('photo-taken', ticket.card)

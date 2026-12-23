@@ -132,10 +132,11 @@ one.
 The box field is one free-text control. It searches number and name together. It reads
 `GET /boxes` on mount and on open. `POST /boxes` creates a box by name and allocates the
 lowest free number inside the lock (`next_box_number`), so no number can be mistyped. A
-duplicate name refuses `name_taken`. The creation row is drawn last, so Enter on the top row
-cannot make a junk box. A typed number takes that box or makes it, and never a box whose number
-only holds those digits. A box has no seal and no capacity (D299). New-box entry has no
-confirmation.
+duplicate name refuses `name_taken`. The creation row is drawn last. On a typed name, Enter
+takes the top row, so part of a name makes no junk box. A typed number takes that box or makes
+it, and never a box whose number only holds those digits. The readout and the note under the
+list say which of the two Enter does. A box has no seal and no capacity (D299). New-box entry
+has no confirmation.
 
 Box, set hint and finish are client state, resent on every capture. The server holds no notion
 of a current box, so two devices can work without a session.

@@ -142,6 +142,10 @@ const NO_CLAIM_LABEL = 'None'
  *  own (the box reopened, the lock let go), so the sentence says what to check rather than
  *  promising a fix this button cannot make.
  *
+ *  `stuck` is for a held photo. Retry saving sends the frame and the claims taken at the press, so a
+ *  refusal of either comes back every time. It then names the way out: a reload, which drops the
+ *  photo. `null` where the same send can succeed later.
+ *
  *  MOST OF THESE ARE DEFENSIVE, NOT LIKELY. `CaptureScreen.tsx` already refuses to fire on an
  *  unpicked box, an unverified game or a game the operator did not choose from the loaded
  *  registry, so `box_required`, `game_invalid` and `game_unverified` mean this device's own
@@ -149,72 +153,91 @@ const NO_CLAIM_LABEL = 'None'
  *  problem `store_busy` is, just caught one layer later. (A box has no seal since
  *  `D299`, so no capture is refused as `box_closed`.) `image_*` would
  *  mean the frame the camera handed the screen was not a usable photograph. */
-const HALT_CODE_INFO: Record<string, { headline: string; resume: string }> = {
+const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: string | null }> = {
   server_busy: {
     headline: 'Captures stopped — the server is answering too many requests right now.',
     resume: 'Nothing was read or written. Wait a moment, then resume.',
+    stuck: null,
   },
   origin_not_allowed: {
     headline: 'Captures stopped — this page is not the one the server trusts to write.',
     resume: 'Reload the page from the address the server expects, then resume.',
+    stuck: 'Open the page from the address the server expects, which drops it, then capture the same card again.',
   },
   store_busy: {
     headline: 'Captures stopped — the store is busy.',
     resume: 'An identify or a send is using it. Wait for it to finish, then resume.',
+    stuck: null,
   },
   store_unavailable: {
     headline: 'Captures stopped — the store could not be reached.',
     resume: 'Check that the app is still running on the Mac, then resume.',
+    stuck: null,
   },
   inventory_conflict: {
     headline: 'Captures stopped — the store disagreed with what this screen expected.',
     resume: 'Reload the page before you resume, so this screen reads the store fresh.',
+    stuck: 'Reload the page, which drops it, then capture the same card again.',
   },
   game_invalid: {
     headline: 'Captures stopped — this device is capturing as a game the server does not know.',
     resume: 'Reload the page to pick up the current game list, then choose Game again.',
+    stuck: 'Reload the page, which drops it, choose Game again, then capture the same card again.',
   },
   game_unverified: {
     headline: 'Captures stopped — this game has no export to check its cards against.',
     resume: 'Choose a different game, or leave this one for a note-only capture, then resume.',
+    stuck: 'Reload the page, which drops it, choose a different game, then capture the same card again.',
   },
   rarity_claim_invalid: {
     headline: 'Captures stopped — the Rarity claim no longer matches this game.',
     resume: 'Reopen Rarity and re-pick your claim, then resume.',
+    stuck: 'Reload the page, which drops it, re-pick your Rarity claim, then capture the same card again.',
   },
   variant_invalid: {
     headline: 'Captures stopped — the Finish claim no longer matches this game.',
     resume: 'Reopen Finish and re-pick your claim, then resume.',
+    stuck: 'Reload the page, which drops it, re-pick your Finish claim, then capture the same card again.',
   },
   box_required: {
     headline: 'Captures stopped — no box reached the server.',
     resume: 'Reopen the Box field and pick one again, then resume.',
+    stuck: 'Reload the page, which drops it, pick the box again, then capture the same card again.',
   },
   box_invalid: {
     headline: 'Captures stopped — the box number did not reach the server whole.',
     resume: 'Reopen the Box field and pick one again, then resume.',
+    stuck: 'Reload the page, which drops it, pick the box again, then capture the same card again.',
   },
   image_required: {
     headline: 'Captures stopped — no photograph reached the server.',
     resume: 'Check the camera feed is live, then resume.',
+    stuck: 'Reload the page, which drops it, then capture the same card again.',
   },
   image_invalid: {
     headline: 'Captures stopped — the photograph did not reach the server intact.',
     resume: 'Check the camera feed is live, then resume.',
+    stuck: 'Reload the page, which drops it, then capture the same card again.',
   },
   image_too_large: {
     headline: 'Captures stopped — the photograph was too large to send.',
     resume: 'Check the camera resolution, then resume.',
+    stuck: 'Check the camera resolution. Reload the page, which drops it, then capture the same card again.',
   },
   image_not_jpeg: {
     headline: 'Captures stopped — the camera sent a frame the server will not store.',
     resume: 'Check the camera feed is live, then resume.',
+    stuck: 'Check the camera feed. Reload the page, which drops it, then capture the same card again.',
   },
   server_error: {
     headline: 'Captures stopped — the server hit a problem.',
     resume: 'Wait a moment, then resume. If it repeats, restart the app on the Mac.',
+    stuck: null,
   },
 }
+
+const haltCodeInfoOf = (code: string | null | undefined) =>
+  code === null || code === undefined ? undefined : HALT_CODE_INFO[code]
 
 /** 409 `section_gone` or 400 `layout_token_required` (subbox-capture.md 1.2): the aimed section is not
  *  there any more. NOTHING WAS WRITTEN. */
@@ -1475,7 +1498,7 @@ export function CaptureScreen() {
         setSweepBusy(false)
         toast(
           noAnswerToast(err, () =>
-            unconfirmedWrite('Background Match switch', 'The switch now shows what the store holds.'),
+            unconfirmedWrite('Background Match switch', 'Check the switch before you press it again.'),
           ),
         )
         // A lost answer may have written: read the switch again, and show "Unavailable" if that fails too.
@@ -2555,6 +2578,9 @@ export function CaptureScreen() {
 
   /** The row Enter takes, hoisted so the meta and the handler read the same one thing. */
   const boxTop = boxRows.length > 0 ? boxRows[0] : undefined
+  /** The box Enter takes, read by the handler, the readout and the note. A number takes only its own box, so
+   *  one whose number merely holds the digits is not it: Enter makes the box instead. */
+  const boxEnter = BOX_DIGITS.test(boxQuery) ? boxExact : boxTop
 
   /** WHETHER THIS ROW STILL DRAWS ITS NUMBER: only when the operator typed one and this row is
    *  an answer to it (D145).
@@ -2947,14 +2973,12 @@ export function CaptureScreen() {
      row must not route through here. */
   const takeBoxEntry = useCallback(async () => {
     if (boxBusy) return
-    // A number takes that box or makes it: never one whose number only holds the digits.
-    const top = BOX_DIGITS.test(boxQuery) ? boxExact : boxTop
-    if (top !== undefined) {
-      chooseBox(top.box, top.bid)
+    if (boxEnter !== undefined) {
+      chooseBox(boxEnter.box, boxEnter.bid)
       return
     }
     await createOfferedBox()
-  }, [boxBusy, boxExact, boxQuery, boxTop, chooseBox, createOfferedBox])
+  }, [boxBusy, boxEnter, chooseBox, createOfferedBox])
 
   /* The rarity list, whole and in the game's own stack order. Never capped: the vocabulary
    * is fixed per game (`pipeline/games.py`) and every member must stay claimable — and since
@@ -4892,12 +4916,18 @@ export function CaptureScreen() {
   /* A halt is an overlay pinned over the page top, so it carries the not-saved notice INSIDE it:
    * no second notice is ever laid where the overlay lands. */
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
+  /* A held photo that Retry saving cannot send: its halt says so, and the way out instead. */
+  const stuck = halt?.where === 'server' ? (haltCodeInfoOf(halt.code)?.stuck ?? null) : null
+  const stuckLine = stuck === null ? null : `Retry saving cannot send this photo. ${stuck}`
   const unsavedPanel = heldView.length === 0 ? null : (
         <section className="capture-unsaved" role="alert">
           <Notice tone="warn" title={`${heldView[0]!.label} was not saved`}>
-            {heldView.length === 1
+            {heldView.length === 1 ? null : `${heldView.length} photos were not saved in all. `}
+            {stuckLine === null
               ? 'Nothing after it was sent. Press Retry saving.'
-              : `${heldView.length} photos were not saved in all. Nothing after it was sent. Press Retry saving.`}
+              : haltShown
+                ? 'Nothing after it was sent.'
+                : `Nothing after it was sent. ${stuckLine}`}
           </Notice>
           <Button variant="primary" size="lg" onClick={() => void retrySaving()}>
             Retry saving
@@ -5221,7 +5251,7 @@ export function CaptureScreen() {
 
   // UX-076: the known-code lookup for the halt banner, read once here so the two JSX spots
   // that need it (headline, resume sentence) do not each re-index a possibly-undefined map.
-  const haltCodeInfo = halt?.code === null || halt?.code === undefined ? undefined : HALT_CODE_INFO[halt.code]
+  const haltCodeInfo = haltCodeInfoOf(halt?.code)
 
   const gameSentence =
     gameEntry === null ? (registryNote === null ? 'Loading…' : 'Unavailable') : gameEntry.display
@@ -5457,7 +5487,9 @@ export function CaptureScreen() {
                   ? 'Set aside the card at the lens and check the camera feed before you resume.'
                   : heldView.length > 0
                     ? // The photo is held, so Capture is blocked: the press that works is Retry saving.
-                      haltCodeInfo === undefined
+                      stuckLine !== null
+                      ? stuckLine
+                      : haltCodeInfo === undefined
                       ? 'The photo is kept. Resume, then press Retry saving — if the card was already recorded, ' +
                         'the app will say so and give it no second position.'
                       : `${haltCodeInfo.resume} The photo is kept. Press Retry saving to send it.`
@@ -6036,10 +6068,10 @@ export function CaptureScreen() {
                   <span className="capture-entrymeta">
                     {boxBusy
                       ? 'Adding…'
-                      : boxTop !== undefined
+                      : boxEnter !== undefined
                         ? /* The box picker's own words for this fact, "next 43" (see its trail
                              below): never "index", a pipeline noun (D196). */
-                          `Next ${boxTop.next ?? '?'}`
+                          `Next ${boxEnter.next ?? '?'}`
                         : boxOffer !== null
                           ? 'New box'
                           : ''}
@@ -6086,7 +6118,13 @@ export function CaptureScreen() {
                   the whole answer any more — that fact is not visible elsewhere. */}
               {boxMatchTotal > boxRows.length ? (
                 <p className="capture-opennote">
-                  {`${boxMatchTotal} boxes match; ${boxRows.length} shown. Narrow it, or press Enter to take the top row.`}
+                  {`${boxMatchTotal} boxes match; ${boxRows.length} shown. Narrow it${
+                    boxEnter !== undefined
+                      ? ', or press Enter to take the top row'
+                      : boxOffer === null || boxOffer.box === null
+                        ? ''
+                        : `, or press Enter to make ${boxTitle(boxOffer.name, boxOffer.box)}`
+                  }.`}
                 </p>
               ) : null}
               {/* THE NAME NUDGE, AT THE MOMENT A BRAND-NEW BOX IS BEING OFFERED — the walkthrough's
@@ -6102,7 +6140,7 @@ export function CaptureScreen() {
                 </p>
               )}
               {boxesFailed ? (
-                <div className="capture-servernote">
+                <div className="capture-servernote capture-boxes-failed">
                   <p className="capture-refused">
                     Could not read the box list, so some boxes or their names may be missing.
                   </p>
