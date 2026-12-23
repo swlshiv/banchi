@@ -468,6 +468,35 @@ test('the parcel file is offered as a download, and the caption says what it doe
   await expect(caveats).toContainText('Manual')
 })
 
+test('where this device is not the Mac, the parcel file offers no link, its Download is off and says why, after Locations too', async ({
+  page,
+}) => {
+  const held = threeKinds()
+  const elsewhere: ShippingBatch = { ...held, file: { ...held.file, downloads_here: false } }
+  await open(page, { batch: elsewhere })
+  await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+    const filled: ShippingBatch = { ...elsewhere, stamps: { ledger_orders: 3, matched: 2, stamped: 2, unstamped: 0 } }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filled) })
+  })
+  await readExport(page)
+
+  const ship = page.locator('.shipping-ship')
+  const offersNothing = async (when: string) => {
+    await expect(ship.locator('.shipping-download-count'), `${when}: the card drew no Download at all`).toBeVisible()
+    await expect(ship.locator('a.shipping-file'), `${when}: a link the server would refuse is offered`).toHaveCount(0)
+    await expect(ship.getByRole('button', { name: /Download/ }), `${when}: the Download press is not off`).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await expect(ship.getByText(/downloads on the Mac only/), `${when}: nothing says where the file downloads`).toBeVisible()
+  }
+  await offersNothing('after the read')
+
+  await ship.getByRole('button', { name: 'Locations', exact: true }).click()
+  await expect(ship.getByRole('button', { name: 'Refill', exact: true }), 'Locations did not replace the batch').toBeVisible()
+  await offersNothing('after Locations')
+})
+
 /* -------------------------------------------------------------------------------------- 6b */
 
 test('the file card names an object with its verb, and says its own memory note once', async ({

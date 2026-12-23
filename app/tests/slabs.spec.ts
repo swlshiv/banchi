@@ -889,6 +889,29 @@ for (const [name, reply, said, words] of [
   })
 }
 
+/* A dropped READ is not a refused write: `/status` still answers, so the client words it `origin_blocked`, and the
+   sentence speaks of a read. */
+test('a slabs read that gets no answer while the server still answers says it could not read, and never that nothing was saved', async ({ page }) => {
+  await stubApi(page, makeWire())
+  let dropped = 0
+  await page.route(
+    (url) => url.port === String(CAPTURE_PORT) && url.pathname === '/slabs',
+    (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      dropped += 1
+      return route.abort()
+    },
+  )
+  await setViewport(page, { width: 1440, height: 1000 })
+  await page.goto('/#/slabs')
+  const notice = page.locator('.bn-notice').filter({ hasText: 'The slabs could not be read.' })
+  await expect(notice, 'the failed read drew no notice').toBeVisible()
+  expect(dropped, 'the read was not dropped').toBeGreaterThan(0)
+  await notice.getByText('What the server said').click()
+  await expect(notice.getByText(/could not read from it/), 'the notice does not say the read failed').toBeVisible()
+  await expect(page.locator('body'), 'a read says that nothing was saved').not.toContainText('Nothing was saved')
+})
+
 /* Add refusals from Card Ladder say why in a sentence. A Card Ladder failure on Add is a normal event, so its plain
    sentence is the notice's title and needs no second press. The server's words sit behind a closed disclosure, so a
    title that is the generic line leaves the owner with no visible reason. */
