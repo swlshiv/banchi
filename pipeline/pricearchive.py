@@ -84,6 +84,11 @@ from store.session import Store
 # below is what answers "how fast", this only answers "how much unwritten work at once".
 CHUNK_SKUS = 20
 
+# A batch the host refused whole, with no call lost, stops the pass only when this many come in a
+# row. One or two can be products that fail every night, sorted to the front as owed, with SKUs
+# behind them that still answer. A refused batch with a lost call stops the pass at once.
+REFUSED_BATCHES_TO_STOP = 3
+
 # At most this many catalog-only SKUs (`rows_from_store(include_catalog=True)`) join one pass.
 # The whole Riftbound catalog is thousands of SKUs and each costs a request per range, so
 # an unbounded tail would let one nightly refresh run for hours while it holds the refresh
@@ -471,6 +476,7 @@ def _ledger_export_rows(
     rows: Dict[str, dict] = {}
     refusals: Dict[str, str] = {}
     groups_by_line: Dict[str, Optional[Dict[str, dict]]] = {}
+    unanswered: Dict[str, str] = {}  # product line -> the network text its lookup failed with
 
     for sku, name in candidates.items():
         if not name:
@@ -490,11 +496,14 @@ def _ledger_export_rows(
                 # the header — this module reads no exception type of
                 # `pipeline/pricehistory.py`, only its message constants)
                 groups_by_line[product_line] = None
-                _ = exc
+                if any(signature in str(exc) for signature in pricehistory.NETWORK_SIGNATURES):
+                    unanswered[product_line] = str(exc)
         groups = groups_by_line[product_line]
         if groups is None:
+            why = unanswered.get(product_line)
             refusals[sku] = (
-                f"{product_line!r} could not be resolved against the tcgcsv category list"
+                f"{product_line!r} was not looked up in the tcgcsv category list: {why}" if why
+                else f"{product_line!r} could not be resolved against the tcgcsv category list"
             )
             continue
         try:
@@ -982,7 +991,8 @@ def classify_refusals(
         if pricehistory.BLOCKED_MESSAGE in message:
             blocked += 1
             if had_earlier_success:
-                rewritten[sku] = THROTTLE_REWRITE
+                # Only the 403's own text: another fault beside it, a lost call too, stays.
+                rewritten[sku] = message.replace(pricehistory.BLOCKED_MESSAGE, THROTTLE_REWRITE)
                 continue
         rewritten[sku] = message
     return rewritten, blocked

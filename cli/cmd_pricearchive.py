@@ -70,9 +70,10 @@ THE DAILY PRICE JOB CALLS `run` TOO, on the owner's word ("nightly, on the Mac")
 `scripts/price-refresh-daily.py` runs `sweep --write` in its own process after a good refresh,
 with its log as `say`, once per US Central day, and ends 0 when this command's exit 1 stops the pass.
 Exit 1 means the pass stopped (a second throttle, a host that refused from the first sku, or
-a host that gave a whole batch no answer), a call got no answer (`pricehistory.LOST_CALL_MESSAGES`)
-or the store was unreadable. A pass that was answered but wrote no bucket, a night with nothing
-left to read, and no sku all end 0.
+a host that gave a whole batch no answer), a call got no answer (`pricehistory.LOST_CALL_MESSAGES`,
+a catalog lookup for a sold SKU included), a whole batch was refused, or the store was unreadable.
+A `--write` pass with a lost call ends 1 even with nothing left to read or no sku. Otherwise a
+pass that was answered but wrote no bucket, a night with nothing left to read, and no sku all end 0.
 No launch agent of this command's own exists (D224).
 """
 
@@ -91,6 +92,11 @@ from store.session import Store
 
 from cli import archive_review
 from cli import resolve as run_resolve
+
+
+_ENDS_FAILED = (
+    "the price service failed some calls, so this pass ends as failed. The next run asks again."
+)
 
 
 def market_cache_dir():
@@ -195,17 +201,23 @@ def _sweep(args, say) -> int:
         include_catalog=True, export_rows=export_index,
     )
     ranges = pricehistory.RANGES
-    if not rows:
-        say("no card, order-ledger line or Riftbound catalog SKU in this store resolved to "
-            "a subject — nothing to sweep")
-        return 0
-
     if ledger_refusals:
         say(f"{len(ledger_refusals)} order-ledger sku(s) could not be resolved to a "
             "subject and are skipped this pass:")
         for line in archive_walk.format_refusals(ledger_refusals):
             say(f"  {line}")
         say("")
+
+    # A catalog lookup that got no answer skipped a sold SKU: an outage, whatever else is read.
+    outage = any(map(pricehistory.lost_call, ledger_refusals.values()))  # the pass ends failed
+
+    if not rows:
+        say("no card, order-ledger line or Riftbound catalog SKU in this store resolved to "
+            "a subject — nothing to sweep")
+        if outage and args.write:
+            say(_ENDS_FAILED)
+            return 1
+        return 0
 
     say(f"{len(rows)} sku(s) subject to this pass, over {len(ranges)} range(s) "
         f"({', '.join(ranges)}) — sold value first, then the stalest catalog SKUs")
@@ -247,7 +259,9 @@ def _sweep(args, say) -> int:
             "— not re-read this pass")
     if not needed:
         say("nothing left to read — every subject is already fresh")
-        return 0
+        if outage:
+            say(_ENDS_FAILED)
+        return 1 if outage else 0
 
     chunks = archive_walk.chunk_rows(needed, archive_walk.CHUNK_SKUS)
     say(f"{len(needed)} sku(s) left to read, in {len(chunks)} batch(es) of up to "
@@ -265,7 +279,7 @@ def _sweep(args, say) -> int:
     pass_start = time.monotonic()  # asleep is not elapsed: a Mac that slept mid-pass must not inflate the pace
     stopped_early = False
     throttled = False  # the host answered 403
-    outage = False  # the host did not answer, so the pass ends failed
+    refused_in_a_row = 0  # whole batches the host answered nothing
 
     for i, chunk in enumerate(chunks, start=1):
         buckets, sources, refusals, resolved_via_ledger = archive_walk.sweep(
@@ -288,13 +302,14 @@ def _sweep(args, say) -> int:
         # host's own failure when the network refused all of it and either a call was lost or it
         # held as many products as make a degraded host (`net.PAUSE_AFTER_FAILURES`). One product
         # that keeps answering 500 is neither, however few SKUs its batch holds.
-        lost = {sku for sku, why in refusals.items() if why in pricehistory.LOST_CALL_MESSAGES}
+        lost = {sku for sku, why in refusals.items() if pricehistory.lost_call(why)}
         host_down = (
             not blocked_count and not buckets and len(refusals) == len(chunk)
             and not any(map(archive_review.is_identification_refusal, refusals.values()))
             and (lost or len({verified.get(sku, sku) for sku in chunk}) >= net.PAUSE_AFTER_FAILURES)
         )
         outage = outage or bool(lost) or host_down
+        refused_in_a_row = refused_in_a_row + 1 if host_down else 0
         # Every SKU sent to the market is stamped, for the catalog tail's order (`rows_from_store`).
         # One whose call was lost, or whose batch the host answered nothing, is stamped as owed
         # instead, so the next start asks for it. A chunk a throttle stop never reaches is left
@@ -324,7 +339,7 @@ def _sweep(args, say) -> int:
         say(f"  [{i}/{len(chunks)}] {len(chunk)} sku(s) read -> {len(buckets)} bucket(s), "
             f"{len(refusals)} refused  ({done}/{len(needed)} done)")
 
-        if host_down:
+        if host_down and (lost or refused_in_a_row >= archive_walk.REFUSED_BATCHES_TO_STOP):
             say("")
             say("the price service answered nothing in this batch — stopping this pass here. "
                 "Every bucket committed above is safe, and the next run asks again.")
@@ -386,7 +401,7 @@ def _sweep(args, say) -> int:
         say(f"{len(all_refusals)} sku(s) asked for and never answered:")
         for line in archive_walk.format_refusals(all_refusals):
             say(f"  {line}")
-    else:
+    elif not outage:
         say("every sku asked for came back with an answer or a known reason it could not")
 
     # A REFUSAL THAT NAMES THE CARD'S OWN IDENTIFICATION, NEVER ONE ABOUT THE NETWORK, GOES
@@ -436,9 +451,8 @@ def _sweep(args, say) -> int:
     say(f"written          {total_buckets} bucket(s) folded in across up to {len(chunks)} "
         "commit(s), never deleting one this pass did not mention")
     if outage and not stopped_early:
-        say("some calls got no answer from the price service, so this pass ends as failed. "
-            "The next run asks again.")
-    if total_buckets == 0 and not stopped_early and not all_refusals:
+        say(_ENDS_FAILED)
+    if total_buckets == 0 and not stopped_early and not all_refusals and not outage:
         say("every sku asked for was answered with no sale, so the pass wrote nothing")
 
     # THE SAVED DELAY COMES DOWN ONLY ON A CLEAN PASS (`eased_pace`). Unthrottled, `market` is

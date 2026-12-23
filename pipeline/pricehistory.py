@@ -317,6 +317,12 @@ LOST_CALL_MESSAGES = (
 )
 
 
+def lost_call(refusal: str) -> bool:
+    """Whether a refusal holds the text of a lost call. Contained, never equal: one SKU's refusal
+    holds each different fault its reads met."""
+    return any(text in refusal for text in LOST_CALL_MESSAGES)
+
+
 class PriceHistoryError(RuntimeError):
     """The reader could not answer. Every refusal below is one of these."""
 
@@ -1487,8 +1493,12 @@ class Market:
                 try:
                     per_range[range_] = self.history(product_id, range_)
                 except PriceHistoryError as exc:
+                    # EVERY DIFFERENT FAULT IS KEPT. A lost call or a 403 on one range must not
+                    # hide behind an earlier range's other error: the caller acts on each.
                     for sku in skus:
-                        refusals.setdefault(sku, str(exc))
+                        said = refusals.get(sku, "")
+                        if str(exc) not in said:
+                            refusals[sku] = f"{said} {exc}".lstrip()
                     if _worth_retrying(exc):
                         break  # one product adds at most one URL to a run (D319)
             for sku in skus:
