@@ -1398,6 +1398,7 @@ def run(args, say) -> int:
     except store_files.LockTimeout as exc:
         code = 1
         args.failed_reason = "The store was busy, so this press could not write to it."
+        args.failed_sentence = f"{args.failed_reason} Press Identify Again."
         store_files.log_cause("identify store lock", exc)
         run_dir = getattr(args, "made_run_dir", None) or getattr(args, "run_dir", None)
         say("stopped: the store is busy, so this press could not write to it.")
@@ -1407,9 +1408,11 @@ def run(args, say) -> int:
         return 1
     except SystemExit:
         args.failed_reason = "The read was stopped."
+        args.failed_sentence = "The read was stopped. Press Identify Again."
         raise
     except Exception as exc:
         args.failed_reason = f"The read stopped with an error: {exc}"
+        args.failed_sentence = "The read stopped with an error. Press Identify Again."
         raise
     finally:
         if code != 0:
@@ -1431,7 +1434,8 @@ def _record_failed(args, why: Optional[str]) -> None:
         if (runs.out_ids(run.batch_ids, manifest) or manifest.get("unconfirmed")
                 or manifest.get("collected") or manifest.get("joined")):
             return
-        run.set(failed_reason=why)
+        # `failed_reason` is what was raised or printed; `failed_sentence` is what the screen says.
+        run.set(failed_reason=why, failed_sentence=getattr(args, "failed_sentence", None))
     except (runs.RunError, OSError, ValueError) as exc:
         store_files.log_cause("identify failed reason", exc)
 
@@ -2039,6 +2043,7 @@ def _run(args, say) -> int:
 
     if free and to_send and not ready and not collect:
         args.failed_reason = "Matching is not prepared on this Mac. Press Prepare on the runs sheet first."
+        args.failed_sentence = "Matching is not prepared on this Mac. Press Prepare on the runs sheet, then Identify Again."
         say("refused: the free reader is not prepared. Press Prepare on the runs sheet first: it "
             "downloads the model file and builds the fingerprints, once.")
         return 1
@@ -2136,6 +2141,7 @@ def _run(args, say) -> int:
                 # refused here has cost a preflight and not a run directory.
                 args.failed_reason = (f"Another send already holds these cards. "
                                       f"{submissions.conflict_sentence(conflicts)}")
+                args.failed_sentence = "Another send already holds these cards. Watch that run, then press Identify Again."
                 say("")
                 say("refused: these cards are already claimed by a live submission.")
                 say(f"  {submissions.conflict_sentence(conflicts)}")
@@ -2250,6 +2256,7 @@ def _run(args, say) -> int:
             batches_before=len(run_dir.batch_ids),
             batched=0,  # how many of `sent_cards` a batch holds
             failed_reason=None,
+            failed_sentence=None,
         )
     else:
         run_dir.set(unconfirmed=sorted(unconfirmed))
@@ -2330,8 +2337,24 @@ def _run(args, say) -> int:
         if run_dir.collected:
             run_dir.set(collected=False)  # a second send of a finished run is out again
 
+    got: List[str] = []  # the batches whose answers this process holds
+    creating_batch: List[str] = []  # the places of the create that has no reply yet
+
+    def creating(cards, custom_ids: Sequence[str]) -> None:
+        """A create is about to start. Until its batch id is here, the service may hold these cards and
+        nothing else says so: a stopped or killed process leaves them unconfirmed, never `never sent`."""
+        going = set(custom_ids)
+        creating_batch[:] = [i.key for i in cards if _custom_id(i.key) in going]
+        run_dir.set(unconfirmed=sorted(unconfirmed | set(creating_batch)))
+
+    def create_answered() -> None:
+        if creating_batch:
+            creating_batch.clear()
+            run_dir.set(unconfirmed=sorted(unconfirmed))
+
     def note_batch(batch_id: str) -> None:
         run_dir.add_batch_id(batch_id)
+        create_answered()
         reopen()
 
     def out_now() -> List[str]:
@@ -2344,6 +2367,7 @@ def _run(args, say) -> int:
         out = [i for i in cards if _custom_id(i.key) in set(exc.custom_ids)]
         unconfirmed.update(i.key for i in out)
         unsure.update(id(i) for i in out)
+        creating_batch.clear()
         run_dir.set(unconfirmed=sorted(unconfirmed))
         reopen()
         say(f"send not confirmed: {exc}")
@@ -2368,7 +2392,11 @@ def _run(args, say) -> int:
                 if sizes:
                     run_dir.set(batched=int(run_dir.manifest.get("batched") or 0) + sizes.pop(0))
 
-            result = batch.run_batch(requests, log=say, on_submit=note_chunk)
+            first = len(run_dir.batch_ids)
+            result = batch.run_batch(
+                requests, log=say, on_submit=batch.OnSubmit(note_chunk, lambda ids: creating(cards, ids))
+            )
+            got.extend(run_dir.batch_ids[first:])
         except batch.UnconfirmedSend as exc:
             out = note_unconfirmed(cards, exc)
             if saving:
@@ -2394,7 +2422,9 @@ def _run(args, say) -> int:
                 "to send again those that may have been taken.")
             return False
         except batch.BatchError as exc:
+            create_answered()  # a definite refusal: the service took nothing
             args.failed_reason = f"The cards could not be sent: {exc}"
+            args.failed_sentence = batch.refusal_sentence(exc)
             say(f"identification did not {'finish' if out_now() else 'run'}: {exc}")
             if not saving:
                 _give_back_unspent(claim, run_dir, store, say, may_be_bought())
@@ -2446,6 +2476,7 @@ def _run(args, say) -> int:
                 if custom in items_by_key and not items_by_key[custom].cached:
                     items_by_key[custom].engine = cache_mod.ENGINE_HAIKU
             _apply(items_by_key, result)
+            got.append(batch_id)
             answered_ids.update(result.outcomes)
             usage_in += result.usage.input_tokens
             usage_out += result.usage.output_tokens
@@ -2585,7 +2616,11 @@ def _run(args, say) -> int:
             run_dir.set(retried=retried)
 
         try:
-            result = batch.run_batch(requests, log=say, on_submit=note_retry)
+            result = batch.run_batch(
+                requests, log=say,
+                on_submit=batch.OnSubmit(note_retry, lambda ids, sending=sending: creating(sending, ids)),
+            )
+            got.extend(run_dir.batch_ids[rounds:])
         except batch.UnconfirmedSend as exc:
             out = note_unconfirmed(sending, exc)
             answered_first = sum(1 for i in out if i.identification is not None)
@@ -2599,6 +2634,7 @@ def _run(args, say) -> int:
                 still_out = [i for i in sending if id(i) not in unsure]
             break
         except batch.BatchError as exc:
+            create_answered()
             say(f"retry failed: {exc}")
             if len(run_dir.batch_ids) > rounds:
                 still_out = sending
@@ -2882,6 +2918,7 @@ def _run(args, say) -> int:
 
     if unconfirmed:
         run_dir.set(unconfirmed=sorted(held_unsure))
+    run_dir.set(banked=got)  # the batches whose answers are now saved: none of them is left to collect
     waiting_on = [i for i in unanswered if i.key in keep]
     left_open = bool(collect_failed or still_out or held_unsure or waiting_on)
     if not left_open:

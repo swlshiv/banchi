@@ -148,6 +148,18 @@ class Usage:
 
 
 @dataclass
+class OnSubmit:
+    """`run_batch`'s `on_submit` that is also told of each create before it starts, so a caller can
+    record who may have been sent while the service has not replied."""
+
+    submitted: Callable[[str], None]
+    before_create: Callable[[Sequence[str]], None]
+
+    def __call__(self, batch_id: str) -> None:
+        self.submitted(batch_id)
+
+
+@dataclass
 class BatchRun:
     outcomes: Dict[str, Outcome] = field(default_factory=dict)
     batch_ids: List[str] = field(default_factory=list)
@@ -174,6 +186,18 @@ def _may_have_arrived(exc: BaseException) -> bool:
     if status is not None:
         return not 400 <= status < 500
     return not (isinstance(exc, TypeError) and "authentication method" in str(exc))
+
+
+def refusal_sentence(refused: BaseException) -> str:
+    """A definite refusal as the screen says it: what failed and what to do. The raw text of `refused`
+    stays behind it."""
+    cause = refused.__cause__
+    status = getattr(cause, "status_code", None)
+    if status in (401, 403) or (isinstance(cause, TypeError) and "authentication method" in str(cause)):
+        return "The key for the paid read was not accepted. Fix the key on the Mac, then press Identify Again."
+    if status is not None:
+        return "The paid read service refused the cards. Press Identify Again."
+    return "The paid read could not start on this Mac. Press Identify Again."
 
 
 def _client(api_key: Optional[str] = None):
@@ -485,9 +509,12 @@ def run_batch(
         client = client or _client(api_key)
     started = time.monotonic()
 
+    before_create = getattr(on_submit, "before_create", None)
     chunks = list(_chunks(sendable))
     for number, chunk in enumerate(chunks):
         requests = [build_request(item) for item in chunk]
+        if before_create is not None:
+            before_create([r["custom_id"] for r in requests])
         try:
             # PAID, SO NEVER AUTO-RETRIED (D319, owner ruling): a second create could start a second
             # batch for the same cards. retrieve and results are reads and keep the SDK default.
