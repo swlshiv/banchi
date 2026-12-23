@@ -1171,6 +1171,12 @@ class Rig:
         return True
 
 
+def fake_sync(sync) -> SimpleNamespace:
+    """A stand-in for the `primary_sync` module serve.py reads: the sync, and the hatch's name
+    that a stand-down prints."""
+    return SimpleNamespace(sync=sync, SYNC_ENV="BANCHI_SYNC")
+
+
 @contextlib.contextmanager
 def rigged(clock, *, real_wait: bool = False):
     rig = Rig()
@@ -1178,7 +1184,7 @@ def rigged(clock, *, real_wait: bool = False):
         time=clock,
         spawn_capture=rig.spawn,
         off_main=lambda *_a: rig.branch,
-        primary_sync=SimpleNamespace(sync=rig.sync),
+        primary_sync=fake_sync(rig.sync),
         port_holder=lambda _port: rig.holder,
         port_listeners=lambda _port: (
             None if rig.holder is None else [(rig.holder[0], "IPv4", "Python")]),
@@ -1410,7 +1416,7 @@ def check_failed_fast_forward_names_the_real_branch() -> None:
             rig.branch = None
             return SimpleNamespace(moved=False, lines=[], action="refused", reason="ff-failed")
 
-        serve_module.primary_sync = SimpleNamespace(sync=switch_then_fail)
+        serve_module.primary_sync = fake_sync(switch_then_fail)
         rig.branch = "claude/park"
         sup = serve_module.Supervisor(root=rig_root(Path(tmp)), watch=False)
         still = sup._sync_attempt("claude/park")
