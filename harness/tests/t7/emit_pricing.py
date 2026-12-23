@@ -5387,7 +5387,8 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
 
     THE CONTRACT THE BUILD MEETS:
 
-      what counts as priced before   a posted price OR a listing. Each alone is enough.
+      what counts as priced before   a posted price OR a listing. Each alone is enough. A listing this
+                                     same join makes from the export's live counts does not count.
       the doors                      `join`, `emit` of one run, `emit` of several, and the
                                      join-time seed `cmd_join.seed_corpus`, which the background
                                      reader also writes through.
@@ -5473,16 +5474,19 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
         3: [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")],
         4: [(4, 1, "Articuno", "161", None)],
     }
+    def stocked(boxes, how: str):
+        """Joined runs over `boxes` with Dunsparce held, in a store that has priced before."""
+        made = [seam_run(checks, cards[box])[0] for box in boxes]
+        _m_hold([DUNSPARCE_SKU])
+        priced_before(how)
+        return made, [str(run.directory) for run in made]
+
     for boxes, how in (((3,), "a posted price"), ((3,), "a listing"), ((3, 4), "a posted price")):
-        with isolated_home() as home:
-            made = [seam_run(checks, cards[box])[0] for box in boxes]
-            dirs = [str(run.directory) for run in made]
-            _m_hold([DUNSPARCE_SKU])
-            priced_before(how)
-            aside = home / "prices.json.aside"
-            files.prices_path().rename(aside)
+        label = f"emit of {len(boxes)} run(s), the store holds {how}"
+        with isolated_home():
+            made, dirs = stocked(boxes, how)
+            files.prices_path().unlink()
             before = pushed()
-            label = f"emit of {len(boxes)} run(s), the store holds {how}"
             code, said = banchi("emit", *dirs)
             checks.ok(
                 DUNSPARCE_SKU not in sent_skus(made),
@@ -5492,14 +5496,15 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
             checks.equal(pushed(), before, f"{label}: nothing is marked sent")
             refusal(label, code, said)
 
-            # THE GREEN CONTROL: the same store with its file back sends, and leaves the hold out.
-            aside.replace(files.prices_path())
+        # THE GREEN CONTROL: the same store with its prices.json sends, and leaves the hold out.
+        with isolated_home():
+            made, dirs = stocked(boxes, how)
             code, said = banchi("emit", *dirs)
-            checks.ok(code == 0, f"{label}: with the file restored, emit works", f"exit {code}\n{said[-600:]}")
+            checks.ok(code == 0, f"{label}: with the file there, emit works", f"exit {code}\n{said[-600:]}")
             checks.equal(
                 sent_skus(made) & {ARTICUNO_SKU, DUNSPARCE_SKU},
                 {ARTICUNO_SKU},
-                f"{label}: with the file restored, the send carries the free card and not the held one",
+                f"{label}: with the file there, the send carries the free card and not the held one",
             )
 
     # ---- accepting the defaults lets the send go
@@ -5513,13 +5518,18 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
         checks.ok(code == 0, "and then emit works", f"exit {code}\n{said[-600:]}")
 
     # ---- the join-time seed, the writer the background reader shares
+    read = SimpleNamespace(
+        no_market_data_skus=set(), sub_threshold_skus=set(), matches={},
+        rule="match", basis="market",
+    )
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3], join=False)
+        with quiet():
+            cmd_join.seed_corpus(run_dir, read)
+        checks.ok(files.prices_path().is_file(), "in a new store the join-time seed writes prices.json")
     with isolated_home():
         run_dir, _ = seam_run(checks, cards[3], join=False)
         priced_before("a listing")
-        read = SimpleNamespace(
-            no_market_data_skus=set(), sub_threshold_skus=set(), matches={},
-            rule="match", basis="market",
-        )
         with quiet():
             try:
                 cmd_join.seed_corpus(run_dir, read)
@@ -5529,6 +5539,14 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
             not files.prices_path().exists(),
             "the join-time seed writes no empty prices.json over a store that has priced before",
         )
+
+    # ---- a new store whose first export shows copies live: this join makes the listings itself
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3], join=False)
+        export = write_export(run_dir.path("export.csv"), live={ARTICUNO_SKU: 2})
+        code, said = banchi("join", str(run_dir.directory), "--export", str(export))
+        checks.ok(code == 0, "a new store with copies already live: join works", f"exit {code}\n{said[-600:]}")
+        checks.ok(files.prices_path().is_file(), "and it writes its first prices.json")
 
     # ---- a new store still works
     with isolated_home():
