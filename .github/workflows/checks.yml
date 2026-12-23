@@ -113,6 +113,9 @@ on:
   # out without having to remember to look.
   push:
     branches: [main]
+  # THE MERGE QUEUE (claude-settings decision `main-branch-protection`): the queue builds a temporary branch (main plus the queued PRs) and waits for `all-jobs-passed` on it. No `if:` below skips it: `github.event.pull_request` is empty here, so each `!github.event.pull_request.draft` is true, as on a push. The scope hatches read `event_name != 'pull_request'`, so a merge group runs everything unscoped.
+  merge_group:
+    types: [checks_requested]
   # THE NIGHTLY FULL RUN (the required-checks entry in docs/decisions/, D136). `all-jobs-passed` fails
   # on a red browser matrix; this run still re-checks main at night and flags the owner with an issue. It runs every check and every browser shard: no path scope skips
   # anything on a schedule or a dispatch (see the scope hatches on the steps below).
@@ -138,7 +141,8 @@ permissions:
 # A pull request's newer push cancels its older run: an older commit's verdict is not
 # something anybody wants once a newer one exists. NOTHING ELSE IS EVER CANCELLED. A run on
 # main, a nightly and a manual run each get a group of their own (the run id), so a second
-# merge can neither cancel the first one's verdict nor replace it while it waits.
+# merge can neither cancel the first one's verdict nor replace it while it waits. A merge group is
+# not a pull_request event, so it takes the run-id group too: it cancels neither another group nor a PR run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -523,7 +527,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: swlshiv/claude-settings/actions/code-check@stable # tracks claude-settings stable
         with:
-          base: ${{ github.event.pull_request.base.sha || github.event.before }}
+          base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
 
   # zizmor stays its own job: ci-job cannot read its step `if: steps.changed.outputs.run == 'true'`, so folding it into `checks` would make the lint unknown.
   # THE WORKFLOWS' OWN LINT. zizmor reads `.github/workflows/` and `.github/dependabot.yml` for unpinned actions, persisted
