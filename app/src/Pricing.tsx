@@ -1867,7 +1867,7 @@ export function Pricing() {
         if (result.closed === 'published') void refreshList()
         /* A CARD THE OTHER WRITER HELD OR PRICED, OR A FILE THAT MOVED UNDER THE PRESS: the prices are read again with their
            digest, so what the screen shows is what the next press sends. */
-        if (result.moved === true || refused.some((row) => row.why === 'held' || row.why === 'priced_after')) await takeStoredPrices()
+        if (!result.wrote && (result.moved === true || refused.some((row) => row.why === 'held' || row.why === 'priced_after'))) await takeStoredPrices()
         if (sending && result.wrote) {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by `load` below. */
           step = 'send'
@@ -3562,8 +3562,13 @@ export function Pricing() {
   const retryPress = shipTrouble?.press
   const result = pressResult !== null && pressResult.stamp === stamp ? pressResult : null
   const moved = result?.rows.some((row) => row.why === 'live_moved') === true
-  /* "BANCHI NAMES THE REST AFTER THE WAIT" GIVES WAY to the check that names them. */
-  const restNamed = result !== null && check.outcome !== null && result.took !== null && result.of !== null && result.took < result.of
+  /* A SENT PRESS GIVES WAY to this read's check once the check has news: it names the rest the press promised, a price
+     that did not change, or an upload that may still wait. A check that found every price live leaves the press's result. */
+  const checkNews =
+    result !== null &&
+    result.took !== null &&
+    check.outcome !== null &&
+    ((result.of !== null && result.took < result.of) || check.outcome.unchanged.length > 0 || check.outcome.staged)
   const trouble =
     sendHeld ? (
       <Retry
@@ -3603,7 +3608,7 @@ export function Pricing() {
         }}
         busy={push !== 'idle'}
       />
-    ) : result !== null && !restNamed ? (
+    ) : result !== null && !checkNews ? (
       <PressResultLine result={result} floor={sheet?.floor ?? cut} busy={liveBusy} onReadAgain={readAgain} />
     ) : applied !== null && !applied.ok ? (
       <Notice

@@ -138,7 +138,8 @@ deleted to lower a price, and the quantity is not a variable.
   a mark-down or a send in flight over the same card. The check past the wait
   releases the claim.
 - **The check past the wait** compares TCGplayer's price with the file's price, per row, the
-  mark-down's own test. A price it does not find is named. A card with no copy live at the check
+  mark-down's own test. A price it does not find is named. A mark-down's card that a later
+  send or mark-down has priced since is not named. A card with no copy live at the check
   sold out: it is named and settles. The check offers nothing back. A live price changes again
   only by another price change. A one-card receipt's Undo is such a change (below).
 - **A rollback is not proof (round 6).** `rollbackexportcsv` has never run on the real account.
