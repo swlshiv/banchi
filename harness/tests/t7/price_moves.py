@@ -7,6 +7,7 @@ the order `CHECK_ORDER` runs them.
 from __future__ import annotations
 
 import ast
+import csv
 import importlib.util
 import json
 import os
@@ -23,8 +24,8 @@ from unittest import mock
 
 from cli import cmd_pricearchive
 from harness.tests import Checks, price_refusals
-from harness.tests.t7.common import isolated_home
-from pipeline import movers, pricearchive as archive_walk, pricehistory, pricerefresh
+from harness.tests.t7.common import FIXTURE_EXPORT, isolated_home
+from pipeline import movers, pricearchive as archive_walk, pricehistory, pricerefresh, tcgcsv
 from pipeline.pricehistory import Bucket as HistoryBucket, Reading as HistoryReading, Series
 from server import pipeline_routes
 from store import clock, files
@@ -958,23 +959,63 @@ def check_price_trends_preload(checks: Checks) -> None:
     """The overnight Trends read asks what the press asks, saves each strip with its date, prunes
     what left the worklist, survives a chunk that raises anything, and counts causes honestly.
 
-    ONLY THE WORKLIST AND THE TRENDS ROUTE ARE STUBBED: the preload's own row choice (not
-    `at_cap`), door choice (the last run holding the row), chunking, pruning and note are the code
+    ONLY THE WORKLIST AND THE TWO READERS ARE STUBBED (the run door and the live walk's market
+    reader): the preload's own row choice (not `at_cap`), door choice (the last run holding the
+    row), the live walk off a real export file on disk, chunking, pruning and note are the code
     under test, so each of those is a red case below.
+
+    A SAVED STRIP IS PRUNED ONLY BY A READ THAT SAW EVERYTHING. A Refresh Now asks about a part
+    (`_PRELOAD_ONLY`), and a missing or unreadable live export names no live card, so neither may
+    drop a strip.
     """
     checks.note("")
     checks.note("TRENDS PRELOAD — the press's rows, door and pace; saved with a date; causes counted")
 
     rows = [{"sku": "S%02d" % i, "at_cap": False, "in": [{"run": "old"}, {"run": "new"}]} for i in range(10)]
+    # Both have nothing left to add. CAPPED is still listed, so the live walk reads it; CAPDEAD is not, so no reader does.
     rows.append({"sku": "CAPPED", "at_cap": True, "in": [{"run": "new"}]})
+    rows.append({"sku": "CAPDEAD", "at_cap": True, "in": [{"run": "new"}]})
+    listed = ("CAPPED", "LIVEONLY")
     asked = []
+    live_asked = []
     mode = {"raise_on": None, "worklist_fails": False}
     sales = [{"range": "month", "points": ["1"]}]
 
     def worklist(_wanted):
         if mode["worklist_fails"]:
             raise RuntimeError("worklist unreadable")
-        return {"skus": rows}
+        return {"skus": rows, "live": [{"sku": one} for one in listed]}
+
+    def live_walk(entries, wanted, _source, *, missing, skip_at_cap):
+        live_asked.extend(wanted)
+        return {"skus": {one: {"ranges": sales} for one in wanted}, "refused": {}}
+
+    def export_path():
+        return files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}20260101-000000.csv"
+
+    def write_export(body=None):
+        path = export_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if body is None:
+            with FIXTURE_EXPORT.open(newline="", encoding="utf-8-sig") as handle:
+                source = csv.DictReader(handle)
+                header, template = source.fieldnames, next(source)
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=header)
+                writer.writeheader()
+                for one in listed:
+                    writer.writerow({**template, tcgcsv.SKU_COLUMN: one, tcgcsv.LIVE_QUANTITY_COLUMN: "1"})
+        else:
+            path.write_bytes(body)
+
+    def refresh_now(only, now):
+        """One partial read, as `_prices_refresh_steps` runs it for a Refresh Now."""
+        token = pipeline_routes._PRELOAD_ONLY.set(set(only))
+        try:
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=now)
+        finally:
+            pipeline_routes._PRELOAD_ONLY.reset(token)
+        return pipeline_routes.do_pipeline_saved_trends()
 
     def trends(door, skus):
         asked.append((door, list(skus)))
@@ -990,27 +1031,33 @@ def check_price_trends_preload(checks: Checks) -> None:
                 out[s_] = {"ranges": [] if s_ == "S05" else sales}
         return {"skus": out, "refused": refused}
 
-    real = pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends
+    real = pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends, pipeline_routes._trends_for_entries
     pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends = worklist, trends
+    pipeline_routes._trends_for_entries = live_walk
     try:
         with isolated_home():
+            write_export()
             pricerefresh.save_strips({"GONE": sales}, at=5)
             note = pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=1000)
             checks.equal(
                 [(d, len(c)) for d, c in asked], [("new", 8), ("new", 2)],
                 "rows are read through the last run that holds them, 8 at a time, and the at-cap row is never asked",
             )
-            checks.ok("CAPPED" not in sum((c for _, c in asked), []), "the at-cap row is not read")
+            checks.ok("CAPPED" not in sum((c for _, c in asked), []), "the at-cap row is not read through a run")
+            checks.equal(
+                sorted(live_asked), ["CAPPED", "LIVEONLY"],
+                "the live walk reads every listed card no run reads, the at-cap one too, and no unlisted card",
+            )
             checks.equal(
                 (note["ok"], note["asked"], note["read"], note["no_history"], note["unreadable"]),
-                (True, 10, 7, 2, 1),
+                (True, 12, 9, 2, 1),
                 "the note splits asked into read, no history and unreadable, and they add up",
             )
             saved = pipeline_routes.do_pipeline_saved_trends()
             checks.equal(
                 ("GONE" in saved["skus"], saved["skus"]["S00"]["at"], "S03" in saved["skus"], len(saved["skus"])),
-                (False, 1000, False, 8),
-                "a SKU off the worklist is pruned at save time, strips carry their read second, a refused SKU is not saved",
+                (False, 1000, False, 10),
+                "a full read prunes a SKU off the worklist and off TCGplayer, strips carry their read second, a refused SKU is not saved",
             )
 
             asked.clear()
@@ -1039,8 +1086,39 @@ def check_price_trends_preload(checks: Checks) -> None:
                 (pricerefresh.read_status() or {}).get("trends", {}).get("ok"), False,
                 "the live read's note keeps the trends note beside it",
             )
+
+            mode["worklist_fails"], mode["raise_on"] = False, None
+            stale = pipeline_routes._stale_history(worklist([]))
+            checks.ok("CAPDEAD" not in stale, "a card that no reader reads is never counted as stale history", str(sorted(stale)))
+            pricerefresh.save_strips({}, keep=set())
+            stale = pipeline_routes._stale_history(worklist([]))
+            checks.ok(
+                {"S00", "CAPPED"} <= stale,
+                "a card a run reads, and an at-cap card that is still listed, count as stale when they have no history",
+                str(sorted(stale)),
+            )
+
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=4000)
+            part = refresh_now(["S00"], now=5000)
+            checks.ok("LIVEONLY" in part["skus"], "a partial read keeps the strip of a listed card it did not ask about", str(sorted(part["skus"])))
+            checks.equal(part["note"]["at"], 4000, "a partial read does not move the time a strip's age is judged by")
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=4000)
+            none = refresh_now(["NOBODY"], now=6000)
+            checks.ok("LIVEONLY" in none["skus"], "a read that asks about nothing keeps a listed card's strip", str(sorted(none["skus"])))
+            checks.equal(none["note"]["at"], 4000, "a read that asks about nothing does not move the time a strip's age is judged by")
+
+            for label, body in (("a missing", None), ("an unreadable", b"not,an,export\r\n1,2,3\r\n")):
+                write_export()
+                pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=7000)
+                if body is None:
+                    export_path().unlink()
+                else:
+                    write_export(body)
+                pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=8000)
+                kept = pipeline_routes.do_pipeline_saved_trends()["skus"]
+                checks.ok("LIVEONLY" in kept, f"a full read with {label} live export prunes no listed card's strip", str(sorted(kept)))
     finally:
-        pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends = real
+        pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends, pipeline_routes._trends_for_entries = real
 
 
 

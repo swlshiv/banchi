@@ -8394,9 +8394,45 @@ async function fieldHolding(scope: Locator, value: string): Promise<Locator> {
   throw new Error(`no price field holds ${value}`)
 }
 
+/** The server's own sentence on a run row with no copy left to add (`do_pipeline_worklist`). */
+const NOTHING_LEFT = 'every copy is already at TCGplayer or has left the box'
+
+/** A card TCGplayer holds 3 copies of at `price`, as a run row carries that fact. */
+const liveAt = (price: string, copies = 3) => ({
+  listing: { pushed: 0, staged: 0, live: copies, sold_here: 0 },
+  live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies, price },
+})
+
+/** A run row with nothing left to add, as the route serves it beside the live listing of the same SKU. */
+const atCap = (id: string, name: string, price = '3.40', over: Partial<PricingSku> = {}): PricingSku =>
+  sku({ sku: id, name, add_to_quantity: 0, at_cap: true, nothing_to_add: NOTHING_LEFT, committed: 3, copies_out: 3, ...liveAt(price), ...over })
+
+/** The live half of that pair: a listing `asking` what TCGplayer holds, with the server's suggestion in one group. */
+const listing = (id: string, name: string, group: LiveListing['group'], asking: string, price: string): LiveStub => ({
+  sku: id,
+  name,
+  set_name: 'Paldea Evolved',
+  image_url: null,
+  market: price,
+  low: price,
+  asking,
+  last_sold_at: null,
+  group,
+  price,
+  source: group === 'at_rule' ? 'Live' : 'Suggested',
+  reason: group === 'needs_you' ? `${name}: past your 25% limit.` : group === 'suggested' ? `${name}: market moved since listed.` : '',
+})
+
+type NamedPrice = { sku: string; price: string; was: string | null; source?: string; ticked?: boolean }
+const sentPrices = (wire: Wire[]) => (sendPosts(wire)[0]?.body as { prices?: NamedPrice[] }).prices ?? []
+
 test('one list: three groups in order, live listings are rows of them, and there is no tab bar', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { live: ONE_LIST_LIVE })
+  /* TWO RUN ROWS WITH NOTHING LEFT TO ADD: Smite is still listed and has a suggestion, Nunu is not listed. */
+  await open(page, {
+    skus: [sku(), atCap('9000004', 'Smite', '3.40', { listing: { pushed: 0, staged: 0, live: 3, sold_here: 0, held_copies: 1 } }), atCap('9000005', 'Nunu')],
+    live: [...ONE_LIST_LIVE, listing('9000004', 'Smite', 'suggested', '3.40', '3.05')],
+  })
   /* NO TABS: neither the bar nor either of its two buttons exists on the screen. */
   await expect(page.locator('.pricing-tabs'), 'no tab bar').toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Live$/ }), 'no Live tab').toHaveCount(0)
@@ -8414,6 +8450,22 @@ test('one list: three groups in order, live listings are rows of them, and there
   await expect(atRule.getByRole('textbox', { name: /^Price for / }), 'the new copy and the live listing at the rule').toHaveCount(2)
   await fieldHolding(atRule, '2.85')
   await fieldHolding(atRule, '22.03')
+
+  /* A LISTED CARD SHOWS ITS SUGGESTION WHETHER OR NOT ITS RUN ROW HAS A COPY TO ADD, and it is drawn once. */
+  await expect(rowNamed(page, 'Smite'), 'one row for the listed card').toHaveCount(1)
+  const smite = listGroup(page, 'Suggested Changes').locator('.pricing-row', { has: page.getByRole('link', { name: 'Smite', exact: true }) })
+  await expect(smite, 'the at-cap listing sits in the group the server put its listing in').toHaveCount(1)
+  await expect(smite.getByText('Smite: market moved since listed.'), 'its reason').toBeVisible()
+  await expect(smite.locator('.pricing-was'), 'its asking price').toContainText('$3.40')
+  await expect(smite.getByRole('textbox', { name: 'Price for Smite' }), 'its suggested price').toHaveValue('3.05')
+  await expect(smite.getByRole('checkbox', { name: 'Send the new price for Smite' }), 'its tick').toBeChecked()
+  /* IT STAYS THE RUN'S ROW: the owner's photograph and the way back from a hand take-down are still on it. */
+  await expect(smite.getByRole('button', { name: 'Photograph of Smite' }), 'the photograph still opens').toHaveCount(1)
+  await expect(smite.getByRole('button', { name: 'Unhold' }), 'Unhold is still offered').toHaveCount(1)
+  /* THE CONTROL: a card with nothing to add that is not listed keeps the server's heading and has no tick. */
+  const closed = page.locator('main.pricing section', { has: page.getByRole('heading', { name: new RegExp(NOTHING_LEFT, 'i') }) })
+  await expect(closed.locator('.pricing-name'), 'only the unlisted card is under the nothing-to-add heading').toHaveText(['Nunu'])
+  await expect(closed.getByRole('checkbox')).toHaveCount(0)
 })
 
 test('one list: a suggested change shows its reason and the suggested price, ticked; a row that needs you starts unticked', async ({ page }) => {
@@ -8433,7 +8485,10 @@ test('one list: a suggested change shows its reason and the suggested price, tic
 
 test('one list: one send carries the new copies, the kept suggestion and a typed price', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  const wire = await open(page, { live: ONE_LIST_LIVE })
+  const wire = await open(page, {
+    skus: [sku(), atCap('9000004', 'Smite'), atCap('9000005', 'Nunu', '2.00')],
+    live: [...ONE_LIST_LIVE, listing('9000004', 'Smite', 'suggested', '3.40', '3.05'), listing('9000005', 'Nunu', 'at_rule', '2.00', '2.00')],
+  })
   const atRule = listGroup(page, 'Going at the Rule')
   /* A TYPED PRICE on the live listing at the rule, and one on the new copy. */
   const typedLive = await fieldHolding(atRule, '2.85')
@@ -8442,6 +8497,10 @@ test('one list: one send carries the new copies, the kept suggestion and a typed
   const typedNew = await fieldHolding(atRule, '22.03')
   await typedNew.fill('19.99')
   await typedNew.press('Tab')
+  /* A TYPED PRICE on a listing whose run row has nothing left to add. */
+  const typedCapped = page.getByRole('textbox', { name: 'Price for Nunu' })
+  await typedCapped.fill('2.25')
+  await typedCapped.press('Tab')
   await page.getByRole('button', { name: /^Send .* to TCGplayer$/i }).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   const body = sendPosts(wire)[0]?.body as { runs: string[]; confirm?: boolean; prices?: { sku: string; price: string; was: string | null; source?: string }[] }
@@ -8452,6 +8511,11 @@ test('one list: one send carries the new copies, the kept suggestion and a typed
   expect(prices.find((one) => one.sku === '9000003'), 'the typed live price rides it, not marked suggested').toMatchObject({ price: '3.10', was: '2.85' })
   expect(prices.find((one) => one.sku === '9000003')).not.toHaveProperty('source')
   expect(prices.find((one) => one.sku === '9000001'), 'an unticked row that needs you is not sent').toBeUndefined()
+  expect(prices.filter((one) => one.sku === '9000004'), 'the kept suggestion on the at-cap card rides once').toMatchObject([{ price: '3.05', was: '3.40', source: 'suggested' }])
+  /* ONE CARD NAMED TWICE IS REFUSED BY THE SERVER, and a run holds this card, so the server refuses a typed price the store
+     was not given first (`sendguard.price_changes`, `not_saved`). */
+  expect(prices.filter((one) => one.sku === '9000005'), 'the typed price on the at-cap card rides once').toMatchObject([{ price: '2.25', was: '2.00' }])
+  expect(sentAnswers(wire.slice(0, wire.findIndex((r) => r.path === '/pipeline/send')))['9000005'], 'and the store holds it before the send').toBe('2.25')
   /* THE TYPED NEW-COPY PRICE IS SAVED FIRST, then sent: one PUT before the one POST. */
   expect(wire.filter((r) => r.method === 'PUT' || (r.method === 'POST' && r.path === '/pipeline/send')).map((r) => r.method)).toEqual(['PUT', 'POST'])
 })
@@ -8477,6 +8541,67 @@ test('one list: after a send lands the screen re-reads the worklist, and the sen
   await expect.poll(() => reads.length, 'the worklist is read again once the send has landed').toBeGreaterThan(before)
   await expect(page.getByText('Market up 18% since listed.'), 'the sent suggestion no longer reads as a suggestion').toHaveCount(0)
   await fieldHolding(listGroup(page, 'Going at the Rule'), '4.01')
+})
+
+/* THE SIZE OF A REAL STORE: hundreds of listings with nothing to add each carry a suggestion. */
+test('one list: 300 listed cards with nothing to add each carry their suggestion, and only a ticked one goes', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const ids = Array.from({ length: 300 }, (_, at) => String(9100000 + at))
+  /* The first 200 sit inside the limit, the last 100 past it and wait for a tick. */
+  const group = (at: number) => (at < 200 ? ('suggested' as const) : ('needs_you' as const))
+  const wire = await open(page, {
+    skus: ids.map((id, at) => atCap(id, `Card ${at}`, '3.40')),
+    live: ids.map((id, at) => listing(id, `Card ${at}`, group(at), '3.40', at < 200 ? '3.05' : '2.00')),
+  })
+  const press = page.getByRole('button', { name: /^Send .*to TCGplayer$/i })
+  await expect(press, 'the button counts the 200 ticked changes and none that waits').toHaveText(/\b200\b/)
+  await page.getByRole('checkbox', { name: 'Send the new price for Card 250', exact: true }).check()
+  await expect(press, 'a tick adds that one change').toHaveText(/\b201\b/)
+  await press.click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const prices = sentPrices(wire)
+  expect(prices.map((one) => one.sku).sort(), 'each ticked change once, and no other').toEqual([...ids.slice(0, 200), '9100250'].sort())
+  expect(prices.filter((one) => one.ticked === true).map((one) => one.sku), 'the past-limit change carries the tick').toEqual(['9100250'])
+})
+
+/* ONE CARD HAS ONE PRICE (D273): a run row that can still add copies, on a listed card whose price nothing else moves,
+ * shows the suggestion, and a kept suggestion is the price of the new copies and of the live ones. */
+for (const [when, held] of [
+  ['its saved price is the one TCGplayer holds', { group: 'at_rule', listed: 'suggested', now: '3.40', saved: '3.40', next: '4.01' }],
+  ['its new copies wait for a tick', { group: 'needs_you', listed: 'needs_you', now: '3.40', saved: null, next: '12.41' }],
+] as const) {
+  test(`one list: a listed card with copies to add shows its suggestion when ${when}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri', group: held.group, ...liveAt(held.now, 2) })],
+      live: [listing('9000006', 'Ahri', held.listed, held.now, held.next)],
+      decisions: held.saved === null ? null : { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': held.saved } },
+    })
+    const row = rowNamed(page, 'Ahri')
+    await expect(row, 'one row').toHaveCount(1)
+    await expect(row.getByText(listing('9000006', 'Ahri', held.listed, held.now, held.next).reason), 'the reason for the suggestion').toBeVisible()
+    await row.getByRole('checkbox', { name: 'Send the new price for Ahri' }).first().check()
+    await expect(row.getByRole('textbox', { name: 'Price for Ahri' }), 'the kept suggestion is the price on the row').toHaveValue(held.next)
+    const press = page.getByRole('button', { name: /^Send .*to TCGplayer|^Send .*Live Cop/i })
+    await expect(press, 'the button names the live copies that move').toContainText(`2 Live Copies Move to $${held.next}`)
+    await press.click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    const before = wire.slice(0, wire.findIndex((r) => r.path === '/pipeline/send'))
+    expect(sentAnswers(before)['9000006'], 'the store holds the suggestion before the send, so the new copies carry it').toBe(held.next)
+    expect((sendPosts(wire)[0]?.body as { moves?: unknown[] }).moves, 'and the live copies move to it').toMatchObject([{ sku: '9000006', price: held.next, copies: 2 }])
+  })
+}
+
+/* THE CONTROL: a row whose price already moves by name keeps its own price and gains no second tick. */
+test('one list: a listed card with copies to add keeps the typed price it already names a move to', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    skus: [sku({ sku: '9000006', name: 'Ahri', ...liveAt('3.40', 2) })],
+    live: [listing('9000006', 'Ahri', 'suggested', '3.40', '4.01')],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '3.90' } },
+  })
+  await expect(rowNamed(page, 'Ahri').getByRole('textbox', { name: 'Price for Ahri' })).toHaveValue('3.90')
+  await expect(page.getByRole('button', { name: /Live Cop/ })).toContainText('2 Live Copies Move to $3.90')
 })
 
 /* AN EMPTY GROUP STILL DRAWS, as the mockup's own `paint` draws it: the title, a count of 0 and the group's

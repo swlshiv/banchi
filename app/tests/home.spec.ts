@@ -339,9 +339,11 @@ test('the Review tile says "waiting", never a bare figure, when the queue is not
  * no market price. The owner's Q3 ruling sends the two and keeps the third on the list, so
  * Home says "send 2", names the price apart, and never says the run cannot be sent. The count
  * is Pricing's own bar rule, per SKU, never per run. */
-function mixedSku(sku: string, bucket: string, add: number) {
+function mixedSku(sku: string, bucket: string, add: number, group: 'at_rule' | 'needs_you' = 'at_rule') {
   return {
     sku,
+    /* The route names a group on every new copy (`worklist.new_copy_groups`); one under Needs You waits for a tick on Pricing. */
+    group,
     game: 'pokemon',
     name: `Card ${sku}`,
     bucket,
@@ -360,8 +362,8 @@ test('a mixed run: Home sends the priced copies and names the unpriced card apar
   await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
     json(route, {
       runs: [],
-      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['1 card with no market price needs a price', 'never emitted'], owed: [{ code: 'needs_price', count: 1 }, { code: 'never_emitted', count: null }], open: true, unsent: 3 }],
-      skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1)],
+      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['1 card with no market price needs a price', 'never emitted'], owed: [{ code: 'needs_price', count: 1 }, { code: 'never_emitted', count: null }], open: true, unsent: 7 }],
+      skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1), mixedSku('7004', 'listable', 4, 'needs_you')],
       written_at: {},
       skipped: [],
       asked: [],
@@ -373,6 +375,8 @@ test('a mixed run: Home sends the priced copies and names the unpriced card apar
   await expect(page.locator('main.home')).toBeVisible()
   const say = page.locator('.home-standing .home-standing-say')
   await expect(say).toContainText('send 2 copies to TCGplayer')
+  /* THE 4 COPIES THAT WAIT FOR A TICK ARE NOT READY, AND THEY ARE NAMED APART. */
+  await expect(page.locator('.home-standing'), 'the waiting copies are named').toContainText(/\b4\b[^.]*\b(tick|waits?|waiting)\b/i)
   await expect(page.locator('.home-standing')).toContainText('1 card needs a price')
   await expect(page.locator('.home-standing')).not.toContainText('before it can be sent')
   await expect(page.locator('.home-standing')).not.toContainText('before they can be sent')
@@ -406,6 +410,28 @@ test('every card needs a price: Home says price it, and counts no copy as ready'
   await expect(page.locator('.home-standing')).not.toContainText('before it can be sent')
 })
 
+test('every copy waits for a tick: Home names them, and never calls them ready or the store clear', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
+    json(route, {
+      runs: [],
+      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 4 }],
+      skus: [mixedSku('7004', 'listable', 4, 'needs_you')],
+      written_at: {},
+      skipped: [],
+      asked: [],
+      threshold: '0.49',
+      floor: '0.49',
+    }),
+  )
+  await page.goto('/#/')
+  await expect(page.locator('main.home')).toBeVisible()
+  const standing = page.locator('.home-standing')
+  await expect(standing).toContainText(/\b4\b[^.]*\b(tick|waits?|waiting)\b/i)
+  await expect(standing).not.toContainText(/send 4|\bclear\b/i)
+  await expect(page.locator('a.home-stage[href="#/pricing"]')).not.toContainText('ready')
+})
+
 /* THE OWNER'S RULING ("Screen shows $5.16"): a typed price on the `price` channel is
  * what the send lists at, even after the card's market went blank. So Home counts that copy as
  * ready and names no card that needs a price. The server's roster already agrees: it owes only
@@ -415,8 +441,8 @@ test('a typed price on a card whose market went blank counts as ready on Home', 
   await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
     json(route, {
       runs: [],
-      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 3 }],
-      skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1)],
+      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 4 }],
+      skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1), mixedSku('7004', 'listable', 1, 'needs_you')],
       written_at: {},
       skipped: [],
       asked: [],
@@ -428,12 +454,12 @@ test('a typed price on a card whose market went blank counts as ready on Home', 
     (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
     (route) =>
       route.request().method() === 'GET'
-        ? json(route, { corpus: { version: 1, policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' } }, skus: { '7003': { value: '5.16' } } }, path: '/tmp/prices.json', revision: 'rev-1' })
+        ? json(route, { corpus: { version: 1, policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' } }, skus: { '7003': { value: '5.16' }, '7004': { value: '30.00' } } }, path: '/tmp/prices.json', revision: 'rev-1' })
         : route.fallback(),
   )
   await page.goto('/#/')
   await expect(page.locator('main.home')).toBeVisible()
-  await expect(page.locator('.home-standing .home-standing-say')).toContainText('send 3 copies to TCGplayer')
+  await expect(page.locator('.home-standing .home-standing-say')).toContainText('send 4 copies to TCGplayer')
   await expect(page.locator('.home-standing')).not.toContainText('needs a price')
 })
 

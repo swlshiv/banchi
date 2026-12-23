@@ -374,8 +374,11 @@ test('no typed middle dot or bullet reaches the pricing lens (D218)', async ({ p
 })
 
 test('a live count is drawn and it is TCGplayer’s own, never a copy count', async ({ page }) => {
-  await open(page, { skus: [live({ live: 4 })] })
+  /* The read was taken three days ago. */
+  await open(page, { skus: [live({ live: 4 })], at: new Date(Date.now() - 3 * 86_400_000 - 60_000).toISOString() })
   await expect(page.locator('.pricing-row .pricing-live')).toContainText('4')
+  /* THE HOVER DATES THE READ: its age, never a year thousands of years ahead. */
+  await expect(page.locator('.pricing-row .pricing-live')).toHaveAttribute('title', /3 days ago/)
 })
 
 test('staleness is a filter and All is the default, which is the whole of the lens', async ({
