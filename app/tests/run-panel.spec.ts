@@ -1751,6 +1751,51 @@ test('a box the send could not start is named, not swallowed', async ({ page }) 
   await expect(note).toContainText('spawn_failed')
 })
 
+// ------------------------------------------------------ a paid read that was cut off can be finished here
+
+const CUT_OFF = { phase: 'identify', collected: false, batch_ids: ['msgbatch_x'], live: false, pid: null, usage: {} }
+
+test('a run sent and not collected offers Collect, which never presses a new read', async ({ page }) => {
+  const wire = await open(page, { runs: [runRow(CUT_OFF)], detail: CUT_OFF })
+  const asked: string[] = []
+  await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) => {
+    asked.push(route.request().method())
+    const run = runRow().run
+    const child = { run, path: `/tmp/runs/${run}`, pid: 999, selection: {}, scope: null, cards: 2, argv: [] }
+    return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ started: [child], failed: [] }) })
+  })
+  await openRun(page)
+  const collect = page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })
+  await expect(collect).toBeVisible()
+  await collect.click()
+  await expect.poll(() => asked, { message: 'Collect asks for this run to be collected' }).toEqual(['POST'])
+  expect(wire.filter((row) => row.path === '/pipeline/identify' && row.method === 'POST')).toEqual([])
+})
+
+for (const [name, state] of [
+  ['still running', { ...CUT_OFF, phase: 'identifying', live: true, pid: 999 }],
+  ['already collected', { phase: 'join', collected: true }],
+  ['never given a batch', { ...CUT_OFF, phase: 'ready', batch_ids: [] }],
+] as const) {
+  test(`a run ${name} offers no Collect`, async ({ page }) => {
+    await open(page, { runs: [runRow(state)], detail: state })
+    await openRun(page)
+    await expect(page.locator('.runs-detail-panel')).toBeVisible()
+    await expect(page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })).toHaveCount(0)
+  })
+}
+
+test('a press that died before sending reads failed, never waiting', async ({ page }) => {
+  const why = 'No key is set on this Mac.'
+  const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {} }
+  await open(page, { runs: [runRow(died)], detail: died })
+  const row = page.locator('.run-row').first()
+  await expect(row).toContainText(/failed/i)
+  await expect(row).not.toContainText(/pending|unknown|matching/i)
+  await openRun(page)
+  await expect(page.locator('.runs-detail-panel')).toContainText(why)
+})
+
 // ------------------------------------------------------ no spend notice, no threshold setting
 
 const SPEND_KEY = 'banchi.runs.spend-notice'

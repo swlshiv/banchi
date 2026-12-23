@@ -9164,6 +9164,21 @@ def check_paid_run_is_collected_naming_no_cards(checks: Checks) -> None:
         checks.equal(_claimed_keys(), [], "and lets the claim go")
 
 
+def check_paid_collect_says_what_it_sends(checks: Checks) -> None:
+    """One chunk was sent and one card never was. A collect saves the sent card and buys nothing without saying so."""
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        client = _cut_off_run()
+        checks.equal(len(client.messages.batches.sent), 1, "the run died with one card never sent (control)")
+        said: list = []
+        _press_box(client, bare=True, extra=("--run-dir", str(runs.latest().directory)), said=said)
+        checks.equal(_name_at("3/1"), "Pikachu", "a collect saves the card that was sent")
+        text = "\n".join(said).lower()
+        checks.ok(
+            len(client.messages.batches.sent) == 1 or "never sent" in text or "not sent yet" in text,
+            "and sends nothing new without saying that the card had not been sent", text,
+        )
+
+
 def check_paid_batch_past_an_hour_is_waited_for(checks: Checks) -> None:
     """The service allows a batch 24 hours. One that ends after two is collected, not given up. The clock is synthetic."""
     now = [0.0]
@@ -9255,7 +9270,8 @@ def check_paid_press_that_died_before_sending_reads_failed(checks: Checks) -> No
         row = row_of(run_dir)
         checks.ok(row is None or row["phase"] == "failed",
                   "a press that died before sending reads failed, never waiting to be read", repr(phase_of(row)))
-        checks.ok(row is None or marker in json.dumps(row), "and its row carries why", json.dumps(row))
+        checks.ok(row is None or marker in str(row.get("failed_reason")), "and its row carries why, in `failed_reason`",
+                  json.dumps(row))
 
     with isolated_home():
         _capture_cards(2)
@@ -9494,6 +9510,27 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                   f"{bound}\n{text}")
         checks.ok("join again" not in text.lower(), "and nothing promises that joining again will work", text)
 
+    # The other way round: the card was read as Riftbound, so the run alone needs a Riftbound export.
+    with isolated_home():
+        _capture_cards(1, game="riftbound")
+        capture_server.do_capture(
+            capture_payload(3, image=_jpeg_b64(77), game="pokemon", variant="normal", set_hint="SV09")
+        )
+        riftbound = {"name": "Annie", "number": "001/024", "finish": "unknown", "confidence": "high", "set_code": "OGN"}
+        from cli import cmd_identify
+
+        answers_by_id = {
+            cmd_identify._custom_id("3/1"): riftbound, cmd_identify._custom_id("3/2"): DUNSPARCE_PAYLOAD
+        }
+        client = _StubClient(lambda cid, _params, _round: _succeeded(_message(text=json.dumps(answers_by_id[cid]))))
+        with mock.patch.dict(os.environ, {"BANCHI_HARNESS": "1"}):
+            checks.equal(_press_box(client), 0, "a Riftbound card and a Pokemon card are read (control)")
+        run_dir = runs.latest().directory
+        capture_server.do_put_card(3, 1, {"game": "pokemon", "cid": cid_at(3, 1)})
+        bound, text = join(run_dir)
+        checks.equal(bound.get("3/2"), normal, "the card whose game stayed joins, with no export for the old game")
+        checks.ok("join again" not in text.lower(), "and the join does not ask to be pressed again for it", text)
+
 
 CHECKS = (
     check_cli_seams,
@@ -9572,6 +9609,7 @@ CHECKS = (
     check_paid_lost_reply_keeps_the_claim,
     check_paid_retry_without_a_crop_is_not_sent,
     check_paid_run_is_collected_naming_no_cards,
+    check_paid_collect_says_what_it_sends,
     check_paid_batch_past_an_hour_is_waited_for,
     check_paid_run_is_collected_from_the_server,
     check_paid_press_that_died_before_sending_reads_failed,
