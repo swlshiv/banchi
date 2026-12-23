@@ -205,6 +205,27 @@ def find_sidecar(
     return None
 
 
+def find_own(
+    cid: Optional[str],
+    box=None,
+    index=None,
+    *,
+    relocated: bool = False,
+    home: Optional[Path] = None,
+) -> Optional[Path]:
+    """`find` for a delete: the file only when it is this card's to remove.
+
+    The file at the card's name is its own, a re-shot one included. A file at a box-and-number
+    address is its own only when its bytes are the name: after a renumber or a move it can be
+    another card's only photograph. A cid naming no photograph owns no file there.
+    """
+    found = find(cid, box, index, relocated=relocated, home=home)
+    if found is None or (is_photo_cid(cid) and found == path(cid, home)):
+        return found
+    digest = digest_of(cid)
+    return found if digest is not None and sha256_of(found) == digest else None
+
+
 def sha256_of(target: Path) -> str:
     """The digest of a file on disk, read in chunks.
 

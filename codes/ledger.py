@@ -50,9 +50,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from store import files as store_files
+from store import photos
 
 HELD = "held"
 RESERVED = "reserved"
@@ -208,14 +210,31 @@ def write(entries: Sequence[Entry], where=None) -> None:
     )
 
 
+def _card_named(photo) -> Optional[str]:
+    """The card a photograph filed by name belongs to, or None for any other photograph."""
+    stem = Path(str(photo)).stem if photo else ""
+    return stem if photos.is_photo_cid(stem) else None
+
+
+def _same_card(current: Entry, fresh: Entry) -> bool:
+    """Whether two reads of one code are one card. A card's number changes with a remove or a
+    move and its photograph's name does not, so two named photographs are compared by name.
+    Any other photograph is known only by its position."""
+    held, read = _card_named(current.photo), _card_named(fresh.photo)
+    if held and read:
+        return held == read
+    return (current.box, current.index) == (fresh.box, fresh.index)
+
+
 def merge(existing: Sequence[Entry], reads: Sequence[Entry]) -> Tuple[List[Entry], Dict[str, int]]:
     """Fold fresh reads into the ledger. Returns (entries, counts).
 
     IDEMPOTENT BY CONSTRUCTION, which is what makes re-running a scan free. A read of a
-    code already on file at the SAME position updates that line in place; the whole scan
-    can be run again after a crash and the ledger is identical.
+    code already on file for the SAME card (`_same_card`) updates that line in place, its
+    position included; the whole scan can be run again after a crash and the ledger is
+    identical.
 
-    A read of a code already on file at a DIFFERENT position is the duplicate case and is
+    A read of a code already on file for a DIFFERENT card is the duplicate case and is
     recorded rather than resolved: the incoming position joins `duplicate_positions` and
     the entry's state is untouched. Deciding which of two identical codes is the real one
     is a human's job with two photographs in front of them, and a rule that picked the
@@ -236,17 +255,25 @@ def merge(existing: Sequence[Entry], reads: Sequence[Entry]) -> Tuple[List[Entry
             by_code[fresh.code] = fresh
             counts["new"] += 1
             continue
-        same_place = (current.box, current.index) == (fresh.box, fresh.index)
-        if not same_place:
+        if not _same_card(current, fresh):
             place = {"box": fresh.box, "index": fresh.index, "photo": fresh.photo}
-            if place not in current.duplicate_positions:
+            card = _card_named(fresh.photo)
+            held = next((
+                p for p in current.duplicate_positions
+                if p == place or (card and _card_named(p.get("photo")) == card)
+            ), None)
+            if held is None:
                 current.duplicate_positions.append(place)
                 counts["duplicate"] += 1
+            else:
+                held.update(place)
             continue
+        # The line names where the card is now, whatever its state.
+        current.box, current.index = fresh.box, fresh.index
         if current.state in TERMINAL_STATES:
             counts["terminal_skipped"] += 1
             continue
-        # Same code, same position, still live: refresh what the read knows and leave the
+        # Same code, same card, still live: refresh what the read knows and leave the
         # sale fields and the state exactly where they were.
         for attr in ("photo", "photo_sha256", "set_hint", "product", "sku",
                      "source", "rung", "detector", "scanned_at", "run"):

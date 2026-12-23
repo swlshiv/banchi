@@ -699,9 +699,13 @@ def _photos(args, say) -> int:
     a live capture server for the flock.
     """
     write = bool(getattr(args, "write", False))
+    accept = bool(getattr(args, "accept", False))
     limit = getattr(args, "limit", None)
     if limit is not None and int(limit) < 0:
         say("--limit must be 0 or more.")
+        return 2
+    if accept and not write:
+        say("--accept goes with --write. Nothing was moved.")
         return 2
     directory = files.inventory_dir()
     conn = _read_only(directory)
@@ -728,6 +732,7 @@ def _photos(args, say) -> int:
         "sidecars": 0, "reclaimed": 0,
     }
     refusals: List[Tuple[str, str]] = []
+    missing: List[str] = []
     bytes_moved = 0
     would: List[Tuple[str, Path, Path]] = []
 
@@ -779,9 +784,14 @@ def _photos(args, say) -> int:
             if own is not None:
                 found = own
             elif found is not None and photos.sha256_of(found) in claimed:
-                found = None  # another card's photograph; a damaged file is left to `adopt`
+                # Another card's photograph stays for that card. A damaged file is left to `adopt`.
+                census["refused"] += 1
+                refusals.append((key, "the file at its address is another card's photograph, "
+                                      "and its own was not found"))
+                continue
         if found is None:
             census["no_file"] += 1
+            missing.append(key)
             continue
         if not write:
             would.append((key, found, target))
@@ -819,6 +829,15 @@ def _photos(args, say) -> int:
         say(f"  REFUSED ({len(refusals)}) — each left exactly where it was:")
         for key, why in refusals[:20]:
             say(f"    {key}  {why}")
+        if len(refusals) > 20:
+            say(f"    … and {len(refusals) - 20} more")
+    if missing:
+        say("")
+        say(f"  NO PHOTOGRAPH FOUND ({len(missing)}):")
+        for key in missing[:20]:
+            say(f"    {key}")
+        if len(missing) > 20:
+            say(f"    … and {len(missing) - 20} more")
     left = list(photos.legacy_photos(home)) if write and not stopped_at_limit else []
     if left:
         say("")
@@ -836,11 +855,15 @@ def _photos(args, say) -> int:
     # still reads the legacy address, which is what keeps every screen drawing during a
     # partial move; once set, the legacy address is never consulted again.
     outstanding = census["refused"] + census["no_file"]
-    if outstanding:
+    if outstanding and not accept:
         say("")
         say(f"  {outstanding} card(s) are not at their name, so `photos_relocated` is NOT "
-            "stamped and the legacy address is still read. Fix or accept those and run "
-            "again.")
+            "stamped and the legacy address is still read. Until it is, a card cannot be "
+            "removed or moved.")
+        say("  Retake the photo of each card named above (Re-Shoot This Photo on the Inventory "
+            "screen), then run this again. For a card that cannot be retaken, `banchi cards "
+            "photos --write --accept` stamps anyway: a file left at a box-and-number address "
+            "is never read again, and none is deleted.")
         return 1
     if stopped_at_limit:
         say("")
@@ -861,6 +884,8 @@ def _photos(args, say) -> int:
             raise
         conn.close()
     say("")
+    if outstanding:
+        say(f"  ACCEPTED: {outstanding} card(s) named above are not at their name.")
     say("  STAMPED `photos_relocated`. The legacy `(box, index)` address is never read "
         "again — a renumber moves no file, a move moves no file, and two cards cannot "
         "compose one photograph's name.")

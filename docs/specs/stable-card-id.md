@@ -101,12 +101,19 @@ still at a legacy address, a card that changed its number would take another car
 `server/capture_server.py` `_refuse_unmoved_photos` refuses, and names this command. A photograph is
 matched by its bytes, so a store whose records already shifted still moves.
 
-**A refused card is left alone, and the report names it.** A legacy file that does not hash to its
-card's `cid`, and that no other card claims, is the one case where something is wrong. A re-shoot that no one re-read is the likely
-cause. Moving it would file it under a name it does not have.
+**A delete removes only the card's own file.** A file at a legacy address is the card's only when it
+hashes to `cid` (`store/photos.py` `find_own`). Capture undo, remove, box delete and the sold-photo
+reclaim leave any other file where it is.
+
+**A card that cannot reach its name is left alone, and the report names it.** Its legacy file is
+another card's, or does not hash to its `cid`, or there is no file. A re-shoot that no one re-read is
+the likely cause of the second. Moving it would file it under a name it does not have. A re-shoot
+writes to the card's name, so it clears the card. `--write --accept` stamps with cards still left,
+and deletes none of their files.
 
 **The read path prefers the name. It falls back to the legacy address until the store is stamped.**
-`meta.photos_relocated` is written only when a pass finds every card's photograph at its name. Once it
+`meta.photos_relocated` is written only when a pass finds every card's photograph at its name, or on
+`--accept`. Once it
 is set, the legacy address is never read, so the fallback cannot hide an unfinished move. `make status`
 reports the residue by count. Whether the owner's store is stamped: unmeasured here.
 
