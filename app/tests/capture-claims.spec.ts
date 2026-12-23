@@ -620,7 +620,7 @@ async function openWithBox(page: Page): Promise<string[]> {
 }
 
 function sectionButton(page: Page) {
-  return page.locator('.capture-section button')
+  return page.locator('.capture-section > button')
 }
 
 test('S is the divider and H is the set hint: the remap, both halves', async ({ page }) => {
@@ -664,7 +664,7 @@ test('with no box the divider is disabled — not absent, and it writes nothing'
   await expect(sectionButton(page)).toBeDisabled()
 
   await page.keyboard.press('s')
-  await expect(page.locator('.capture-section p')).toHaveCount(0)
+  await expect(page.locator('.capture-section-note p')).toHaveCount(0)
 })
 
 test('S puts a divider in front of the next card, and sends no index', async ({ page }) => {
@@ -676,7 +676,7 @@ test('S puts a divider in front of the next card, and sends no index', async ({ 
   /* The receipt names the section the SERVER rendered and the card it starts at — read off
      `sections_detail`, never off `sections.length`, which is the section arithmetic D10
      keeps out of the app. */
-  await expect(page.locator('.capture-section p')).toContainText('Section')
+  await expect(page.locator('.capture-section-note p')).toContainText('Section')
   /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-list-part + .capture-list-part::before`
      draws it, so the two facts' own text runs together with no separator character. */
   await expect(page.locator('.capture-section .capture-inline-label')).toHaveText(
@@ -1656,7 +1656,7 @@ test('no typed middle dot or bullet reaches the capture screen', async ({ page }
 
   // The section receipt (`capture-inline-label`: "Section N" + "from card N").
   await page.keyboard.press('s')
-  await expect(page.locator('.capture-section p')).toContainText('Section')
+  await expect(page.locator('.capture-section-note p')).toContainText('Section')
 
   // The Rarity claim, two members (the joined-list case), FIRST — narrowing the Finish claim
   // afterwards would clear a mid-selection state the union has not caught up to yet.

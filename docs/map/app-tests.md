@@ -187,7 +187,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/stability-allow.json` — The shrinking list `stability.spec.ts` reads, case and route to reason. A screen on it is measured and not failed.
   - Decisions: `D313`
 - `app/tests/stability.spec.ts` — The case table for layout shift.
-  - Decisions: `D313`, `D280`, `D296`
+  - Decisions: `D313`, `D280`, `D296`, `D010`
 - `app/tests/staggerCheck.ts` — One helper, `expectOneStagger`: every row of a list has an `animation-delay` of min(i, `--bn-stagger-cap`) times `--bn-stagger`, both read from the tokens.
   - Decisions: `D50`
 - `app/tests/status-busy.spec.ts` — A `503 photo_busy` from the shell's `/status` poll leaves the app online (`D207`): `/status` shares the photo lane and can be turned away under a photo flood, and a refusal the server sent is an answer.
