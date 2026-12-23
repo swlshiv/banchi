@@ -366,8 +366,8 @@ git reset -q -- card-substring.txt
 rm -f card-substring.txt
 
 echo "  -- a code written another way is refused; ordinary text of the same shape is not --"
-# The same parts in other writings. `mix_*` holds one letters-only group, as a real code may, and
-# `abc_*` holds no digit at all. No title, argument or failure line here carries a code.
+# The same parts in other writings. `mix_d` is a letters-only group and `abc_*` holds no digit at
+# all. No title, argument or failure line here carries a code.
 #
 # THE SHAPE WITH NO SEPARATOR IS LEFT OUT ON PURPOSE: 13 letters and digits in a row also match
 # identifiers already tracked in this repo, so refusing it would refuse ordinary code.
@@ -413,7 +413,7 @@ opsec_case() {
     allow:0) ok "$title — the write hook allows it" ;;
     allow:*) bad "$title — the write hook refused ordinary text (exit $status)" ;;
     refuse:2)
-      if { printf '%s\n' "$out"; cat "$log" 2>/dev/null; } | grep -qiE "$real_b|$real_d"; then
+      if { printf '%s\n' "$out"; cat "$log" 2>/dev/null; } | grep -qiE "$real_b|$real_d|$abc_b|$abc_d|$mix_d"; then
         bad "$title — the write hook's refusal repeats the code"
       else
         ok "$title — the write hook refuses it"
@@ -427,13 +427,14 @@ writing() {   # writing <title> <text> [LC_ALL]
   layout_case refuse "$1" "$2" "${3:-}"
   opsec_case refuse "$1" "$2"
 }
-writing "a code in lowercase" "$(lower "$real_code")"
-writing "a lowercase code with a letters-only group" "$(lower "$(dashed - "$real_a" "$real_b" "$real_c" "$mix_d")")"
+# `one_d` holds a digit in one group only, as a real code may. One all-mixed code stays for mixed case.
+one_d() { dashed "$1" "$real_a" "$abc_b" "$abc_c" "$abc_d"; }   # one_d <sep>
+writing "a code in lowercase" "$(lower "$(one_d -)")"
 writing "a code in mixed case" "$(dashed - "$(lower "$real_a")" "$real_b" "$(lower "$real_c")" "$real_d")"
-writing "a code with spaces" "$(dashed ' ' "$real_a" "$real_b" "$real_c" "$real_d")"
+writing "a code with spaces" "$(one_d ' ')"
 writing "a lowercase code with spaces and a letters-only group" "$(lower "$(dashed ' ' "$real_a" "$real_b" "$real_c" "$mix_d")")"
-writing "a code with en dashes" "$(dashed "$en" "$real_a" "$real_b" "$real_c" "$real_d")" C
-writing "a code with em dashes" "$(dashed "$em" "$real_a" "$real_b" "$real_c" "$real_d")"
+writing "a code with en dashes" "$(one_d "$en")" C
+writing "a code with em dashes" "$(one_d "$em")"
 
 # Only the `+++ b/<path>` header of a diff is skipped. An added line that starts with two plus
 # signs is content, even one that reads like that header. The second case also holds the
@@ -442,8 +443,8 @@ layout_case refuse "a code on an added line that starts with two plus signs" "++
 layout_case refuse "a letters-only code on an added line that reads like a file header" \
   "++ b/$(dashed - "$abc_a" "$abc_b" "$abc_c" "$abc_d")"
 
-# Ordinary text of the same 3-4-3-3 shape. The path data and the CSS note are tracked in this
-# repo today. One line each, so a failure names one cause.
+# Ordinary text of the same 3-4-3-3 shape. The path data, the CSS note and the capitals are
+# tracked in this repo today. One line each, so a failure names one cause.
 ordinary() {   # ordinary <title> <text>
   layout_case allow "$1" "$2"
   opsec_case allow "$1" "$2"
@@ -452,6 +453,7 @@ ordinary "lowercase words joined by hyphens" "one-word-for-all"
 ordinary "lowercase words with spaces" "the card was for"
 ordinary "a CSS note with sizes in it" "2px ring and 2px"
 ordinary "SVG path data" "M12 10v5 M12 18h"
+ordinary "capitals that cite a decision" "THE SAME WAY D67"
 ordinary "a 13-character identifier" "base64Encoded"
 ordinary "a harmless line that starts with two plus signs" "++ one-word-for-all"
 ordinary "a spaced placeholder" "$(dashed ' ' "$ph3" "$ph4" "$ph3" "$ph3")"
