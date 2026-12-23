@@ -2632,6 +2632,64 @@ test('a paste is projected before it is sent, and what was dropped is named', as
   await expect(dropped).toContainText('email')
 })
 
+/* The screen refuses an unreadable order itself and never sends it, so only the ledger on screen says
+ * whether the store holds it. The number is compared without case. */
+test('a pasted order the screen cannot read says whether the store already holds it', async ({ page }) => {
+  const held = ORDER_NUMBER.toLowerCase()
+  const good = { source: 'TCGplayer', number: 'GOOD-1', lines: [{ sku: SKU, quantity: 1, name: 'Volcanion' }] }
+  const wire = await open(page)
+  await openStore(page)
+  await page.locator('textarea.orders-paste-box').fill(JSON.stringify([good, { number: held }, { number: 'UNKNOWN-2' }]))
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/ingest')).length, { message: 'control: the good order is sent' }).toBe(1)
+
+  const unread = page.locator('.orders-unread li')
+  await expect(unread.filter({ hasText: held }), 'an order the store holds is still there as it was').toContainText(`Order ${held} was not updated.`)
+  await expect(unread.filter({ hasText: 'UNKNOWN-2' }), 'control: an order the store does not hold').toContainText('Order UNKNOWN-2 was not stored.')
+})
+
+/* A buyer with nothing on hand is hidden at rest. Standing the order down closes it, and the Undo reopens it: it is hidden again. */
+test('after Stand Down and its Undo the list counts the buyers it counted before', async ({ page }) => {
+  const gone = order({ key: 'TCGplayer:B-1', number: 'B-1', buyer: 'Gone Buyer', status: 'Shipped - In Transit', placed_at: '2020-01-01T00:00:00+00:00' })
+  const answer = (of: typeof gone, lines: ReturnType<typeof line>[]) => ({ key: of.key, number: of.number, complete: false, outstanding: 1, lines })
+  const short = line({ order: 'B-1', order_key: 'TCGplayer:B-1', reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [] })
+  let closed = false
+  const wire = await open(page, {
+    landing: true,
+    orders: () =>
+      payloadOf(
+        [order(), closed ? { ...gone, open: false } : gone],
+        [answer(order(), [line()]), answer(gone, [short])],
+      ),
+  })
+  await page.route(/\/orders\/close$/, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean }
+    closed = body.undo !== true
+    wire.push({ method: 'POST', path: '/orders/close', body })
+    const lines = [{ source: gone.source, number: gone.number, sku: SKU }]
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: body.undo === true, scope: 'orders', orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0, closed: lines }),
+    })
+  })
+  const rows = page.locator('.orders-index-row')
+  const count = page.locator(`${VIEW} .bn-filtercount`)
+  const buyers = page.locator('.orders-headline .bn-stat').filter({ hasText: 'buyers' }).locator('.bn-stat-value')
+  await expect(buyers, 'control: two buyers are open').toHaveText('2')
+  await expect(rows, 'control: the buyer with nothing on hand is hidden').toHaveCount(1)
+  await expect(count).toContainText('1 of 2 buyers')
+
+  await openStore(page)
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await expect(buyers, 'the stood-down ledger is drawn before the Undo').toHaveText('1')
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+  await expect(buyers, 'the reopened ledger is drawn').toHaveText('2')
+
+  await expect(rows, 'the reopened buyer is hidden again').toHaveCount(1)
+  await expect(count).toContainText('1 of 2 buyers')
+})
+
 /* -------------------------------------------------------------------------------------- 8 */
 
 /* THREE OF MAIN'S CASES ARE DELETED HERE, WITH THE FEATURES THEY COVERED (D97).

@@ -1224,9 +1224,9 @@ test('a copy sold at stop A leaves stop B\'s line and chip unpicked: a sale coun
 /** The lone shipped buyer (no open sibling), with one of its four copies already sold. A shipped
  *  order that still owes copies is under Done, not under Open (D063), and is walkable from there. So
  *  the case checks that the default list has no buyer, then opens the buyer's row under Done. */
-async function openLoneShipped(page: Page): Promise<void> {
+async function openLoneShipped(page: Page, plan?: WalkPlan): Promise<void> {
   const gone = new Set(['3/21'])
-  await open(page, { plan: shippedPlan(gone, 2, 1), orders: payloadOf([shippedOrder(1)], [shippedResolved(1)]), cards: shippedCards(gone) })
+  await open(page, { plan: plan ?? shippedPlan(gone, 2, 1), orders: payloadOf([shippedOrder(1)], [shippedResolved(1)]), cards: shippedCards(gone) })
   const row = page.locator('.orders-index-row', { hasText: 'Ada Lovelace' })
   /* The empty title is drawn only once the ledger is read, so the absence below is a loaded view's. */
   await expect(page.getByText('Nothing is owed'), 'Open, the default filter, shows no buyer').toBeVisible()
@@ -1253,6 +1253,31 @@ test('a shipped order that still owes copies is never added to "to pick": its pa
   const figures = page.locator('.orders-panel-figures .bn-stat')
   await expect(figures.filter({ hasText: 'sold' }).locator('.bn-stat-value'), 'control: the panel says the one copy sold').toHaveText('1')
   await expect(figures.locator('.bn-stat-label'), 'no "to pick" and no "not in boxes" figure').toHaveText(['sold'])
+})
+
+/* The walk's tools, Fold among them, are drawn only where the page is wide: narrower, an absent Fold proves nothing. */
+const DESK = { width: 1440, height: 900 }
+
+test('a shipped order with unmarked cards reads "Shipped" and "not marked sold", in Manage and on its line', async ({ page }) => {
+  await setViewport(page, DESK)
+  await openLoneShipped(page)
+  await expect(page.locator('.orders-walk-tools').getByRole('button', { name: /Sections?$/ }), 'control: a walk with sections offers Fold').toBeVisible()
+  await page.locator('main.orders .orders-manage').first().click()
+  const row = page.locator('.orders-manage-sheet .bn-set-op').first()
+  await expect(row.getByText('Shipped', { exact: true }), 'the order row\'s word').toBeVisible()
+  await row.click()
+  const sheet = page.locator('.orders-manage-sheet')
+  await expect(sheet.locator('.bn-pill').getByText('Shipped', { exact: true }), 'the opened order\'s pill').toBeVisible()
+  await expect(sheet.locator('.orders-line-remaining'), 'the line\'s figure').toHaveText('3 not marked sold')
+})
+
+test('a shipped walk with no card in a box says one sentence and offers no Fold', async ({ page }) => {
+  await setViewport(page, DESK)
+  await openLoneShipped(page, walkPlanOf([]))
+  const empty = page.locator('.orders-walk-empty')
+  await expect(empty, 'the walk has landed empty, and says why in the shipped words').toHaveText('No unmarked card on these shipped orders is in a box.')
+  await expect(page.getByText('No unmarked card on these shipped orders is in a box.'), 'said once').toHaveCount(1)
+  await expect(page.locator('.orders-walk-tools').getByRole('button', { name: /Sections?$/ }), 'no section, so no Fold').toHaveCount(0)
 })
 
 /* ---------------------------------------------------------------- 3. the head keeps the card it stands on after a sale */
