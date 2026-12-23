@@ -74,7 +74,7 @@ import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './R
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
 import { money } from './money'
-import { monthDay } from './dates'
+import { sinceText } from './dates'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
 import './ReviewQueue.css'
@@ -573,14 +573,6 @@ function bandOf(market: string | null | undefined): Band {
   if (price >= THRESHOLD * 5) return 'high'
   if (price >= THRESHOLD) return 'mid'
   return 'low'
-}
-
-/** A `first_seen` as a date a person reads — `Aug 24` — and the raw string when it is not
- *  one. A date-only string is read as a local day so it does not slip back a day west of UTC. */
-function sinceText(raw: string): string {
-  const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00` : raw)
-  if (Number.isNaN(parsed.getTime())) return raw
-  return monthDay(parsed)
 }
 
 /** How long this card has been waiting — the server's arithmetic, never this file's. */
