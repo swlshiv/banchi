@@ -5078,7 +5078,10 @@ test('a first orders read that fails says the orders did not load, and nothing g
   )
   await expect(view(page), 'nothing had loaded that could have changed').not.toContainText(/may have changed/i)
   await expect(view(page).locator('.ff-count-track .ff-count-skel'), 'the count is still drawn as loading').toHaveCount(0)
-  await expectNoZeroLeft(page, 'the count slot shows no 0 Left after the first read fails')
+  await expect(view(page).locator('.ff-count-track'), 'the count slot shows 0 Left after the first read fails').not.toContainText(
+    /\b0\s+left\b/i,
+    { useInnerText: true },
+  )
   await expect(view(page).getByRole('button', { name: /try again/i }).first()).toBeVisible()
 })
 
