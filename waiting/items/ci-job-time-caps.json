@@ -1,6 +1,6 @@
 {
   "added": "2026-12-23T02:10:52-06:00",
-  "context": "Goal: Banchi follows your rule against time limits on checks.\nProblem (rule): your removal ruling may cover only claude-settings, so should Banchi drop its CI job time caps?\nBased on (read): .github/workflows/checks.yml:161 still sets a time cap on a job.\nBased on (notes): the Coordinator reports that on Dec 13 you removed every cap in claude-settings, and that whether this covers Banchi is not stated.\nDeparts from: CI jobs on main have time caps \u2014 removes them and runs each step under hang detection.\nWaiting on: nothing stopped; the Coordinator acts next.",
+  "context": "Goal: Banchi follows your rule against time limits on checks.\nProblem (rule): your removal ruling may cover only claude-settings, so should Banchi drop its CI job time caps?\nBased on (read): .github/workflows/checks.yml:161 still sets a time cap on a job.\nBased on (ruling): ruled:r44 (2026-11-11), may be stale: it has child repos follow claude-settings unless an exception is cited, and it does not name time caps.\nBased on (ruling): ruled:r3 (2026-11-10), may be stale: it speaks against arbitrary time limits, and Banchi records measured figures for its caps.\nDeparts from: CI jobs on main have time caps \u2014 removes them and runs each step under hang detection.\nWaiting on: nothing stopped; the Coordinator acts next.",
   "home": "step ci-job-time-caps",
   "kind": "decision",
   "n": 302,
