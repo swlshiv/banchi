@@ -880,8 +880,8 @@ cost. The density paragraph below is unchanged and still describes the panel.
 
 **Nothing folds, which is the half the owner ruled on.** No disclosure, no cap, no internal scroller. Every step head and note draws in every state. The spend button is still absent rather than disabled until its preflight has answered. What changed is reading order. `app/tests/run-panel.spec.ts` asserts the ruling as an absence: `<details>` and `<summary>` at zero inside the panel. That is the one form of it no future relocation can quietly falsify.
 
-**Reason codes: human label large, machine string small beneath it.** The pipeline defines
-named strings, and the screen labels every live one. Six come from the variant ladder in
+**Reason codes: Review shows the human reason, and the code is on hover in the queue list**
+(D196). The pipeline defines named strings, and the screen labels every live one. Six come from the variant ladder in
 `pipeline/variant.py` (`no_catalog_row`, `metadata_not_stocked`,
 `detected_finish_not_stocked`, `ambiguous_no_signal`, `duplicate_condition` and D23's
 `rarity_claim_mismatch`). D23's reason is the stack claim contradicting every candidate row.
@@ -900,9 +900,7 @@ already un-resolved.
 identity-follows-sku.md §7.3 (lane 2) opens `listing_disputed`. `./banchi cards identity
 --write` opens it for a held, identified card. `routing.route` never opens it.
 
-Showing only a friendly label creates a second vocabulary that nothing audits. That is the drift D16 exists to catch. It also leaves no way to get from what you saw on screen to what the pipeline actually said.
-Showing only the raw string is honest and unreadable. Both, at two sizes, costs one line of
-chrome and keeps the string greppable across the screen, the run report and `review.json`.
+The hover keeps the string greppable back to the run report and `review.json`.
 **Owner-side only**: the Fulfillment banned-word list forbids this register entirely.
 
 **The seventh ladder reason is retired, and its label is kept (owner, 2026-09-03).**
@@ -911,8 +909,8 @@ A code that ever comes back is live again by being moved back into the live map,
 somebody remembering that list exists. The list above is the live vocabulary and this file's
 half of the reconciliation `scripts/docs-audit.py`'s `reason codes` row performs.
 
-**Twelve of the thirteen labelled reasons can reach this screen. `no_market_data` cannot, and
-this paragraph used to say otherwise.** It is not a queue reason. `pipeline/routing.py` makes it the fourth destination beside listed, main and parked. `pipeline/join.py` writes a queue entry only for `routing.MAIN` and `routing.PARKED`. So a card with a blank or $0.00 market cell is priced by hand on `#/pricing` (`inventory/prices.json`, D9/D86) and never appears here. The screen carries a label for it all the same, which is right. One line of a lookup table is cheaper than a bare machine string rendered the first time routing ever queues one. The claim to keep out of this file is the count. Fourteen are defined, thirteen are labelled, and twelve are reachable. The three numbers answer three different questions.
+**Every live reason has a label in `app/src/reasons.ts`, and `no_market_data` is not a queue
+reason.** `pipeline/routing.py` makes it the fourth destination beside listed, main and parked. `pipeline/join.py` writes a queue entry only for `routing.MAIN` and `routing.PARKED`. So a card with a blank or $0.00 market cell is priced by hand on `#/pricing` (`inventory/prices.json`, D9/D86) and never appears here. The screen carries a label for it all the same, which is right. One line of a lookup table is cheaper than a bare machine string rendered the first time routing ever queues one.
 
 **Every choice shows its key, and the built screen draws nine of them.** Owner-side, an hour in the queue is a keyboard and not a mouse. The keyboard hint is what the no-confirm-dialog decision looks like in the markup. The Fulfiller's screens are touch and
 show none. Recorded as a deviation rather than folded into the sentence above: `app/src/ReviewQueue.tsx` keys candidates on the digits, because the choice *is* a numbered list. Any other mapping is a second thing to learn. That stops at nine, since a tenth needs a modifier or a two-key sequence. Rows past the ninth draw no chip rather than a chip
@@ -931,11 +929,10 @@ ruling rather than drift.** Its list is candidate catalog rows — variable per 
 by the pipeline, and its digits are the numbered list they name. The capture screen's is a fixed authored vocabulary in stack order. Position 11 is `Hyper Rare` on every card of every run, so a letter there is learned once and not re-read per card. If a real queue turns up full of ten-candidate cards, the paragraph above is still the one to reopen. `OPTION_KEYS` is then the thing to reach for rather than a second alphabet.
 
 **The alphabet SKIPS rather than shadows, and that is the half a later session must not
-tidy.** The capture screen has spent eleven letters: `b h r f g v o t` are its fields, and
-`c u s` are its three ACTS — the shutter, the undo, and D10's divider. (It read *ten* between
-2026-08-25 and 2026-08-29, and the count has been eleven, ten and eleven again for two
-different reasons. `n` left when D20's amendment merged away the Box field's second input. `s` arrived when the owner asked for `S` to open a section and moved the set hint to `h`.
-The two cancel exactly, and `h` sorts after `e`. So the option rows draw on the same letters they always did. The first thirteen keys are `1234567890ade` through all three counts. That is why `app/tests/capture-claims.spec.ts` stayed green across both changes.) A literal `a`–`z`
+tidy.** The capture screen spends letters on its fields and its three acts. `FIELD_KEYS` in
+`app/src/CaptureScreen.tsx` lists the field letters, `p` (product) among them. `c`, `u` and `s`
+are the shutter, the undo, and D10's divider. The first thirteen option keys are
+`1234567890ade`. A literal `a`–`z`
 puts `Rainbow Rare` on `c`. Neither resolution
 of that collision is safe: whichever act wins, the other looks like it fired, silently, one
 card at a time. So the gaps at `b` and `c` are the design. They cost nothing to read, because every row draws its own key in its chip. `app/tests/capture-claims.spec.ts` asserts
@@ -953,7 +950,7 @@ WAS IS GONE.** That arm of the screen drew one paragraph: the only move was to s
 out was a command in a terminal. Both halves had gone stale. D37 had put a stand-down on this very screen, and the copy never mentioned it. The row the pipeline missed was usually sitting in the export the whole time. The screen now looks the card up in the export it was joined against. It suggests on arrival from the card's own read, and it offers a search by name, collector number or SKU.
 
 **Those rows go where the candidate rows go, and are answered on the same digits.** Not a panel beneath them. Nothing may come between the sentence and the rows, and these ARE the rows, found by a lookup rather than by the join. One vocabulary, because whether the pipeline or the catalog
-found a row is not something the finger needs to know. The search field is the one control on this screen that takes typing, so it carries the kit's field boundary. That boundary is `--bn-line-strong`, the weight the token block reserves for something you type into, rather than the `--bn-line` hairline that separates. `isEditableTarget` is what stops a typed digit from answering the card.
+found a row is not something the finger needs to know. The search field is the one control on this screen that takes typing, so it is the kit's `SearchField`, edged with `--bn-field-edge`. `isEditableTarget` is what stops a typed digit from answering the card.
 
 **Skip survives, narrowed and no longer load-bearing.** It is still the only move that writes nothing, which is right for a card the owner intends to come back to this session. What it is no longer is the ONLY move for a card that can never be answered. The paragraphs below are left standing because their reasoning is what produced D37, and because the measurement they ask for is still owed. The stand-down's recorded reason is now the instrument that takes it.
 
@@ -1009,8 +1006,9 @@ Two things this does not cover. The requirement under the table rather than in i
 
 **The numbers in that table are the spec's own constants**. They are `BODY_FLOOR` 20, `PLACE_FLOOR`
 32, `PHOTO_FLOOR` 320, `TARGET_FLOOR` 44, `GAP_FLOOR` 12, `CONTRAST_FLOOR` 7,
-`UNDO_FLOOR_MS` 10_000. The spec runs the photograph and the floors at two viewports, 1280x900 and 375x812. The built undo window is 20 seconds, twice the floor, and it is the
-same number `#/inventory` and `#/orders` use.
+`UNDO_FLOOR_MS` 10_000. The spec runs the photograph and the floors at two viewports, 1280x900 and 375x812. The Undo has no clock (`docs/specs/undo.md` §11.1). `UNDO_WINDOW_MS`, 20 s in
+`app/src/Inventory.tsx` and `app/src/Orders.tsx`, is only the toast's fade. The spec still holds the
+10 s floor.
 
 **Two of those floors were broken by the rebuild and fixed in the same session, and both
 failures were geometry rather than color.**
@@ -1035,7 +1033,8 @@ That two-step is not the confirm dialog the rule bans; it is a displacement guar
 
 Step 6 locked a palette on 2026-08-12 and built one component against it. The argument was that catching a gap on one component is far cheaper than after ten screens. The palette is
 gone. The component is not: `app/src/PullConfirm.tsx` and `app/src/PullConfirm.css` are
-still the Fulfiller's pull button and the only solid fill he ever sees.
+the Fulfiller's `Mark it sold` button. `Pull`, the step before it, is also a solid ink fill
+(`.ff-step` in `app/src/Fulfillment.css`). Only `Mark it sold` takes the accent.
 `app/tests/fulfillment.spec.ts`'s pull-confirm block still measures it on `#/gallery`. What
 it is built against now:
 
@@ -1089,9 +1088,9 @@ Full sentences keep sentence case: empty states, notices, help text and toasts. 
 
 `app/tests/copyRules.ts` encodes the rule and reads `SMALL_WORDS`, so the copy checks use the same list. `app/tests/copy-checks.spec.ts` sweeps every route for it. A spec matches the exact case where the copy sweep cannot reach the string. It ignores case only where the sweep already guards it.
 
-The owner's screens are the exception and only the exception. There, the pipeline's own reason strings are shown verbatim beneath their labels. Being able to grep what you saw is worth more to the person debugging a run than a consistent register is.
+The owner's screens show the reason's label. The raw reason stays on hover, behind a disclosure or in the log (D196).
 
-Mechanized past the reason-string exception: `scripts/docs-audit.py`'s `no mechanism on screen` row (D196) refuses a decision citation, a repository path, or a pipeline-internal noun. It does so in any other user-visible string in `app/src`.
+Mechanized: `scripts/docs-audit.py`'s `no mechanism on screen` row (D196) refuses a decision citation, a repository path, or a pipeline-internal noun in a user-visible string in `app/src`.
 
 Less text is always better than more. D284's pinned-ceiling ratchet is retired, on the owner's
 ruling (`D284`, 2026-09-23): no more stagnant static pin. Three checks replace it. They run by `make design-check` in one sweep, `app/tests/text-checks.spec.ts`: a repetition and a sentence-shape check, D196's own gap over rendered text, and D221's mono face. `make text-density`
