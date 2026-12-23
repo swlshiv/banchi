@@ -182,3 +182,6 @@ scratch
 # already in the tree rather than ground truth of its own.
 vendor/pokemon-tcg-data/catalog.sqlite
 vendor/pokemon-tcg-data/image-manifest.json
+
+# The records page is generated on the branch `pages` (.github/workflows/pages.yml).
+docs/records.md
