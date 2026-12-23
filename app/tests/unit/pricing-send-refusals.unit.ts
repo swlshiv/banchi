@@ -1,6 +1,9 @@
 // Protects: a refusal the send press can raise before TCGplayer is asked never reads as "TCGplayer did not take the send".
 // Governs: outcomes first (CLAUDE.md); server/send_routes.do_send
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 
 import { expect, test } from './unit'
@@ -35,23 +38,111 @@ const refusalTitle = functionNamed(
 const TCG_LINE = 'TCGplayer did not take the send'
 const UNKNOWN = 'zz_not_a_code'
 
-/* Every code the press raises on this side of TCGplayer. `step_timed_out` and `banchi_missing`
-   come from Banchi's own step (server/pipeline_routes), so they are listed too. Only the tcg_*
-   codes come from the far side. */
-const OURS = [
-  'runs_required', 'too_many_runs', 'confirm_required', 'prices_invalid', 'moves_invalid',
-  'run_name_invalid', 'no_such_run', 'claim_unreadable', 'send_busy', 'not_sendable', 'write_split',
-  'needs_price', 'under_cut_off', 'nothing_to_send', 'price_refused',
-  'step_timed_out', 'banchi_missing',
+/* THE CODES ARE READ FROM THE SERVER, never from a list here: a new refusal with no sentence goes red. Python's own parser
+ * (`ast`) walks every function `send_routes.do_send` can reach in `send_routes.py` and `pipeline_routes.py`, and takes the code
+ * argument of each refusal. A code held in a module constant is resolved. Any other code that is not a literal is listed as
+ * unread, and a case below holds that list to the ones with a reason. The walk stops at two functions whose own codes never
+ * reach the card: `refresh_before_send` answers a failed `do_prices_refresh` as `prices_stale`, and `_fetch_live` answers a
+ * failed `do_live_export` as `live_check_failed` or a sign-in code. */
+const READER = `
+import ast, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+AT = {'PipelineRefusal': 1, '_fail': 2, '_rollback_then': 3}
+STOP = {'do_prices_refresh', 'do_live_export'}
+mods = {m: ast.parse((root / (m + '.py')).read_text(encoding='utf-8')) for m in ('send_routes', 'pipeline_routes')}
+funcs = {m: {n.name: n for n in t.body if isinstance(n, ast.FunctionDef)} for m, t in mods.items()}
+consts = {m: {n.targets[0].id: n.value.value for n in t.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+              and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)} for m, t in mods.items()}
+todo, seen, codes, unread = [('send_routes', 'do_send')], set(), set(), set()
+while todo:
+    m, f = todo.pop()
+    if (m, f) in seen or f in STOP:
+        continue
+    seen.add((m, f))
+    for n in ast.walk(funcs[m][f]):
+        if isinstance(n, ast.Name) and n.id in funcs[m]:
+            todo.append((m, n.id))
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.attr in funcs.get(n.value.id, {}):
+            todo.append((n.value.id, n.attr))
+        if isinstance(n, ast.Call):
+            name = getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)
+            at = AT.get(name)
+            if at is None or len(n.args) <= at:
+                continue
+            code = n.args[at]
+            if isinstance(code, ast.Constant):
+                codes.add(code.value)
+            elif isinstance(code, ast.Name) and code.id in consts[m]:
+                codes.add(consts[m][code.id])
+            else:
+                unread.add(f + ': ' + ast.unparse(code))
+print(json.dumps({'codes': sorted(codes), 'unread': sorted(unread)}))
+`
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+const VENV = resolve(ROOT, '.venv', 'bin', 'python')
+
+function refusalCodes(serverDir: string): { codes: string[]; unread: string[] } {
+  const out = execFileSync(existsSync(VENV) ? VENV : 'python3', ['-c', READER, serverDir], { encoding: 'utf8' })
+  return JSON.parse(out) as { codes: string[]; unread: string[] }
+}
+
+/* A code the reader cannot name, with the reason it needs no sentence of its own here. */
+const UNREAD = [
+  '_empty_reasons: code', // `needs_price` or `under_cut_off`, both also raised as literals
+  '_fail: code', // the parameter: the reader takes each caller's argument
+  '_rollback_then: code', // the same
+  '_push_and_publish: failed.code', // TCGplayer's own tcg_* code
+  '_push_and_publish: refusal.code', // the same
+  "_fetch_live: refusal.code if refusal.code in tcg_session.DEAD else 'live_check_failed'", // a sign-in code, or live_check_failed
 ]
 
-test('every refusal the press raises before TCGplayer has its own sentence', () => {
-  const fallback = refusalTitle(UNKNOWN)
-  for (const code of OURS) {
-    const title = refusalTitle(code)
-    expect(title, `${code} reads as the TCGplayer line`).not.toContain(TCG_LINE)
-    expect(title, `${code} falls through to the default`).not.toBe(fallback)
+/* The codes whose sentence must not say "nothing was sent", or words it another way. */
+const SAYS_ANOTHER_THING = new Set([
+  'step_timed_out', // the step may have finished
+  'send_unknown', // TCGplayer may have taken it
+  'nothing_to_send', // "Nothing to send"
+])
+
+test('every refusal the press raises before TCGplayer has its own sentence, and says nothing was sent', () => {
+  const { codes, unread } = refusalCodes(resolve(ROOT, 'server'))
+  for (const known of ['runs_required', 'needs_price', 'claim_unreadable', 'step_timed_out', 'no_such_run', 'send_busy', 'prices_stale']) {
+    expect(codes, 'the reader found the codes it must').toContain(known)
   }
+  expect(unread.filter((one) => !UNREAD.includes(one)), 'a code the reader cannot name needs a reason in UNREAD').toEqual([])
+  const fallback = refusalTitle(UNKNOWN)
+  /* A tcg_ code comes from the far side and keeps the TCGplayer line (below). */
+  for (const code of codes.filter((one) => !one.startsWith('tcg_'))) {
+    const title = refusalTitle(code)
+    expect.soft(title, `${code} reads as the TCGplayer line`).not.toContain(TCG_LINE)
+    expect.soft(title, `${code} falls through to the default`).not.toBe(fallback)
+    if (!SAYS_ANOTHER_THING.has(code)) expect.soft(title, `${code} does not say nothing was sent`).toMatch(/nothing was sent/i)
+  }
+})
+
+test('the code reader walks what do_send reaches, past a comment opener in a string, a triple-quoted string and a lone quote', ({}, testInfo) => {
+  const dir = testInfo.outputPath('server')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(
+    resolve(dir, 'send_routes.py'),
+    [
+      'ROLLED = "from_a_constant"',
+      'def do_send(payload):',
+      '    note = "# not a comment", \'/* nor this\'',
+      "    said = \"Don't\"",
+      '    text = """',
+      'raise PipelineRefusal(409, "inside_a_string", "x")',
+      '    """',
+      '    # raise PipelineRefusal(409, "inside_a_comment", "x")',
+      '    pipeline_routes.gate()',
+      '    _fail(None, None, "from_fail", "x")',
+      '    raise PipelineRefusal(409, ROLLED, "x")',
+      'def never_called():',
+      '    raise PipelineRefusal(409, "unreached", "x")',
+    ].join('\n'),
+  )
+  writeFileSync(resolve(dir, 'pipeline_routes.py'), 'def gate():\n    raise PipelineRefusal(409, code_of(), "x")\n')
+  expect(refusalCodes(dir)).toEqual({ codes: ['from_a_constant', 'from_fail'], unread: ['gate: code_of()'] })
 })
 
 test('a send refused after an unanswered price save names that save in the server\'s own sentence', () => {
