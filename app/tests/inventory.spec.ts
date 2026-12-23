@@ -6269,7 +6269,8 @@ test('UN-14 back — a lost reply to a move back says so, and Try Again finds th
   await answerMoves(page, (path, body) => {
     if (path !== '/inventory/7/41/move' || body.undo === true) return null
     backs += 1
-    if (backs > 1) return refusedMove(409, 'card_moved', 'This card was moved. Nothing was written.')
+    /* The place now holds a moved record, so the server's aim check refuses the card's name there. */
+    if (backs > 1) return refusedMove(409, 'card_changed', 'The card at that place is not this one. Nothing was written.')
     /* The store did the move back, and the reply never arrives. */
     cards['7/41'] = { ...inteleon({ ...IN_SPARES, state: 'moved', cid: CID_14 }), moved_to: '2/9' } as Cards[string]
     cards['2/9'] = back
@@ -6348,13 +6349,13 @@ test('UN-14 back — Try Again while the card is sold where it went stays, and w
 
 test('UN-14 back — Try Again pressed while another Undo is out waits for it, then undoes its own move', async ({ page }) => {
   const { cards } = await openAimed(page)
-  await builtOnMoves(page, cards, null)
+  await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
   let undos = 0
   const seen = await answerMoves(page, (_path, body) => {
     if (body.undo !== true) return null
     undos += 1
-    if (undos === 1) return BUSY_UNDO
-    return { status: 200, json: { moved: '2/6', to: '2/6', box: 2, index: 6, undone: true, card: { capture_id: 'cap-6', place: { label: 'Box 2, Section 2, Card 1' } } } }
+    /* The sale in the old box builds on the move, so the second press is answered `move_built_on`. */
+    return undos === 1 ? BUSY_UNDO : null
   })
   const sale = await holdWrite(page, /\/inventory\/\d+\/\d+\/sold$/, (body) => body.undo === true)
   const moved = await moveFromSectionTwo(page)
@@ -6372,9 +6373,10 @@ test('UN-14 back — Try Again pressed while another Undo is out waits for it, t
   expect(seen, 'Try Again did not wait for the Undo that is out').toHaveLength(2)
   sale.release()
 
-  await expect.poll(() => seen.length, { message: 'Try Again was dropped: its undo never went out' }).toBe(3)
+  await expect.poll(() => seen.length, { message: 'Try Again was dropped: its undo never went out' }).toBe(4)
   expect(seen[2]).toMatchObject({ path: '/inventory/2/6/move', body: { undo: true } })
-  await expect(toastSaying(page, 'Move undone')).toContainText('Section 2, Card 1')
+  expect(seen[3]).toMatchObject({ path: '/inventory/7/41/move', body: { to_box: 2 } })
+  await expect(toastSaying(page, 'Move undone')).toContainText('Section 2, Card 3')
 })
 
 /* The only newer act that can reach the card's own key while Try Again stands: the lost undo put the card back, and the
