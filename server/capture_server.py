@@ -5143,14 +5143,15 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
         return
     runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
     # Runs draws no Release control while a claim's process is alive, so the way out names it only after.
-    running = any(submission_store.holder_alive(sub) for sub, _ in held)
-    way_out = "" if running else ", or release the claim on Runs first"
-    raise BadRequest(
-        HTTPStatus.CONFLICT,
-        "card_being_read",
-        f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands{way_out}. "
-        f"Nothing was {nothing}.",
-    )
+    if any(submission_store.holder_alive(sub) for sub, _ in held):
+        why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
+    else:
+        claim = "claim" if len(held) == 1 else "claims"
+        why = (
+            f"{subject} is held by a paid run ({runs_named}) whose read stopped before it finished. "
+            f"To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
+        )
+    raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
 
 def _move_one(

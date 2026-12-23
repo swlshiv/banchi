@@ -64,6 +64,8 @@ UNWRITTEN_PROMPT = "unwritten_prompt"
 class BatchError(RuntimeError):
     """The batch could not be run at all — no credentials, SDK missing, timed out."""
 
+    never_sent: Sequence[str] = ()  # the ids `run_batch` knows no create was taken for
+
 
 class UnconfirmedSend(BatchError):
     """A create that may have reached the service: `custom_ids` may be bought already. `never_sent`
@@ -494,14 +496,21 @@ def run_batch(
                     [r["custom_id"] for r in requests],
                     never_sent=[item.custom_id for later in chunks[number + 1:] for item in later],
                 ) from exc
-            raise BatchError(f"batch create failed: {exc}") from exc
+            refused = BatchError(f"batch create failed: {exc}")
+            refused.never_sent = [item.custom_id for later in chunks[number:] for item in later]
+            raise refused from exc
 
         run.batch_ids.append(batch.id)
         if on_submit is not None:
             on_submit(batch.id)
         say(f"submitted {len(requests)} requests as {batch.id}")
 
-        _wait_and_collect(client, batch.id, run, strategies, poll_seconds, timeout_seconds, say)
+        try:
+            _wait_and_collect(client, batch.id, run, strategies, poll_seconds, timeout_seconds, say)
+        except BatchError as exc:
+            # This chunk was taken, and the later ones have no create yet.
+            exc.never_sent = [item.custom_id for later in chunks[number + 1:] for item in later]
+            raise
 
     # Closure: everything submitted is accounted for, matched or reported.
     for item in items:
