@@ -41,7 +41,8 @@ holds on Inventory and on Cards to pull. Fulfillment's "Pulled today" list works
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
 way, as the walk does (§10). One exception: the Try Again on a move's Undo that did not go through reaches its own
-move, whatever was written since (`keepUndo` in `app/src/Inventory.tsx`).
+move, whatever was written since (`keepUndo` in `app/src/Inventory.tsx`). It waits behind another Undo too, where a
+second `U` sends nothing (`doUndo`).
 
 The walk is short, and a wrong pull is noticed at once. So the fast path undoes the newest pull. Anything
 older belongs to the slow path.
@@ -223,8 +224,10 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 box's sections changed, it uses the section that holds the card's old place now. When the store names no section, the
 screen says that the card stays, offers Show Card to reach it and use Move there, and the receipt goes. A move's Undo
 that did not go through and can still be pressed keeps the receipt, and its toast carries Try Again: no answer, a boxes
-read that failed, or a card that is sold, retired or being read (`moveUndoFailed`). After a move back the walk follows
-the card, if it still stood on a place the card left. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
+read that failed, or a card that is sold, retired or being read (`moveUndoFailed`). When the card has already left where
+the move put it, the screen follows the store's `moved_to` records and says where the card is now, or that it could not
+find it (`followMoves`). After a move back the walk follows the card, if it still stood on a place the card left
+(`WalkTo`'s `from`). A moved record's row offers no write. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
 
 ### 11.7 The owner's rulings
 

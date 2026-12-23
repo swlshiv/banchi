@@ -92,6 +92,14 @@ import './BoxBrowse.css'
  * from './BoxBrowse'` keeps working) — `#/orders`' walk pane builds one too. */
 export type { Row } from './CardHero'
 
+/** A card something outside asks the walk for. With `from`, the walk goes only if it stands on one of those places. */
+export type WalkTo = {
+  readonly key: string
+  readonly at: number
+  readonly box: number | null
+  readonly from?: readonly { readonly key: string; readonly box: number }[]
+}
+
 /** The press on the old-box-list toast. It reads the boxes again, and a good read takes the toast down. */
 function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
   const [busy, setBusy] = useState(false)
@@ -599,7 +607,7 @@ type BoxBrowseProps = {
    *  box-scoped now, so a jump to another box can no longer discover it by scanning `rows`
    *  for the key the way it used to when `rows` held the whole store. Null for a pooled
    *  card, which has no box to switch to. */
-  goTo?: { key: string; at: number; box: number | null } | null
+  goTo?: WalkTo | null
 
   /** FOLD DEPARTED ROWS AWAY (D132). The state is the route's, because the same answer reaches
    *  the copies list beside this walk; this component draws the control and applies it. Hidden,
@@ -1816,10 +1824,17 @@ export function BoxBrowse({
     })
   }, [visible, filtered, results, rankedKeys])
 
+  /* THE PERSON POINTS THE WALK SOMEWHERE: a walk still on its way to a card, from a link or a follow, gives way. */
+  const direct = useCallback(() => {
+    moved.current = true
+    setJump(null)
+    setWantedCard(null)
+  }, [])
+
   /* One step, in the walk's own order. Both ends stop. */
   const stepSelection = useCallback(
     (delta: 1 | -1) => {
-      moved.current = true
+      direct()
       setSelected((prev) => {
         const at = visible.findIndex((row) => row.key === prev)
         if (at === -1) {
@@ -1829,7 +1844,7 @@ export function BoxBrowse({
         return visible[at + delta]?.key ?? prev
       })
     },
-    [visible],
+    [visible, direct],
   )
 
   /* The arrow keys, armed on the window so the walk needs no click to arm it. Auto-repeat is
@@ -1883,7 +1898,7 @@ export function BoxBrowse({
     if (edge === undefined && jumpTo === undefined) return
 
     event.preventDefault()
-    moved.current = true
+    direct()
 
     if (edge !== undefined) {
       const landing = edge.last ? visible[visible.length - 1] : visible[0]
@@ -1922,7 +1937,7 @@ export function BoxBrowse({
     /* N3: the row named here is a row the operator is already looking at (they just pressed
        it), so the rail's own scroll-into-view effect skips this one run. */
     skipRailScroll.current = true
-    moved.current = true
+    direct()
     setShelf(next)
     if (typeof next === 'number') touchBox(next)
     let landingKey: string | undefined
@@ -2248,9 +2263,12 @@ export function BoxBrowse({
     if (goTo === undefined || goTo === null) return
     if (askedAt.current === goTo.at) return
     askedAt.current = goTo.at
+    /* `selected` and `shelf` outlive a failed read of the cards, which draws no row. */
+    if (goTo.from !== undefined && !goTo.from.some((place) => place.key === selected && place.box === shelf)) return
+    setWantedCard(null)
     jumpBox.current = goTo.box
     setJump(goTo.key)
-  }, [goTo])
+  }, [goTo, selected, shelf])
 
   /* Walk to the card something outside asked for: the box, the fold, the mark and the scroll
    * in one batch. A query that hides the target is dropped rather than the jump.
@@ -2342,7 +2360,7 @@ export function BoxBrowse({
 
   /* The phone's sheet closes once a card is chosen; the box picker keeps it open. */
   const pickRow = (key: string) => {
-    moved.current = true
+    direct()
     setSelected(key)
     if (phone) setRailOpen(false)
   }

@@ -41,7 +41,7 @@ import {
   type Unconfirmed,
   cardAim,
 } from './server'
-import { BoxBrowse, type Row } from './BoxBrowse'
+import { BoxBrowse, type Row, type WalkTo } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
 import { useViewParam } from './kit/viewState'
 import { CardLocations, hiddenCopies, layoutsOf, MarkSoldButton, UndoSaleButton, askFocusBack, clearFreshSale, markFreshSale, undoShownFor } from './CardLocations'
@@ -336,6 +336,24 @@ async function moveBack(at: CardAim, receipt: Receipt, aim: MoveSection | null):
   return now === null ? 'stays' : put(now)
 }
 
+/* WHERE A CARD THAT LEFT IS NOW. Each move leaves a record that names the next place (`moved_to`), so those are followed
+ * from `from` to the record still standing. Null when they do not lead to this card on hand. */
+const MOVES_FOLLOWED = 8
+async function followMoves(from: string, cid: string): Promise<{ key: string; box: number; label: string | null } | null> {
+  let key = from
+  for (let hop = 0; hop < MOVES_FOLLOWED; hop += 1) {
+    const box = Number(key.split('/')[0])
+    const record = (await getInventoryBox(box)).cards[key]
+    if (record?.state === 'moved' && record.moved_to) {
+      key = record.moved_to
+      continue
+    }
+    if (record === undefined || record.cid !== cid || gone(record.state)) return null
+    return { key, box, label: record.place?.label ?? null }
+  }
+  return null
+}
+
 /* NO RAW CODE ON SCREEN (D196, D269 — the Opus review round's finding #7): a toast has no
  * disclosure to put a machine string behind, so it does not carry one. The server's own
  * sentence, already in `failure.message`, is what a person reads; `code` stays off-screen. */
@@ -397,8 +415,9 @@ function InventoryWalk({
    * scanning `rows` for the key the way it used to when `rows` held the whole store. This
    * screen's own copies list already knows the target's box (`SearchCopy.place.box`, off
    * `CopiesFor`'s own `useSearch()`), so it is handed over rather than re-derived. */
-  const [goTo, setGoTo] = useState<{ key: string; at: number; box: number | null } | null>(null)
-  const goToCard = useCallback((key: string, box: number | null) => setGoTo((asked) => ({ key, at: (asked?.at ?? 0) + 1, box })), [])
+  const [goTo, setGoTo] = useState<WalkTo | null>(null)
+  /* `from` makes it a follow: the walk moves only if it still stands on one of those places. */
+  const goToCard = useCallback((key: string, box: number | null, from?: WalkTo['from']) => setGoTo((asked) => ({ key, at: (asked?.at ?? 0) + 1, box, from })), [])
   const walkTo = useCallback(
     (copy: SearchCopy) => goToCard(copy.key, copy.place.located === false ? null : copy.place.box),
     [goToCard],
@@ -520,13 +539,15 @@ function InventoryWalk({
     return () => document.removeEventListener('keydown', onKey)
   }, [retiring])
 
-  const doUndoRef = useRef<(receipt: Receipt) => void>(() => {})
+  const doUndoRef = useRef<(receipt: Receipt, again?: boolean) => void>(() => {})
 
   /* THE SCREEN'S WRITE LINE (D329). Every write goes through it, so a press that must wait for the write in flight is
      queued behind it. Mark sold, Retire and Move stay refused while a write is out (D57); only an Undo queues. */
   const inLine = useCallback((what: 'sale' | 'retirement' | 'move' | 'undo', run: () => Promise<void>): LineJob => queueWrite(run, { screen: LINE, what }), [])
-  /** The Undo press waiting for the write ahead of it, held so a second press queues nothing. */
-  const undoWaiting = useRef<LineJob | null>(null)
+  /** The Undo presses waiting for a write ahead of them, by receipt key, and the key whose Undo is out, so a second
+   *  press of one queues nothing. */
+  const undoWaiting = useRef<Map<string, LineJob>>(new Map())
+  const undoOut = useRef<string | null>(null)
   /** The receipt whose Undo is waiting, and the write it waits for, for its control to draw the queued state. */
   const [queued, setQueued] = useState<{ readonly key: string; readonly ahead: string } | null>(null)
 
@@ -622,7 +643,7 @@ function InventoryWalk({
   )
 
   /* D57: one write at a time. A press while a write is out, or while an Undo waits for it, is refused and sends nothing. */
-  const lineBusy = useCallback(() => writeOut(LINE) !== null || undoWaiting.current !== null, [])
+  const lineBusy = useCallback(() => writeOut(LINE) !== null || undoWaiting.current.size > 0, [])
 
   const doSell = useCallback((copy: SearchCopy) => (lineBusy() ? Promise.resolve() : inLine('sale', () => sellNow(copy)).done), [inLine, sellNow, lineBusy])
 
@@ -781,7 +802,7 @@ function InventoryWalk({
   const keepUndo = useCallback(
     (receipt: Receipt, failure: Failure, title: string, body?: string) => {
       dropUndoFailure(receipt.key)
-      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body, action: { label: 'Try Again', onPress: () => doUndoRef.current(receipt) } })
+      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body, action: { label: 'Try Again', onPress: () => doUndoRef.current(receipt, true) } })
       undoFailures.current.set(receipt.key, id)
     },
     [dropUndoFailure],
@@ -810,9 +831,26 @@ function InventoryWalk({
     return () => posted.forEach(dismissToast)
   }, [])
 
-  /* The card the walk stands on, for an Undo to read when its answer lands. */
-  const standingOn = useRef<string | null>(null)
-  standingOn.current = selected?.key ?? null
+  /* Show Card walks to the card and then brings its own row into view: on a card with many copies that row is far down
+     the list, and the Move buttons in view belong to other copies. */
+  const standingCopy = useRef<string | null>(null)
+  standingCopy.current = currentCopy?.key ?? null
+  const showRow = useRef<{ readonly key: string; readonly standing: string | null } | null>(null)
+  const showCard = useCallback(
+    (key: string, box: number) => {
+      showRow.current = { key, standing: standingCopy.current }
+      goToCard(key, box)
+    },
+    [goToCard],
+  )
+  useEffect(() => {
+    const asked = showRow.current
+    if (asked === null || currentCopy === null) return
+    if (currentCopy.key === asked.key) {
+      showRow.current = null
+      document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+    } else if (currentCopy.key !== asked.standing) showRow.current = null
+  }, [currentCopy, goTo])
 
   const undoNow = useCallback(
     async (receipt: Receipt) => {
@@ -841,6 +879,10 @@ function InventoryWalk({
         if (receipt.kind === 'move' && refusalCode(err) === MOVE_BUILT_ON && receipt.move !== undefined) {
           const { current, aim, name, from, to } = receipt.move
           const there = `${current.box}/${current.index}`
+          const who = name ?? 'This card'
+          /* The places the card has left. The walk follows it only from one of these, and stays where the person has
+             taken it since (D313). */
+          const left = [{ key: receipt.key, box: receipt.box }, { key: there, box: current.box }]
           try {
             const result = await moveBack(current, receipt, aim)
             if (result === 'stays') {
@@ -851,29 +893,53 @@ function InventoryWalk({
               const told = toast({
                 kind: 'refusal',
                 tone: 'warn',
-                title: `${name ?? 'This card'} stays in ${to}.`,
+                title: `${who} stays in ${to}.`,
                 body: `${why} Show the card, then use Move.`,
-                action: { label: 'Show Card', onPress: () => goToCard(there, current.box) },
+                action: { label: 'Show Card', onPress: () => showCard(there, current.box) },
               })
               showCardToasts.current.push(told)
               setBusyKey(null)
               return
             }
             if ('unread' in result) {
-              keepUndo(receipt, describeFailure(result.unread), `${name ?? 'This card'} stays in ${to}.`, 'Undo could not read your boxes, so nothing moved.')
+              keepUndo(receipt, describeFailure(result.unread), `${who} stays in ${to}.`, 'Undo could not read your boxes, so nothing moved.')
               setBusyKey(null)
               return
             }
             movedBackTo = result.card.label === undefined ? null : sayPlace(result.card.label)
-            /* The walk stood on a place the card has left, so it follows the card. A walk the person has moved
-               elsewhere stays where it is (D313). */
-            if (standingOn.current === receipt.key || standingOn.current === there) goToCard(result.to, receipt.box)
+            goToCard(result.to, receipt.box, left)
           } catch (remedyErr) {
-            if (CARD_LEFT.has(describeFailure(remedyErr).code)) {
-              dropReceipt(receipt.key)
-              toast({ kind: 'refusal', tone: 'warn', title: `${name ?? 'This card'} is no longer in ${to}.`, body: `It may already be back in ${from}. This press moved nothing.` })
-            } else {
+            if (!CARD_LEFT.has(describeFailure(remedyErr).code)) {
               moveUndoFailed(receipt, remedyErr)
+              setBusyKey(null)
+              return
+            }
+            /* The card is not where the move put it. The store is read for where it is, so no place is guessed. */
+            let found: Awaited<ReturnType<typeof followMoves>>
+            try {
+              found = (await followMoves(there, current.cid)) ?? (await followMoves(receipt.key, current.cid))
+            } catch (err) {
+              keepUndo(receipt, describeFailure(err), `${who} is no longer in ${to}.`, 'Undo could not read where it is now. This press moved nothing.')
+              setBusyKey(null)
+              return
+            }
+            dropReceipt(receipt.key)
+            const at = found === null || found.label === null ? null : sayPlace(found.label)
+            if (found === null) {
+              toast({ kind: 'refusal', tone: 'warn', title: `${who} is no longer in ${to}.`, body: 'This press moved nothing. Search for the card to see where it is.' })
+            } else if (found.box === receipt.box && current.box !== receipt.box) {
+              toast({ kind: 'refusal', tone: 'warn', title: `${who} is already back in ${from}.`, body: at === null ? 'This press moved nothing.' : `It is at ${at}. This press moved nothing.` })
+              goToCard(found.key, found.box, left)
+            } else {
+              const { key, box } = found
+              const told = toast({
+                kind: 'refusal',
+                tone: 'warn',
+                title: `This press did not move ${who}.`,
+                body: at === null ? 'The card has moved again.' : `It is at ${at} now.`,
+                action: { label: 'Show Card', onPress: () => showCard(key, box) },
+              })
+              showCardToasts.current.push(told)
             }
             setBusyKey(null)
             return
@@ -913,28 +979,36 @@ function InventoryWalk({
       })
       setBusyKey(null)
     },
-    [releaseRank, dropReceipt, keepUndo, moveUndoFailed, goToCard],
+    [releaseRank, dropReceipt, keepUndo, moveUndoFailed, goToCard, showCard],
   )
 
   /* A PRESS OF U, OR OF A TOAST'S UNDO. It targets the receipt standing when it is pressed, and when a write is out it waits
      behind that write and says so at once: on the receipt's own Undo while that is drawn, else in a toast. An Undo already
      out or waiting takes a second press for nothing (`docs/specs/undo.md` section 10). The receipt is read again when its
-     turn comes, and a press whose receipt is gone sends nothing. */
+     turn comes, and a press whose receipt is gone sends nothing. `again` is the Try Again of a move's Undo: it names one
+     move and its toast goes with the press, so it waits behind another Undo, and only its own covers it. */
   const doUndo = useCallback(
-    (receipt: Receipt) => {
+    (receipt: Receipt, again = false) => {
       const ahead = writeOut(LINE)
-      if (ahead === 'undo' || (undoWaiting.current !== null && isQueued(undoWaiting.current))) return
+      const waiting = undoWaiting.current.size > 0
+      if (again ? undoOut.current === receipt.key || undoWaiting.current.has(receipt.key) : ahead === 'undo' || waiting) return
       if (ahead !== null) {
-        setQueued({ key: receipt.key, ahead })
+        /* A waiting Undo keeps its own queued state: a second one says so in its toast alone. */
+        if (!waiting) setQueued({ key: receipt.key, ahead })
         if (!(receipt.kind === 'sale' && undoShownFor(receipt.key))) toast({ kind: 'status', icon: 'queued', title: sayQueued(ahead), body: receipt.place })
       }
       const job = inLine('undo', async () => {
-        undoWaiting.current = null
-        setQueued(null)
-        const standing = receiptsRef.current.find((held) => held.key === receipt.key && held.canUndo)
-        if (standing !== undefined) await undoNow(standing)
+        undoWaiting.current.delete(receipt.key)
+        setQueued((held) => (held?.key === receipt.key ? null : held))
+        undoOut.current = receipt.key
+        try {
+          const standing = receiptsRef.current.find((held) => held.key === receipt.key && held.canUndo)
+          if (standing !== undefined) await undoNow(standing)
+        } finally {
+          undoOut.current = null
+        }
       })
-      if (ahead !== null) undoWaiting.current = job
+      if (isQueued(job)) undoWaiting.current.set(receipt.key, job)
     },
     [inLine, undoNow],
   )
@@ -1416,6 +1490,8 @@ function Action({
   onMove: (copy: SearchCopy) => void
 }) {
   const busy = busyKey === copy.key
+  /* A moved record is the place a card left. The server refuses every write on it. */
+  if (copy.state === 'moved') return null
   if (copy.state === 'sold' || soldKeys.has(copy.key)) {
     const standing = undoableSales.get(copy.key)
     /* THIS UNDO IS THE PRESS WAITING BEHIND A WRITE: taken, so it is not disabled, and it says what it waits for. */
