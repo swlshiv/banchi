@@ -206,7 +206,7 @@ type Sale = {
   note: string | null
   /** He closed its receipt. The sale stays in this list, so it stands in "Pulled today" and `U` still reaches it. */
   closed?: boolean
-  /** Somebody else sold the card. He pulled nothing, so closing its receipt drops it from the list. */
+  /** Somebody else sold the card. He pulled nothing, so this is only ever a receipt, never a "Pulled today" row. */
   elsewhere?: boolean
 }
 
@@ -992,20 +992,17 @@ export function Fulfillment() {
           : gotNoAnswer(err)
             ? 'The store did not confirm the undo. If the card still shows sold, press Undo again.'
             : 'The card did not come back. Press Undo again.'
+        /* The words must be where he is. A card view and a search draw no "Pulled today" row, so this sale's receipt
+           takes the sheet, over any other. `U` with every receipt closed opens it on the list too. */
+        const rowDrawn = document.querySelector(`[data-sale="${card.key}"]`) !== null
         setSales((held) => {
-          /* `U` works on a card view and in a search, where no row is drawn. With every receipt closed, this one opens
-             again so its words are on screen. */
-          const reopen = fromKey && held.every((standing) => standing.closed === true)
-          return held.map((standing) =>
-            standing.card.key !== card.key
-              ? standing
-              : {
-                  ...standing,
-                  canUndo: dead ? false : standing.canUndo,
-                  closed: reopen ? false : standing.closed,
-                  note,
-                },
-          )
+          const open = held.find((standing) => standing.closed !== true)
+          const raise = (fromKey && open === undefined) || (!rowDrawn && open?.card.key !== card.key)
+          return held.map((standing) => {
+            const mine = standing.card.key === card.key
+            const next = raise ? { ...standing, closed: !mine } : standing
+            return mine ? { ...next, canUndo: dead ? false : next.canUndo, note } : next
+          })
         })
       } finally {
         undoOut.current = null
@@ -1043,14 +1040,19 @@ export function Fulfillment() {
     [doSell, claim],
   )
 
+  /** The sale the sheet draws: the newest whose receipt is open. The X closes every receipt held, so no older one
+   *  takes its place. */
+  const newest = sales.find((standing) => standing.closed !== true) ?? null
+
   /* THE SHARED HOOK (`docs/specs/undo.md` §11.3, UN-10): the fast path, the one thing this
    * screen keeps of D5's two-mechanism split (D31, D5) — he gets no page-shell and no slow
    * path, only `U` and the receipt sheet, same as every other screen's newest reversible
    * write. `sales[0]` is the newest (`remember` prepends), NO CLOCK (UN-5): it stands until a
-   * newer sale replaces it. */
+   * newer sale replaces it. `U` takes the sheet's sale where it has an Undo, so a refused older
+   * sale raised over a newer one is the card `U` takes back, the one he reads. */
   useUndoHotkey(() => {
-    const newest = sales.find((sale) => sale.canUndo)
-    return newest === undefined ? null : () => void doUndo(newest.card, true)
+    const target = newest?.canUndo === true ? newest : sales.find((sale) => sale.canUndo)
+    return target === undefined ? null : () => void doUndo(target.card, true)
   })
 
   /* The two steps never share a spot: after "Pull" the button's footprint becomes a sentence
@@ -1103,11 +1105,8 @@ export function Fulfillment() {
   /* The page keeps room for the receipt sheet's REAL height, not its cap: a cap-sized room beside the banner's
      leaves too little screen between the sticky bar and the layers at the bottom. Falls back to the cap in CSS. */
   const sheetNode = useRef<HTMLDivElement>(null)
-  /** The sale the sheet draws: the newest whose receipt is open. The X closes every receipt held, so no older one
-   *  takes its place. */
-  const newest = sales.find((standing) => standing.closed !== true) ?? null
-  /** "Pulled today" — every sale that is no longer the sheet's own receipt. */
-  const done = sales.filter((standing) => standing !== newest)
+  /** "Pulled today" — every sale of his that is no longer the sheet's own receipt. */
+  const done = sales.filter((standing) => standing !== newest && standing.elsewhere !== true)
   const hasSheet = newest !== null
   useEffect(() => {
     const el = sheetNode.current
@@ -1140,7 +1139,7 @@ export function Fulfillment() {
   /* ONE RECEIPT AT A TIME (the Opus review round's finding #1): the prior draft drew every
    * standing sale here, forever — the comment claimed `Done`'s own list "carried the rest",
    * but nothing moved a sale there once a newer one arrived, so the sheet grew one panel per
-   * sale and covered the next card. Only the NEWEST stands here now. Older sales are the
+   * sale and covered the next card. Only ONE stands here now (`newest`). The others are the
    * `Done` list's own rows below (`ff-done`), each with its own Undo where `canUndo` allows
    * one — the door the comment always meant. Dismissible, since NO CLOCK (UN-5) otherwise
    * leaves it on screen until a newer sale bumps it. */
@@ -1201,14 +1200,15 @@ export function Fulfillment() {
               const screen = event.currentTarget.closest('main')
               /* Flushed, so the row is drawn before the focus goes to it. The row, not its Undo: a second Enter
                  there must take nothing back. */
-              flushSync(() =>
-                setSales((held) =>
-                  held
-                    .filter((standing) => standing.elsewhere !== true || standing.card.key !== newest.card.key)
-                    .map((standing) => ({ ...standing, closed: true })),
-                ),
-              )
-              screen?.querySelector<HTMLElement>(`[data-sale="${newest.card.key}"]`)?.focus({ preventScroll: true })
+              flushSync(() => setSales((held) => held.map((standing) => ({ ...standing, closed: true }))))
+              const row = screen?.querySelector<HTMLElement>(`[data-sale="${newest.card.key}"]`)
+              row?.focus({ preventScroll: true })
+              /* A key press (`detail` 0) draws a focus ring, so a row off screen or under the pinned bar comes to the
+                 middle. A tap moves nothing (D313). */
+              if (event.detail !== 0 || row == null) return
+              const barEnd = screen?.querySelector('.ff-bar')?.getBoundingClientRect().bottom ?? 0
+              const box = row.getBoundingClientRect()
+              if (box.top < barEnd || box.bottom > window.innerHeight) row.scrollIntoView({ block: 'center' })
             }}
           >
             <Icon name="x" size={18} />
