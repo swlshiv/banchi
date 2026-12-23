@@ -7983,6 +7983,113 @@
       "title": "What should fill the outside-signal slot on the pricing list?",
       "why": "You asked to fill it, and this is the one source on main: cheap, honest about what it says, and easy to remove."
     },
+    "redesign-pilot": {
+      "added": "2026-12-22T23:23:58-06:00",
+      "context": "Goal: your screens are redesigned in one planned pass.\nProblem (goal): one screen is redrawn first to set the patterns for the rest, and only you can say which.\nBased on (notes): a design session's screenshot review rated Pricing and Sales as weak.\nBased on (notes): a Pricing build from Dec 16 sits on a branch that never shipped.\nDeparts from: the Pricing and Sales screens on main \u2014 the chosen one is redrawn first as the pattern for the rest.\nWaiting on: the first mockups; the design session acts next.",
+      "home": "step design-pass",
+      "kind": "decision",
+      "n": 298,
+      "options": [
+        {
+          "gain": "One screen sets the header, summary, filters, table and main button.",
+          "how": "Pricing is redrawn first.",
+          "id": "pricing",
+          "key": "a",
+          "label": "Pricing",
+          "lose": "The unshipped build and the Dec 20 drawing become references only."
+        },
+        {
+          "gain": "There is no unfinished work to collide with.",
+          "how": "Sales is redrawn first.",
+          "id": "sales",
+          "key": "b",
+          "label": "Sales",
+          "lose": "It is mostly read-only, so it sets fewer patterns."
+        }
+      ],
+      "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
+      "port": false,
+      "rank": 19,
+      "rankWhy": "A design session waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/banchi",
+      "short": "Redesign pilot",
+      "shown": [
+        {
+          "id": "pricing",
+          "key": "a",
+          "label": "Pricing"
+        },
+        {
+          "id": "sales",
+          "key": "b",
+          "label": "Sales"
+        }
+      ],
+      "status": "open",
+      "title": "Which screen is redrawn first?",
+      "why": "It uses the most shared parts."
+    },
+    "redesign-reach": {
+      "added": "2026-12-22T23:23:58-06:00",
+      "context": "Goal: your screens are redesigned in one planned pass.\nProblem (goal): the plan needs your word on how far the redesign may go, because that sets which of your earlier rulings are reopened.\nBased on (notes): a design session's screenshots of the demo show notices above the Pricing list and item names cut off on a narrow screen.\nBased on (read): docs/DESIGN.md:707 records that the chosen direction is tech-forward.\nDeparts from: the screen layouts and shared page frame on main \u2014 every screen is reworked, as far as your pick says.\nWaiting on: the direction brief and the first mockups; the design session acts next.",
+      "home": "step design-pass",
+      "kind": "decision",
+      "n": 297,
+      "options": [
+        {
+          "gain": "It ships fastest and reopens no ruling.",
+          "how": "The problems found are fixed inside each current layout.",
+          "id": "tidy",
+          "key": "a",
+          "label": "Tidy today's layouts",
+          "lose": "Screens still feel as they do now."
+        },
+        {
+          "gain": "It fixes what the screenshots show.",
+          "how": "Each screen gets a new order and weight on one shared frame, with the same colors, fonts and sidebar.",
+          "id": "rebuild-layouts",
+          "key": "b",
+          "label": "Rebuild layouts, same look",
+          "lose": "The app will not look brand new, and your ruling on one page width and frame may reopen."
+        },
+        {
+          "gain": "Today's design holds nothing back.",
+          "how": "A new visual style and new ways to move between screens.",
+          "id": "new-look",
+          "key": "c",
+          "label": "New look and navigation",
+          "lose": "Your rulings on the sidebar and command palette, bundled fonts, mark colors and single inventory view may reopen."
+        }
+      ],
+      "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
+      "port": false,
+      "rank": 18,
+      "rankWhy": "A design session waits on it.",
+      "recommended": "b",
+      "repo": "swlshiv/banchi",
+      "short": "Redesign reach",
+      "shown": [
+        {
+          "id": "tidy",
+          "key": "a",
+          "label": "Tidy today's layouts"
+        },
+        {
+          "id": "rebuild-layouts",
+          "key": "b",
+          "label": "Rebuild layouts, same look"
+        },
+        {
+          "id": "new-look",
+          "key": "c",
+          "label": "New look and navigation"
+        }
+      ],
+      "status": "open",
+      "title": "How far may the redesign of the screens go?",
+      "why": "The problems found are in layout and order, not in color or type."
+    },
     "review-clarify-control": {
       "added": "2026-12-20T13:50:00-06:00",
       "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): 38 cards wait in Review and 18 of them are tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review lane counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: the Review lane builds nothing until your answer.",

@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-22T23:23:58-06:00",
+  "context": "Goal: your screens are redesigned in one planned pass.\nProblem (goal): one screen is redrawn first to set the patterns for the rest, and only you can say which.\nBased on (notes): a design session's screenshot review rated Pricing and Sales as weak.\nBased on (notes): a Pricing build from Dec 16 sits on a branch that never shipped.\nDeparts from: the Pricing and Sales screens on main \u2014 the chosen one is redrawn first as the pattern for the rest.\nWaiting on: the first mockups; the design session acts next.",
+  "home": "step design-pass",
+  "kind": "decision",
+  "n": 298,
+  "options": [
+    {
+      "gain": "One screen sets the header, summary, filters, table and main button.",
+      "how": "Pricing is redrawn first.",
+      "id": "pricing",
+      "key": "a",
+      "label": "Pricing",
+      "lose": "The unshipped build and the Dec 20 drawing become references only."
+    },
+    {
+      "gain": "There is no unfinished work to collide with.",
+      "how": "Sales is redrawn first.",
+      "id": "sales",
+      "key": "b",
+      "label": "Sales",
+      "lose": "It is mostly read-only, so it sets fewer patterns."
+    }
+  ],
+  "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
+  "port": false,
+  "rank": 19,
+  "rankWhy": "A design session waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Redesign pilot",
+  "shown": [
+    {
+      "id": "pricing",
+      "key": "a",
+      "label": "Pricing"
+    },
+    {
+      "id": "sales",
+      "key": "b",
+      "label": "Sales"
+    }
+  ],
+  "status": "open",
+  "title": "Which screen is redrawn first?",
+  "why": "It uses the most shared parts."
+}
