@@ -59,6 +59,7 @@ from harness.tests.t7.common import (
     command,
     corrupt_history,
     entry,
+    events_for,
     fake_cid,
     identifications_for,
     isolated_home,
@@ -87,6 +88,25 @@ def _assert_identity_round_trip(checks: Checks, before: dict, after: dict, label
         f"EXACTLY (D28: undo must be exact) — bound_by/identity_source/read_disputes "
         f"included, not only sku/condition/name/number/printed_total/set_name/rarity",
     )
+
+
+def _one_open_one_closed(box: int, index: int, open_name: str, closed_name: str) -> None:
+    """One card with an open question in `open_name` and an already closed one in `closed_name`.
+    The open entry goes first: `Queue.upsert` refuses once either queue holds a closed one."""
+    with Store().write() as snapshot:
+        snapshot.queue(open_name).upsert(entry(box, index))
+        snapshot.queue(closed_name).upsert(entry(box, index, cleared_by_human=True))
+
+
+def _questions_closed(key: str, names: tuple) -> tuple:
+    store = Store().read()
+    return tuple(store.queue(name).entries[key].cleared_by_human for name in names)
+
+
+def _queues_closed_on(key: str, name: str):
+    """The queues the newest `name` history line at `key` says it closed, or None."""
+    lines = [event for event in events_for(key) if event.get("event") == name]
+    return lines[-1].get("queues_closed") if lines else None
 
 
 def check_cli_seams(checks: Checks) -> None:
@@ -994,6 +1014,7 @@ def check_correct_answer(checks: Checks) -> None:
     checks.note("")
     checks.note("CORRECT A LISTED ANSWER — POST /inventory/<box>/<index>/correct")
     _answer_undo_after_a_correction(checks)
+    _correction_closes_the_open_question(checks)
 
     # Two real rows off the committed Riftbound export, not invented ones.
     old_sku, old_name, old_number = "8926937", "Acceptable Losses", "179/298"
@@ -1604,6 +1625,44 @@ def _answer_undo_after_a_correction(checks: Checks) -> None:
             (after.inventory.cards["4/1"].sku, after.review.entries["4/1"].cleared_by_human),
             (corrected_sku, True),
             "and the correction stands: the card keeps the corrected SKU and no question reopens",
+        )
+
+
+def _correction_closes_the_open_question(checks: Checks) -> None:
+    """A correction closes the card's open question, and its undo reopens only that one."""
+    queue_names = ("review", "parked")
+    with isolated_home() as home:
+        key = _sent_wrong_card(home, 4, "8926937")
+        _one_open_one_closed(4, 1, "review", "parked")
+        checks.equal(
+            _questions_closed(key, queue_names),
+            (False, True),
+            "setup: before the correction Review asks about the card and the parked question is closed",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_correct_answer(4, 1, {"sku": "8925897", "cid": cid_at(4, 1)}),
+            "setup: the card is corrected",
+        )
+        checks.equal(
+            _questions_closed(key, queue_names),
+            (True, True),
+            "a correction closes the card's open question",
+        )
+        checks.equal(
+            _queues_closed_on(key, "sku_corrected"),
+            ["review"],
+            "the correction's history line records only the queue it closed",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_correct_answer(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
+            "setup: the correction is undone",
+        )
+        checks.equal(
+            _questions_closed(key, queue_names),
+            (False, True),
+            "the correction's undo reopens the question it closed and no other",
         )
 
 
@@ -2840,6 +2899,15 @@ def check_identity_binding(checks: Checks) -> None:
             "Card:/Number: word for word",
         )
 
+        # A confirm closes the card's open question. The queues are the correction case's, swapped.
+        queue_names = ("parked", "review")
+        _one_open_one_closed(63, 1, "parked", "review")
+        checks.equal(
+            _questions_closed("63/1", queue_names),
+            (False, True),
+            "setup: before the confirm the parked question is open and the Review one is closed",
+        )
+
         before_confirm = Store().read().inventory.identity_snapshot("63/1")
         confirmed = answers(
             checks,
@@ -2874,6 +2942,17 @@ def check_identity_binding(checks: Checks) -> None:
             ("Master Yi, Wuju Master", "191/219"),
             "and the identity now follows the table row — Riftbound's `printed_code` "
             "strategy stores the number verbatim",
+        )
+
+        checks.equal(
+            _questions_closed("63/1", queue_names),
+            (True, True),
+            "a confirm closes the card's open question",
+        )
+        checks.equal(
+            _queues_closed_on("63/1", "identity_confirmed"),
+            ["parked"],
+            "the confirm's history line records only the queue it closed",
         )
 
         refusal(
@@ -2916,6 +2995,11 @@ def check_identity_binding(checks: Checks) -> None:
             before_confirm,
             Store().read().inventory.identity_snapshot("63/1"),
             "do_confirm_identity's undo",
+        )
+        checks.equal(
+            _questions_closed("63/1", queue_names),
+            (False, True),
+            "the confirm's undo reopens the question it closed and no other",
         )
 
         refusal(
