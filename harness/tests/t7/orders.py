@@ -5218,6 +5218,9 @@ def order_portal(window: list):
             os.environ.pop(name, None)
         os.environ["BANCHI_TCG_ORDERS_URL"] = "http://127.0.0.1:1"
         urllib.request.build_opener = lambda *args, **kwargs: canned
+        # Read once now: a case's `isolated_home` repoints the settings file, and this load is
+        # what carries the fixture credential into the block.
+        envfile.get_live("TCGPLAYER_STORE_COOKIE")
         with mock.patch("pipeline.net._sleep", lambda seconds: None), redirect_stderr(io.StringIO()):
             yield canned
     finally:
@@ -5744,7 +5747,7 @@ def check_order_fetch_route(checks: Checks) -> None:
                     body["skip_known"] = True
                 got = answers(
                     checks,
-                    lambda: capture_server.do_order_fetch(body),
+                    lambda body=body: capture_server.do_order_fetch(body),
                     f"the narrowed press answers, {how}",
                 )
                 said = {row["number"]: row["status"] for row in (got or {}).get("orders", [])}
@@ -5861,7 +5864,7 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
                     )
                 stored = answers(
                     checks,
-                    lambda: capture_server.do_order_ingest({"orders": got["orders"]}),
+                    lambda got=got: capture_server.do_order_ingest({"orders": got["orders"]}),
                     f"{label}: what was read is stored",
                 )
                 checks.equal(
