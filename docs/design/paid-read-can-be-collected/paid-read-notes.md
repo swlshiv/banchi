@@ -6,9 +6,14 @@ real width, in the four themes. Every figure on it is invented.
 States, by hash (`#s=<state>&t=<light|dark|abyssal-bloom|carnival-midway>`): `collect`, `partly`, `waiting`, `long`,
 `stopped`, `saved`, `starting`, `failed`, `cost`, `unknown`, `quote`, `lost`, `lost-review`.
 `#s=collect&t=light&check=1` lays out every state and compares the boxes that must not move. It passes at 1440 and 820.
-It proves the drawing only. The built screen needs its own case in `app/tests/run-panel.spec.ts`.
+The sample logs of compared states have the same number of lines. In the app a log grows as the run prints, and moves
+what is below it, as today. The check proves the drawing only. The built screen needs its own case in
+`app/tests/run-panel.spec.ts`.
 
 No question goes to the owner. Each pick below follows the lane brief or a repo rule, named with it.
+
+The lane's harness cases name a phase `failed`, a collect route that takes a confirm and refuses a second one, and a
+`current_model` field on the run row. The drawing assumes all three.
 
 ## The cut-off run
 
@@ -16,11 +21,15 @@ No question goes to the owner. Each pick below follows the lane brief or a repo 
    sentence, then the send's batch id. All variants share one grid cell, so the block is as tall as the tallest one
    from the first paint, and the log under it never moves. The loading stand-in of the panel draws it too. The sentence
    is a `role="status"` line, so a screen reader hears it change.
+   **Which runs draw it:** a run whose first read is live, a failed run, a run that is sent and not collected (waiting
+   included), and a run whose answers a Collect brought in during this visit. No other run draws it, so a finished
+   run keeps today's layout. When an ordinary first read ends well, the step follow closes Identify and opens Match as
+   today, and the block goes with it.
    Gain: the answer is at the press (D313, `ux-answer-at-press`). Loss: a short state leaves some blank room.
    Pick: this.
 2. **Collect Answers costs nothing, and the sentence says so.** A plain primary button, not the money button, and no
    quote step. The sentence says how many cards were sent, that nothing new is sent, and that nothing more is paid.
-   The sentence carries the money words because `.runs-step-cost` is hidden at 820.
+   Every state of the wait repeats that nothing is paid, because `.runs-step-cost` is hidden at 820.
    Gain: D291's one spending press stays the only one. Loss: none.
    **Builder requirement:** the sentence is false unless Collect sends nothing. Today a resume in
    `cli/cmd_identify.py` `_run` also sends the cards never sent, and then runs the paid retry rounds. Collect skips
@@ -37,6 +46,9 @@ No question goes to the owner. Each pick below follows the lane brief or a repo 
    was made. The wait is counted from the Collect press.
 5. **A stopped wait offers the same press again.** One sentence, and the log below holds the reason.
    Gain: no dead end. Loss: the reason is one glance away, not in the sentence.
+   **Builder requirement:** answers are kept for 29 days. After that Collect is not offered, or the press would fail
+   for ever. The block then reads "These cards were sent more than 29 days ago, and the answers are no longer kept.
+   Release them above, then identify them again." Today's claim warning stays.
 6. **The receipt takes the press's place** (`Answers saved`). The step stays open.
    Departs from: the step follow in `app/src/RunPanel.tsx` `RunPanel`, which opens the next step when a poll moves the
    phase. It does not do that for the run whose answers this Collect brought in.
@@ -59,9 +71,16 @@ No question goes to the owner. Each pick below follows the lane brief or a repo 
    not a second paid button.
    Gain: the run says what became of it. Loss: the dead run stays in the list. The brief also allows leaving no run;
    keeping it keeps the reason.
-   **Builder requirements:** the server sends the reason as a code and a plain sentence. `Nothing spent` needs proof:
-   a run that started a send and holds no batch id may be billed, and reads that way. Re-point the case in
-   `app/tests/run-panel.spec.ts` named "the warning survives for the one state that has not spent anything".
+   **Builder requirements:** the server sends the reason as a code and a plain sentence. With no reason recorded (a
+   killed process), the sentence is "The read stopped before anything was sent, and it gave no reason. Press Identify
+   Again." `Nothing spent` needs proof, so the server decides in this order:
+   - The process recorded why it ended, and no send is unconfirmed: `Failed`, `Nothing spent`. `cli/cmd_identify.py`
+     `_run` notes the cards before it calls the service, so that note alone is not proof of a send.
+   - The process was killed before any send started: `Failed`, `Nothing spent`.
+   - A send started, with no batch id, no unconfirmed mark and no recorded ending: `May be billed`, not `Failed`.
+
+   Re-point the case in `app/tests/run-panel.spec.ts` named "the warning survives for the one state that has not spent
+   anything".
 
 ## Past cost
 
@@ -86,6 +105,8 @@ No question goes to the owner. Each pick below follows the lane brief or a repo 
     Loss: some blank room under the press on every quote.
     **Builder requirements:** `gotNoAnswer` picks this state, in the `unconfirmedWrite` form. It relies on the brief's
     refusal of a second press at the press.
+    "See what is already being paid for" is true only if the free quote also counts a run that is still starting and
+    holds no claim yet. The quote needs that check, not only the press.
 14. **On Review, the toast says the same and leads to the list.** Action `Past Runs`. `identifyNow` in
     `app/src/ReviewQueue.tsx` re-reads the band after it, so the waiting count is true.
     The toast stays until dismissed, because it is about money. Focus at the composer moves to `Check Cost Again`.
