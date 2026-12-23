@@ -3841,13 +3841,25 @@ function PricingFloat({ opener, suggestionOf }: { readonly opener: Ref<FloatOpen
   useImperativeHandle(opener, () => (open) => setFloat((was) => (was?.sku === open?.sku && was?.anchor === open?.anchor && was?.door === open?.door ? was : open)), [])
   const [orders, setOrders] = useState<readonly OrderRow[]>([])
   const ordersAsked = useRef(false)
+  const [salesFailed, setSalesFailed] = useState(false)
+  // A failed read leaves the chart without sale marks, and the card says so and draws the rest.
+  // It also clears the ask, so the next open tries again.
+  const readSales = useCallback(() => {
+    ordersAsked.current = true
+    getOrders()
+      .then((payload) => {
+        setOrders(payload.orders)
+        setSalesFailed(false)
+      })
+      .catch(() => {
+        ordersAsked.current = false
+        setSalesFailed(true)
+      })
+  }, [])
   useEffect(() => {
     if (float === null || ordersAsked.current) return
-    ordersAsked.current = true
-    // A failed read leaves the chart without sale marks; the card draws the rest.
-    // It also clears the ask, so the next open tries again.
-    getOrders().then((payload) => setOrders(payload.orders)).catch(() => { ordersAsked.current = false })
-  }, [float])
+    readSales()
+  }, [float, readSales])
   const floatSku = float?.sku
   const fills = useMemo(() => (floatSku === undefined ? [] : fillsFor(floatSku, orders)), [floatSku, orders])
   if (float === null || !float.anchor.isConnected) return null
@@ -3859,6 +3871,8 @@ function PricingFloat({ opener, suggestionOf }: { readonly opener: Ref<FloatOpen
       mode={float.door === undefined ? 'focus' : 'door'}
       restoreFocus={float.door}
       fills={fills}
+      salesFailed={salesFailed}
+      onRetrySales={salesFailed ? readSales : undefined}
       suggestion={suggestion === '' ? undefined : suggestion}
       onClose={() => setFloat(null)}
     />

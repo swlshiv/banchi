@@ -17,10 +17,17 @@
  *
  * THE FOUR PRICES. Market comes off the history's 90-day range. The history route carries no
  * listing price, so Lowest, Lowest shipped and Direct Low come off `getPriceFacts` (the figures
- * the product sheet's "Prices Now" draws). A price neither read carries shows "not carried".
+ * the product sheet's "Prices Now" draws). A price no reading carries shows "not carried", a card
+ * nobody has read shows "not read yet", and a read that failed shows a dash.
+ *
+ * A FAILED READ SAYS SO AND OFFERS IT AGAIN. A failed history read fills the chart box. A failed
+ * price or sales read is one line beside the heading, so the card keeps its height.
+ *
+ * THE HEADING AND LEGEND NAME THE RANGE DRAWN, its span and its bucket width.
  *
  * PLACEMENT. Above the row when the viewport has room there, under any `[data-float-ceiling]` (the
- * page's stuck bar), else on the side with more room, held inside the viewport. Wholly above the row, its right edge sits on the row's
+ * page's stuck bar), else on the side with more room, held inside the viewport. With room on neither
+ * side it takes the larger side's height, and the chart box gives up height first. Wholly above the row, its right edge sits on the row's
  * `[data-float-door]` (the row itself when it has none). Anywhere else it may overlap a price
  * column, its own row's or the next row's, so its right edge sits left of the row's
  * `[data-float-price]`, read off the real row and never a fixed offset.
@@ -29,10 +36,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { titleCase } from './CardHero'
-import { describeFailure, failureTone, floatReadsKept, getFloatHistory, getFloatPriceFacts, type Failure } from './server'
+import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, type Failure } from './server'
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
-import { Button, CardThumb, Icon, IconButton, Money, Notice, Section } from './kit'
-import { ProductChart, type Fill } from './ProductHistory'
+import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine } from './kit'
+import { historyFailureTitle, ProductChart, type Fill } from './ProductHistory'
 import './HistoryFloat.css'
 
 export type HistoryFloatMode = 'focus' | 'door'
@@ -61,6 +68,41 @@ function pickRange(payload: ProductHistoryPayload): ProductHistoryRange | null {
   return payload.ranges.find((r) => r.range === 'quarter') ?? payload.ranges[0] ?? null
 }
 
+/** The window each range the history route names asks for. An archive may hold more than its window. */
+const NAMED_SPAN: Record<string, { readonly days: number; readonly words: string }> = {
+  month: { days: 30, words: 'Last 30 days' },
+  quarter: { days: 90, words: 'Last 90 days' },
+  semiannual: { days: 180, words: 'Last 6 months' },
+  annual: { days: 365, words: 'Last year' },
+}
+const DAY_MS = 86_400_000
+
+/** How many days one bucket of this range covers. A live read states no width, so the points' own
+ *  closest spacing answers. Null where neither can. */
+function bucketDays(range: ProductHistoryRange): number | null {
+  if (range.width_days) return range.width_days
+  const at = range.points.flatMap((p) => (p.at ? [Date.parse(p.at)] : [])).sort((a, b) => a - b)
+  const gaps = at.slice(1).map((ms, i) => Math.round((ms - at[i]!) / DAY_MS)).filter((days) => days > 0)
+  return gaps.length === 0 ? null : Math.min(...gaps)
+}
+
+function spanWords(range: ProductHistoryRange): string {
+  const named = NAMED_SPAN[range.range]
+  const days = range.from && range.to ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + (bucketDays(range) ?? 1) : 0
+  if (named !== undefined && days <= named.days * 1.1) return named.words
+  if (days === 0) return 'Sales'
+  return days < 60 ? `Last ${days} days` : `Last ${Math.round(days / 30.4)} months`
+}
+
+function spreadWords(range: ProductHistoryRange | null): string {
+  const width = range === null ? null : bucketDays(range)
+  if (width === null) return 'Low to high'
+  return `Low to high, each ${width === 1 ? 'day' : width === 7 ? 'week' : `${width} days`}`
+}
+
+/** What the gallery draws where its made-up cards have nothing to read. */
+type Sample = { readonly payload: ProductHistoryPayload; readonly prices: PriceFacts['prices'] }
+
 /** How long focus must rest on a row before its card reads (D278: no request per arrow key). Held
  * ArrowDown repeats about every 30 ms, and a quick tapping walk steps every 100 to 150 ms, so 250 ms
  * skips both and still starts the read before the owner has looked at the card. */
@@ -69,7 +111,7 @@ const REST_MS = 250
 type Answer = { readonly sku: string; readonly payload: ProductHistoryPayload | null; readonly failure: Failure | null }
 
 export function HistoryFloat({
-  sku, anchor, mode, fills, suggestion, row, onClose, restoreFocus,
+  sku, anchor, mode, fills, suggestion, row, onClose, restoreFocus, salesFailed = false, onRetrySales, sample,
 }: {
   readonly sku: string
   readonly anchor: HTMLElement
@@ -79,32 +121,42 @@ export function HistoryFloat({
   readonly row?: number | string
   readonly onClose: () => void
   readonly restoreFocus?: HTMLElement | null
+  /** The caller's read of the owner's sales failed, so `fills` is empty for want of an answer. */
+  readonly salesFailed?: boolean
+  readonly onRetrySales?: () => void
+  readonly sample?: Sample
 }) {
   const wide = useWide()
   const cardRef = useRef<HTMLElement>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
-  const [facts, setFacts] = useState<{ readonly sku: string; readonly prices: PriceFacts['prices'] } | null>(null)
+  const [facts, setFacts] = useState<{ readonly sku: string; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
+  /* One press reads every failed part again. A read that answered is kept, so it sends nothing. */
+  const [again, setAgain] = useState(0)
+  const retry = () => {
+    setAgain((n) => n + 1)
+    onRetrySales?.()
+  }
   const [place, setPlace] = useState<{ top: number; left: number; side: 'above' | 'below' }>({ top: 0, left: 0, side: 'above' })
 
   // Read only this card's history. `ProductHistory.tsx:useProductHistory` also reads every order,
   // and the caller already hands this card its fills. The reads wait for focus to rest (`REST_MS`)
-  // unless both are already held. A failed price read leaves the prices as dashes; the history
-  // read reports its own failure. `server.ts` keeps both answers per SKU until a write.
+  // unless both are already held. Each read reports its own failure. `server.ts` keeps both
+  // answers per SKU until a write, and never a failure.
   useEffect(() => {
     let alive = true
     const timer = window.setTimeout(() => {
       getFloatHistory(sku)
         .then((payload) => alive && setAnswer({ sku, payload, failure: null }))
-        .catch((error) => alive && setAnswer({ sku, payload: null, failure: describeFailure(error) }))
+        .catch((error) => alive && setAnswer(sample ? { sku, payload: sample.payload, failure: null } : { sku, payload: null, failure: describeFailure(error) }))
       getFloatPriceFacts(sku)
-        .then((f) => alive && setFacts({ sku, prices: f.prices }))
-        .catch(() => alive && setFacts({ sku, prices: null }))
+        .then((f) => alive && setFacts({ sku, prices: f.prices, failed: false }))
+        .catch((error) => alive && setFacts(sample ? { sku, prices: sample.prices, failed: false } : { sku, prices: null, failed: describeFailure(error).code !== 'aborted' }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [sku])
+  }, [sku, again, sample])
   const mine = answer?.sku === sku ? answer : null
   const payload = mine?.payload ?? null
   const range = payload === null ? null : pickRange(payload)
@@ -112,7 +164,17 @@ export function HistoryFloat({
   const suggested = suggestion === undefined ? null : Number(suggestion)
   const read = mine !== null && facts?.sku === sku
   const prices = read ? facts.prices : null
-  const price = (v: string | null | undefined) => (!read ? '—' : v ? <Money value={Number(v)} /> : <span className="hfloat-quiet">not carried</span>)
+  const pricesFailed = read && facts.failed
+  const price = (v: string | null | undefined) =>
+    !read ? '—' : v ? <Money value={Number(v)} /> : pricesFailed ? '—' : <span className="hfloat-quiet">{prices === null ? 'not read yet' : 'not carried'}</span>
+  const unread = pricesFailed && salesFailed
+    ? 'Listing prices and your sales could not be read'
+    : pricesFailed
+      ? 'Listing prices could not be read'
+      : salesFailed
+        ? 'Your sales could not be read'
+        : null
+  const tabStop = mode === 'focus' ? -1 : undefined
 
   const close = () => {
     onClose()
@@ -131,7 +193,9 @@ export function HistoryFloat({
         return
       }
       const r = anchor.getBoundingClientRect()
-      const h = card.offsetHeight
+      // Measured at its natural height, or a card already capped would read as one that fits.
+      card.style.maxHeight = ''
+      let h = card.offsetHeight
       const w = card.offsetWidth
       // Room above ends under anything the page marks `[data-float-ceiling]` above the row (a stuck bar), read now,
       // since such a bar sticks and remounts.
@@ -140,8 +204,15 @@ export function HistoryFloat({
         const b = el.getBoundingClientRect()
         if (b.top <= r.top) ceiling = Math.max(ceiling, b.bottom)
       }
-      const clear = r.top - GAP - Math.max(EDGE, ceiling) >= h
-      const above = clear || (r.bottom + GAP + h + EDGE > window.innerHeight && r.top - ceiling >= window.innerHeight - r.bottom)
+      const roomAbove = r.top - GAP - Math.max(EDGE, ceiling)
+      const roomBelow = window.innerHeight - r.bottom - GAP - EDGE
+      const clear = roomAbove >= h
+      const tight = !clear && roomBelow < h
+      const above = clear || (tight && roomAbove >= roomBelow)
+      if (tight) {
+        card.style.maxHeight = `${Math.max(0, above ? roomAbove : roomBelow)}px`
+        h = card.offsetHeight
+      }
       const right = clear
         ? (anchor.querySelector('[data-float-door]') ?? anchor).getBoundingClientRect().right
         : (anchor.querySelector('[data-float-price]') ?? anchor).getBoundingClientRect().left - GAP
@@ -201,19 +272,22 @@ export function HistoryFloat({
         <p className="hfloat-name" title={payload?.name ?? undefined}>{payload?.name ?? 'Price history'}</p>
         <IconButton icon="x" label="Close" onClick={close} tabIndex={mode === 'focus' ? -1 : undefined} {...{ 'data-history-float-close': '' }} />
       </header>
-      <h3 className="hfloat-h">Last 90 days</h3>
+      <div className="hfloat-headline">
+        <h3 className="hfloat-h">{range === null ? 'Sales' : spanWords(range)}</h3>
+        {unread === null ? null : <UnreadLine words={unread} onRetry={retry} tabIndex={tabStop} />}
+      </div>
       <p className="hfloat-legend">
         <span><i className="hfloat-sw" />Market</span>
-        <span><i className="hfloat-sw hfloat-sw-spread" />Low to high, each week</span>
+        <span className="hfloat-spread"><i className="hfloat-sw hfloat-sw-spread" />{spreadWords(range)}</span>
         <span><i className="hfloat-sw hfloat-sw-ask" />Your price</span>
         <span><i className="hfloat-sw hfloat-sw-sale" />Your sale</span>
         <span><i className="hfloat-sw hfloat-sw-sug" />Suggested</span>
       </p>
-      <div className="hfloat-chart">
+      <div className="hfloat-chart" data-read={mine?.failure ? 'failed' : undefined}>
         {mine?.failure ? (
-          <Notice tone={failureTone(mine.failure)} code={mine.failure.code}>{mine.failure.message}</Notice>
+          <FailureNotice compact failure={mine.failure} title={historyFailureTitle(mine.failure.code)} onRetry={retry} retryLabel="Try Again" retryTabIndex={tabStop} />
         ) : range === null ? (
-          state === 'ready' ? <p className="hfloat-none">No price history has been read for this card yet.</p> : null
+          state === 'ready' ? <p className="hfloat-none">No sales are on record for this card.</p> : null
         ) : (
           <ProductChart range={range} fills={fills} {...(wide ? PLOT.wide : PLOT.narrow)} asking={postings} suggestion={suggested} />
         )}
@@ -225,7 +299,7 @@ export function HistoryFloat({
           <div><dt>Lowest, shipped</dt><dd>{price(prices?.low_with_shipping)}</dd></div>
           <div><dt>Direct Low</dt><dd>{price(prices?.direct_low)}</dd></div>
         </dl>
-        <Button icon="external" tabIndex={mode === 'focus' ? -1 : undefined} onClick={() => { window.location.hash = `#/product?sku=${encodeURIComponent(sku)}` }}>Full History</Button>
+        <Button icon="external" tabIndex={tabStop} onClick={() => { window.location.hash = `#/product?sku=${encodeURIComponent(sku)}` }}>Full History</Button>
       </footer>
     </section>,
     document.body,
@@ -239,6 +313,18 @@ const SPECIMEN_ROWS = [
   { sku: 'GALLERY-1', name: 'Gardevoir ex', price: '4.50', suggestion: '4.90' },
   { sku: 'GALLERY-2', name: 'Charizard', price: '12.00' },
 ] as const
+
+/** The specimen's made-up cards are in no store, so this is drawn where their reads are refused. */
+const SPECIMEN_SAMPLE: Sample = {
+  payload: {
+    sku: 'GALLERY', product_id: null, name: 'Sample Card', set_name: null, condition: null, source: 'archive', history_begins: '2026-08-24', never_sold: false,
+    ranges: [{
+      range: 'month', width_days: 1, buckets: 6, from: '2026-08-24', to: '2026-08-29', latest_market: '1.31',
+      points: ['1.18', '1.20', '1.20', '1.22', '1.27', '1.31'].map((market, i) => ({ at: `2026-08-${24 + i}`, market, quantity: 1, low: '1.05', high: '1.45' })),
+    }],
+  },
+  prices: { market: '1.31', low: '1.05', low_with_shipping: '1.99', direct_low: null },
+}
 
 /** One specimen sale, dated inside the demo range so the chart has a mark to draw. */
 const SPECIMEN_FILLS: readonly Fill[] = [{ at: new Date('2026-08-27T12:00:00Z'), orderNumber: 'SPECIMEN', quantity: 1, unitPrice: 1.25 }]
@@ -297,6 +383,7 @@ export function HistoryFloatSpecimen() {
           fills={SPECIMEN_FILLS}
           suggestion={'suggestion' in shown ? shown.suggestion : undefined}
           restoreFocus={open.door}
+          sample={SPECIMEN_SAMPLE}
           onClose={() => setOpen(null)}
         />
       )}

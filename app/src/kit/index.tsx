@@ -914,6 +914,7 @@ export function Retry({
   onRetry,
   busy,
   retryLabel = 'Try again',
+  retryTabIndex,
   compact,
   className,
 }: {
@@ -924,6 +925,8 @@ export function Retry({
   readonly onRetry: () => void
   readonly busy?: boolean
   readonly retryLabel?: string
+  /** `-1` where the surface takes no tab stop (the history card a price field opened). */
+  readonly retryTabIndex?: number
   readonly compact?: boolean
   readonly className?: string
 }) {
@@ -936,7 +939,7 @@ export function Retry({
       compact={compact}
       className={['bn-retry', className].filter(Boolean).join(' ')}
       action={
-        <Button size="sm" icon="refresh" busy={busy} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+        <Button size="sm" icon="refresh" tabIndex={retryTabIndex} busy={busy} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
           {retryLabel}
         </Button>
       }
@@ -956,19 +959,35 @@ export function FailureNotice({
   onRetry,
   busy,
   compact,
+  retryLabel,
+  retryTabIndex,
 }: {
   readonly failure: { readonly code: string; readonly message: string; readonly kind?: 'refusal' | 'retry' }
   readonly title?: ReactNode
   readonly onRetry?: () => void
   readonly busy?: boolean
   readonly compact?: boolean
+  readonly retryLabel?: string
+  readonly retryTabIndex?: number
 }) {
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} />
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} />
     )
   }
   return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} />
+}
+
+/** A part that could not be read, said in one line with its press, where a notice would move what is under it. */
+export function UnreadLine({ words, onRetry, tabIndex }: { readonly words?: ReactNode; readonly onRetry: () => void; readonly tabIndex?: number }) {
+  return (
+    <span className="bn-unread" role="status">
+      {words}{' '}
+      <button type="button" className="bn-filtercount-clear" tabIndex={tabIndex} onClick={onRetry}>
+        Try Again
+      </button>
+    </span>
+  )
 }
 
 /* ---- Reload ---------------------------------------------------------------------------------- */

@@ -346,6 +346,12 @@ export function failureGotNoAnswer(failure: { readonly status?: number }): boole
 
 const isRefusalStatus = (status: number | undefined): boolean => status !== undefined && status >= 400 && status < 500
 
+/** DID A READ GET NO ANSWER AT ALL: no connection, or something in front of the server replied for it. A refusal, and a
+ *  5xx the server named, are answers. Not `gotNoAnswer`, which asks whether a WRITE may have happened. */
+export function serverDidNotAnswer(failure: { readonly status?: number; readonly code?: string }): boolean {
+  return failure.status === 0 || failure.code === 'http_error'
+}
+
 /** WHAT ANY WRITE THAT GOT NO ANSWER OWES (`gotNoAnswer`), IN ONE FORM: a title that says the store did not confirm the write, and a
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
  *  write that may already be done, and its raw text stays off the screen. Every pair below is built here, and a screen only places it. */
