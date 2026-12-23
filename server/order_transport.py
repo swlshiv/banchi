@@ -300,8 +300,8 @@ _TRANSIENT_REFUSALS = {
     "order_unexpected_response": "TCGplayer answered in a way Banchi did not expect. Fetch again later.",
 }
 _TRANSIENT_LIMIT = 3
-# The orders whose last detail call failed that way. The next press asks them last, so orders that
-# keep failing never stand in front of the others. In the process: a restart only forgets the order.
+# The orders whose last detail call failed that way. The next press asks each last in its group (new
+# and moved, or held), so it never blocks another of that group. In the process: a restart forgets it.
 _UNANSWERED: set = set()
 
 
@@ -1023,7 +1023,7 @@ def fetch_open_orders(
     So does one that may clear by itself, and the calls go on. A rate limit, or `_TRANSIENT_LIMIT`
     such failures in a row, ends them and keeps what was read. With nothing read it still answers,
     so each order asked is named: a later batch of one press is such a call. A session or seller-key
-    refusal is raised. An order that failed that way is asked last next time.
+    refusal is raised. An order that failed that way is asked last in its group next time.
 
     IT NEVER SLEEPS. Fifteen pages plus a hundred details is 115 requests against the 120 a
     minute the bridge extension holds itself to. A route that slept its way through 370 would
@@ -1082,10 +1082,16 @@ def fetch_open_orders(
             fresh.append(entry)
         elif wanted is None or status in wanted:
             (fresh if was is None else held).append(entry)
-    queue = sorted(
-        fresh if skip_known else fresh + held,
-        key=lambda entry: str(entry["orderNumber"]).casefold() in _UNANSWERED,
-    )[:ceiling]
+
+    def unanswered(entry: Dict[str, Any]) -> bool:
+        return str(entry["orderNumber"]).casefold() in _UNANSWERED
+
+    # EACH GROUP IS SORTED BY ITSELF. One sort over both puts a failed new order behind every
+    # held one, past the cap for as long as the process runs.
+    queue = sorted(fresh, key=unanswered)
+    if not skip_known:
+        queue += sorted(held, key=unanswered)
+    queue = queue[:ceiling]
 
     # THE SUMMARY IS PASSED IN so the detail's `createdAt`/`status` can fall back to the
     # search's `orderDate`/`orderStatus`. The two endpoints spell the same two facts

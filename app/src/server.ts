@@ -4359,8 +4359,8 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
  * FREE, AND IT IS NOT THE MONEY GATE. `POST /pipeline/identify` is still the one route in
  * this product that can cause a charge. This is a read against
  * `order-management-api.tcgplayer.com` with the session cookie already in `.env` — the same
- * account session `fetchExport` uses one host over — and it writes nothing at all, not even
- * the ledger.
+ * account session `fetchExport` uses one host over — and it stores no order. It may write only
+ * the time of a sync that brought no order.
  *
  * IT ANSWERS EXACTLY WHAT `ingestOrders` TAKES, so the result's `orders` array is sent on
  * unaltered. That is the shape's whole purpose: no adapter between the two, and the fetch
@@ -4369,10 +4369,10 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
  * TWO PRESSES SINCE D91, BECAUSE ONE NEVER WORKED ON THIS ACCOUNT: the three-month window
  * holds 370 orders against a detail cap of 100, and the single-body fetch was refused on every
  * press. `previewOrders` below walks the cheap search pages and counts the window by status;
- * this call details only the `statuses` the operator ticked — the strings the preview returned,
- * verbatim, no vocabulary on either side — and, with `skip_known`, only the orders the ledger
- * does not already hold at that status. Past the transport's cap the rest comes back as
- * `remaining`, and the next press picks it up.
+ * this call details new orders only at the `statuses` the operator ticked — the strings the
+ * preview returned, verbatim, no vocabulary on either side — and every held order whose status
+ * moved, at any status. With `skip_known` it skips the held ones that did not move. Past the
+ * transport's cap the rest comes back as `remaining`, and the next press picks it up.
  *
  * `range` is one of the transport's `KNOWN_RANGES`; omit it for its default. Refusals worth
  * branching on are the transport's own codes — `order_cookie_missing`,

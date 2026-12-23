@@ -1707,7 +1707,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   }
 
   /* THE FETCH ENTERS THROUGH THE SAME ONE DOOR THE PASTE DOES: `POST /orders/fetch` answers
-     exactly the body the ingest accepts. Free, and it writes nothing by itself.
+     exactly the body the ingest accepts. Free, and it stores no order by itself.
 
      TWO SHAPES, ONE PRESS EACH (`D193`). A DEVICE THAT HAS NEVER
      NARROWED THE PICKER (`filter.statuses === null`) SKIPS THE PREVIEW ENTIRELY and asks for

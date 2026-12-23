@@ -14603,14 +14603,16 @@ def do_order_walk_plan(payload: dict) -> dict:
     }
 
 
-def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
-    """One line of a pasted order. `_reject_unknown` FIRST, before a value is read."""
-    where = f"line {line_at} of order {order_at}"
+def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.OrderLine:
+    """One line of a pasted order. `_reject_unknown` FIRST, before a value is read.
+
+    `order` names the order inside a sentence. `unwritten` closes a refusal of the whole post."""
+    where = f"Line {line_at} of {order}"
     if not isinstance(raw, dict):
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} is not an object. A line is "
+            f"{where} is not an object. A line is "
             f"{{\"sku\": …, \"quantity\": …}} plus whatever else the feed said.",
         )
     _reject_unknown(raw, ORDER_INGEST_LINE_FIELDS)
@@ -14624,7 +14626,7 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} carries {sku!r} as its sku; send the TCGplayer Id as a "
+            f"{where} carries {sku!r} as its sku; send the TCGplayer Id as a "
             f"string or a number.",
         )
     sku = str(sku).strip()
@@ -14632,8 +14634,8 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} carries a blank sku, so there is no way to find the card "
-            f"it wants. Nothing was written.",
+            f"{where} carries a blank sku, so there is no way to find the card "
+            f"it wants.{unwritten}",
         )
 
     quantity = raw.get("quantity")
@@ -14641,7 +14643,7 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} wants {quantity!r} copies; send a whole number of at "
+            f"{where} wants {quantity!r} copies; send a whole number of at "
             f"least 1. A float refuses rather than being rounded — half a card is a paste "
             f"that went wrong upstream.",
         )
@@ -14658,13 +14660,13 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_kind_invalid",
-            f"{where.capitalize()} declares kind {kind!r}. The kinds this repo resolves are "
+            f"{where} declares kind {kind!r}. The kinds this repo resolves are "
             f"{', '.join(order_engine.LINE_KINDS)}, and a line may omit it — omitted means "
             f"the feed said nothing, which resolves as "
-            f"{order_engine.LINE_KIND_SINGLE}. Nothing was written.",
+            f"{order_engine.LINE_KIND_SINGLE}.{unwritten}",
         )
 
-    said = f"{where.capitalize()} carries a value this route cannot store verbatim."
+    said = f"{where} carries a value this route cannot store verbatim."
     return order_store.OrderLine(
         sku=sku,
         quantity=quantity,
@@ -14678,13 +14680,22 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
     )
 
 
-def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
-    """One pasted order. `_reject_unknown` FIRST — that call is the PII backstop."""
+def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.OrderRecord:
+    """One pasted order. `_reject_unknown` FIRST — that call is the PII backstop.
+
+    A refusal names the order by its place in the post. `alone` words it for one order left out
+    of a post that stores others: by its number where it has one, with nothing about the rest."""
+    name, unwritten = f"order {order_at}", " Nothing was written."
+    if alone:
+        number = raw.get("number") if isinstance(raw, dict) else None
+        named = isinstance(number, str) and number.strip()
+        name, unwritten = f"order {number.strip()}" if named else "this order", ""
+    opens = name[0].upper() + name[1:]  # never `capitalize()`: it lowers the number
     if not isinstance(raw, dict):
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "order_invalid",
-            f"Order {order_at} is not an object. Send "
+            f"{opens} is not an object. Send "
             f"{{\"source\": …, \"number\": …, \"lines\": [...]}}.",
         )
     _reject_unknown(raw, ORDER_INGEST_ORDER_FIELDS)
@@ -14693,17 +14704,17 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         raw,
         "source",
         "source_required",
-        f"Order {order_at} names no `source` — the marketplace it came from, e.g. "
+        f"{opens} names no `source` — the marketplace it came from, e.g. "
         f"TCGplayer. It is half of the key this order is stored under.",
     )
     number = _order_text(
         raw,
         "number",
         "number_required",
-        f"Order {order_at} names no `number` — the order's own identifier at that "
+        f"{opens} names no `number` — the order's own identifier at that "
         f"marketplace. It is the other half of the key.",
     )
-    said = f"Order {order_at} carries a value this route cannot store verbatim."
+    said = f"{opens} carries a value this route cannot store verbatim."
     placed_at = _order_optional_text(raw, "placed_at", "order_invalid", said)
     status = _order_optional_text(raw, "status", "order_invalid", said)
     # THE TWO FACTS ABOUT A PERSON THIS ROUTE WILL STORE (D193): the buyer's name and the
@@ -14719,7 +14730,8 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "lines_required",
-            f"Order {order_at} has no lines, so nobody could pick it. It was refused rather than stored empty.",
+            f"{opens} has no lines, so nobody could pick it. It was refused rather than stored "
+            f"empty.",
         )
 
     # THE KEY IS COMPOSED BEFORE ANYTHING IS WRITTEN so a bad one refuses by name rather
@@ -14729,9 +14741,8 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
     try:
         order_store.order_key(source, number)
     except order_store.BadOrderKey as exc:
-        raise BadRequest(
-            HTTPStatus.BAD_REQUEST, "order_key_invalid", str(exc)
-        ) from None
+        why = f"{opens} has a source that cannot be used. {exc}" if alone else str(exc)
+        raise BadRequest(HTTPStatus.BAD_REQUEST, "order_key_invalid", why) from None
 
     return order_store.OrderRecord(
         source=source,
@@ -14740,7 +14751,9 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         status=status,
         buyer=buyer,
         ship_to=ship_to,
-        lines=[_ingest_line(order_at, at, line) for at, line in enumerate(lines, start=1)],
+        lines=[
+            _ingest_line(name, at, line, unwritten) for at, line in enumerate(lines, start=1)
+        ],
     )
 
 
@@ -14793,7 +14806,7 @@ def do_order_ingest(payload: dict) -> dict:
         )
 
     records: List[order_store.OrderRecord] = []
-    bad: List[Tuple[dict, BadRequest]] = []
+    bad: List[Tuple[int, object, BadRequest]] = []
     for at, entry in enumerate(raw, start=1):
         try:
             records.append(_ingest_record(at, entry))
@@ -14801,22 +14814,28 @@ def do_order_ingest(payload: dict) -> dict:
             # The PII allowlist refuses the whole post; anything else is that order's own.
             if exc.code == "field_not_settable":
                 raise
-            bad.append((entry if isinstance(entry, dict) else {}, exc))
+            bad.append((at, entry, exc))
     if not records:
-        raise bad[0][1]
+        raise bad[0][2]
 
     global _orders_awaiting_store
     report = order_store.IngestReport()
     stored: List[str] = []
     unread: List[dict] = []
+    unstored = "Nothing from this order was stored."
     with Store().write() as snapshot:
-        for entry, exc in bad:
+        for at, raw_order, refused in bad:
+            try:  # read again, for the words that are true beside stored orders
+                _ingest_record(at, raw_order, alone=True)
+            except BadRequest as exc:
+                refused = exc
+            entry = raw_order if isinstance(raw_order, dict) else {}
             source, number = str(entry.get("source") or ""), str(entry.get("number") or "")
             unread.append(
                 {
                     "source": source,
                     "number": number,
-                    "reason": str(exc),
+                    "reason": f"{refused} {unstored}",
                     "held": snapshot.ledger.find(source, number) is not None,
                 }
             )
@@ -14831,7 +14850,8 @@ def do_order_ingest(payload: dict) -> dict:
                     {
                         "source": record.source,
                         "number": record.number,
-                        "reason": "It lists the same card on two lines.",
+                        "reason": f"Order {record.number} lists the same card on two lines. "
+                        f"{unstored}",
                         "held": held,
                     }
                 )
@@ -15043,12 +15063,9 @@ def do_order_fetch(payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.BAD_REQUEST,
                 "statuses_required",
-                "Send statuses: [...] — the strings the preview answered, ticked — or "
-                "all_statuses: true for every order in the window, or preview: true to see "
-                "them first. Since D91 a fetch details only the statuses you asked for: this "
-                "account's window alone holds hundreds of orders, and one press taking all "
-                "of them is what never worked without a cap on the DETAIL calls, which "
-                "all_statuses still respects.",
+                "Send the statuses to fetch, or the flag for every status, or the preview flag "
+                "to see them first. A fetch brings new orders only at the statuses sent, and "
+                "every held order whose status moved.",
             )
         if len(statuses) > ORDER_FETCH_STATUS_LIMIT:
             raise BadRequest(

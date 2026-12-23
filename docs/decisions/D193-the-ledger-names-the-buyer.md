@@ -55,12 +55,13 @@ must not erase a name a fetch already wrote. D63 names the same five, and `seen_
 **A new route, chosen for what it does NOT cost.** `POST /orders/names` writes names for
 orders the ledger already knows, from search SUMMARIES alone. It makes zero detail calls, because
 `fetch_open_orders` already parses a `buyerName` off every summary before it drops the known
-ones. `/orders/fetch` keeps its documented `writes_nothing` contract. Its answer carries the
-names a names-only pass would still need to write, filtered against what the ledger already
-holds. So the steady-state press (everything already named) writes zero of them. Widening
-`/orders/fetch` to write as a side effect was rejected. So was overloading `/orders/ingest`'s
-`lines_required` shape to carry a name with no lines. Both put a write behind a route whose
-contract says it has none.
+ones. `/orders/fetch` stores no order; it may write only the time of a sync that brought no
+order (`_note_order_sync`). Its answer carries the names a names-only pass would still need to
+write, filtered against what the ledger already holds. So the steady-state press (everything
+already named) writes zero of them. Widening `/orders/fetch` to write names as a side effect was
+rejected. So was overloading `/orders/ingest`'s
+`lines_required` shape to carry a name with no lines. Both put a name write behind a route that
+has none.
 
 **`{all_statuses: true}` is the explicit "every one" D91's refusal already asks for.** D91
 built `statuses_required` on the ground that guessing a status vocabulary risks dropping an
