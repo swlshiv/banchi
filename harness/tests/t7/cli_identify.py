@@ -9683,8 +9683,9 @@ def check_paid_changed_card_is_named_once(checks: Checks) -> None:
         with isolated_home():
             _capture_cards(3)
             read: list = []
+            real = getattr(module, name)
 
-            def undo_then_read(path, *args, _real=getattr(module, name), _read=read, **kwargs):
+            def undo_then_read(path, *args, _real=real, _read=read, **kwargs):
                 if not _read:
                     _undo_capture(3)
                 _read.append(path)
