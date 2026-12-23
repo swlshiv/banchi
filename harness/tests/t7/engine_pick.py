@@ -721,9 +721,8 @@ def check_identify_free_first(checks: Checks) -> None:
             accepted.add("5/2")
 
             def fake_collect(ids, **_kwargs):
-                return batch.BatchRun(
-                    outcomes={custom: answer(custom, "pokemon_card_v1") for custom in ("5-2f-1", "5-2f-2")}
-                )
+                # Only what the dead batch held: the free reader's own match never went to it.
+                return batch.BatchRun(outcomes={"5-2f-2": answer("5-2f-2", "pokemon_card_v1")})
 
             real_collect = cmd_identify.batch.collect_batches
             cmd_identify.batch.collect_batches = fake_collect
@@ -733,6 +732,15 @@ def check_identify_free_first(checks: Checks) -> None:
                 cmd_identify.batch.collect_batches = real_collect
             checks.equal(code, 0, "a resume into that run reattaches and exits 0")
             records = json.loads((run_dir / "identifications.json").read_text("utf-8"))["cards"]
+            checks.equal(
+                ((records["5/1"].get("identification") or {}).get("name"), records["5/1"].get("engine")),
+                ("Pikachu", cache_mod.ENGINE_MATCHER),
+                "and the resume applies the free reader's own match, which no batch holds",
+            )
+            checks.equal(
+                (records["5/2"].get("identification") or {}).get("name"), "Raichu",
+                "while the card the batch holds keeps the paid answer, whatever the free reader says now",
+            )
             checks.equal(
                 (records["5/2"].get("second_look") or {}).get("code"),
                 match.UNREAD_MARGIN,
