@@ -81,7 +81,6 @@ import type {
   WithheldRecord,
 } from './types'
 import { WITHHOLD_KEYS, WITHHOLD_LABELS, WITHHOLD_REASONS, type WithholdReason } from './holds'
-import { isEditableTarget } from './keys'
 import { FLAT_KEY, subThresholdSkus } from './readiness'
 import { isWithheld, rowShare, runChip } from './standing'
 import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
@@ -139,6 +138,7 @@ import {
   useFacetParams,
   useSortParam,
   useUndoHotkey,
+  useScreenKeys,
   useViewParam,
 } from './kit'
 import type { FilterFacet, SortOption, SortValue } from './kit'
@@ -836,13 +836,14 @@ function PricingThumb({
 type ShipTrouble = Failure & { readonly press?: 'sending' | 'writing'; readonly step?: 'write' | 'send' }
 
 /** A send that may have reached TCGplayer: it holds Send until a live check has answered and the status read after it settles
- *  this mark-down. `checks` is how many checks had answered when it failed, `checkFailure` the failed check that stood then. */
+ *  this mark-down. `checks` is how many checks had answered when it failed, `checkFailure` the failed check that stood then.
+ *  A press the server refused as `send_held` holds too, for the earlier send, with no price: it carried none. */
 type SendHold = { readonly stamp: string; readonly prices: SentPrices; readonly failure: Failure; readonly checks: number; readonly checkFailure: LiveCheckState['failure'] }
 
 /** Each price a send carried, by SKU. */
 type SentPrices = ReadonlyMap<string, string>
 /** What a send of this read took live. `count` is null where only the status said so, which names none. */
-type SentOut = { readonly stamp: string; readonly count: number | null; readonly prices: SentPrices }
+type SentOut = { readonly count: number | null; readonly prices: SentPrices }
 
 /** What became of a held send, or null while it holds. */
 function holdOutcome(hold: SendHold, sends: LiveCheckState): 'live' | 'not_live' | null {
@@ -1025,8 +1026,9 @@ export function Pricing() {
 
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [shipTrouble, setShipTrouble] = useState<ShipTrouble | null>(null)
-  const [sendHold, setSendHold] = useState<SendHold | null>(null)
-  const [sentOut, setSentOut] = useState<SentOut | null>(null)
+  /* BY READ: a send held or sent on one read is still so after a send on another. */
+  const [holds, setHolds] = useState<ReadonlyMap<string, SendHold>>(new Map())
+  const [sentOuts, setSentOuts] = useState<ReadonlyMap<string, SentOut>>(new Map())
   /* One press at a time: a re-read that lands while a press runs must not start it again. */
   const pressing = useRef(false)
   /* The send status, followed and never asked for here: a press of this bar asks. */
@@ -1776,11 +1778,12 @@ export function Pricing() {
      prices back. */
   useEffect(() => {
     if (push === 'idle' || stamp === null || pressing.current) return
-    /* A HELD SEND KEEPS THE LINE: a file that fails under it is said in a toast, so the hold and its check stay drawn.
-       The toast speaks of the file or the save only, since the held prices may be live. */
-    const held = sendHold !== null && sendHold.stamp === stamp
+    /* A SEND HELD OR SENT ON THIS READ KEEPS THE LINE: a file that fails after it is said in a toast, so the hold and its
+       check, or the Sent line, stay drawn. The toast speaks of the file or the save only, since those prices may be live.
+       A send this press made and lost is said by its own step. */
+    const fileOnly = holds.has(stamp) || sentOuts.has(stamp)
     const say = (trouble: ShipTrouble) => {
-      if (!held) {
+      if (!fileOnly || trouble.step === 'send') {
         setShipTrouble(trouble)
         return
       }
@@ -1809,9 +1812,12 @@ export function Pricing() {
     if (dirty || saving || inFlight.current) return
     const sending = push === 'sending'
     pressing.current = true
-    const prices: SentPrices = new Map(pushable.map((edit) => [edit.sku, edit.price]))
     void (async () => {
       let step: 'write' | 'send' = 'write'
+      /* WHAT THE PRESS CARRIES: the prices the file took. The apply drops a price it refuses (under the floor), so never the prices asked for. */
+      let prices: SentPrices = new Map()
+      /* A READ ALREADY PUBLISHED IS REFUSED BEFORE ANYTHING GOES, so a send of it that got no answer sent nothing. */
+      let published = false
       try {
         /* THE SAVED PRICES ARE READ AGAIN WHATEVER THE WRITE CAME TO (`afterWrite`, D73): the file's write is a corpus write. THE RECEIPT IS TAKEN INSIDE IT, so the re-read follows the receipt (`refreshCorpus`). */
         let filed = false
@@ -1830,62 +1836,76 @@ export function Pricing() {
           if (filed && wrote.revision) takeRevision(wrote.revision)
           return wrote
         }, (failed) => corpusKind(failed || !filed))
+        const filedSkus = new Set(result.skus ?? pushable.map((edit) => edit.sku))
+        prices = new Map(pushable.filter((edit) => filedSkus.has(edit.sku)).map((edit) => [edit.sku, edit.price]))
+        published = result.published_at !== undefined
         setApplied(result)
         setWroteUpload(result.wrote)
         setShipTrouble(null)
-        if (held && !result.ok) toast({ kind: 'refusal', title: 'The file could not be written.' })
+        if (fileOnly && !result.ok) toast({ kind: 'refusal', title: 'The file could not be written.' })
         if (sending && result.wrote) {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by `load` below. */
           step = 'send'
           const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
-          const count = pushable.length - (answer.left?.length ?? 0)
-          setSentOut({ stamp, count, prices })
+          const count = prices.size - (answer.left?.length ?? 0)
+          setSentOuts((all) => new Map(all).set(stamp, { count, prices }))
           setTypedHere(new Set())
           void load(picked, hashStamp)
-          toast({
-            kind: 'ok',
-            title: `${count} ${count === 1 ? 'price is' : 'prices are'} live`,
-            body: 'Banchi checks TCGplayer again after the wait.',
-          })
+          toast({ kind: 'ok', title: `${count} ${count === 1 ? 'price is' : 'prices are'} live` })
         } else if (result.wrote) {
           toast({ kind: 'ok', title: 'The file is written', body: 'Download it from the bar.' })
         }
       } catch (err) {
         const failed = describeFailure(err)
-        if (step === 'send' && (failed.code === 'send_unknown' || sendGotNoAnswer(failed))) {
-          /* TCGPLAYER MAY HAVE THESE PRICES. The status is read before the notice is drawn, as the Send card reads it. */
+        const lost = step === 'send' && (failed.code === 'send_unknown' || sendGotNoAnswer(failed))
+        if (lost && published) {
+          say({ ...failed, code: 'already_published', kind: 'refusal', press: push, step })
+        } else if (lost || (step === 'send' && failed.code === 'send_held')) {
+          /* TCGPLAYER MAY HAVE THESE PRICES, or an earlier send's. The status is read before the notice is drawn, as the Send card reads it. */
           const { checks, failure: checkFailure } = liveState()
           await refreshLive()
-          setSendHold({ stamp, prices, failure: failed, checks, checkFailure })
+          setHolds((all) => new Map(all).set(stamp, { stamp, prices: lost ? prices : new Map(), failure: failed, checks, checkFailure }))
         } else say({ ...failed, press: push, step })
       } finally {
         pressing.current = false
         setPush('idle')
       }
     })()
-  }, [push, stamp, hashStamp, pushable, dirty, saving, book, load, picked, kind, typedHere, takeRevision, sendHold])
+  }, [push, stamp, hashStamp, pushable, dirty, saving, book, load, picked, kind, typedHere, takeRevision, holds, sentOuts])
 
   /* THE HOLD ENDS WHEN A CHECK HAS ANSWERED AND THE STATUS READ AFTER IT SAYS THIS MARK-DOWN IS LIVE OR IS NOT. */
   useEffect(() => {
-    if (sendHold === null) return
-    const outcome = holdOutcome(sendHold, sends)
-    if (outcome === null) return
-    setSendHold(null)
-    if (outcome === 'not_live') {
+    const ended = [...holds.values()].flatMap((hold) => {
+      const outcome = holdOutcome(hold, sends)
+      return outcome === null ? [] : [{ hold, outcome }]
+    })
+    if (ended.length === 0) return
+    setHolds((all) => {
+      const next = new Map(all)
+      for (const { hold } of ended) next.delete(hold.stamp)
+      return next
+    })
+    /* A HOLD THAT ENDS ON ANOTHER READ SAYS NOTHING OVER THIS ONE: "these prices" would name this read's. */
+    const elsewhere = (hold: SendHold) => stamp !== null && hold.stamp !== stamp
+    for (const { hold, outcome } of ended) {
+      if (outcome === 'live') setSentOuts((all) => new Map(all).set(hold.stamp, { count: null, prices: hold.prices }))
+      if (elsewhere(hold)) continue
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
-      toast({ kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 })
-      return
+      if (outcome === 'not_live') toast({ kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 })
+      /* NO COUNT: the server may have left rows out of the file, and the status names none. */
+      else toast({ kind: 'ok', title: 'The prices in that send are live' })
     }
-    setSentOut({ stamp: sendHold.stamp, count: null, prices: sendHold.prices })
-    setTypedHere(new Set())
-    void load(picked, hashStamp)
-    /* NO COUNT: the server may have left rows out of the file, and the status names none. */
-    toast({ kind: 'ok', title: 'The prices in that send are live', body: 'Banchi checks TCGplayer again after the wait.' })
-  }, [sendHold, sends, load, picked, hashStamp])
+    const live = ended.filter(({ outcome }) => outcome === 'live')
+    /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only a send of its own prices clears them. */
+    if (live.some(({ hold }) => hold.stamp === stamp && hold.prices.size > 0)) setTypedHere(new Set())
+    if (live.length > 0) void load(picked, hashStamp)
+  }, [holds, sends, stamp, load, picked, hashStamp])
 
-  const sendHeld = sendHold !== null && sendHold.stamp === stamp
+  const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
+  const sendHeld = sendHold !== null
+  const sentOut = stamp === null ? null : (sentOuts.get(stamp) ?? null)
   /* WHAT WENT IS NOT OFFERED AGAIN: Send stays off until a price differs from the one sent. */
-  const allSent = sentOut !== null && sentOut.stamp === stamp && pushable.every((edit) => sentOut.prices.get(edit.sku) === edit.price)
+  const allSent = sentOut !== null && pushable.every((edit) => sentOut.prices.get(edit.sku) === edit.price)
   const says = allSent
     ? sentOut.count === null
       ? 'The prices in that send are live'
@@ -1896,12 +1916,12 @@ export function Pricing() {
   /* The hold now drawn, read after a check's wait: a person who left it gets no toast for it. */
   const drawnHold = useRef<SendHold | null>(null)
   useEffect(() => {
-    drawnHold.current = sendHeld ? sendHold : null
+    drawnHold.current = sendHold
     return () => {
       drawnHold.current = null
       dismissStaysOff()
     }
-  }, [sendHold, sendHeld, dismissStaysOff])
+  }, [sendHold, dismissStaysOff])
   /* A CHECK THAT FAILED, OR SENDS THAT COULD NOT BE READ: nothing now says a check will follow. */
   const checkFailed = sendHold !== null && (sends.unread !== null || (sends.failure !== null && sends.failure !== sendHold.checkFailure))
   /** Check What Is Live never sends. A check that settles the send is answered by the effect above; any other answer is said here. */
@@ -2851,34 +2871,20 @@ export function Pricing() {
 
   /* `T` OPENS THE PRODUCT VIEW for the row under the pointer or the focused one, from anywhere
      that is not a field (UX-075). An open overlay owns the keyboard. */
-  useEffect(() => {
-    const down = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.defaultPrevented) return
-      if (holdFor !== null || ruleOpen || runsOpen || photoFor !== null) return
-      if (document.querySelector('[aria-modal="true"]') !== null) return
-      if (isEditableTarget(event.target)) return
-      if (event.key.toLowerCase() !== 't') return
-      const aim = hovered.current ?? focusedSku()
-      const row = aim === null ? undefined : rows.find((one) => one.sku === aim)
-      if (row === undefined) return
-      event.preventDefault()
-      openProduct(row)
-    }
-    window.addEventListener('keydown', down)
-    return () => window.removeEventListener('keydown', down)
-  }, [focusedSku, holdFor, ruleOpen, runsOpen, photoFor, rows, openProduct])
+  useScreenKeys((event) => {
+    if (event.defaultPrevented || event.key.toLowerCase() !== 't') return
+    const aim = hovered.current ?? focusedSku()
+    const row = aim === null ? undefined : rows.find((one) => one.sku === aim)
+    if (row === undefined) return
+    event.preventDefault()
+    openProduct(row)
+  })
 
   /* FINDING #11 (the Opus review round): `U` used to be a second, hand-rolled copy of the
    * shared hotkey (`kit/undo.ts`'s own comment: "a screen that still binds `U` itself is
-   * what `make kit-adoption` fails"). `useUndoHotkey` is the one `U` primitive now — it
-   * already yields to a repeat, a modifier and an editable target on its own; the panels
-   * this screen owns (`holdFor`/`ruleOpen`/`runsOpen`/`photoFor`, any open dialog) are what
-   * only this screen knows about, so they gate the callback it is given. */
-  useUndoHotkey(() => {
-    if (holdFor !== null || ruleOpen || runsOpen || photoFor !== null) return null
-    if (document.querySelector('[aria-modal="true"]') !== null) return null
-    return undo.length === 0 ? null : () => undoLast()
-  })
+   * what `make kit-adoption` fails"). `useUndoHotkey` is the one `U` primitive now, and it
+   * yields to a repeat, a modifier, a field and an open layer on its own. */
+  useUndoHotkey(() => (undo.length === 0 ? null : () => undoLast()))
 
   const onKey = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>, sku: PricingSku) => {
@@ -3460,7 +3466,9 @@ export function Pricing() {
         className="pricing-send-trouble"
         title={
           <span id={troubleId}>
-            {sendHold.failure.code !== 'send_unknown'
+            {sendHold.failure.code === 'send_held'
+              ? shipTroubleTitle('send_held')
+              : sendHold.failure.code !== 'send_unknown'
               ? 'TCGplayer may have taken these prices. Check what is live before you send again.'
               : sends.checking
                 ? 'TCGplayer did not confirm these prices. Do not send them again.'
@@ -3490,7 +3498,7 @@ export function Pricing() {
         }}
         busy={push !== 'idle'}
       />
-    ) : applied !== null && !applied.ok ? (
+    ) : applied !== null && !applied.ok && sentOut === null ? (
       <Notice
         tone="warn"
         className="pricing-send-trouble"

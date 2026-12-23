@@ -65,7 +65,7 @@ import { captureBoxLabel } from './runScope'
 // before it is a different sitting. Imported rather than restated — see `sitting` below.
 import { GAP_MINUTES } from './storeHistory'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
-import { Button, ConfirmSheet, Icon, IconButton, Kbd, Notice, Page, Pill, Slot, Stat } from './kit'
+import { Button, ConfirmSheet, Icon, IconButton, Kbd, Notice, Page, Pill, Slot, Stat, useScreenKeys } from './kit'
 import { DEALING_RAIL_TILES, SAID_NO_PHOTO, dealerSupported, useDealer } from './dealer'
 import { matchQuery } from './kit/match'
 import { toast } from './kit/toast'
@@ -786,19 +786,6 @@ const OPTION_KEYS: readonly string[] = [...'1234567890abcdefghijklmnopqrstuvwxyz
 const OPTION_INDEX: ReadonlyMap<string, number> = new Map(
   OPTION_KEYS.map((key, position) => [key, position]),
 )
-
-/* The fourth copy of the editable-target predicate in this app, after trigger.ts,
- * ReviewQueue.tsx and App.tsx — PullPreview.tsx records that the hoist is due, and App.tsx
- * records why it has not happened (the shared module needs a docs/map/ line, which is a
- * commit made on purpose). Same members for the same reasons: SELECT because its letter
- * typeahead makes a focused native picker a real collision, contentEditable for
- * completeness. A field letter typed into the set hint must be a letter. */
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return true
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
-}
 
 /* ---- the rail's grammar: a row at rest, an open field, an option, a track ----
  *
@@ -2819,23 +2806,6 @@ export function CaptureScreen() {
     })
   }, [box, boxBid, game, setHint, finish, rarityClaim, product, registry, closeField])
 
-  /* ENTER CONFIRMS THE CLEAR (owner, 2026-09-28; Esc is the sheet's own). First focus is
-     Cancel, whose native Enter would cancel, so this takes Enter first, in the capture phase. */
-  useEffect(() => {
-    if (!clearOpen) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter') return
-      event.preventDefault()
-      event.stopPropagation()
-      // A held key's repeats are swallowed, never a confirm (and never Cancel's native click).
-      if (event.repeat) return
-      setClearOpen(false)
-      clearSetup()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [clearOpen, clearSetup])
-
   /* WHAT ENTER DOES, which is a POLICY and not a control: take the top row if there is one,
      and otherwise make what the offer names. That ordering is what keeps typing `com` from
      making a junk box when `common box 3` is right there — and it is exactly why the offer
@@ -2943,37 +2913,25 @@ export function CaptureScreen() {
     ],
   )
 
-  /* THE FIELD KEYS, on the window in the bubble phase — after the `,` leader's
+  /* THE FIELD KEYS, screen keys (`useScreenKeys`) in the bubble phase — after the `,` leader's
    * capture-phase listener (App.tsx), beside the two run keys the trigger seam owns.
    * `c` and `u` never appear in FIELD_KEYS, so this listener and the triggers cannot
-   * contest a press; a key typed into any input is typing (isEditableTarget), except
+   * contest a press; a key typed into any input is typing, except
    * Esc, which types nothing and must work from inside a filter or the open field
    * becomes a mouse-only trap. Modifier chords pass through untouched for App.tsx's
    * reason: Cmd-R is the browser's, and a shell that eats it broke something it does
    * not own. */
-  /* A LAYOUT EFFECT, SO THE LISTENER IS NEVER A RENDER BEHIND THE SCREEN (D128). `openField` is a
-     dependency here and `fieldPick` closes over it, so every open or close re-registers this
-     handler — and a passive effect does that after paint. In the task between the two, the track
-     is drawn open while the attached closure still holds `openField === null`: Escape sees no
-     field to close and returns, a digit picks from nothing. A press dispatched there is not
-     queued, it is answered by the wrong render. `capture-claims.spec.ts` retries its `F` for the
-     first-mount version of this and lost its Escape to this one twice on the Ubuntu runner.
-     Inside the commit, before paint, the handler the screen shows is the handler that is on. */
-  useLayoutEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-
-      if (event.key === 'Escape') {
-        if (openField !== null) {
-          event.preventDefault()
-          setOpenField(null)
-          blurActive()
-        }
-        return
-      }
-
-      if (isEditableTarget(event.target)) return
-
+  useScreenKeys(
+    (event) => {
+      if (event.key !== 'Escape' || openField === null) return
+      event.preventDefault()
+      setOpenField(null)
+      blurActive()
+    },
+    { repeats: true, inFields: true },
+  )
+  useScreenKeys(
+    (event) => {
       /* THE MOTION PAUSE KEY (owner, 2026-09-24, verbatim): "i'd love it if when i'm on
        * motion mode i get a pause button and/or a super prominent / easy way (maybe
        * spacebar) to just turn off the motion mode... if there was just a pause play of
@@ -3023,12 +2981,9 @@ export function CaptureScreen() {
         fieldPick(nth)
         return
       }
-
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [openField, gameEntry, toggleField, fieldPick, triggerMode, switchTrigger, stepSection])
+    },
+    { repeats: true },
+  )
 
   /* What the video track actually negotiated — CameraPicker carried this readout and the
    * camera field inherits it whole, because it is the one number that makes the screen
@@ -6752,6 +6707,8 @@ export function CaptureScreen() {
               tone="primary"
               title="Clear the setup?"
               confirmLabel="Clear"
+              /* Enter confirms the clear; Escape is the sheet's own. */
+              enterConfirms
               onClose={() => setClearOpen(false)}
               onConfirm={() => {
                 setClearOpen(false)

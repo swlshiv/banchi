@@ -29,6 +29,7 @@ import {
   useHeld,
   useSortParam,
   useUndoHotkey,
+  useScreenKeys,
   useViewFlag,
   useViewQuery,
   useViewParam,
@@ -116,7 +117,7 @@ import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
-import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
   IngestResult,
@@ -1503,7 +1504,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     const pull = newestUndoablePull()
     if (pull === null) return null
     return () => void undoFromToast(pull.target, pull.place, pull.name)
-  })
+  }, WALK_SHEET)
 
   /* ONE CALL FOR BOTH HALVES. Every write ends by calling this again, because a pull changes the
      resolution of every OTHER line that wanted the same SKU. */
@@ -3765,12 +3766,9 @@ function PullStage({
    *  always showing beside the buyer list once one is selected, and the two lists cannot both
    *  answer to the same bare letters. `↑`/`↓` keep doing what `J`/`K` used to for buyers; the
    *  reference sheet (`App.tsx`'s `SHORTCUTS`) says so. */
-  useEffect(() => {
-    if (shownGroups.length === 0) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+  useScreenKeys(
+    (event) => {
+      if (shownGroups.length === 0) return
       const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
       if (step === 0) return
       const at = shownGroups.findIndex((one) => one.key === selectedKey)
@@ -3778,29 +3776,24 @@ function PullStage({
       if (next === undefined) return
       event.preventDefault()
       patchViewQuery({ [BUYER_PARAM]: next.key, [ORDER_PARAM]: null })
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [shownGroups, selectedKey])
+    },
+    { repeats: true },
+  )
 
   /* `1`..`9` MARK A COPY OF THE CURRENT PICK, `←`/`→` PAGE THROUGH THE PICKS. */
   useWalkKeys(walk)
 
-  /* `J`/`K` STEP THE WALK LIST (§13). Same guard rules as the buyer list's own arrows. */
-  useEffect(() => {
-    if (walk.rows.length === 0) return
-    const onKey = (event: KeyboardEvent) => {
-      if (walk.held || event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+  /* `J`/`K` STEP THE WALK LIST (§13). Same rules as the walk's other keys. */
+  useScreenKeys(
+    (event) => {
+      if (walk.rows.length === 0 || walk.held) return
       const step = event.key === 'j' || event.key === 'J' ? 1 : event.key === 'k' || event.key === 'K' ? -1 : 0
       if (step === 0) return
       event.preventDefault()
       walk.step(step)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [walk])
+    },
+    { repeats: true, ownLayer: WALK_SHEET },
+  )
 
   const select = (key: string) => {
     /* "Pick a buyer again" after a failed read: a buyer already walked can leave the key set as it is, so ask again.

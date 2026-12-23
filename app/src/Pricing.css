@@ -73,6 +73,10 @@
   .pricing-send-trouble.bn-notice-compact .bn-notice-text { grid-column: 2; grid-row: 1; }
   .pricing-send-trouble.bn-notice-compact .bn-notice-said { grid-column: 3; grid-row: 1; }
   .pricing-send-trouble.bn-notice-compact .bn-notice-action { grid-column: 4; grid-row: 1; }
+  /* The longest title beside its two controls is three lines here. The line holds three, so the press does not move
+     when a title changes. */
+  .pricing-says-slot,
+  .pricing-says-slot > .pricing-send-trouble.bn-notice-compact { min-height: calc(3 * var(--bn-lh-snug) * var(--bn-fs-md) + var(--bn-2)); }
 }
 /* A phone's bar is fixed to the bottom, so there the empty line takes no room. */
 @media (max-width: 639px) {
