@@ -8184,6 +8184,53 @@
       "title": "Re-read the 19 four-set rune cards with the paid read?",
       "why": "A measured price should come before any spend."
     },
+    "review-script": {
+      "added": "2026-12-23T00:34:56-06:00",
+      "context": "Goal: every screen and control is reviewed on a copy of your real data without harm.\nProblem (risk): the review presses buttons that write and send, so it needs your word on the script before mass pressing starts.\nBased on (notes): the review session reports that two of its six safety checks pass so far.\nDeparts from: main \u2014 adds a scripted review on a sealed copy.\nWaiting on: the press phase; the review session acts next.",
+      "home": "step design-pass",
+      "kind": "decision",
+      "n": 300,
+      "options": [
+        {
+          "gain": "Every screen and control gets reviewed on real data.",
+          "how": "The review presses every control on a sealed copy of your data, following the script.",
+          "id": "under-script",
+          "key": "a",
+          "label": "Run it under this script",
+          "lose": "The Mac carries hours of load, and Claude's models read screenshots that show buyer names."
+        },
+        {
+          "gain": "Nothing can change, even on the copy.",
+          "how": "The review opens screens and makes no write or send presses.",
+          "id": "look-only",
+          "key": "b",
+          "label": "Look and open only",
+          "lose": "Most success and error states go unreviewed."
+        }
+      ],
+      "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
+      "port": false,
+      "rank": 21,
+      "rankWhy": "The press phase waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/banchi",
+      "short": "Design review script",
+      "shown": [
+        {
+          "id": "under-script",
+          "key": "a",
+          "label": "Run it under this script"
+        },
+        {
+          "id": "look-only",
+          "key": "b",
+          "label": "Look and open only"
+        }
+      ],
+      "status": "open",
+      "title": "May the design review press every button on a sealed copy of your data?",
+      "why": "Writes land only on a disposable copy, and sends are stopped by a block."
+    },
     "scheduled-orders-pull": {
       "added": "2026-12-22T23:51:10-06:00",
       "context": "Goal: your orders are already in Banchi when you sit down, without pressing Fetch.\nProblem (goal): no scheduled orders pull exists, and your earlier rule says an unattended fetch needs its own ruling, so it needs your word.\nBased on (notes): a session reports that the fetch-and-save loop lives in the Orders screen, so a scheduled pull first moves it into the server.\nDeparts from: orders come in only by a press of Fetch \u2014 adds a pull that needs no press.\nWaiting on: the build of the orders pull; the refresh session acts next.",
