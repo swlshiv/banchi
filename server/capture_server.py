@@ -1294,12 +1294,12 @@ UNDOABLE_STATES = (master.CAPTURED, master.IDENTIFIED)
 # holds it. The scan stops at an `unanswered` line, so a withdrawn answer is never restored twice.
 CORRECTED = "corrected"
 REMOVED = "removed"
-ANSWERED = "answered"
+ANSWERED = queues.ANSWERED
 # D37. Outside `master.STATES` like every other event name here — T7 asserts that, and a
 # stand-down is emphatically not a card state: the card does not move, does not change, and
 # does not leave. Only the QUESTION closes.
-STOOD_DOWN = "stood_down"
-UNANSWERED = "unanswered"
+STOOD_DOWN = queues.STOOD_DOWN
+UNANSWERED = queues.UNANSWERED
 
 # THE SIXTH ROUTE-WRITTEN EVENT (D26): the photo and sidecar at a position were replaced in
 # place — record untouched, label unchanged, allocator never involved. The old photo is
@@ -1335,7 +1335,7 @@ RESHOT = "reshot"
 #                event like D20's five, so it is the first line `_history` writes with no
 #                `position` key — a box is not at a position, and `Inventory._log` draws
 #                the same line.
-RENUMBERED = "renumbered"
+RENUMBERED = queues.RENUMBERED
 BOX_DELETED = master.BOX_DELETED
 
 # THE TENTH ROUTE-WRITTEN EVENT (D134, 2026-09-11). `box_deleted` used to be refused
@@ -7298,6 +7298,7 @@ def _queue_row(
     load one, and `GET /photo/<box>/<index>` is D6's route and the only way to show it.
     """
     row = asdict(entry)
+    del row["stood_down"]  # the store's own mark: a waiting entry is never stood down
     row["age_days"] = entry.age_days
     # BOX 0 MEANS "NO POSITION" (`cli/resolve.py:failure_entry` — D10 starts at 1), and
     # such an entry keeps the label the join gave it. There is no box to count and nothing
@@ -8617,6 +8618,7 @@ def _answer_listing_disputed(
     for queue, held_entry in holders:
         held_entry.cleared_by_human = True
         cleared[queue.name] = True
+    queues.answered(snapshot.review, snapshot.parked, key)
 
     if str(sku) == str(card.sku or ""):
         full_snapshot = snapshot.inventory.identity_snapshot(key)
@@ -8920,6 +8922,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
         for queue, entry in holders:
             entry.cleared_by_human = True
             cleared[queue.name] = True
+        queues.answered(snapshot.review, snapshot.parked, key)
 
         # THE GOVERNING QUEUE IS NAMED, not the pair that was cleared. Which files had this
         # position in them is bookkeeping about the question; which file's rows the answer
@@ -9024,35 +9027,12 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
 def _clearing_event(events, key: str):
     """The newest event that CLOSED this position's question, or None. D37.
 
-    `_answer_before`'s scan, generalised to the two events that set `cleared_by_human`:
-    `answered` and `stood_down`. The reversal of either has to know which one it is looking
-    at, because reopening a queue entry is the same store operation for both and the wrong
-    one would take back an answer the operator never meant to touch.
-
-    A `renumbered` LINE THIS POSITION SITS ABOVE IS A HARD STOP, exactly as it is there and
-    for the identical reason (D10, ruling 1): the mid-box delete slides a DIFFERENT physical
-    card into every index above the deleted one, so a clearing line older than the shift
-    belongs to this slot's previous occupant. Reversing it would reopen one card's question
-    against another card's record.
+    `_answer_before`'s scan, over the two events that set `cleared_by_human`: `answered` and
+    `stood_down`. The reversal of either has to know which one it is looking at, because
+    reopening a queue entry is the same store operation for both and the wrong one would take
+    back an answer the operator never meant to touch.
     """
-    try:
-        at_box, at_index = (int(part) for part in str(key).split("/"))
-    except (TypeError, ValueError):
-        at_box = at_index = None
-    for event in reversed(list(events)):
-        if (
-            at_box is not None
-            and event.get("event") == RENUMBERED
-            and event.get("box") == at_box
-            and isinstance(event.get("from"), int)
-            and at_index >= event["from"]
-        ):
-            return None
-        if event.get("position") != key:
-            continue
-        if event.get("event") in (ANSWERED, STOOD_DOWN):
-            return event
-    return None
+    return queues.closing_event(events, key, (ANSWERED, STOOD_DOWN))
 
 
 def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
@@ -9159,6 +9139,7 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
         governing = open_holders[0][1]
         for _, entry in open_holders:
             entry.cleared_by_human = True
+            entry.stood_down = reason
 
         _history(
             snapshot.inventory,
@@ -10510,6 +10491,7 @@ def do_review_group_answer(payload: dict) -> dict:
             for queue, held_entry in target["holders"]:
                 held_entry.cleared_by_human = True
                 cleared[queue.name] = True
+            queues.answered(snapshot.review, snapshot.parked, target["key"])
 
             _history(
                 snapshot.inventory,

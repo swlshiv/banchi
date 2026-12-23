@@ -44,9 +44,9 @@ import contextlib
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Set
 
-from store import db, files
+from store import db, files, queues
 from store.cache import Cache
 from store.dailyprices import DailyPrices
 from store.master import Inventory
@@ -108,12 +108,22 @@ class Snapshot:
     # EVERY `buried` EVENT, READ ON THIS SNAPSHOT'S OWN CONNECTION (D134): one indexed statement at
     # the same moment as the tables, where `Store.buried()` opens a second connection.
     buried: Callable[[], List[dict]]
+    # THE TWO HISTORY READS `stood_down` BELOW NEEDS, on this snapshot's own connection.
+    stand_down_lines: Callable[[], List[dict]]
+    events_at: Callable[[str], List[dict]]
     # TCGCSV's current Riftbound prices, one row per source update (`store/dailyprices.py`). Bound like
     # `archive`, so a pass commits a group's rows and its mark in one `Store.write()` transaction.
     daily_prices: DailyPrices
 
+    def __post_init__(self) -> None:
+        queues.pair(self.review, self.parked)
+
     def queue(self, name: str) -> Queue:
         return self.review if name == MAIN else self.parked
+
+    def stood_down(self) -> Set[str]:
+        """The positions of the cards a person stood down (`store/queues.py` `stood_down`)."""
+        return queues.stood_down(self.review, self.parked, self.stand_down_lines, self.events_at)
 
     @property
     def queue_summary(self) -> str:
@@ -219,6 +229,8 @@ class Store:
             # nothing writes through a lock-free snapshot.
             postings=Postings(),
             buried=lambda: db.events_named(conn, "buried"),
+            stand_down_lines=lambda: db.events_named(conn, queues.STOOD_DOWN),
+            events_at=lambda key: db.events_at(conn, key),
         )
 
     def read(self) -> Snapshot:

@@ -42,7 +42,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Set
 
 from store.master import departed_among
 from store.rows import Rows, TableSpec, int_or_none
@@ -88,6 +88,13 @@ STARVATION_DAYS = 30
 STAND_DOWN_REASONS = ("wasted_position", "cannot_settle", "not_listing")
 
 
+# The history lines that open and close a card's question. `server/capture_server.py` writes them.
+ANSWERED = "answered"
+UNANSWERED = "unanswered"
+STOOD_DOWN = "stood_down"
+RENUMBERED = "renumbered"
+
+
 class UnknownStandDownReason(ValueError):
     """A stand-down reason outside `STAND_DOWN_REASONS`. Never coerced, never defaulted."""
 
@@ -114,6 +121,9 @@ class QueueEntry:
     first_seen: str = ""
     market: Optional[str] = None
     cleared_by_human: bool = False
+    #: The stand-down reason while the card is stood down (D37). On the entry, so it moves with the
+    #: card when a delete or a move re-keys the queue. None once the card is brought back or answered.
+    stood_down: Optional[str] = None
 
     @property
     def age_days(self) -> Optional[int]:
@@ -186,6 +196,8 @@ class Queue:
 
     name: str
     entries: "Rows" = field(default_factory=lambda: Rows(Queue.ENTRIES))
+    #: The other queue of the same store (`pair`). A question closed in either is closed in both.
+    peer: Optional["Queue"] = field(default=None, repr=False, compare=False)
 
     ENTRIES = TableSpec(
         "queues",
@@ -245,16 +257,24 @@ class Queue:
         ages = [e.age_days for e in self.owed_entries(cards) if e.age_days is not None]
         return max(ages) if ages else None
 
+    def closed(self, position: str) -> bool:
+        """Whether a person closed this card's question, in this queue or in its peer."""
+        for queue in (self, self.peer):
+            held = None if queue is None else queue.entries.get(position)
+            if held is not None and held.cleared_by_human:
+                return True
+        return False
+
     def upsert(self, entry: QueueEntry) -> bool:
         """Add or refresh an entry. Returns True if this position is newly queued.
 
-        `first_seen` is preserved, and a cleared entry is left completely alone: re-queueing
-        a card a human already answered would undo the answer, which is the one thing this
-        module must never do.
+        `first_seen` is preserved, and a question closed in EITHER queue is left completely alone:
+        asking again about a card a person answered or stood down would undo that, which is the
+        one thing this module must never do.
         """
-        existing = self.entries.get(entry.position)
-        if existing is not None and existing.cleared_by_human:
+        if self.closed(entry.position):
             return False
+        existing = self.entries.get(entry.position)
         entry.first_seen = (
             existing.first_seen if existing and existing.first_seen else today()
         )
@@ -301,6 +321,7 @@ class Queue:
         if entry is None or not entry.cleared_by_human:
             return False
         entry.cleared_by_human = False
+        entry.stood_down = None
         # Assigned back so `Rows` knows the row changed: `open_entries` asks the index for
         # `cleared_by_human=0`, which cannot see an in-place flip.
         self.entries[position] = entry
@@ -322,6 +343,15 @@ class Queue:
             del self.entries[key]
         return gone
 
+    def close(self, position: str) -> bool:
+        """Close the open question at this position. False when none was open."""
+        entry = self.entries.get(position)
+        if entry is None or entry.cleared_by_human:
+            return False
+        entry.cleared_by_human = True
+        self.entries[position] = entry  # so `Rows` sees the change (`reopen` says why)
+        return True
+
     def summary(self, cards) -> str:
         count = len(self.owed_entries(cards))
         if not count:
@@ -329,6 +359,66 @@ class Queue:
         age = self.oldest_days(cards)
         oldest = "" if age is None else f", oldest {age} days"
         return f"{count} cards in {self.name}{oldest}"
+
+
+def pair(review: Queue, parked: Queue) -> None:
+    """Make the two queues of one store see each other's closed questions."""
+    review.peer, parked.peer = parked, review
+
+
+def answered(review: Queue, parked: Queue, position: str) -> None:
+    """A person answered this card: any stand-down on it is over, in both queues."""
+    for queue in (review, parked):
+        entry = queue.entries.get(position)
+        if entry is not None and entry.stood_down:
+            entry.stood_down = None
+            queue.entries[position] = entry
+
+
+def closing_event(events, key: str, names) -> Optional[dict]:
+    """The newest history line at `key` whose event is one of `names`, or None.
+
+    A `renumbered` LINE THIS POSITION SITS ABOVE IS A HARD STOP (D10, ruling 1): a mid-box delete
+    slides another card into every index above the deleted one, so an older line is about that
+    slot's previous card."""
+    try:
+        at_box, at_index = (int(part) for part in str(key).split("/"))
+    except (TypeError, ValueError):
+        at_box = at_index = None
+    for event in reversed(list(events)):
+        if (
+            at_box is not None
+            and event.get("event") == RENUMBERED
+            and event.get("box") == at_box
+            and isinstance(event.get("from"), int)
+            and at_index >= event["from"]
+        ):
+            return None
+        if event.get("position") == key and event.get("event") in names:
+            return event
+    return None
+
+
+def stood_down(review: Queue, parked: Queue, stand_down_lines, events_at) -> Set[str]:
+    """The positions of the cards a person stood down and has not brought back (D37). No join
+    binds one and no send carries one.
+
+    `stand_down_lines()` is every `stood_down` history line and `events_at(key)` one position's
+    lines. Both are read only for a closed entry that carries no mark: a stand-down written
+    before the entry held it."""
+    down: Set[str] = set()
+    unmarked: Set[str] = set()
+    for queue in (review, parked):
+        for entry in queue.entries.where(cleared_by_human=1):
+            (down if entry.stood_down else unmarked).add(entry.position)
+    unmarked -= down
+    if unmarked:
+        unmarked &= {str(line.get("position")) for line in stand_down_lines()}
+    for key in unmarked:
+        line = closing_event(events_at(key), key, (ANSWERED, UNANSWERED, STOOD_DOWN))
+        if line is not None and line.get("event") == STOOD_DOWN and not line.get("undone"):
+            down.add(key)
+    return down
 
 
 def apply_run(
@@ -352,14 +442,17 @@ def apply_run(
     `cli/cmd_join.py` so the seam T7 tests is the seam the command runs.
 
     `Queue.release` still protects entries a human cleared: an answer outlives the
-    question, including across a re-route.
+    question, including across a re-route. A position closed in either queue is not asked again
+    in the other, and an open entry it already had there is released.
 
     Returns (added_main, added_parked, released_positions).
     """
     added_main = sum(1 for queued in main_entries if review.upsert(queued))
     added_parked = sum(1 for queued in parked_entries if parked.upsert(queued))
-    main_now = {queued.position for queued in main_entries}
-    parked_now = {queued.position for queued in parked_entries}
+    closed = {e.position for e in (*main_entries, *parked_entries) if review.closed(e.position) or parked.closed(e.position)}
+    freed = set(freed) | closed
+    main_now = {queued.position for queued in main_entries} - closed
+    parked_now = {queued.position for queued in parked_entries} - closed
     released = review.release(set(review.entries) - freed - parked_now)
     released += parked.release(set(parked.entries) - freed - main_now)
     return added_main, added_parked, released

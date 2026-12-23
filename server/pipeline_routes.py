@@ -3233,7 +3233,7 @@ def _catalog_rows(
 
 
 def _unsent_ledger(
-    inventory: master.Inventory, tables: Sequence[Tuple["run_files.Run", dict]]
+    inventory: master.Inventory, tables: Sequence[Tuple["run_files.Run", dict]], down: Set[str]
 ) -> UnsentLedger:
     """THE ARITHMETIC `emit` DOES, DONE HERE SO THE SCREEN AGREES WITH THE PRESS
     (D156).
@@ -3299,6 +3299,8 @@ def _unsent_ledger(
                 if not isinstance(at, dict) or at.get("box") is None or at.get("index") is None:
                     continue
                 key = master.position_key(int(at["box"]), int(at["index"]))
+                if key in down:
+                    continue
                 positions.setdefault(sku, OrderedDict())[key] = None
                 mine.setdefault(sku, set()).add(key)
     on_screen = set(per_run)
@@ -3327,7 +3329,7 @@ def _unsent_ledger(
     orphans: List[str] = sorted(sku for sku in by_sku if sku not in positions)
     for sku in orphans:
         for row in by_sku.get(sku, ()):
-            if row.state in master.TERMINAL_STATES or row.run not in on_screen:
+            if row.state in master.TERMINAL_STATES or row.run not in on_screen or row.key in down:
                 continue
             positions.setdefault(sku, OrderedDict())[row.key] = None
             per_run[row.run].setdefault(sku, set()).add(row.key)
@@ -3354,7 +3356,7 @@ def _unsent_ledger(
         for row in by_sku.get(sku, ()):
             if row.state in master.TERMINAL_STATES:
                 continue
-            if row.run in on_screen and row.key not in positions[sku]:
+            if row.run in on_screen and row.key not in positions[sku] and row.key not in down:
                 positions[sku][row.key] = None
                 per_run[row.run].setdefault(sku, set()).add(row.key)
 
@@ -3382,6 +3384,8 @@ def _unsent_ledger(
     # THE STAMPED COPIES store-wide, PLUS every unstamped copy a table resolved to the SKU, under
     # the same resolution. A card is on hand under one SKU only: stamped, or unstamped and drawn.
     on_hand = {sku: len(keys) for sku, keys in stamped.items()}
+    # A STOOD-DOWN COPY IS STILL ON THE SHELF, and is in no pool a press can send from (D37).
+    stamped = {sku: keys - down for sku, keys in stamped.items()}
     for sku in positions:
         drawn = set().union(*(mine.get(sku, set()) for mine in matched.values())) if matched else set()
         unstamped = drawn - stamped.get(sku, set())
@@ -3873,7 +3877,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     ledger: Optional[UnsentLedger] = None
     if snapshot is not None and tables:
-        ledger = _unsent_ledger(snapshot.inventory, tables)
+        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down())
         for row in roster:
             held = ledger.by_run.get(row["run"], 0)
             row["unsent"] = held
@@ -8477,7 +8481,7 @@ def do_price_facts(sku: str) -> dict:
             row = {**mine[0], "snap_at": _row_snap_at(_export_seconds(directory), mine[0])}
             tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
         if tables:
-            ledger = _unsent_ledger(snapshot.inventory, tables)
+            ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down())
     at = None if reading is None else int(reading.at)
     prices = None if reading is None else {
         "market": reading.market,

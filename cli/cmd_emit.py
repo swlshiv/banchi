@@ -311,14 +311,16 @@ def _tombstone(inventory, key: str) -> bool:
     return _state(inventory, key) == master.MOVED
 
 
-def _pool_rooms(inventory, matches_by_sku) -> Dict[str, int]:
+def _pool_rooms(snapshot, matches_by_sku) -> Dict[str, int]:
     """SKU -> the copies this press may count as sent, on the store as it stands under the write
     lock (D147): the copies on hand less `copies_out`. A copy that sold, was retired or moved
     between the plan and the write is off the pool here.
 
     `matches_by_sku` is SKU -> the match that sends it. A moved card is counted at its new
     position, where its record now is."""
+    inventory = snapshot.inventory
     by_sku = resolve._cards_by_sku(inventory)
+    down = snapshot.stood_down()
     rooms = {}
     for sku, match in matches_by_sku.items():
         keys = []
@@ -327,7 +329,7 @@ def _pool_rooms(inventory, matches_by_sku) -> Dict[str, int]:
             if _tombstone(inventory, key):
                 key = inventory.cards.get(key).moved_to or key
             keys.append(key)
-        here = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, keys, sku)
+        here = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, keys, sku) - down
         rooms[sku] = sendguard.unsent(match.copies_out, here)
     return rooms
 
@@ -1947,7 +1949,7 @@ def run(args, say) -> int:
             pushed, pushed_skus, unstamped = _stamp_single(
                 writable, resolved, emitted, priced_flat, run_dir, sku_game, sku_source,
                 skipped, moved, ahead,
-                _pool_rooms(writable.inventory, {sku: resolved.matches[sku] for sku in going}),
+                _pool_rooms(writable, {sku: resolved.matches[sku] for sku in going}),
             )
             _record_prices(writable, changes, run_dir.name)
             queue_line = writable.queue_summary
@@ -2312,6 +2314,8 @@ def _say_gone(resolved, say) -> None:
     reads (`server/send_routes.py:_summary`'s `gone`)."""
     import json
 
+    if resolved.stood_down:  # D37: named, never dropped in silence
+        say(f"stood down: {len(resolved.stood_down)} card(s) not sent until brought back")
     gone = list(resolved.gone)
     if not gone:
         return
@@ -2704,7 +2708,7 @@ def _run_merged(args, say) -> int:
             pushed, pushed_skus, unstamped = _stamp_merged(
                 writable, merged_plan, shipped, resolved_by_run, skipped, moved, ahead,
                 _pool_rooms(
-                    writable.inventory,
+                    writable,
                     {row.sku: row.match for row in merged_plan.skus if row.sku in going},
                 ),
             )

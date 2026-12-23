@@ -372,7 +372,8 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
                 source = {Path(str(g.source["path"])): g.source for g in resolved.joins.values()}
                 cmd_join.apply_join(writable, resolved, fold, source)
                 # DATED TO THE EXPORT, NEVER TO NOW: the oldest file joined (from today, `priced`), so the pricing screens see its true age.
-                at = min(int(Path(str(g.source["path"])).stat().st_mtime) for g in resolved.joins.values())
+                # No join at all: every card of the chunk is stood down, so nothing is read.
+                at = min((int(Path(str(g.source["path"])).stat().st_mtime) for g in resolved.joins.values()), default=int(time.time()))
                 table = cmd_join._pricing_table(run, resolved, choice, writable)
                 cmd_join.record_readings(writable, run, table, at)
                 session.keys = session.keys + [k for k in keys if k not in session.keys]
