@@ -999,6 +999,8 @@ def _check_slow_readers(checks: Checks) -> None:
                     sock.connect(("127.0.0.1", port))
                     sock.sendall(b"GET /inventory HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
                     begun.append(bytearray(sock.recv(1024)))
+                # A reply's headers reach its reader before its slot is freed, so wait for the count.
+                _until(lambda: capture_server.slots_in_use() == 0, 2.0)
                 slots_held = capture_server.slots_in_use()
                 flying = capture_server.inflight()
                 drained_early = capture_server.drain(0.3)
