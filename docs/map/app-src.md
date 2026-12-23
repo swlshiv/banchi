@@ -299,6 +299,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D285`, `D132`, `D217`
 - `app/src/liveCheck.ts` — WHEN THE LIVE CHECK AFTER A SEND RUNS (the owner's Q3 ruling), the send status both send presses read, and whether a failed press may have gone.
   - Decisions: `D273`
+- `app/src/markdownResult.tsx` — What a price change on live listings says back: what a press sent, refused and left out, and what the check after the wait found. Pricing and the send card draw it.
 - `app/src/main.tsx` — Mounts App, and fixes the stylesheet order: tokens, then base, then the kit — every later sheet resolves against tokens, and a screen sheet outranks the kit by arriving after it. In `vite dev` only, and only in a browser no test runner drives, it also mounts the Agentation note toolbar in a root of its own beside `#root`, aimed at this checkout's notes port, after starting React Grab (`devGrab.ts`) so React Grab's click shield sits first; `vite build` drops both. Decisions: D43.
   - Decisions: `D13`, `D94`, `D43`
 - `app/src/mixPivot.ts` — The Mix pivot's pure math: nine dimensions, eight measures, `pivot`, `optionCounts`, `priceBand` and `soldShare` (a SKU's refund-adjusted gross over its copies, from `salesOf`).
@@ -345,7 +346,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D68`, `D92`, `D67`, `D58`, `D41`
 - `app/src/tabTitle.ts` — The tab title function, one fixed string per screen: its own module so a unit test imports it without the shell's CSS and React.
   - Decisions: `D5`, `D275`
-- `app/src/takeOff.ts` — The master-set take-off's one vocabulary: where a take-off stands as the screens say it (offer, sent, failed, matches, onway, nosession), one card's press with every refusal read as a view, and one entry of the owed list's press answered the same way.
+- `app/src/takeOff.ts` — The master-set take-off's one vocabulary: where a take-off stands as the screens say it (offer, sent, failed, matches, onway, nosession, unconfirmed), one card's press with every refusal read as a view, and one entry of the owed list's press answered the same way.
   - Decisions: `D100`, `D196`, `D269`
 - `app/src/tokens.css` — BANCHI'S TOKENS, and the only file in app/ allowed to write a color.
   - Decisions: `D110`, `D50`, `D197`, `D309`, `D272`, `D313`, `D5`, `D13`, `D18`, `D32`, `D94`

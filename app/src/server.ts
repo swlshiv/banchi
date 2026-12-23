@@ -3104,6 +3104,15 @@ export async function sendSuggestions(prices: readonly PriceChange[]): Promise<S
   return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })) })
 }
 
+/** The owner has read what the check after the wait found of one mark-down. */
+export async function dismissMarkdownCheck(stamp: string): Promise<void> {
+  await request(`/pipeline/markdowns/${encodeURIComponent(stamp)}/dismiss`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+}
+
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */
 export async function sendsStatus(): Promise<SendsStatus> {
   return (await request('/pipeline/sends')) as SendsStatus
@@ -3209,10 +3218,11 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     await new Promise((resolve) => setTimeout(resolve, LIVE_READ_POLL_MS))
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
+    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; code?: string; message?: string } | undefined
+    /* A LIVE READ THAT WORKED IS USED, whatever a later step of the refresh did. */
+    if (listings?.ok === true && typeof listings.fetched === 'string') return { ok: true, fetched: listings.fetched } as LiveExportFetched
     /* A RUN THAT WAS SKIPPED (another refresh held the lock) OR FAILED NEVER HANDS BACK THE PREVIOUS RUN'S FILE. */
     if (now.state !== 'done') throw liveReadFailure(now.note?.skipped === undefined ? now.note?.code : undefined, now.note?.skipped?.message || now.note?.message)
-    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; code?: string; message?: string } | undefined
-    if (listings?.ok === true && typeof listings.fetched === 'string') return { ok: true, fetched: listings.fetched } as LiveExportFetched
     throw liveReadFailure(listings?.code, listings?.message)
   }
   throw new Error('The live listings are still being read. Try again in a minute.')

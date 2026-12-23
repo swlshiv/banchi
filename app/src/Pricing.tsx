@@ -149,6 +149,7 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { refusalTitle, SendCard, useOwedTakeOffs } from './SendCard'
+import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
@@ -860,6 +861,62 @@ function shipTroubleTitle(code: string, step?: 'write' | 'send'): string {
   }
 }
 
+/** A held send whose upload may still wait at TCGplayer. */
+const HELD_STAGED = 'TCGplayer did not confirm these prices. Do not send them again, or publish the Staged upload.'
+
+/** Why a read of what is live failed, by the server's code, never its sentence. */
+function readFailedTitle(code: string): string {
+  switch (code) {
+    case 'not_live_export':
+      return 'That file is not a TCGplayer live export.'
+    case 'nothing_live':
+      return 'That read found no live listing.'
+    case 'file_unreadable':
+      return 'That file could not be read.'
+    default:
+      return 'Could not read what is live.'
+  }
+}
+
+/** The server's or the file's own words, closed by default (D269). */
+function ServerSaid({ message }: { readonly message: string }) {
+  if (message === '') return null
+  return (
+    <details className="bn-notice-said">
+      <summary>What the server said</summary>
+      <div className="bn-notice-said-body">
+        <div>{message}</div>
+      </div>
+    </details>
+  )
+}
+
+/** The batches the worklist left out, each named by its box, with its reason behind the disclosure. */
+function SkippedNotice({ skipped, runs }: { readonly skipped: NonNullable<PricingWorklist['skipped']>; readonly runs: readonly RunSummary[] }) {
+  const named = skipped.map((entry) => {
+    const run = runs.find((one) => one.run === entry.run)
+    const label = run?.box_name ?? (run?.box === undefined || run.box === null ? null : `Box ${run.box}`)
+    return { ...entry, label }
+  })
+  const one = named.length === 1 ? named[0] : undefined
+  const title =
+    one !== undefined
+      ? `${one.label ?? '1 batch'} could not be read, and is left out of this list.`
+      : `${named.length} batches could not be read, and are left out of this list.`
+  return (
+    <Notice
+      tone="warn"
+      compact
+      title={title}
+      detail={named.map((entry) => (
+        <div key={entry.run}>
+          {entry.label === null || one !== undefined ? entry.message : `${entry.label}: ${entry.message}`}
+        </div>
+      ))}
+    />
+  )
+}
+
 /** What the rule says, in words, for the one line above the list (D277, Q5). */
 function ruleWords(doc: DecisionsDocument): string {
   const preset = PRESETS.find((p) => p.rule === doc.rule && p.basis === doc.basis)
@@ -1077,20 +1134,25 @@ export function Pricing() {
   /* THE LIST OF READS: a read opened by its stamp asks for it here; the one list takes it with its
      own load, so the newest read arrives with the worklist. */
   const [markdowns, setMarkdowns] = useState<readonly MarkdownSummary[] | null>(null)
+  /* A LIST THAT CANNOT BE HAD IS NOT "NOTHING WAS READ": the read line says which. */
+  const [listFailed, setListFailed] = useState(false)
+  const refreshList = useCallback(
+    () =>
+      getMarkdowns().then(
+        (answer) => {
+          setMarkdowns(answer.markdowns)
+          setListFailed(false)
+        },
+        () => setListFailed(true),
+      ),
+    [],
+  )
   useEffect(() => {
     if (!readView) return
-    let live = true
-    void getMarkdowns()
-      .then((answer) => {
-        if (live) setMarkdowns(answer.markdowns)
-      })
-      .catch((err) => {
-        if (live) setFailure(describeFailure(err))
-      })
-    return () => {
-      live = false
-    }
-  }, [readView, stamp])
+    void refreshList()
+    /* THE SEND STATUS SAYS WHETHER THIS READ IS HELD, AND HOLDS THE CHECK'S RESULT. */
+    void refreshLive()
+  }, [readView, stamp, refreshList])
 
   /** Fetch the worklist and the corpus together (D103). A read opened by its stamp is fetched beside the
    *  worklist, so a link to a read with nothing in it can land on the one list. A read that cannot be had
@@ -1113,7 +1175,12 @@ export function Pricing() {
         worked !== null &&
         runsInHash().length === 0 &&
         ((worked.runs.length === 0 && (worked.live?.length ?? 0) === 0) || visited.current)
-      const reads = wantsRead ? await getMarkdowns().catch(() => null) : null
+      const reads = wantsRead
+        ? await getMarkdowns().catch(() => {
+            setListFailed(true)
+            return null
+          })
+        : null
       const newestRead = reads?.markdowns[0]
       const newestTable = newestRead === undefined ? null : await getMarkdownTable(newestRead.stamp).catch(() => null)
       if (mine !== loadWalk.current) return
@@ -1421,6 +1488,12 @@ export function Pricing() {
   /* THE PRICES THE OWNER TYPED ON THIS WORKLIST, THIS VISIT (round 6). Only these may ride a send
      as a price change. Remembered nowhere, and spent by a send. */
   const [typedHere, setTypedHere] = useState<ReadonlySet<string>>(() => new Set())
+  /* WHAT THE LAST PRESS OF THE MARK-DOWN'S BAR CAME TO, kept until the next typed price or a new read. */
+  const [pressResult, setPressResult] = useState<PressResult | null>(null)
+  /* THE READ WHOSE PRICES THIS VISIT MADE LIVE, before the list of reads says so. */
+  const [publishedHere, setPublishedHere] = useState<{ stamp: string; at: string } | null>(null)
+  /* WHAT CARRIES INTO THE READ A TYPED PRICE STARTS: the typed prices and the field that had focus. */
+  const carried = useRef<{ skus: ReadonlySet<string>; focus: string } | null>(null)
 
   const afterSend = useCallback(() => {
     clearAsked()
@@ -1463,6 +1536,7 @@ export function Pricing() {
       })
       const id = nextUndoId.current++
       setUndo((stack) => [{ id, kind: 'answer' as const, writes }, ...stack].slice(0, UNDO_DEPTH))
+      if (ops.some((op) => typeof op.value === 'string' && op.value !== 'unlisted')) setPressResult(null)
       setTypedHere((held) => {
         const next = new Set(held)
         for (const { sku, value } of ops) {
@@ -1552,8 +1626,14 @@ export function Pricing() {
   }, [sheet])
   /* A NEW READ STARTS A NEW VISIT: what was typed over another read is not typed over this one. */
   useEffect(() => {
-    setTypedHere(new Set())
+    setTypedHere(carried.current?.skus ?? new Set())
   }, [stamp])
+  useEffect(() => {
+    const held = carried.current
+    if (held === null || sheet === null || sheet.stamp !== hashStamp) return
+    carried.current = null
+    inputs.current.get(held.focus)?.focus()
+  }, [sheet, hashStamp])
 
 
   const answerFor = useCallback(
@@ -1705,6 +1785,8 @@ export function Pricing() {
     pressing.current = true
     void (async () => {
       let step: 'write' | 'send' = 'write'
+      let refused: readonly PriceRow[] = []
+      setPressResult(null)
       try {
         /* THE SAVED PRICES ARE READ AGAIN WHATEVER THE WRITE CAME TO (`afterWrite`, D73): the file's write is a corpus write. THE RECEIPT IS TAKEN INSIDE IT, so the re-read follows the receipt (`refreshCorpus`). */
         let filed = false
@@ -1727,34 +1809,55 @@ export function Pricing() {
         setWroteUpload(result.wrote)
         setShipTrouble(null)
         if (held && !result.ok) toast({ kind: 'refusal', title: 'These prices could not be written, so nothing was sent.' })
+        refused = result.refused ?? []
+        if (result.closed === 'published') void refreshList()
         if (sending && result.wrote) {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by `load` below. */
           step = 'send'
-          await afterWrite(() => sendMarkdown(stamp), sendKind)
+          const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
+          const left = answer.left ?? []
+          /* THE COUNT IS TCGPLAYER'S, never this screen's own list. */
+          const { accepted: took, rows: sentRows } = answer.published
+          setPublishedHere({ stamp, at: answer.published.published_at })
           setTypedHere(new Set())
           void load(picked, hashStamp)
+          void refreshList()
+          if (refused.length + left.length > 0 || took < sentRows) {
+            const restAfter = answer.published.check_after ?? null
+            setPressResult({ stamp, press: 'sending', wrote: true, took, of: sentRows, restAfter, rows: [...refused, ...left] })
+          }
           toast({
             kind: 'ok',
-            title: `${pushable.length} ${pushable.length === 1 ? 'price is' : 'prices are'} live`,
+            title: `${took} ${took === 1 ? 'price is' : 'prices are'} live`,
             body: 'Banchi checks TCGplayer again after the wait.',
           })
-        } else if (result.wrote) {
-          toast({ kind: 'ok', title: 'The file is written', body: 'Download it from the bar.' })
+        } else {
+          /* A PRESS NEVER ENDS WITH NOTHING ON SCREEN. */
+          if (refused.length > 0 || (result.ok && !result.wrote)) {
+            setPressResult({ stamp, press: push, wrote: result.wrote, took: null, of: null, restAfter: null, rows: refused })
+          }
+          if (result.wrote) toast({ kind: 'ok', title: 'The file is written', body: 'Download it from the bar.' })
         }
       } catch (err) {
         const failed = describeFailure(err)
+        /* A SEND THAT NAMES ITS ROWS (nothing left to send, or a price that moved) is the press's result. */
+        const data = failed.data as { left?: PriceRow[]; refused?: PriceRow[] } | undefined
+        const named = step === 'send' && (failed.code === 'nothing_to_send' || failed.code === 'price_refused') ? (data?.left ?? data?.refused ?? []) : []
         if (step === 'send' && (failed.code === 'send_unknown' || sendGotNoAnswer(failed))) {
           /* TCGPLAYER MAY HAVE THESE PRICES. The status is read before the notice is drawn, as the Send card reads it. */
           const checks = liveState().checks
           await refreshLive()
-          setSendHold({ stamp, failure: failed, checks, prices: pushable.length })
+          void refreshList()
+          setSendHold({ stamp, failure: failed, checks, prices: pushable.length - refused.length })
+        } else if (named.length > 0 && !held) {
+          setPressResult({ stamp, press: 'sending', wrote: false, took: null, of: null, restAfter: null, rows: [...refused, ...named] })
         } else say({ ...failed, press: push, step })
       } finally {
         pressing.current = false
         setPush('idle')
       }
     })()
-  }, [push, stamp, hashStamp, pushable, dirty, saving, book, load, picked, kind, typedHere, takeRevision, sendHold])
+  }, [push, stamp, hashStamp, pushable, dirty, saving, book, load, picked, kind, typedHere, takeRevision, sendHold, refreshList])
 
   /* THE HOLD ENDS WHEN A CHECK HAS ANSWERED AND THE STATUS READ AFTER IT SAYS THIS MARK-DOWN IS LIVE OR IS NOT. */
   useEffect(() => {
@@ -1768,14 +1871,25 @@ export function Pricing() {
     }
     setTypedHere(new Set())
     void load(picked, hashStamp)
+    void refreshList()
     toast({
       kind: 'ok',
       title: `${sendHold.prices} ${sendHold.prices === 1 ? 'price is' : 'prices are'} live`,
       body: 'Banchi checks TCGplayer again after the wait.',
     })
-  }, [sendHold, sends, load, picked, hashStamp])
+  }, [sendHold, sends, load, picked, hashStamp, refreshList])
 
   const sendHeld = sendHold !== null && sendHold.stamp === stamp
+
+  /* A READ WHOSE PRICES ARE LIVE OR HELD IS CLOSED: nothing is written over its file (`cli/cmd_reprice.py`). */
+  const readPushed = stamp === null ? null : (markdowns?.find((one) => one.stamp === stamp)?.pushed ?? null)
+  const publishedAt = stamp === null ? null : publishedHere?.stamp === stamp ? publishedHere.at : (readPushed?.published_at ?? null)
+  const word = stamp === null ? undefined : sends.status?.markdowns?.[stamp]
+  const recordHeld = Boolean(readPushed?.unknown && !readPushed.unknown.resolved)
+  const heldRead = push === 'idle' && publishedAt === null && (sendHeld || recordHeld || word === 'unknown' || word === 'sending')
+  const closed: 'published' | 'held' | null = publishedAt !== null ? 'published' : heldRead ? 'held' : null
+  const stagedHeld = readPushed?.unknown?.staged === true
+  const check = useMarkdownCheck()
   /** Check What Is Live never sends. A check that settles the send is answered by the effect above; any other answer is said here. */
   const checkHeld = async () => {
     await runLiveCheck(true)
@@ -2133,6 +2247,15 @@ export function Pricing() {
     (sku: PricingSku, raw: string) => {
       if (!touched.current.has(sku.sku)) return
       let text = raw.trim()
+      /* TEXT WITH NO DIGIT IS NOT A PRICE: the price that stood comes back and nothing is written. */
+      if (text !== '' && !/\d/.test(text)) {
+        const input = inputs.current.get(sku.sku)
+        const standing = answerFor(sku)
+        if (input) input.value = typeof standing === 'string' ? (moneyField(standing) ?? standing) : source.proposes ? suggestionFor(sku) : ''
+        setNote({ sku: sku.sku, text: `\u201c${text}\u201d is not a price` })
+        touched.current.delete(sku.sku)
+        return
+      }
       /* ON THE LIVE TAB A TYPED PRICE IS KEPT TO THE CENT (D221): `17.5` is written, shown
          and sent as `17.50`, so the field shows exactly what the press sends. */
       if ((source.kind === 'markdown' || isListed(sku.sku)) && text !== '') {
@@ -2179,7 +2302,7 @@ export function Pricing() {
       }
       touched.current.delete(sku.sku)
     },
-    [write, source.kind, isListed],
+    [write, source.kind, source.proposes, isListed, answerFor, suggestionFor],
   )
 
   const snap = useCallback((sku: PricingSku, field: keyof PricingSku['snap']) => {
@@ -3039,26 +3162,42 @@ export function Pricing() {
         if (!ask.match && ask.cap.trim() !== '') options['cap'] = ask.cap.trim()
         let answer: MarkdownAnswer
         if (file !== null) {
-          answer = await markdownListings(await readUpload(file), options)
+          let upload: Awaited<ReturnType<typeof readUpload>>
+          try {
+            upload = await readUpload(file)
+          } catch (err) {
+            /* THE FILE'S OWN MESSAGE, never the app-has-a-problem one: the file could not be read. */
+            setLiveFailure({ code: 'file_unreadable', message: err instanceof Error ? err.message : '', kind: 'refusal' })
+            return
+          }
+          answer = await markdownListings(upload, options)
         } else {
           const fetched = await fetchLiveExport()
           answer = await markdownListings(null, { ...options, fetched: fetched.fetched })
         }
+        /* A FAILED OR EMPTY READ KEEPS THE SHEET OPEN AND SAYS WHY. */
+        if (!answer.ok) {
+          carried.current = null
+          setLiveFailure({ code: answer.code ?? 'read_failed', message: answer.console.trim().split('\n').slice(-1)[0] ?? '', kind: 'refusal' })
+          return
+        }
         setLiveSettings(false)
-        const list = await getMarkdowns()
-        setMarkdowns(list.markdowns)
+        await refreshList()
         if (answer.stamp !== null) {
           if (readView) window.location.hash = `#/pricing?markdown=${answer.stamp}`
           else reload()
         }
       } catch (err) {
+        carried.current = null
         setLiveFailure(describeFailure(err))
       } finally {
         setLiveBusy(false)
       }
     },
-    [readView, reload],
+    [readView, reload, refreshList],
   )
+  /* A FAILED READ THAT IS NOT AN EXPIRED SIGN-IN, said where the press was. */
+  const readTrouble = liveFailure !== null && liveExpired === null ? liveFailure : null
 
   /* ------------------------------------------------------------------------ the chrome */
 
@@ -3153,14 +3292,29 @@ export function Pricing() {
       },
       null,
     )
+  /* A PRICE TYPED ON A CLOSED, PUBLISHED READ STARTS A NEW READ BY ITSELF, once its save has landed. */
+  const readFor = useRef<ReadonlySet<string> | null>(null)
+  useEffect(() => {
+    if (typedHere.size === 0 || closed !== 'published' || liveBusy || dirty || saving || readFor.current === typedHere) return
+    readFor.current = typedHere
+    carried.current = { skus: typedHere, focus: [...typedHere].at(-1) ?? '' }
+    readAgain()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a typed price alone starts the read
+  }, [typedHere, closed, liveBusy, dirty, saving])
+
   /* WITH NO NEW COPY ON THE LIST, THE READ IS THE RULE LINE: its words, and its own Change. With new
      copies the rule line is the rule's, and the read keeps a line of its own beneath it. */
   const readOnly = readView || (loaded.length === 0 && sheet !== null)
   const readLine = (
-    <p className={readOnly ? 'pricing-rule-line' : 'pricing-read-line'}>
-      <span>
+    <div className={readOnly ? 'pricing-rule-line' : 'pricing-read-line'}>
+      <span className="pricing-line-cell">
+      <span data-off={readTrouble === null ? undefined : 'true'} aria-hidden={readTrouble === null ? undefined : true}>
         {newest === null ? (
-          'Nothing read from TCGplayer yet.'
+          listFailed ? (
+            'Could not load when this was read.'
+          ) : (
+            'Nothing read from TCGplayer yet.'
+          )
         ) : markdownCap(newest.asked) === null ? (
           `${markdownWords(newest.asked)}.`
         ) : (
@@ -3170,6 +3324,17 @@ export function Pricing() {
           </>
         )}{' '}
         {newest?.at ? <span className="pricing-rule-when">Read {clockTime(newest.at)}, {absoluteDate(newest.at)}.</span> : null}
+      </span>
+      {readTrouble === null ? null : (
+        <span className="pricing-line-trouble" role="status">
+          <Icon name="alert" size={16} />
+          <span>
+            {readFailedTitle(readTrouble.code)}
+            {newest?.at ? ` List from ${clockTime(newest.at)}.` : ''}
+          </span>
+          <ServerSaid message={readTrouble.message} />
+        </span>
+      )}
       </span>
       {!readView || ruleRows.length === 0 ? null : (
         <Button size="sm" icon="trendDown" onClick={markDown}>
@@ -3187,7 +3352,7 @@ export function Pricing() {
       <span className="bn-sr" role="status">
         {liveBusy ? 'Reading what is live at TCGplayer…' : ''}
       </span>
-    </p>
+    </div>
   )
   const ruleLine = readOnly ? readLine : (
     <p className="pricing-rule-line">
@@ -3313,12 +3478,14 @@ export function Pricing() {
   /* THE READ VIEW'S ONE FAILURE LINE: a held send first, then the press that failed, a file that was not written, and a read
      that failed. A failed press's Try Again repeats that press; a send that may have gone offers only a check. */
   const retryPress = shipTrouble?.press
+  const result = pressResult !== null && pressResult.stamp === stamp ? pressResult : null
+  const moved = result?.rows.some((row) => row.why === 'live_moved') === true
   const trouble =
     sendHeld && sendHold.failure.code === 'send_unknown' ? (
       <Refusal
         compact
         className="pricing-send-trouble"
-        title={<span id={troubleId}>{shipTroubleTitle('send_unknown')}</span>}
+        title={<span id={troubleId}>{stagedHeld ? HELD_STAGED : shipTroubleTitle('send_unknown')}</span>}
         code={sendHold.failure.code}
         detail={sendHold.failure.message}
       />
@@ -3356,6 +3523,10 @@ export function Pricing() {
       />
     ) : shipTrouble !== null ? (
       <FailureNotice compact className="pricing-send-trouble" failure={shipTrouble} title="Banchi could not read this batch." retryLabel="Try Again" onRetry={reload} />
+    ) : check.outcome !== null && readView ? (
+      <MarkdownCheckLine check={check} />
+    ) : result !== null ? (
+      <PressResultLine result={result} floor={sheet?.floor ?? cut} busy={liveBusy} onReadAgain={readAgain} />
     ) : null
 
   const bar =
@@ -3422,15 +3593,27 @@ export function Pricing() {
       </aside>
     ) : staleRead ? (
       <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send these prices">
-        <p className="pricing-bar-says">
-          {sheet?.at ? `This read was taken on an earlier day, ${absoluteDate(sheet.at)}. ` : 'This read has no date. '}
-          Read again to see what would change.
-        </p>
+        <div className="pricing-bar-says">
+          {readTrouble !== null ? (
+            `${readFailedTitle(readTrouble.code)} `
+          ) : (
+            <>
+              {sheet?.at ? `This read was taken on an earlier day, ${absoluteDate(sheet.at)}. ` : 'This read has no date. '}
+              Read again to see what would change.
+            </>
+          )}
+          {readTrouble === null ? null : <ServerSaid message={readTrouble.message} />}
+        </div>
         <div className="send-card">
           <div className="send-act">
             <Button variant="primary" size="lg" icon="refresh" className="send-press" busy={liveBusy} disabled={liveBusy} onClick={readAgain}>
               Read Again
             </Button>
+            {check.outcome === null ? null : (
+              <div className={markdownCheckClass(check.outcome)} role="status">
+                <MarkdownCheckEnd check={check} />
+              </div>
+            )}
           </div>
         </div>
       </aside>
@@ -3439,7 +3622,19 @@ export function Pricing() {
         {/* THE SAYS LINE AND EVERY FAILURE SHARE ONE RESERVED LINE, so the press below never moves (D313). */}
         <div className="pricing-says-slot">
           <p className="pricing-bar-says" data-off={trouble === null ? undefined : 'true'} aria-hidden={trouble === null ? undefined : true}>
-            {pushable.length === 0 ? 'Type a price on a listing to change it.' : `${pushable.length} new ${pushable.length === 1 ? 'price' : 'prices'} ready`}
+            {closed === 'published' ? (
+              liveBusy ? (
+                'Reading what is live at TCGplayer…'
+              ) : (
+                `These prices went live at ${clockTime(publishedAt as string)}. Your next price starts a new read.`
+              )
+            ) : closed === 'held' ? (
+              stagedHeld ? HELD_STAGED : shipTroubleTitle('send_unknown')
+            ) : pushable.length === 0 ? (
+              'Type a price on a listing to change it.'
+            ) : (
+              `${pushable.length} new ${pushable.length === 1 ? 'price' : 'prices'} ready`
+            )}
           </p>
           {trouble}
         </div>
@@ -3465,9 +3660,9 @@ export function Pricing() {
               variant="primary"
               size="lg"
               icon="send"
-              className="pricing-emit send-press"
+              className="pricing-emit send-press pricing-press-read"
               busy={push === 'sending'}
-              disabled={push !== 'idle' || pushable.length === 0 || sendHeld}
+              disabled={push !== 'idle' || pushable.length === 0 || closed !== null || sendHeld || moved}
               aria-describedby={sendHeld ? troubleId : undefined}
               onClick={() => {
                 setLinkHeld(wroteUpload)
@@ -3485,7 +3680,7 @@ export function Pricing() {
               icon="download"
               label="Download File"
               busy={push === 'writing'}
-              disabled={push !== 'idle' || pushable.length === 0}
+              disabled={push !== 'idle' || pushable.length === 0 || closed !== null}
               onClick={() => {
                 setLinkHeld(wroteUpload)
                 setPush('writing')
@@ -3516,13 +3711,11 @@ export function Pricing() {
           )}
         </SettingsTrouble>
       )}
-      {(work?.skipped ?? []).length === 0 ? null : (
-        <Notice tone="warn" compact title={`${(work?.skipped ?? []).length} ${(work?.skipped ?? []).length === 1 ? 'batch' : 'batches'} could not be read, and ${(work?.skipped ?? []).length === 1 ? 'is' : 'are'} left out of this list.`} />
-      )}
+      {(work?.skipped ?? []).length === 0 ? null : <SkippedNotice skipped={work?.skipped ?? []} runs={runs} />}
       {queued === 0 ? null : (
         <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review, and a send now leaves them out.`} />
       )}
-      {liveFailure === null ? null : liveExpired !== null ? (
+      {liveExpired === null ? null : (
         <SignInNotice
           signIn={signIn}
           title={LIVE_EXPIRED}
@@ -3534,8 +3727,6 @@ export function Pricing() {
             </Button>
           }
         />
-      ) : (
-        <Retry compact title="Banchi could not read what is live." code={liveFailure.code} detail={liveFailure.message} busy={liveBusy} onRetry={() => setLiveSettings(true)} />
       )}
     </>
   )
@@ -3545,7 +3736,7 @@ export function Pricing() {
      preset's note is said in the sheet that was pressed. So an empty slot would only be a band of
      nothing above the list. */
   const hasStatus =
-    (failure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null
+    (failure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveExpired !== null
 
   /* ------------------------------------------------------------------------ the empty states */
 
@@ -4714,7 +4905,18 @@ function LiveSheet({
         </Button>
       }
     >
-      <p className="pricing-sheet-says">Edits live listings. Deletes nothing.</p>
+      <div className="pricing-sheet-slot">
+        <p className="pricing-sheet-says" data-off={failure !== null && signInRefusal === null ? 'true' : undefined}>
+          Edits live listings. Deletes nothing.
+        </p>
+        {failure === null || signInRefusal !== null ? null : (
+          <div className="pricing-sheet-trouble" role="status">
+            <Icon name="alert" size={16} />
+            <b>{readFailedTitle(failure.code)}</b>
+            <ServerSaid message={failure.message} />
+          </div>
+        )}
+      </div>
       <div className="pricing-sheet-fields">
         <label className="bn-field">
           <span className="bn-field-label">Not sold in this many days</span>
@@ -4776,7 +4978,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />)}
+      {signInRefusal}
     </Sheet>
   )
 }

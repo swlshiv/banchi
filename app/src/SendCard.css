@@ -252,6 +252,13 @@
 .send-owed .bn-notice-title { display: block; margin-right: 0; }
 .send-owed .send-figure { text-align: end; }
 .send-owed .send-names .bn-btn { flex: none; }
+.send-owed .send-names .send-owed-why { grid-column: 1 / -1; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.send-owed-why > summary { cursor: pointer; }
+/* THE CHECK'S RESULT IN A PRESS ROW (`markdownResult.tsx`): its card list floats, and a result with every price live is not a warning. */
+.send-unread.send-moves .send-names { left: 0; right: 0; }
+.send-unread.send-check-ok > .bn-icon { color: var(--bn-ok); }
+.send-unread > .bn-icon-btn { flex: none; }
+.send-moves .send-names .send-more { display: block; color: var(--bn-ink); }
 /* The open list floats over the worklist (`.send-moves`), so the bar keeps its height. */
 .send-owed.send-moves .send-names { left: auto; width: min(36rem, 100%); }
 

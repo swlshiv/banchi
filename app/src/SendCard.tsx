@@ -39,6 +39,7 @@ import type { EmptySend, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendA
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
 import { emptySendTitle } from './standing'
 import { current as liveState, readIfUnanswered, refresh as refreshLive, useLiveCheck } from './liveCheck'
+import { MarkdownCheckEnd, markdownCheckClass, STAGED_WARNING, useMarkdownCheck } from './markdownResult'
 import './SendCard.css'
 
 /* The public demo refuses the send status by design, so it draws no box for a failed read of it. */
@@ -72,7 +73,11 @@ const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refus
 
 /** One sentence for why a press was refused, in owner words. The server's own text sits behind
  *  "What the server said" (D196, D269). */
-export function refusalTitle(code: string, data?: unknown, noAnswer = false): string {
+export function refusalTitle(code: string, data?: unknown, noAnswer = false, download = false): string {
+  /* A FILE WRITE IS NOT A SEND: its unknown answer says nothing went to TCGplayer. */
+  if (download && code !== UNCONFIRMED_SAVE_CODE && (noAnswer || code === 'send_unknown')) {
+    return 'The store did not confirm the file. Nothing was sent to TCGplayer.'
+  }
   /* AN EMPTY SEND'S TITLE STATES EVERY REASON IT HAD (R6-2), worded here from the figures the
      route sends, never from its sentence (D269): a card the guard trimmed is in the title. */
   const empty = (data as { empty?: EmptySend } | undefined)?.empty
@@ -114,6 +119,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
       return 'A quantity on this list could not be read, so nothing was sent.'
     case 'take_back_not_yet':
       return 'Not yet. Banchi checks TCGplayer first.'
+    case 'take_back_held':
+      return 'These copies are held. Press Refresh to check what is live, or sync orders.'
     case 'write_refused':
       return 'The file could not be written, so nothing was sent.'
     case 'runs_required':
@@ -143,6 +150,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
       return 'Your prices could not be saved, so nothing was sent.'
     default:
       /* The tcg_* codes come from the far side; any other unknown code does not blame it. */
+      if (download && !code.startsWith('tcg_')) return 'The file could not be written, and nothing was sent.'
       return code.startsWith('tcg_')
         ? 'TCGplayer did not take the send. Nothing is live, and the copies are back on the list.'
         : noAnswer
@@ -233,6 +241,7 @@ const NOTICE_TONE: Record<TakeOffView, 'warn' | 'ok' | 'danger' | 'info'> = {
   matches: 'ok',
   onway: 'info',
   nosession: 'warn',
+  unconfirmed: 'warn',
 }
 
 /** Every state of one sentence or press in one grid cell, only the current one visible, so the
@@ -368,6 +377,7 @@ function OwedTakeOffsLine({
               nosession: (
                 <>TCGplayer is not signed in, so {name} stays listed. Sign in, then press Refresh.</>
               ),
+              unconfirmed: <>TCGplayer did not confirm the take-off of {name}, so it may have gone.</>,
             }}
           />
         }
@@ -378,6 +388,7 @@ function OwedTakeOffsLine({
               states={{
                 offer: <span className="send-owed-press">{press(entry, 'Take It Off TCGplayer')}</span>,
                 failed: <span className="send-owed-press">{press(entry, 'Try again', true)}</span>,
+                unconfirmed: <span className="send-owed-press">{press(entry, 'Try again', true)}</span>,
               }}
             />
             {said}
@@ -446,6 +457,18 @@ function OwedTakeOffsLine({
               {view === 'sent' ? <Pill tone="ok">Taken off</Pill> : null}
               {view === 'matches' ? <Pill tone="ok">Already matches</Pill> : null}
               {view === 'onway' ? <Pill>On its way</Pill> : null}
+              {view === 'unconfirmed' ? (
+                <>
+                  <Pill tone="warn">Not confirmed</Pill>
+                  {press(entry, 'Try again', true)}
+                </>
+              ) : null}
+              {view === 'failed' && (answer?.failure?.message || entry.failure) ? (
+                <details className="send-owed-why">
+                  <summary>What the server said</summary>
+                  {answer?.failure?.message || entry.failure}
+                </details>
+              ) : null}
             </li>
           )
         })}
@@ -667,7 +690,7 @@ function ResendPrices({
             {onSend === undefined ? ' Check it in your list and send again.' : null}
           </>
         ) : (
-          `${rows.length} cards were left out. TCGplayer's prices moved.`
+          `${rows.length} cards were left out. TCGplayer's prices moved.${onSend === undefined ? ' Check them in your list and send again.' : ''}`
         )
       }
       action={
@@ -878,12 +901,10 @@ function foundLine(send: SendSummary): string {
   return parts.join(', ')
 }
 
-/** The upload TCGplayer never confirmed may still wait in its Staged list. SAID FOR AS LONG AS
- *  THE RECEIPT IS DRAWN, before the check and after it, beside Take back too (the round-2
+/** The upload TCGplayer never confirmed may still wait in its Staged list (`STAGED_WARNING`). SAID FOR AS
+ *  LONG AS THE RECEIPT IS DRAWN, before the check and after it, beside Take back too (the round-2
  *  review, F3): nothing here can see that upload leave Staged, and publishing it by hand after
  *  a take-back would list the same copies twice. */
-const STAGED_WARNING = 'The upload may still wait in TCGplayer’s Staged list. Do not publish it there.'
-
 function StagedWarning({ send }: { readonly send: SendSummary }) {
   if (!send.staged) return null
   return <p className="send-staged">{STAGED_WARNING}</p>
@@ -1120,6 +1141,7 @@ export function SendCard({
   readonly onSent: () => void
 }) {
   const live = useLiveCheck()
+  const check = useMarkdownCheck()
   const reloadOwed = owed.reload
   /* A LIVE CHECK THAT ENDS MAY HAVE SETTLED A TAKE-OFF: read the owed list again. */
   const wasChecking = useRef(false)
@@ -1188,7 +1210,8 @@ export function SendCard({
       setPhase('idle')
       setFailure(
         saveUnconfirmed()
-          ? { code: UNCONFIRMED_SAVE_CODE, message: 'Nothing was sent.', kind: 'refusal' }
+          ? /* NO MESSAGE: it would be drawn as the server's words, and the server said nothing. */
+            { code: UNCONFIRMED_SAVE_CODE, message: '', kind: 'refusal' }
           : { code: 'answers_not_saved', message: 'Your prices could not be saved. Fix the error above and press again.', kind: 'refusal' },
       )
       return
@@ -1381,7 +1404,8 @@ export function SendCard({
       onSent()
     } catch (err) {
       const failed = describeFailure(err)
-      setUndoFailure({ title: failed.code === 'take_back_not_yet' ? refusalTitle(failed.code) : 'Banchi could not take these copies back.', failure: failed })
+      const titled = failed.code === 'take_back_not_yet' || failed.code === 'take_back_held'
+      setUndoFailure({ title: titled ? refusalTitle(failed.code) : 'Banchi could not take these copies back.', failure: failed })
     } finally {
       setTakingBack(false)
       void refreshLive()
@@ -1485,7 +1509,7 @@ export function SendCard({
         </Button>
         {/* ALWAYS MOUNTED, empty until a read fails, so its place is decided before any failure (D313). */}
         {IS_DEMO ? null : (
-          <div className="send-unread" role="status">
+          <div className={unread ? 'send-unread' : markdownCheckClass(check.outcome)} role="status">
             {unread ? (
               <>
                 <Icon name="alert" size={16} />
@@ -1496,7 +1520,9 @@ export function SendCard({
                   Try Again
                 </Button>
               </>
-            ) : null}
+            ) : (
+              <MarkdownCheckEnd check={check} />
+            )}
           </div>
         )}
       </div>
@@ -1567,7 +1593,7 @@ export function SendCard({
         <Retry
           compact
           className="send-failure"
-          title={refusalTitle(failure.code, failure.data, failure.noAnswer)}
+          title={refusalTitle(failure.code, failure.data, failure.noAnswer, intent === 'download')}
           code={failure.code}
           detail={failure.message}
           busy={busy}
@@ -1575,7 +1601,7 @@ export function SendCard({
           onRetry={() => press(intent, only)}
         />
       ) : (
-        <Refusal compact className="send-failure" title={refusalTitle(failure.code, failure.data, failure.noAnswer)} code={failure.code} detail={failure.message} />
+        <Refusal compact className="send-failure" title={refusalTitle(failure.code, failure.data, failure.noAnswer, intent === 'download')} code={failure.code} detail={failure.message} />
       )}
 
       {undoFailure === null ? null : (

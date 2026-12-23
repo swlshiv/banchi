@@ -4420,9 +4420,8 @@ export type MarkdownAsk = {
  *  none. */
 export type MarkdownAnswer = {
   ok: boolean
-  /** WHETHER `import.csv` IS ACTUALLY THERE, not whether a write was asked for. `apply` exits 0
-   *  with nothing written when every row was refused — one unreadable price does it — so the
-   *  route answers by looking at the directory. */
+  /** WHETHER THIS RUN WROTE `import.csv`, never whether a write was asked for or a file is there:
+   *  `apply` exits 0 with nothing written when every row was refused. */
   wrote: boolean
   exit_code: number
   console: string
@@ -4431,6 +4430,12 @@ export type MarkdownAnswer = {
    *  subprocess, which `emit` never does, so a screen that did not adopt this would have its
    *  operator's next keystroke refused `corpus_moved` for a write it just made itself. */
   revision?: string
+  /** On an apply: each row the file refused, and why. `kept` is the answer a `priced_after` row keeps. */
+  refused?: { sku: string; name: string; why: string; kept?: string | null }[]
+  /** On an apply: nothing was written because the read's prices are live or held. */
+  closed?: 'published' | 'held' | null
+  /** On a read: why it failed, `read_failed`, `not_live_export` or `nothing_live`. */
+  code?: string | null
 }
 
 /** What a push into TCGplayer's STAGED inventory reported back.
@@ -4452,6 +4457,8 @@ export type MarkdownPush = {
     messages: string[]
     pushed_at?: string
     published_at?: string | null
+    /** Set while TCGplayer has not said whether these went live. */
+    unknown?: { resolved?: string; staged?: boolean } | null
   }
   stamp: string
 }
@@ -4470,8 +4477,12 @@ export type MarkdownPublish = {
     pushed_at?: string
     published_at: string
     result?: unknown
+    /** When the check after the wait reads these prices. */
+    check_after?: string | null
   }
   stamp: string
+  /** The rows the send left out, each with why (`sendguard.PriceNote`). */
+  left?: { sku: string; name: string; why: string; live?: string | null; shown?: string | null }[]
 }
 
 /** What one live-export fetch brought back (D104).
@@ -4931,6 +4942,18 @@ export type SendsStatus = {
   /** Each mark-down's own word, by stamp: a mark-down writes no receipt, so `sends` never holds it.
    *  A stamp absent from it sent nothing. */
   markdowns?: Record<string, 'sending' | 'unknown' | 'live' | 'not_live'>
+  /** What the check after the wait found of each mark-down not yet dismissed, newest first. */
+  markdown_outcomes?: MarkdownOutcome[]
+}
+
+/** One mark-down the check after the wait has read. `unchanged` names each card whose price TCGplayer does not
+ *  show, with the live price it does. `staged`: the upload may still wait in TCGplayer's Staged list. */
+export type MarkdownOutcome = {
+  stamp: string
+  state: 'live' | 'not_live'
+  unchanged: { sku: string; name: string; live: string | null }[]
+  staged: boolean
+  at?: string
 }
 
 /** A live send record the server cannot read. Only its indexed facts survive. */
