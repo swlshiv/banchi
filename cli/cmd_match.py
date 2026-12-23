@@ -358,6 +358,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
             # THE INTENT, BEFORE THE LOCK: these keys are the run's, and it is not joined until its
             # record is written. A kill after the store write leaves a run the next worker finishes.
             run.set(selection={"keys": session.keys + adopted}, joined=False)
+            cmd_prices.start_prices_file()  # before the store write: see the helper
         with store.write() as writable:
             if resolved is not None and (
                 any(_stamp(p) != stamps[p] for p in paths.values())

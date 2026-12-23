@@ -813,6 +813,7 @@ def run(args, say) -> int:
             full_exports[path] = tcgcsv.read_export(path)
             path_source[path] = game_join.source
 
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     with store.write() as writable:
         added_main, added_parked, released, moved_live, kept_live = apply_join(
             writable, resolved, {p: e.rows for p, e in full_exports.items()}, path_source

@@ -1741,6 +1741,7 @@ def _write_and_send(
         # directory is its scratch and goes with it; no receipt is left for a press that sent
         # nothing.
         shutil.rmtree(directory, ignore_errors=True)
+        pipeline_routes._refuse_lost_prices()  # by its own name, never "the file was not written"
         # A PRESS WHOSE ONLY PRICES MOVED AT TCGPLAYER COUNTED NOTHING: `emit` left those cards out
         # (`live_moved`), so the refusal names them and carries them as data for the resend offer.
         moved_live = [

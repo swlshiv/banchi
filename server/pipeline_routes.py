@@ -6433,7 +6433,7 @@ def do_pricing_corpus() -> dict:
     facts, two routes, and the screen holds them apart the same way.
     """
     _refuse_lost_prices()
-    book = corpus.Corpus.read()
+    book = _read_corpus()
     return {
         "corpus": book.to_payload(),
         "path": str(files.prices_path()),
@@ -6444,16 +6444,31 @@ def do_pricing_corpus() -> dict:
     }
 
 
+def _read_corpus() -> corpus.Corpus:
+    """The corpus, or a refusal that says it cannot be read: a damaged file is no fault of the server's."""
+    try:
+        return corpus.Corpus.read()
+    except decisions.MalformedDecisions as said:
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "corpus_unreadable", str(said)) from None
+    except ValueError:
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
+        ) from None
+
+
 def _refuse_lost_prices() -> None:
-    """The refusal `join` and `emit` give, at the pricing screen's read and its two writers: an empty
-    screen would show no card held, and a save would make a new file that ends the refusal."""
+    """The refusal `join` and `emit` give, at the pricing screen's read and its writers: an empty
+    screen would show no card held, and a write would make a new file that ends the refusal."""
     if lost := cmd_prices.lost_prices():
         raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_lost", lost)
 
 
 def _kept_clears(book: Optional[corpus.Corpus] = None) -> List[dict]:
-    """Every kept clear with something to put back, oldest first. One whose every answer is still in
-    the file, as kept, was never removed: a kill landed between the two writes."""
+    """Every kept clear with something to put back, oldest first.
+
+    ONE ROW STILL IN THE FILE AS KEPT MEANS THE CLEAR NEVER RAN: a kill landed between its two
+    writes, and the removal is one write, all rows or none. One whose every SKU has an answer has
+    nothing to put back, since a restore fills only a SKU with none."""
     clears = corpus.read_clears()
     if not clears:
         return clears
@@ -6465,7 +6480,8 @@ def _kept_clears(book: Optional[corpus.Corpus] = None) -> List[dict]:
     return [
         stored
         for stored in clears
-        if not stored["cleared"].items() <= corpus.kept_rows(book, stored["cleared"]).items()
+        if not corpus.never_removed(stored["cleared"], corpus.kept_rows(book, stored["cleared"]))
+        and not all(sku in book.answers for sku in stored["cleared"])
     ]
 
 
@@ -6790,22 +6806,14 @@ def do_pricing_clear(payload: dict) -> dict:
     # waiting for another writer's lock — a check made before the wait reads a revision that
     # goes stale the instant it waits, and would pass right past the writer this is guarding
     # against.
+    _refuse_lost_prices()
     with files.exclusive(files.inventory_dir()):
         _clear_revision_guard(payload)
-        try:
-            book = corpus.Corpus.read()
-        except decisions.MalformedDecisions as said:
-            # A CORPUS THIS PARSER CANNOT READ IS A REFUSAL HERE, WHERE `PUT /pricing` LETS THE
-            # WRITE THROUGH. That route REPLACES the document, so an unreadable one is what is
-            # being fixed; this one reads the document to decide what to destroy inside it, and
-            # deciding that against a file nothing could parse is the one thing it must not do.
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", str(said)
-            ) from None
-        except ValueError:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
-            ) from None
+        # A CORPUS THIS PARSER CANNOT READ IS A REFUSAL HERE, WHERE `PUT /pricing` LETS THE
+        # WRITE THROUGH. That route REPLACES the document, so an unreadable one is what is
+        # being fixed; this one reads the document to decide what to destroy inside it, and
+        # deciding that against a file nothing could parse is the one thing it must not do.
+        book = _read_corpus()
 
         plan = corpus.clearable(
             book, now=master.now(), skus=scope, older_than_days=window
@@ -6950,16 +6958,7 @@ def do_pricing_restore(payload: dict) -> dict:
             if _clear_built_on(stored):
                 _refuse_built_on(stored)
 
-        try:
-            book = corpus.Corpus.read()
-        except decisions.MalformedDecisions as said:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", str(said)
-            ) from None
-        except ValueError:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
-            ) from None
+        book = _read_corpus()
 
         # A NEWER KEPT CLEAR THAT TOOK THE SAME SKU HOLDS THE LATER ANSWER ("until it's built
         # on"). Clear A took 5.00, the owner typed 6.00, clear B took 6.00: restoring A first must

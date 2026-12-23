@@ -43,30 +43,46 @@ def lost_prices() -> Optional[str]:
     `Corpus.read` answers an empty corpus for a missing file, which is right for a new store and
     releases every held card in any other. ASK BEFORE EVERY WRITE OF THE FILE, since a new one
     ends this refusal, and before a command's own store write, since a join changes the answer.
+    A join then calls `start_prices_file` before that write.
 
     It names no `make restore`: that rolls the store back, and only brings the file back where
     the backup holds one.
     """
     if files.prices_path().is_file() or not _priced_before(Store()):
         return None
+    # THE WAY OUT COMES FIRST: a run panel draws one line of this and cuts off the rest.
     return (
-        f"{corpus.FILENAME} is missing, and this store has priced cards before, so every held "
-        "card would go out at the default price. Restore that file from a copy of it, or accept "
-        f"the default price settings with {ACCEPT_DEFAULTS}. Nothing was written."
+        f"{corpus.FILENAME} is missing. Restore that file from a copy of it, or accept the "
+        f"default price settings with {ACCEPT_DEFAULTS}. Nothing was written: this store has "
+        "priced cards before, so every held card would go out at the default price."
     )
+
+
+def start_prices_file() -> None:
+    """Write a `prices.json` of default settings where there is none, never over one.
+
+    A JOIN CALLS IT BEFORE ITS STORE WRITE, after `lost_prices` answered None. The store write is
+    what makes a new store one that has priced before, so a crash or a full disk after it must
+    find a file. It reads no corpus. It takes the corpus lock, so never call it inside a
+    `Store.write`.
+    """
+    with files.exclusive(files.inventory_dir()):
+        if not files.prices_path().is_file():
+            corpus.Corpus().write()
 
 
 def _priced_before(store: Store) -> bool:
     """A posted price, copies sent or staged, or a card a join matched.
 
     A listing alone is not one: reading what is live records TCGplayer's own listings, which a
-    new seller does before the first join.
+    new seller does before the first join. A card a person named is not one either: an answer
+    in Review binds a SKU before any join has run.
     """
     if store.postings_count():
         return True
     inventory = store.read().inventory
     return any(entry.pushed or entry.staged for entry in inventory.listings.values()) or any(
-        card.sku for card in inventory.cards.values()
+        card.sku and card.bound_by == "join" for card in inventory.cards.values()
     )
 
 
@@ -74,15 +90,14 @@ def _defaults(args, say) -> int:
     """Write a `prices.json` of default settings where there is none. Never over a file, damaged
     or not: that would drop the holds it carries."""
     target = files.prices_path()
-    with files.exclusive(files.inventory_dir()):
-        if target.is_file():
-            say(f"{target} is already there, so nothing was written.")
-            return 1
-        if not args.write:
-            say(f"would write      {target} with default price settings: no held cards and no "
-                f"typed prices. Re-run with --write.")
-            return 0
-        corpus.Corpus().write()
+    if target.is_file():
+        say(f"{target} is already there, so nothing was written.")
+        return 1
+    if not args.write:
+        say(f"would write      {target} with default price settings: no held cards and no "
+            f"typed prices. Re-run with --write.")
+        return 0
+    start_prices_file()
     say(f"written          {target}")
     say("                 default price settings. No card is held and no price is typed.")
     return 0

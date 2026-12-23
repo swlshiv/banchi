@@ -505,12 +505,18 @@ def kept_rows(book: "Corpus", skus: Iterable[str]) -> dict:
     }
 
 
+def never_removed(cleared: dict, present: dict) -> bool:
+    """Whether any row of a kept clear is still in `present` exactly as kept. A clear removes all
+    its rows in one write, so one such row means that write never happened."""
+    return any(sku in present and present[sku] == row for sku, row in cleared.items())
+
+
 def write_last_clear(cleared: dict, at: int) -> str:
     """Keep the answers a clear removed, verbatim, and the unix second it removed them, beside
     every clear kept before it. Returns the new clear's id.
 
-    An older one holding only rows this one holds, as they are, was never removed (a kill landed
-    between the two writes), so this one replaces it.
+    An older one holding a row this one holds, as it is, was never removed (a kill landed between
+    the two writes), so this one replaces it.
 
     `at` is on the posted-price clock (`store/postings.py`), because a send is what builds
     on a clear, and the two stamps must compare.
@@ -521,7 +527,7 @@ def write_last_clear(cleared: dict, at: int) -> str:
     while ident in taken:
         n += 1
         ident = f"{int(at)}-{n}"
-    clears = [row for row in clears if not row["cleared"].items() <= cleared.items()]
+    clears = [row for row in clears if not never_removed(row["cleared"], cleared)]
     clears.append({"id": ident, "at": int(at), "cleared": dict(cleared)})
     _write_clears(clears)
     return ident
