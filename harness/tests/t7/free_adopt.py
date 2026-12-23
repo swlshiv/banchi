@@ -62,10 +62,10 @@ def _jpeg() -> bytes:
     return out.getvalue()
 
 
-def _shoot(said: dict, hint: str = "SV09", game: str = "pokemon") -> str:
+def _shoot(said: dict, hint: str = "SV09", game: str = "pokemon", **claims) -> str:
     """One captured Pokemon card hinted to `hint`, through the real route. Returns its key."""
     before = set(Store().read().inventory.cards)
-    body = capture_payload(3, capture_id=f"adopt-{next(_N)}", game=game, set_hint=hint)
+    body = capture_payload(3, capture_id=f"adopt-{next(_N)}", game=game, set_hint=hint, **claims)
     body["image"] = base64.b64encode(_jpeg()).decode("ascii")
     capture_server.do_capture(body)
     return next(iter(set(Store().read().inventory.cards) - before))
@@ -479,6 +479,92 @@ def check_lock_hold_cold_session(checks: Checks) -> None:
         checks.equal(under, [], f"1. no export parse or catalog walk runs inside the lock (longest hold {max(holds) * 1000:.0f} ms)")
 
 
+def _edited_mid_read(checks: Checks, label: str, claims: dict, *, accepted: bool) -> None:
+    """A claims edit through the real route while the reader holds the card (inside `match.read`)."""
+    with isolated_home():
+        a, b = _shoot(ARTICUNO), _shoot(ARTICUNO)
+        _seed_export()
+        box, index = map(int, a.split("/"))
+        asked = []  # what the reader was told of card `a`, one entry per read of it
+
+        def read(requests, _index=None, *_a, **_k):
+            mine = [r for r in requests if r.key == a]
+            asked.extend((r.set_hint, r.rarity_claim, r.game) for r in mine)
+            first = bool(mine) and len(asked) == 1
+            if first:
+                capture_server.do_put_card(box, index, dict(claims, cid=engine_sweep.cid_at(box, index)))
+            taken = {b: ARTICUNO, **({a: ARTICUNO} if first and accepted else {})}
+            return _results((a, b), taken)(requests)
+
+        _sweep(read)
+        card = Store().read().inventory.cards[a]
+        now = (card.set_hint, card.rarity_claim, card.game)
+        checks.equal(card.state, master.CAPTURED, f"{label}: the answer read under the old claims is not put on the card")
+        checks.ok(len(asked) > 1 and asked[-1] == now, f"{label}: the card is read again, under the claims as they now stand",
+                  f"reads of the card: {asked!r}, its claims now: {now!r}")
+        checks.equal(_card(b)[0], master.IDENTIFIED, f"control, {label}: the card nobody edited is identified")
+
+
+def check_edited_during_read(checks: Checks) -> None:
+    checks.note("")
+    checks.note("EDITED MID-READ: an answer read under claims that changed since is thrown away, and the card read again")
+    for label, claims in (
+        ("set hint", {"set_hint": "SV10"}),
+        ("rarity claim", {"rarity_claim": ["Common"]}),
+        ("game", {"game": "riftbound"}),
+    ):
+        _edited_mid_read(checks, f"{label}, old answer accepted", claims, accepted=True)
+    _edited_mid_read(checks, "set hint, old answer not accepted", {"set_hint": "SV10"}, accepted=False)
+
+
+def check_free_match_against_claim_goes_to_review(checks: Checks) -> None:
+    """A free match is one signal: its name and number are copied from one catalog row. The export's
+    Articuno 161/159 is an Illustration Rare."""
+    mismatch = "rarity_claim_mismatch"
+    checks.note("")
+    checks.note("FREE MATCH AGAINST THE CLAIM: a contradicting rarity claim sends the card to Review, not to a listing")
+
+    def left(key: str) -> tuple:
+        return Store().read().inventory.cards[key].sku, _review((key,))
+
+    with isolated_home():
+        wrong = _shoot(ARTICUNO, rarity_claim=["Common"])
+        right = _shoot(ARTICUNO, rarity_claim=["Illustration Rare"])
+        export = _seed_export()
+        _sweep(_results((wrong, right), {wrong: ARTICUNO, right: ARTICUNO}))
+        checks.equal(left(wrong), (None, [(wrong, mismatch)]), "1. the reader's match against a Common claim is queued for Review and bound to nothing")
+        _join([wrong], export)
+        checks.equal(left(wrong), (None, [(wrong, mismatch)]), "1. and a later join keeps it that way")
+        checks.ok(left(right)[0] is not None and left(right)[1] == [], "control: a claim that agrees lets the match bind with no question")
+
+    with isolated_home():
+        wrong = _shoot(ARTICUNO, rarity_claim=["Common"])
+        export = _seed_export()
+        _press([wrong], {wrong: ARTICUNO}, ARTICUNO)
+        _join([wrong], export)
+        checks.equal(left(wrong), (None, [(wrong, mismatch)]), "2. a free match made by a press is held for Review the same way")
+
+    with isolated_home():
+        paid = _shoot(ARTICUNO, rarity_claim=["Common"])
+        export = _seed_export()
+        with Store().write() as snap:
+            snap.cache.put(paid, dict(ARTICUNO), "sha-paid", "fp", engine=HAIKU)
+            snap.inventory.record_identification(paid, name="Articuno", number="161", printed_total="159", confidence="high", run=None)
+        _join([paid], export)
+        checks.ok(left(paid)[0] is not None and left(paid)[1] == [], "control: a paid read whose own name agrees still releases the claim")
+
+    with isolated_home():
+        bound = _shoot(ARTICUNO)
+        export = _seed_export()
+        _sweep(_results((bound,), {bound: ARTICUNO}))
+        sku = left(bound)[0]
+        box, index = map(int, bound.split("/"))
+        capture_server.do_put_card(box, index, {"rarity_claim": ["Common"], "cid": engine_sweep.cid_at(box, index)})
+        _join([bound], export)
+        checks.ok(sku is not None and left(bound) == (sku, []), "3. a card already bound keeps its product and is not asked about again",
+                  f"was {sku!r}, now {left(bound)!r}")
+
+
 def check_moved_between_prep_and_lock(checks: Checks) -> None:
     checks.note("")
     checks.note("PREP TO LOCK — a card or an export that moved is not adopted on stale prep")
@@ -616,6 +702,20 @@ def check_adoption_export_gate(checks: Checks) -> None:
         checks.ok(not any((run / "pricing.json").exists() for run in runs), "2. and that run writes no pricing.json")
         reads = {r.at for r in Store().read().readings.entries.values()}
         checks.equal(reads, set(), "2. and the reader writes no market reading")
+    with isolated_home():
+        from server import pipeline_routes
+
+        a = _shoot(ARTICUNO)
+        answer = _results((a,), {a: ARTICUNO})
+        chunks = _sweep(answer)  # no export covers the card: the answer is banked and the card stays captured
+        counted = pipeline_routes.do_pipeline_match_sweep(a)
+        checks.equal(_card(a)[0], master.CAPTURED, "5. (precondition) with no covering export the card stays captured")
+        checks.equal((counted["matched_here"], counted["matched_keys"]), (0, []), "5. a card that is not identified is not counted as matched free")
+        checks.equal((chunks, _sweep(answer) <= 1), (1, True), "5. with still no export the worker ends: it does not take the card again and again")
+        _seed_export()
+        _sweep(answer)
+        checks.equal(_card(a)[0], master.IDENTIFIED, "5. once an export covers it, the reader identifies the card with no press")
+        checks.equal(pipeline_routes.do_pipeline_match_sweep(a)["matched_keys"], [a], "5. and then counts it as matched free")
     with isolated_home():
         a = _shoot(ARTICUNO)
         _seed_export(set_ids=(101,))  # a narrower scope than the whole category
@@ -879,6 +979,8 @@ CHECKS = (
     check_removed_run_stays_gone,
     check_lock_hold_cold_session,
     check_moved_between_prep_and_lock,
+    check_edited_during_read,
+    check_free_match_against_claim_goes_to_review,
     check_one_run_across_restarts,
     check_join_record_recovery,
 )

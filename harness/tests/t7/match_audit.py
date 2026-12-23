@@ -215,6 +215,28 @@ def check_match_audit_edges(checks: Checks) -> None:
         checks.ok(retired not in entries and moved not in entries, "5. and never queued")
 
 
+def check_match_audit_entry_outlives_join(checks: Checks) -> None:
+    checks.note("")
+    checks.note("MATCH AUDIT AND THE JOIN: the warning stays in Review until a person answers it")
+    with isolated_home():
+        warned, stale = fa._shoot(fa.ARTICUNO), fa._shoot(fa.ARTICUNO)
+        export = fa._seed_export()
+        fa._sweep(fa._results((warned, stale), {warned: fa.ARTICUNO, stale: fa.ARTICUNO}))
+        checks.ok(all(Store().read().inventory.cards[k].sku for k in (warned, stale)), "(precondition) both cards are filed with a SKU")
+        _audit(["--write"], {warned: DEATH, stale: fa.ARTICUNO})
+        with Store().write() as snap:  # a question the join itself asks, which this join no longer has
+            card = snap.inventory.cards[stale]
+            snap.review.upsert(QueueEntry(
+                position=stale, box=card.box, index=card.index, label="seeded", photo="p.jpg",
+                read={"name": "Articuno", "number": "161"}, confidence="low", reason="name_disputed", market=None, candidates=[],
+            ))
+        checks.equal(fa._review((warned, stale)), sorted([(warned, REASON), (stale, "name_disputed")]), "(precondition) both are in Review")
+        fa._join([warned, stale], export)
+        fa._join([warned, stale], export)
+        checks.equal(fa._review((warned,)), [(warned, REASON)], "the audit's warning is still in Review after the run is joined again")
+        checks.equal(fa._review((stale,)), [], "control: a join question the join no longer asks is released")
+
+
 def _pick(name, number, total="219"):
     return {"name": name, "number": number, "printed_total": total, "finish": "unknown", "confidence": "high"}
 
@@ -257,4 +279,4 @@ def check_match_audit_sku(checks: Checks) -> None:
             checks.equal("disagree" in _line(lines, keys[name]), case[4], f"SKU. {name}: {'disagrees' if case[4] else 'agrees'}")
 
 
-CHECKS = (check_match_audit, check_match_audit_edges, check_match_audit_sku)
+CHECKS = (check_match_audit, check_match_audit_edges, check_match_audit_sku, check_match_audit_entry_outlives_join)
