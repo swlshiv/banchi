@@ -962,6 +962,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
 /* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. */
 .orders-unread ul { list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
+/* A refused press under the Add Orders presses keeps the sheet's gap between groups. */
+.orders-store-sheet .orders-paste + .bn-notice { margin-top: var(--bn-5); }
 
 /* ---- the empty ledger ----------------------------------------------------------- */
 .orders-empty { display: flex; flex-direction: column; }
@@ -1058,6 +1060,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   font-variant-numeric: tabular-nums;
 }
 .orders-receipt-more { margin-top: var(--bn-3); }
+/* The box of orders not stored hangs with the lines above it. */
+.orders-receipt .orders-unread { margin: var(--bn-1) 0 0 calc(15px + var(--bn-2)); }
 
 /* Under the empty ledger the receipt sits inside the panel, so it drops its own ground. */
 .orders-empty-receipt { padding: 0 var(--bn-6) var(--bn-5); }
@@ -1073,6 +1077,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   .orders-receipt { padding: var(--bn-4); }
   .orders-receipt-line,
   .orders-receipt-more { padding-left: 0; }
+  .orders-receipt .orders-unread { margin-left: 0; }
   .orders-receipt-line { display: flex; flex-direction: column; gap: var(--bn-0-5); }
   .orders-receipt-clause + .orders-receipt-clause::before { content: none; }
   .orders-empty-receipt { padding: 0 var(--bn-4) var(--bn-4); }

@@ -14950,7 +14950,7 @@ def do_order_fetch(payload: dict) -> dict:
             -> {range, total, by_status: [{status, count, known}], writes_nothing: true}
         {"statuses": [...] | "all_statuses": true, "skip_known"?, "range"?}
             -> {orders: [...], matched, skipped_known, detailed, remaining, names: [...],
-                unread: [{source, number, reason, held}]}
+                unread: [{source, number, reason, held, remedy?}]}
 
     The preview walks the search pages — one request per 25 orders, NO detail call — and
     counts the window by the status STRING the wire returned, verbatim; `known` beside each is
@@ -14979,7 +14979,7 @@ def do_order_fetch(payload: dict) -> dict:
     on `orders[]` and an ordinary `POST /orders/ingest` writes it, the same as `status` or
     `placed_at`. The steady-state press — nothing changed, everything already named —
     answers `names: []`, which is what makes looping this body safe to repeat: a press that
-    changed nothing costs one round of search pages and writes nothing anywhere.
+    changed nothing costs one round of search pages and writes at most the time of the sync.
 
     `orders` IS STILL EXACTLY WHAT `POST /orders/ingest` ACCEPTS. The client forwards that
     array and nothing else — `ingestOrders(found.orders)` — so the counts beside it reach no
@@ -15138,6 +15138,7 @@ def do_order_fetch(payload: dict) -> dict:
                 "number": entry["orderNumber"],
                 "reason": entry["reason"],
                 "held": str(entry["orderNumber"]).strip().casefold() in known,
+                **({"remedy": entry["remedy"]} if "remedy" in entry else {}),
             }
             for entry in result.unread
         ],
@@ -15149,9 +15150,8 @@ def do_order_names(payload: dict) -> dict:
     holds. FREE, and it creates nothing (D193).
 
     THIS IS NOT `/orders/ingest` WIDENED, AND THE CHOICE IS NAMED RATHER THAN DEFAULTED TO.
-    `POST /orders/fetch`'s own docstring calls itself `writes_nothing` in three places this
-    file's own audit reads, and widening it to write would make that claim false for the one
-    caller that happened to send `names`. `/orders/ingest` was the other candidate and its
+    `POST /orders/fetch` stores no order and no name (the one thing it may write is the time of
+    a sync), and writing names there would change that. `/orders/ingest` was the other candidate and its
     `lines_required` refusal is load-bearing — an order with no lines is refused as nothing
     a picker can act on — so a names-only payload would either have to fabricate lines or
     carry a body shape `_ingest_record` was never asked to read. A third, narrow route

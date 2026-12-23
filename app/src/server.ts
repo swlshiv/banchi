@@ -4364,8 +4364,8 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
  * FREE, AND IT IS NOT THE MONEY GATE. `POST /pipeline/identify` is still the one route in
  * this product that can cause a charge. This is a read against
  * `order-management-api.tcgplayer.com` with the session cookie already in `.env` — the same
- * account session `fetchExport` uses one host over — and it stores no order. It may write only
- * the time of a sync that brought no order.
+ * account session `fetchExport` uses one host over — and it stores no order. It writes nothing but
+ * the time of a complete check that brought no order (`_note_order_sync`).
  *
  * IT ANSWERS EXACTLY WHAT `ingestOrders` TAKES, so the result's `orders` array is sent on
  * unaltered. That is the shape's whole purpose: no adapter between the two, and the fetch
