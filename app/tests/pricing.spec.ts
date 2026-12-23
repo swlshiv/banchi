@@ -9613,10 +9613,10 @@ test('reread follow-on: one of two accepted take-offs keeps its answer once the 
   expect(shown.join(' '), 'the accepted answer for Thievul is gone once the owed list is read again without it').toContain('TCGplayer accepted: 2 copies')
 })
 
-/* THE REFUSAL ANSWER THROUGH THE OWED RE-READ. A 5xx may have committed (D73), so the owed list is read again after it. An answer stands
+/* THE UNCONFIRMED ANSWER THROUGH THE OWED RE-READ. A 5xx may have committed (D73), so the owed list is read again after it. An answer stands
    only while the list still lists its entry: a re-read that drops the entry says TCGplayer no longer owes it, so the line that says
-   "nothing went live" and the head's count of its copies must not stay. Each case answers the press with a 5xx, then the owed read. */
-test('reread follow-on: a lone 5xx take-off the owed read drops shows no refusal line and no Try again', async ({ page }) => {
+   the take-off was not confirmed and the head's count of its copies must not stay. Each case answers the press with a 5xx, then the owed read. */
+test('reread follow-on: a lone 5xx take-off the owed read drops shows no unconfirmed line and no Try again', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const owedRead = gate()
   const wire = await open(page, { takeOffsOwed: [THIEVUL], takeOffsOwedAfterPress: [], takeOff: () => TAKE_OFF_5XX, onOwedAfterPress: owedRead.open })
@@ -9630,8 +9630,8 @@ test('reread follow-on: a lone 5xx take-off the owed read drops shows no refusal
   }).toBe(true)
   await expect(page.getByText(AS_OF), 'the header is read again once the owed list has been read').not.toHaveText(headerBefore ?? '')
   await expect(
-    page.locator(OWED_SHOWN).filter({ hasText: 'did not take Thievul off' }),
-    'the owed read dropped Thievul, so the line must not still say TCGplayer did not take it off',
+    page.locator(OWED_SHOWN).filter({ hasText: 'did not confirm the take-off of Thievul' }),
+    'the owed read dropped Thievul, so the line must not still say its take-off was not confirmed',
   ).toHaveCount(0)
   await expect(page.locator('.send-owed').getByRole('button', { name: 'Try again' }), 'the owed read dropped Thievul, so no Try again is offered for it').toHaveCount(0)
 })
@@ -9660,7 +9660,7 @@ test('reread follow-on: one of two 5xx take-offs the owed read drops is not coun
   ).toContainText('TCGplayer still lists 1 copy')
 })
 
-test('reread follow-on: a 5xx take-off the owed read still lists keeps its refusal line and Try again', async ({ page }) => {
+test('reread follow-on: a 5xx take-off the owed read still lists keeps its unconfirmed line and Try again', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const owedRead = gate()
   const wire = await open(page, { takeOffsOwed: [THIEVUL], takeOffsOwedAfterPress: [THIEVUL], takeOff: () => TAKE_OFF_5XX, onOwedAfterPress: owedRead.open })
@@ -9673,8 +9673,8 @@ test('reread follow-on: a 5xx take-off the owed read still lists keeps its refus
   }).toBe(true)
   await expect(page.getByText(AS_OF), 'the header is read again once the owed list has been read').not.toHaveText(headerBefore ?? '')
   await expect(
-    page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer did not take Thievul off, so nothing went live.' }),
-    'the owed read still lists Thievul, so the refusal line stands',
+    page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer did not confirm the take-off of Thievul, so it may have gone.' }),
+    'a 5xx may have written and the owed read still lists Thievul, so the unconfirmed line stands',
   ).toHaveCount(1)
   await expect(page.locator('.send-owed').getByRole('button', { name: 'Try again' }), 'the owed read still lists Thievul, so its Try again stands').toBeVisible()
 })
