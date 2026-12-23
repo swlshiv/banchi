@@ -2181,6 +2181,11 @@ def _run(args, say) -> int:
     # reads it first so a `--run <name>` selection term no longer has to open that file to
     # learn a run's own keys.
     # A resume keeps the first send's record: it names the cards this run is over.
+    # Written with the pruned `unconfirmed` below, so an early return cannot lose a send that may be billed.
+    # `--force-resubmit` drops every unconfirmed place to send it again, and the first send may be billed.
+    billed_before = set(run_dir.manifest.get("may_be_billed") or []) | settled_unsure
+    if args.force_resubmit:
+        billed_before |= set(prior.get("unconfirmed") or [])
     free_answers: Dict[int, batch.Outcome] = {}
     # Each card's place as the claim names it, taken before a resume renames it to the place it was sent as.
     claimed_as = {id(item): item.key for item in items}
@@ -2189,6 +2194,7 @@ def _run(args, say) -> int:
             submitted=sorted(item.key for item in to_send + unsure_items),
             sent_cards={item.key: _send_record(item) for item in to_send + unsure_items},
             unconfirmed=sorted(unconfirmed),
+            may_be_billed=sorted(billed_before),
             retried={},
             batches_before=len(run_dir.batch_ids),
             not_sent=[],
@@ -2196,7 +2202,7 @@ def _run(args, say) -> int:
         )
         _set_open_counts(run_dir)
     else:
-        run_dir.set(unconfirmed=sorted(unconfirmed))
+        run_dir.set(unconfirmed=sorted(unconfirmed), may_be_billed=sorted(billed_before))
         mine = {id(i) for i in own.values()}
         others = [i for i in items if i.stage == STAGE_PENDING and id(i) not in mine]
         for item in others:
@@ -2844,7 +2850,7 @@ def _run(args, say) -> int:
                 released_keys = len(freed.keys)
 
     # A send with no reply stays on the record after its card stops being held: it may be billed.
-    billed = set(run_dir.manifest.get("may_be_billed") or []) | settled_unsure | (unconfirmed - set(held_unsure))
+    billed = set(run_dir.manifest.get("may_be_billed") or []) | (unconfirmed - set(held_unsure))
     if billed:
         run_dir.set(may_be_billed=sorted(billed))
     if unconfirmed:
@@ -2983,7 +2989,8 @@ def _run(args, say) -> int:
             f"They stay held and this run stays open.")
         say(f"                  Resume with --run-dir {run_dir.directory}")
     if unsent_left:
-        after = " once every batch that is out has been collected" if out_now() else ""
+        uncollected = collect_failed or still_out or waiting_on
+        after = " once every batch that is out has been collected" if uncollected else ""
         say(f"not sent yet    {len(unsent_left)} card(s) were never sent: "
             f"{', '.join(sorted((i.key for i in unsent_left), key=submissions.by_position))}. "
             f"They stay held and this run stays open. A resume sends them{after}.")

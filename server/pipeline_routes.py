@@ -1219,8 +1219,8 @@ def _nothing_bought(sub) -> bool:
     if sub.key_set <= set(manifest.get("not_sent") or []):
         return True
     taken = (manifest.get("batch_ids") or [])[int(manifest.get("batches_before") or 0):]
-    # `sending` is a create with no recorded outcome: the process stopped inside it.
-    return not (taken or manifest.get("unconfirmed") or manifest.get("sending"))
+    # `sending` is true where the process stopped inside a create. A run with no `sending` cannot say.
+    return manifest.get("sending") is False and not (taken or manifest.get("unconfirmed"))
 
 
 # ------------------------------------------------------------------------ the free reader

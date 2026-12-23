@@ -5141,9 +5141,10 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     held = snapshot.submissions.overlap(keys)
     if not held:
         return
-    runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
     # Runs draws no Release control while a claim's process is alive, so the way out names it only after.
-    if any(submission_store.holder_alive(sub) for sub, _ in held):
+    live = [sub for sub, _ in held if submission_store.holder_alive(sub)]
+    runs_named = ", ".join(sub.run or sub.receipt for sub in live or [sub for sub, _ in held])
+    if live:
         why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
     else:
         claim = "claim" if len(held) == 1 else "claims"
