@@ -1248,16 +1248,18 @@ for (const [when, at, day] of [
     test(`an empty Lot name previews the name a ${delivery} lot will get, at ${when}`, async ({ page }) => {
       await page.clock.setFixedTime(new Date(at))
       await seedPopulatedCodes(page)
-      const box = delivery === 'physical' ? 2 : null
       await page.route(/\/codes\/lots$/, (route) => {
         if (route.request().method() !== 'POST') return route.fallback()
+        /* The server hands back the box and scope it was sent, and for a lot chosen by count the screen sends the
+           typed number as the box too. */
+        const asked = route.request().postDataJSON() as { box?: number; scope: string; count?: number }
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
-            count: 3,
-            box,
-            scope: delivery === 'physical' ? 'box' : 'count',
+            count: asked.count ?? 3,
+            box: asked.box ?? null,
+            scope: asked.scope,
             delivery,
             by_product: [{ product: 'booster', display: 'Booster pack', premium: false, count: 3 }],
             sets: [],
@@ -1280,7 +1282,7 @@ for (const [when, at, day] of [
         await page.getByRole('option', { name: /SV commons/ }).click()
       }
       await sheet.getByRole('button', { name: 'Plan the lot' }).click()
-      await expect(sheet.getByLabel('Lot name')).toHaveAttribute('placeholder', `lot-${day}-${box === null ? 'mixed' : `box${box}`}`)
+      await expect(sheet.getByLabel('Lot name')).toHaveAttribute('placeholder', `lot-${day}-${delivery === 'digital' ? 'mixed' : 'box2'}`)
     })
   }
 }

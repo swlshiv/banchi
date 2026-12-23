@@ -3548,6 +3548,27 @@ for (const [season, evening] of [
   })
 }
 
+test('a pull made after midnight is headed today, and the one from the evening before as earlier', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-22T20:00:00-06:00') })
+  await openList(page)
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect(view(page).locator('.ff-receipt')).toHaveCount(1)
+
+  await page.clock.fastForward('04:01:00') // 12:01 AM
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await expect(view(page).locator('.ff-receipt-name')).toHaveText('Iono')
+  await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+
+  await expect(view(page).getByRole('heading', { name: /earlier|yesterday/i }), 'no heading says the older pull is from earlier').toBeVisible()
+  await expect(view(page).getByRole('heading', { name: /today/i }), "today's pull is not headed today").toBeVisible()
+  for (const name of ['Charizard ex', 'Iono']) {
+    const row = view(page).locator('.ff-done-row', { hasText: name })
+    await expect(row.getByRole('button', { name: 'Undo' }), 'a pull lost its row or its Undo').toBeVisible()
+  }
+})
+
 for (const size of SEARCH_SIZES) {
 test(`finding #1 (the delta review round, low item 7) — the sheet holds exactly one receipt, and closing it keeps the sale in Pulled today with its Undo, at ${size.width}`, async ({
   page,
