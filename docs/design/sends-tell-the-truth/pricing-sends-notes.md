@@ -74,7 +74,7 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
    check runs it says only "TCGplayer did not confirm these prices. Do not send them again."
    The lead confirms the "Check What Is Live" button under `send_unknown`, although the table
    below does not have it: without it the state is a dead end. "Banchi checks after the wait." is
-   said only when a check is due (`app/src/liveCheck.ts` `checkDue`); with none due the line ends
+   said only when a check is due (`checkDue`, which `app/src/liveCheck.ts` `schedule` sets); with none due the line ends
    at "Do not send them again."
 9. **`send_rolled_back` takes the Send card's sentence.** Today's default does not name the Staged
    list (D273, "A rollback is not proof"). This is a fourth title the brief does not list. Share
