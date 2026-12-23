@@ -5783,7 +5783,7 @@ function walkCol(f, o, hold) {
   const sections = plan ? new Set(plan.takes.map((t) => t.stop)).size : 0
   /* NEW: with no plan there is no section to fold, so the button holds its place and is not drawn. */
   const foldHidden = o === 'next' && !plan ? ' style="visibility:hidden"' : ''
-  return `<section class="bn-panel orders-walk${o === 'next' && f.fail ? ' mark' : ''}" data-part="walk" aria-label="The walk"${f.dim ? ' aria-busy="true" inert' : ''}${hold ? ` style="min-height:${hold}px"` : ''}>
+  return `<section class="bn-panel orders-walk${o === 'next' && f.fail ? ' mark' : ''}" data-part="walk" aria-label="The walk"${f.dim ? ' aria-busy="true" inert' : ''}${hold ? ` data-held style="--orders-walk-held:${hold}px;min-height:${hold}px"` : ''}>
     <header class="orders-walk-head">${walkHead(head)}</header>
     <div class="orders-walk-tools"><button type="button" class="bn-btn bn-btn-sm"${foldHidden}>${icon('fold', 14)}Fold ${plural(sections, 'Section', 'Sections')}</button><span class="bn-spacer"></span><button type="button" class="bn-hidetoggle" aria-pressed="false"><span class="bn-hidetoggle-mark" aria-hidden="true"></span><span class="bn-hidetoggle-label">Picked</span><span class="bn-hidetoggle-count bn-live-count">0</span></button></div>
     ${f.fail ? listNotice() : walkList(plan)}${missingGroup(head)}</section>`
@@ -5914,10 +5914,17 @@ function draw() {
   if (newFrame) {
     const sells = [...newFrame.querySelectorAll('.card-locations-sell, .orders-strip-card, .orders-pick-nav button')].filter((el) => !el.closest('[inert]')).length
     if (!st.next.plan) lines.push(`Presses that act on a card in the new frame: ${sells}.`)
-    if (st.prev) {
-      const before = measure(st.prev, 'next', v.w, {}).rects, after = rectsOf(newFrame)
+    /* The frame this one replaces, and its name. `cleared` replaces the failed frame, at the failed frame's held size. */
+    const failed = STATES.failed
+    const was = st.prev ? [measure(st.prev, 'next', v.w, {}).rects, 'the frame before it']
+      : v.s === 'cleared' ? [measure(failed.next, 'next', v.w, holdFor(failed, 'next', v.w)).rects, 'the failed frame']
+      : v.s === 'first' ? [measure({ ...st.next, plan: null, fail: true, bare: true }, 'next', v.w, {}).rects, 'today’s empty pane']
+      : null
+    if (was) {
+      const [before, name] = was, after = rectsOf(newFrame)
+      const say = (r) => (r === null ? 'not drawn' : r.join(' '))
       const moved = PARTS.filter((p) => JSON.stringify(before[p]) !== JSON.stringify(after[p]))
-      lines.push(moved.length ? `Against the frame before it, these moved or changed size: ${moved.map((p) => `${p} ${before[p]} to ${after[p]}`).join('; ')}.` : 'Against the frame before it, the walk, buyer list, strip, card panel and column keep the same place and size.')
+      lines.push(moved.length ? `Against ${name}, these moved or changed size (x y width height): ${moved.map((p) => `${p} from ${say(before[p])} to ${say(after[p])}`).join('; ')}.` : `Against ${name}, the walk, buyer list, strip, card panel and column keep the same place and size.`)
     }
   }
   document.getElementById('mk-say').innerHTML = `<b>${st.name}.</b> ${st.say} <span id="check"></span>`
