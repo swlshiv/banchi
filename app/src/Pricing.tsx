@@ -3223,7 +3223,7 @@ export function Pricing() {
       {/* A FIXED SLOT FOR UNDO (UX-135): always drawn, disabled until there is something to take
           back, so the first write moves nothing beside it. `U` works from anywhere (UX-075). */}
       <IconButton icon="undo" label="Undo" kbd="U" onClick={undoLast} disabled={undo.length === 0} />
-      <ReloadButton onReload={pressReload} busy={loading} hotkey={!phone} />
+      <ReloadButton onReload={reload} busy={loading} hotkey={!phone} />
     </>
   )
 
@@ -3469,7 +3469,7 @@ export function Pricing() {
   /* THE READ VIEW'S ONE FAILURE LINE: a held send first, then this read's failed press, then a batch that could not be read.
      A sent read draws no failed press. An unwritten file's notice stands only while every price to send was in its press. A
      failed press's Try Again repeats that press while there is a price to carry; a send that may have gone offers only a check. */
-  const onRead = stamp === null || wasSent ? null : (pressTroubles.get(stamp) ?? null)
+  const onRead = stamp === null ? null : (pressTroubles.get(stamp) ?? null)
   const pressTrouble = onRead !== null && 'unwritten' in onRead && pushable.some((pair) => !onRead.of.has(pairKey(pair))) ? null : onRead
   const trouble =
     sendHeld ? (
@@ -3512,7 +3512,7 @@ export function Pricing() {
         failure={pressTrouble}
         title={shipTroubleTitle(pressTrouble.code, pressTrouble.step)}
         retryLabel="Try Again"
-        onRetry={pushable.length === 0 ? undefined : () => startPress(pressTrouble.press)}
+        onRetry={() => startPress(pressTrouble.press)}
         busy={push !== 'idle'}
       />
     ) : shipTrouble !== null ? (
