@@ -788,6 +788,10 @@ const copyIdOf = (copy: WalkPlanCopy): string => copy.cid ?? copy.key
 
 const takesOf = (plan: WalkPlan): WalkPlanTake[] => plan.stops.flatMap((stop) => stop.takes)
 
+/** What the orders named in `refs` still owe, each order once: every take of a card carries the same refs. */
+const owedInAll = (refs: WalkPlanTake['for']): number =>
+  [...new Map(refs.map((ref) => [ref.key, ref.owed] as const)).values()].reduce((sum, owed) => sum + owed, 0)
+
 /** `plan` with `change` applied to every copy of every take: the same object when nothing changes. */
 function withCopies(plan: WalkPlan, change: (copy: WalkPlanCopy) => WalkPlanCopy): WalkPlan {
   let changed = false
@@ -841,8 +845,8 @@ function reversedSales(receipts: ReadonlyMap<string, Receipt>, answer: WalkPlan,
 
 /** THE HELD WALK OVER A RE-READ FOR THE SAME BUYERS: the stops, takes, copies and their order stay, and each copy takes
  *  the place the answer gives its card. Owed and listing figures are the answer's. A copy that left elsewhere stays,
- *  in `gone`. A line wants less by the copies that left and are no longer asked for, and another line of the card takes
- *  on what its own stop cannot supply. Null when the held copies cannot cover what is owed, or a card is owed that the
+ *  in `gone`. A line counts a copy that left as picked (`waived`) only as far as the orders owe that much less: a copy
+ *  sold to someone else lowers what the line wants instead. Another line of the card takes on what a stop cannot supply. Null when the held copies cannot cover what is owed, or a card is owed that the
  *  walk does not hold: the walk then takes the new plan. `receipts` are the walk's sales that still stand. */
 function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string, Receipt>, onHand: OnHand | null): HeldPlan | null {
   const answered = takesOf(answer)
@@ -871,16 +875,25 @@ function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string
   const waived = new Map<string, number>()
   const wanted = new Map<string, number>()
   for (const sku of skus) {
-    let owed = answered.filter((take) => take.sku === sku).reduce((sum, take) => sum + take.wanted, 0)
-    const shares = lines
-      .filter((line) => line.take.sku === sku)
-      .map(({ takeKey, take }) => ({
+    const ofSku = lines.filter((line) => line.take.sku === sku)
+    const read = answered.filter((take) => take.sku === sku)
+    const refs = [...read.flatMap((take) => take.for), ...answer.shortfall.filter((short) => short.sku === sku).flatMap((short) => short.for)]
+    /* How much less the orders owe than the walk held: the room for copies that left to count as picked. */
+    let paid = Math.max(0, owedInAll(ofSku.flatMap((line) => line.take.for)) - owedInAll(refs))
+    let owed = read.reduce((sum, take) => sum + take.wanted, 0)
+    const shares = ofSku.map(({ takeKey, take }) => {
+      const out = soldAgainstOf(take, gone, homed)
+      const before = Math.min(held.waived.get(takeKey) ?? 0, out)
+      return {
         takeKey,
         take,
-        still: Math.max(0, take.wanted - soldAgainstOf(take, picked, homed)),
+        out,
+        before,
+        still: Math.max(0, take.wanted - soldAgainstOf(take, picked, homed) - before),
         cap: take.copies.filter((copy) => copy.here && !picked.has(copy.key) && fresh.has(copyIdOf(copy))).length,
         share: 0,
-      }))
+      }
+    })
     if (owed > shares.reduce((sum, one) => sum + one.cap, 0)) return null
     /* Each line keeps what it still wants first; what its stop cannot supply goes to a line with copies to spare. */
     for (const one of shares) {
@@ -894,9 +907,10 @@ function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string
     }
     for (const one of shares) {
       const drop = Math.max(0, one.still - one.share)
-      const excused = Math.min(soldAgainstOf(one.take, gone, homed), drop)
-      waived.set(one.takeKey, excused)
-      wanted.set(one.takeKey, one.share > one.still ? soldAgainstOf(one.take, picked, homed) + one.share : one.take.wanted - drop + excused)
+      const excused = Math.min(one.out - one.before, drop, paid)
+      paid -= excused
+      waived.set(one.takeKey, one.before + excused)
+      wanted.set(one.takeKey, one.share > one.still ? soldAgainstOf(one.take, picked, homed) + one.before + one.share : one.take.wanted - drop + excused)
     }
   }
 
@@ -1542,6 +1556,7 @@ export function useOrderWalk({
     receipts,
     soldKeys,
     pickedKeys,
+    gone,
     waived,
     startOnFirstStop: () => setStartPress((n) => n + 1),
     /** Every copy some stop of the plan reaches: what is left over is a spare, and a spare's sale counts for its take. */
@@ -1862,7 +1877,12 @@ export function WalkList({
             {isFolded ? null : <ul className="orders-walk-rows">
               {shown.map((line) => {
                 const done = pickedAllOf(line, walk)
-                const figure = pickFigureOf(line.take, owedBySku, undefined, undefined, shippedBySku)
+                /* A copy another screen took is not on hand, unless it is what filled this line. */
+                const waived = walk.waived.get(line.takeKey) ?? 0
+                const figure =
+                  done && waived > 0
+                    ? pickFigureOf(line.take, owedBySku, undefined, undefined, shippedBySku)
+                    : pickFigureOf(line.take, owedBySku, walk.gone, walk.homedKeys, shippedBySku, NO_SOLD, waived)
                 const current = line.rows.some((row) => row.rowKey === walk.current)
                 /* A LINE PRINTS THE NUMBERS OF THE COPIES STILL THERE: a sold copy's number is the next card's now. */
                 const slots = line.rows

@@ -295,7 +295,8 @@ walk.
 
 **A read for the same key set does not choose again** (`holdWalk`). The walk keeps its stops, its
 copies and their order. It takes each card's place from the answer, matched by card id (D172), and
-the `owed` and listing figures. A sold copy lowers what its take still wants. A sale taken back on
+the `owed` and listing figures. A sold copy lowers what its take still wants. A copy taken elsewhere
+counts as picked only as far as the orders owe that much less. A sale taken back on
 another screen raises it, and that copy is offered again. A card the walk never listed joins its
 take as a spare. The walk takes the answer as a new plan only when the held copies cannot cover what
 is owed, or a card is owed that it does not hold. A read that a write overtook changes nothing here,
