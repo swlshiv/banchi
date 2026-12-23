@@ -110,15 +110,19 @@ SKIP_COUNT_STEP = (
 )
 MATRIX_TARGET = '"$TARGET"'
 
-# The job-level `if:` of each job the rollup of `checks.yml` needs, by name, and of the rollup itself
-# (claude-settings decision child-ci-split). The shared wiring rule passes any of these forms on any
-# job, so this table is what holds each job to its own.
+# The job-level `if:` of each job the rollup of `checks.yml` needs, by name, of the `queue-deferred`
+# marker, and of the rollup itself (claude-settings decision child-ci-split). The shared wiring rule
+# passes any of these forms on any job, so this table is what holds each job to its own.
 # A lint job runs on a draft, and skips the ready run of a head the draft run already passed.
 LINT_IF = "${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}"
 # A heavy job waits for the merge queue's run where the base has one. A failed `scope` runs it.
 HEAVY_IF = "${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}"
 # The pass recorder takes no status function, so a failed or skipped need writes no record.
 RECORDER_IF = "${{ needs.scope.outputs.pr_full != 'false' }}"
+# The marker runs on a pull request run that leaves the full run to the merge queue. The merge tool reads
+# its passing row: a marker that never runs would let a head with only that run merge with the queue off.
+MARKER_IF = ("${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' "
+             "&& needs.scope.outputs.draft_unqueued == 'false' }}")
 # The rollup never runs on a push. It does run on a by-hand run: that run is the remedy for a run
 # GitHub never started, and GitHub reads a skipped required check as passing.
 ROLLUP_IF = ("${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' "
@@ -137,6 +141,7 @@ JOB_IFS: Dict[str, Optional[str]] = {
     "browser-scope": HEAVY_IF,
     "design-check": HEAVY_IF,
     "design-check-passed": RECORDER_IF,
+    "queue-deferred": MARKER_IF,
 }
 # The step and job keys that could end a red run green.
 _STEP_BAD_KEYS = ("if", "continue-on-error", "shell")
@@ -232,7 +237,10 @@ def _context_problems(lines: List[str], i: int, col: int, where: str) -> List[st
         kcol, key, value = _key_of(lines[j])
         if kcol != scol:
             continue
-        if key == "if" and value != JOB_IFS.get(name):
+        if key == "if" and name in EXCLUDED:
+            found.append("{0}: its job `{1}` is not in `{2}`'s needs, so a red step there fails nothing.".format(
+                where, name, ROLLUP_JOB))
+        elif key == "if" and value != JOB_IFS.get(name):
             found.append("{0}: its job `{1}` has the job-level `if: {2}`, and {3}".format(
                 where, name, value, _wanted_if(name)))
         elif key in _JOB_BAD_KEYS:
@@ -243,8 +251,8 @@ def _context_problems(lines: List[str], i: int, col: int, where: str) -> List[st
 def _scan_shard_steps(workflow: str) -> Tuple[Set[str], List[str]]:
     """(shards run as a job of their own, problems). A `run:` whose command names a
     `make ci-check-*` target, or MATRIX_TARGET, must be exactly SKIP_COUNT_STEP, in a step with
-    no `if:`, `continue-on-error` or `shell:`, in a job whose only `if:` is its own form in
-    JOB_IFS and with no `continue-on-error`. Anything else is a problem and the target is no shard."""
+    no `if:`, `continue-on-error` or `shell:`, in a job outside EXCLUDED whose only `if:` is its own
+    form in JOB_IFS and with no `continue-on-error`. Anything else is a problem and the target is no shard."""
     lines = workflow.splitlines()
     shards: Set[str] = set()
     problems: List[str] = []
@@ -1278,8 +1286,8 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
         cond = re.search(r"^\s*if:\s*(.+)$", design, re.M)
         if cond is None or not re.search(r"always\(\)|!cancelled\(\)", cond.group(1)):
             out.append((where, (
-                "`design-check`'s job-level `if:` has no `always()`, so GitHub prepends `success()`\n"
-                "  and a FAILED gate job skips the matrix instead of releasing it.")))
+                "`design-check`'s job-level `if:` calls no status function, so GitHub prepends `success()`\n"
+                "  and a FAILED gate job skips the matrix instead of releasing it, so " + _wanted_if("design-check"))))
         # The gate is the job's first step, and the one place the three answers are read.
         answer = f"needs.{job}.outputs.run"
         steps = re.split(r"^      - ", design.split("\n    steps:\n", 1)[-1], flags=re.M)[1:]
@@ -1802,9 +1810,10 @@ def _rollup_findings(where: str, text: str, files: Dict[str, str],
         elif name not in names:
             out.append((where, f"`{ROLLUP_JOB}` needs `{name}`, which is not a job here."))
 
-    # Each needed job takes its own form of `if:` (JOB_IFS). The shared rule passes a lint job under
-    # the heavy form, a heavy job under the lint form, and a lint job that runs on every event.
-    for name in needed_jobs:
+    # Each needed job takes its own form of `if:` (JOB_IFS), and so does an excluded job the table names.
+    # The shared rule passes a lint job under the heavy form, a heavy job under the lint form, and a lint
+    # job that runs on every event.
+    for name in needed_jobs + [n for n in names if n in excluded and n in JOB_IFS]:
         value = _job_field(_job_lines(jobs, name) or [], "if")
         if name in JOB_IFS and (None if value is None else " ".join(value.split())) == JOB_IFS[name]:
             continue
@@ -1852,8 +1861,8 @@ def check_all_jobs_passed(report: Report) -> None:
     """`checks.yml`'s rollup against its jobs, its ref and the stamp config (claude-settings
     decision same-check-kinds).
 
-    MECHANICAL: a job missing from `needs`, a needed job with another job's `if:` and a second ref are
-    each present or absent in the text. The row cannot read what branch protection names on
+    MECHANICAL: a job missing from `needs`, a needed job or the marker with another `if:` and a second
+    ref are each present or absent in the text. The row cannot read what branch protection names on
     GitHub; it reads the repo's own half of that answer.
     """
     files: Dict[str, str] = {}

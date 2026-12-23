@@ -58,10 +58,12 @@
 # BUT NOT WHEN THE TREE ALREADY PASSED (D136). A PR run checks out GitHub's own merge of the
 # branch into main, so its TREE — `git rev-parse HEAD^{tree}` — is exactly the tree the merge
 # commit or the squash will carry, for as long as main has not moved. `design-check-passed`
-# below records a green PR run as an artifact named for that tree, `already-passed` looks the
-# name up on the push, and the browser matrix runs on main only when nothing is found — which
-# is precisely the case the paragraph above is about: main moved between the PR's test and
-# the merge, and the tree that landed is one no browser has seen. The `ci-check` shards, the other
+# below records the tree of a passed matrix as an artifact named for it: with a merge queue on
+# the base the queue's run runs the matrix and records the tree, and with none a ready run
+# whose whole matrix passed records it. `already-passed` looks the name up on the push, and the
+# browser matrix runs on main only when nothing is found. With no queue that is the case the
+# paragraph above is about: main moved between the PR's test and the merge, and the tree that
+# landed is one no browser has seen. The `ci-check` shards, the other
 # jobs (the rollup aside) and demo.yml run on every push to main as before. What the old coverage was actually worth is
 # worth saying: the `concurrency` group below cancelled four main runs between 2026-09-07 and
 # 2026-09-11, every time two merges landed inside fifteen minutes, so the post-merge verdict
@@ -84,8 +86,9 @@
 # by construction. Acted on for `pull_request` only: on a push to main the classifier prints
 # its answer and the matrix runs unless D136's record says the tree passed, and a dispatch
 # always runs. The two gates never act on the same event, and a docs-only merge still pays
-# the matrix ONCE, on main, because its tree was never tested — that is the price of leaving
-# `already-passed` exactly as D136 built it.
+# the matrix ONCE: in the queue's run with a merge queue on the base. With none it pays on
+# main, because its tree was never tested, which is the price of leaving `already-passed`
+# exactly as D136 built it.
 #
 # WITH A MERGE QUEUE ON THE BASE, `browser-scope` and `design-check` skip every pull request run, so the list
 # narrows nothing there: it acts only on a ready run of a base with no queue. The queue's run runs the matrix.
@@ -394,7 +397,7 @@ jobs:
   # draft run passed. `workflow:` makes the action check this file's wiring against the shared rules, which no
   # other job here does, so the checkout comes first. The `all jobs passed` row of `make docs-audit` reads what
   # those rules miss: the `needs` list against the jobs, the ref `stable` against every claude-settings action,
-  # and the exact job-level `if:` of each needed job. `always()` because a job that `needs` a red job is
+  # and the exact job-level `if:` of each needed job and of `queue-deferred`. `always()` because a job that `needs` a red job is
   # otherwise skipped, and a skipped required check reads as green. It never runs on a push: nothing merges on
   # one. It runs on a by-hand run, the remedy when GitHub starts no run for a pull request, and on a draft only
   # where the base has a merge queue.
@@ -679,7 +682,7 @@ jobs:
             --jq '[.artifacts[] | select(.expired == false)] | length')"
           echo "tree ${tree}: ${found} unexpired pass record(s) named ${name}"
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${found}" != "0" ]; then
-            echo "push to main on a tree that already passed on a PR — skipping the browser matrix"
+            echo "push to main on a tree that already passed — skipping the browser matrix"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -944,7 +947,7 @@ jobs:
   # shard, and the default `if: success()` means all three were green — uploading one tiny
   # artifact named for the tree that passed. Not on a push to main: that run is the reader,
   # never the writer, and a record it left would only ever answer itself. Thirty days is the
-  # window: a PR that passed longer ago than that and then merges gets the full matrix, which
+  # window: a tree whose record is older than that gets the full matrix on main, which
   # is the conservative side of the bargain.
   # `needs.browser-scope.outputs.partial != 'true'` is D-browser-spec-allow-list's own
   # condition: a PARTIAL run — a narrowed spec list — never writes a pass record, because a
