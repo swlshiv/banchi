@@ -161,8 +161,9 @@ deadline it stops choosing the best stop and takes, in walk order, each stop tha
 Its deadline is the solve budget, with a floor of 0.5 s.
 
 **Budget.** The solve budget is 2 s (`DEFAULT_BUDGET_S`). The search checks the clock at every
-node. When the budget runs out, it returns the incumbent flagged as not exact. A budget spent
-before the search starts returns the greedy cover, flagged the same way.
+node. When the budget runs out, it returns the smaller of the incumbent and the greedy cover over
+every stop, flagged as not exact. A budget spent before the search starts returns the greedy cover,
+flagged the same way.
 
 **Exactness.** A cover is `exact` only when every group's search finishes inside the budget and
 the cover meets the demand. A cover short of demand is never exact.
@@ -251,7 +252,7 @@ covers only the boxes the plan touches, which the solver keeps few. So the neigh
 affordable here. `do_orders` uses a narrower constructor, because its picks span most of the store.
 
 **`exact: false` is reachable.** The solver takes a wall-clock budget (`DEFAULT_BUDGET_S`). When it
-runs out, the greedy incumbent returns, flagged. No screen draws the flag today. **That is
+runs out, the best cover found returns, flagged. No screen draws the flag today. **That is
 unbuilt.** A silent fallback to greedy is the failure the field exists to prevent. A screen that
 draws a plan should say the plan is a good one, not the best one. The harness asserts that `exact`
 can be false (`harness/tests/t11_walk_plan.py`).
@@ -282,7 +283,10 @@ below hold for the walk in that screen.
 
 `app/src/OrdersWalkPane.tsx:useOrderWalk` fetches `POST /orders/walk-plan` again when the key set
 changes, and never on a press. On a return (window focus, or the tab becoming visible) it fetches
-once more, after a 300 ms debounce and silently. That read keeps any figure a write answered since
+once more, after a 300 ms debounce and silently. A plan is drawn and sold from only for the key set
+it was read for. While a read is out, the old plan stands dimmed. A read that fails for a new key set
+leaves no plan: the card panel says so and offers Try Again. A failed read for the same key set keeps
+its plan. That read keeps any figure a write answered since
 the read was issued (`keepNewerOwed`). A write's answer sets its own order's `owed` (`applyOwed`),
 and nothing else on the plan moves. The screen's re-reads after a write (`useRereadOnWrite` in
 `app/src/Orders.tsx`, whatever the write's outcome) re-read the orders and the store, not the plan. An
@@ -310,7 +314,7 @@ one query.
 `POST /orders/pull` takes `refresh` and answers `refreshed`, in both directions. `refresh` is a list
 of `{box, index}` that the caller still draws and is not pulling. It carries no `capture_id`, because
 nothing is aimed at. `refreshed` is one post-write `Place` per position whose box the press touched.
-A position in any other box is skipped. `places` stays the pre-write receipt. `useOrderWalk` keeps a
+`refresh` has no length limit, so it never refuses a sale or its undo. A position in any other box is skipped. `places` stays the pre-write receipt. `useOrderWalk` keeps a
 `facts` map and folds `refreshed` into it. A row that has gone blanks its own neighbor line.
 
 Nothing here may move anything on screen (D313). A refreshed fact changes the text inside a row that

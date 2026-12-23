@@ -1274,6 +1274,14 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-strip-count { position: absolute; right: var(--bn-1); bottom: var(--bn-1); display: inline-flex; align-items: center; gap: var(--bn-0-5); padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-surface); font-size: var(--bn-fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 .orders-strip-missing { flex: none; margin-inline-start: auto; }
 .orders-strip-missing.is-held { visibility: hidden; }
+.orders-strip-blank { display: block; }
+
+/* ---- the plan could not be read: an empty card panel at the frame's height, the notice at its top (D313) ---- */
+.orders-pickfail { flex: 1 0 auto; }
+.orders-cardcol:not([data-held]) > .orders-pickfail { min-height: min(720px, max(520px, calc(100dvh - 280px))); }
+/* The arrows' row keeps its place only where a card stood before. */
+.orders-pickfail + .orders-pick-nav { display: none; }
+.orders-cardcol[data-held] > .orders-pickfail + .orders-pick-nav { display: flex; }
 
 /* ---- the missing cards: large in the card pane, or the walk list's last group ---- */
 .orders-missing { min-width: 0; }
