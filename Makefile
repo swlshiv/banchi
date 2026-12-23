@@ -143,13 +143,15 @@ launch-config:
 # `make worktree-setup` copies no secret. `.env` reaches each Claude Code worktree through
 # `.worktreeinclude` instead, with `.claude/settings.local.json`.
 # T1 does not need it once the cache is warm.
-# `--foreground`: a needed `npm ci` finishes before this target returns (the SessionStart hook
-# omits the flag and backgrounds it); a current install is skipped, so a rerun is cheap.
-# The cache/mirror/node_modules provisioning below is shared with scripts/worktree-guard.sh
-# (the SessionStart hook) via scripts/worktree-provision.sh — see that script's header for
-# why: this used to be a second copy of the same cp/ln/python-one-liner sequence, and D47's
-# image-mirror fix had to be applied to both by hand the one time the mirror moved.
+# The setup itself is the shared `session-setup` command of claude-settings, from the steps
+# `.session-setup.json` names. `run --wait` returns with every step complete, and fails when one
+# does not. `make venv` follows it, never beside its `venv` step, and installs a changed
+# requirements.txt into a tree that had its `.venv` already. A step's text stays in its log, so
+# the harness step runs once more and says on the terminal which source is missing.
 worktree-setup:
+	@[ -x "$$HOME/.claude/bin/session-setup" ] || { \
+		echo "make worktree-setup needs ~/.claude/bin/session-setup, from claude-settings, and it is not on this machine."; \
+		exit 1; }
 	@common="$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || git rev-parse --git-common-dir)"; \
 	case "$$common" in /*) ;; *) common="$$(cd "$$common" && pwd)" ;; esac; \
 	main="$$(dirname "$$common")"; \
@@ -158,17 +160,17 @@ worktree-setup:
 		echo "This IS the main working tree — nothing to copy into it."; \
 		echo "  Fix: make venv"; \
 		exit 1; \
-	fi; \
-	$(MAKE) --no-print-directory venv; \
-	bash scripts/worktree-provision.sh --foreground "$$main"
+	fi
+	@"$$HOME/.claude/bin/session-setup" run --wait --tree "$(CURDIR)"
+	@$(MAKE) --no-print-directory venv
+	@bash scripts/harness-files.sh
 	@echo "worktree ready. \`make harness\` should now be green without spending anything."
 
 # scripts/worktree-provision.sh's app/node_modules clone/install/staleness logic
 # (D257), proved against a throwaway two-tree fixture with a stubbed
 # `npm` — never a real network install. ITS SELF-TEST IS NOT IN `make check`, on
-# `catalog-index-selftest`'s precedent: it proves a mechanism this checkout's own session
-# start and `make worktree-setup` already exercise on every worktree, one step further from
-# the product. Run it when `scripts/worktree-provision.sh` or `scripts/serve.py`'s
+# `catalog-index-selftest`'s precedent: it proves a mechanism a cloud session's start
+# exercises, one step further from the product. Run it when `scripts/worktree-provision.sh` or `scripts/serve.py`'s
 # `npm_install_owed`/`NPM_RECEIPT` change.
 worktree-provision-selftest:
 	@bash scripts/worktree-provision-selftest.sh
