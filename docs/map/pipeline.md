@@ -47,7 +47,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
 - `pipeline/pirateship.py` — The Pirate Ship import spreadsheet — the one supported entry point, because Pirate Ship has NO API.
   - Decisions: `D86`, `D58`, `D61`
   - Tested by: `harness/tests/t7/shipping.py`
-- `pipeline/pricearchive.py` — `rows_from_store` reads the `cards` table for every distinct, non-empty SKU (and, with `include_catalog`, appends up to `CATALOG_SKUS_PER_PASS` Riftbound `skus` rows after the revenue-ranked head, stalest first by the newest bucket or `load_attempts`/`save_attempts` stamp), builds one export-shaped row per SKU.
+- `pipeline/pricearchive.py` — `rows_from_store` reads the `cards` table for every distinct, non-empty SKU (and, with `include_catalog`, appends up to `CATALOG_SKUS_PER_PASS` Riftbound `skus` rows after the revenue-ranked head, stalest first by the newest bucket or `load_attempts`/`save_attempts` stamp), builds one export-shaped row per SKU. A sold SKU whose order line name does not parse is built from its `skus` row or its archived productId. `measured_pace`, `eased_pace`, `load_pace`/`save_pace` own the sweep's delay.
   - Decisions: `D222`, `D224`, `D231`, `D240`, `D9`, `D21`, `D22`, `D26`, `D278`, `D134`, `D166`, `D214`, `D216`, `D219`, `D234`, `D254`
 - `pipeline/pricehistory.py` — What a SKU has been selling for: the public infinite-api price-history endpoint, reached through a LOCAL sku -> productId join against tcgcsv.com's mirror of TCGplayer's own catalog.
   - Decisions: `D216`, `D65`, `D319`, `D171`, `D8`, `D16`, `D22`, `D25`, `D35`, `D47`, `D55`, `D86`, `D234`, `D240`, `D254`, `D277`, `D278`

@@ -1,5 +1,6 @@
 // Protects: The ten-deep undo stack on Capture walks back the right card each time, so an undo never deletes the record of a different physical card.
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
+import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
@@ -668,6 +669,9 @@ test('a capture behind the divider is built on it, and U reaches the capture ins
   const wire = await open(page)
   await shoot(page, 2)
   await page.getByRole('button', { name: 'Section', exact: true }).click()
+  await expect(page.locator('.capture-refused, .capture-note-ok').last()).toContainText(
+    'Section',
+  )
   // The third card, into the same box the divider was opened in — the fixture's own
   // allocator is already at 3, and `shoot`'s helper assumes a fresh box starting at 1.
   await shootInto(page, 3, 3, 1)
@@ -1699,4 +1703,85 @@ test('the per-row remove control clears the 40px thumb floor on a phone (D117)',
       .map(([side]) => side)
   })
   expect(misses, 'a probe that does not resolve back to the drop control').toEqual([])
+})
+
+/* A KEY PRESSED UNDER A CAPTURE DIALOG NEVER ACTS ON THE SCREEN BEHIND IT: no photograph, no
+   removed card, no new section, while the person is answering a question about something else. */
+const CAPTURE_DIALOGS = [
+  {
+    name: 'Remove',
+    open: async (page: Page) => {
+      await drops(page).nth(1).click()
+      await expect(page.getByRole('heading', { name: 'Remove just this card?' })).toBeVisible()
+    },
+    heading: 'Remove just this card?',
+  },
+  {
+    name: 'Clear',
+    open: async (page: Page) => {
+      await page.getByRole('button', { name: 'Clear', exact: true }).click()
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+    },
+    heading: 'Clear the setup?',
+  },
+] as const
+
+const CAPTURE_KEYS = [
+  { key: 'c', harm: 'took a photograph', count: (wire: Wire) => wire.captures },
+  { key: 'u', harm: 'removed a card', count: (wire: Wire) => wire.deletes.length },
+] as const
+
+for (const dialog of CAPTURE_DIALOGS) {
+  for (const { key, harm, count } of CAPTURE_KEYS) {
+    test(`with the ${dialog.name} dialog open, ${key.toUpperCase()} does nothing behind it`, async ({ page }) => {
+      const wire = await open(page)
+      await shoot(page, 3)
+      const before = count(wire)
+      await dialog.open(page)
+
+      await page.keyboard.press(key)
+      await afterPaint(page)
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('heading', { name: dialog.heading })).toBeHidden()
+      await expect(shutter(page)).toBeEnabled()
+      expect(count(wire), `${key} ${harm} behind the ${dialog.name} dialog`).toBe(before)
+    })
+  }
+
+  test(`control: once the ${dialog.name} dialog closes, C and U act again`, async ({ page }) => {
+    const wire = await open(page)
+    await shoot(page, 3)
+    await dialog.open(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('heading', { name: dialog.heading })).toBeHidden()
+
+    await page.keyboard.press('c')
+    await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 4$/)
+    await page.keyboard.press('u')
+    await expect.poll(() => wire.deletes.length).toBe(1)
+    await expect(rows(page)).toHaveCount(3)
+  })
+}
+
+test('Space on the Remove dialog’s Cancel presses Cancel, and leaves motion alone', async ({ page }) => {
+  await open(page)
+  await shoot(page, 2)
+  const rigSummary = page.locator('.capture-rig-summary')
+  if ((await rigSummary.getAttribute('aria-expanded')) === 'false') await rigSummary.click()
+  const trigger = page.locator('.capture-trigger')
+  await expect(trigger).toHaveAttribute('data-trigger', 'manual:c')
+  await drops(page).nth(1).click()
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+  await cancel.focus()
+  await expect(cancel).toBeFocused()
+
+  await page.keyboard.press(' ')
+  await afterPaint(page)
+  await expect(trigger, 'Space switched the trigger behind the dialog').toHaveAttribute('data-trigger', 'manual:c')
+  await expect(page.getByRole('heading', { name: 'Remove just this card?' }), 'Space did not press Cancel').toBeHidden()
+
+  /* Control: with no dialog, Space is still the motion key. */
+  await page.locator('h1').first().click()
+  await page.keyboard.press(' ')
+  await expect(trigger).toHaveAttribute('data-trigger', 'motion')
 })

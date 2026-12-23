@@ -97,6 +97,20 @@ export function toastStands(id: number): boolean {
   return toasts.some((t) => t.id === id && !t.leaving)
 }
 
+/** A press on a toast's action: it runs, and the toast goes. */
+function pressToastAction(t: Toast): void {
+  t.action?.onPress()
+  dismissToast(t.id)
+}
+
+/** Presses the newest "Undo" a toast on screen still offers. False when none does. */
+export function pressUndoToast(): boolean {
+  const offer = [...toasts].reverse().find((t) => !t.leaving && !t.spent && t.action?.label === 'Undo')
+  if (offer === undefined) return false
+  pressToastAction(offer)
+  return true
+}
+
 /** A press inside the toast is running: its fade waits, and starts over in full once the press
  *  is let go, so the answer is read for as long as a receipt is. */
 export function holdToast(id: number, held: boolean): void {
@@ -190,10 +204,7 @@ export function Toaster() {
             <button
               type="button"
               className="bn-toast-action"
-              onClick={() => {
-                t.action?.onPress()
-                dismissToast(t.id)
-              }}
+              onClick={() => pressToastAction(t)}
             >
               {t.action.label}
               {t.action.kbd ? <kbd className="bn-kbd">{t.action.kbd}</kbd> : null}
