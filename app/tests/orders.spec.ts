@@ -792,7 +792,22 @@ test('a line no pull can reach offers the two presses that can, and each sends i
   /* THE CASE THE WHOLE ENTRY IS ABOUT. A `sku_unseen` line has no card in the store and never
      will, so `POST /orders/pull` — which needs a capture_id — can never close it. Before D113
      the remedy row was the end of the road and three real orders sat open behind it. */
-  const wire = await open(page, { orders: unseenLineOrder() })
+  /* A second line whose one copy left through a sale on Inventory, for the third press: Already Sent It. */
+  const unseen = unseenLineOrder()
+  const other = '9197754'
+  const gone = line({ sku: other, reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 1, picks: [], line: { ...line().line, sku: other, name: 'Sunrise' } })
+  unseen.resolution.orders[0]!.lines.push(gone)
+  const wire = await open(page, { orders: unseen })
+  // `do_order_fill` answers with the SKU and the reason it was sent.
+  await page.route(/\/orders\/fill$/, async (route) => {
+    const body = route.request().postDataJSON() as { reason: string; sku: string }
+    wire.push({ method: route.request().method(), path: new URL(route.request().url()).pathname, body })
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: false, order_key: `TCGplayer:${ORDER_NUMBER}`, sku: body.sku, moved: 1, recorded: 1, by_hand: 1, outstanding: 0, reason: body.reason }),
+    })
+  })
 
   await openManage(page)
   const stand = page.locator('.orders-standdown').first()
@@ -828,6 +843,16 @@ test('a line no pull can reach offers the two presses that can, and each sends i
      claiming to know which physical card went, which is exactly what it does not know. */
   expect(Object.keys(fill)).not.toContain('targets')
   expect(Object.keys(fill)).not.toContain('capture_id')
+  await expect(page.locator('.bn-toast-receipt', { hasText: 'Volcanion' }), 'control: a card from outside this store keeps its own words').toContainText('not photographed here')
+
+  /* THE RECEIPT FOR ALREADY SENT IT: that copy was on hand and photographed, and left through a sale. */
+  await page.locator('.orders-manage-sheet').getByRole('button', { name: /^Already Sent It$/ }).click()
+  const receipt = page.locator('.bn-toast-receipt', { hasText: 'Sunrise' })
+  await expect(receipt).toContainText(ORDER_NUMBER)
+  const said = await receipt.innerText() // read once: the toast leaves on its own clock
+  expect.soft(said, 'the receipt says the card was never photographed, and it was').not.toMatch(/not photographed/i)
+  expect.soft(said, 'the receipt calls a single card not a single').not.toMatch(/not a single/i)
+  expect(said, 'the receipt says nothing of the card having gone already').toMatch(/sent|sold/i)
 })
 
 test('a refused Undo on a hand fill’s toast re-reads the store, as every other refused write does', async ({ page }) => {
@@ -7218,6 +7243,67 @@ test('a digit sells nothing while the pane is hidden and the sheet is closed', a
   await page.keyboard.press('1')
   await page.waitForTimeout(400) // keep: asserts a digit sells nothing
   expect(wire.filter((one) => one.path.endsWith('/orders/pull'))).toHaveLength(0)
+})
+
+/* THE PHONE'S CARD SHEET IS NOT INERT, so its Mark Sold is the one press that reaches a held frame. A phone-width spec is
+   off by the owner's switch, so the walk's body is narrowed under 560px with a style and the sheet opens at this width. */
+test('a Mark Sold press in the card sheet during a re-plan sells nothing', async ({ page }) => {
+  const ada = seededOrder({ number: 'A0001', buyer: 'Ada Lovelace', status: 'Ready to Ship', placedAt: '2026-08-01T00:00:00+00:00', reason: 'resolved' })
+  const ben = seededOrder({ number: 'B0002', buyer: 'Ben Franklin', status: 'Ready to Ship', placedAt: '2026-08-15T00:00:00+00:00', reason: 'resolved' })
+  let sold = false
+  const world = () =>
+    sold
+      ? payloadOf([{ ...ada.row, open: false, recorded: 1, progress: ada.row.progress.map((one) => ({ ...one, recorded: 1, outstanding: 0 })) }, ben.row], [ben.resolved])
+      : payloadOf([ada.row, ben.row], [ada.resolved, ben.resolved])
+  const takeOf = (one: typeof ada, name: string, index: number) =>
+    walkPlanTake({
+      sku: `SKU-${one.row.number}`,
+      name,
+      for: [{ key: one.row.key, number: one.row.number, buyer: String(one.row.buyer), owed: 1 }],
+      copies: [walkPlanCopy({ index, capture_id: `cap-${one.row.number}` })],
+    })
+  const wire = await open(page, {
+    orders: world,
+    pull: () => {
+      sold = true
+      return { undone: false, order_key: ada.row.key, sku: 'SKU-A0001', newly: 1, recorded: 1, outstanding: 0, places: [], sales: [] }
+    },
+  })
+  let release!: () => void
+  const held = new Promise<void>((done) => { release = done })
+  let replan = false
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    const keys = (route.request().postDataJSON() as { keys: string[] }).keys
+    const hasAda = keys.includes(ada.row.key)
+    if (sold && !hasAda) {
+      replan = true
+      await held
+    }
+    const takes = [...(hasAda ? [takeOf(ada, 'Volcanion', 21)] : []), ...(keys.includes(ben.row.key) ? [takeOf(ben, 'Sunrise', 22)] : [])]
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(walkPlanOf([walkPlanStop({ takes })])) })
+  })
+  const pulls = () => wire.filter((one) => one.path.endsWith('/orders/pull'))
+  await page.getByRole('button', { name: /^start walk/i }).click()
+  await expect(page.locator('.orders-walk-line')).toHaveCount(2)
+  await page.addStyleTag({ content: '.orders-body { max-width: 540px !important; }' })
+  await page.locator('.orders-walk-line', { hasText: 'Volcanion' }).locator('.orders-walk-press').click()
+  const sheet = page.locator('.orders-card-sheet')
+  const sell = sheet.getByRole('button', { name: /^Mark Sold/ }).first()
+  await sell.click()
+  await expect.poll(() => replan, { message: 'the sale closed no order, so no re-plan is out' }).toBe(true)
+  await expect(page.locator('.orders-walk'), 'control: the walk is held').toHaveAttribute('aria-busy', 'true')
+  await sheet.getByRole('button', { name: 'Next Pick' }).click()
+  await expect(sheet, 'control: the sheet shows the other buyer’s card').toContainText('Sunrise')
+  expect(pulls(), 'control: one sale so far').toHaveLength(1)
+  await sell.press('Enter')
+  await expect.soft(page.getByText('The cards to pick are still being read'), 'the press says why it sold nothing').toBeVisible({ timeout: 2000 })
+  await page.waitForTimeout(300) // keep: asserts no second sale is sent over 300ms
+  expect(pulls(), 'a sale was sent from the held frame').toHaveLength(1)
+  /* ALLOWED: once the plan lands, the same press sells. */
+  release()
+  await expect(page.locator('.orders-walk')).not.toHaveAttribute('aria-busy', 'true')
+  await sell.press('Enter')
+  await expect.poll(() => pulls().length, { message: 'the landed plan sold nothing' }).toBe(2)
 })
 
 /* ------------------------------------------------------------------------------------- 21

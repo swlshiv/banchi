@@ -213,6 +213,7 @@
   }
   .orders-stage.is-walking .orders-walk-list { gap: var(--bn-2); }
   .orders-stage.is-walking .orders-walk[data-held] { height: auto; } /* no buyer list under it to hold still */
+  .orders-stage.is-walking .orders-walk[data-held='failed'] > .orders-missing { flex: none; min-height: 0; }
 }
 .orders-walkchip {
   flex: 1 1 auto;
@@ -1278,6 +1279,11 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-strip-count { position: absolute; right: var(--bn-1); bottom: var(--bn-1); display: inline-flex; align-items: center; gap: var(--bn-0-5); padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-surface); font-size: var(--bn-fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 .orders-strip-missing { flex: none; margin-inline-start: auto; }
 .orders-strip-missing.is-held { visibility: hidden; }
+.orders-strip-row .orders-strip-blank { display: block; }
+
+/* ---- the plan could not be read: an empty card panel at the frame's height, the notice at its top (D313) ---- */
+.orders-pickfail { flex: 1 0 auto; }
+.orders-cardcol:not([data-held]) > .orders-pickfail { min-height: min(720px, max(520px, calc(100dvh - 280px))); }
 
 /* ---- the missing cards: large in the card pane, or the walk list's last group ---- */
 .orders-missing { min-width: 0; }
@@ -1307,8 +1313,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 @container orders (min-width: 560px) { .orders-missing.is-fallback { display: none; } }
 /* HELD AFTER A SALE MADE A CARD MISSING (`HoldWalkHeight`): the walk scrolls in place, shaded while there is more below. */
 @container orders (min-width: 560px) {
-  .orders-walk[data-held] {
-    height: var(--orders-walk-held);
+  .orders-walk[data-held] { height: var(--orders-walk-held); }
+  .orders-walk[data-held],
+  .orders-walk[data-held='failed'] > .orders-missing {
     overflow-y: auto;
     background:
       linear-gradient(var(--bn-surface), var(--bn-surface)) bottom / 100% var(--bn-6) no-repeat local,
@@ -1316,6 +1323,13 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
       var(--bn-surface);
   }
   .orders-walk[data-held] > * { flex-shrink: 0; } /* the column scrolls; its rows never squeeze */
+  /* THE FAILURE NOTICE AND THE FIRST MISSING CARD ARE NEVER CUT. After a failed read the held height is a floor
+     (`min-height`), so the column grows where the frame before was too short, and a long group scrolls in the room
+     left. `--orders-missing-first` is where the first card ends (`floorFirstCard`). Below it stands the shade of a
+     longer group, or the list's own pad where the one card is all there is. */
+  .orders-walk[data-held='failed'] { height: auto; }
+  .orders-walk[data-held='failed'] > .orders-missing { flex: 1 1 0; min-height: calc(var(--orders-missing-first, var(--bn-control-h-lg)) + var(--bn-4)); }
+  .orders-walk[data-held='failed'] > .orders-missing:where(:has(.orders-missing-card:only-child)) { min-height: calc(var(--orders-missing-first, var(--bn-control-h-lg)) + var(--bn-1)); }
 }
 @container orders (max-width: 559px) { .orders-walk:has(.orders-missing) .orders-walk-empty { display: none; } }
 
