@@ -235,7 +235,8 @@ const PRICE_FACTS = {
 async function open(
   page: Page,
   options: {
-    skus?: unknown[]
+    /** The rows, or a function of the wire so far, so a case can answer as the server would after a write. */
+    skus?: unknown[] | ((wire: Wire[]) => unknown[])
     decisions?: Record<string, unknown> | null
     /** Whether the run already carries an emit record — the double-press guard's input. */
     emitted?: boolean
@@ -766,9 +767,10 @@ async function open(
     if (options.pricingDelayMs !== undefined) await new Promise((r) => setTimeout(r, options.pricingDelayMs)) // keep: stubbed answer held options.pricingDelayMs ms on purpose, a latency fixture
     const listed = options.worklist?.runs ??
       options.runs ?? [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 }]
+    const given = typeof options.skus === 'function' ? options.skus(wire) : options.skus
     const rows =
       options.worklist?.skus ??
-      ((options.skus ?? [sku()]) as PricingSku[]).map((row) => ({
+      ((given ?? [sku()]) as PricingSku[]).map((row) => ({
         ...row,
         in: [{ ...row, run: RUN }],
         claimed_add: row.add_to_quantity,
@@ -838,7 +840,7 @@ async function open(
               import_subthreshold: 'import-subthreshold.csv',
             },
           ],
-          skus: options.skus ?? [sku()],
+          skus: (typeof options.skus === 'function' ? options.skus(wire) : options.skus) ?? [sku()],
           bands: [],
         },
         decisions:
@@ -3565,6 +3567,50 @@ test('a preset writes the rule and the basis, which is what the pipeline reads',
      writing the suggestions would beat it — layer 1 over layer 4 — and produce a run where
      changing the preset silently changed nothing. */
   expect(sentAnswers(wire)).toEqual({})
+})
+
+test('a rule pressed after a floor change fills the figure for the new floor', async ({ page }) => {
+  /* THE SERVER FLOORS EACH PRESET AT THE STORE'S FLOOR AS IT STANDS WHEN IT ANSWERS, so the mock does too: $0.40 until
+     the screen has saved $0.14, then the card's own figures. The row the person reads is the price that will be sent. */
+  const wire = await open(page, {
+    skus: (seen) => {
+      const low = sentPolicy(seen).threshold === '0.14'
+      return [
+        sku({
+          bucket: low ? 'listable' : 'sub_threshold',
+          snap: { market: '0.20', direct_low: null, low: '0.16', low_with_shipping: '1.16', now: null },
+          presets: {
+            market_match: low ? '0.20' : '0.40',
+            market_undercut_5: low ? '0.19' : '0.40',
+            low_undercut_1: low ? '0.16' : '0.40',
+          },
+          rule_price: low ? '0.20' : '0.40',
+        }),
+      ]
+    },
+  })
+
+  /* A READ AFTER THE SAVE ANSWERS THE SAVED DOCUMENT, as `GET /pricing` does, so a screen that reads it all again keeps the floor. */
+  await page.route(/(?<!pipeline)\/pricing$/, async (route) => {
+    const put = wire.filter((row) => row.method === 'PUT').pop()?.body as { corpus?: unknown } | undefined
+    if (route.request().method() !== 'GET' || put === undefined) return route.fallback()
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ corpus: put.corpus, path: '/tmp/prices.json', revision: 'rev-2' }),
+    })
+  })
+
+  await page.getByRole('button', { name: 'Change' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
+  const cut = sheet.getByLabel('Floor', { exact: true })
+  await cut.fill('0.14')
+  await cut.press('Enter')
+  await expect.poll(() => sentPolicy(wire).threshold).toBe('0.14')
+  await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
+  await expect.poll(() => sentPolicy(wire).rule).toBe('undercut:5')
+
+  await expect(field(page), 'the row holds the figure for the new floor, not the one read before it').toHaveValue('0.19')
 })
 
 test('the chip says which rule is live, and it is derived rather than remembered', async ({

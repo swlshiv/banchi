@@ -60,7 +60,7 @@ from harness.tests.t7.common import (
     write_export,
 )
 from harness.tests.t7.send_markdown import _markdown_dir, send_portal, synced_home
-from pipeline import pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
+from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import clock, files
 from store.readings import KIND_RUN, Reading, Source, _source_key
@@ -1847,7 +1847,101 @@ def check_a_check_holds_one_central_day(checks: Checks) -> None:
         )
 
 
+def _presets(rows: list, sku: str):
+    """The row's three preset figures as Decimals. `None` where the row or the figure is absent."""
+    row = next((one for one in rows if one["sku"] == sku), {})
+    held = row.get("presets") or {}
+    return tuple(decimal_of(held.get(name)) if held.get(name) is not None else None
+                 for name in ("market_match", "market_undercut_5", "low_undercut_1"))
+
+
+def _money3(*figures):
+    return tuple(None if one is None else Decimal(one) for one in figures)
+
+
+def check_presets_use_the_store_floor(checks: Checks) -> None:
+    """A preset price is floored at the store's own floor, read when it is served.
+
+    The store's floor is $0.14. A preset frozen in a run's table at D9's $0.40 is what a join
+    before the fix left on disk, and it must read right without a rewrite.
+    """
+    checks.note("")
+    checks.note("PRESET FLOOR — the three ready-made rules price at the store's floor, never $0.40")
+
+    cards = [
+        (3, 1, "Dunsparce", "120/159", "normal"),
+        (3, 2, "Dunsparce", "120/159", "reverse_holo"),
+        (3, 3, "Articuno", "161", None),
+    ]
+    with synced_home():
+        book = corpus.Corpus.read()
+        book.threshold = "0.14"
+        book.sub_threshold = {"flat": "0.14"}
+        book.write()
+        run, _ = seam_run(
+            checks, cards,
+            market={DUNSPARCE_SKU: "0.20", DUNSPARCE_REVERSE_SKU: "0.05", ARTICUNO_SKU: "22.03"},
+            low={DUNSPARCE_SKU: "0.16", DUNSPARCE_REVERSE_SKU: "", ARTICUNO_SKU: "21.98"},
+        )
+        table = run.directory / "pricing.json"
+        written = table_of(run)["skus"]
+        checks.equal(
+            _presets(written, DUNSPARCE_SKU), _money3("0.20", "0.19", "0.16"),
+            "a new join writes preset prices floored at the store's $0.14",
+        )
+
+        stale = table_of(run)
+        for row in stale["skus"]:
+            row["presets"] = {name: None if value is None else "0.40" if Decimal(value) < 1 else value
+                              for name, value in row["presets"].items()}
+        table.write_text(json.dumps(stale))
+        frozen = table.read_bytes()
+
+        def served():
+            return (
+                ("the worklist", pipeline_routes.do_pipeline_worklist([])["skus"]),
+                ("the run's table", pipeline_routes.do_pipeline_pricing(run.directory.name)["pricing"]["skus"]),
+            )
+
+        for where, rows in served():
+            checks.equal(
+                _presets(rows, DUNSPARCE_SKU), _money3("0.20", "0.19", "0.16"),
+                f"{where} serves a frozen $0.40 preset at the card's own price, above the store's floor",
+            )
+            checks.equal(
+                _presets(rows, DUNSPARCE_REVERSE_SKU), _money3("0.14", "0.14", None),
+                f"{where} floors a $0.05 card at $0.14 and leaves a preset with no Low price as no price",
+            )
+            checks.equal(
+                _presets(rows, ARTICUNO_SKU), _money3("22.03", "20.93", "21.76"),
+                f"{where} leaves a card far above the floor as it was",
+            )
+
+        book = corpus.Corpus.read()
+        book.threshold = "0.18"
+        book.write()
+        for where, rows in served():
+            checks.equal(
+                _presets(rows, DUNSPARCE_SKU), _money3("0.20", "0.19", "0.18"),
+                f"{where} follows a floor changed after the join",
+            )
+
+        book = corpus.Corpus.read()
+        book.overrides[run.directory.name] = {"threshold": "0.30"}
+        book.write()
+        for where, rows in served():
+            checks.equal(
+                _presets(rows, DUNSPARCE_SKU), _money3("0.30", "0.30", "0.30"),
+                f"{where} uses the run's own floor where one is set",
+            )
+        checks.ok(
+            table.read_bytes() == frozen,
+            "and serving rewrites nothing: the run's table on disk is byte for byte the old one",
+        )
+
+
 CHECKS = (
+    check_presets_use_the_store_floor,
     check_refresh_reaches_store_backed_runs,
     check_held_lock_is_a_recorded_skip,
     check_single_game_wrong_rows_keep_no_file,
