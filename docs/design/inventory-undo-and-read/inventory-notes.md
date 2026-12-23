@@ -42,7 +42,9 @@ No item needs the owner. Each follows a shipped pattern or a repo rule.
      read would draw only the Deleted boxes rail.
    - Draw one notice. While this one stands, do not also draw the deleted-records notice. The same press reads both
      again (`reloads`).
-   - Keep setting `boxesAnswered` on a failure. The shelf effect waits for it.
+   - A failed read is not an answer for the shelf pick (the effect in `app/src/BoxBrowse.tsx` that reads
+     `boxesAnswered` and `wanted`). After a good Try Again the screen opens the box the address asked for, never
+     the Deleted boxes shelf. Today a failed read with deleted records picks that shelf and forgets the asked box.
 
 ## A later read failed and the old list stands
 
@@ -76,9 +78,10 @@ No item needs the owner. Each follows a shipped pattern or a repo rule.
    (`app/src/Inventory.tsx`, `undoNow`). The next `U` reaches the write before it, as after any spent receipt.
 
 9. **When this message is true.** Use it only when the answer proves that nothing moved: the section is gone, the
-   layout changed, or the server cannot name the section. If the card has left the box it went to, keep the server's
-   refusal. A 5xx or a lost connection may have moved the card. There, keep the receipt and use the "The store did
-   not confirm" wording (`app/src/server.ts`, `gotNoAnswer` and `unconfirmedWrite`).
+   layout changed, or the server cannot name the section. If the card has left the box it went to, say the server's
+   refusal, and drop the receipt and its toast too. That refusal is permanent, so a kept receipt would fail at every
+   later `U`. Only a 5xx or a lost connection keeps the receipt, because the card may have moved. There, use the
+   "The store did not confirm" wording (`app/src/server.ts`, `gotNoAnswer` and `unconfirmedWrite`).
 
 10. **A move back that works** to the end of a section keeps today's "Move undone" toast. Its body names where the
     card landed. It needs no new drawing.

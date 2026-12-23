@@ -7239,17 +7239,18 @@ const unreadToday = () => `<div class="bn-panel"><div class="bn-empty"><div clas
   <p class="bn-empty-title">No boxes yet</p><p class="bn-empty-body">Capture a card to make one.</p>
   <div class="bn-empty-actions"><button type="button" class="bn-btn bn-btn-primary">${icon('camera', 16)}Capture a card</button></div></div></div>`
 
-/* Sample boxes. The counts are the ones read BEFORE the move. */
+/* Sample boxes. The counts are the ones read before the move. In `undo` the list was read again after it. */
 const BOXES = [['Drawer A', 212, 243], ['Spares', 41, 41], ['Drawer B', 171, 198], ['Binder', 60, 64], ['Bulk', 488, 520]]
 const WALK = ['Glimmer Fox', 'Ember Wisp', 'Tidecaller', 'Stone Warden', 'Lantern Moth', 'Briar Hound', 'Ash Herald', 'Reed Dancer', 'Copper Gull', 'Mire Toad']
 
-function rail() {
+function rail(read) {
+  const boxes = read ? BOXES.map(([n, on, all]) => n === 'Drawer A' ? [n, on - 1, all] : n === 'Spares' ? [n, on + 1, all + 1] : [n, on, all]) : BOXES
   return `<div class="browse-map">
     <div class="bn-filterbar browse-filterbar"${zone('Search field')}><div class="bn-filterbar-controls">
       <div class="bn-filterbar-lead"><div class="bn-filterbar-search"><div class="search-field search-field-owner"><div class="search-field-box">${icon('search', 16, 'search-field-icon')}<span class="search-field-input" style="color:var(--bn-ink-3)">Search 5 boxes</span><kbd class="search-field-key">/</kbd></div></div></div></div>
       <div class="bn-filterbar-compact">${iconBtn('filter', 'Filters', 'md', 'bn-filterbar-trigger')}</div>
       ${iconBtn('chevronLeft', 'Collapse the Box Rail', 'md', 'browse-rail-toggle')}</div></div>
-    <div class="browse-boxes bn-panel" role="group" aria-label="Choose a box to walk"${zone('Box list')}>${BOXES.map(([name, on, all], i) => `<button type="button" class="browse-boxcell"${i === 0 ? ' aria-current="true"' : ''}>
+    <div class="browse-boxes bn-panel" role="group" aria-label="Choose a box to walk"${zone('Box list')}>${boxes.map(([name, on, all], i) => `<button type="button" class="browse-boxcell"${i === 0 ? ' aria-current="true"' : ''}>
       <span class="browse-boxcell-text"><span class="browse-boxcell-name">${name}</span><span class="browse-boxcell-meta"><span>${on} on hand</span></span></span>
       <span class="browse-boxcell-bar" aria-hidden="true"><span style="width:${Math.round((on / all) * 100)}%"></span></span><span class="browse-boxcell-count">${all}</span></button>`).join('')}</div>
     <div class="browse-walk bn-panel"${zone('Box walk')}>
@@ -7275,11 +7276,11 @@ function pane() {
       <div class="browse-under"><div class="inventory-detail"><section class="inventory-copies"><section class="card-locations card-locations-owner"><ul class="card-locations-rows">
         ${copyRow('Drawer A', 2, 17, 71, true)}${copyRow('Spares', 1, 42, 42, false)}</ul></section></section></div></div></div></section></div>`
 }
-const walkScreen = () => `<div class="browse-body">${rail()}${pane()}</div>`
+const walkScreen = (read = false) => `<div class="browse-body">${rail(read)}${pane()}</div>`
 
 /* ---- toasts, as kit/toast.tsx Toaster draws them. The first is the oldest and sits at the bottom. ---- */
 const close = () => iconBtn('x', 'Dismiss', 'sm', 'bn-toast-close')
-const receipt = () => `<div class="bn-toast bn-toast-receipt" role="status">${icon('package', 16, 'bn-toast-icon')}
+const receipt = () => `<div class="bn-toast bn-toast-receipt" role="status"${zone('Receipt toast')}>${icon('package', 16, 'bn-toast-icon')}
   <div class="bn-toast-text"><div class="bn-toast-title">Moved to Spares</div><div class="bn-toast-body">Spares, Section 1, Card 42</div></div>
   <button type="button" class="bn-toast-action">Undo</button>${close()}</div>`
 function oldList(p) {
@@ -7310,8 +7311,8 @@ function screenParts(st) {
       : { before: walkScreen() + stack(receipt()), now: walkScreen() + stack(receipt(), oldList(st.p)), against: 'the screen before the failed read' }
   }
   return today
-    ? { now: walkScreen() + stack(receipt(), todayRefusal()) }
-    : { before: walkScreen() + stack(receipt()), now: walkScreen() + stack(stays()), against: 'the screen before the press' }
+    ? { now: walkScreen(true) + stack(receipt(), todayRefusal()) }
+    : { before: walkScreen(true) + stack(receipt()), now: walkScreen(true) + stack(stays()), against: 'the screen before the press' }
 }
 
 const rects = () => new Map([...document.querySelectorAll('[data-zone]')].map((el) => {
