@@ -25,6 +25,8 @@ from scripts import serve
 from harness.tests.t7.common import (
     QuietHandler,
     _spawn_server,
+    capture_payload,
+    cid_at,
     error_code,
     error_message,
     isolated_home,
@@ -415,10 +417,19 @@ def _check_long_replies(checks: Checks) -> None:
         def __getattr__(self, name):
             return getattr(self.real, name)
 
+    escaped: list = []
+
     class Cut(ShortTimeout):
         def setup(self) -> None:
             super().setup()
             self.wfile = CutsTheBody(self.wfile)
+
+        def _dispatch(self, handler) -> None:
+            try:
+                super()._dispatch(handler)
+            except Exception as exc:  # noqa: BLE001 — what escapes is the assertion
+                escaped.append(f"{type(exc).__name__}: {exc}")
+                raise
 
     httpd = capture_server.CaptureServer(("127.0.0.1", 0), Cut)
     thread = _spawn_server(httpd)
@@ -448,14 +459,21 @@ def _check_long_replies(checks: Checks) -> None:
         1,
         "a send that fails mid-reply writes no second status line into the reply",
     )
+    checks.equal(escaped, [], "and no slot release raises: the slot it freed before the send is not freed again")
+    checks.equal(
+        (capture_server.photo_slots_in_use(), capture_server.slots_in_use(), capture_server.inflight()),
+        (0, 0, 0),
+        "with no slot held and nothing in flight afterwards",
+    )
 
 
 def check_request_slots(checks: Checks) -> None:
-    """The bound on concurrently-executing requests holds, and the drain does not see a queue.
+    """The bound on answers being made holds, and the drain does not see a queue.
 
     WHAT THIS PROVES AND WHAT IT DOES NOT, because the difference is the whole honesty of this
-    check. It proves the MECHANISM: no more than `REQUEST_SLOTS` requests are inside `_dispatch`
-    at once, and a request waiting for a slot is not counted as in flight. It does NOT prove the
+    check. It proves the MECHANISM: no more than `REQUEST_SLOTS` answers are being made at once,
+    a reply that is going out holds no slot and is still in flight (leg 6), and a request waiting
+    for a slot is not counted as in flight. It does NOT prove the
     bound fixes the failure DEBT11 records — that took 80 real browsers
     against a real store, and the reproduction was attempted and failed on an empty one, where
     every endpoint answers in under ten milliseconds and nothing contends the interpreter.
@@ -712,8 +730,8 @@ def check_request_slots(checks: Checks) -> None:
         )
         checks.ok(
             peak <= capture_server.REQUEST_SLOTS,
-            f"no more than REQUEST_SLOTS ({capture_server.REQUEST_SLOTS}) requests are inside "
-            f"`_dispatch` at once, with {asking} asking and a pool of {asking} that would let "
+            f"no more than REQUEST_SLOTS ({capture_server.REQUEST_SLOTS}) answers are being made "
+            f"at once, with {asking} asking and a pool of {asking} that would let "
             f"every one of them in — peak {peak}, counted by the route itself rather than by "
             f"the semaphore's own counter",
         )
@@ -925,6 +943,93 @@ def check_request_slots(checks: Checks) -> None:
         "and every slot is given back — a leak here would wedge the server after N requests, "
         "which is worse than the unbounded server it replaces",
     )
+
+    _check_slow_readers(checks)
+
+
+def _check_slow_readers(checks: Checks) -> None:
+    """Leg 6: `REQUEST_SLOTS` large replies that their readers are not taking. The slots are free, so the
+    app's page, `/session` and a sale are answered at once, and the drain still waits for those replies.
+
+    The readers read the start of each reply and then nothing, until the case has read the server."""
+    checks.note("")
+    checks.note("REQUEST SLOTS — leg 6: a reply that goes out slowly holds no slot")
+    count = capture_server.REQUEST_SLOTS
+
+    class SmallSendBuffer(QuietHandler):
+        def setup(self) -> None:
+            super().setup()
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+
+    def rest_of(sock, raw: bytearray) -> bool:
+        """Read the reply to its end. True when its body is as long as its `Content-Length` says."""
+        try:
+            while True:
+                piece = sock.recv(65536)
+                if not piece:
+                    break
+                raw += piece
+        except OSError:
+            pass
+        head, _, body = bytes(raw).partition(b"\r\n\r\n")
+        length = re.search(rb"Content-Length: (\d+)", head)
+        return bool(length) and len(body) == int(length.group(1))
+
+    real_inventory, real_dist = capture_server.do_inventory, capture_server.APP_DIST
+    readers: list = []
+    begun: list = []
+    with isolated_home() as home:
+        Store().read()
+        capture_server.do_capture(capture_payload(3))
+        cid = cid_at(3, 1)
+        (home / "dist").mkdir()
+        (home / "dist" / "index.html").write_text("<!doctype html><title>Banchi</title>", "utf-8")
+        capture_server.APP_DIST = home / "dist"
+        capture_server.do_inventory = lambda *a, **k: {"pad": "x" * 8_000_000}
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), SmallSendBuffer)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+        try:
+            with redirect_stderr(io.StringIO()):
+                for _ in range(count):
+                    sock = socket.socket()
+                    readers.append(sock)
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+                    sock.settimeout(10)
+                    sock.connect(("127.0.0.1", port))
+                    sock.sendall(b"GET /inventory HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                    begun.append(bytearray(sock.recv(1024)))
+                slots_held = capture_server.slots_in_use()
+                flying = capture_server.inflight()
+                drained_early = capture_server.drain(0.3)
+                page = _ask(port, "GET", "/", 3.0)[0]
+                session = _ask(port, "GET", "/session", 3.0)[0]
+                sale = _ask(port, "POST", "/inventory/3/1/sold", 3.0, {"cid": cid})[0]
+                whole = [rest_of(sock, raw) for sock, raw in zip(readers, begun)]
+                drained = capture_server.drain(5.0)
+        finally:
+            for sock in readers:
+                sock.close()
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
+            _until(lambda: capture_server.inflight() == 0)
+            capture_server.do_inventory, capture_server.APP_DIST = real_inventory, real_dist
+
+    checks.equal(
+        [raw.startswith(b"HTTP/1.1 200") for raw in begun],
+        [True] * count,
+        "every slow reader's reply has begun — the guard on the readings below",
+    )
+    checks.equal(slots_held, 0, "a reply that is going out holds no slot")
+    checks.equal(page, 200, "so a reload of `/` is answered at once beside them")
+    checks.equal(session, 200, "and so is `GET /session`")
+    checks.equal(sale, 200, "and so is a sale")
+    checks.equal(flying, count, "those replies are still in flight")
+    checks.ok(not drained_early, "so a drain waits for a reply that is going out although its slot is free")
+    checks.equal(whole, [True] * count, "each reply then arrives whole — it was still going out when read above")
+    checks.ok(drained, "and the drain returns once the replies have gone")
+    checks.equal(capture_server.slots_in_use(), 0, "with every slot given back")
 
 
 def check_photo_lane(checks: Checks) -> None:
