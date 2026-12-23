@@ -144,7 +144,8 @@ def _sync_suite_runner():
     `ROOT/server/ports.py` into a nested fixture, where `ROOT` is derived from wherever
     `sync-selftest.py` itself sits. So this mirrors the real tree just enough for that
     derivation to land on the mutated copy: `<tmp>/scripts/{sync-selftest.py, primary_sync.py,
-    worktree-guard.sh}` and `<tmp>/server/ports.py`.
+    worktree-guard.sh, githooks/}` and `<tmp>/server/ports.py`. A file the suite reads and this
+    does not copy crashes every arm, and a crash counts as a kill.
     """
 
     def run(work: Path, mutated_source: str) -> SuiteResult:
@@ -154,6 +155,7 @@ def _sync_suite_runner():
         _write_mutated(work / "scripts" / "primary_sync.py", mutated_source)
         shutil.copy2(ROOT / "server" / "ports.py", work / "server" / "ports.py")
         shutil.copy2(SCRIPTS / "worktree-guard.sh", work / "scripts" / "worktree-guard.sh")
+        shutil.copytree(SCRIPTS / "githooks", work / "scripts" / "githooks")
         return _run([sys.executable, str(work / "scripts" / "sync-selftest.py")],
                     cwd=work, timeout=600.0)
 

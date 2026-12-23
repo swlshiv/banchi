@@ -152,8 +152,8 @@ The owner ruled that a main move never restarts the server or rebuilds the app w
   it backwards. Asserted from *inside* a worktree, which is where `make merge` and a SessionStart
   hook both reach this.
 - **A cloud session's clone is never the subject.** It is a primary checkout by every other test,
-  but it is not the rig. It stands on the branch the session was told to use, and the sync at
-  session start moved it to main. `CLAUDE_CODE_REMOTE=true` marks it. `scripts/primary_sync.py`
+  but it is not the rig. It stands on the branch the session was told to use, so a move to main
+  takes the session off its work. `CLAUDE_CODE_REMOTE=true` marks it. `scripts/primary_sync.py`
   `CLOUD_ENV` answers `not-subject`, and `scripts/worktree-guard.sh` skips its rig report too. The
   self-test runs the real hook on one clone with and without the mark, so the Mac's sync is
   proved in the same arm.
