@@ -205,7 +205,8 @@ def stock_image_url(
     if images is None or not (game and set_name and number):
         return None
     url = images.url_for(str(game), str(set_name), str(number))
-    if url is None and product_name:
+    # Pokemon numbers come from the vendored tree, one card to a number: a name adds nothing there.
+    if url is None and product_name and str(game) != stockimages.POKEMON_KEY:
         url = images.url_for_card(str(game), str(set_name), str(number), str(product_name))
     return url
 
