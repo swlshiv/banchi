@@ -707,6 +707,8 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --ipc=host
+    env:
+      APT_PACKAGES: make fonts-dejavu-core # what the image lacks; see "Install make and DejaVu"
     strategy:
       fail-fast: false
       matrix:
@@ -739,35 +741,79 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         run: npm ci --prefix app
 
-      # THE BROWSER COMES WITH THE IMAGE (the job's `container:`), so there is no browser cache,
-      # no apt cache and no `playwright install --with-deps`: those cost 13 to 33 s per shard and
-      # were the source of the mirror-stall hangs. The image tag is the one place the version is
-      # typed besides `app/package.json`'s exact `@playwright/test` pin, and this step fails the
-      # shard when the two differ: an older image cannot find its browser, a newer one would
-      # silently run a different Chromium.
+      # THE BROWSER COMES WITH THE IMAGE (the job's `container:`), so there is no browser cache
+      # and no `playwright install --with-deps`: those cost 13 to 33 s per shard and
+      # were the source of the mirror-stall hangs. Besides `app/package.json`'s exact
+      # `@playwright/test` pin, the version is typed only in the image tags under
+      # `.github/workflows`, and this step fails the shard when one differs from the pin: an older
+      # image cannot find its browser, a newer one would silently run a different Chromium.
       - name: Image matches the Playwright pin
+        id: image
         if: steps.gate.outputs.run == 'true'
         run: |
           pin="$(node -p "require('./app/package.json').devDependencies['@playwright/test']")"
-          tag="$(grep -oE 'mcr.microsoft.com/playwright:v[0-9.]+' .github/workflows/checks.yml | head -1 | sed 's/.*:v//')"
-          if [ "$pin" != "$tag" ]; then
-            echo "image is Playwright $tag but app/package.json pins $pin: move them together" >&2
+          tags="$(grep -rhoE 'mcr\.microsoft\.com/playwright:v[0-9.]+' .github/workflows | sed 's/.*:v//' | sort -u || true)"
+          if [ -z "$tags" ]; then
+            echo "no workflow names a Playwright image, so the pin $pin has nothing to match" >&2
             exit 1
           fi
+          if [ "$(echo "$tags" | wc -l)" -gt 1 ]; then
+            echo "the workflows name more than one Playwright image: $(echo "$tags" | tr '\n' ' ')(app/package.json pins $pin): move them together" >&2
+            exit 1
+          fi
+          if [ "$pin" != "$tags" ]; then
+            echo "image is Playwright $tags but app/package.json pins $pin: move them together" >&2
+            exit 1
+          fi
+          image="$(grep -oE 'mcr.microsoft.com/playwright:v[^ ]+' .github/workflows/checks.yml | head -1)"
+          echo "debs-key=design-check-debs-${image}-$(echo "$APT_PACKAGES" | tr ' ' '-')" >> "$GITHUB_OUTPUT"
 
       # TWO THINGS THE IMAGE LACKS THAT THE RUNNER HAD (measured by a probe job on this PR):
       # `make`, and DejaVu Sans. Without DejaVu, fontconfig resolves `Verdana` and `sans-serif` to
       # WenQuanYi Zen Hei, a CJK face, so every `wide` case (D313: web fonts blocked, Verdana
       # injected) and every stability measure would draw a different face than on the runner,
       # where both resolve to DejaVu Sans. The runner also carries Lato, which no stylesheet
-      # names. Two small packages, one retry for a mirror stall.
+      # names.
+      #
+      # THE PACKAGE FILES ARE CACHED, so a slow package server cannot fail a shard on a hit. The key
+      # is the image reference and `APT_PACKAGES`. A branch reads its own caches and main's, never
+      # another branch's: the nightly run on main is what fills main's. Only a miss asks the server,
+      # in two tries that fit under the step's cap. The cache is saved after the install and the font
+      # check passed, so it never holds half a download.
+      - name: Restore the packages
+        id: debs
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/design-check-debs
+          key: ${{ steps.image.outputs.debs-key }}
+
       - name: Install make and DejaVu
         if: steps.gate.outputs.run == 'true'
         timeout-minutes: 5
+        env:
+          CACHE_HIT: ${{ steps.debs.outputs.cache-hit }}
         run: |
-          install() { timeout 60 apt-get -o Acquire::Retries=3 update -qq && timeout 60 apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends make fonts-dejavu-core; }
-          install || install
+          if [ "$CACHE_HIT" != 'true' ]; then
+            export FETCH=/tmp/design-check-fetch
+            mkdir -p "$FETCH/partial" /tmp/design-check-debs
+            fetch() {
+              timeout -k 5 130 sh -c '
+                apt="apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Dir::Cache::archives=$FETCH"
+                $apt update && $apt install -y --no-install-recommends --download-only $APT_PACKAGES'
+            }
+            fetch || fetch || { echo "::error::$APT_PACKAGES not downloaded in two tries. Likely the package server did not answer; apt's lines above show a missing package or a full disk."; exit 1; }
+            cp "$FETCH"/*.deb /tmp/design-check-debs/
+          fi
+          dpkg -i /tmp/design-check-debs/*.deb
           fc-match Verdana | grep -q DejaVuSans || { echo "Verdana does not resolve to DejaVu Sans" >&2; exit 1; }
+
+      - name: Keep the packages
+        if: steps.gate.outputs.run == 'true' && steps.debs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/design-check-debs
+          key: ${{ steps.image.outputs.debs-key }}
 
       # Playwright starts its own dev server here: `webServer.reuseExistingServer` finds nothing
       # serving on a fresh runner, which is exactly the state it is written for. The port comes
@@ -781,7 +827,7 @@ jobs:
       #
       # THE SHARDS ARE PACKED BY TIME, NOT BY CASE COUNT. `scripts/browser-scope.py shard` hands
       # this shard its spec files from `scripts/browser-spec-times.json` (its docstring says
-      # where the times live and how the nightly's artifacts refresh them). Playwright's own
+      # where the times live and how a full run's artifacts refresh them). Playwright's own
       # `--shard` split by case count left one shard at about 513 s and another at 306 s.
       # An empty shard (a narrowed list smaller than the shard count) has nothing to run.
       - name: make design-check
