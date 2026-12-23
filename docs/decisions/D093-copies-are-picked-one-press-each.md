@@ -1,6 +1,6 @@
 # D93 — Copies are picked one press each
 
-**Each copy is sold by its own `Mark sold` press, off the copies panel, in any box.** There is no take picker and no `not taken` count. The machine ranks and the person reaches: no copy is preselected, and every copy the store holds is drawn (D97, D212).
+**Each copy is sold by its own `Mark sold` press, off the copies panel, in any box.** There is no take picker and no `not taken` count. The machine ranks and the person reaches: no copy is preselected (D97, D212). A long line list folds some copies (D97). The walk folds the copies away from the stop behind `N more elsewhere` (`app/src/OrdersWalkPane.tsx` `sparesOf`).
 
 - **An identity is not a view.** `server/capture_server.py` `_copy_row` sends `cid` and `capture_id`, so a press can aim at one copy. `SearchCopy` still refuses `confidence`, to stop a second inventory view growing inside a search.
 - **A copy with no capture id takes no pull.** The screen does not aim at it, and the server refuses it (`copy_not_identifiable`).

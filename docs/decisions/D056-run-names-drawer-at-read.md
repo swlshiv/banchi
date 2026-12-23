@@ -16,7 +16,7 @@
 
 **A run shows its box by name alone** (D259, a box is shown only by its name). `app/src/runScope.ts` `runBoxLabel` is the one title. A box with no name draws `Box 9`, never a placeholder. D20 leaves a name optional, so unnamed is an ordinary box. A box since deleted draws its name with `(deleted)`.
 
-**The pricing chip leads with the box and keeps the directory beneath it.** That is `docs/DESIGN.md`'s human-label-large, machine-string-small rule, which the review queue already applies to its reason codes, pointed at a picker. The box is what a person is choosing between. The run directory is the greppable identity of the thing they are choosing.
+**The pricing chip leads with the box and keeps the directory beneath it.** That follows `docs/DESIGN.md`'s `.bn-code` row, a machine string under its human label. The box is what a person is choosing between. The run directory is the greppable identity of the thing they are choosing.
 
 **The run name is not demoted out of usefulness, and that is the one real risk in the order.** One box can carry two joined runs, so two chips draw one headline. Only the date differs on that line. The run directory therefore stays beneath it, drawn small in the utility face.
 

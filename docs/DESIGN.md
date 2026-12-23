@@ -650,7 +650,7 @@ walking to a box needs the first to get near it and the second to land on it.
 
 **THE SECTION IS THE RULER AND THE BOX IS THE MARGIN NOTE** (D155, D260, D310). The box's
 numbered section strip sits above the card ruler. The ruler marks the card with a filled cell, a
-centred pin, one number chip and ticks. The ruler's own bounds are written inside its two ends. The argument
+centered pin, one number chip and ticks. The ruler's own bounds are written inside its two ends. The argument
 is resolution: across a whole box a card is a sliver, and across one section it can be landed on.
 The Fulfiller's bar draws the box strip alone.
 

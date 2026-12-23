@@ -14,7 +14,7 @@ The owner reported that the cursor did not change correctly. The owner then gran
 
 **The disabled state outranks a rest-state class on purpose.** `button:disabled` at (0,1,1) beats a bare `.foo { cursor: pointer }` at (0,1,0). A screen that needs a different disabled cursor adds its own class.
 
-**A field's edge is `--bn-field-edge`, and on hover `--bn-ink-3`** (`app/src/kit.css`). A hover edge must read apart from focus, which is a 2px accent `outline` (`app/src/base.css`). Hover changes the border, and focus draws an outline outside it. A control that is both shows both. The field hover edge is for typed-into controls. A button answers with its own hover ground.
+**A field's edge is `--bn-field-edge`, and on hover `--bn-ink-3`** (`app/src/kit.css`). A hover edge must read apart from focus. A focused field has no outline, and an accent edge with a 3px `--bn-accent-tint-2` halo replaces the hover edge (`app/src/kit.css`, `app/src/SearchField.css`). The 2px accent `outline` in `app/src/base.css` is the default for a control that sets no focus style of its own. The field hover edge is for typed-into controls. A button answers with its own hover ground.
 
 **The guard is a spec.** Nothing in `app/tests/` checked cursors, so `make design-check` stayed green through the whole defect. `app/tests/cursor.spec.ts` checks the classes across every route. A clickable reads `pointer`. A disabled control reads `not-allowed`. A text field reads `text`. The spec does not pin a selector list, so a new button without a cursor fails it.
 

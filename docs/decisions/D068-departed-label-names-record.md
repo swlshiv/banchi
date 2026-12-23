@@ -6,7 +6,7 @@
 - **D58 holds on the wire.** A departed `Place.slot` is null. `app/src/server.ts` `isDeparted` reads `located`, the null `slot` and the label. So it tells a departed card from a box the server could not count, which answers `label: null`.
 - **Two departed copies that stood next to each other can read the same place.** They left the same place, and the owner accepts that nothing on screen tells them apart.
 - **The store key is only a client fallback.** It stays on the wire (`Place.index`) and in the route path. A walk row whose label names no card draws `B3 #96` (`app/src/BoxBrowse.tsx` `departedSlot`). `app/src/storeKey.ts` spells the key and reads it.
-- **A key is never a bare number.** `PositionLabel.tsx` promotes a bare number to the slot figure, which a departed card does not have. `3/96` reads as a printed card number, so the key wears `B`, the one sigil no count carries.
+- **A key is never a bare number.** `3/96` reads as a printed card number, so the key wears `B`, the one sigil no count carries.
 - **A respelling that misses `STORE_KEY` does not fail.** It silently draws the key as a position part.
 - **Unchanged forms.** The pooled label ends on `<box>/<index>` (`pipeline/join.py` `place_text`), and pooled records have their own shelf. So does a `no label` fault row. Every `{box}/{index}` that is a map key stays: the inventory map, the photo route and `<index>.jpg`.
 

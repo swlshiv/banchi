@@ -7,8 +7,10 @@ paths:
 
 Vite + React 19 + TypeScript. The app gets its data from the capture server. It also drives one Bluetooth dispenser
 (D316 (A Capture button starts and stops the dispenser)) and hotlinks stock photos (D301, stock photos are hotlinked).
-No pipeline logic in the browser, except `app/src/readiness.ts`, held equal to `pipeline/decisions.py` `blocking` by
-`make readiness-agreement`. No second store. No auth. `app/src/server.ts` is the only client-call file.
+Do not add pipeline logic to the browser. `app/src/readiness.ts` copies
+`pipeline/decisions.py` `Decisions`'s `blocking`, and `make readiness-agreement` holds the two equal.
+`app/src/Pricing.tsx` `bucketAt` copies `pipeline/pricing.py` `is_listable`, and no check holds those two equal.
+No second store. No auth. `app/src/server.ts` is the only client-call file.
 Wire shapes live in `app/src/types.ts`, and a few answer shapes sit beside their call in `app/src/server.ts`.
 
 ## The screens
@@ -34,8 +36,9 @@ it. `#/fulfillment` is the Fulfiller's whole product, with no shell (D5, two per
 ## The design system
 
 `app/src/tokens.css` is the one home of the semantic palette. Overlay alphas, the mark, demo art and the pre-load
-`theme-color` are literals where they are used. A stylesheet in `app/src/` writes no hex: the `raw color` row of
-`make docs-audit` refuses one. `app/src/kit/markPalettes.ts` holds the mark's palettes (D102, mark palette).
+`theme-color` are literals where they are used. The `raw color` row of `make docs-audit` refuses a hex in
+`app/src/*.css`, `tokens.css` excepted. It does not read `app/src/kit/*.css`.
+`app/src/kit/markPalettes.ts` holds the mark's palettes (D102, mark palette).
 It is generated, never hand-edited. Every token is `--bn-*`.
 The legacy aliases at the foot of tokens.css are dead. A new rule may not read one.
 
