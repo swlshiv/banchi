@@ -6,13 +6,14 @@ which exist have passed. These entries name what those checks do not cover.
 
 This is not a backlog to burn down on sight. An entry leaves when someone argues that it should, or
 when its gap closes. A closed entry is deleted, and history lives in version control. A number is
-never reused, so each gap in the sequence is a deleted entry. The gaps are:
+never reused. The numbers with no entry are:
 
 ```
-1, 4, 5, 10, 12, 13, 15, 16, 17, 18, 21, 24, 25, 28, 29, 35,
-36, 37, 40, 42, 43, 45, 47, 49, 51, 52, 53, 54, 55, 56, 57, 58,
-66, 71, 72, 73, 74, 76, 78, 79, 80, 81, 87, 88, 92, 93, 94, 95,
-97, 98, 105, 107, 108, 111, 116, 117, 127, 128, 131
+1, 4, 5, 7, 10, 12, 13, 15, 16, 17, 18, 21, 24, 25, 28, 29,
+35, 36, 37, 38, 40, 42, 43, 45, 46, 47, 49, 51, 52, 53, 54, 55,
+56, 57, 58, 66, 71, 72, 73, 74, 75, 76, 78, 79, 80, 81, 87, 88,
+92, 93, 94, 95, 97, 98, 105, 107, 108, 111, 112, 116, 117, 120, 124, 127,
+128, 131
 ```
 
 ## How to find one
