@@ -6802,10 +6802,20 @@ def do_pricing_clear(payload: dict) -> dict:
             # open tab stale for a press that did nothing.
             for sku in plan.skus:
                 del book.answers[sku]
-            book.write()
             # THE UNDO OUTLIVES THE TOAST (UN-11). The answers go to a side file, so a reload
             # can still restore them. A clear that removes nothing leaves the older one alone.
+            # KEPT BEFORE ANYTHING IS REMOVED: a crash or a full disk between the two writes
+            # loses no price. A removal that fails drops the record again, so no Undo is
+            # offered for prices that were never cleared.
             clear_id = corpus.write_last_clear(cleared, int(time.time()))
+            try:
+                book.write()
+            except Exception:
+                try:
+                    corpus.drop_clear(clear_id)
+                except OSError as exc:  # the same full disk: the write's own failure is the answer
+                    files.log_cause("a kept clear for a removal that failed could not be dropped", exc)
+                raise
 
     return {
         "ok": True,
