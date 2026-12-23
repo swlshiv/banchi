@@ -113,7 +113,7 @@ on:
   # out without having to remember to look.
   push:
     branches: [main]
-  # THE MERGE QUEUE (claude-settings decision `main-branch-protection`): the queue builds a temporary branch (main plus the queued PRs) and waits for `all-jobs-passed` on it. No `if:` below skips it: `github.event.pull_request` is empty here, so each `!github.event.pull_request.draft` is true, as on a push. The scope hatches read `event_name != 'pull_request'`, so a merge group runs everything unscoped.
+  # THE MERGE QUEUE (claude-settings decision `main-branch-protection`): the queue builds a temporary branch (main plus the queued PRs) and waits for `all-jobs-passed` on it. No `if:` below skips it: `github.event.pull_request` is empty here, so each `!github.event.pull_request.draft` is true, as on a push. The scope hatches read `event_name != 'pull_request'`, so a merge group runs everything unscoped. A green merge group also records `design-check-pass-<tree>`: the queue lands the group's tree unchanged, so the later push to main finds it in `already-passed` and skips the browser matrix.
   merge_group:
     types: [checks_requested]
   # THE NIGHTLY FULL RUN (the required-checks entry in docs/decisions/, D136). `all-jobs-passed` fails
