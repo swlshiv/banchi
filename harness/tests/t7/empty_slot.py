@@ -1139,8 +1139,7 @@ def check_retired_empty_slot_owes_no_review_answer_until_undone(checks: Checks) 
             capture_server.do_capture(capture_payload(7, game="misc"))
         for index in (1, 2):
             _dress_stored(7, index, DARK)
-        keys = ["7/1", "7/2"]
-        weak = _reader({"7/1": 0.2, "7/2": 0.2, **{photo_of(7, i).name: 0.2 for i in (1, 2)}}, [])
+        weak = _reader({"7/1": 0.2, "7/2": 0.2,**{photo_of(7, i).name: 0.2 for i in (1, 2)}}, [])
         # card 2 left by a person's own word and was put back: that is no empty-slot retirement taken back
         for undo in ({"reason": "lost"}, {"undo": True}):
             capture_server.do_retire(7, 2, dict(undo, cid=cid_at(7, 2)))

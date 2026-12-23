@@ -355,22 +355,19 @@ def check_half_built_index_accepts_no_sibling(checks: Checks) -> None:
         return png(int(url[1:])), None
 
     def build(dies: bool) -> None:
-        with mock.patch.object(match, "_session", lambda *_a, **_k: Model()), quiet():
-            with match.Index() as index:
-                try:
-                    match.build_index(index, [("riftbound", "Set A")], Stock(), workers=1,
-                                      fetch=lambda url: fetch(url, dies=dies))
-                except RuntimeError:
-                    pass
+        # `suppress` is innermost, so the index closes with no exception to see.
+        with mock.patch.object(match, "_session", lambda *_a, **_k: Model()), quiet(), \
+                match.Index() as index, contextlib.suppress(RuntimeError):
+            match.build_index(index, [("riftbound", "Set A")], Stock(), workers=1,
+                              fetch=lambda url: fetch(url, dies=dies))
 
     def read(unreleased=()):
         request_ = match.Request(key="1/1", photo=Path("alt.jpg"), game="riftbound", strategy="riftbound_card_v1",
                                  set_hint="Set A", p99=200.0)
         with mock.patch.object(match, "_crop", lambda *_a: object()), mock.patch.object(
             match, "embed", lambda images, *_a: np.stack([vector(count - 1)] * len(images))
-        ), mock.patch.object(match, "unreleased_sets", lambda _game: set(unreleased)):
-            with match.Index() as index:
-                return match.read([request_], index, promo_games=set())[0]
+        ), mock.patch.object(match, "unreleased_sets", lambda _game: set(unreleased)), match.Index() as index:
+            return match.read([request_], index, promo_games=set())[0]
 
     def took(result) -> str:
         return str(result.payload.get("name")) if result.accepted else "not accepted"
