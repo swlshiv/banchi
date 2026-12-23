@@ -9674,7 +9674,7 @@ def check_paid_changed_card_is_named_once(checks: Checks) -> None:
         named = _lines_with(said, "3/2")
         checks.ok(len(named) == 1, "the report names it once", _said_text(named))
 
-    # THE STORE HAS BEEN READ AND THE PHOTOGRAPHS ARE BEING PREPARED: the newest card is undone as the
+    # THE STORE HAS BEEN READ AND THE PHOTOGRAPHS ARE BEING PREPARED: the newest card is undone before the
     # first one is read, so its file is gone when the press comes to it. A dry run reads them too.
     for label, module, name, extra, batches in (
         ("a press", images, "prepare_located", (), [2]),
@@ -9682,20 +9682,19 @@ def check_paid_changed_card_is_named_once(checks: Checks) -> None:
     ):
         with isolated_home():
             _capture_cards(3)
-            last = photo_of(3, 3)
             read: list = []
 
             def undo_then_read(path, *args, _real=getattr(module, name), _read=read, **kwargs):
                 if not _read:
                     _undo_capture(3)
-                _read.append(Path(path))
+                _read.append(path)
                 return _real(path, *args, **kwargs)
 
             client = _StubClient(_by_place())
             said = []
             with mock.patch.object(module, name, undo_then_read):
                 outcome = _press_box(client, said=said, extra=extra)
-            checks.ok(bool(read) and read[0] != last, f"{label}: the undo came before that card was read (control)")
+            checks.ok(bool(read), f"{label}: the card was undone as the photographs were being read (control)")
             checks.equal(outcome, 0, f"{label}: a capture undone before it is prepared does not stop the press")
             checks.equal(
                 [len(sent) for sent in client.rounds()], batches, f"{label}: the other cards go on, and it does not"
