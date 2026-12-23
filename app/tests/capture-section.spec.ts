@@ -308,7 +308,8 @@ async function open(
   )
 
   let nextIndex = held + 1
-  await page.route(/\/capture$/, (route) => {
+  await page.route(/\/capture$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300)) // keep: a capture answer that comes late
     const asked = route.request().postDataJSON() as { section?: string; layout_token?: string }
     // Whatever section the request named, or the last one — read here, never composed
     // twice (subbox-capture.md 1, "never compose a divider key").
