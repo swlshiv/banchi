@@ -440,6 +440,15 @@ export function unconfirmedPriceSave(): Unconfirmed {
 /** The code of the failure a Send holds when the save before it got no answer (`gotNoAnswer`), so its title is the line below. */
 export const UNCONFIRMED_SAVE_CODE = 'answers_unconfirmed'
 
+/** A read, a save, a clear or a send refused because the typed-prices file is gone. The server's sentence names the
+ *  file and a command, so a screen draws this one and keeps that one behind "What the server said". */
+export const PRICES_LOST_CODE = 'prices_lost'
+export const PRICES_LOST_LINE =
+  'The file with your typed prices and held cards is missing, so nothing was priced or sent. Put it back from a copy, then try again.'
+export function screenLine(failure: { readonly code?: string | null; readonly message: string }): string {
+  return failure.code === PRICES_LOST_CODE ? PRICES_LOST_LINE : failure.message
+}
+
 /** A Send pressed after such a save: nothing was sent, and the field is what to change. Drawn as one line (`unconfirmedLine`). */
 export function unconfirmedPriceSaveAtSend(): Unconfirmed {
   return { title: 'The store did not confirm your last price save', body: 'Change the field to save it again before you send.' }

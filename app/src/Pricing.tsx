@@ -31,6 +31,7 @@ import {
   getPricingCorpus,
   getPricingWorklist,
   gotNoAnswer,
+  screenLine,
   UNCONFIRMED_SAVE_CODE,
   noAnswerFailure,
   noAnswerToast,
@@ -2776,7 +2777,11 @@ export function Pricing() {
    *  to walk into the fields, only which SKUs came back — so this reads the corpus fresh and
    *  takes each restored SKU's answer off IT, the same "the response decides which rows come
    *  back" rule `withRestored` already follows for the toast's own path. */
+  const restoring = useRef(false)
   const doRestoreClear = useCallback(async (clear: KeptClear) => {
+    /* One restore at a time: a second press would answer "Not undone" beside the first one's receipt. */
+    if (restoring.current) return
+    restoring.current = true
     try {
       /* THE PRICES ARE READ AGAIN WHATEVER THE RESTORE CAME TO (`afterWrite`, D73), and only an answered one takes the digest (D86). */
       const back = await afterWrite(
@@ -2808,8 +2813,10 @@ export function Pricing() {
       toast(
         gotNoAnswer(err)
           ? noAnswerToast(err, () => unconfirmedRestore(clear.count))
-          : { kind: 'refusal', tone: failureTone(trouble), title: 'Not undone', body: trouble.message },
+          : { kind: 'refusal', tone: failureTone(trouble), title: 'Not undone', body: screenLine(trouble) },
       )
+    } finally {
+      restoring.current = false
     }
   }, [takeRevision])
 
@@ -3429,7 +3436,7 @@ export function Pricing() {
       : failure !== null ? (
           /* THE SERVER'S OWN SENTENCE NAMES THE CAUSE (UX-126), and the retry looks like every
              other retry. No claim about the runs is drawn under it. */
-          <Retry title={failure.message} code={failure.code} detail={failure.message} busy={loading} onRetry={reload} />
+          <Retry title={screenLine(failure)} code={failure.code} detail={failure.message} busy={loading} onRetry={reload} />
         ) : roster.length === 0 ? (
           <EmptyState
             icon="tag"
