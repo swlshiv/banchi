@@ -1089,16 +1089,14 @@ def _run_captures(sent: Dict[str, dict], captures: list, inventory, variant_defa
     return missing
 
 
-def _written_before(saved: dict, record: Optional[dict]) -> bool:
-    """Whether an earlier save of this run wrote an answer for the card a send record names."""
+def _written_before(written: list, record: Optional[dict]) -> bool:
+    """Whether an earlier save of this run wrote an answer for the card a send record names.
+    `written` holds the `(cid, capture_id)` of each row a save wrote with an answer."""
     if record is None:
         return False
-    cid = record["cid"] if "cid" in record else record["digest"]
-    return any(
-        row.get("identification") is not None and row.get("cid") == cid
-        and ("cid" not in record or row.get("capture_id") == record["capture_id"])
-        for row in saved.values()
-    )
+    if "cid" in record:
+        return (record["cid"], record["capture_id"]) in written
+    return any(cid == record["digest"] for cid, _ in written)
 
 
 def _out_ids(batch_ids: Sequence[str], manifest: dict) -> List[str]:
@@ -1131,7 +1129,7 @@ def _displaced(inventory, item: Item) -> tuple:
     """`(moved, owner)`: whether this photograph's card has left the place it was scanned at, and the
     card that holds the photograph where one does. A store photograph is filed under its card's name,
     so another card at its place, or a file that is gone, means its card left too."""
-    if not item.capture.has_position or item.photo_sha256 is None:
+    if not item.capture.has_position:
         return False, None
     there = inventory.cards.get(item.key)
     names = [item.capture.photo.stem, item.photo_sha256]
@@ -2108,6 +2106,10 @@ def _run(args, say) -> int:
         elif claim is not None:
             say(f"claim           {len(claim.keys)} card(s) held under {claim.receipt}")
 
+    if not items and not resumed:
+        say("nothing to read: every card changed while the press was preparing. Press again.")
+        return 1
+
     # ------------------------------------------------------------------------- the run
     run_dir = (
         runs.open_run(args.run_dir)
@@ -2214,8 +2216,11 @@ def _run(args, say) -> int:
     # reattached answer was read under that game's prompt, whatever the sidecar says now.
     sent_games = dict(run_dir.manifest.get("sent_games") or {})
     retried = dict(run_dir.manifest.get("retried") or {})
+    # Every place this run's send named. A run that recorded no card identities names them in `submitted`
+    # alone, and a card that is gone is in no selection.
+    sent_keys = set(sent_before) | set(prior.get("submitted") or [] if resumed else [])
     # Sent places whose card is gone, with the answer paid for where one came back.
-    gone: Dict[str, Optional[dict]] = {key: None for key in sent_before if resumed and key not in own}
+    gone: Dict[str, Optional[dict]] = {key: None for key in sorted(sent_keys) if resumed and key not in own}
 
     def note_sent(sent) -> None:
         sent_games.update({i.key: i.game for i in sent})
@@ -2306,7 +2311,7 @@ def _run(args, say) -> int:
         # as, whatever the card says now, and for a card that is gone too. A manifest with no game
         # falls back to today's sidecar. An id outside the mapping parses under the default profile.
         strategies: Dict[str, str] = {}
-        for key in sent_before:
+        for key in sent_keys:
             game = sent_games.get(key)
             if game in games.keys():  # noqa: SIM118 - a module function, not a dict
                 strategy = str(games.get(game)["prompt"])
@@ -2599,11 +2604,17 @@ def _run(args, say) -> int:
         paid_for_gone = {key: answer for key, answer in lost.items() if answer is not None}
         if paid_for_gone:
             payload["no_card"] = paid_for_gone
-        saved: dict = {}
+        # What the earlier saves of this send wrote. A row is dropped once its card is gone, so this is
+        # kept apart from the rows.
+        written = [tuple(row) for row in run_dir.manifest.get("written") or []] if resumed else []
         if resumed:
             # WHAT AN EARLIER SAVE OF THIS RUN WROTE STAYS. A resume's selection may no longer hold a card
             # that save wrote without sending it (a cache hit, an empty slot), and the join reads `cards`.
-            saved = (store_files.read_json(run_dir.path(runs.IDENTIFICATIONS)) or {}).get("cards") or {}
+            earlier = store_files.read_json(run_dir.path(runs.IDENTIFICATIONS)) or {}
+            unplaced_answers = {**(earlier.get("no_card") or {}), **paid_for_gone}
+            if unplaced_answers:
+                payload["no_card"] = unplaced_answers
+            saved = earlier.get("cards") or {}
             for key, card in saved.items():
                 # A ROW IS CARRIED ONLY FOR THE CARD AND PHOTOGRAPH IT WAS WRITTEN FOR. A re-shoot keeps
                 # the `cid` and changes the `capture_id`.
@@ -2611,6 +2622,11 @@ def _run(args, say) -> int:
                 if there is not None:
                     payload["cards"].setdefault(there.key, {**card, "box": there.box, "index": there.index})
         run_dir.write_identifications(payload)
+        answered_rows = [
+            (row.get("cid"), row.get("capture_id"))
+            for row in payload["cards"].values() if row.get("identification") is not None
+        ]
+        run_dir.set(written=list(dict.fromkeys(written + answered_rows)))
 
         for item in banked:
             # A CARD THAT ALREADY EXISTS KEEPS ITS CLAIMS: one may have been corrected during the read.
@@ -2842,10 +2858,10 @@ def _run(args, say) -> int:
         say(f"                  in the store now: {held_card_where(failed)}")
     for key in sorted(lost, key=submissions.by_position):
         gone_card = f"no card         the card sent as {key} was removed or replaced"
-        if _written_before(saved, sent_before.get(key) if resumed else None):
+        if _written_before(written, sent_before.get(key) if resumed else None):
             say(f"{gone_card} after an earlier save of this run wrote its answer, so nothing more is written for it")
         elif lost[key] is not None:
-            say(f"{gone_card} after it was read for this run, so its paid answer is written to no card. "
+            say(f"{gone_card} after it was read for this run, so its answer is written to no card. "
                 f"The run keeps the answer.")
         elif key in unconfirmed or (collect_failed and _custom_id(key) not in answers):
             say(f"{gone_card} after it was read for this run. Its answer has not arrived.")
