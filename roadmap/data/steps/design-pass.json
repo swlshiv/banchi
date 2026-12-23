@@ -1,0 +1,10 @@
+{
+  "title": "Redesign the screens in one planned design pass",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "The owner is asked how far a redesign of the screens may go and which screen is redrawn first.",
+  "note": "Asked by the design pass planning session. Its draft plan is not in the repo yet.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-22T23:23:58-06:00"
+}
