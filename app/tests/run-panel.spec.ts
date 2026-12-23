@@ -987,6 +987,15 @@ test('the warning survives for the one state that has not spent anything', async
   await expect(page.locator('.run-step-money')).toHaveClass(/bn-pill-warn/)
 })
 
+test('a send with no confirmed reply reads Not confirmed and May be billed', async ({ page }) => {
+  /* The service may have taken the batch, so neither the list nor the step may read as not yet spent. */
+  const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: 2, usage: {} }
+  await open(page, { runs: [runRow(unsure)], detail: unsure })
+  await expect(page.locator('.run-row')).toContainText('Not confirmed')
+  await openRun(page)
+  await expect(page.locator('.run-step-money')).toHaveText('May be billed')
+})
+
 // --------------------------------------------------------------------------- the reading
 
 /* WHAT THE OPERATOR IS ACTUALLY DECIDING WHEN THEY DECIDE THE CROP.
