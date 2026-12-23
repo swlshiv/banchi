@@ -27,7 +27,7 @@ import type { CaptureStamp, ServerStatus } from './types'
  * a measurement rather than a preference. */
 export const GAP_MINUTES = 30
 
-const GONE = new Set(['sold', 'retired', 'moved'])
+const GONE = new Set(['sold', 'retired'])
 
 export type Sitting = {
   /** ISO of the first and last card in the sitting. */
@@ -47,7 +47,10 @@ export type Sitting = {
 /** Cluster the card map into sittings, oldest first. */
 export function sittings(cards: Record<string, CaptureStamp> | null, gapMinutes = GAP_MINUTES): Sitting[] {
   if (cards === null) return []
+  /* A MOVE LEAVES TWO RECORDS WITH ONE CAPTURE TIME (D83): the `moved` one it left is not a second
+     card. */
   const stamped = Object.values(cards)
+    .filter((c) => c.state !== 'moved')
     .filter((c) => typeof c.captured_at === 'string' && c.captured_at !== '')
     .map((c) => ({ at: Date.parse(c.captured_at as string), card: c }))
     .filter((c) => Number.isFinite(c.at))

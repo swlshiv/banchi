@@ -1043,6 +1043,9 @@ export type FilterFacet<T extends string = string> = {
   /** What the facet has picked at rest, drawn selected in the bar. A URL with no key for the
    *  facet reads as these picks, so the rest view needs no query string. */
   readonly defaultPicks?: readonly string[]
+  /** The facet is never empty: clearing it puts `defaultPicks` back, so at those picks it draws no
+   *  X, which would do nothing. */
+  readonly neverEmpty?: boolean
   /** A dense bar: with one pick the trigger reads its name (`Riftbound`), with two or more the
    *  COUNT of picks (`3`), never `Name +2`. With none picked it reads `Any`. A long name
    *  ellipsizes at the trigger's cap. */
@@ -1095,6 +1098,8 @@ function FacetChip({
   const selected = useMemo(() => new Set(picked), [picked])
   const sizer = useMemo(() => facetSizer(facet), [facet])
   const active = picked.length > 0
+  const rest = facet.defaultPicks ?? []
+  const atRest = facet.neverEmpty === true && picked.length === rest.length && picked.every((value) => rest.includes(value))
   return (
     <span className="bn-fchip" data-active={active ? 'true' : undefined}>
       <PickTrigger
@@ -1112,7 +1117,7 @@ function FacetChip({
         onKeyDown={openOnArrow(pick.open, pick.toggle)}
       />
       {/* Drawn over the chevron's own slot, so the trigger is one width picked or not (D313). */}
-      {active ? (
+      {active && !atRest ? (
         <IconButton
           icon="x"
           label="Clear"

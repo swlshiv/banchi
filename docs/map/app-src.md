@@ -301,7 +301,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D273`
 - `app/src/main.tsx` — Mounts App, and fixes the stylesheet order: tokens, then base, then the kit — every later sheet resolves against tokens, and a screen sheet outranks the kit by arriving after it. In `vite dev` only, and only in a browser no test runner drives, it also mounts the Agentation note toolbar in a root of its own beside `#root`, aimed at this checkout's notes port, after starting React Grab (`devGrab.ts`) so React Grab's click shield sits first; `vite build` drops both. Decisions: D43.
   - Decisions: `D13`, `D94`, `D43`
-- `app/src/mixPivot.ts` — The Mix pivot's pure math: nine dimensions, eight measures, `pivot`, `optionCounts`, `priceBand` and `soldShare` (a SKU's refund-adjusted gross over its copies, from `salesOf`).
+- `app/src/mixPivot.ts` — The Mix pivot's pure math: nine dimensions, eight measures, `pivot`, `optionCounts`, `priceBand`, `soldShare` (a SKU's refund-adjusted gross split over its sold cards, for revenue) and `unitPrices` (what one copy sold for, for the price band and median).
   - Decisions: `D225`, `D214`
 - `app/src/money.ts` — A DOLLAR AMOUNT, SAID THE SAME WAY EVERYWHERE — `money` and `roundsToNothing`.
   - Decisions: `D221`, `D33`

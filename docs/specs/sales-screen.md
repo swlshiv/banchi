@@ -19,7 +19,8 @@ parsing, resolution or the ledger.
    behind it. A second line compares it with the period right before it. While the current period
    is unfinished, the comparison cuts both sides to the same number of elapsed days and says so in
    words. Where no earlier period exists (`all time`), it says that instead.
-2. **The month or week strip.** One row per bucket that has a real sale, with gross, order count and
+2. **The month or week strip.** One row per period from the later of the window's start and the
+   first sale to today or the window's end, sold or not, with gross, order count and
    a sparkline over the strip. A wide window buckets by month. A window of 60 days or fewer buckets
    by week. The range decides the grain and no control does. The bucket that holds today always
    draws, marked as partial, so a half-finished month is never read as a decline. Each row is a
@@ -43,6 +44,8 @@ entry.
 - **Refunds subtract what the operator already recorded.** A line closed as never shipping is
   dropped from the total and counted in `refundExcluded` (D225, refunds subtract from sales).
 - **Canceled orders are silently excluded.** The owner ruled this on seeing the alternative.
+  The verdict states how many canceled orders were placed in the period. An order with no date
+  counts under `All time` alone.
   `Revenue.tsx:isCanceled` compares the wire's `status` with the single word `canceled`. That is
   narrower than `store/orders.py:TERMINAL_STATUSES`, which also covers Shipped and Delivered. Both
   are real revenue and both stay.
@@ -107,7 +110,7 @@ Filters on any dimension. Rows and columns split by any dimension. A choice of m
 A card is one row of the `cards` table. A card in state `retired` or `moved` left the stock, and
 counts as neither held nor sold, so the route leaves it out.
 
-- **State.** `Sold` is state `sold`. `On hand` has a SKU and is not sold. `Not listed yet` has no
+- **State.** `Sold` is state `sold`. `On hand` has a SKU and is not sold. `Not matched yet` has no
   SKU.
 - **Dimensions, nine.** Game, Set, Rarity, Finish, State, Box, Capture week, Sale week, Price band.
   - Capture week and Sale week are the Monday that starts the week, as an ISO date. Sale week of a
@@ -122,7 +125,8 @@ counts as neither held nor sold, so the route leaves it out.
   - Box is the box name, `Box <n>` for an unnamed one and `No box` for none (D20, a box is
     addressed by name).
 - **Price.** A sold card's price is **its SKU's average sale price**: Sales' own refund-adjusted
-  gross for that SKU divided by its copies. The browser takes both from `salesOf` in `Revenue.tsx`
+  gross for that SKU divided by the copies sold at a known price. A SKU with no priced sale has no
+  price. The browser takes both from `salesOf` in `Revenue.tsx`
   (D225, refunds subtract from Sales), over the orders Sales already loads, summed per SKU. Mix has
   no second copy of the refund rule and no server sum. Any other card's price is the SKU's
   market reading. A card with no reading has no price.
@@ -133,7 +137,8 @@ counts as neither held nor sold, so the route leaves it out.
   4. **Sold of captured**: sold over captured, **all time**, with unlisted cards in the divisor.
   5. Sold, last 14 days: sold cards whose `state_at` is under 14 days before the as-of time.
   6. Weeks of stock: on hand over (sold in 14 days / 2). **A dash if nothing sold in 14 days.**
-  7. Revenue: the sum of sold cards' prices. Gross, never profit (D214).
+  7. Revenue: each SKU's whole gross, split over the cards of it the store marked sold, so it
+     equals Sales' figure. Gross, never profit (D214).
   8. Median price: the median of the prices of cards that have one.
 - A ratio over an empty set, and a median over no prices, draw a dash and never `0`.
 - Money draws through `Money`, counts through `Count`. A dash is a dash and never a typed
@@ -245,7 +250,7 @@ Each is red before the build and green after. Server checks run on a synthetic s
 2. The wire carries no `revenue` field, and a sold card's wire `price` is its market reading.
    Red: a server that sums orders adds a `revenue` key.
 3. An unlisted card's `rarity` is its claim joined with ` or `. An empty claim gives `No claim`.
-4. A card with no SKU is `Not listed yet`. A sold card is `Sold`. Any other is `On hand`.
+4. A card with no SKU is `Not matched yet`. A sold card is `Sold`. Any other is `On hand`.
 5. `soldRecent` is 1 at 13 days and 0 at 14 days before the as-of time.
 6. The read budget row exists, and `sql` is equal at S and 2S. Red: a per-card query makes it grow.
 7. The wire carries no photograph or buyer field. Red: an added `buyer` key fails the allowlist.

@@ -157,7 +157,14 @@ export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readon
         {!loading && days.length === 0 ? (
           <p className="pricefacts-none pricefacts-sales-body">
             <span>
-              No sales history is saved for this card yet. <a href="#/pricing">Refresh now on Pricing</a> reads it.
+              No sales history is saved for this card yet.
+              {/* A refresh asks only about the waiting list, so a card off it is promised nothing. */}
+              {shelf === null ? null : (
+                <>
+                  {' '}
+                  <a href="#/pricing">Refresh now on Pricing</a> reads it.
+                </>
+              )}
             </span>
           </p>
         ) : (

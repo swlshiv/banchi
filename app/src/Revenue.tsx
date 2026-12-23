@@ -6,12 +6,12 @@ import {
 } from './server'
 import type { HoldingsRange, HoldingsTotal, HoldingsValuePayload, OrderRow } from './types'
 import {
-  Button, CardThumb, EmptyState, Icon, IconButton, Money, Notice, Page, Pill,
+  Button, CardThumb, EmptyState, FailureNotice, Icon, IconButton, Money, Notice, Page, Pill,
   FilterBar, ProductLink, ReloadButton, Segmented, SortControl, SortHeader, type SortValue,
 } from './kit'
 import { moneyGrouped } from './money'
-import { salesOf, sum, type Sale } from './revenueMath'
-import { absoluteDate, localDay, monthOf, saleDate, weekOf } from './dates'
+import { isCanceled, salesOf, sum, type Sale } from './revenueMath'
+import { absoluteDate, dayDate, localDay, monthOf, saleDate, weekOf } from './dates'
 import { useCardCropWhenSeen } from './cardCrop'
 import { didYouMean, matchQuery } from './kit/match'
 import { ReadingAge } from './CardLocations'
@@ -236,14 +236,16 @@ function windowsOf(
   period: Period,
   now: Date,
   custom: { readonly from: string | null; readonly to: string | null },
+  earliest: Date | null,
 ): { readonly start: Date; readonly nominalEnd: Date; readonly previousStart: Date | null } {
   if (period === 'custom') {
     const from = custom.from !== null ? parseIsoDate(custom.from) : null
     const to = custom.to !== null ? parseIsoDate(custom.to) : null
-    const start = from ?? startOfDay(now)
+    /* An empty From reads as the earliest sale, so nothing comes before it to compare against. */
+    const start = from ?? startOfDay(earliest ?? now)
     const nominalEnd = to !== null ? dayAfter(to) : now
     const span = Math.max(0, nominalEnd.getTime() - start.getTime())
-    return { start, nominalEnd, previousStart: new Date(start.getTime() - span) }
+    return { start, nominalEnd, previousStart: from === null ? null : new Date(start.getTime() - span) }
   }
   if (period === 'all') return { start: new Date(0), nominalEnd: now, previousStart: null }
   if (period === 'ytd') {
@@ -298,20 +300,23 @@ function bucketRangeOf(at: Date, granularity: Granularity): { readonly key: stri
     return { key: monthKey(at), start, end, label: monthOf(monthKey(at)) }
   }
   const start = weekStart(at)
-  const end = dayAfter(new Date(start.getTime() + 6 * 86_400_000))
+  // By calendar days, never by hours: a clock change inside the week must not move its end.
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7)
   return { key: localDay(start), start, end, label: weekOf(start, end) }
 }
 
-/** ONLY THE BUCKETS THAT HAVE A SALE, same as the screen this replaces always drew — a
- *  historical month with nothing in it was never on the strip before this change and is not
- *  now either (D284's own cost of drawing one, measured: `copy-budget.spec.ts`'s populated
- *  fixture alone adds four empty rows across an otherwise one-sale window). The one bucket
- *  forced onto the strip even when it is empty is the CURRENT one, and only when the
- *  selection actually reaches `now` (`forceNow`, `null` for a closed custom range that ended
- *  before today) — a month with no sale yet still has to be ON the strip to be marked in
- *  progress rather than simply missing. */
-function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow: Date | null): Bucket[] {
+/** EVERY PERIOD DRAWS, SOLD OR NOT, from `from` (the later of the window's start and the first
+ *  sale, so All does not start in 1970) up to `to`, the window's elapsed end. A skipped empty week
+ *  would stand its neighbors side by side. The CURRENT period draws too whenever the selection
+ *  reaches `now` (`forceNow`, `null` for a closed custom range that ended before today), marked in
+ *  progress. */
+function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow: Date | null, from: Date | null, to: Date): Bucket[] {
   const by = new Map<string, { start: Date; end: Date; label: string; gross: number; orders: Set<string> }>()
+  for (let at = from; at !== null && at < to; ) {
+    const { key, start, end, label } = bucketRangeOf(at, granularity)
+    by.set(key, { start, end, label, gross: 0, orders: new Set() })
+    at = end
+  }
   for (const sale of sales) {
     const { key, start, end, label } = bucketRangeOf(sale.at, granularity)
     const existing = by.get(key)
@@ -395,8 +400,8 @@ const HOLDINGS_RANGE_OPTIONS: readonly { readonly value: HoldingsRange; readonly
  *  Measured on the owner's store: the archive's first day priced 3 of 706 names, so its total
  *  was $0.26 against about $1,100 the next day, and the line drew a cliff that was never a
  *  fall in what is on the shelf. Only LEADING readings below half of the best coverage are left
- *  off (the note under the chart says how many); every later reading draws, so the last point
- *  on the line is the headline figure. Never plotted as a low figure, never drawn as a zero.
+ *  off (the note under the chart says how many); every later reading draws. The headline is not
+ *  read off this line. Never plotted as a low figure, never drawn as a zero.
  *  ponytail: half is a display cut, not a data rule. */
 export function plottedTotals(totals: readonly HoldingsTotal[]): readonly HoldingsTotal[] {
   const best = Math.max(0, ...totals.map((t) => t.priced_names))
@@ -483,6 +488,12 @@ function revenueQuery(): URLSearchParams {
   return new URLSearchParams(window.location.hash.split('?')[1] ?? '')
 }
 
+/** True while the address is this screen's. A hash for another screen reaches the listeners and the
+ *  writer below before the shell unmounts this one, and neither may answer it. */
+function onRevenueHash(): boolean {
+  return window.location.hash.split('?')[0] === '#/revenue'
+}
+
 /** `singles`/`sealed`/`all` — item 5, the owner's ruling verbatim: "singles sealed switch
  *  with default to singles". Kept in the URL like
  *  every other lens on this screen (D285). */
@@ -492,6 +503,13 @@ const PRODUCT_VIEWS: readonly { readonly value: ProductView; readonly label: str
   { value: 'sealed', label: 'Sealed' },
   { value: 'all', label: 'All' },
 ]
+
+/** The empty list with no name typed: the view and the period emptied it. */
+const NOTHING_SOLD: Record<ProductView, string> = {
+  singles: 'No singles sold in this period.',
+  sealed: 'No sealed product sold in this period.',
+  all: 'Nothing sold in this period.',
+}
 
 type UrlState = {
   readonly period: Period
@@ -544,6 +562,7 @@ function readUrlState(): UrlState {
  *  does not behave differently from its neighbours. It never changes the PATH, so App.tsx's
  *  own query-stripped `key={path}` never remounts this screen or resets its scroll (D201). */
 function writeUrlState(state: UrlState): void {
+  if (!onRevenueHash()) return
   const params = new URLSearchParams()
   if (state.period !== URL_DEFAULT.period) params.set('period', state.period)
   if (state.q !== '') params.set('q', state.q)
@@ -649,6 +668,7 @@ function SalesView() {
   // every derived value below from recomputing on its own timer.
   const [now] = useState(() => new Date())
 
+  const [ordersTry, setOrdersTry] = useState(0)
   useEffect(() => {
     let alive = true
     getOrders()
@@ -661,7 +681,11 @@ function SalesView() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [ordersTry])
+  const retryOrders = () => {
+    setFailure(null)
+    setOrdersTry((n) => n + 1)
+  }
 
   // THE WRITER. Fires after every state change above and after mount; on mount it composes
   // the exact string the URL already has, so the `!==` guard inside `writeUrlState` makes it
@@ -676,6 +700,7 @@ function SalesView() {
   // `hashchange` — `replaceState` above never does, so this cannot see its own writes.
   useEffect(() => {
     const onHash = () => {
+      if (!onRevenueHash()) return
       const next = readUrlState()
       setPeriod(next.period)
       setQuery(next.q)
@@ -701,8 +726,6 @@ function SalesView() {
     setActiveBucket(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period, customFrom, customTo])
-
-  const { sales, dropped, refundExcluded, canceledOrders } = useMemo(() => salesOf(orders ?? []), [orders])
 
   // THE PRESS, NEVER THE MOUNT (D225, over D189's/D219's own
   // tables). `prices` is `null` until pressed once — a screen that fetched it on mount would
@@ -738,6 +761,7 @@ function SalesView() {
   const [holdings, setHoldings] = useState<HoldingsValuePayload | null>(null)
   const [holdingsLoading, setHoldingsLoading] = useState(false)
   const [holdingsFailure, setHoldingsFailure] = useState<string | null>(null)
+  const [holdingsReads, setHoldingsReads] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -756,11 +780,17 @@ function SalesView() {
     return () => {
       live = false
     }
-  }, [holdingsRange])
+  }, [holdingsRange, holdingsReads])
+
+  const { sales, dropped, refundExcluded } = useMemo(() => salesOf(orders ?? []), [orders])
+  const earliestSale = useMemo(
+    () => sales.reduce((min: Date | null, s) => (min === null || s.at < min ? s.at : min), null),
+    [sales],
+  )
 
   const { start: windowStart, nominalEnd, previousStart } = useMemo(
-    () => windowsOf(period, now, { from: customFrom, to: customTo }),
-    [period, now, customFrom, customTo],
+    () => windowsOf(period, now, { from: customFrom, to: customTo }, earliestSale),
+    [period, now, customFrom, customTo, earliestSale],
   )
 
   const elapsedEnd = nominalEnd.getTime() < now.getTime() ? nominalEnd : now
@@ -787,9 +817,21 @@ function SalesView() {
   const spanDays = (nominalEnd.getTime() - windowStart.getTime()) / 86_400_000
   const granularity: Granularity = spanDays <= GRANULARITY_THRESHOLD_DAYS ? 'week' : 'month'
 
-  const buckets = useMemo(
-    () => buildBuckets(inPeriod, granularity, nowInScope ? now : null),
-    [inPeriod, granularity, nowInScope, now],
+  const buckets = useMemo(() => {
+    const from = earliestSale === null ? null : new Date(Math.max(windowStart.getTime(), earliestSale.getTime()))
+    return buildBuckets(inPeriod, granularity, nowInScope ? now : null, from, elapsedEnd)
+  }, [inPeriod, granularity, nowInScope, now, earliestSale, windowStart, elapsedEnd])
+
+  // THE PERIOD'S OWN CANCELED ORDERS. One with no date belongs to no period but All.
+  const canceled = useMemo(
+    () =>
+      (orders ?? []).filter((order) => {
+        if (!isCanceled(order.status)) return false
+        const at = order.placed_at === null ? null : new Date(order.placed_at)
+        if (at === null || Number.isNaN(at.getTime())) return period === 'all'
+        return at >= windowStart && at < elapsedEnd
+      }).length,
+    [orders, period, windowStart, elapsedEnd],
   )
 
   const activeRange = activeBucket === null ? null : buckets.find((b) => b.key === activeBucket) ?? null
@@ -922,19 +964,19 @@ function SalesView() {
     return products.filter((p) => prices[p.sku] === undefined).length
   }, [products, prices])
 
-  const earliestSale = useMemo(
-    () => sales.reduce((min: Date | null, s) => (min === null || s.at < min ? s.at : min), null),
-    [sales],
-  )
-
   // THE MIX TILE (Direction B): foil against normal gross, and gross by rarity, both read off
   // `products` — the same rows the podium and the board already draw, so the mix always
   // agrees with what is on screen under the current search, bucket and period.
   const mix = useMemo(() => {
+    let gross = 0
     let foilGross = 0
+    // NO RECORDED CONDITION IS NO FINISH, never Normal and never read off the name. Sealed product has none to record.
+    let unknownGross = 0
     const byRarity = new Map<string, number>()
     for (const p of products) {
+      gross += p.gross
       if (isFoil(p.condition)) foilGross += p.gross
+      else if (p.condition === null && !isSealed(p.kind, p.condition)) unknownGross += p.gross
       // SEALED PRODUCT HAS NO RARITY, EVER — it is labelled as what it is, never as an
       // identification this screen failed to make (item 2, review round: "0% ... Unknown
       // rarity" on a store that plainly sold foils and singles was this line reading a
@@ -946,11 +988,10 @@ function SalesView() {
     const rarity = Array.from(byRarity.entries())
       .map(([label, gross]) => ({ label, gross }))
       .sort((a, b) => b.gross - a.gross)
-    return { foilGross, rarity }
+    // NORMAL IS WHAT IS LEFT OF THE PRODUCTS DRAWN, never of the period's total, which holds hidden ones.
+    return { foilGross, unknownGross, normalGross: Math.max(0, gross - foilGross - unknownGross), rarity }
   }, [products])
 
-  const latestHoldingsTotal: HoldingsTotal | null =
-    holdings === null || holdings.totals.length === 0 ? null : (holdings.totals[holdings.totals.length - 1] ?? null)
   const drawnTotals = holdings === null ? [] : plottedTotals(holdings.totals)
   const leftOff = holdings === null ? 0 : holdings.totals.length - drawnTotals.length
   const drawnFirst = drawnTotals[0]
@@ -968,7 +1009,7 @@ function SalesView() {
       <div className="revenue-shelf-head">
         <p className="bn-eyebrow">Shelf</p>
         <ReloadButton
-          onReload={() => setHoldingsRange((r) => r)}
+          onReload={() => setHoldingsReads((n) => n + 1)}
           busy={holdingsLoading}
           label="Refresh What's on the Shelf"
           hotkey={false}
@@ -993,18 +1034,22 @@ function SalesView() {
         <div className="revenue-shelf-hold" aria-hidden="true">
           <Money value={0} className="revenue-shelf-figure" />
           <p className="revenue-shelf-note">00 of 00 priced</p>
+          <p className="revenue-shelf-note">Oldest price from Mmm 00, 0000</p>
           <div className="revenue-spark" />
           <p className="revenue-shelf-note">Daily, over the last 00 days</p>
           <p className="revenue-shelf-note">00 cards have never had a price</p>
           <p className="revenue-shelf-note">00 sealed</p>
         </div>
       ) : null}
-      {holdingsFailure !== null || holdings === null ? null : latestHoldingsTotal === null ? (
+      {holdingsFailure !== null || holdings === null ? null : holdings.headline.priced_names === 0 ? (
         <p className="revenue-shelf-note">Nothing on hand has a price yet.</p>
       ) : (
         <>
-          <Money value={Number(latestHoldingsTotal.value)} className="revenue-shelf-figure" />
-          <p className="revenue-shelf-note">{`${latestHoldingsTotal.priced_names} of ${holdings.on_hand_names} priced`}</p>
+          <Money value={Number(holdings.headline.value)} className="revenue-shelf-figure" />
+          <p className="revenue-shelf-note">{`${holdings.headline.priced_names} of ${holdings.on_hand_names} priced`}</p>
+          {holdings.headline.oldest === null ? null : (
+            <p className="revenue-shelf-note">{`Oldest price from ${dayDate(holdings.headline.oldest)}`}</p>
+          )}
           <HoldingsSpark totals={holdings.totals} />
         </>
       )}
@@ -1012,7 +1057,7 @@ function SalesView() {
         <>
           <p className="revenue-shelf-note">
             {drawnDays === 0
-              ? 'No history recorded for these names yet.'
+              ? 'No prices were read over this time range.'
               : `${holdings.width_days === 1 ? 'Daily' : `Every ${holdings.width_days} days`}, over the last ${drawnDays} days`}
           </p>
           {leftOff === 0 ? null : (
@@ -1036,9 +1081,7 @@ function SalesView() {
         toolbar={<LensSwitch lens="sales" />}
         toolbarLabel="View"
         status={
-          <Notice tone="danger" title="Could not read your orders">
-            {failure.message}
-          </Notice>
+          <FailureNotice failure={failure} title="Could not read your orders" onRetry={retryOrders} />
         }
       >
         {shelfColumn}
@@ -1175,7 +1218,7 @@ function SalesView() {
               screen never claims the second mechanism has caught anything until it counts
               one. Collapsing the two into one sentence, or hiding either at zero, would say
               more than this store actually knows. */}
-          <p className="revenue-verdict-canceled">{`${canceledOrders.toLocaleString()} excluded`}</p>
+          <p className="revenue-verdict-canceled">{`${canceled.toLocaleString()} canceled ${canceled === 1 ? 'order' : 'orders'} excluded`}</p>
           {/* D196: A NOTE ABOUT ZERO DOES NOT DRAW. "0 lines were marked ... treat it as a
               habit, not a guarantee" reads as a warning about a habit that has never once
               caught anything — at zero, this whole sentence is drawn only when it has
@@ -1199,9 +1242,9 @@ function SalesView() {
               className="revenue-month-col"
               data-current={b.inProgress}
               aria-pressed={activeBucket === b.key}
-              aria-label={activeBucket === b.key ? `${b.label}, show every month` : undefined}
+              aria-label={activeBucket === b.key ? `${b.label}, ${moneyGrouped(b.gross)}, show every ${granularity}` : undefined}
               style={{ '--i': i } as CSSProperties}
-              title={activeBucket === b.key ? 'Show every month' : `${b.orders.toLocaleString()} ${b.orders === 1 ? 'order' : 'orders'}`}
+              title={activeBucket === b.key ? `Show every ${granularity}` : `${b.orders.toLocaleString()} ${b.orders === 1 ? 'order' : 'orders'}`}
               onClick={() => setActiveBucket((cur) => (cur === b.key ? null : b.key))}
             >
               <span className="revenue-month-barwrap">
@@ -1257,7 +1300,11 @@ function SalesView() {
       </div>
 
       {products.length === 0 ? (
-        <EmptyState icon="search" title="Nothing sold under that name in this period." didYouMean={{ name: nearName, onPick: setQuery }} />
+        <EmptyState
+          icon="search"
+          title={query.trim() !== '' ? 'Nothing sold under that name in this period.' : NOTHING_SOLD[view]}
+          didYouMean={{ name: nearName, onPick: setQuery }}
+        />
       ) : (
         <>
           <section className="revenue-podium">
@@ -1303,14 +1350,18 @@ function SalesView() {
               <div
                 className="revenue-mix-split"
                 role="img"
-                aria-label={`Foil ${moneyGrouped(mix.foilGross)}, normal ${moneyGrouped(total - mix.foilGross)}`}
+                aria-label={`Foil ${moneyGrouped(mix.foilGross)}, normal ${moneyGrouped(mix.normalGross)}${mix.unknownGross > 0 ? `, finish not recorded ${moneyGrouped(mix.unknownGross)}` : ''}`}
               >
                 <span style={{ flex: Math.max(mix.foilGross, 0.4) }} />
-                <span style={{ flex: Math.max(total - mix.foilGross, 0.4) }} />
+                <span style={{ flex: Math.max(mix.normalGross, 0.4) }} />
+                {mix.unknownGross > 0 ? <span style={{ flex: Math.max(mix.unknownGross, 0.4) }} /> : null}
               </div>
               <div className="revenue-mix-legend">
                 <span><i className="revenue-mix-swatch" />Foil <Money value={mix.foilGross} /></span>
-                <span><i className="revenue-mix-swatch revenue-mix-swatch-b" />Normal <Money value={total - mix.foilGross} /></span>
+                <span><i className="revenue-mix-swatch revenue-mix-swatch-b" />Normal <Money value={mix.normalGross} /></span>
+                {mix.unknownGross > 0 ? (
+                  <span><i className="revenue-mix-swatch revenue-mix-swatch-c" />Finish not recorded <Money value={mix.unknownGross} /></span>
+                ) : null}
               </div>
               {mix.rarity.length === 0 ? null : (
                 <div className="revenue-mix-rarity">
@@ -1336,11 +1387,14 @@ function SalesView() {
                     <span className="revenue-board-rk">{i + 4}</span>
                     <RowThumb sku={p.sku} name={p.name} photos={photos} stockPhotos={stockPhotos} pendingSkus={pendingSkus} size="sm" />
                     <div className="revenue-board-who">
-                      <ProductLink sku={p.sku} name={p.name}>
-                        <span className="revenue-tile-name" title={p.nameIsSku ? undefined : short(p).full}>
-                          {p.nameIsSku ? <span className="bn-mono">{p.name}</span> : short(p).short}
-                        </span>
-                      </ProductLink>
+                      <div className="revenue-tile-l1">
+                        <ProductLink sku={p.sku} name={p.name}>
+                          <span className="revenue-tile-name" title={p.nameIsSku ? undefined : short(p).full}>
+                            {p.nameIsSku ? <span className="bn-mono">{p.name}</span> : short(p).short}
+                          </span>
+                        </ProductLink>
+                        {isFoil(p.condition) ? <Pill size="sm">Foil</Pill> : null}
+                      </div>
                       <MetaLine product={p} />
                     </div>
                     {/* THE BAR'S OWN TRACK, NEVER SHARED WITH THE PRICE (item 1, review
@@ -1427,10 +1481,13 @@ function SalesView() {
                             />
                           </td>
                           <td title={row.nameIsSku ? undefined : short(row).full}>
-                            <ProductLink sku={row.sku} name={row.name}>
-                              {row.nameIsSku ? <span className="bn-mono">{row.name}</span> : short(row).short}
-                            </ProductLink>
-                            {isFoil(row.condition) ? <Pill size="sm">Foil</Pill> : null}
+                            {/* The two-line cut is on this box: on the cell it stops being a table cell. */}
+                            <div className="revenue-table-name">
+                              <ProductLink sku={row.sku} name={row.name}>
+                                {row.nameIsSku ? <span className="bn-mono">{row.name}</span> : short(row).short}
+                              </ProductLink>
+                              {isFoil(row.condition) ? <Pill size="sm">Foil</Pill> : null}
+                            </div>
                           </td>
                           <td className="num">{row.copies.toLocaleString()}</td>
                           <td className="num">
@@ -1500,6 +1557,6 @@ export function Revenue() {
   /* A hash change to another screen reaches this subscription before the shell unmounts the
      screen. Reading no lens there would mount Sales for a frame, and Sales' own URL writer would
      put `#/revenue` back over the address the person just went to. */
-  if (!window.location.hash.startsWith('#/revenue')) return null
+  if (!onRevenueHash()) return null
   return lens === 'mix' ? <MixView /> : <SalesView />
 }
