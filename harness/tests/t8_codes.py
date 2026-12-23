@@ -166,15 +166,15 @@ def _scan_after_a_renumber(c: Checks, rng) -> None:
 
 
 def _rescan_after_a_remove(c: Checks, rng) -> None:
-    """Scan, remove the card in front, scan again. Each code card changed its number and not its
-    photograph, so each ledger line follows it and nothing reads as a duplicate."""
+    """Scan, then lay the store out as a remove of the card in front leaves it, then scan again. Each
+    code card changed its number and not its photograph, so each ledger line follows it and nothing
+    reads as a duplicate. The sidecars keep their old numbers, as a remove leaves them."""
     import hashlib
     import io
 
     from cli import cmd_scan
     from codes import ledger
     from harness.tests.home import isolated_home
-    from server import capture_server
     from store import photos
     from store.session import Store
 
@@ -207,7 +207,18 @@ def _rescan_after_a_remove(c: Checks, rng) -> None:
         before = {name: e and (e.box, e.index) for name, e in lines().items()}
         c.ok(before == {"first": (1, 2), "second": (1, 3)},
              "the first scan files each code at its card's number", f"lines at {before}")
-        capture_server.do_remove_card(1, 1, {"cid": cids["single"]})
+        with Store().write() as snapshot:
+            cards = snapshot.inventory.cards
+            del cards["1/1"]
+            for index in (2, 3):
+                card = cards.pop(f"1/{index}")
+                card.index = index - 1
+                cards[f"1/{card.index}"] = card
+        photos.path(cids["single"], home).unlink()
+        photos.sidecar_path(cids["single"], home).unlink()
+        held = {key: card.cid for key, card in Store().read().inventory.cards.items()}
+        c.ok(held == {"1/1": cids["first"], "1/2": cids["second"]},
+             "scope: each code card slid down one number", f"cards at {sorted(held)}")
 
         said = []
         cmd_scan.run(args, said.append)

@@ -43,6 +43,7 @@ never named. The one case that kills a process kills one this script forked.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -1213,11 +1214,9 @@ def case_a_delete_never_takes_another_cards_file_at_its_address() -> None:
             for key in keys:
                 snapshot.inventory.cards[key].state = master.SOLD
 
-    def pressed(press):
-        try:
-            press()
-        except capture_server.BadRequest:
-            pass
+    def pressed(press, cid):
+        with contextlib.suppress(capture_server.BadRequest):
+            press(cid)
 
     doors = {
         "box delete": lambda cid: capture_server.do_delete_box(3),
@@ -1237,7 +1236,7 @@ def case_a_delete_never_takes_another_cards_file_at_its_address() -> None:
             photo, claims = _strays_at(home, 3, 1, "claims", mine if own else theirs)
             check(not _relocated_now() and not photos.path(cid_a, home).exists(),
                   f"{door}: the store is not stamped and A has no photograph at its name")
-            pressed(lambda: press(cid_a))
+            pressed(press, cid_a)
             if own:
                 check(not photo.exists(), f"{door}: control: the card's own photograph at its address is deleted")
                 continue
