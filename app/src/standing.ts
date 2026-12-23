@@ -38,7 +38,7 @@ import type {
  * There are THREE distinct non-values here and they are not the same fact:
  *
  *   loading   — the request has not landed
- *   failed    — the request did not answer
+ *   failed    — the read failed: the server gave no answer, or answered that it could not read
  *   refused   — the server answered and declined to count (`queues.review` is `number | null`
  *               on purpose; `types.ts` is explicit that a reader must render the gap and never
  *               coerce the null to zero, because a count that is wrong in the direction of

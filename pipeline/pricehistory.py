@@ -1394,6 +1394,8 @@ class Market:
         if product_id is None:
             # Same rule as `group_id`: a product list pulled before the card was added.
             product_id = self.products(category_id, group_id, refresh=True).find(number, name)
+        if product_id is None and self.serving_stale(f"tcgcsv/{int(category_id)}/{int(group_id)}/products"):
+            raise Unreachable(UNREACHABLE_MESSAGE)
         if product_id is None:
             raise NotResolvable(
                 "No single tcgcsv product matches "

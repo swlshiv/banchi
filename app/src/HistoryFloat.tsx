@@ -90,7 +90,7 @@ function spanWords(range: ProductHistoryRange): string {
   const named = NAMED_SPAN[range.range]
   const days = range.from && range.to ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + (bucketDays(range) ?? 1) : 0
   if (named !== undefined && days <= named.days * 1.1) return named.words
-  if (days === 0) return 'Sales'
+  if (days === 0) return 'Price history'
   return days < 60 ? `Last ${days} days` : `Last ${Math.round(days / 30.4)} months`
 }
 
@@ -273,7 +273,7 @@ export function HistoryFloat({
         <IconButton icon="x" label="Close" onClick={close} tabIndex={mode === 'focus' ? -1 : undefined} {...{ 'data-history-float-close': '' }} />
       </header>
       <div className="hfloat-headline">
-        <h3 className="hfloat-h">{range === null ? 'Sales' : spanWords(range)}</h3>
+        <h3 className="hfloat-h">{range === null ? 'Price history' : spanWords(range)}</h3>
         {unread === null ? null : <UnreadLine words={unread} onRetry={retry} tabIndex={tabStop} />}
       </div>
       <p className="hfloat-legend">
