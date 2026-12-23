@@ -96,13 +96,17 @@ async function open(
     apply?: (body: Record<string, unknown>) => Record<string, unknown>
     /** Answers `POST /pipeline/markdowns/<stamp>/apply` with a refusal or a 5xx instead of the file. The POST is recorded first. */
     applyFailure?: { status: number; code: string }
+    /** Only the first this many applies answer `applyFailure`; a later one writes the file. Default: all of them. */
+    applyFailures?: number
     /** Answers the saved prices' re-read (`GET /pricing`) with a 5xx once an apply is in the wire, so nothing lands over the digest the apply answered. */
     corpusReadFailsAfterApply?: boolean
     /** The revision the saved prices' re-read (`GET /pricing`) answers once an apply is in the wire. Default: `rev-1`, the revision the screen reads first. */
     corpusRevisionAfterApply?: string
     /** What `POST /pipeline/markdowns/<stamp>/send` answers: 200 with a receipt that went
      *  live, or a refusal code. Nothing here reaches TCGplayer. */
-    send?: () => { status: number; code?: string }
+    send?: () => { status: number; code?: string; drop?: boolean; badBody?: boolean }
+    /** What `GET /pipeline/sends` answers, asked anew on each read. `refused` answers that envelope instead. Default: the shell's. */
+    sends?: () => { refused?: { status: number; code: string } } & Record<string, unknown>
     /** HOLD THE SEND OPEN THIS LONG, so a case can measure the bar while the press runs
      *  (D313). */
     sendDelayMs?: number
@@ -127,7 +131,10 @@ async function open(
   await page.route(/\/pipeline\/markdowns\/[^/]+\/send$/, async (route) => {
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
     if (options.sendDelayMs !== undefined) await new Promise((r) => setTimeout(r, options.sendDelayMs)) // keep: stubbed answer held options.sendDelayMs ms on purpose, a latency fixture
-    const answer = options.send?.() ?? { status: 200 }
+    const answer: { status: number; code?: string; drop?: boolean; badBody?: boolean } = options.send?.() ?? { status: 200 }
+    /* THE CONNECTION IS LOST after the request left, or the body that comes back is not the server's. */
+    if (answer.drop === true) return route.abort('connectionreset')
+    if (answer.badBody === true) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"stamp":' })
     await route.fulfill({
       status: answer.status,
       contentType: 'application/json',
@@ -142,10 +149,23 @@ async function open(
     })
   })
 
+  if (options.sends !== undefined) {
+    await page.route(/\/pipeline\/sends$/, async (route) => {
+      const { refused, ...status } = options.sends!()
+      wire.push({ method: 'GET', path: '/pipeline/sends', body: null })
+      await route.fulfill({
+        status: refused?.status ?? 200,
+        contentType: 'application/json',
+        body: JSON.stringify(refused === undefined ? status : { error: { code: refused.code, message: 'The server said no.' } }),
+      })
+    })
+  }
+
   await page.route(/\/pipeline\/markdowns\/[^/]+\/apply$/, async (route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body })
-    if (options.applyFailure !== undefined) {
+    const applies = wire.filter((row) => row.path.endsWith('/apply')).length
+    if (options.applyFailure !== undefined && applies <= (options.applyFailures ?? Number.POSITIVE_INFINITY)) {
       await route.fulfill({
         status: options.applyFailure.status,
         contentType: 'application/json',
@@ -636,6 +656,102 @@ test('a send the live read refuses says nothing changed, and offers Try again', 
   await page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }).click()
   await expect(page.getByText('Nothing was sent. The prices at TCGplayer did not change.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1)
+})
+
+/** The line that says what the press is doing; empty once it is over. A drawn failure can be a status too, so it is named by class. */
+const pressLine = (page: Page) => page.getByRole('region', { name: 'Send these prices' }).locator('.bn-sr[role="status"]')
+
+/* TRY AGAIN REPEATS THE PRESS THAT FAILED. The apply fails once with a 5xx, so Try Again is drawn and its second apply writes the file.
+   A failed Download File must then stop at the file; a failed Send must go on and send. */
+for (const failed of [
+  { press: 'Download File', sends: 0 },
+  { press: 'Send 1 Price to TCGplayer', sends: 1 },
+]) {
+  test(`Try again after a failed ${failed.press} repeats that press`, async ({ page }) => {
+    const wire = await open(page, { applyFailure: { status: 503, code: 'store_unavailable' }, applyFailures: 1 })
+    const field = page.locator('.pricing-input').first()
+    await field.click()
+    await field.fill('')
+    await field.type('17.50')
+    await field.blur()
+    await page.getByRole('button', { name: failed.press }).click()
+
+    const card = page.getByRole('region', { name: 'Send these prices' })
+    await card.getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => wire.filter((row) => row.path.endsWith('/apply')).length, { message: 'Try again wrote the file again' }).toBe(2)
+    /* The press is over once its status line is empty again. */
+    await expect(pressLine(page)).toHaveText('')
+    expect(wire.filter((row) => row.path.endsWith('/send')), `sends after Try again on a failed ${failed.press}`).toHaveLength(failed.sends)
+  })
+}
+
+/** `GET /pipeline/sends` as `do_sends` answers it while only a mark-down is held: it lists listing receipts alone. */
+const SENDS_CLEAN = { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: false, check_at: null, now: '2026-09-24T12:00:00+00:00' }
+
+/* THE SEND GOT NO ANSWER, so TCGplayer may have taken the prices. `already_published` sent nothing on this press, but the prices are live. */
+for (const lost of [
+  { what: 'a lost connection', send: { status: 0, drop: true }, never: /Nothing was sent|did not change/i, unanswered: true },
+  { what: 'an answer that cannot be read', send: { status: 200, badBody: true }, never: /Nothing was sent|did not change/i, unanswered: true },
+  { what: 'a 500', send: { status: 500, code: 'server_error' }, never: /Nothing was sent|did not change/i, unanswered: true },
+  { what: 'a refusal of prices already live', send: { status: 409, code: 'already_published' }, never: /did not change/i, unanswered: false },
+]) {
+  test(`the send's title is true after ${lost.what}`, async ({ page }) => {
+    const wire = await open(page, { send: () => lost.send, sends: () => SENDS_CLEAN })
+    await pressOnePrice(page)
+    await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
+    const card = page.getByRole('region', { name: 'Send these prices' })
+    await expect(pressLine(page)).toHaveText('')
+    await expect(card.getByText('What the server said').or(card.getByRole('button', { name: 'Try again' })).first(), 'the failure is drawn').toBeVisible()
+    await expect(card, `after ${lost.what}`).not.toContainText(lost.never)
+    if (!lost.unanswered) return
+    await expect.soft(card, `after ${lost.what}, the card says TCGplayer may have the prices`).toContainText(/TCGplayer may/i)
+    await expect(card, `after ${lost.what}, the card says to check what is live`).toContainText(/what is live/i)
+  })
+}
+
+/** Press every control that would send these prices again, where one is drawn and on, and let each press finish. */
+async function pressEveryResend(page: Page): Promise<void> {
+  const card = page.getByRole('region', { name: 'Send these prices' })
+  for (const control of [card.getByRole('button', { name: 'Try again' }), card.locator('.send-press')]) {
+    if ((await control.count()) === 0 || !(await control.isEnabled())) continue
+    await control.click()
+    await expect(pressLine(page)).toHaveText('')
+  }
+}
+
+/* NO SECOND SEND until the receipts were read again and show nothing running or unconfirmed. */
+for (const receipts of [
+  { what: 'cannot be read', answer: { refused: { status: 503, code: 'store_unavailable' } } },
+  {
+    what: 'show a send still running',
+    answer: { ...SENDS_CLEAN, sends: [{ stamp: '20260924-115900', kind: 'send', state: 'sending', copies: 1, at: '2026-09-24T11:59:00+00:00' }] },
+  },
+  { what: 'show an unconfirmed send', answer: { ...SENDS_CLEAN, unconfirmed: { copies: 4, stamps: ['20260924-115900'] } } },
+]) {
+  test(`after a lost connection nothing sends again while the send receipts ${receipts.what}`, async ({ page }) => {
+    let pressed = false
+    const wire = await open(page, {
+      send: () => {
+        pressed = true
+        return { status: 0, drop: true }
+      },
+      sends: () => (pressed ? receipts.answer : SENDS_CLEAN),
+    })
+    await pressOnePrice(page)
+    await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
+    await expect(pressLine(page)).toHaveText('')
+    await pressEveryResend(page)
+    expect(wire.filter((row) => row.path.endsWith('/send')), `sends while the receipts ${receipts.what}`).toHaveLength(1)
+  })
+}
+
+test('after a lost connection a send goes again once the receipts read clean', async ({ page }) => {
+  const wire = await open(page, { send: () => ({ status: 0, drop: true }), sends: () => SENDS_CLEAN })
+  await pressOnePrice(page)
+  await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
+  await expect(pressLine(page)).toHaveText('')
+  await pressEveryResend(page)
+  await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBeGreaterThan(1)
 })
 
 test('the cut-off is the run\'s own control, and on a lens it is spent by a press', async ({
