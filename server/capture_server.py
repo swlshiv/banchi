@@ -1389,7 +1389,7 @@ LISTINGS_RELEASED = "listings_released"
 #                            The card alone is not enough: undone and then rebound to the
 #                            corrected SKU, it matches again, and a repeat undo would give the
 #                            released copy back twice.
-SKU_CORRECTED = "sku_corrected"
+SKU_CORRECTED = queues.SKU_CORRECTED
 SKU_CORRECTION_UNDONE = "sku_correction_undone"
 
 # identity-follows-sku.md §4.1/§8.1, lane 3a. `sku_bound`/`sku_unbound` are `Inventory.
@@ -1405,7 +1405,7 @@ SKU_CORRECTION_UNDONE = "sku_correction_undone"
 # confirm, and `unbind_sku` has no branch for "restore the same SKU to unconfirmed").
 SKU_BOUND = "sku_bound"
 SKU_UNBOUND = "sku_unbound"
-IDENTITY_CONFIRMED = "identity_confirmed"
+IDENTITY_CONFIRMED = queues.IDENTITY_CONFIRMED
 IDENTITY_CONFIRM_UNDONE = "identity_confirm_undone"
 # `Inventory.restore_identity`'s OWN default-shaped event name — `bind_sku`'s `sku_bound`,
 # mirrored for the reversal direction: `_reverse_answer` and `_reverse_correction` each
@@ -3820,15 +3820,21 @@ def do_inventory_box(box: int) -> dict:
     render reads (`BoxBrowse.tsx` -> `getInventoryBox`), so the two lines and the confirm
     press already have their answer before any press, with no second fetch. The cost is one
     `skus.entries` dict lookup per SKU-carrying card in this one box, never a table scan.
+
+    `stood_down` RIDES ON A CARD THE OWNER STOOD DOWN AND HAS NOT BROUGHT BACK (D37), and on no
+    other, so the card's own pane says it is not sent and offers the way back.
     """
     snapshot = Store().read()
     inventory = snapshot.inventory
     rows = inventory.records_in(box)
     places = _Places(inventory)
+    down = snapshot.stood_down()
     cards: dict = {}
     skus: set = set()
     for _index, key, card in rows:
         record = _decorate_card(asdict(card), places, snapshot.skus)
+        if key in down and master.is_on_hand(card):
+            record["stood_down"] = True
         cards[key] = record
         if card.sku:
             skus.add(str(card.sku).strip())
@@ -8541,16 +8547,21 @@ def _apply_correction(
     }
 
 
-def _close_questions(snapshot, key: str) -> Optional[List[str]]:
-    """Close the card's open questions: a person has just said what it is. The queues closed,
-    for the history line, so the undo of that act reopens only these."""
-    return [queue.name for queue in (snapshot.review, snapshot.parked) if queue.close(key)] or None
+def _close_questions(snapshot, key: str) -> Dict[str, object]:
+    """A person has just said what this card is: close its open questions and bring it back if it was
+    stood down (D37). The fields for the history line, so the undo of that act reopens only these
+    queues and stands down only what it brought back."""
+    lifted = queues.lift_stand_down(snapshot.review, snapshot.parked, key, snapshot.events_at)
+    closed = [queue.name for queue in (snapshot.review, snapshot.parked) if queue.close(key)]
+    return {"queues_closed": closed or None, **({"lifted_stand_down": lifted} if lifted else {})}
 
 
 def _reopen_questions(snapshot, key: str, event: dict) -> None:
-    """Put back the questions the act on this history line closed (`_close_questions`)."""
+    """Put back what the act on this history line changed (`_close_questions`)."""
     for name in event.get("queues_closed") or ():
         snapshot.queue(name).reopen(key)
+    if event.get("lifted_stand_down"):
+        queues.put_stand_down(snapshot.review, snapshot.parked, key, str(event["lifted_stand_down"]))
 
 
 def _answer_listing_disputed(
@@ -9153,12 +9164,13 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
                         undo gets, exactly as the answer's reversal does), or it was cleared
                         by an ANSWER rather than a stand-down. That second case is the guard:
                         reopening it here would take back a real identification through a
-                        control the operator pressed to un-dismiss something.
+                        control the operator pressed to un-dismiss something. A correction or
+                        a confirm since the stand-down settled it too.
       stand_down_origin_unknown
-                        the log cannot say which event closed this question — written by a
-                        server older than this route, or a position sitting above a
-                        `renumbered` line, where the clearing line belongs to the slot's
-                        previous occupant. `answer_origin_unknown`'s exact twin.
+                        the entry carries no mark and the log cannot say which event closed this
+                        question — written by a server older than this route, or a position
+                        sitting above a `renumbered` line, where the clearing line belongs to the
+                        slot's previous occupant. `answer_origin_unknown`'s exact twin.
 
     IT PUTS BACK NOTHING BUT THE FLAG, because the flag is all the stand-down wrote. No SKU,
     no state, no count — so unlike the answer's reversal there is nothing to read out of
@@ -9192,13 +9204,18 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
                 f"{where} is already waiting in its queue — nothing is standing to reverse.",
             )
 
+        # THE MARK ON THE ENTRY IS THE FACT, where there is one: every act that settles the card
+        # takes it off, and it moves with the card when a delete renumbers the box. The history is
+        # read only for a stand-down written before the entry carried it.
+        reason = next((entry.stood_down for _, entry in cleared if entry.stood_down), None)
+
         # INSIDE THE LOCK, for `_answer_origin`'s reason unchanged: a history read taken
         # before the lock is the lost update the lock exists to prevent, and D13 puts a
         # second device on this store with no session between them. Broad except for the
         # same reason too — a bad line, an unreadable file and non-UTF-8 bytes are one
         # condition here ("the log cannot say") with one remedy.
         try:
-            event = _clearing_event(store.history_at(key), key)
+            event = {"event": STOOD_DOWN, "reason": reason} if reason else _clearing_event(store.history_at(key), key)
         except (files.StoreError, OSError, ValueError):
             event = None
         if event is None:
@@ -9208,7 +9225,9 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
                 f"The history cannot say what closed {where}'s question, so nothing was guessed. "
                 "Answer the card instead, or reopen its question.",
             )
-        if event.get("event") == STOOD_DOWN and event.get("undone"):
+        # A correction or a confirm since brought it back already, and its line is not a clearing one.
+        settled = event.get("event") == STOOD_DOWN and not reason and key not in snapshot.stood_down()
+        if settled or (event.get("event") == STOOD_DOWN and event.get("undone")):
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "not_stood_down",
@@ -9744,7 +9763,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
             released=result["released"] or None,
             old_sku=result["previous_sku"],
             stamps=result["stamps_before"],
-            queues_closed=_close_questions(snapshot, key),
+            **_close_questions(snapshot, key),
         )
 
         # THE SAME QUESTION `do_review_answer` ASKS AFTER ITS OWN WRITE, ON THE NEW SKU: is
@@ -9991,7 +10010,7 @@ def do_confirm_identity(box: int, index: int, payload: dict) -> dict:
         _history(
             snapshot.inventory, IDENTITY_CONFIRMED, key, sku=sku,
             restores_to=full_snapshot,
-            queues_closed=_close_questions(snapshot, key),
+            **_close_questions(snapshot, key),
         )
 
         body = {

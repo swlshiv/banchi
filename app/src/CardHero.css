@@ -14,6 +14,10 @@
   min-height: var(--bn-control-h-sm);
 }
 
+.card-stood-down {
+  margin-top: var(--bn-4);
+}
+
 .card-correction-panel {
   margin-top: var(--bn-2);
 }

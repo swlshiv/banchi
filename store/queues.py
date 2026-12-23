@@ -93,6 +93,11 @@ ANSWERED = "answered"
 UNANSWERED = "unanswered"
 STOOD_DOWN = "stood_down"
 RENUMBERED = "renumbered"
+SKU_CORRECTED = "sku_corrected"
+IDENTITY_CONFIRMED = "identity_confirmed"
+# The newest of these lines says whether a card with no mark on its entry is still stood down. A
+# person who says what the card is (an answer, a correction, a confirm) brings it back.
+STAND_DOWN_LINES = (ANSWERED, UNANSWERED, STOOD_DOWN, SKU_CORRECTED, IDENTITY_CONFIRMED)
 
 
 class UnknownStandDownReason(ValueError):
@@ -399,6 +404,35 @@ def closing_event(events, key: str, names) -> Optional[dict]:
     return None
 
 
+def _reason_on_record(events_at, key: str) -> Optional[str]:
+    """The reason the history says this card is stood down for, or None. For a stand-down written
+    before the entry carried it."""
+    line = closing_event(events_at(key), key, STAND_DOWN_LINES)
+    if line is None or line.get("event") != STOOD_DOWN or line.get("undone"):
+        return None
+    return str(line.get("reason") or STOOD_DOWN)
+
+
+def lift_stand_down(review: Queue, parked: Queue, position: str, events_at) -> Optional[str]:
+    """A person has said what this card is, so it is stood down no longer. The reason it was stood
+    down for, for the history line its undo reads, or None where it was not."""
+    closed = [e for e in (review.entries.get(position), parked.entries.get(position)) if e is not None and e.cleared_by_human]
+    if not closed:
+        return None
+    reason = next((e.stood_down for e in closed if e.stood_down), None) or _reason_on_record(events_at, position)
+    answered(review, parked, position)
+    return reason
+
+
+def put_stand_down(review: Queue, parked: Queue, position: str, reason: str) -> None:
+    """Stand a closed card down again: the undo of the act that brought it back."""
+    for queue in (review, parked):
+        entry = queue.entries.get(position)
+        if entry is not None and entry.cleared_by_human:
+            entry.stood_down = reason
+            queue.entries[position] = entry
+
+
 def stood_down(review: Queue, parked: Queue, stand_down_lines, events_at) -> Set[str]:
     """The positions of the cards a person stood down and has not brought back (D37). No join
     binds one and no send carries one.
@@ -414,10 +448,7 @@ def stood_down(review: Queue, parked: Queue, stand_down_lines, events_at) -> Set
     unmarked -= down
     if unmarked:
         unmarked &= {str(line.get("position")) for line in stand_down_lines()}
-    for key in unmarked:
-        line = closing_event(events_at(key), key, (ANSWERED, UNANSWERED, STOOD_DOWN))
-        if line is not None and line.get("event") == STOOD_DOWN and not line.get("undone"):
-            down.add(key)
+    down.update(key for key in unmarked if _reason_on_record(events_at, key) is not None)
     return down
 
 

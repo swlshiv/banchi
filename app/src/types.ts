@@ -563,6 +563,10 @@ export type InventoryCard = {
   bound_by?: string | null
   bound_at?: string | null
 
+  /** `true` on a card stood down on Review and not brought back, so it is not sent (D37). Sent by
+   *  `GET /inventory/<box>` alone, and absent on every other card. */
+  stood_down?: boolean
+
   /** `pipeline/join.name_disputes(read_name, [identity name])` (§3.1), computed by the
    *  server at every write that changes either side and stored rather than joined live —
    *  `#/inventory` is a polled route. Gates the "Read as" line in Details (§5.4): a card

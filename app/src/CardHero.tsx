@@ -60,6 +60,7 @@ import {
   reviewCatalog,
   undoConfirmIdentity,
   undoCorrectAnswer,
+  undoStandDown,
   refusalToast,
   cardAim,
 } from './server'
@@ -978,8 +979,46 @@ export function CardDetailsSection({
           </div>
         ))}
       </div>
+      {correctable && card.stood_down === true ? <StoodDown key={card.cid ?? `${card.box}/${card.index}`} card={card} /> : null}
       {correctable ? <ListingCorrection card={card} /> : null}
     </details>
+  )
+}
+
+/* ------------------------------------------------------------- a card stood down on Review */
+
+/** D37: a card stood down on Review is not sent until the owner brings it back. The receipt's Undo
+ *  there is gone after a reload, so the card's own pane says so and holds the way back. */
+function StoodDown({ card }: { readonly card: InventoryCard }) {
+  const [busy, setBusy] = useState(false)
+  const [back, setBack] = useState(false)
+
+  const bringBack = () => {
+    setBusy(true)
+    // The answer says the card is back, and that is what this block draws (idiom 4 of
+    // `screen-freshness`): the card the caller handed over is re-read by the caller.
+    afterWrite(() => undoStandDown(cardAim(card)))
+      .then((result) => {
+        setBack(result.undone)
+        toast({ kind: 'ok', icon: 'undo', title: 'Back in Review', body: 'The card is waiting for an answer again.' })
+      })
+      .catch((err: unknown) => {
+        toast({ ...refusalToast(err, 'The card was not brought back') })
+      })
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <div className="card-stood-down">
+      <p className="card-correction-note">
+        {back ? 'This card is waiting on Review again.' : 'Stood down on Review. It is not sent until you bring it back.'}
+      </p>
+      <div className="bn-actions-stack">
+        <Button variant="quiet" size="sm" icon="undo" busy={busy} disabled={back} onClick={bringBack}>
+          Bring Back to Review
+        </Button>
+      </div>
+    </div>
   )
 }
 

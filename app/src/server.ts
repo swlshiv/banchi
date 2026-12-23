@@ -1633,9 +1633,9 @@ async function standDownCall(at: CardAim, body: Record<string, unknown>): Promis
  * Close a queued question without answering it: the card is untouched, only the flag drops.
  *
  * D37. NOT AN ANSWER AND NOT A RETIREMENT — the card keeps its slot, its photograph and its
- * place in the box walk, and stays sellable if it is ever identified properly. What ends is
- * the queue asking about it, permanently, across every future join: `Queue.upsert` refuses to
- * re-queue a position a human has cleared.
+ * place in the box walk. Until `undoStandDown`, or a correction or confirm, brings it back, no
+ * join asks about it and no send carries it: `Queue.upsert` refuses to re-queue a position a
+ * human has cleared.
  *
  * THE REASON IS REQUIRED, which is docs/DESIGN.md's wording and not a preference — "a real
  * defer that RECORDS A REASON". It is also the instrument that file says has never been read:
