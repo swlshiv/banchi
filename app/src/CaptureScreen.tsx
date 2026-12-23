@@ -1722,6 +1722,8 @@ export function CaptureScreen() {
   /* Cards the screen declined and nobody has set aside yet. Apart from `swallowed`, which a pause
      zeroes: the word about a card with no photo stays until the person answers it. */
   const [declined, setDeclined] = useState(0)
+  /* The stalls on screen now, for the mode switch to carry. Written by the render that draws them. */
+  const stallsOpen = useRef(0)
   /* Fires the SCREEN declined, by reason. The trigger's own suppressions (same card, empty
    * stand) live in the machine's counters; these are the seam's other half — the trigger
    * fired and the screen's guards ate it. Under a key that silence is fine, because the
@@ -1747,7 +1749,9 @@ export function CaptureScreen() {
       setTriggerMode(mode)
       setMotionDiag(null)
       // The machine that counted the stalls goes with the mode, so the unanswered ones are carried.
-      setDeclined((n) => n + Math.max(0, (motionDiag?.stalled ?? 0) - stallsSpent))
+      const stalls = stallsOpen.current
+      stallsOpen.current = 0
+      setDeclined((n) => n + stalls)
       setStallsSpent(0)
       setSwallowed({ busy: 0, halted: 0, noBox: 0, notReady: 0, held: 0 })
       // The trace belongs to one armed session, exactly like the machine's own counters:
@@ -1755,7 +1759,7 @@ export function CaptureScreen() {
       // still be saved after the run stops. The file says which machine recorded it.
       if (mode === 'motion') traceRef.current = new MotionTrace(DEFAULT_PARAMS, 'motion')
     },
-    [motionDiag, stallsSpent, triggerMode],
+    [triggerMode],
   )
 
   /* D19's Tier-1 tuning instrument. A ref, not state: it takes ~30 writes a second and
@@ -1836,6 +1840,9 @@ export function CaptureScreen() {
     },
     [syncCaptureIds],
   )
+  /** A failed save's halt never replaces the section stop: only the stop's two answers lift it, and
+   *  it draws the held photo itself. */
+  const haltOnServer = useCallback((next: Halt) => setHalt((prev) => (prev?.where === 'section' ? prev : next)), [])
   /** A save that did not go out stays in memory, in capture order, until Retry saving. */
   const holdUnsaved = useCallback((held: HeldSave) => {
     if (heldSaves.current.some((entry) => entry.id === held.id)) return
@@ -2246,7 +2253,8 @@ export function CaptureScreen() {
   const aimNow = useCallback((): Aim => {
     if (box !== null && selectedDiv === null) {
       const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
-      if (stored !== undefined) return { div: stored.div, token: layoutToken ?? stored.token ?? undefined }
+      // The pick's own token where it has one: a box re-spaced since then refuses it.
+      if (stored !== undefined) return { div: stored.div, token: stored.token ?? layoutToken }
     }
     return { div: selectedDiv, token: layoutToken }
   }, [box, boxBid, layoutToken, sectionPickKey, selectedDiv])
@@ -3749,7 +3757,7 @@ export function CaptureScreen() {
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
         // a position.
-        setHalt({ where: 'server', ...describe(err) })
+        haltOnServer({ where: 'server', ...describe(err) })
       }
     } finally {
       if (saving) {
@@ -3803,6 +3811,7 @@ export function CaptureScreen() {
     syncCaptureIds,
     settleCaptureId,
     holdUnsaved,
+    haltOnServer,
     sectionPickKey,
     sectionsDetail,
     selectedDiv,
@@ -3829,8 +3838,8 @@ export function CaptureScreen() {
         await held.run()
       } catch (err) {
         // The held photo stays; the section stop's answer re-aims it, and Retry saving sends it.
-        if (isSectionRefusal(err)) void sectionMismatchRef.current(err.code, describe(err).text, false)
-        else setHalt({ where: 'server', ...describe(err) })
+        if (!isSectionRefusal(err)) haltOnServer({ where: 'server', ...describe(err) })
+        else if (!sectionStopRef.current) void sectionMismatchRef.current(err.code, describe(err).text, false)
         ok = false
         break
       }
@@ -3840,7 +3849,7 @@ export function CaptureScreen() {
     retryingRef.current = false
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
     if (ok) setHalt((prev) => (prev?.where === 'server' ? null : prev))
-  }, [])
+  }, [haltOnServer])
 
   const undoBack = useCallback(
     async (depth: number) => {
@@ -4459,7 +4468,9 @@ export function CaptureScreen() {
     // Each answer checks the LIVE box: a switch while the stop is up must not take another box's answer.
     const here = box === halt.box && boxBid === halt.bid
     if (here) {
-      heldSaves.current.forEach((held) => Object.assign(held.aim, { div, token: layoutToken }))
+      // A re-space leaves every held aim stale. An expired pick does not.
+      if (halt.expired !== true)
+        heldSaves.current.forEach((held) => Object.assign(held.aim, { div, token: layoutToken }))
       pickSection(div, undefined, true)
     }
     setHalt(null)
@@ -4833,6 +4844,7 @@ export function CaptureScreen() {
     ((motionDiag?.noCardRun ?? 0) >= 3 ||
       ((motionDiag?.noCardRun ?? 0) >= 1 && noCardDealt && dealer.said === SAID_NO_PHOTO))
   const stalledNow = triggerMode === 'manual' ? 0 : Math.max(0, (motionDiag?.stalled ?? 0) - stallsSpent)
+  stallsOpen.current = stalledNow
   const missedNow = stalledNow + declined
   const them = missedNow === 1 ? 'it' : 'them'
 
