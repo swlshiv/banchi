@@ -2362,10 +2362,11 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             check_master_take_off, "THE TAKE-OFF STAYS OUTSTANDING",
         ),
         (
-            "press failure: the retirement is cleared", "        _settle(directory, caught)\n        raise\n",
-            "        _settle(directory, caught)\n        with Store().write() as snapshot:\n"
+            "press failure: the retirement is cleared",
+            "        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)\n",
+            "        with Store().write() as snapshot:\n"
             "            snapshot.inventory.cards[master.position_key(box, index)].state = master.IDENTIFIED\n"
-            "        raise\n",
+            "        _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)\n",
             check_master_take_off, "UNTOUCHED",
         ),
         (
@@ -4860,6 +4861,13 @@ def check_send_review_r3(checks: Checks) -> None:
         checks.equal(Store().read().send_claims.live(), [], "F2: and the check past the wait releases it")
 
     # ------------------- the claim's release fails AFTER TCGplayer published: never a plain 5xx
+    release, real_now = send_routes._release, clock.now
+
+    def cannot_release(stamp, by):
+        if by == "published":
+            raise files.StoreError("the store could not be written")
+        release(stamp, by)
+
     for which in ("mark-down", "listing"):
         label = f"a {which} publish whose release fails"
         with _case(checks, label), send_portal() as portal, synced_home() as home:
@@ -4871,13 +4879,6 @@ def check_send_review_r3(checks: Checks) -> None:
                 run_dir, _ = seam_run(checks, cards)
                 portal["live"] = _live_export_bytes(empty)
                 path, payload = "/pipeline/send", {"runs": [run_dir.name], "confirm": True}
-            release = send_routes._release
-
-            def cannot_release(stamp, by):
-                if by == "published":
-                    raise files.StoreError("the store could not be written")
-                release(stamp, by)
-
             with _patched(send_routes, "_release", cannot_release):
                 status, body = _send_over_wire(payload, path)
             checks.equal(len(portal["moved"]), 1, f"{label}: TCGplayer did publish")
@@ -4890,7 +4891,6 @@ def check_send_review_r3(checks: Checks) -> None:
             if which == "listing":
                 for stamp, _record in send_routes._receipts():
                     _age_receipt(stamp)
-            real_now = clock.now
             with _patched(clock, "now", lambda: real_now() + timedelta(days=1)):
                 send_routes.do_live_check({})
             checks.equal(Store().read().send_claims.live(), [], f"{label}: and the live check past the wait settles it")
