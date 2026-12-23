@@ -96,6 +96,12 @@ async function open(
     apply?: (body: Record<string, unknown>) => Record<string, unknown>
     /** When this mark-down was published, asked anew on each apply that writes the default answer. Default: it was not. */
     publishedAt?: () => string | undefined
+    /** Whether the default apply answer says a send of this read is unconfirmed, asked anew on each apply. Default: it does not. */
+    unconfirmed?: () => boolean
+    /** The SKUs the default apply answer says the file took. Default: it names none. */
+    filed?: string[]
+    /** The SKUs the table says this read sent, asked anew on each read. Default: it names none. */
+    sent?: () => string[] | undefined
     /** Answers `POST /pipeline/markdowns/<stamp>/apply` with a refusal or a 5xx instead of the file. The POST is recorded first. */
     applyFailure?: { status: number; code: string }
     /** Only the first this many applies answer `applyFailure`; a later one writes the file. Default: all of them. */
@@ -201,6 +207,8 @@ async function open(
       stamp: STAMP,
       revision: 'rev-after',
       published_at: options.publishedAt?.(),
+      unconfirmed: options.unconfirmed?.(),
+      skus: options.filed,
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
   })
@@ -236,6 +244,7 @@ async function open(
       contentType: 'application/json',
       body: JSON.stringify({
         stamp: STAMP,
+        sent: options.sent?.(),
         at,
         asked,
         counts: options.counts ?? { considered: skus.length, offered: 1, deferred: 0, refused: 0 },
@@ -855,6 +864,82 @@ for (const settled of [
     await expect.poll(() => count(wire, '/send'), { message: 'Send sends again after the release' }).toBe(2)
   })
 }
+
+/* A HOLD WITH NO PRICE OF ITS OWN ENDS AS A READ THAT WAS SENT: the screen does not know what went, so it offers nothing
+   of this read and counts what the read says it sent. Two routes reach one: a press refused `send_held`, and a press that
+   gets no answer after a reload over a send nobody confirmed. */
+for (const route of [
+  { what: 'a press refused as held', reload: false },
+  { what: 'a lost second answer after a reload', reload: true },
+]) {
+  test(`a held send with no price of its own ends as sent, after ${route.what}`, async ({ page }) => {
+    let sends = 0
+    let word = 'unknown'
+    let publishedAt: string | undefined
+    const wire = await open(page, {
+      send: () => {
+        sends += 1
+        return route.reload ? { status: 0, drop: true } : { status: 409, code: 'send_held' }
+      },
+      unconfirmed: () => route.reload && sends > 0 && publishedAt === undefined,
+      publishedAt: () => publishedAt,
+      sent: () => (publishedAt === undefined ? undefined : ['8608859']),
+      sends: () => (sends > 0 ? sendsSaying(word) : SENDS_CLEAN),
+      liveCheck: () => ({ status: 200 }),
+    })
+    if (route.reload) {
+      await pressOnePrice(page)
+      await expect(checkButton(page), 'the first send is held').toBeVisible()
+      await page.reload()
+      await page.locator('.pricing-row').first().waitFor()
+      await typePrice(page, '19.99')
+      await sendCard(page).locator('.send-press').click()
+    } else {
+      await pressOnePrice(page)
+    }
+    await expect.poll(() => count(wire, '/send')).toBe(route.reload ? 2 : 1)
+    await expect(checkButton(page), 'the send is held').toBeVisible()
+
+    word = 'live'
+    publishedAt = '2026-09-24T12:00:05+00:00'
+    await checkButton(page).click()
+    await expect(checkButton(page), 'the hold ends').toHaveCount(0)
+    await expect(sendCard(page).locator('.pricing-bar-says'), 'the read says what it sent, and calls no price on screen live').toHaveText('Sent 1 price to TCGplayer')
+    const send = sendCard(page).locator('.send-press')
+    await expect(send, 'Send is off once the read is sent').toBeDisabled()
+    /* No pointer: the release toast can lie over the row. A price no press carried is not offered either. */
+    const field = page.locator('.pricing-input').first()
+    await field.fill('18.50')
+    await field.blur()
+    await expect(field).toHaveValue('18.50')
+    await expect(send, 'Send stays off whatever the field says').toBeDisabled()
+    await expect(sendCard(page).locator('.pricing-bar-says')).toHaveText('Sent 1 price to TCGplayer')
+  })
+}
+
+/* A ROW THE FILE LEFT OUT (under the floor) COUNTS AS HANDLED UNTIL ITS PRICE CHANGES: the line and Send never count the
+   row that went again. Both prices are stored from an earlier visit, so both still ride after the send's re-read. */
+test('a row left out of the file beside a sent one is the only one counted when its price changes', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [live(), live({ sku: '8608464', name: 'Dunsparce', asking: '5.0000' })],
+    answers: { '8608859': { value: '25.00' }, '8608464': { value: '6.00' } },
+    filed: ['8608859'],
+  })
+  const says = sendCard(page).locator('.pricing-bar-says')
+  const send = sendCard(page).locator('.send-press')
+  await page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }).click()
+  await expect.poll(() => count(wire, '/send')).toBe(1)
+  await expect(pressLine(page)).toHaveText('')
+  await expect(says, 'the line counts the price that went').toHaveText('Sent 1 price to TCGplayer')
+  await expect(send, 'the left-out price is not offered again as it stands').toBeDisabled()
+
+  const leftOut = page.locator('.pricing-row', { hasText: 'Dunsparce' }).locator('.pricing-input')
+  await leftOut.fill('7.00')
+  await leftOut.blur()
+  await expect(says, 'the line counts the left-out row only').toHaveText('1 new price ready')
+  await expect(send, 'Send counts the left-out row only').toHaveText('Send 1 Price to TCGplayer')
+  await expect(send).toBeEnabled()
+})
 
 /* WHAT DOES NOT END THE HOLD. In the last two rows the status says `live`, so only the failed check or the unread status holds it. */
 for (const held of [
