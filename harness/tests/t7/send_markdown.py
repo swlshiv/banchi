@@ -4634,19 +4634,26 @@ class _Died(BaseException):
     and no `except Exception` catches it."""
 
 
-def _markdown_dir(home: Path, stamp: str, price: str = "19.99", *, at: Optional[str] = None) -> Path:
+def _markdown_dir(
+    home: Path, stamp: str, price: str = "19.99", *, at: Optional[str] = None, extra: Optional[Dict[str, str]] = None
+) -> Path:
     """A mark-down directory holding one price row for Articuno, as `reprice list` writes it.
 
     WITH ITS SURVEY, which the send reads twice (the owner's ruling, 2026-09-26): its `at` says
     whether the read is fresh enough to send from, and its asking price is the price the screen
     drew, which the fresh read must still show. The asking price is the fixture's market price,
-    the same figure `_live_export_bytes` puts live. `at` defaults to now."""
+    the same figure `_live_export_bytes` puts live. `at` defaults to now. `extra` is SKU -> price
+    for more rows, each read and priced the same way."""
     directory = home / "inventory" / "markdowns" / stamp
     directory.mkdir(parents=True)
     source = tcgcsv.read_export(FIXTURE_EXPORT)
-    original = source.by_sku()[ARTICUNO_SKU]
-    row = dict(original, **{tcgcsv.QUANTITY_COLUMN: "0", tcgcsv.PRICE_COLUMN: price})
-    tcgcsv.write_csv(directory / cmd_reprice.IMPORT, source.header, [row])
+    prices = {ARTICUNO_SKU: price, **(extra or {})}
+    originals = {sku: source.by_sku()[sku] for sku in prices}
+    tcgcsv.write_csv(
+        directory / cmd_reprice.IMPORT,
+        source.header,
+        [dict(originals[sku], **{tcgcsv.QUANTITY_COLUMN: "0", tcgcsv.PRICE_COLUMN: each}) for sku, each in prices.items()],
+    )
     files.write_json(
         directory / cmd_reprice.SURVEY,
         {
@@ -4656,7 +4663,7 @@ def _markdown_dir(home: Path, stamp: str, price: str = "19.99", *, at: Optional[
             "counts": {},
             "skus": [
                 {
-                    "sku": ARTICUNO_SKU,
+                    "sku": sku,
                     "standing": "offered",
                     "skip": None,
                     "name": original.get(tcgcsv.NAME_COLUMN, ""),
@@ -4665,6 +4672,7 @@ def _markdown_dir(home: Path, stamp: str, price: str = "19.99", *, at: Optional[
                     "sealed": False,
                     "row": dict(original),
                 }
+                for sku, original in originals.items()
             ],
         },
     )
@@ -8141,6 +8149,82 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
                 [(directory.name, "not_live", [ARTICUNO_SKU], staged)],
                 f"THE LATER CHECK'S RESULT IS LISTED with the cards whose price did not change ({label})",
             )
+
+
+    # ------------------------------------------- the rows left out travel with a refusal
+    for label, failing, prices, code in (
+        ("no answer from TCGplayer", {"movetolive"}, {}, "send_unknown"),
+        ("a price TCGplayer moved", set(), {ARTICUNO_SKU: "30.00"}, "price_refused"),
+    ):
+        with _case(checks, f"a left-out card beside {label}"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260924-161000", extra={DUNSPARCE_SKU: "3.00"})
+            portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "22.03", **prices})
+            portal["fail"] = failing
+            refused: Tuple[str, List[str]] = ("answered", [])
+            try:
+                send_routes.do_markdown_send(directory.name, {"confirm": True})
+            except pipeline_routes.PipelineRefusal as refusal:
+                refused = (refusal.code, [row["sku"] for row in (refusal.data or {}).get("left") or []])
+            checks.equal(
+                refused,
+                (code, [DUNSPARCE_SKU]),
+                f"THE REFUSAL FOR {label.upper()} NAMES THE CARD IT LEFT OUT, in `data.left`",
+            )
+
+    # -------------------------------------------- the check after a publish, and its result
+    def listed() -> list:
+        return [
+            (row["stamp"], row["state"], [card["sku"] for card in row["unchanged"]])
+            for row in send_routes.do_sends().get("markdown_outcomes") or []
+        ]
+
+    def publish_and_check(directory: Path) -> None:
+        """Send, move both clocks past the wait and run the check, with TCGplayer still at the old price."""
+        send_routes.do_markdown_send(directory.name, {"confirm": True})
+        record = pipeline_routes._read_push(directory) or {}
+        record["published_at"] = "2000-01-01T00:00:00+00:00"
+        record["check_after"] = "2000-01-01T00:00:00+00:00"
+        pipeline_routes._write_push(directory, record)
+        send_routes.do_live_check({})
+
+    with _case(checks, "a published price change is checked, and dismissed"), send_portal() as portal, synced_home() as home:
+        directory = _markdown_dir(home, "20260924-162000")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        publish_and_check(directory)
+        checks.equal(
+            listed(),
+            [(directory.name, "live", [ARTICUNO_SKU])],
+            "A PUBLISHED MARK-DOWN IS CHECKED AFTER THE WAIT, and names the card whose price did not change",
+        )
+        status, _ = _send_over_wire({}, f"/pipeline/markdowns/{directory.name}/dismiss")
+        checks.equal((status, listed()), (200, []), "A DISMISSED RESULT IS NOT LISTED AGAIN")
+        checks.equal(
+            _route_refusal(lambda directory=directory: send_routes.do_markdown_dismiss(directory.name, {})),
+            "nothing_to_dismiss",
+            "and a second dismiss says there is nothing to dismiss",
+        )
+
+    with _case(checks, "a card priced again since is not named"), send_portal() as portal, synced_home() as home:
+        first = _markdown_dir(home, "20260924-163000")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        publish_and_check(first)
+        checks.equal(listed(), [(first.name, "live", [ARTICUNO_SKU])], "the first result names the card")
+        later = _markdown_dir(home, "20260924-164000", "18.00")
+        send_routes.do_markdown_send(later.name, {"confirm": True})
+        checks.equal(listed(), [], "A CARD SENT AGAIN SINCE IS DROPPED from the older result")
+
+    # ------------------------------------------------------- the file moved under the press
+    with _case(checks, "the price file moved under the press"), synced_home() as home:
+        directory = _readable_markdown(home, "20260924-165000")
+        corpus.Corpus.read().write()  # a price file must be on disk for a digest to differ from it
+        answer = pipeline_routes.do_markdown_apply(
+            directory.name, {"edits": edit, "write": True, "revision": "a-digest-nobody-holds"}
+        )
+        checks.equal(
+            (answer.get("moved"), answer.get("wrote")),
+            (True, False),
+            "A PRICE FILE THAT MOVED IS SAID AS DATA: `moved`, and nothing written",
+        )
 
 
 def check_publish_lag(checks: Checks) -> None:
