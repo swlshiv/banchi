@@ -7474,16 +7474,16 @@ def _paid_transport(answers: dict):
 
     def run_batch(requests, log=None, on_submit=None):
         outcomes = {}
-        for request in requests:
-            payload = answers[keys[request.custom_id]]
+        for item in requests:
+            payload = answers[keys[item.custom_id]]
             if payload is None:
-                outcomes[request.custom_id] = batch.Outcome(
-                    request.custom_id, "errored", error="the transport refused this card"
+                outcomes[item.custom_id] = batch.Outcome(
+                    item.custom_id, "errored", error="the transport refused this card"
                 )
             else:
-                outcomes[request.custom_id] = batch.Outcome(
-                    request.custom_id, batch.SUCCEEDED,
-                    identification=prompt.parse(dict(payload), request.strategy),
+                outcomes[item.custom_id] = batch.Outcome(
+                    item.custom_id, batch.SUCCEEDED,
+                    identification=prompt.parse(dict(payload), item.strategy),
                 )
         return batch.BatchRun(outcomes=outcomes)
 
@@ -7670,13 +7670,13 @@ def check_paid_run_readback_matches_queues(checks: Checks) -> None:
 
     def fake_read(requests, index, model=None, aspect=0.716, log=lambda _m: None, promo_games=None):
         out = []
-        for request in requests:
-            if request.key in accepted:
-                out.append(_accepted(request.key))
-            elif request.key in agreed:
-                out.append(pick_dunsparce(request.key))
+        for item in requests:
+            if item.key in accepted:
+                out.append(_accepted(item.key))
+            elif item.key in agreed:
+                out.append(pick_dunsparce(item.key))
             else:
-                out.append(_unaccepted(request.key))
+                out.append(_unaccepted(item.key))
         return out
 
     free_reader = {

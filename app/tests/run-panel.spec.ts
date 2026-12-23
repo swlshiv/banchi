@@ -2457,9 +2457,10 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
      Manage box → Rarity rewrites a whole box's claim and its capture sidecars, and on its own
      it changes nothing on this run: the run's rows and queue are what the last Join wrote. A
      Join reads each card's claims as the card makes them now (`current_claims` in
-     `cli/resolve.py`), so pressing Join again is enough, and it is free. Without this sentence
-     the operator corrects the box, sees the same questions, and concludes the correction did
-     not work. */
+     `cli/resolve.py`), so for a card no Join has bound to a SKU, such as one still in Review,
+     pressing Join again is enough, and it is free. A bound card keeps its SKU. Without this
+     sentence the operator corrects the box, sees the same questions, and concludes the
+     correction did not work. */
   await open(page, { detail: { joined: true, counts: { cards_in: 40, skus: 30, queued_main: 12, queued_parked: 3 } } })
   await openRun(page)
 
