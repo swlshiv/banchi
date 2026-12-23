@@ -5348,7 +5348,7 @@ function OrderLineRow({
 /* ---------------------------------------------------------------- the figure on a line */
 
 /** `2 remaining`, with `1 already pulled` kept quiet beside it. Never `1 of 3 found`, and the
- *  buyer's quantity is never a denominator here (the owner's ruling, 2026-09-03). A shipped order
+ *  buyer's quantity is never a denominator here. A shipped order
  *  says `2 not marked sold`, the order head's own words. */
 function LineFigureView({ figure, open }: { readonly figure: LineFigure; readonly open: boolean }) {
   if (figure.remaining === 0) {

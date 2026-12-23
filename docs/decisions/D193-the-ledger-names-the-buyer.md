@@ -48,11 +48,9 @@ the license this entry declines to take.
 column, so an order stored before it reads back with none and the next Export Shipping read fills it. So a buyer an ingest changes stamps `changed_at`
 exactly as a changed status does. A name write (`/orders/names`, the shipping file) does not: `changed_at` is when an order was read. D63's ruling that the ledger holds only what a sync can
 justify is unchanged. This is one more thing a sync can justify. `Ledger.ingest` now carries
-three fields across an upsert instead of one: `first_seen`, D63's own named exception, and a
-buyer and a ship-to the new record did not mention. A paste built from `orderPaste.ts`'s narrower shape
-must not erase a name a fetch already wrote. D63's "exactly one field is carried over" is
-false the moment a second one is. It is rewritten in place below, rather than left to
-contradict a paragraph three sections down.
+five fields across an upsert: `first_seen`, and a `status`, a `placed_at`, a `buyer` and a
+`ship_to` that the new record did not mention. A paste built from `orderPaste.ts`'s narrower shape
+must not erase a name a fetch already wrote. D63 names the same five, and `seen_shipped` beside them.
 
 **A new route, chosen for what it does NOT cost.** `POST /orders/names` writes names for
 orders the ledger already knows, from search SUMMARIES alone. It makes zero detail calls, because
