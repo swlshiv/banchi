@@ -91,7 +91,7 @@ card's photo is taken.
 - One reserved status line in a kit `Slot`, always present (D313, nothing moves). Lines:
   "Not connected", "Connected", "Dealing, 12 cards", "Stopped after 12 cards", "Out of cards after 12",
   "Lost the dispenser. Check it is on, then connect again.", "No answer. Check it is on and nothing
-  else is using it.", "Stopped: a card was not photographed. Resume captures first.", "Stopped: no photo came after the last card. Check the tray.", "The dispenser
+  else is using it.", "Stopped: a card was not photographed.", "Stopped: no photo came after the last card. Check the tray.", "The dispenser
   reported a fault. Check it, then connect again.", "Bluetooth is off. Turn it on, then connect again.",
   "Could not connect. Check it is on, then try again." A canceled chooser says nothing. The line is
   muted small text with two lines reserved.

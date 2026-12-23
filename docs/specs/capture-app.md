@@ -201,6 +201,8 @@ A card that passes is recorded, or the screen says why not:
   fire under a halt is counted on the halt instead.
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
   asks first.
+- A held photo that `Retry saving` cannot send says so, and that a reload drops every held
+  photo. Those cards are captured again, in order.
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`.
 

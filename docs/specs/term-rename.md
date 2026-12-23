@@ -111,7 +111,7 @@ own row. "Names with two meanings", after the tables, tells you which is which.
 | Term | Layer | Name today | New name | Where | Count |
 |---|---|---|---|---|---|
 | Stopped | screen | "Captures are paused" | "Captures stopped" | CaptureScreen | 25 |
-| Stopped | screen | "Resume captures" | "Start captures again" (pending item 193) | dealer.SAID_DROPPED | 11 |
+| Stopped | screen | "Resume captures" | "Start captures again" (pending item 193) | CaptureScreen | 11 |
 | Claims | screen | "Set Claims" | "Claims" | BoxOps, the claim editor title | 1 |
 | Finish | wire | `metadata_finish` | `finish` | photos.CLAIM_WIRE_NAMES | 236 |
 | Finish | stored | `metadata_finish` (a card's stored field) | `finish`, migrates | master.Card | 2 † |

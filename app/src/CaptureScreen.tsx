@@ -153,7 +153,10 @@ const NO_CLAIM_LABEL = 'None'
  *  problem `store_busy` is, just caught one layer later. (A box has no seal since
  *  `D299`, so no capture is refused as `box_closed`.) `image_*` would
  *  mean the frame the camera handed the screen was not a usable photograph. */
-const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: string | null }> = {
+/** The way out of a photo that cannot be sent: what to check first, how to get a fresh page, what to set again. */
+type WayOut = { check?: string; open?: string; fix?: string }
+
+const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: WayOut | null }> = {
   server_busy: {
     headline: 'Captures stopped — the server is answering too many requests right now.',
     resume: 'Nothing was read or written. Wait a moment, then resume.',
@@ -162,7 +165,7 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: 
   origin_not_allowed: {
     headline: 'Captures stopped — this page is not the one the server trusts to write.',
     resume: 'Reload the page from the address the server expects, then resume.',
-    stuck: 'Open the page at the address the server expects. That drops the photo, so capture the same card again.',
+    stuck: { open: 'Open the page at the address the server expects' },
   },
   store_busy: {
     headline: 'Captures stopped — the store is busy.',
@@ -177,57 +180,57 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: 
   inventory_conflict: {
     headline: 'Captures stopped — the store disagreed with what this screen expected.',
     resume: 'Reload the page before you resume, so this screen reads the store fresh.',
-    stuck: 'Reload the page, which drops it, then capture the same card again.',
+    stuck: {},
   },
   game_invalid: {
     headline: 'Captures stopped — this device is capturing as a game the server does not know.',
     resume: 'Reload the page to pick up the current game list, then choose Game again.',
-    stuck: 'Reload the page, which drops it, choose Game again, then capture the same card again.',
+    stuck: { fix: 'choose Game again and ' },
   },
   game_unverified: {
     headline: 'Captures stopped — this game has no export to check its cards against.',
     resume: 'Choose a different game, or leave this one for a note-only capture, then resume.',
-    stuck: 'Reload the page, which drops it, choose a different game, then capture the same card again.',
+    stuck: { fix: 'choose a different game and ' },
   },
   rarity_claim_invalid: {
     headline: 'Captures stopped — the Rarity claim no longer matches this game.',
     resume: 'Reopen Rarity and re-pick your claim, then resume.',
-    stuck: 'Reload the page, which drops it, re-pick your Rarity claim, then capture the same card again.',
+    stuck: { fix: 're-pick your Rarity claim and ' },
   },
   variant_invalid: {
     headline: 'Captures stopped — the Finish claim no longer matches this game.',
     resume: 'Reopen Finish and re-pick your claim, then resume.',
-    stuck: 'Reload the page, which drops it, re-pick your Finish claim, then capture the same card again.',
+    stuck: { fix: 're-pick your Finish claim and ' },
   },
   box_required: {
     headline: 'Captures stopped — no box reached the server.',
     resume: 'Reopen the Box field and pick one again, then resume.',
-    stuck: 'Reload the page, which drops it, pick the box again, then capture the same card again.',
+    stuck: { fix: 'pick the box again and ' },
   },
   box_invalid: {
     headline: 'Captures stopped — the box number did not reach the server whole.',
     resume: 'Reopen the Box field and pick one again, then resume.',
-    stuck: 'Reload the page, which drops it, pick the box again, then capture the same card again.',
+    stuck: { fix: 'pick the box again and ' },
   },
   image_required: {
     headline: 'Captures stopped — no photograph reached the server.',
     resume: 'Check the camera feed is live, then resume.',
-    stuck: 'Reload the page, which drops it, then capture the same card again.',
+    stuck: {},
   },
   image_invalid: {
     headline: 'Captures stopped — the photograph did not reach the server intact.',
     resume: 'Check the camera feed is live, then resume.',
-    stuck: 'Reload the page, which drops it, then capture the same card again.',
+    stuck: {},
   },
   image_too_large: {
     headline: 'Captures stopped — the photograph was too large to send.',
     resume: 'Check the camera resolution, then resume.',
-    stuck: 'Check the camera resolution. Reload the page, which drops it, then capture the same card again.',
+    stuck: { check: 'Check the camera resolution. ' },
   },
   image_not_jpeg: {
     headline: 'Captures stopped — the camera sent a frame the server will not store.',
     resume: 'Check the camera feed is live, then resume.',
-    stuck: 'Check the camera feed. Reload the page, which drops it, then capture the same card again.',
+    stuck: { check: 'Check the camera feed. ' },
   },
   server_error: {
     headline: 'Captures stopped — the server hit a problem.',
@@ -238,6 +241,16 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: 
 
 const haltCodeInfoOf = (code: string | null | undefined) =>
   code === null || code === undefined ? undefined : HALT_CODE_INFO[code]
+
+/** What to say of a held photo that Retry saving cannot send. A reload drops every held photo, so it counts them. */
+function wayOut(way: WayOut, held: number): string {
+  const one = held === 1
+  return (
+    `Retry saving cannot send ${one ? 'this photo' : 'these photos'}. ${way.check ?? ''}${way.open ?? 'Reload the page'}. ` +
+    `That drops ${one ? 'the photo' : `all ${held} photos`}. Then ${way.fix ?? ''}capture the same ` +
+    `${one ? 'card' : `${held} cards`} again${one ? '' : ', in the order they were taken'}.`
+  )
+}
 
 /** 409 `section_gone` or 400 `layout_token_required` (subbox-capture.md 1.2): the aimed section is not
  *  there any more. NOTHING WAS WRITTEN. */
@@ -709,12 +722,15 @@ type Aim = { div: string | null; token: string | undefined }
 
 /** A save refused to send because an earlier save failed: that card is held, in order, for Retry saving. */
 class SaveHeld extends Error {}
+/** A card pressed behind an S that then wrote nothing: sent, it would file in front of the divider. */
+class SectionDropped extends Error {}
 /** The box and section a card was aimed at when it was pressed: what a later refusal is about, whatever
  *  is on screen by then. */
 type AimedAt = { box: number; bid: number | null; section: SectionDetail | null }
 
 /** `aim` is read at each send, so the section stop's answer can re-aim a held photo. */
-type HeldSave = { id: string; label: string; aim: Aim; about: AimedAt; run: () => Promise<void> }
+/** `code` is the refusal the photo stands on, null where none came: its notice reads it. */
+type HeldSave = { id: string; label: string; aim: Aim; about: AimedAt; code: string | null; run: () => Promise<void> }
 
 function describe(err: unknown): Note {
   // The server's own message, unchanged. docs/DESIGN.md's copy rules already reach these
@@ -1605,7 +1621,7 @@ export function CaptureScreen() {
     if (halt === null) return
     const node = haltRef.current
     if (node === null) return
-    node.querySelector<HTMLButtonElement>('.capture-resume')?.focus({ preventScroll: true })
+    node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')?.focus({ preventScroll: true })
     node.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, [halt])
   const [busy, setBusy] = useState(false)
@@ -1719,13 +1735,12 @@ export function CaptureScreen() {
      A card pressed while it is out waits for it, so it lands behind the new divider. */
   const sectionInFlightRef = useRef<Promise<(Aim & { box: number }) | null> | null>(null)
   /* From a refusal of the aimed section until the person answers its halt, nothing is captured and no
-     divider is written: the halt itself comes only after a re-read, and a fire in that gap would
-     otherwise file into the last section. */
+     divider is written. It is set at the refusal itself, before the halt has rendered. */
   const sectionStopRef = useRef(false)
   /* Cards pressed so far, and the S now waiting on the ones pressed before it. A card that fails (no frame,
    * or the section refused it) stops that S only when it was pressed before the S. */
   const pressRef = useRef(0)
-  const sectionWaitRef = useRef<{ upTo: number; failed: boolean } | null>(null)
+  const sectionWaitRef = useRef<{ upTo: number; failed: boolean; dropped: boolean } | null>(null)
   const cardNotRecorded = useCallback((press: number) => {
     const waiting = sectionWaitRef.current
     if (waiting !== null && press <= waiting.upTo) waiting.failed = true
@@ -1848,7 +1863,10 @@ export function CaptureScreen() {
         setUndoNote({ done: false, text, code: null, position: null, did: 0, want: 1 })
         return true
       }
-      if (photoHeld()) return refuse('Retry saving first.')
+      if (photoHeld())
+        return refuse(
+          haltCodeInfoOf(heldSaves.current[0]?.code)?.stuck ? 'A photo cannot be sent. Read the notice above.' : 'Retry saving first.',
+        )
       if (!writes) return false
       if (busyRef.current) return true
       if (savesOut.current === 0) return false
@@ -1856,7 +1874,8 @@ export function CaptureScreen() {
     },
     [photoHeld],
   )
-  const [heldView, setHeldView] = useState<Array<{ id: string; label: string }>>([])
+  const [heldView, setHeldView] = useState<Array<{ id: string; label: string; code: string | null }>>([])
+  const showHeld = useCallback(() => setHeldView(heldSaves.current.map(({ id, label, code }) => ({ id, label, code }))), [])
   const retryingRef = useRef(false)
   const applyTail = useRef<Promise<boolean>>(Promise.resolve(true))
   const dealingRef = useRef(false)
@@ -1885,10 +1904,10 @@ export function CaptureScreen() {
     (id: string) => {
       unsavedIds.current = unsavedIds.current.filter((held) => held !== id)
       heldSaves.current = heldSaves.current.filter((held) => held.id !== id)
-      setHeldView(heldSaves.current.map(({ id: held, label }) => ({ id: held, label })))
+      showHeld()
       syncCaptureIds()
     },
-    [syncCaptureIds],
+    [showHeld, syncCaptureIds],
   )
   /** A failed grab's or save's halt never replaces the section stop: only the stop's two answers lift it, and
    *  it draws the held photo itself. */
@@ -1897,8 +1916,8 @@ export function CaptureScreen() {
   const holdUnsaved = useCallback((held: HeldSave) => {
     if (heldSaves.current.some((entry) => entry.id === held.id)) return
     heldSaves.current = [...heldSaves.current, held]
-    setHeldView(heldSaves.current.map(({ id, label }) => ({ id, label })))
-  }, [])
+    showHeld()
+  }, [showHeld])
 
   
   /* THE SETUP, WRITTEN WHOLE ON EVERY CHANGE TO ANY OF IT (D142). One
@@ -2230,6 +2249,9 @@ export function CaptureScreen() {
    *  (subbox-capture.md 1). */
   const [selectedDiv, setSelectedDiv] = useState<string | null>(null)
   const [sectionPickNote, setSectionPickNote] = useState<string | null>(null)
+  /* The box whose stored pick is now on screen. State and not only the ref below, so it lands in the same
+   * render as the pick itself. */
+  const [restoredFor, setRestoredFor] = useState<number | null>(null)
 
   /** THE PICK RESTORE, ONCE PER BOX (Q2, "until the sitting ends"). Runs when the box changes
    *  or `sections_detail` first arrives for it — not on every `boxRecords` refresh mid-sitting,
@@ -2312,20 +2334,22 @@ export function CaptureScreen() {
   }, [box, boxBid, layoutToken, pickVerdict, sectionPickKey, sectionsDetail, selectedDiv])
 
   /** Where a card or divider pressed now is aimed. Before the box list answers, no pick is on screen
-   *  yet, so the stored one is sent and the server judges it (an expired one stopped above). */
+   *  yet, so the stored one is sent and the server judges it (an expired one stopped above). Once it has
+   *  answered, the screen's pick is the only one sent. */
   const aimNow = useCallback((): Aim => {
-    if (box !== null && selectedDiv === null) {
+    if (box !== null && selectedDiv === null && restoredFor !== box) {
       const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
       // The pick's own token where it has one: a box re-spaced since then refuses it.
       if (stored !== undefined) return { div: stored.div, token: stored.token ?? layoutToken }
     }
     return { div: selectedDiv, token: layoutToken }
-  }, [box, boxBid, layoutToken, sectionPickKey, selectedDiv])
+  }, [box, boxBid, layoutToken, restoredFor, sectionPickKey, selectedDiv])
 
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
   useEffect(() => {
     if (box === null) {
       resolvedSectionFor.current = 'none'
+      setRestoredFor(null)
       setSelectedDiv(null)
       setSectionPickNote(null)
       return
@@ -2335,6 +2359,7 @@ export function CaptureScreen() {
     // against an empty list and read a real middle pick as gone.
     if (!boxesSeen) return
     resolvedSectionFor.current = box
+    setRestoredFor(box)
     setSectionPickNote(null)
     const key = sectionPickKey(box, boxBid)
     const stored = storedSectionPicks()[key]
@@ -3610,6 +3635,7 @@ export function CaptureScreen() {
 
     // Both read at the press: an S still out moves the aim, and a later re-pick does not.
     const ahead = sectionInFlightRef.current
+    const behind = sectionWaitRef.current
     const aim = aimNow()
     const about: AimedAt = { box, bid: boxBid, section: pickedSection }
     const lens = lensMark()
@@ -3793,6 +3819,7 @@ export function CaptureScreen() {
         // answer, and a failed earlier save holds it (never sends) until Retry saving.
         const card = (await photoTakenRef.current(async () => {
           const after = ahead === null ? null : await ahead
+          if (behind?.dropped === true) throw new SectionDropped()
           if (after !== null && after.box === box) Object.assign(aim, { div: after.div, token: after.token })
           if (!(await prior)) throw new SaveHeld()
           return sendFrame()
@@ -3800,6 +3827,14 @@ export function CaptureScreen() {
         applyAnswer(card)
         sent = true
       } catch (err) {
+        // Not sent and not held: the viewfinder says to feed it again, behind the divider put in again.
+        if (err instanceof SectionDropped) {
+          sent = true // nothing unsaved is left behind it
+          settleCaptureId(captureId)
+          cardNotRecorded(press)
+          setDeclined((n) => n + 1)
+          return
+        }
         // A refused section is a certainty, not the usual "check whether it was recorded" (finding 2):
         // `handleSectionMismatch` raises its own halt. Nothing was written, so the id is dropped
         // here — kept, it swallows every later motion fire as 'held'.
@@ -3817,7 +3852,8 @@ export function CaptureScreen() {
         }
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
         // earlier failure raises no halt of its own: the earlier one already did.
-        holdUnsaved({ id: captureId, label: heldLabel, aim, about, run: async () => applyAnswer(await sendFrame()) })
+        const code = err instanceof ServerError ? err.code : null
+        holdUnsaved({ id: captureId, label: heldLabel, aim, about, code, run: async () => applyAnswer(await sendFrame()) })
         if (err instanceof SaveHeld) return
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
@@ -3902,6 +3938,8 @@ export function CaptureScreen() {
       try {
         await held.run()
       } catch (err) {
+        held.code = err instanceof ServerError ? err.code : null
+        showHeld()
         // The held photo stays; the section stop's answer re-aims it, and Retry saving sends it.
         if (!isSectionRefusal(err)) haltOnFailure({ where: 'server', ...describe(err) })
         else if (!sectionStopRef.current) void sectionMismatchRef.current(err.code, describe(err).text, held.about, false)
@@ -3914,7 +3952,7 @@ export function CaptureScreen() {
     retryingRef.current = false
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
     if (ok) setHalt((prev) => (prev?.where === 'server' ? null : prev))
-  }, [haltOnFailure])
+  }, [haltOnFailure, showHeld])
 
   const undoBack = useCallback(
     async (depth: number) => {
@@ -4244,7 +4282,7 @@ export function CaptureScreen() {
     const pressed = aimNow()
     // Every card pressed before this S, its grab included: the divider is written behind them.
     const cardsAhead = applyTail.current
-    const waiting = { upTo: pressRef.current, failed: false }
+    const waiting = { upTo: pressRef.current, failed: false, dropped: false }
     sectionWaitRef.current = waiting
     const rekeyBefore = rekeyRef.current
     // THE RE-REVIEW'S FINDING 4, OTHER HALF: `sectionInFlightRef` IS SET NOW, SYNCHRONOUSLY,
@@ -4258,6 +4296,7 @@ export function CaptureScreen() {
         // A card ahead was not recorded, so a divider now would sit in front of it. The hand has placed
         // the divider already, so the screen says that no section was started.
         if (photoHeld() || waiting.failed) {
+          waiting.dropped = true
           setSectionNote({
             done: false,
             place: null,
@@ -4843,6 +4882,9 @@ export function CaptureScreen() {
   dealingRef.current = dealer.state === 'dealing'
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
+  /* Why the oldest held photo cannot be sent, where it cannot. Read off the photo, so it outlasts Resume. */
+  const way = haltCodeInfoOf(heldView[0]?.code)?.stuck ?? null
+  const stuckLine = way === null ? null : wayOut(way, heldView.length)
   useEffect(() => {
     setCaptureTick(0)
     setAskSnooze(null)
@@ -4876,7 +4918,7 @@ export function CaptureScreen() {
       key: 'unsaved',
       icon: 'alert',
       tone: 'warn',
-      text: 'A photo is not saved. Press Retry saving.',
+      text: stuckLine === null ? 'A photo is not saved. Press Retry saving.' : 'A photo cannot be sent. Read the notice above.',
       fix: null,
     })
   }
@@ -4908,7 +4950,9 @@ export function CaptureScreen() {
         : blockers.length > 0
           ? // A failed save with no Resume button on screen: Retry saving is the way out.
             halt?.where === 'server' && photoHeld()
-            ? blockerWord.unsaved
+            ? stuckLine === null
+              ? blockerWord.unsaved
+              : 'A photo cannot be sent'
             : halt?.where === 'section' && blockers[0]?.key === 'halt'
               ? 'Choose a section first'
               : (blockerWord[blockers[0]?.key ?? ''] ?? 'Capture is blocked')
@@ -4916,16 +4960,13 @@ export function CaptureScreen() {
   /* A halt is an overlay pinned over the page top, so it carries the not-saved notice INSIDE it:
    * no second notice is ever laid where the overlay lands. */
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
-  /* A held photo that Retry saving cannot send: its halt says so, and the way out instead. */
-  const stuck = halt?.where === 'server' ? (haltCodeInfoOf(halt.code)?.stuck ?? null) : null
-  const stuckLine = stuck === null ? null : `Retry saving cannot send this photo. ${stuck}`
   const unsavedPanel = heldView.length === 0 ? null : (
         <section className="capture-unsaved" role="alert">
           <Notice tone="warn" title={`${heldView[0]!.label} was not saved`}>
             {heldView.length === 1 ? null : `${heldView.length} photos were not saved in all. `}
             {stuckLine === null
               ? 'Nothing after it was sent. Press Retry saving.'
-              : haltShown
+              : haltShown && halt?.where === 'server' // that halt says the way out itself
                 ? 'Nothing after it was sent.'
                 : `Nothing after it was sent. ${stuckLine}`}
           </Notice>
@@ -5369,11 +5410,13 @@ export function CaptureScreen() {
             </div>
             <div className="bn-actions-stack">
               {/* "Keep" holds its place while the box is read again, so the other button does not move (D313). */}
-              {halt.keepDiv === null && halt.reading !== true ? null : (
+              {/* A read that found nothing to keep leaves the place empty, for the same reason. */}
+              {halt.keepDiv === null && (halt.reading === undefined || halt.ordinal === null) ? null : (
                 <Button
                   variant="primary"
                   size="lg"
                   className="capture-resume"
+                  data-none={halt.keepDiv === null && halt.reading !== true ? '' : undefined}
                   disabled={halt.keepDiv === null}
                   onClick={() => answerSectionStop(halt.keepDiv)}
                 >

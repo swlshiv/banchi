@@ -326,8 +326,10 @@ answers sends the stored pick and its token, and the server judges it.
 
 **S and a capture wait for each other.** S is written after every card pressed before it has
 answered. A card pressed while S is out is sent after S answers, aimed at the new section. If a
-card pressed before an S is not recorded, the S writes nothing and says so. A U that waited on
-an S which wrote no divider takes nothing back.
+card pressed before an S is not recorded, the S writes nothing and says so. A card pressed
+behind that S is then neither sent nor held: it would file in front of the divider, so the
+viewfinder says to feed it again. A U that waited on an S which wrote no divider takes nothing
+back.
 
 **A 409 `section_gone` or a 400 `layout_token_required` on a capture HALTS the run.** Nothing
 was written, and the halt's copy says that plainly. It never uses the generic server-halt
