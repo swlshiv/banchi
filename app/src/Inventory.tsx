@@ -12,13 +12,17 @@ import type {
   SearchGroup,
   SectionDetail,
   CardAim,
+  MoveResult,
 } from './types'
 import type { Failure, MoveSection } from './server'
 import {
   ServerError,
   describeFailure,
+  getBoxes,
+  getInventoryBox,
   getOrders,
   isDeparted,
+  isFinalUndoRefusal,
   markSold,
   moveCard,
   undoMove,
@@ -32,6 +36,7 @@ import {
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
+  unconfirmedMoveUndo,
   unconfirmedSale,
   type Unconfirmed,
   cardAim,
@@ -275,17 +280,56 @@ type Receipt = {
   said: string
   canUndo: boolean
   note: string | null
-  /** MOVE ONLY: where the transplant reads now, and its capture id. `undoMove` aims at the
-   *  tombstone (`box`/`index` above) and refuses `move_built_on` once either box has changed
-   *  again. The remedy then is an ordinary `moveCard`, aimed at THIS location, back to `box`
-   *  (`server.ts:moveCard`'s own doc comment). */
-  current?: CardAim
+  /** MOVE ONLY: what a move back needs. `undoMove` aims at the tombstone (`box`/`index` above) and
+   *  refuses `move_built_on` once either box has changed again. `moveBack` is the remedy then. */
+  move?: {
+    /** Where the transplant reads now, and its capture id. */
+    current: CardAim
+    /** The section the card came from, as the screen drew it at the move: its divider key and its box's layout token. */
+    aim: MoveSection | null
+    /** For the words when the card stays: the card, the box it came from and the box it is in. */
+    name: string | null
+    from: string
+    to: string
+  }
   /** MASTER-SET RETIREMENT ONLY: the card's name and where its TCGplayer take-off stands, which
    *  the receipt's toast offers the press for (`TakeOffLine`). */
   takeOff?: { name: string; state: MasterTakeOff }
 }
 
 const MOVE_BUILT_ON = 'move_built_on'
+const SECTION_GONE = 'section_gone'
+
+/* THE MOVE BACK (UN-14) is an ordinary move, so the server asks for a section and that box's layout token. It names the
+ * section the card came from. When the server says that aim is gone, it names the section that holds the card's old place
+ * now: the tombstone keeps that place, so the store says which section it is. `stays`: no section can be named, and
+ * nothing moved. `unread`: a read failed before the second aim, and nothing moved. A failed write is thrown. */
+async function moveBack(at: CardAim, receipt: Receipt, aim: MoveSection | null): Promise<MoveResult | 'stays' | { unread: unknown }> {
+  const put = async (section: MoveSection) => {
+    try {
+      return await moveCard(at, receipt.box, section)
+    } catch (err) {
+      if (refusalCode(err) !== SECTION_GONE) throw err
+      return 'stays' as const
+    }
+  }
+  if (aim !== null) {
+    const first = await put(aim)
+    if (first !== 'stays') return first
+  }
+  let now: MoveSection | null = null
+  try {
+    /* The boxes first: a change between the two reads leaves this token old, and the server refuses it. */
+    const record = (await getBoxes()).boxes.find((candidate) => candidate.box === receipt.box)
+    const old = (await getInventoryBox(receipt.box)).cards[receipt.key]
+    const section = old?.state === 'moved' ? old.place?.section : undefined
+    const div = record?.sections_detail.find((detail) => detail.section === section)?.div
+    if (div && record?.layout_token) now = { div, layoutToken: record.layout_token }
+  } catch (err) {
+    return { unread: err }
+  }
+  return now === null ? 'stays' : put(now)
+}
 
 /* NO RAW CODE ON SCREEN (D196, D269 — the Opus review round's finding #7): a toast has no
  * disclosure to put a machine string behind, so it does not carry one. The server's own
@@ -645,6 +689,9 @@ function InventoryWalk({
       if (busyKey !== null) return
       setBusyKey(copy.key)
       const seat = { key: copy.key, ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }) }
+      const origin = boxRecords.find((record) => record.box === copy.place.box)
+      const div = origin?.sections_detail.find((detail) => detail.section === copy.place.section)?.div
+      const aim = div && origin?.layout_token ? { div, layoutToken: origin.layout_token } : null
       setMoveRefused(null)
       setMoveTrouble(null)
       try {
@@ -668,7 +715,13 @@ function InventoryWalk({
           said: `Moved to ${where}`,
           canUndo: true,
           note: renumberNote(copy.place),
-          current: cardAim({ box: result.new_box, index: result.new_index, cid: result.card.cid }),
+          move: {
+            current: cardAim({ box: result.new_box, index: result.new_index, cid: result.card.cid }),
+            aim,
+            name: selected?.card.name ?? null,
+            from: origin?.name ?? UNNAMED_BOX,
+            to: where,
+          },
         })
       } catch (err) {
         const code = refusalCode(err)
@@ -696,6 +749,19 @@ function InventoryWalk({
   const doMove = useCallback(
     (copy: SearchCopy, toBox: number, section: MoveSection, sectionLabel: string) => (lineBusy() ? Promise.resolve() : inLine('move', () => moveNow(copy, toBox, section, sectionLabel)).done),
     [inLine, moveNow, lineBusy],
+  )
+
+  /* A spent receipt goes with its toast, so no Undo and no `U` offers its write again. */
+  const dropReceipt = useCallback(
+    (key: string) => {
+      commitReceipts((held) => held.filter((standing) => standing.key !== key))
+      const standing = toasts.current.get(key)
+      if (standing !== undefined) {
+        dismissToast(standing)
+        toasts.current.delete(key)
+      }
+    },
+    [commitReceipts],
   )
 
   const undoNow = useCallback(
@@ -727,16 +793,37 @@ function InventoryWalk({
          * `sale_built_on`. There is no separate route for the fix-after here, unlike a sale's
          * `saleStillHere`: `server.ts:moveCard`'s own doc comment names the remedy as an
          * ORDINARY `moveCard` again, aimed at the transplant's CURRENT position, back to the
-         * box the receipt started from. It lands at a fresh index there, never the
-         * tombstoned one. */
-        if (receipt.kind === 'move' && refusalCode(err) === MOVE_BUILT_ON && receipt.current !== undefined) {
-          const at = receipt.current
+         * box the receipt started from (`moveBack`). It lands at a fresh index there, never
+         * the tombstoned one. */
+        if (receipt.kind === 'move' && refusalCode(err) === MOVE_BUILT_ON && receipt.move !== undefined) {
+          const { current, aim, name, from, to } = receipt.move
           try {
-            const result = await afterWrite(() => moveCard(at, receipt.box))
+            const result = await afterWrite(() => moveBack(current, receipt, aim))
+            if (result === 'stays') {
+              /* The card did not move, and this receipt can never move it: say where it is and what to press. */
+              dropReceipt(receipt.key)
+              const why = aim === null ? `Undo cannot put it back in ${from}.` : `The sections of ${from} changed, so Undo cannot put it back.`
+              toast({ kind: 'refusal', tone: 'warn', title: `${name ?? 'This card'} stays in ${to}.`, body: `${why} Use Move.` })
+              setBusyKey(null)
+              return
+            }
+            if ('unread' in result) {
+              report(describeFailure(result.unread))
+              setBusyKey(null)
+              return
+            }
             movedBack = true
             movedBackTo = result.card.label === undefined ? null : sayPlace(result.card.label)
           } catch (remedyErr) {
-            report(describeFailure(remedyErr))
+            const failure = describeFailure(remedyErr)
+            if (gotNoAnswer(remedyErr)) {
+              const said = unconfirmedMoveUndo(name ?? 'This card', receipt.place, UNDO_KEY_LABEL)
+              toast({ kind: 'refusal', tone: failureTone(failure), title: said.title, body: said.body })
+            } else {
+              report(failure)
+              /* The card has left the place the move put it: the same press is refused every time. */
+              if (isFinalUndoRefusal(failure)) dropReceipt(receipt.key)
+            }
             setBusyKey(null)
             return
           }
@@ -749,12 +836,7 @@ function InventoryWalk({
           }
         }
       }
-      commitReceipts((held) => held.filter((standing) => standing.key !== receipt.key))
-      const standing = toasts.current.get(receipt.key)
-      if (standing !== undefined) {
-        dismissToast(standing)
-        toasts.current.delete(receipt.key)
-      }
+      dropReceipt(receipt.key)
       if (receipt.kind === 'sale') setSold((held) => held.filter((key) => key !== receipt.key))
       else if (receipt.kind === 'retirement') setRetired((held) => held.filter((key) => key !== receipt.key))
       /* THE COPY IS BACK, SO THE ORDER IS NO LONGER STALE BY IT. Releasing rather than leaving
@@ -783,7 +865,7 @@ function InventoryWalk({
       })
       setBusyKey(null)
     },
-    [releaseRank, commitReceipts],
+    [releaseRank, dropReceipt],
   )
 
   /* A PRESS OF U, OR OF A TOAST'S UNDO. It targets the receipt standing when it is pressed, and when a write is out it waits
