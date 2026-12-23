@@ -9,12 +9,16 @@
  * ONCE PER RUN PER SITTING. `asked` is module-level so a remount, a second screen or the next
  * poll never asks twice. A run whose last match stopped carries `match_problem` and is skipped
  * here: the server records the problem, and only the door's own press ("Try again") asks
- * TCGplayer again over it. */
+ * TCGplayer again over it.
+ *
+ * A SERVER RESTART CAN CUT A MATCH OFF, and the server records no problem for that. So a restart
+ * forgets what was asked, and the next look asks again. */
 
-import { matchRun } from './server'
+import { matchRun, onServerBoot } from './server'
 import type { RunSummary } from './types'
 
 const asked = new Set<string>()
+onServerBoot(() => asked.clear())
 
 /** Match every run in `runs` that waits for its match and has not been asked this sitting.
  *  Resolves true when at least one was asked, so the caller knows to read the list again. A

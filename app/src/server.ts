@@ -934,8 +934,9 @@ async function serverAnswersReads(): Promise<boolean> {
  * A GET asked while the same URL is still open joins that read, so a screen and the shell
  * asking for `/status` in one tick cost one request. Each read remembers which screen asked
  * (`readScope`); when a screen unmounts (`enterReadScope`'s release) its reads are aborted
- * unless another screen still waits on them, so a long answer nobody wants stops holding one of
- * the server's four slots. `/status` is the shell's own and is never aborted. Only GETs: a
+ * unless another screen still waits on them, so the browser stops waiting for an answer nobody
+ * wants. THE SERVER IS NOT STOPPED BY IT: it runs the read to its end and holds one of its four
+ * slots until then. `/status` is the shell's own and is never aborted. Only GETs: a
  * write is never given a signal (see NO CLIENT-SIDE TIMEOUT above).
  *
  * A WRITE ENDS EVERY SHARING WINDOW, at its start and at its end, so a read asked after a write

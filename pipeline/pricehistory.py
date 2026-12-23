@@ -1247,6 +1247,10 @@ class Market:
             # A cache that cannot be written is slower, not wrong.
             pass
 
+    def saved(self, slug: str) -> Optional[Dict]:
+        """The list last saved for `slug`, however old, with no request. None when none is."""
+        return self._cached(slug, float("inf"))
+
     def refetch(self, url: str, slug: str) -> Dict:
         """Refetch a catalogue list after a miss against the cached one: `get` past any TTL."""
         return self.get(url, slug, -1, catalog=True)

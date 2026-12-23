@@ -185,8 +185,14 @@ class Corpus:
                 f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. Restore it from a backup."
             )
         policy = payload.get("policy") or {}
+        priced = payload.get("skus") or {}
+        for name, held in (("policy", policy), ("skus", priced)):
+            if not isinstance(held, dict):
+                raise decisions_mod.MalformedDecisions(
+                    f"The price settings are not in a shape Banchi reads: the {name} part is not a list of entries."
+                )
         answers: Dict[str, Answer] = {}
-        for sku, row in (payload.get("skus") or {}).items():
+        for sku, row in priced.items():
             if row is None:
                 # `null` DROPS AN ANSWER AND NEVER ROUND-TRIPS — D86's rule for clearing a key,
                 # kept identical here so a screen clears an answer the way it always has.
