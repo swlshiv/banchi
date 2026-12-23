@@ -1865,7 +1865,7 @@ def one(name: str) -> str:
         block("", entry["why_off_commit_path"])
     block("gates", "a finding fails `make check`." if entry["gates"]
           else "NO — it reports and `make check` carries on.")
-    block("ci shard", entry["shard"] or "none: a standalone CI job runs it.")
+    block("ci shard", entry["shard"] or "none: a step of a job in checks.yml runs it.")
     block("governed by", ", ".join(entry["governed_by"]) + "  — docs/decisions/")
     return "\n".join(lines)
 

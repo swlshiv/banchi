@@ -305,16 +305,19 @@ def workflow_shards(workflow: str) -> Set[str]:
     return listed | _scan_shard_steps(workflow)[0]
 
 
-# What would let a registry command with arguments after it end a red step green.
-_SHELL_OPERATOR_RE = re.compile(r"[|;&<>`]")
+# A step that stands in for a shard runs `make <target>`, exactly. The one exception is pinned here
+# whole, because a flag can change what a script checks: the revert guard names its base.
+SHARDLESS_COMMANDS: Dict[str, str] = {
+    "revert-guard": 'python3 scripts/revert-audit.py branch --upstream "origin/$BASE_REF"',
+}
 
 
-def shardless_step_problems(workflow: str, job: str, target: str, runs: str) -> List[str]:
+def shardless_step_problems(workflow: str, job: str, target: str) -> List[str]:
     """Why job `job` of `checks.yml` does not stand in for a shard for `target`. It is [] when a
-    step of the job runs exactly `make <target>`, or the entry's own `runs` command with plain
-    arguments after it (the revert guard names its base that way), and nothing in the step or the
-    job can skip it or end it green. The job's `if:` is its own form in JOB_IFS, which must be
-    LINT_IF: it runs on every head that a shard runs on."""
+    step of the job runs `make <target>`, or its command in SHARDLESS_COMMANDS, and nothing else,
+    and nothing in the step or the job can skip it or end it green. The job's `if:` is its own form
+    in JOB_IFS, which must be LINT_IF: it runs on every head that a shard runs on."""
+    command = SHARDLESS_COMMANDS.get(target, "make " + target)
     block = _yaml_job_block(workflow, job)
     if block is None:
         return ["`checks.yml` has no job `{0}`, which is to run `{1}`.".format(job, target)]
@@ -327,14 +330,10 @@ def shardless_step_problems(workflow: str, job: str, target: str, runs: str) -> 
         col, key, _ = _key_of(line)
         if key != "run" or line.lstrip().startswith("#"):
             continue
-        body = _run_body(lines, i, col, _key_of(lines[i])[2])
-        if len(body) != 1:
-            continue
-        args = body[0][len(runs):] if body[0].startswith(runs + " ") else None
-        if body[0] not in ("make " + target, runs) and (args is None or _SHELL_OPERATOR_RE.search(args)):
+        if _run_body(lines, i, col, _key_of(lines[i])[2]) != [command]:
             continue
         return found + _context_problems(lines, i, col, "the `{0}` step of job `{1}`".format(target, job))
-    return found + ["job `{0}` has no step that runs `make {1}`, and no shard runs it.".format(job, target)]
+    return found + ["job `{0}` has no step that runs `{1}`, and no shard runs `{2}`.".format(job, command, target)]
 
 
 def _check_registry() -> Row:
@@ -392,7 +391,7 @@ def _check_registry() -> Row:
             ).format(", ".join(SHARDLESS))))
         elif entry["shard"] is None:
             findings += [Finding(where, problem) for problem in
-                         shardless_step_problems(workflow, SHARDLESS[name], name, str(entry["runs"]))]
+                         shardless_step_problems(workflow, SHARDLESS[name], name)]
         if entry["shard"] is not None and entry["shard"] not in shard_names:
             findings.append(Finding(where, (
                 "`shard` is `{0}`. It is None or one of: {1}."
