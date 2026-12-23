@@ -365,6 +365,98 @@ expect refuse "a placeholder inside a longer code is refused" git commit -qm "su
 git reset -q -- card-substring.txt
 rm -f card-substring.txt
 
+echo "  -- a code written another way is refused; ordinary text of the same shape is not --"
+# The same parts in other writings. `mix_*` holds one letters-only group, as a real code may, and
+# `abc_*` holds no digit at all. No title, argument or failure line here carries a code.
+#
+# THE SHAPE WITH NO SEPARATOR IS LEFT OUT ON PURPOSE: 13 letters and digits in a row also match
+# identifiers already tracked in this repo, so refusing it would refuse ordinary code.
+lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+dashed() { printf '%s%s%s%s%s%s%s' "$2" "$1" "$3" "$1" "$4" "$1" "$5"; }   # dashed <sep> <g1..g4>
+en="$(printf '\xe2\x80\x93')"
+em="$(printf '\xe2\x80\x94')"
+mix_d="QZW"
+abc_a="KMT"; abc_b="QXAV"; abc_c="RTW"; abc_d="BZW"
+OPSEC="$REPO_ROOT/scripts/guard-opsec.sh"
+
+# layout_case <refuse|allow> <title> <text> [LC_ALL]: the commit hook's verdict on one added line.
+# The refusal must be the code-layout one. A commit that got through is taken back, so one red
+# case cannot turn the next one.
+layout_case() {
+  local want="$1" title="$2" out status
+  printf '%s\n' "$3" > card-layout.txt
+  git add card-layout.txt
+  out="$(env LC_ALL="${4:-}" git commit -qm "layout case" 2>&1)"; status=$?
+  [ "$status" -eq 0 ] && git reset -q --soft HEAD~1
+  git reset -q -- card-layout.txt
+  rm -f card-layout.txt
+  case "$want:$status" in
+    allow:0) ok "$title — allowed" ;;
+    allow:*) bad "$title — ordinary text was refused (exit $status)" ;;
+    refuse:0) bad "$title — the commit hook let it through" ;;
+    *) case "$out" in
+         *"code-card layout"*) ok "$title — refused" ;;
+         *) bad "$title — refused, but not by the code-layout check" ;;
+       esac ;;
+  esac
+}
+
+# opsec_case <refuse|allow> <title> <text>: the same rule in its second home, the Write/Edit hook.
+# A refusal must not repeat the code, on stderr or in the refusal log.
+opsec_case() {
+  local want="$1" title="$2" out status log="$tmp/layout-opsec.log"
+  rm -f "$log"
+  out="$(printf '%s' "$3" \
+    | python3 -c 'import json,sys; print(json.dumps({"session_id":"sess-1","tool_input":{"file_path":"/x/notes.md","content":sys.stdin.buffer.read().decode("utf-8")}}, ensure_ascii=False))' \
+    | BANCHI_REFUSAL_LOG="$log" bash "$OPSEC" 2>&1)"; status=$?
+  case "$want:$status" in
+    allow:0) ok "$title — the write hook allows it" ;;
+    allow:*) bad "$title — the write hook refused ordinary text (exit $status)" ;;
+    refuse:2)
+      if { printf '%s\n' "$out"; cat "$log" 2>/dev/null; } | grep -qiE "$real_b|$real_d"; then
+        bad "$title — the write hook's refusal repeats the code"
+      else
+        ok "$title — the write hook refuses it"
+      fi ;;
+    *) bad "$title — the write hook let it through (exit $status)" ;;
+  esac
+}
+
+# Each writing: title, then the text. Both hooks judge every one.
+writing() {   # writing <title> <text> [LC_ALL]
+  layout_case refuse "$1" "$2" "${3:-}"
+  opsec_case refuse "$1" "$2"
+}
+writing "a code in lowercase" "$(lower "$real_code")"
+writing "a lowercase code with a letters-only group" "$(lower "$(dashed - "$real_a" "$real_b" "$real_c" "$mix_d")")"
+writing "a code in mixed case" "$(dashed - "$(lower "$real_a")" "$real_b" "$(lower "$real_c")" "$real_d")"
+writing "a code with spaces" "$(dashed ' ' "$real_a" "$real_b" "$real_c" "$real_d")"
+writing "a lowercase code with spaces and a letters-only group" "$(lower "$(dashed ' ' "$real_a" "$real_b" "$real_c" "$mix_d")")"
+writing "a code with en dashes" "$(dashed "$en" "$real_a" "$real_b" "$real_c" "$real_d")" C
+writing "a code with em dashes" "$(dashed "$em" "$real_a" "$real_b" "$real_c" "$real_d")"
+
+# Only the `+++ b/<path>` header of a diff is skipped. An added line that starts with two plus
+# signs is content, even one that reads like that header. The second case also holds the
+# uppercase hyphen shape to what it refuses with no digit in it.
+layout_case refuse "a code on an added line that starts with two plus signs" "++${real_code}"
+layout_case refuse "a letters-only code on an added line that reads like a file header" \
+  "++ b/$(dashed - "$abc_a" "$abc_b" "$abc_c" "$abc_d")"
+
+# Ordinary text of the same 3-4-3-3 shape. The path data and the CSS note are tracked in this
+# repo today. One line each, so a failure names one cause.
+ordinary() {   # ordinary <title> <text>
+  layout_case allow "$1" "$2"
+  opsec_case allow "$1" "$2"
+}
+ordinary "lowercase words joined by hyphens" "one-word-for-all"
+ordinary "lowercase words with spaces" "the card was for"
+ordinary "a CSS note with sizes in it" "2px ring and 2px"
+ordinary "SVG path data" "M12 10v5 M12 18h"
+ordinary "a 13-character identifier" "base64Encoded"
+ordinary "a harmless line that starts with two plus signs" "++ one-word-for-all"
+ordinary "a spaced placeholder" "$(dashed ' ' "$ph3" "$ph4" "$ph3" "$ph3")"
+ordinary "an en-dash placeholder" "$(dashed "$en" "$ph3" "$ph4" "$ph3" "$ph3")"
+
 echo "  -- every staged image gets the QR scan, wherever it lands (D303) --"
 # THE FOLDER LIST IS GONE. Before this, only demo-assets/photos/, demo-assets/extra/photos/
 # and demo-assets/mirror/photos/ were re-decoded by scripts/qr-clear-check.py; every other
