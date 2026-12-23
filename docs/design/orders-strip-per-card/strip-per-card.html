@@ -5761,7 +5761,7 @@ function strip(st, o) {
     return `<li><button type="button" class="orders-strip-card${on ? ' is-current' : ''}${c.done ? ' is-done' : ''}"${on ? ' aria-current="true"' : ''} title="${CARDS[c.sku].name}" data-press="${c.id}">${thumb(CARDS[c.sku])}<span class="orders-strip-count">${c.done ? icon('check', 12) : ''}${c.wanted}</span></button></li>`
   }).join('')
   const end = st.missing > 0 ? `<span class="orders-strip-missing">${pill('warn', 'box', `${st.missing} not in boxes`)}</span>` : holds ? `<span class="orders-strip-missing is-held" aria-hidden="true">${pill('warn', 'box', '0 not in boxes')}</span>` : ''
-  return `${o === 'today' ? tag('one picture per section') : tag('one picture per card', true)}<div class="orders-strip" id="strip" role="group" aria-label="Every card in this order"><ol class="orders-strip-row">${row}</ol>${end}</div>`
+  return `${o === 'today' ? tag('one picture per section') : tag('one picture per card', true)}<div class="orders-strip" id="strip" aria-label="Every card in this order"><ol class="orders-strip-row">${row}</ol>${end}</div>`
 }
 
 /* ---- today's parts, in the repo's own markup ---- */

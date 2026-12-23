@@ -4,6 +4,7 @@ Mockup: `strip-per-card.html` in this folder. Designer kind: informed. It opens 
 Deep links take `#s=<state>&o=<new|today>&w=<1440|820|820list>&t=<light|dark>`, plus `tags=off`.
 States: `lone`, `lonemissing`, `loneheld`, `mixed`, `part`, `all`. `820` is the walk. `820list` is the same width with the buyer list open.
 The pictures, the walk rows, Mark Sold, Undo and the arrows work, so each rule below can be tried. `Reset` puts the state back.
+The sizes come from the brief: `layout.py devices` answers "unknown" for this repo.
 Every buyer, card, order number and price is made up. The big card pane is a simplified stand-in. The strip and the walk list use
 the repo's own markup and CSS.
 
@@ -15,15 +16,19 @@ There is one design, because the brief settles it. `Today` draws main's strip on
    The walk list still does. Pick: this.
    Departs from: `app/src/OrdersWalkPane.tsx` `WalkStrip`, which maps `allTakeLinesOf(walk.sections)`.
    Owner grant: yes. It changes the strip's sentence in `docs/specs/order-walk-plan.md`. The brief directs the change.
-2. **The badge is the summed `wanted`.** 1 and 1 say 2. It does not count down after a sale, as today. Pick: this.
+2. **The badge is the summed `wanted`.** 1 and 1 say 2. It does not count down after a sale, as today.
+   Gain: one number to pick for the card. Loss: it can be more than the section in hand holds, so the pane's "1 here" says that. Pick: this.
 3. **The tick waits for every copy.** It shows when the distinct sold copies of the SKU reach the badge's number. With 1 of 2 sold, the
-   picture has no tick and does not fade (state `part`). Loss: the strip does not show that one is done. The walk row does. Pick: this.
-4. **The ring shows when any take of the SKU is current** (state `part` stands on the second section). Pick: this.
+   picture has no tick and does not fade (state `part`). Gain: a tick means the card is finished. Loss: the strip does not show that one is done. The walk row does. Pick: this.
+4. **The ring shows when any take of the SKU is current** (state `part` stands on the second section).
+   Gain: the ring never leaves the card on the pane. Loss: a step from one section to the other does not move it. Pick: this.
 5. **A press goes to the work that is left.** It selects the first unsold row of the first unpicked take. When every take is picked, it
-   selects the first row. Departs from: `WalkStrip`, whose press always selects the first row. The brief directs it. Pick: this.
+   selects the first row. Departs from: `WalkStrip`, whose press always selects the first row. The brief directs it.
+   Gain: one press reaches a copy still to pick. Loss: a press does not reach a picked section. The walk row does. Pick: this.
 6. **The hide rule counts cards.** One card in two sections with nothing missing draws no strip (state `lone`). The card pane
    then starts 129px higher than today, at 1440 and at 820. With a "not in boxes" pill, the strip stays (`lonemissing`).
-   A walk of several orders also keeps it, with the pill's space held (`loneheld`), because `holds` does not change. Pick: this.
+   A walk of several orders also keeps it, with the pill's space held (`loneheld`), because `holds` does not change.
+   Gain: no strip that repeats the pane's own card. Loss: none seen. Pick: this.
 
 ## For the builder
 
