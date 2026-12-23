@@ -23,7 +23,7 @@ from unittest import mock
 from harness.tests import Checks
 from harness.tests.t7.common import REPO_ROOT, attempt, card_photo, isolated_home, quiet, scripted_wire, cid_at
 from identify import batch, images as identify_images, match, prompt
-from pipeline import join, routing, tcgcsv
+from pipeline import games, join, routing, tcgcsv
 from store import cache as cache_mod
 
 
@@ -1481,7 +1481,8 @@ def check_cache_game_sent(checks: Checks) -> None:
     """A reattached answer is filed under the game its batch was SENT under, not the card's game
     now (D317, the cache keeps a cleared answer). Outcome protected: an answer read under one
     game's prompt is never filed as another game's answer. A run whose manifest has no
-    `sent_games` (written before the rule) falls back to the card's game and still finishes."""
+    `sent_games` (written before the rule) falls back to the card's game and still finishes.
+    The answer is also parsed under that game's prompt, the one that was paid for."""
     from cli import __main__ as cli_entry, cmd_identify
     from store.session import Store
 
@@ -1510,12 +1511,17 @@ def check_cache_game_sent(checks: Checks) -> None:
                     on_submit("msgbatch_x")
                 raise batch.BatchError("the line dropped")
 
+            parsed_under: dict = {}
+
             def fake_collect(ids, strategies=None, **_kwargs):
-                body = {"name": "Old", "number": "1", "finish": "normal", "confidence": "high"}
-                return batch.BatchRun(outcomes={
-                    cid: batch.Outcome(cid, batch.SUCCEEDED, identification=prompt.parse(dict(body), strategy))
-                    for cid, strategy in (strategies or {}).items()
-                })
+                parsed_under.update(strategies or {})
+                outcomes = {}
+                for cid, strategy in (strategies or {}).items():
+                    answer = {"name": "Old", "number": "1", "finish": "normal", "confidence": "high"}
+                    if "printed_total" in prompt.profile(strategy).schema["required"]:
+                        answer["printed_total"] = "9"
+                    outcomes[cid] = batch.Outcome(cid, batch.SUCCEEDED, identification=prompt.parse(answer, strategy))
+                return batch.BatchRun(outcomes=outcomes)
 
             claim_game("pokemon")
             real_run, real_collect = cmd_identify.batch.run_batch, cmd_identify.batch.collect_batches
@@ -1534,6 +1540,11 @@ def check_cache_game_sent(checks: Checks) -> None:
                 cmd_identify.batch.run_batch, cmd_identify.batch.collect_batches = real_run, real_collect
             checks.equal(first, 1, f"{label}: the first press dies with its batch in flight")
             checks.equal(second, 0, f"{label}: the reattach finishes")
+            checks.equal(
+                parsed_under.get(cmd_identify._custom_id("4/1")),
+                games.get(expect)["prompt"],
+                f"{label}: the answer is parsed under the {expect!r} prompt",
+            )
             held = Store().read().cache.get("4/1")
             checks.equal(getattr(held, "game", None), expect, f"{label}: the cache entry records {expect!r}")
 
