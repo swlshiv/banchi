@@ -315,6 +315,8 @@ import hashlib
 import json
 import os
 import re
+import resource
+import shutil
 import signal
 import selectors
 import socketserver
@@ -3425,6 +3427,7 @@ def do_status() -> dict:
     # is rare, and a second key invites a screen that shows one of them. With one finding
     # the string is byte-identical to what this route has always answered, which is the
     # property that made joining the cheap option.
+    problems.extend(_install_failures())
     if problems:
         body["problem"] = " ".join(problems)
 
@@ -16435,7 +16438,23 @@ class CaptureHandler(BaseHTTPRequestHandler):
         the next hand-rolled branch from repeating it silently.
         """
         self.send_header("Connection", "close")
-        super().end_headers()
+        try:
+            super().end_headers()
+        except (BrokenPipeError, ConnectionResetError):
+            self._client_left()
+
+    #: Set once a write of the answer finds the client gone.
+    _gone = False
+
+    def _client_left(self) -> None:
+        """A screen that stopped waiting is no server error: one line, and nothing more is written.
+
+        Caught at the answer's own writes and nowhere else, so a broken pipe in a handler's own
+        work is still reported.
+        """
+        self._gone = True
+        self.close_connection = True
+        self.log_message("the client left before the answer was sent")
 
     def _send(
         self,
@@ -16471,8 +16490,11 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # is one flag HERE rather than a second set of headers in `do_HEAD`. `Content-Length`
         # is still the length this body WOULD have had, because it was written before the flag
         # was consulted.
-        if not self._head:
-            self.wfile.write(body)
+        if not self._head and not self._gone:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                self._client_left()
 
     def _photo(self, box: int, index: int) -> None:
         """`GET /photo/<box>/<index>`, as a conditional request. See `do_photo`.
@@ -16615,12 +16637,13 @@ class CaptureHandler(BaseHTTPRequestHandler):
         photo = self.command == "GET" and photo_lane_path(self.path)
         gate = _photo_slots if photo else _slots
         began = time.monotonic()
+        spent = _spent()
         busy_before = _supervisor_busy()
         got_slot = gate.acquire(timeout=files.LOCK_TIMEOUT_SECONDS)
         slot_wait = time.monotonic() - began
         files.lock_wait_reset()
         if not got_slot:
-            self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before, refused=True)
+            self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before, spent, refused=True)
             self._fail(
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 "photo_busy" if photo else "server_busy",
@@ -16758,6 +16781,23 @@ class CaptureHandler(BaseHTTPRequestHandler):
             self._fail(HTTPStatus.SERVICE_UNAVAILABLE, "store_unavailable", str(exc))
         except Exception as exc:  # noqa: BLE001 — 500 is reserved for bugs, and this is one
             self.log_error("unhandled %s: %s", type(exc).__name__, exc)
+            # A FULL DISK AND A DAMAGED STORE ARE NOT BUGS AND A RESTART CURES NEITHER, so each is
+            # named. Neither says that nothing was saved: an act that writes several files can be
+            # half done.
+            if _disk_is_full(exc):
+                self._fail(
+                    HTTPStatus.INSUFFICIENT_STORAGE,
+                    "disk_full",
+                    "The Mac's disk is full. Free some space, then check what was saved and try again.",
+                )
+                return
+            if _store_is_damaged(exc):
+                self._fail(
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                    "store_damaged",
+                    "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup.",
+                )
+                return
             self._fail(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 "server_error",
@@ -16766,18 +16806,20 @@ class CaptureHandler(BaseHTTPRequestHandler):
         finally:
             _inflight_leave()
             gate.release()
-            self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before)
+            self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before, spent)
             # The pool reuses this thread: a save's marks must not reach the next request's line.
             _PHASES.marks = None
 
-    def _note_slow(self, began, slot_wait, pool, busy_before, refused=False) -> None:
+    def _note_slow(self, began, slot_wait, pool, busy_before, spent, refused=False) -> None:
         """ONE LINE TO THE SERVER LOG when a request outlasts `SLOW_REQUEST_SECONDS`, naming why.
 
         The owner sees stalls and the log said nothing. The line splits the total into the two
         waits this server knows about, the slot (which pool) and the store lock, and says whether
         the supervisor was rebuilding, syncing or restarting (`_supervisor_busy`). What is left of
-        the total is the work itself. Route only, no query string, no body: nothing about a card.
-        `make status` prints the last few.
+        the total is the work itself, OR the machine: `cpu` is this request's own processor time,
+        and beside a small one the load and the major page faults (a swapping Mac) say why the
+        total is large. All three are read in this process, with no process start. Route only, no
+        query string, no body: nothing about a card. `make status` prints the last few.
         """
         try:  # runs in `_dispatch`'s `finally`: a logging fault must never replace the answer
             total = time.monotonic() - began
@@ -16785,10 +16827,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return
             busy = "+".join(dict.fromkeys(b for b in (busy_before, _supervisor_busy()) if b)) or "no"
             route = urlparse(self.path).path[:80]
+            cpu, faults = _spent()
             files.log_note(
                 f"{SLOW_LINE_PREFIX} {self.command} {route} total={total:.2f}s "
                 f"slot_wait={slot_wait:.2f}s ({pool} pool) lock_wait={files.lock_wait_seconds():.2f}s "
-                f"supervisor_busy={busy}" + (" refused" if refused else "")
+                f"supervisor_busy={busy} cpu={cpu - spent[0]:.2f}s load={os.getloadavg()[0]:.1f} "
+                f"major_faults={faults - spent[1]}" + (" refused" if refused else "")
                 + (_phase_line() if route == "/capture" else "")
             )
         except Exception:  # noqa: BLE001, S110
@@ -18004,7 +18048,11 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self._dispatch(run)
 
     def log_message(self, fmt: str, *args) -> None:
-        print(f"  {self.command:6} {fmt % args}")
+        # `command` is unset until a request line arrives (an idle connection timing out) and None
+        # for one that does not parse. A full disk holds this log too, and the answer must still go.
+        command = getattr(self, "command", None) or "-"
+        with contextlib.suppress(OSError):
+            print(f"  {command:6} {fmt % args}")
 
 
 # --------------------------------------------------------------------------- graceful drain
@@ -18105,6 +18153,69 @@ def _supervisor_busy() -> str:
         return SUPERVISOR_BUSY_FILE.read_text("utf-8").strip()[:40]
     except (OSError, ValueError):
         return ""
+
+
+def _spent() -> Tuple[float, int]:
+    """This thread's processor seconds, and the process's major page faults, so far."""
+    return time.thread_time(), resource.getrusage(resource.RUSAGE_SELF).ru_majflt
+
+
+#: Under this much free space a failed SQLite read is the disk's fault: it cannot make its
+#: `-shm` file, and says only that it cannot open the database.
+LOW_DISK_BYTES = 1024 * 1024
+
+
+def _disk_is_full(exc: BaseException) -> bool:
+    """A step the disk had no room for: the file system's `ENOSPC`, SQLite's own words for it, or
+    any other SQLite failure but a held lock on a volume with almost nothing free."""
+    if isinstance(exc, OSError):
+        return exc.errno == errno.ENOSPC
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    said = str(exc)
+    if "disk is full" in said:
+        return True
+    if "locked" in said or "busy" in said:
+        return False
+    try:
+        return shutil.disk_usage(files.home()).free < LOW_DISK_BYTES
+    except OSError:
+        return False
+
+
+def _store_is_damaged(exc: BaseException) -> bool:
+    """SQLite's two answers for bytes it cannot read. Matched by words: a held lock is a
+    `DatabaseError` too."""
+    said = str(exc)
+    return isinstance(exc, sqlite3.DatabaseError) and ("malformed" in said or "not a database" in said)
+
+
+def _install_failures() -> List[str]:
+    """What the supervisor could not install, as sentences for `GET /status`.
+
+    Only when this server serves its own checkout's store: `.serve/` belongs to that checkout.
+    """
+    if files.home() != files.REPO_ROOT.resolve():
+        return []
+    found: List[str] = []
+    try:
+        build = json.loads(files.REPO_ROOT.joinpath(*files.APP_BUILD_PATH).read_text("utf-8"))
+        if build.get("verdict") == "install-failed":
+            found.append(
+                "The screens are old: installing what the app needs failed. "
+                "Restart the app on the Mac once the network is back."
+            )
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        if files.REPO_ROOT.joinpath(*files.PIP_OWED_PATH).read_text("utf-8").startswith("failed"):
+            found.append(
+                "A newer part of the server could not be installed, so it runs on the older one. "
+                "Restart the app on the Mac once the network is back."
+            )
+    except OSError:
+        pass
+    return found
 
 
 def photo_lane_path(target: str) -> bool:

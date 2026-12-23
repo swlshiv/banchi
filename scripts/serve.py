@@ -76,7 +76,7 @@ CAPTURE_LOG = "capture.log"
 # `.serve/design-check.json` already uses: a verdict, a stamp, and the first line of what went
 # wrong. `make status` is the only reader; nothing in the product asks, because the app cannot
 # report on the build that produced it.
-APP_BUILD_VERDICT = "app-build.json"
+APP_BUILD_VERDICT = store_files.APP_BUILD_PATH[-1]
 
 # launchd appends to StandardOutPath forever, so a Mac left on for a month grows a few hundred
 # megabytes in a directory nobody looks at. Rotated at startup rather than on every write: the
@@ -210,7 +210,7 @@ NPM_RECEIPT = "app/node_modules/.banchi-lock"
 # deletes `node_modules` before it installs. A mark is written before the install and removed when
 # one succeeds, so a failed or cut-off install stays owed.
 NPM_OWED = "npm-owed"
-PIP_OWED = "pip-owed"
+PIP_OWED = store_files.PIP_OWED_PATH[-1]
 
 # Every line the build child writes is prefixed, because it shares the supervisor's log with
 # the restart lines and a bare `vite` banner in there reads as the supervisor talking.
