@@ -4717,22 +4717,9 @@ span.pricing-thumb { cursor: default; }
 .send-line > * { grid-area: 1 / 1; min-width: 0; }
 .send-line > [data-off] { visibility: hidden; }
 
-/* THE WAY TO THE ORDERS sits in the sentence. It reads as a press and takes the line's height:
-   the padding makes a 40px thumb target, and the margin gives the same height back. */
-.send-line-press {
-  display: inline-block;
-  margin: calc(-1 * (var(--bn-2) + var(--bn-0-5))) 0;
-  padding: calc(var(--bn-2) + var(--bn-0-5)) var(--bn-1);
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-  white-space: nowrap;
-  cursor: pointer;
-}
+/* THE ORDERS SENTENCE AND ITS PRESS on one line. The press is the kit's small quiet button, as the
+   moved copies' fold is, so it carries the thumb floor already. */
+.send-orders { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
 
 /* The open orders list floats over the worklist (`.send-moves`), one row per order. */
 .send-orders.send-moves .send-names { right: auto; width: min(36rem, 100%); }
@@ -4754,7 +4741,7 @@ span.pricing-thumb { cursor: default; }
 .mk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-3); padding: var(--bn-2) var(--bn-4); background: var(--bn-surface); box-shadow: inset 0 -1px 0 var(--bn-line); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 .mk-bar label { display: inline-flex; align-items: center; gap: var(--bn-1); }
 .mk-bar select { font: inherit; height: 40px; border-radius: var(--bn-r-sm); border: 1px solid var(--bn-field-edge); background: var(--bn-surface); color: var(--bn-ink); padding: 0 var(--bn-1); }
-.mk-kind { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+.mk-kind { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .mk-shell { display: grid; grid-template-columns: var(--bn-sidebar-w) minmax(0, 1fr); }
 .mk-side { background: var(--bn-surface); box-shadow: 1px 0 0 var(--bn-line); padding: var(--bn-4) var(--bn-3); display: flex; flex-direction: column; gap: var(--bn-1); }
 .mk-brand { font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-lg); padding: var(--bn-1) var(--bn-2) var(--bn-4); color: var(--bn-ink); }
@@ -4816,9 +4803,10 @@ const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`
 const shippedSays = (n) => n === 1
   ? '1 copy was sold and shipped, and is not marked pulled here.'
   : `${n} copies were sold and shipped, and are not marked pulled here.`
-const WAITS = 'Your orders have not been fetched since this check, so a missing copy may have sold.'
+const WAITS = 'Your orders have not all been fetched since this check, so a missing copy may have sold.'
 const TITLE_LIVE = 'Your last send is live.'
 const TITLE_SHORT = 'Your last send is not all there yet.'
+const TITLE_EARLIER = 'An earlier send is not all there yet.'
 
 /* ---- sample answer ---- */
 const ORDERS = [
@@ -4832,14 +4820,15 @@ function shippedLine({ n, open = false, off = false }) {
   const count = n || 3
   const one = count === 1
   const press = one
-    ? `<a class="send-line-press" href="${orderHref(ORDERS[1])}">Open the Order</a>`
-    : `<button type="button" class="send-line-press" data-fold aria-expanded="${open}" aria-controls="send-orders-list"><span class="send-toggle"><span${open ? '' : ' data-hidden="true" aria-hidden="true"'}>Hide ${ORDERS.length} Orders</span><span${open ? ' data-hidden="true" aria-hidden="true"' : ''}>Show ${ORDERS.length} Orders</span></span></button>`
+    ? `<a class="bn-btn bn-btn-quiet bn-btn-sm" href="${orderHref(ORDERS[1])}">Open the Order</a>`
+    : `<button type="button" class="bn-btn bn-btn-quiet bn-btn-sm" data-fold aria-expanded="${open}" aria-controls="send-orders-list">${icon(open ? 'chevronUp' : 'chevronDown', 14)}<span class="send-toggle"><span${open ? '' : ' data-hidden="true" aria-hidden="true"'}>Hide ${ORDERS.length} Orders</span><span${open ? ' data-hidden="true" aria-hidden="true"' : ''}>Show ${ORDERS.length} Orders</span></span></button>`
   const list = one ? '' : `<ul class="send-names" id="send-orders-list"${open ? '' : ' hidden'}>${ORDERS.map((o) => `<li><span class="send-name" data-typed>${o.buyer}<span class="send-owed-set">${o.card}</span></span><span class="send-figure">${copies(o.n)}</span><a class="bn-btn bn-btn-sm" href="${orderHref(o)}">Open Order</a></li>`).join('')}</ul>`
-  return `<div class="send-line"><div class="send-orders send-moves"${off ? ' data-off inert' : ''}><span>${shippedSays(count)}</span> ${press}${off ? '' : list}</div></div>`
+  const ghost = `<div class="send-orders" data-off inert aria-hidden="true"><span>${shippedSays(3)}</span><span class="bn-btn bn-btn-quiet bn-btn-sm">${icon('chevronDown', 14)}Show 2 Orders</span></div>`
+  return `<div class="send-line">${ghost}${off ? '' : `<div class="send-orders send-moves"><span>${shippedSays(count)}</span>${press}${list}</div>`}</div>`
 }
 /* ---- the orders-not-fetched line, and what a fetch answers in its place ---- */
 function waitLine(says) {
-  return `<div class="send-line"><span${says ? '' : ' data-off'}>${says || WAITS}</span></div>`
+  return `<div class="send-line"><span data-off inert aria-hidden="true">${WAITS}</span>${says ? `<span>${says}</span>` : ''}</div>`
 }
 
 const rows = (list) => list.length ? `<ul class="send-names">${list.map(([name, found, sent]) => `<li><span class="send-name">${name}</span><span class="send-figure">${found} of ${sent} found</span></li>`).join('')}</ul>` : ''
@@ -4903,6 +4892,14 @@ const settled = ({ says, id = 'new-notice' }) => ({
   notice: receipt({ tone: 'ok', title: TITLE_LIVE, found: FOUND(80), missing: [['Iono', 4, 4]], lines: waitLine(says) + shippedLine({ n: 0, off: true }), action: shortAction({ press: null, anyway: false }), id }),
 })
 
+/* Two receipts: an older one that waits on your orders, above the newer live one. Send is not locked,
+   so the older one draws no "Send Anyway". */
+const older = ({ press = 'fetch', says = WAITS }) => ({
+  locked: false, reserve: false,
+  notice: receipt({ tone: 'warn', title: TITLE_EARLIER, found: '0 of 3 found at TCGplayer at 1:40 PM.', missing: [['Iono', 0, 3]], lines: waitLine(says) + shippedLine({ n: 0, off: true }), action: shortAction({ press, anyway: false }).replace(/<button[^>]*data-off[^>]*>Send Anyway<\/button>/, ''), id: 'new-notice' })
+    + receipt({ tone: 'ok', title: TITLE_LIVE, found: FOUND(76, 76), lines: shippedLine({ n: 0, off: true }) }),
+})
+
 const STATES = {
   a: { label: 'Sold and shipped, not marked pulled', say: 'The check counts the 3 shipped copies as sold, so the send is live and Send is open. Today the same facts read as 3 copies missing, with a press that would list them again.',
     today: () => todayShort(73, [['Gardevoir ex', 73, 76]], 3).notice && { locked: true, notice: receipt({ tone: 'warn', title: TITLE_SHORT, found: FOUND(73, 76), missing: [['Gardevoir ex', 73, 76]], action: shortAction({ takeToday: 3 }) }) },
@@ -4914,6 +4911,8 @@ const STATES = {
     today: () => todayHeld(79, [IONO]), now: () => short({ says: WAITS, press: 'fetch' }), plain: () => short({ press: null }) },
   c: { label: 'Both at once', say: '3 copies of one card are explained by shipped orders. 1 copy of another card waits on your orders. Fetch Orders comes first, because it can change both figures.',
     today: () => todayHeld(76, [GARD, IONO]), now: (o) => short({ says: WAITS, shipped: 3, open: o, press: 'fetch' }), plain: () => short({ press: null }) },
+  'b-older': { label: 'An earlier send waits on your orders', say: 'The older receipt stays for its hold, above the newer one, and says it is an earlier send. Send stays open.',
+    today: () => ({ locked: false, notice: receipt({ tone: 'ok', title: TITLE_LIVE, found: FOUND(76, 76) }) }), now: () => older({}), plain: () => older({ press: null, says: null }) },
   'b-reading': { label: 'Waiting on your orders: fetching', say: 'The press keeps its words and its box while it runs.',
     today: null, now: () => short({ says: WAITS, press: 'busy' }), plain: () => short({ says: WAITS, press: 'fetch' }) },
   'b-take': { label: 'Fetched: the copy is missing', say: 'No sale came in. The line answers, and Take 1 Copy Back takes the slot Fetch Orders held.',
@@ -4921,11 +4920,11 @@ const STATES = {
   'b-sold': { label: 'Fetched: nothing is missing', say: 'The order was a sale. The receipt turns green and Send opens. Every row and box stays for this visit, so nothing moves.',
     today: null, now: () => settled({ says: 'Orders fetched at 3:20 PM. No copy is missing.' }), plain: () => short({ says: WAITS, press: 'fetch' }) },
   'b-unread': { label: 'Fetched: an order could not be read', say: 'The copy still waits. The line says so. Send Anyway is the way past.',
-    today: null, now: () => short({ says: '1 order could not be read, so a missing copy may have sold. <a class="send-line-press" href="#/orders">Open Orders</a>', press: 'fetch' }), plain: () => short({ says: WAITS, press: 'fetch' }) },
+    today: null, now: () => short({ says: '1 order could not be read, so a missing copy may have sold.', press: 'fetch' }), plain: () => short({ says: WAITS, press: 'fetch' }) },
   'b-more': { label: 'Fetched: more orders remain', say: 'One press fetches one batch. The next press takes the next one.',
-    today: null, now: () => short({ says: 'More orders remain, so a missing copy may have sold. Fetch again.', press: 'fetch' }), plain: () => short({ says: WAITS, press: 'fetch' }) },
+    today: null, now: () => short({ says: 'More orders remain. Press Fetch Orders again.', press: 'fetch' }), plain: () => short({ says: WAITS, press: 'fetch' }) },
   'b-failed': { label: 'Fetch failed', say: 'A lost connection or a server fault. The server text stays behind its own press.',
-    today: null, now: () => short({ says: 'Banchi could not finish fetching your orders. Fetch again.', press: 'fetch', said: 'Sample server text.' }), plain: () => short({ says: WAITS, press: 'fetch' }) },
+    today: null, now: () => short({ says: 'Banchi could not finish fetching your orders. Press Fetch Orders again.', press: 'fetch', said: 'Sample server text.' }), plain: () => short({ says: WAITS, press: 'fetch' }) },
 }
 
 /* ---- draw ---- */
@@ -4992,7 +4991,7 @@ function apply() {
   const other = measure(panel, st.plain())
   const d = (x) => `${Math.round(x)}px`
   document.getElementById('mk-measure').textContent =
-    `Measured at ${window.innerWidth} wide, against the same receipt ${h.s === 'b' || h.s === 'c' || h.s[0] === 'a' ? 'with nothing to add' : 'before the fetch'}: Send moves ${d(send - other.send)}, Prices as of moves ${d(under - other.under)}, the press beside Send moves ${d(door - other.door)}.`
+    `Measured at ${window.innerWidth} wide, against the same receipt ${['a', 'a1', 'b', 'c', 'b-older'].includes(h.s) ? 'with nothing to add' : 'before the fetch'}: Send moves ${d(send - other.send)}, Prices as of moves ${d(under - other.under)}, the press beside Send moves ${d(door - other.door)}.`
   main.querySelectorAll('[data-fold]').forEach((b) => (b.onclick = () => writeHash({ o: !readHash().o })))
 }
 const side = (ic, label, cur) => `<div class="mk-nav"${cur ? ' aria-current="page"' : ''}>${icon(ic, 18)}<span>${label}</span></div>`
