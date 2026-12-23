@@ -908,6 +908,10 @@ def solve(
     `harness/tests/t11_walk_plan.py` proves the flag can be false without needing an instance
     nobody has found. A silent fall back to greedy is the failure mode this return value
     exists to prevent.
+
+    A SEARCH CUT SHORT ANSWERS NO WORSE THAN NO SEARCH. The incumbents inside the groups run on
+    what the reductions leave, and can come out longer than the greedy over every stop, so an
+    unproven answer is the smaller of the two.
     """
     started = time.monotonic()
     clipped = _clip(per_stop, wanted)
@@ -958,6 +962,12 @@ def solve(
         group_best, group_exact = _search(stops, group_wanted, deadline, greedy_deadline)
         best.extend(group_best)
         exact = exact and group_exact
+
+    if not exact:
+        # Its own floor: the solve budget is spent by now, and a spent deadline takes stops in walk order.
+        plain = _greedy(clipped, wanted, time.monotonic() + GREEDY_FLOOR_S)
+        if len(plain) < len(best):
+            best = plain
 
     # A COVER SHORT OF THE DEMAND PROVES NOTHING, so it is never `exact`. Unreachable while the
     # reductions keep a cover; this is what stops a future reduction bug shipping a partial
