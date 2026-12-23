@@ -94,6 +94,11 @@ const SETTLE_MS = Math.round((DEFAULT_PARAMS.stillWindow * 1000) / 30)
 const CAPTURE_KEY_LABEL = 'C'
 const UNDO_KEY_LABEL = 'U'
 const SECTION_KEY_LABEL = 'S'
+/** THE NEW-SECTION ASK (D010, Capture asks about a new section after a pause): more than this many
+ *  cards in the section the next card goes to, then this long with no capture, and Capture asks.
+ *  "Not Now" hides the ask until the section holds this many more. */
+const SECTION_ASK_CARDS = 10
+const SECTION_ASK_PAUSE_MS = 10_000
 
 /** THE SECTION PICK'S OWN KEYS — sub-box capture (docs/specs/subbox-capture.md §5). Brackets
  *  are not letters, so they need no place in `RESERVED_KEYS`/`OPTION_KEYS`: they never
@@ -106,8 +111,7 @@ const SECTION_FRONT_KEY = ']'
  *  which wraps inside a one-letter cap's fixed width and reads as a stray bracket. */
 const SECTION_STEP_KEYS: readonly [string, string] = [SECTION_BACK_KEY, SECTION_FRONT_KEY]
 /** Why a stored pick was dropped. Each must fit the Section row's second line whole. */
-const STALE_PICK_NOTE: Record<'expired' | 'gone', string> = {
-  expired: 'Your pick expired.',
+const STALE_PICK_NOTE: Record<'gone', string> = {
   gone: 'Your pick is gone.',
 }
 
@@ -318,6 +322,8 @@ type Halt =
       ordinal: number | null
       name: string | null
       keepDiv: string | null
+      /** The pick's own clock ran out (D300). Nothing was refused, so the copy names the expiry. */
+      expired?: boolean
     }
 
 /** What the next undo would delete. `label` is null for a card captured before this session
@@ -1601,6 +1607,12 @@ export function CaptureScreen() {
     }) | null
   >(null)
   const [sectionBusy, setSectionBusy] = useState(false)
+  /** Captures saved since this box was chosen, and whether 10 seconds have passed since the last one.
+   *  A capture sets the first and clears the second, so the ask comes back at the next pause. */
+  const [captureTick, setCaptureTick] = useState(0)
+  const [askPauseRan, setAskPauseRan] = useState(false)
+  /** Where Not Now was pressed: the box, the section and the count then. */
+  const [askSnooze, setAskSnooze] = useState<{ box: number; section: number; count: number } | null>(null)
 
   /* UN-15: A DIVIDER'S OWN UNDO, "WHILE NO CARD IS BEHIND IT". `closeSection` takes that one
    * divider back out BY ITS OWN KEY (`div`, `ux/divider-fix`'s keyed route, now required —
@@ -2127,6 +2139,50 @@ export function CaptureScreen() {
     [],
   )
 
+  /** AN EXPIRED PICK STOPS CAPTURE (D300): the sitting ended, so the screen asks which section
+   *  the next card goes to rather than filing it somewhere the operator did not choose. The same
+   *  halt a re-space raises, so its two buttons are the only way past. The key may still be good,
+   *  so "Keep" offers it unless the layout token moved since the pick. */
+  const haltOnExpiredPick = useCallback(
+    (forBox: number, forBid: number | null, stored: SectionPick) => {
+      // A pick from another layout may name a different section under the same key, so no Keep.
+      const rekeyed = stored.token !== null && layoutToken !== undefined && stored.token !== layoutToken
+      const span = rekeyed ? undefined : sectionsDetail.find((entry) => entry.div === stored.div)
+      // The stored pick stays until the operator answers (Keep or Use re-write it): a box
+      // switch or an earlier halt then cannot lose the stop, and a later press finds it again.
+      setSelectedDiv(null)
+      setSectionPickNote(null)
+      setHalt((prev) =>
+        prev !== null
+          ? prev
+          : {
+              where: 'section',
+              code: null,
+              text: 'Your pick expired.',
+              box: forBox,
+              bid: forBid,
+              ordinal: span?.section ?? null,
+              name: span?.name ?? null,
+              keepDiv: span?.div ?? null,
+              expired: true,
+            },
+      )
+    },
+    [layoutToken, sectionsDetail],
+  )
+
+  /** THE ONE EXPIRY STOP, called by a capture and by S alike (D300): true when the stored pick for
+   *  this box ran out and the halt is now up, so the caller does nothing. S on a stale pick would
+   *  otherwise re-stamp it fresh through `pickSection`, and the stop would never fire. After Keep
+   *  or Use the operator presses again; neither press re-runs the one that was stopped. */
+  const haltIfPickExpired = useCallback((): boolean => {
+    if (box === null) return false
+    const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
+    if (stored === undefined || Date.now() - stored.at <= GAP_MINUTES * 60_000) return false
+    haltOnExpiredPick(box, boxBid, stored)
+    return true
+  }, [box, boxBid, haltOnExpiredPick, sectionPickKey])
+
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
   useEffect(() => {
     if (box === null) {
@@ -2153,12 +2209,16 @@ export function CaptureScreen() {
       return
     }
     // GONE AND EXPIRED READ DIFFERENTLY (finding 5) — "gone" names a key a re-space took away
-    // or repointed; "expired" names the sitting itself ending, with the key possibly still
-    // good. Neither is a certainty about the other, so the sentence never claims one for both.
+    // or repointed and shows a note; "expired" names the sitting itself ending and stops
+    // Capture until the operator chooses (D300).
+    if (verdict === 'expired') {
+      haltOnExpiredPick(box, boxBid, stored)
+      return
+    }
     forgetSectionPick(key)
     setSelectedDiv(null)
     setSectionPickNote(STALE_PICK_NOTE[verdict])
-  }, [box, boxBid, boxesSeen, layoutToken, pickVerdict, sectionPickKey, sectionsDetail])
+  }, [box, boxBid, boxesSeen, haltOnExpiredPick, layoutToken, pickVerdict, sectionPickKey, sectionsDetail])
 
   /** WHICH SECTION THE PICK NAMES, RIGHT NOW — `null` (the default) resolves to the last
    *  section for every read below, so a screen that has never picked anything still draws a
@@ -2225,6 +2285,10 @@ export function CaptureScreen() {
   const touchSectionPick = useCallback(
     (div: string, token: string | null) => {
       if (box === null) return
+      // A late answer never revives an expired pick (D300): the halt's buttons, a step key
+      // and U are the operator's own acts and still re-stamp it.
+      const held = storedSectionPicks()[sectionPickKey(box, boxBid)]
+      if (held !== undefined && Date.now() - held.at > GAP_MINUTES * 60_000) return
       rememberSectionPick(sectionPickKey(box, boxBid), { div, at: Date.now(), token })
     },
     [box, boxBid, sectionPickKey],
@@ -3375,15 +3439,17 @@ export function CaptureScreen() {
 
     // LIVE EXPIRY, NOT ONLY AT RESTORE (finding 5) — a pick can go stale while the page just
     // sits open, no navigation and no re-mount to trigger the restore effect above. Checked
-    // here, before the request goes out, so the capture itself lands in the section the
-    // fallback sentence just named rather than bouncing off a 409 the screen could see coming.
+    // here, before the request goes out. An expired pick halts (D300); a gone one falls back
+    // with a note rather than bouncing off a 409 the screen could see coming.
+    // It reads the stored pick even before the restore effect has answered (`selectedDiv` still
+    // null): an expired pick stops a press that lands in that window too (D300).
+    if (haltIfPickExpired()) return
     if (box !== null && selectedDiv !== null) {
       const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
-      const verdict = stored === undefined ? 'gone' : pickVerdict(stored, sectionsDetail, layoutToken)
-      if (verdict !== 'fresh') {
+      if (stored === undefined || pickVerdict(stored, sectionsDetail, layoutToken) !== 'fresh') {
         forgetSectionPick(sectionPickKey(box, boxBid))
         setSelectedDiv(null)
-        setSectionPickNote(STALE_PICK_NOTE[verdict])
+        setSectionPickNote(STALE_PICK_NOTE.gone)
         return
       }
     }
@@ -3541,6 +3607,7 @@ export function CaptureScreen() {
         }
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
+        if (card.created) setCaptureTick((prev) => prev + 1)
         setUndoNote(null)
         setSectionPickNote(null)
         // UN-15: a card behind the divider is "built on" (undo.md 11.1) — this capture is in
@@ -3617,6 +3684,7 @@ export function CaptureScreen() {
     layoutToken,
     patchOnHand,
     patchSectionCount,
+    haltIfPickExpired,
     pickVerdict,
     product,
     rarityClaim,
@@ -3967,6 +4035,7 @@ export function CaptureScreen() {
   const sectionBusyRef = useRef(false)
   const doSection = useCallback(async () => {
     if (box === null || sectionBusyRef.current || photoHeld()) return // Retry saving first
+    if (haltIfPickExpired()) return
     sectionBusyRef.current = true
     setSectionBusy(true)
     setSectionNote(null)
@@ -4010,6 +4079,8 @@ export function CaptureScreen() {
           priorPicked !== null && priorLast !== null && priorPicked.section < priorLast.section
             ? { from: priorPicked.section + 1, to: priorLast.section }
             : null
+        // A new section is a fresh count: the old section's Not Now no longer applies.
+        setAskSnooze(null)
         setSectionNote({
           done: true,
           // The act's own name, kept through the flow (docs/DESIGN.md's copy rule), with what
@@ -4086,7 +4157,7 @@ export function CaptureScreen() {
     })()
     sectionInFlightRef.current = run
     await run
-  }, [box, lastSection, layoutToken, photoHeld, pickSection, pickedSection, refreshShotLabels, selectedDiv])
+  }, [box, haltIfPickExpired, lastSection, layoutToken, photoHeld, pickSection, pickedSection, refreshShotLabels, selectedDiv])
 
   /* The seam, with both implementations behind it now. The key trigger is Gate B's; the
    * motion trigger is Gate C's, and the screen still does not know which one is armed —
@@ -4449,6 +4520,34 @@ export function CaptureScreen() {
   dealingRef.current = dealer.state === 'dealing'
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
+  useEffect(() => {
+    setCaptureTick(0)
+    setAskSnooze(null)
+  }, [box, boxBid])
+  useEffect(() => {
+    setAskPauseRan(false)
+    if (captureTick === 0) return
+    const timer = setTimeout(() => setAskPauseRan(true), SECTION_ASK_PAUSE_MS)
+    return () => clearTimeout(timer)
+  }, [captureTick])
+  /* The ask only asks: it never presses S. It waits out a halt, a photo still saving and a busy S. */
+  const askCards = pickedSection?.count ?? 0
+  const askSnoozed =
+    askSnooze !== null &&
+    askSnooze.box === box &&
+    askSnooze.section === pickedSection?.section &&
+    askCards < askSnooze.count + SECTION_ASK_CARDS
+  const askShown =
+    askPauseRan &&
+    captureTick > 0 &&
+    box !== null &&
+    pickedSection !== null &&
+    askCards > SECTION_ASK_CARDS &&
+    !askSnoozed &&
+    halt === null &&
+    !busy &&
+    !sectionBusy &&
+    !held
   if (held) {
     blockers.push({
       key: 'unsaved',
@@ -4881,12 +4980,16 @@ export function CaptureScreen() {
             </span>
             <div className="capture-halt-text">
               <h2 className="capture-halt-title">
-                {halt.ordinal === null
+                {halt.expired === true
+                  ? 'Captures stopped — your section pick expired.'
+                  : halt.ordinal === null
                   ? 'Captures stopped — that section is gone.'
                   : `Captures stopped — section ${halt.ordinal}${halt.name === null ? '' : ` (${halt.name})`} changed after a re-space.`}
               </h2>
               <p className="capture-halt-message">
-                Nothing was written. Choose where the next capture goes, then resume.
+                {halt.expired === true
+                  ? 'No photo was taken. Choose where the next capture goes, then resume.'
+                  : 'Nothing was written. Choose where the next capture goes, then resume.'}
               </p>
             </div>
             <div className="bn-actions-stack">
@@ -5815,6 +5918,7 @@ export function CaptureScreen() {
             {held ? <p className="capture-quiet">{blockerWord.unsaved}</p> : null}
             {/* ALWAYS DRAWN, two lines tall (D313): a note that lands after a box change must not
                 push Review down. */}
+            <div className={askShown ? 'capture-section-cell is-asking' : 'capture-section-cell'}>
             <div className="capture-section-note" role="status" aria-live="polite">
               {sectionNote === null ? null : (
                 <p className={sectionNote.done ? 'capture-quiet capture-note-ok' : sectionNote.quiet ? 'capture-quiet' : 'capture-refused'}>
@@ -5849,6 +5953,34 @@ export function CaptureScreen() {
                   )}
                 </p>
               )}
+            </div>
+            {/* THE ASK, in the note line's own cell (D313): both layers keep their size, so the ask
+                coming or going moves nothing. Its sentence has a live region of its own with no
+                buttons in it, and the sentence is put in only while the ask shows. */}
+            <div className="capture-section-ask">
+              <p className="capture-section-say" role="status" aria-live="polite">
+                {askShown && pickedSection !== null ? (
+                  <>
+                    <strong>Start a new section?</strong> Section {pickedSection.section} has {askCards} cards.
+                  </>
+                ) : null}
+              </p>
+              <div className="capture-section-answers">
+                <Button size="sm" variant="tint" icon="divider" kbd={SECTION_KEY_LABEL} onClick={() => void doSection()} disabled={sectionBusy}>
+                  New Section
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    if (box !== null && pickedSection !== null) setAskSnooze({ box, section: pickedSection.section, count: askCards })
+                    // The line stays empty: the old receipt does not come back (notes item 5).
+                    setSectionNote(null)
+                  }}
+                >
+                  Not Now
+                </Button>
+              </div>
+            </div>
             </div>
             {/* THE OWNER'S HAND WAS ON A MIDDLE SECTION (Q1) — every later section moved up
                 one ordinal, and no card number in any of them changed. Told once, here, since

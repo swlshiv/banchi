@@ -392,6 +392,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
    over a sunken row measured under AA in the light theme (axe, color-contrast). */
 .bn-btn-tint { color: var(--bn-accent-hover); background: var(--bn-accent-tint); box-shadow: none; }
 .bn-btn-tint:hover { background: var(--bn-accent-tint-2); }
+.bn-btn-tint .bn-kbd { color: inherit; background: transparent; box-shadow: none; border-color: color-mix(in srgb, currentColor 40%, transparent); }
 .bn-btn-ok { color: var(--bn-ok); }
 .bn-btn-ok:hover { background: var(--bn-ok-tint); }
 
