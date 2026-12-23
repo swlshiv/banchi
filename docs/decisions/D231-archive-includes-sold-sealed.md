@@ -97,7 +97,10 @@ sold-price history for the price research in PR #964, not only the owner's own n
   (`pipeline/pricearchive.py` `OWED`). It is asked for again first, also when a range read before
   the loss left a new bucket. A SKU a throttle stop never reached is not stamped. The stamp is
   the only per-SKU record of "asked", since an empty
-  answer leaves no bucket. A missing or unreadable file reads as empty.
+  answer leaves no bucket. A missing or unreadable file reads as empty. One limit: when a whole
+  tail batch with at least `net.PAUSE_AFTER_FAILURES` products keeps answering with a plain server
+  error, it is asked first at every start and the pass stops there, so the tail behind it is not
+  read until that batch answers.
 - `cli/cmd_pricearchive.py:_sweep` passes `include_catalog=True`, so `banchi archive sweep`
   and the daily price job reach it. Pacing, throttle handling, resume and freshness (D222,
   D224) are untouched.
