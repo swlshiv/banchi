@@ -1797,14 +1797,22 @@ export function Pricing() {
   }, [sendHold, sends, load, picked, hashStamp])
 
   const sendHeld = sendHold !== null && sendHold.stamp === stamp
-  useEffect(() => dismissStaysOff, [sendHold, sendHeld, dismissStaysOff])
+  /* The hold now drawn, read after a check's wait: a person who left it gets no toast for it. */
+  const drawnHold = useRef<SendHold | null>(null)
+  useEffect(() => {
+    drawnHold.current = sendHeld ? sendHold : null
+    return () => {
+      drawnHold.current = null
+      dismissStaysOff()
+    }
+  }, [sendHold, sendHeld, dismissStaysOff])
   /* A CHECK THAT FAILED, OR SENDS THAT COULD NOT BE READ: nothing now says a check will follow. */
   const checkFailed = sendHold !== null && (sends.unread !== null || (sends.failure !== null && sends.failure !== sendHold.checkFailure))
   /** Check What Is Live never sends. A check that settles the send is answered by the effect above; any other answer is said here. */
   const checkHeld = async () => {
     await runLiveCheck(true)
     const now = liveState()
-    if (sendHold === null || holdOutcome(sendHold, now) !== null) return
+    if (sendHold === null || drawnHold.current !== sendHold || holdOutcome(sendHold, now) !== null) return
     dismissStaysOff()
     const stays = (title: string, body?: string) => {
       staysOffToast.current = toast({ kind: 'refusal', title, body })
@@ -3350,9 +3358,11 @@ export function Pricing() {
           <span id={troubleId}>
             {sendHold.failure.code !== 'send_unknown'
               ? 'TCGplayer may have taken these prices. Check what is live before you send again.'
-              : checkFailed
-                ? 'TCGplayer did not confirm these prices, and Banchi could not check. Do not send them again.'
-                : shipTroubleTitle('send_unknown')}
+              : sends.checking
+                ? 'TCGplayer did not confirm these prices. Do not send them again.'
+                : checkFailed
+                  ? 'TCGplayer did not confirm these prices, and Banchi could not check. Do not send them again.'
+                  : shipTroubleTitle('send_unknown')}
           </span>
         }
         code={sendHold.failure.code}

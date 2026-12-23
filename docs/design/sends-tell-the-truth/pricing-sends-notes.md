@@ -68,7 +68,8 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
 8. **`send_unknown` keeps today's words, holds Send too, and has "Check What Is Live".** It is a
    409, and it is not a refusal that wrote nothing. With no control, a failed check left no way on.
    After a failed check or a failed read of the sends it says "TCGplayer did not confirm these
-   prices, and Banchi could not check. Do not send them again.", since no check may follow.
+   prices, and Banchi could not check. Do not send them again.", since no check may follow. While a
+   check runs it says only "TCGplayer did not confirm these prices. Do not send them again."
 9. **`send_rolled_back` takes the Send card's sentence.** Today's default does not name the Staged
    list (D273, "A rollback is not proof"). This is a fourth title the brief does not list. Share
    `refusalTitle`, do not copy it.
