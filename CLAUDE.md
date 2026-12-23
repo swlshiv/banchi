@@ -33,6 +33,9 @@ name. Fixtures are never modified.
 writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<target>` says what one row is worth.
 `./banchi <command> --help` does the same for the CLI. `make map ARGS=<file|area|folder/|--stale>` reads `docs/map/`.
 `make map-check` holds `docs/map/`, the plain-English map of the code, in step with the code (config in `map.config.json`).
+`gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub
+(`.github/workflows/try.yml` names its other inputs). The branch must hold `try.yml`, so merge main in first.
+The full run stays the proof before a merge.
 
 - **Ask the owner before `make up`, `make down`, `make up ARGS=--restart` or `make restart-now`, and name the reason.**
   The capture server is threaded and holds the owner's live store (`.claude/rules/server.md`).
