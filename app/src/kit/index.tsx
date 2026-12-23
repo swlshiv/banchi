@@ -12,6 +12,7 @@ import {
 } from './markGeometry'
 import { DEFAULT_VARIANT, MARKS, SHEEN, type LogoVariant } from './markPalettes'
 import { UNDO_KEY_LABEL } from './undo'
+import { useScreenKeys } from './overlay'
 
 export { Icon }
 export type { IconName }
@@ -992,21 +993,15 @@ export function ReloadButton({
   useEffect(() => {
     latest.current = { onReload, busy }
   })
-  useEffect(() => {
-    if (!hotkey) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'r' && event.key !== 'R') return
-      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return
-      const target = event.target
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select') !== null)) return
-      if (document.querySelector('[aria-modal="true"]') !== null) return
+  useScreenKeys(
+    (event) => {
+      if (!hotkey || (event.key !== 'r' && event.key !== 'R') || event.defaultPrevented) return
       if (latest.current.busy) return
       event.preventDefault()
       latest.current.onReload()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [hotkey])
+    },
+    { repeats: true },
+  )
   return (
     <IconButton
       icon="refresh"
@@ -1563,7 +1558,7 @@ export function applyTheme(theme: Theme): void {
    is how a new screen inherits every other screen's frame (D272). */
 export { Page, PageRouteContext, usePageRoute, Verdict, Toolbar, StatusSlot, Loading, Skeleton, SkeletonText, Section } from './Page'
 export type { PageProps, PageRoute } from './Page'
-export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, useInOverlay } from './overlay'
+export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, useInOverlay, listenScreenKeys, useScreenKeys, type OwnLayer, type ScreenKeyRules } from './overlay'
 export type { OverlayLayerOptions } from './overlay'
 
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------

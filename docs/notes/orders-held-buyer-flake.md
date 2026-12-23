@@ -1,0 +1,1 @@
+- orders-held-buyer-flake: `app/tests/stability.spec.ts` "held frame: opening a buyer holds the strip, the hero and the panel until the plan lands" (wide face, 1440) failed once in a three-file local run on a busy machine ("a box moved while the plan was out") and passed alone, 4 of 4. The change under test did not touch Orders. Cause not looked into.
