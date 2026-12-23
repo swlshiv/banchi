@@ -1,8 +1,14 @@
 {
   "added": "2026-12-23T00:40:32-06:00",
+  "closed": "2026-12-23T01:15:56-06:00",
   "context": "Goal: every screen and control is reviewed on a copy of your real data without harm.\nProblem (risk): the review presses buttons that store and send, so may it run under the second draft of its script?\nBased on (notes): the review session reports that two of its six safety checks have passed, and that the second draft holds a second reader's changes.\nDeparts from: main \u2014 adds a scripted review on a sealed copy.\nWaiting on: the press phase; the review session acts next.",
   "home": "step design-pass",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-23T01:15:00-06:00",
+    "choice": "a",
+    "note": "Yes, given in the design session's chat and relayed by that session."
+  },
   "n": 301,
   "options": [
     {
@@ -41,7 +47,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May the design review press every button on a sealed copy, under the second draft of its script?",
   "why": "Writes land only on a disposable copy, and sends are stopped."
 }
