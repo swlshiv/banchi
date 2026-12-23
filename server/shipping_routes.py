@@ -16,7 +16,7 @@ TWO COSTS, RECORDED RATHER THAN DISCOVERED:
   **The batch table lives in this process's memory only.** So two devices do not share a
   batch, and a server restart drops every one of them. `make up` reloads the capture server on
   any Python edit under `server/`, so an edit during a session is a restart, and the refusal
-  for a batch that is gone says so in those words rather than reading as a bug. A batch holds
+  for a batch that is gone names a restart rather than reading as a bug. A batch holds
   the rendered parcel `blob`, the `parcels` it was rendered from and the envelope-lane
   `envelope` shipments, for at most `BATCH_TTL_SECONDS`, and a Forget drops them at once.
   Each answer's `expires_in` is the seconds that are left, and a later press adds none.
@@ -765,7 +765,7 @@ REASON_PARCEL = "parcel"
 REASON_NEEDS_A_LOOK = "needs_a_look"
 REASON_NO_FULL_STREET = "no_full_street"
 REASON_ALREADY_LABELED = "already_labelled"
-# A press of this process is making the label now. Not eligible in a preview; a confirm answers it `existing`.
+# A press of this process is making the label now. Not eligible in a preview; a confirm answers it `pending`.
 REASON_PENDING = "label_pending"
 REASON_NOT_IN_BATCH = "not_in_batch"
 # The ledger holds the order as canceled. Never confirmable: the whole press is refused before any create.
