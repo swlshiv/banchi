@@ -125,6 +125,7 @@ import {
   ReloadButton,
   Retry,
   Segmented,
+  ServerSaid,
   SettingsCensus,
   SettingsFigures,
   SettingsGroup,
@@ -876,19 +877,6 @@ function readFailedTitle(code: string): string {
     default:
       return 'Could not read what is live.'
   }
-}
-
-/** The server's or the file's own words, closed by default (D269). */
-function ServerSaid({ message }: { readonly message: string }) {
-  if (message === '') return null
-  return (
-    <details className="bn-notice-said">
-      <summary>What the server said</summary>
-      <div className="bn-notice-said-body">
-        <div>{message}</div>
-      </div>
-    </details>
-  )
 }
 
 /** The batches the worklist left out, each named by its box, with its reason behind the disclosure. */
@@ -3332,7 +3320,7 @@ export function Pricing() {
             {readFailedTitle(readTrouble.code)}
             {newest?.at ? ` List from ${clockTime(newest.at)}.` : ''}
           </span>
-          <ServerSaid message={readTrouble.message} />
+          <ServerSaid detail={readTrouble.message} />
         </span>
       )}
       </span>
@@ -3602,7 +3590,7 @@ export function Pricing() {
               Read again to see what would change.
             </>
           )}
-          {readTrouble === null ? null : <ServerSaid message={readTrouble.message} />}
+          {readTrouble === null ? null : <ServerSaid detail={readTrouble.message} />}
         </div>
         <div className="send-card">
           <div className="send-act">
@@ -4913,7 +4901,7 @@ function LiveSheet({
           <div className="pricing-sheet-trouble" role="status">
             <Icon name="alert" size={16} />
             <b>{readFailedTitle(failure.code)}</b>
-            <ServerSaid message={failure.message} />
+            <ServerSaid detail={failure.message} />
           </div>
         )}
       </div>
