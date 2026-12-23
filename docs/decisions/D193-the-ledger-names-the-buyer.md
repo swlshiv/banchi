@@ -59,9 +59,8 @@ ones. `/orders/fetch` stores no order; it may write only the time of a sync that
 order (`_note_order_sync`). Its answer carries the names a names-only pass would still need to
 write, filtered against what the ledger already holds. So the steady-state press (everything
 already named) writes zero of them. Widening `/orders/fetch` to write names as a side effect was
-rejected. So was overloading `/orders/ingest`'s
-`lines_required` shape to carry a name with no lines. Both put a name write behind a route that
-has none.
+rejected, because it puts a name write behind a route that has none. So was overloading
+`/orders/ingest`'s `lines_required` shape to carry a name with no lines, which it refuses.
 
 **`{all_statuses: true}` is the explicit "every one" D91's refusal already asks for.** D91
 built `statuses_required` on the ground that guessing a status vocabulary risks dropping an
