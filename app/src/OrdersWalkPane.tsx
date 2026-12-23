@@ -1909,6 +1909,9 @@ export function WalkList({
                   done && waived > 0
                     ? pickFigureOf(line.take, owedBySku, undefined, undefined, shippedBySku)
                     : pickFigureOf(line.take, owedBySku, walk.gone, walk.homedKeys, shippedBySku, NO_SOLD, waived)
+                /* A line not yet filled asks for what it wants less the copies that left and count as picked: `figure.of`
+                   leaves those out too. A filled line says all it wanted. */
+                const asks = done ? line.take.wanted : line.take.wanted - waived
                 const current = line.rows.some((row) => row.rowKey === walk.current)
                 /* A LINE PRINTS THE NUMBERS OF THE COPIES STILL THERE: a sold copy's number is the next card's now. */
                 const slots = line.rows
@@ -1964,7 +1967,7 @@ export function WalkList({
                                 "1 of 1" never breaks to three lines. */}
                             {done ? 'Picked' : 'Pick'}{' '}
                             <span className="orders-walk-pick-count bn-live-count bn-live-count-start">
-                              {line.take.wanted}
+                              {asks}
                               {figure.short > 0 ? null : ` of ${figure.of}`}
                             </span>
                             {figure.short > 0 ? (
