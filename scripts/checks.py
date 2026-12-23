@@ -391,7 +391,9 @@ CHECKS = (
                    "(`x.includes(y.toLowerCase())`) is caught too. An "
                    "eslint-disable-next-line exemption still silences a real hit, and the "
                    "same finding under `tests/` is not a finding (the tests/-exemption "
-                   "block).",
+                   "block). SCREEN_KEY_RULES too: a `keydown` listener on `window` or "
+                   "`document` is a finding in a screen, and not in `app/src/kit/` or a "
+                   "file listed as a layer's own key.",
         "needs": ("python3", "node", "app deps"),
         "writes": "",
         "commit_path": False,
@@ -1134,14 +1136,16 @@ CHECKS = (
         "target": "worktree-create-selftest",
         "shard": "guards-1",
         "runs": "bash scripts/worktree-create-selftest.sh",
-        "asserts": "scripts/worktree-create.sh run for four names at once, five rounds, in a "
-                   "throwaway repo with an origin: every creation exits 0 and prints its path, "
-                   "21 trees and 20 branches exist, and no .git/config.lock is left. Red on the "
-                   "hook without --no-track, where parallel creations hit the config lock.",
+        "asserts": "scripts/worktree-create.sh's fallback, with HOME an empty folder so that the "
+                   "shared session-setup command is not reached, in a throwaway repo with an "
+                   "origin: creations four at once, five rounds, one with a `cwd` in its payload "
+                   "and one that waits for a held file lock all exit 0 and print their path "
+                   "alone, 24 trees and 23 branches exist, and no .git/config.lock is left. Red "
+                   "on the hook without --no-track, and without the flock call.",
         "needs": ("python3", "bash", "git"),
-        "writes": "a bare origin, a clone and twenty linked worktrees, all under `mktemp -d`.",
+        "writes": "a bare origin, a clone and twenty-three linked worktrees, all in a run folder.",
         "commit_path": False,
-        "why_off_commit_path": "D18 — it writes a temp repo and twenty worktrees.",
+        "why_off_commit_path": "D18 — it writes a temp repo and twenty-three worktrees.",
         "gates": True,
         "governed_by": ("D18",),
     },
@@ -1152,9 +1156,11 @@ CHECKS = (
         "asserts": "scripts/worktree-guard.sh run in a throwaway primary clone, with npm and "
                    "python3.12 stubbed: with CLAUDE_CODE_REMOTE=true it installs the Python and "
                    "app packages once and arms the git hooks, and a failed download still exits "
-                   "0. Without it, as on the owner's Mac, it installs and arms nothing.",
+                   "0. Without it, as on the owner's Mac, it installs and arms nothing. "
+                   "scripts/harness-files.sh says a missing source and exits 0, and on a failed "
+                   "copy exits 1 and leaves no harness/.cache.",
         "needs": ("python3", "bash", "git"),
-        "writes": "three throwaway clones, all under `mktemp -d`.",
+        "writes": "throwaway clones and worktrees of them, all under `mktemp -d`.",
         "commit_path": False,
         "why_off_commit_path": "D18 — it writes temp repos.",
         "gates": True,

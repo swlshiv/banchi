@@ -2,7 +2,7 @@
 """`make hand-search-selftest` — proves `app/eslint.config.js`'s `HAND_SEARCH_RULES` sees the
 shape it is for, red on a hand-rolled search and green everywhere else.
 
-Protects: The lint rule against hand-rolled search goes red on each hand-rolled shape and stays green elsewhere. The card-path rule (`CARD_PATH_RULES`) goes red on a hand-spelled card write or review path, and stays green on `cardPath` and on other paths.
+Protects: The lint rule against hand-rolled search goes red on each hand-rolled shape and stays green elsewhere. The card-path rule (`CARD_PATH_RULES`) goes red on a hand-spelled card write or review path, and stays green on `cardPath` and on other paths. The screen-key rule (`SCREEN_KEY_RULES`) goes red on a screen's own `keydown` listener on `window` or `document`, and stays green in the kit, in a named layer-owned file and for other events.
 Governs: D247, D271
 
 WHY THIS EXISTS (F11c, the reviewer's own finding on lane F11b). The round-one rule matched
@@ -151,6 +151,49 @@ CASES: Tuple[Case, ...] = (
         "a non-card path spelled by hand is not a finding",
         "src/fixture.ts",
         "export const p = `/orders/${id}`\n",
+        False,
+    ),
+    # ---- a screen's own key listener goes through the kit's one hook, never `addEventListener` --
+    (
+        "a keydown listener on window in a screen is a finding",
+        "src/fixture.ts",
+        "window.addEventListener('keydown', onKey)\n",
+        True,
+    ),
+    (
+        "a keydown listener on document in a screen is a finding",
+        "src/fixture.ts",
+        "document.addEventListener('keydown', onKey)\n",
+        True,
+    ),
+    (
+        "a capture-phase keydown listener on window in a screen is a finding",
+        "src/fixture.ts",
+        "window.addEventListener('keydown', onKey, true)\n",
+        True,
+    ),
+    (
+        "a keydown listener in the kit is not a finding",
+        "src/kit/fixture.ts",
+        "window.addEventListener('keydown', onKey)\n",
+        False,
+    ),
+    (
+        "the Runs composer's own preview arrows are not a finding (a key a layer owns)",
+        "src/RunsComposer.tsx",
+        "window.addEventListener('keydown', onKey)\n",
+        False,
+    ),
+    (
+        "the Escape that closes an open reason on Slabs is not a finding (a key a layer owns)",
+        "src/Slabs.tsx",
+        "window.addEventListener('keydown', onKey, true)\n",
+        False,
+    ),
+    (
+        "a window listener for another event is not a finding",
+        "src/fixture.ts",
+        "window.addEventListener('resize', onResize)\n",
         False,
     ),
 )

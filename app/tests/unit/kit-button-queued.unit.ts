@@ -25,8 +25,8 @@ const Button = runInNewContext(`${lifted(KIT, 'Button', 'function')}\nButton`, {
 const markup = (props: Props): string => renderToStaticMarkup(createElement(Button, props))
 const rendered = (props: Props): Rendered => Button(props)
 
-/* THE KIT'S OWN `IconButton`, LIFTED THE SAME WAY, WITH ITS HOOKS STUBBED. `IconButton` keeps `useState`, `useRef` and
- * `useId`, and portals its tip: only a DOM render supports those. The case calls it once, outside a render, so each hook
+/* THE KIT'S OWN `IconButton`, LIFTED THE SAME WAY, WITH ITS HOOKS STUBBED. `IconButton` keeps `useState`, `useRef`,
+ * `useId` and `useLayoutEffect`, and portals its tip: only a DOM render supports those. The case calls it once, outside a render, so each hook
  * is a plain stub that returns its first value, and `createPortal` returns its node. The element it returns is the
  * `<button>` a DOM would receive, and its `onClick` is the handler a press calls. `import.meta.env.DEV` reads as `false`,
  * since a vm script cannot parse `import.meta`. Its text is read here, never copied. */
@@ -42,6 +42,7 @@ const IconButton = runInNewContext(
     useId: () => ':t:',
     useRef: (initial: unknown) => ({ current: initial }),
     useState: (initial: unknown) => [initial, () => undefined],
+    useLayoutEffect: () => undefined,
   },
 ) as (props: Props) => Rendered
 
