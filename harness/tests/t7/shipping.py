@@ -513,22 +513,31 @@ def _check_shipping_ledger_status(checks: Checks, fixture: str) -> None:
     """A canceled order is left out of the Pirate Ship file and a shipped one stays.
 
     Driven through the live route, because the ledger is read by `capture_server`'s handler. Its own
-    home, because this case writes orders.
+    home, because this case writes orders. A cancel can also reach the ledger after the read or after
+    Locations, so the download asks the ledger again.
     """
     table = list(csv.reader(io.StringIO(fixture)))[1:]
-    canceled, shipped, live = [row[0] for row in table if Decimal(row[13]) >= Decimal("50")][:3]
+    canceled, shipped, live, after_read, after_locations = [
+        row[0] for row in table if Decimal(row[13]) >= Decimal("50")
+    ][:5]
     mailed = next(
         routing.order
         for routing in shipping.route_all(shipping.parse(fixture.encode("utf-8")).shipments)
         if routing.lane == shipping.LANE_ENVELOPE
     )
     with isolated_home():
-        for number, status in ((canceled, "Canceled"), (shipped, "Shipped - In Transit"), (live, "Ready to Ship"), (mailed, "Canceled")):
+        def ingest(number: str, status: str, sku: str = "9191486") -> None:
             capture_server.do_order_ingest({"orders": [{
                 "source": "TCGplayer", "number": number, "status": status,
                 "placed_at": "2026-08-28T10:00:00.000+00:00",
-                "lines": [{"sku": "9191486", "quantity": 1}],
+                "lines": [{"sku": sku, "quantity": 1}],
             }]})
+
+        for number, status in ((canceled, "Canceled"), (shipped, "Shipped - In Transit"), (live, "Ready to Ship"), (mailed, "Canceled")):
+            ingest(number, status)
+        # Canceled later on. Their SKU has no copy here, so they never compete with `live` for one.
+        for number in (after_read, after_locations):
+            ingest(number, "Ready to Ship", "9191487")
         capture_server.do_capture(capture_payload(3, capture_id="status1"))
         with Store().write() as snapshot:
             snapshot.inventory.record_identification(
@@ -570,6 +579,18 @@ def _check_shipping_ledger_status(checks: Checks, fixture: str) -> None:
                     f"the {lane} count is the count of its rows",
                 )
 
+            checks.ok(
+                after_read in ids and after_locations in ids,
+                "the control: both orders still to be canceled are in the file at the read",
+            )
+            ingest(after_read, "Canceled", "9191487")
+            ids = in_file(read["batch"])
+            checks.ok(after_read not in ids, "AN ORDER CANCELED AFTER THE READ IS NOT IN THE DOWNLOADED FILE")
+            checks.ok(
+                shipped in ids and live in ids and after_locations in ids,
+                "the control: that download keeps every order not canceled",
+            )
+
             status, raw, _ = request(port, "POST", f"/shipping/batches/{read['batch']}/stamps", payload={})
             filled = json.loads(raw) if status == 200 else {}
             checks.equal(status, 200, "Locations answers over that batch")
@@ -594,6 +615,12 @@ def _check_shipping_ledger_status(checks: Checks, fixture: str) -> None:
                 len(ids),
                 "and stamped plus unstamped is that same count",
             )
+
+            checks.ok(after_locations in ids, "the control: the order still to be canceled is in the file after Locations")
+            ingest(after_locations, "Canceled", "9191487")
+            ids = in_file(read["batch"])
+            checks.ok(after_locations not in ids, "AN ORDER CANCELED AFTER LOCATIONS IS NOT IN THE DOWNLOADED FILE")
+            checks.ok(shipped in ids and live in ids, "the control: the shipped and the live order are still in it")
         finally:
             httpd.shutdown()
             httpd.server_close()
