@@ -5866,6 +5866,12 @@ def check_order_fetch_route(checks: Checks) -> None:
                 {failed: order_transport._TRANSIENT_REFUSALS["order_unreachable"]},
                 "control: the new order does not answer once, and is named",
             )
+            checks.equal(
+                [(entry["reason"], entry.get("remedy")) for entry in got["unread"]],
+                [("TCGplayer did not answer for it.", "Fetch again later.")],
+                "THE REMEDY IS SENT APART FROM THE CAUSE: the screen leaves it out while it "
+                "fetches again itself",
+            )
             canned.faults = {}
             fresh_hosts()
             detailed.clear()

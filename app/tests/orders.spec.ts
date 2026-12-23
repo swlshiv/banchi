@@ -2625,6 +2625,9 @@ test('a paste is projected before it is sent, and what was dropped is named', as
     ],
   })
 
+  await expect(page.getByText('1 order added.').first(), 'control: the ingest answered').toBeVisible()
+  await expect(page.locator('textarea.orders-paste-box'), 'every order was stored, so the box is cleared').toHaveValue('')
+
   /* THE NAME IS NOT DROPPED — ONLY THE STREET AND THE EMAIL ARE. */
   const dropped = page.locator('.orders-paste-dropped')
   await expect(dropped).not.toContainText('buyerName')
@@ -2639,13 +2642,34 @@ test('a pasted order the screen cannot read says whether the store already holds
   const good = { source: 'TCGplayer', number: 'GOOD-1', lines: [{ sku: SKU, quantity: 1, name: 'Volcanion' }] }
   const wire = await open(page)
   await openStore(page)
-  await page.locator('textarea.orders-paste-box').fill(JSON.stringify([good, { number: held }, { number: 'UNKNOWN-2' }]))
+  const box = page.locator('textarea.orders-paste-box')
+  const pasted = JSON.stringify([good, { number: held, lines: [] }, { number: 'UNKNOWN-2' }])
+  await box.fill(pasted)
   await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/ingest')).length, { message: 'control: the good order is sent' }).toBe(1)
+  /* The ingest's summary is drawn when the answer has been handled, so the box is judged after it. */
+  await expect(page.getByText('1 order added.').first(), 'control: the ingest answered').toBeVisible()
 
   const unread = page.locator('.orders-unread li')
   await expect(unread.filter({ hasText: held }), 'an order the store holds is still there as it was').toContainText(`Order ${held} was not updated.`)
   await expect(unread.filter({ hasText: 'UNKNOWN-2' }), 'control: an order the store does not hold').toContainText('Order UNKNOWN-2 was not stored.')
+  await expect(unread.filter({ hasText: held }), 'the empty list is named').toContainText(`Order ${held} has an empty lines list.`)
+  await expect(unread.filter({ hasText: held }), 'a held order is not said to have nothing to pull').not.toContainText('nothing to pull')
+  await expect(box, 'a refused order keeps the pasted text').toHaveValue(pasted)
+
+  /* The same when the server is the one that cannot store an order. */
+  await page.route(/\/orders\/ingest$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ added: 0, changed: 0, unchanged: 0, total: 0, wrote_nothing: true, summary: 'No order added.', keys: [], unread: [{ source: 'TCGplayer', number: 'GOOD-1', reason: 'The server could not store it.' }] }),
+    }),
+  )
+  const sent = JSON.stringify([good])
+  await box.fill(sent)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  await expect(page.getByText('No order added.').first(), 'control: the second ingest answered').toBeVisible()
+  await expect(box, 'an order the server left unread keeps the pasted text').toHaveValue(sent)
 })
 
 /* A buyer with nothing on hand is hidden at rest. Standing the order down closes it, and the Undo reopens it: it is hidden again. */
@@ -2898,6 +2922,35 @@ for (const from of ['the fetch of every status', 'the narrowed fetch', 'the inge
     await expect(receipt, 'and why it could not').toContainText(BAD_REASON)
   })
 }
+
+/* The remedy asks him to fetch again, so it is left out while the app is about to fetch again itself. */
+test('a rate limit with the next batch queued shows the cause and no remedy, and with nothing queued shows both', async ({ page }) => {
+  const cause = 'TCGplayer asked for a slower pace.'
+  const remedy = 'Wait a minute, then fetch again.'
+  await open(page, {
+    allStatuses: {
+      orders: [{ source: 'TCGplayer', number: ORDER_NUMBER, placed_at: '2026-08-30', status: 'Ready to Ship', buyer: 'Ada Lovelace', lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }] }],
+      matched: 2,
+      skipped_known: 0,
+      detailed: 1,
+      remaining: 1,
+      names: [],
+      unread: [{ source: 'TCGplayer', number: BAD_ORDER, reason: cause, remedy, held: false }],
+    },
+  })
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+
+  const queued = page.locator('.orders-receipt-continuing')
+  const said = page.locator('.orders-receipt .orders-unread li')
+  await expect(queued, 'control: the next batch is queued').toBeVisible()
+  await expect(said, 'the cause is named while queued').toContainText(cause)
+  await expect(said, 'no remedy while the app fetches again itself').not.toContainText(remedy)
+
+  await queued.getByRole('button', { name: 'Stop' }).click()
+  await expect(queued, 'control: nothing is queued').toHaveCount(0)
+  await expect(said, 'with nothing queued, the cause and the remedy').toContainText(`${cause} ${remedy}`)
+})
 
 /* -------------------------------------------------------------------------------------- 10-11
  *
@@ -5853,19 +5906,47 @@ test('the pick header draws the catalogue rarity once, once the copy has been re
   await expect(page.locator(`${CURRENT_PICK} .browse-hero-sub .bn-pill`).filter({ hasText: RARITY_PILL })).toHaveText(['Uncommon'])
 })
 
-test('a buyer whose one order was canceled reads "Order Canceled", never "All 0 Sold"', async ({ page }) => {
-  const canceled = order({ buyer: 'Grace Hopper', status: 'Canceled', open: false, terminal: true, recorded: 0 })
-  await open(page, {
-    orders: payloadOf([order(), canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
-  })
-  await pickFacet(page, 'Show', /^Open/)
-  await pickFacet(page, 'Show', /^Done/)
-  await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
+/* A canceled order owes nothing: Manage says Canceled and asks for no sale, and a copy already pulled for it is still named. */
+for (const pulled of [0, 1]) {
+  const title =
+    pulled === 0
+      ? 'a buyer whose one order was canceled reads "Order Canceled", never "All 0 Sold"'
+      : 'a canceled order with a pulled copy still names that copy, and names none to mark sold'
+  test(title, async ({ page }) => {
+    const wanted = pulled + 1
+    const canceled = order({
+      key: `TCGplayer:${OTHER_ORDER}`,
+      number: OTHER_ORDER,
+      buyer: 'Grace Hopper',
+      status: 'Canceled',
+      open: false,
+      terminal: true,
+      wanted,
+      recorded: pulled,
+      lines: [{ ...line().line, quantity: wanted }],
+      progress: [{ ...order().progress[0]!, wanted, recorded: pulled, outstanding: wanted - pulled }],
+    })
+    await open(page, {
+      orders: payloadOf([order(), canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+    })
+    await pickFacet(page, 'Show', /^Open/)
+    await pickFacet(page, 'Show', /^Done/)
+    await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
 
-  const done = page.locator('.orders-walk-done')
-  await expect(done).toContainText('Order Canceled')
-  await expect(done).not.toContainText('All 0 Sold')
-})
+    const done = page.locator('.orders-walk-done')
+    await expect(done).toContainText(pulled === 0 ? 'Order Canceled' : 'All 1 Sold')
+    await expect(done).not.toContainText('All 0 Sold')
+
+    await openManage(page, 'overview')
+    const row = page.locator('.orders-manage-sheet .bn-set-op').first()
+    await expect(row.getByText('Canceled', { exact: true }), 'the order row says Canceled').toBeVisible()
+    await row.click()
+    const opened = page.locator('.orders-manage-sheet .orders-order')
+    await expect(opened.locator('.orders-order-side').getByText('Canceled', { exact: true }), 'the opened order says Canceled').toBeVisible()
+    await expect(opened, 'no copy is named to mark sold').not.toContainText(/not marked sold|remaining/)
+    await expect(opened.locator('.orders-order-figure'), 'the head names only what was pulled').toHaveText(pulled === 0 ? [] : ['1 already sold'])
+  })
+}
 
 test('a buyer whose two orders were both canceled reads "Orders Canceled", never "All 0 Sold"', async ({ page }) => {
   const first = order({ buyer: 'Grace Hopper', status: 'Canceled', open: false, terminal: true, recorded: 0 })
