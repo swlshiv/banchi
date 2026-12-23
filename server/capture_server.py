@@ -14797,7 +14797,9 @@ def _refused_post(
         words.append(str(refused))
         codes.add(refused.code)
     for entry in repeats:
-        words.append(f"Order {entry['number'].strip()} is listed more than once.")
+        words.append(
+            f"Order {entry['number'].strip()} is listed more than once, so leave one entry with all of its cards."
+        )
         codes.add("order_repeated")
     return BadRequest(
         HTTPStatus.BAD_REQUEST,
