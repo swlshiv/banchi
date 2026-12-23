@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 89bad8996277daf8f5906ad16fe67cb0ba56b97c
+Built from commit 45c2d12ff319ba9a81a45dbd25309566a5802408
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -38,6 +38,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D147-committed-copies-oldest` | **Copies of one SKU are a fungible pool (D212). | [`docs/decisions/D147-committed-copies-oldest.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D147-committed-copies-oldest.md) |
 | `D156-unsent-copies-one-worklist` | **`#/pricing`'s default landing is every copy in every joined run that TCGplayer does not hold.** That covers every run and every box. | [`docs/decisions/D156-unsent-copies-one-worklist.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D156-unsent-copies-one-worklist.md) |
 | `D252-wrong-answer-gets-correction` | **A wrong answer that already went out cannot be undone (`undo_too_late`, D28), so a listed card gets its own correcting route, `POST /inventory/<box>/<index>/correct`.** It rebinds the SKU through `bind_sku` and never writes stored fields by hand. | [`docs/decisions/D252-wrong-answer-gets-correction.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D252-wrong-answer-gets-correction.md) |
+| `D257-worktrees-provision-node-modules` | **A new worktree gets its untracked setup with no step from a person.** It holds the tracked files only. | [`docs/decisions/D257-worktrees-provision-node-modules.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D257-worktrees-provision-node-modules.md) |
 | `D299-boxes-have-no-lid-or-capacity` | A box has no seal and no capacity. | [`docs/decisions/D299-boxes-have-no-lid-or-capacity.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D299-boxes-have-no-lid-or-capacity.md) |
 | `D319-one-retry-home` | Every network call goes through one retry method, and no caller writes its own retry loop. | [`docs/decisions/D319-one-retry-home.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D319-one-retry-home.md) |
 | `D320-my-slabs-card-ladder` | My Slabs reads each slab's value, sales and population from Card Ladder with the owner's own login, and keeps one snapshot per slab per day. | [`docs/decisions/D320-my-slabs-card-ladder.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D320-my-slabs-card-ladder.md) |
@@ -237,7 +238,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D251-name-tolerance-stays-at-0-80` | **The number.** Keep `NAME_DISPUTE_SIMILARITY` at 0.80. | [`docs/decisions/D251-name-tolerance-stays-at-0-80.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D251-name-tolerance-stays-at-0-80.md) |
 | `D253-listing-needs-name-and-number` | **AMENDED IN ONE PART, KEPT IN SUBSTANCE (`D258`).** The agreement rule stands. | [`docs/decisions/D253-listing-needs-name-and-number.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D253-listing-needs-name-and-number.md) |
 | `D254-resolve-a-product-from-its-sku` | **Tier (b) reads the store-owned SKU table (D258).** Before, it merged every cached export on each call. | [`docs/decisions/D254-resolve-a-product-from-its-sku.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D254-resolve-a-product-from-its-sku.md) |
-| `D257-worktrees-provision-node-modules` | **A fresh worktree failed tsc, lint and design-check on day one.** None of the three messages named `node_modules`. | [`docs/decisions/D257-worktrees-provision-node-modules.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D257-worktrees-provision-node-modules.md) |
 | `D258-identity-follows-the-sku` | **The argument.** A card carries two kinds of fact. | [`docs/decisions/D258-identity-follows-the-sku.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D258-identity-follows-the-sku.md) |
 | `D259-boxes-show-names-only` | **The owner's ruling: a box is labeled by its name, never by its number.** Box numbers are internal index values. | [`docs/decisions/D259-boxes-show-names-only.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D259-boxes-show-names-only.md) |
 | `D260-numbers-count-within-section` | **The owner's rulings on how the owner finds a card.** Three rulings, one subject: the place of a card as the hand uses it. | [`docs/decisions/D260-numbers-count-within-section.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D260-numbers-count-within-section.md) |
