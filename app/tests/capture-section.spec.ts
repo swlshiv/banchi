@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { afterPaint, settleMotion } from './motionSettled'
-import { connectCanvasCamera } from './canvasCamera'
+import { connectCanvasCamera, linesSaying } from './canvasCamera'
 
 /* SUB-BOX CAPTURE, LANE B — the Capture screen's own section picker
  * (docs/specs/subbox-capture.md §5). Lane A (the store, the server, the harness) is proved by
@@ -914,6 +914,8 @@ test('S in the middle inserts right after the pick, and later sections renumber'
   expect(wire.opens).toEqual([{ box: '5', after: '6' }])
   await expect(page.locator('.capture-refused, .capture-note-ok').first()).toContainText('Section')
   await expect(page.locator('.capture-quiet').filter({ hasText: 'Section 3 is now 4' })).toBeVisible()
+  // The note says the word once: the place already names the section.
+  await expect(page.locator('.capture-section-note')).not.toContainText(/Section\s*Section/)
   // The screen picks the new section.
   await expect(sectionRow(page)).toContainText('Section 3 of 4')
 })
@@ -2040,3 +2042,198 @@ for (const dialog of ['Remove', 'Clear'] as const) {
     await expect.poll(() => wire.opens.length).toBe(1)
   })
 }
+
+/* S AND C WAIT FOR EACH OTHER. A card sent while the divider is still being written, or a divider written
+ * while the card before it is still being saved, lands on the wrong side of it, and every later card is off. */
+test('C pressed while S is still being written sends the card into the new section', async ({ page }) => {
+  await open(page, { spans: sectionsHolding([3, 5, 2]) })
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Rares')
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/boxes\/5\/sections/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  const posts = capturePosts(page) as { section?: string }[]
+  const asked = page.waitForRequest((r) => r.method() === 'POST' && /\/boxes\/5\/sections/.test(r.url()))
+  await page.keyboard.press('s')
+  await asked
+  await page.keyboard.press('c')
+  await afterPaint(page)
+  release()
+  await expect.poll(() => posts.length).toBe(1)
+  // The mock keys the divider after Rares "9-2" (card 9 already starts the last section).
+  expect(posts[0]?.section, 'the card was not sent into the section S made').toBe('9-2')
+})
+
+test('S pressed while a card is still being captured writes the divider after that card', async ({ page }) => {
+  const wire = await open(page, { holdGrab: true })
+  const order: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'POST') return
+    if (/\/capture$/.test(r.url())) order.push('card')
+    if (/\/boxes\/5\/sections/.test(r.url())) order.push('divider')
+  })
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Rares')
+  await page.keyboard.press('c')
+  await expect.poll(wire.grabHeld).toBe(true)
+  await page.keyboard.press('s')
+  await afterPaint(page)
+  await wire.releaseGrab()
+  await expect.poll(() => order.length).toBe(2)
+  expect(order, 'the divider went to the store before the card in front of it').toEqual(['card', 'divider'])
+})
+
+/* A SAVE ANSWER IS ABOUT ITS OWN BOX. A card of box 5 landing late says nothing about box 6's dropped pick. */
+test('a card of one box landing late leaves the other box\'s dropped-pick warning on screen', async ({ page }) => {
+  const six = {
+    ...sixRow('empty-last'),
+    cards: 5,
+    fill: 5,
+    on_hand: 5,
+    next_index: 6,
+    sections_detail: [
+      { section: 1, start: 1, end: 3, count: 3, name: null, div: '1' },
+      { section: 2, start: 4, end: null, count: 2, name: null, div: '4' },
+    ] as Span[],
+  }
+  await open(page, { boxes: [BOX, six] })
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-box-val')).toContainText('Second drawer')
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await pickBox(page, 5)
+  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
+  // Another device took box 6's first divider out.
+  six.sections_detail = [{ section: 1, start: 1, end: null, count: 5, name: null, div: '4' }]
+  six.layout_token = 'six3'
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  await pickBox(page, 6)
+  const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
+  await expect(warning).toBeVisible()
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+  release()
+  await answered
+  await afterPaint(page)
+  await expect(warning, "box 5's saved card cleared box 6's warning").toBeVisible()
+})
+
+/* A HELD PHOTO IS NAMED BY THE BOX'S NAME AND THE CARD NUMBER THE SCREEN SHOWED (D259). */
+test('a photo that is not saved names the box by name and the picked section\'s next card', async ({ page }) => {
+  await open(page, { spans: sectionsHolding([3, 5, 2]) })
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Rares')
+  // Cards 4-8 are in Rares, so the next card there is 9. The box's own next card is 11.
+  await expect(page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }).locator('.bn-stat-value')).toHaveText('9')
+  await page.route(/\/capture$/, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }),
+    }),
+  )
+  await page.keyboard.press('c')
+  const held = page.locator('.capture-unsaved')
+  await expect(held).toContainText('was not saved')
+  await expect(held, 'the notice names another card number than the screen did').toContainText(/Card 9\b/)
+  await expect(held).toContainText('Sub-box test')
+  await expect(held).not.toContainText(/Box 5\b/)
+})
+
+/* A PRESS WITH THE CAMERA OFF ANSWERS. No standing line comes back (capture-app.md): the answer is to the press. */
+test('C with a box picked and the camera off says the camera is why, and sends nothing', async ({ page }) => {
+  await open(page, { bare: true })
+  await expect(async () => {
+    await page.keyboard.press('b')
+    await expect(page.locator('.capture-opt').filter({ hasText: /Sub-box test/ })).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+  await page.keyboard.type('5')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
+  const posts = capturePosts(page)
+  const before = await linesSaying(page, /camera/i)
+  await page.keyboard.press('c')
+  await expect.poll(() => linesSaying(page, /camera/i), { message: 'the press got no answer about the camera' }).toBeGreaterThan(before)
+  expect(posts).toEqual([])
+})
+
+/** Box 5's newest card, as the box read gives it after a reload with no sitting: what a U that forgot its divider
+ *  would delete. Returns the card deletes sent. */
+async function headCard(page: Page, index: number): Promise<string[]> {
+  const deletes: string[] = []
+  await page.route(/\/inventory\/5$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ version: 2, cards: { [`5/${index}`]: { box: 5, index, cid: 'ab'.repeat(32), capture_id: null, state: 'captured' } }, listings: {} }),
+    }),
+  )
+  await page.route(/\/inventory\/5\/\d+(\?.*)?$/, (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    deletes.push(new URL(route.request().url()).pathname)
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ deleted: `5/${index}`, box: 5, index, on_hand: index - 1 }),
+    })
+  })
+  return deletes
+}
+
+test('after a reload U still takes back the divider S just added, and no card', async ({ page }) => {
+  const wire = await open(page, { spans: sectionsHolding([5, 3, 2]) })
+  const deletes = await headCard(page, 10)
+  await page.keyboard.press('s')
+  await expect(sectionRow(page)).toContainText('Section 4 of 4')
+  await page.reload()
+  await expect(page.locator('.capture-undo-row')).toHaveCount(1)
+  await page.keyboard.press('u')
+  await expect.poll(() => wire.closes.length + deletes.length).toBe(1)
+  expect(deletes, 'U deleted a card and its photo in place of the divider').toEqual([])
+  expect(wire.closes).toEqual([{ box: '5', div: '11', leaving: undefined }])
+})
+
+test('control: a divider with a card behind it is not taken back by U after a reload', async ({ page }) => {
+  const wire = await open(page, { spans: sectionsHolding([5, 3, 2]) })
+  const deletes = await headCard(page, 10)
+  await page.keyboard.press('s')
+  await expect(sectionRow(page)).toContainText('Section 4 of 4')
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute('aria-label', /Card 11$/)
+  await page.reload()
+  await expect(page.locator('.capture-undo-row')).toHaveCount(1)
+  await page.keyboard.press('u')
+  await expect.poll(() => wire.closes.length + deletes.length).toBe(1)
+  expect(wire.closes, 'a divider a card is behind was taken out').toEqual([])
+})
+
+test('Background Match: a press whose answer is lost says so and shows what the store holds', async ({ page }) => {
+  await open(page)
+  let on = false
+  await page.route(/\/pipeline\/match\/sweep$/, (route) => {
+    if (route.request().method() === 'PUT') {
+      on = true // the server took it, and the answer never came back
+      return route.abort('connectionreset')
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on, running: on, matched: 0 }) })
+  })
+  const rig = page.locator('.capture-rig-summary')
+  if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+  const toggle = bgSwitch(page)
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  const words = /could ?n[o\u2019']t|did ?n[o\u2019']t|no answer|not reach|lost|failed/i
+  const before = await linesSaying(page, words)
+  await toggle.click()
+  await expect.poll(() => linesSaying(page, words), { message: 'the failed press said nothing' }).toBeGreaterThan(before)
+  await expect(toggle, 'the switch shows the old state').toHaveAttribute('aria-checked', 'true')
+})

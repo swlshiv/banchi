@@ -6,6 +6,7 @@ import { sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { linesSaying } from './canvasCamera'
 
 /* THE UNDO STACK ON THE CAPTURE SCREEN — the owner's ask of 2026-08-29: "a list of 10 rather
  * than the one I can see right now", with `U` still undoing the most recent.
@@ -1064,7 +1065,8 @@ test('the odometer counts the sitting and says which drawers it went to', async 
   /* THE LEAD-IN IS `bn-sr` (UX-096): visually hidden, absolutely positioned so it costs the
      paragraph no height, but still part of its textContent — hence the prefix here. It
      replaced an `aria-label` on a plain `<p>`, which axe's `aria-prohibited-attr` flags. */
-  await expect(page.locator('.capture-odo-split')).toHaveText('Where this sitting went: Box 3 3')
+  // The drawer is named, never numbered (D259).
+  await expect(page.locator('.capture-odo-split')).toHaveText('Where this sitting went: S key 3')
 
   await switchBox(page, 4)
 
@@ -1078,7 +1080,7 @@ test('the odometer counts the sitting and says which drawers it went to', async 
   /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-odo-drawer + .capture-odo-drawer::before`
      draws it, so the two drawers' own text runs together with no separator character. */
   await expect(page.locator('.capture-odo-split')).toHaveText(
-    'Where this sitting went: Box 3 3Box 4 2',
+    'Where this sitting went: S key 3Next drawer 2',
   )
 
   /* THE "INDEX SPAN" STAT IS GONE (UX-052, density): it duplicated the drawer split line a
@@ -1613,6 +1615,8 @@ for (const { code, headline } of HALT_CODES) {
     // D196: the code itself is never the headline — it is only behind the disclosure.
     await expect(title).not.toContainText(code)
     await expect(page.locator('.capture-halt-code')).toHaveText(code)
+    // The photo is held, so Capture is blocked: the advice names the press that works.
+    if (code === 'store_busy') await expect(page.locator('.capture-halt-main')).toContainText('Retry saving')
   })
 }
 
@@ -1781,4 +1785,147 @@ test('Space on the Remove dialog’s Cancel presses Cancel, and leaves motion al
   await page.locator('h1').first().click()
   await page.keyboard.press(' ')
   await expect(trigger).toHaveAttribute('data-trigger', 'motion')
+})
+
+/* LEAVING WITH A PHOTO THE STORE DOES NOT HAVE ASKS FIRST. The held frame lives only in this page. */
+const unloadAsks = (page: Page) =>
+  page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+
+test('with a photo held unsaved, leaving the screen or the page asks first', async ({ page }) => {
+  await open(page)
+  await refuseCapture(page, 'server_error')
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-unsaved')).toBeVisible()
+  expect(await unloadAsks(page), 'a reload would drop the held photo with no question').toBe(true)
+  const asked: string[] = []
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type())
+    void dialog.dismiss()
+  })
+  await page.evaluate(() => {
+    window.location.hash = '#/inventory'
+  })
+  await expect.poll(() => asked, { message: 'another screen opened with no question' }).toEqual(['confirm'])
+  await expect(page.locator('.capture-unsaved')).toBeVisible()
+})
+
+test('with a photo still saving, a reload asks first, and once it has saved it does not', async ({ page }) => {
+  await open(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  expect(await unloadAsks(page)).toBe(false)
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/capture$/.test(r.url()))
+  await page.keyboard.press('c')
+  await sent
+  await expect.poll(() => unloadAsks(page), { message: 'a reload would drop the photo being saved' }).toBe(true)
+  release()
+  await expect(rows(page)).toHaveCount(1)
+  await expect.poll(() => unloadAsks(page)).toBe(false)
+})
+
+test('C pressed while a photo is still saving says why it took none', async ({ page }) => {
+  const wire = await open(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/capture$/.test(r.url()))
+  await page.keyboard.press('c')
+  await sent
+  const words = /still saving|not (taken|photographed|captured)|no photo/i
+  const before = await linesSaying(page, words)
+  await page.keyboard.press('c')
+  await expect.poll(() => linesSaying(page, words), { message: 'the second press was swallowed in silence' }).toBeGreaterThan(before)
+  release()
+  await expect(rows(page)).toHaveCount(1)
+  expect(wire.captures).toBe(1)
+})
+
+const READ_FAILED = /could ?n[o\u2019']t (be )?(read|load)|not (be )?(read|loaded)|(read|load)[a-z]* failed|did ?n[o\u2019']t (answer|load)/i
+const ASK_AGAIN = /ask again|try again|read again|retry/i
+const serverFailed = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }) }
+
+test('a newest card that cannot be read says so, and asking again brings its undo back', async ({ page }) => {
+  let fail = true
+  await page.route(/\/inventory\/3$/, (route) =>
+    fail
+      ? route.fulfill(serverFailed)
+      : route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ version: 2, cards: { '3/7': { box: 3, index: 7, cid: '37'.repeat(32), capture_id: null, state: 'captured' } }, listings: {} }),
+        }),
+  )
+  await open(page, { nextIndex: { '3': 8 } })
+  await expect.poll(() => linesSaying(page, READ_FAILED), { message: 'the undo row is gone with no word' }).toBeGreaterThan(0)
+  fail = false
+  await page.getByRole('button', { name: ASK_AGAIN }).click()
+  await expect(rows(page)).toHaveCount(1)
+})
+
+const sittingRow = (index: number) => ({
+  box: 3, index, key: `3/${index}`, label: `Box 3, Section 1, Card ${index}`, section: 1, card: index,
+  new_box: index === 1, created: true, photo: `/tmp/3-${index}.jpg`, capture_id: null, place: { box_total: index },
+  captured_at: '2026-09-25T12:00:00+00:00', set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
+})
+const sittingOf = (cards: number) => ({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({ open: true, gap_minutes: 30, cards: Array.from({ length: cards }, (_, i) => sittingRow(i + 1)) }),
+})
+
+test('a sitting that cannot be read says so, and asking again brings the recent cards', async ({ page }) => {
+  let fail = true
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill(fail ? serverFailed : sittingOf(2)))
+  await open(page)
+  await expect.poll(() => linesSaying(page, READ_FAILED), { message: 'the strip is empty with no word' }).toBeGreaterThan(0)
+  fail = false
+  await page.getByRole('button', { name: ASK_AGAIN }).click()
+  await expect(rows(page)).toHaveCount(2)
+})
+
+test('a last capture whose stored photo cannot be read says there is no photo', async ({ page }) => {
+  await open(page)
+  await page.route(/\/photo\//, (route) => route.fulfill({ status: 404, body: '' }))
+  await shoot(page, 1)
+  const panel = page.locator('.capture-last')
+  await expect(panel, 'the panel holds a broken image').toContainText(/no photo/i)
+  await expect(panel.locator('img')).toHaveCount(0)
+})
+
+test('a tile woken while a removal is out has its remove button disabled', async ({ page }) => {
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill(sittingOf(40)))
+  await open(page)
+  await expect(rows(page)).toHaveCount(40)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/inventory\/3\/\d+\/remove$/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  await drops(page).first().click()
+  const sent = page.waitForRequest((r) => /\/remove$/.test(r.url()))
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await sent
+  await expect(rows(page).first()).toBeDisabled()
+  const drawn = await drops(page).count()
+  expect(drawn, 'every tile is awake already, so this proves nothing').toBeLessThan(40)
+  await rows(page).last().scrollIntoViewIfNeeded()
+  await expect.poll(() => drops(page).count(), { message: 'no far tile woke' }).toBeGreaterThan(drawn)
+  await expect
+    .poll(() => drops(page).evaluateAll((nodes) => nodes.filter((node) => !(node as HTMLButtonElement).disabled).length), {
+      message: 'a remove button is live during a write',
+    })
+    .toBe(0)
+  release()
 })
