@@ -7,7 +7,7 @@ which exist have passed. These entries name what those checks do not cover.
 This is not a backlog to burn down on sight. An entry leaves when someone argues that it
 should, or when its gap closes. A closed entry is deleted, and history lives in version
 control. A number is never reused, so the gaps in the sequence are deleted entries: 5, 10, 12,
-13, 15, 17, 18, 21, 24, 28, 29, 35, 36, 37, 40, 42, 45, 47, 49, 51, 52, 53, 54, 55, 56, 57, 58, 78, 79, 80, 81, 87, 95, 97 and 98.
+13, 15, 17, 18, 21, 24, 28, 29, 35, 36, 37, 40, 42, 45, 47, 49, 51, 52, 53, 54, 55, 56, 57, 58, 78, 79, 80, 81, 87, 95, 97, 98 and 106.
 
 ## How to find one
 
@@ -95,7 +95,6 @@ DEBT102 a send writes its import file outside the store lock
 DEBT103 A nightly sweep that stops still ends the job with exit 0
 DEBT104 a death between an Unhold's receipt write and its store commit leaves the mark without the change
 DEBT105 focus does not land on Add a Slab after Remove on an empty list
-DEBT106 a package install in design-check can fail a shard on a mirror stall
 DEBT107 the browser-scope self-test went red on main in three runs
 DEBT108 two capture timing checks go red on design-check shard 4
 DEBT109 the assertion after Escape goes red on the CI runner, and the cause is unread
