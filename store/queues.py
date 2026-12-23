@@ -40,10 +40,11 @@ one. See `Queue.reopen` for how narrow the door is, and D28 for why it exists at
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 from typing import Dict, List, Optional, Tuple
 
+from store import clock
 from store.master import departed_among
 from store.rows import Rows, TableSpec, int_or_none
 
@@ -54,17 +55,19 @@ FILENAMES = {MAIN: "review.json", PARKED: "parked.json"}
 
 
 def today() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    """The US Central day a card is queued on."""
+    return clock.central_day(clock.now()).isoformat()
 
 
 def _age_days(stamp: Optional[str]) -> Optional[int]:
     if not stamp:
         return None
     try:
-        seen = datetime.strptime(stamp, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        seen = datetime.strptime(stamp, "%Y-%m-%d").date()
     except ValueError:
         return None
-    return (datetime.now(timezone.utc) - seen).days
+    # Calendar days. A stored stamp may name the next day (a UTC day cut in the evening): no wait, never less.
+    return max(0, (clock.central_day(clock.now()) - seen).days)
 
 
 # How long a card may wait before it outranks price. Thirty days rather than a tuned

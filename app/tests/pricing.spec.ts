@@ -235,7 +235,8 @@ const PRICE_FACTS = {
 async function open(
   page: Page,
   options: {
-    skus?: unknown[]
+    /** The rows, or a function of the wire so far, so a case can answer as the server would after a write. */
+    skus?: unknown[] | ((wire: Wire[]) => unknown[])
     decisions?: Record<string, unknown> | null
     /** Whether the run already carries an emit record — the double-press guard's input. */
     emitted?: boolean
@@ -316,6 +317,8 @@ async function open(
      *  to render through exactly this window, asserting a completed empty answer during a
      *  request that had not finished. */
     pricingDelayMs?: number
+    /** Holds the worklist read until the case resolves it, so the loading face is measured for as long as the case needs. */
+    pricingHold?: Promise<unknown>
     /** What `POST /pipeline/send` answers, as a function of the body the card sent — the one
      *  press (`D273`). `status` other than 200 answers the server's
      *  refusal envelope with `code`. Default: a send that went live. */
@@ -326,7 +329,7 @@ async function open(
     /** What `GET /pipeline/sends` answers, as a function of what the page has already sent (the
      *  wire so far). A function and not a queue: the page may read the status more than once on
      *  arrival, and a queue would hand the second read an answer meant for later. Default:
-     *  nothing sent, nothing due. */
+     *  nothing sent, nothing due. A `refused` key answers that refusal envelope instead, and a promise holds the read. */
     sends?: (wire: Wire[]) => unknown
     /** What `POST /pipeline/live-check` answers. Default: ran, nothing to confirm. */
     liveCheck?: (body: Record<string, unknown>) => unknown
@@ -376,9 +379,14 @@ async function open(
   /* THE ONE PRESS AND ITS STATUS, stubbed so no case can reach the server that would reach
      TCGplayer. Every body lands in `wire`, which is what the cases assert against. */
   await page.route(/\/pipeline\/sends$/, async (route) => {
-    const next = options.sends?.(wire) ?? SENDS_NONE
+    const answer = options.sends?.(wire) ?? SENDS_NONE
     wire.push({ method: 'GET', path: '/pipeline/sends', body: null })
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(next) })
+    const next = (await answer) as { refused?: { status: number; code: string } }
+    await route.fulfill({
+      status: next.refused?.status ?? 200,
+      contentType: 'application/json',
+      body: JSON.stringify(next.refused === undefined ? next : { error: { code: next.refused.code, message: 'The server said no.' } }),
+    })
   })
   await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
@@ -764,11 +772,13 @@ async function open(
      payload: they are the corpus's, read through `/pricing` above. */
   await page.route(/\/pipeline\/pricing/, async (route) => {
     if (options.pricingDelayMs !== undefined) await new Promise((r) => setTimeout(r, options.pricingDelayMs)) // keep: stubbed answer held options.pricingDelayMs ms on purpose, a latency fixture
+    await options.pricingHold
     const listed = options.worklist?.runs ??
       options.runs ?? [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 }]
+    const given = typeof options.skus === 'function' ? options.skus(wire) : options.skus
     const rows =
       options.worklist?.skus ??
-      ((options.skus ?? [sku()]) as PricingSku[]).map((row) => ({
+      ((given ?? [sku()]) as PricingSku[]).map((row) => ({
         ...row,
         in: [{ ...row, run: RUN }],
         claimed_add: row.add_to_quantity,
@@ -838,7 +848,7 @@ async function open(
               import_subthreshold: 'import-subthreshold.csv',
             },
           ],
-          skus: options.skus ?? [sku()],
+          skus: (typeof options.skus === 'function' ? options.skus(wire) : options.skus) ?? [sku()],
           bands: [],
         },
         decisions:
@@ -2290,6 +2300,18 @@ test('r5: at 390 two taken-back warnings fold to one line each, and stay until D
   await expect(page.locator('.send-taken-back')).toHaveCount(1)
 })
 
+/* A PRICE REFRESH THAT FAILED STOPS THE PRESS BEFORE TCGPLAYER IS ASKED (`refresh_before_send`), and a second press can fix it. */
+test('a send refused for prices of an older day says nothing was sent, and offers Try again', async ({ page }) => {
+  const wire = await open(page, { send: () => ({ status: 409, code: 'prices_stale' }) })
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const refusal = page.locator('.send-failure')
+  await expect(refusal, 'nothing was sent, so the card never asks the owner to check what is live').not.toContainText(/check what is live/i)
+  await expect(refusal, 'the title says nothing was sent').toContainText(/nothing was sent/i)
+  await refusal.getByRole('button', { name: 'Try again' }).click({ timeout: 5_000 })
+  await expect.poll(() => sendPosts(wire).length, { message: 'Try again sends again' }).toBe(2)
+})
+
 test('a live check that cannot run refuses the send, says why, and offers Try again', async ({ page }) => {
   let presses = 0
   const wire = await open(page, {
@@ -3565,6 +3587,100 @@ test('a preset writes the rule and the basis, which is what the pipeline reads',
      writing the suggestions would beat it — layer 1 over layer 4 — and produce a run where
      changing the preset silently changed nothing. */
   expect(sentAnswers(wire)).toEqual({})
+})
+
+/** A read after a save answers the saved document, as `GET /pricing` does, so a screen that reads it all again keeps the floor. */
+async function answerSavedCorpus(page: Page, wire: Wire[]): Promise<void> {
+  await page.route(/(?<!pipeline)\/pricing$/, async (route) => {
+    const put = wire.filter((row) => row.method === 'PUT').pop()?.body as { corpus?: unknown } | undefined
+    if (route.request().method() !== 'GET' || put === undefined) return route.fallback()
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ corpus: put.corpus, path: '/tmp/prices.json', revision: 'rev-2' }),
+    })
+  })
+}
+
+for (const scope of ['store', 'run'] as const) test(`a rule pressed after a ${scope} floor change fills the figure for the new floor`, async ({ page }) => {
+  /* THE SERVER FLOORS EACH PRESET AT THE STORE'S FLOOR AS IT STANDS WHEN IT ANSWERS, so the mock does too: $0.40 until
+     the screen has saved $0.14, then the card's own figures. The row the person reads is the price that will be sent. */
+  const saved = (seen: Wire[]) =>
+    scope === 'store'
+      ? sentPolicy(seen).threshold
+      : (sentPolicy(seen).per_run as Record<string, { threshold?: string }> | undefined)?.[RUN]?.threshold
+  const wire = await open(page, {
+    skus: (seen) => {
+      const low = saved(seen) === '0.14'
+      return [
+        sku({
+          bucket: low ? 'listable' : 'sub_threshold',
+          snap: { market: '0.20', direct_low: null, low: '0.16', low_with_shipping: '1.16', now: null },
+          presets: {
+            market_match: low ? '0.20' : '0.40',
+            market_undercut_5: low ? '0.19' : '0.40',
+            low_undercut_1: low ? '0.16' : '0.40',
+          },
+          rule_price: low ? '0.20' : '0.40',
+        }),
+      ]
+    },
+  })
+
+  await answerSavedCorpus(page, wire)
+
+  await page.getByRole('button', { name: 'Change' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
+  if (scope === 'run') await sheet.getByRole('button', { name: 'Give this run its own floor' }).click()
+  const cut = sheet.getByLabel(scope === 'store' ? 'Floor' : 'Floor for this batch', { exact: true })
+  await cut.fill('0.14')
+  await cut.press('Enter')
+  await expect.poll(() => saved(wire)).toBe('0.14')
+  await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
+  await expect.poll(() => sentPolicy(wire).rule).toBe('undercut:5')
+
+  await expect(field(page), 'the row holds the figure for the new floor, not the one read before it').toHaveValue('0.19')
+})
+
+test('a saved floor moves an unanswered listable field with no rule press, and leaves a typed price', async ({ page }) => {
+  /* A READY-MADE RULE IS ALREADY STORED, AND THE CARD IS LISTABLE AT BOTH FLOORS: its market is $0.41, so only the figure the
+     rule gives moves, from the old floor's $0.40 to $0.39. */
+  const rows = (seen: Wire[]) => {
+    const low = sentPolicy(seen).threshold === '0.14'
+    const under = low ? '0.39' : '0.40'
+    const card = {
+      snap: { market: '0.41', direct_low: null, low: '0.30', low_with_shipping: '1.30', now: null },
+      presets: { market_match: '0.41', market_undercut_5: under, low_undercut_1: low ? '0.30' : '0.40' },
+      rule_price: under,
+    }
+    return [sku(card), sku({ ...card, sku: '8608459', name: 'Iono - 080/078' })]
+  }
+  const wire = await open(page, {
+    skus: rows,
+    decisions: {
+      rule: 'undercut:5',
+      basis: 'market',
+      threshold: '0.40',
+      sub_threshold: { flat: '0.40' },
+      overrides: { '8608459': '1.25' },
+    },
+  })
+  await answerSavedCorpus(page, wire)
+  const unanswered = page.getByRole('textbox', { name: /^Price for Articuno/ })
+  const typed = page.getByRole('textbox', { name: /^Price for Iono/ })
+  await expect(unanswered, 'before the save the field holds the rule figure at the old floor').toHaveValue('0.40')
+  await expect(typed, 'the control row holds the price typed by hand').toHaveValue('1.25')
+
+  await page.getByRole('button', { name: 'Change' }).click()
+  const cut = page.getByRole('dialog', { name: 'Pricing rule' }).getByLabel('Floor', { exact: true })
+  await cut.fill('0.14')
+  await cut.press('Enter')
+  await expect.poll(() => sentPolicy(wire).threshold).toBe('0.14')
+
+  await expect(unanswered, 'the unanswered field follows the figure for the saved floor').toHaveValue('0.39')
+  await expect(typed, 'the typed price stands').toHaveValue('1.25')
+  expect(sentPolicy(wire).rule, 'no rule was pressed').toBe('undercut:5')
+  expect(sentAnswers(wire), 'the row is still unanswered').toEqual({ '8608459': '1.25' })
 })
 
 test('the chip says which rule is live, and it is derived rather than remembered', async ({
@@ -5461,7 +5577,19 @@ test('a hold taken now keeps its row where it is, and the next load files it beh
     sku({ sku: '2', name: 'Dunsparce', snap: { market: '2.00', direct_low: null, low: '1.80', low_with_shipping: '2.80', now: null } }),
     sku({ sku: '3', name: 'Wattrel', snap: { market: '1.00', direct_low: null, low: '0.80', low_with_shipping: '1.80', now: null } }),
   ]
-  await open(page, { skus })
+  /* EACH ROW HAS A LISTING. The read after a floor save finds a copy the server holds of the held row and of one other, and a higher
+     market for Wattrel. The screen lays the counts on the rows it has, which is no new load: the hold is still this visit's, and the
+     order is still the one taken on arrival. The next load takes both again. */
+  const listed = (seen: Wire[]) => {
+    const saved = sentPolicy(seen).threshold === '0.14'
+    return skus.map((row) => ({
+      ...row,
+      snap: saved && row.sku === '3' ? { ...row.snap, market: '9.00' } : row.snap,
+      listing: { pushed: 0, staged: 0, live: 0, held_copies: saved && row.sku !== '1' ? 1 : 0 },
+    }))
+  }
+  const wire = await open(page, { skus: listed })
+  await answerSavedCorpus(page, wire)
   await page.getByRole('button', { name: 'Keep Dunsparce off TCGplayer', exact: true }).click()
   await page.getByRole('button', { name: /Keep off TCGplayer/ }).click()
   await page.getByRole('button', { name: 'Keep it off' }).click()
@@ -5470,6 +5598,17 @@ test('a hold taken now keeps its row where it is, and the next load files it beh
   await expect(page.locator('.pricing-row').nth(1).locator('.pricing-held')).toContainText('Kept off TCGplayer')
   await expect(page.locator('.pricing-row').nth(1)).not.toContainText('Keep off TCGplayer')
   await expect(page.locator('.pricing-name')).toHaveText(['Articuno', 'Dunsparce', 'Wattrel'])
+  await expect.poll(() => sentAnswers(wire)).toEqual({ '2': { withheld: 'keeping' } })
+
+  await page.getByRole('button', { name: 'Change' }).click()
+  const cut = page.getByRole('dialog', { name: 'Pricing rule' }).getByLabel('Floor', { exact: true })
+  await cut.fill('0.14')
+  await cut.press('Enter')
+  await expect(rowNamed(page, 'Wattrel').locator('.pricing-removed'), 'the re-read after the floor save is laid on the rows').toBeVisible()
+  await expect(page.locator('.pricing-name'), 'the row held this visit stays in the list, and every row keeps its place').toHaveText(['Articuno', 'Dunsparce', 'Wattrel'])
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Reload', exact: true }).click()
+  await expect(page.locator('.pricing-name'), 'the Reload button takes the order again, and files the hold behind the press').toHaveText(['Wattrel', 'Articuno'])
   /* A ROW HELD THIS VISIT STAYS WHERE IT IS UNTIL THE NEXT LOAD. The next load reads the hold from the store, and a stored hold is in none
      of the three groups (`list-notes.md`, item 12): it is drawn behind the one press. */
   await page.route(/\/pricing$/, async (route) => {
@@ -5486,7 +5625,7 @@ test('a hold taken now keeps its row where it is, and the next load files it beh
   })
   await page.reload()
   await settleFonts(page)
-  await expect(page.locator('.pricing-name')).toHaveText(['Articuno', 'Wattrel'])
+  await expect(page.locator('.pricing-name')).toHaveText(['Wattrel', 'Articuno'])
   await showKeptOff(page, 1)
   await expect(page.locator('.pricing-name')).toHaveText(['Dunsparce'])
 })
@@ -6616,11 +6755,11 @@ function agedWorklist(rows: { sku: string; name: string; market: string; ageSeco
 }
 
 /** Saved strips whose entries also carry the facts the Range 7d cell reads. */
-const savedWithFacts = (at: number, skus = ['111', '222']) => ({
+const savedWithFacts = (at: number, skus = ['111', '222'], through = '2026-09-30') => ({
   skus: Object.fromEntries(
     skus.map((id) => [
       id,
-      { at, ranges: trends([id]).skus[id]!.ranges, through: '2026-09-30', facts: FACTS },
+      { at, ranges: trends([id]).skus[id]!.ranges, through, facts: FACTS },
     ]),
   ),
   note: { at, ok: true, asked: 2, read: 2, no_history: 0, unreadable: 0, failed: 0, message: '' },
@@ -6757,6 +6896,29 @@ test('7b-15: a card with no saved history draws a dash that says why', async ({ 
   const dash = page.locator('.pricing-row').first().locator('[title]', { hasText: '—' })
   await expect(dash.first()).toHaveAttribute('title', /history/i)
 })
+
+/* HISTORY THROUGH YESTERDAY IS CURRENT AT ANY HOUR, by the US Central day, as the server rules when it decides to read
+   history again. The prices are read at the pinned instant, so "Prices as of" falls on the same evening or night. */
+for (const [when, at, yesterday, before] of [
+  ['8 PM, winter', '2026-12-22T20:00:00-06:00', '2026-12-21', '2026-12-20'],
+  ['12:01 AM, winter', '2026-12-23T00:01:00-06:00', '2026-12-22', '2026-12-21'],
+  ['8 PM, summer', '2026-06-23T20:00:00-05:00', '2026-06-22', '2026-06-21'],
+  ['12:01 AM, summer', '2026-06-24T00:01:00-05:00', '2026-06-23', '2026-06-22'],
+] as const) {
+  test(`7b-15: at ${when} a range through yesterday is not marked old, and one a day older is`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await page.clock.setFixedTime(new Date(at))
+    const read = Math.floor(Date.parse(at) / 1000)
+    const saved = savedWithFacts(read, ['111'], yesterday)
+    Object.assign(saved.skus, savedWithFacts(read, ['222'], before).skus)
+    await open(page, { skus: SAVED_ROWS(), saved, refresh: refreshState('idle', { note: refreshNote(read) }) })
+    await expect(page.getByText(AS_OF)).toBeVisible()
+    const age = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-col-range .pricing-ref-age')
+    await expect(age('Second card'), 'history a day older than yesterday is marked old').toHaveAttribute('data-stale', 'true')
+    await expect(age('First card'), 'history through yesterday is marked old').not.toHaveAttribute('data-stale', 'true')
+    await expect(age('First card'), 'history through yesterday draws a date').toHaveText('')
+  })
+}
 
 test('7b-15: a figure over an hour older than the page time draws its date in the warn tone, and a fresh one draws none', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
@@ -7695,6 +7857,71 @@ test('ux-wave1: the Send button does not move when the last-send warning arrives
   expect(Math.abs((later?.y ?? -1e9) - (first?.y ?? 1e9)), `Send top moved from ${first?.y}px to ${later?.y}px when the warning landed`).toBeLessThanOrEqual(1)
 })
 
+/* A FAILED READ OF THE SEND STATUS KEEPS WHAT IS KNOWN AND HOLDS SEND. The route's own failure is a 503 while the store is busy or down. */
+const SENDS_UNREAD = { refused: { status: 503, code: 'store_unavailable' } }
+/** Send's reason, as its own `aria-describedby` resolves it. */
+const sendReason = (send: Locator) =>
+  send.evaluate((btn) =>
+    (btn.getAttribute('aria-describedby') ?? '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
+      .join(' '),
+  )
+
+test('a failed re-read of the send status keeps the last-send warning, says so, and leaves Send off', async ({ page }) => {
+  const short = sendSummary({
+    state: 'short',
+    published_at: null,
+    held: false,
+    takeable: 3,
+    checked_at: new Date().toISOString(),
+    check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+  })
+  let down = false
+  await open(page, { sends: () => (down ? SENDS_UNREAD : { ...SENDS_NONE, sends: [short] }) })
+  const send = page.locator('.pricing-emit')
+  await expect(page.locator('.send-short-check'), 'the warning is drawn from the first read').toHaveCount(1)
+  await expect(send, 'Send starts off').toBeDisabled()
+
+  down = true
+  const failed = page.waitForResponse((r) => r.url().endsWith('/pipeline/sends') && r.status() === 503)
+  await page.locator('.send-card').getByRole('button', { name: 'Refresh', exact: true }).click()
+  await failed
+  await expect.soft(page.locator('.send-card'), 'the card says the last sends could not be read').toContainText(/could not read your last sends/i, { timeout: 5_000 })
+  await expect(page.locator('.send-short-check'), 'the warning stays through a failed read').toHaveCount(1)
+  await expect(send, 'Send stays off through a failed read').toBeDisabled()
+})
+
+test('a first read of the send status that fails holds Send with its reason, and Try again reads it', async ({ page }) => {
+  let down = true
+  await open(page, { sends: () => (down ? SENDS_UNREAD : SENDS_NONE) })
+  const card = page.locator('.send-card')
+  const send = page.locator('.pricing-emit')
+  await expect.soft(card, 'the card says the last sends could not be read').toContainText(/could not read your last sends/i, { timeout: 5_000 })
+  await expect(send, 'Send is off while the last sends are unknown').toBeDisabled()
+  expect(await sendReason(send), "Send's reason names the last sends").toMatch(/last send/i)
+
+  down = false
+  await card.getByRole('button', { name: 'Try again' }).click()
+  await expect(send, 'Send is on once the last sends are read').toBeEnabled()
+  await expect(card, 'the read-failure line is gone').not.toContainText(/could not read your last sends/i)
+})
+
+test('a first read of the send status that is still running is not a failure', async ({ page }) => {
+  let answer: (status: unknown) => void = () => {}
+  const held = new Promise((resolve) => {
+    answer = resolve
+  })
+  const wire = await open(page, { sends: () => held })
+  const card = page.locator('.send-card')
+  await expect.poll(() => wire.some((r) => r.path === '/pipeline/sends'), { message: 'the first read was asked' }).toBe(true)
+  await expect(page.locator('.pricing-emit'), 'Send is drawn').toHaveCount(1)
+  await expect(card).not.toContainText(/could not read/i)
+  answer(SENDS_NONE)
+  await expect(page.locator('.pricing-emit')).toBeEnabled()
+})
+
 /* ---- THE SEND BAR'S STATUS TILES (the owner's Preflight pick) ------------------------------------
  * The bar says where pricing stands in three tiles, not one line of prose. The hooks this block
  * reads, named so the build and this file agree:
@@ -7900,6 +8127,37 @@ test('send tiles: at 820 the bar keeps its height from first paint, and a ready 
     Math.abs(edited!.height - pending!.height),
     `the bar moved from ${pending!.height}px to ${edited!.height}px when a copy became ready`,
   ).toBeLessThanOrEqual(1)
+})
+
+/* THE PRESS GETS LONGER WHEN THE WORKLIST LANDS. Where the doors sit behind More, the send-status line keeps its own row, so the act
+ * row is the same height loading and loaded, not only where both labels happen to leave the line the same room. 896 to 960 is where
+ * the shorter label alone would leave the line beside it; the narrower widths are controls. */
+test('send tiles: with a column of 899px or less, the act row keeps its height as the longer press lands (D313)', async ({ page }) => {
+  await setViewport(page, { width: 768, height: 900 })
+  let land: () => void = () => {}
+  const pricingHold = new Promise<void>((resolve) => (land = resolve))
+  await open(page, { pricingHold, skus: Array.from({ length: 120 }, (_, i) => pricedRow(i + 1)), decisions: NO_PRICE_DECISIONS })
+  const act = page.locator('.pricing-bar .send-act')
+  const widths = [800, 848, 880, 896, 912, 928, 944, 960]
+  const measure = async () => {
+    const found = new Map<number, number>()
+    for (const width of widths) {
+      await setViewport(page, { width, height: 900 })
+      await settleMotion(page)
+      const column = (await page.locator('.bn-page').boundingBox())!.width
+      if (column <= 899) found.set(width, Math.round((await act.boundingBox())!.height))
+    }
+    return found
+  }
+  await expect(page.locator('.pricing-row'), 'the worklist is still loading').toHaveCount(0)
+  const loading = await measure()
+  land()
+  await expect(page.locator('.pricing-row')).toHaveCount(120)
+  await expect(page.getByRole('button', { name: 'Send all 120 SKUs to TCGplayer' })).toBeVisible()
+  const loaded = await measure()
+  expect(loading.size, 'widths with a column of 899px or less were measured').toBeGreaterThan(5)
+  const moved = [...loading].filter(([width, height]) => loaded.get(width) !== height).map(([width, height]) => `${width}: ${height} to ${loaded.get(width)}`)
+  expect(moved, 'viewport widths where the act row changed height when the worklist landed').toEqual([])
 })
 
 test('send tiles: a price typed on a row is counted by the priced tile\'s typed figure', async ({ page }) => {

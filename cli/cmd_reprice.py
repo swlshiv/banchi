@@ -53,6 +53,8 @@ from store.session import Store
 DIRNAME = "markdowns"
 WORKLIST = "worklist.csv"
 IMPORT = "import.csv"
+#: The rows a mark-down's press sent. A later `apply` rewrites `IMPORT`, never this file.
+SENT = "sent.csv"
 MANIFEST = "manifest.json"
 #: Every live row the survey saw, with its verdict — what `#/pricing` draws as a lens. See
 #: `_write_worklist` for why this is its own file rather than a wider manifest.
@@ -107,7 +109,7 @@ def published_recently(now: Optional[datetime] = None, window_s: int = PUBLISH_L
     otherwise, so `Listing.live_reading` picks the export and the pre-publish figure wins.
 
     THE RECEIPT SAYS WHEN AND THE FILE SAYS WHICH. `push.json` carries `published_at`; the
-    `import.csv` beside it carries the rows that went. Neither is re-derived from the store,
+    `sent.csv` beside it (`import.csv` where no press kept one) carries the rows that went. Neither is re-derived from the store,
     so this cannot disagree with what was actually sent — and a markdown that was pushed but
     never published contributes nothing, because nothing about it reached the live export.
 
@@ -118,7 +120,7 @@ def published_recently(now: Optional[datetime] = None, window_s: int = PUBLISH_L
     """
     moment = now or datetime.now(timezone.utc)
     recent: Dict[str, str] = {}
-    # TWO KINDS OF RECEIPT, ONE RULE. A markdown's `push.json` beside its `import.csv`, and
+    # TWO KINDS OF RECEIPT, ONE RULE. A markdown's `push.json` beside its `sent.csv`, and
     # the listing send's `send.json` beside the file it pushed (`files[0]`). Before the send
     # press existed a listing publish happened by hand in the portal, which no receipt could
     # see — the flow review's second hazard.
@@ -145,13 +147,20 @@ def published_recently(now: Optional[datetime] = None, window_s: int = PUBLISH_L
         if (moment - when).total_seconds() > window_s:
             continue
         # A SEND NAMES ITS OWN FILE (a game's import can be `import-<game>.csv`); a markdown's
-        # is always `import.csv`.
-        named = [str(name) for name in (record.get("files") or [IMPORT])]
+        # is the one its press kept (`sent_rows`).
+        named = [str(name) for name in (record.get("files") or [sent_rows(directory).name])]
         for sku in (sku for name in named for sku in _skus_in(directory / name)):
             # NEWEST PUBLISH WINS, so a SKU published twice reports the stamp that matters.
             if sku not in recent or stamp > recent[sku]:
                 recent[sku] = str(stamp)
     return recent
+
+
+def sent_rows(directory: Path) -> Path:
+    """The file that holds what a mark-down's press sent: `SENT`, or `IMPORT` for a mark-down
+    whose upload has no kept copy."""
+    kept = directory / SENT
+    return kept if kept.is_file() else directory / IMPORT
 
 
 def _skus_in(path: Path) -> List[str]:
@@ -389,13 +398,6 @@ def _surveyed(row, standing: str) -> dict:
         "above_market": _cash(row.above_market),
         "at_risk": _cash(row.at_risk),
         "proposed": _cash(row.proposed),
-        # THE THREE PRESETS, PRICED SERVER-SIDE, EXACTLY AS A RUN'S `pricing.json` CARRIES THEM.
-        # This was absent until 2026-09-07 and the client filled `presets: {}` for every lens
-        # row, so pressing `Market −5%` there filled nothing, changed nothing the lens sends —
-        # `apply` reads typed answers only — and still wrote `policy.rule` to the store,
-        # silently repricing every future joined run. `pipeline/pricing.py` owns the arithmetic
-        # so the two doors cannot compute a different number for one card.
-        "presets": pricing.preset_prices(row.row),
         "cut": _cash(row.cut),
         "given_up": _cash(row.given_up),
         "owned_since": row.owned_since,
@@ -494,7 +496,16 @@ def _write_worklist(plan, source, say) -> Path:
                 "deferred": len(plan.deferred),
                 "refused": sum(len(group) for group in plan.skipped.values()),
             },
-            "skus": [_surveyed(row, standing) for row, standing in plan.surveyed()],
+            # THE THREE PRESETS, PRICED SERVER-SIDE, EXACTLY AS A RUN'S `pricing.json` CARRIES
+            # THEM, at the floor this read was planned at (D9). `pipeline/pricing.py` owns the
+            # arithmetic so the two doors cannot compute a different number for one card.
+            "skus": [
+                {
+                    **_surveyed(row, standing),
+                    "presets": pricing.preset_prices(row.row, Decimal(str(plan.asked["floor"]))),
+                }
+                for row, standing in plan.surveyed()
+            ],
         },
     )
     say("")
