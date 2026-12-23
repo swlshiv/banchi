@@ -333,8 +333,13 @@ type Halt =
       keepDiv: string | null
       /** The pick's own clock ran out (D300). Nothing was refused, so the copy names the expiry. */
       expired?: boolean
-      /** Motion mode, and the server refused the card at the lens: it is photographed again after the answer. */
+      /** Motion mode, and the server refused this card: it is photographed again after the answer if it
+       *  is still the card at the lens. */
       retake?: boolean
+      /** The lens mark at the refused card's press. A different mark now means another card may be there. */
+      lens?: string
+      /** The box is being read again, to see whether "Keep section N" can be offered. */
+      reading?: boolean
     }
 
 /** What the next undo would delete. `label` is null for a card captured before this session
@@ -682,7 +687,11 @@ type Aim = { div: string | null; token: string | undefined }
 /** A save refused to send because an earlier save failed: that card is held, in order, for Retry saving. */
 class SaveHeld extends Error {}
 /** `aim` is read at each send, so the section stop's answer can re-aim a held photo. */
-type HeldSave = { id: string; label: string; aim: Aim; run: () => Promise<void> }
+/** The box and section a card was aimed at when it was pressed: what a later refusal is about, whatever
+ *  is on screen by then. */
+type AimedAt = { box: number; bid: number | null; section: SectionDetail | null }
+
+type HeldSave = { id: string; label: string; aim: Aim; about: AimedAt; run: () => Promise<void> }
 
 function describe(err: unknown): Note {
   // The server's own message, unchanged. docs/DESIGN.md's copy rules already reach these
@@ -1711,6 +1720,13 @@ export function CaptureScreen() {
   // The machine's own counters and live signal, for the HUD. Null until the first frame
   // reaches the machine, which is also the "is it actually seeing anything" indicator.
   const [motionDiag, setMotionDiag] = useState<HudDiag | null>(null)
+  /* WHICH CARD IS AT THE LENS. The mark moves with everything that can put another card there: a motion fire
+   * (taken or declined), a START the dispenser sent, a change of trigger (nothing watches the stand while
+   * motion is off) and a stall. A refused card is taken again only while the mark is the one of its press. */
+  const lensRef = useRef(0)
+  const stalledRef = useRef(0)
+  stalledRef.current = motionDiag?.stalled ?? 0
+  const lensMark = useCallback(() => `${lensRef.current}/${stalledRef.current}`, [])
   /* STALLS THE OPERATOR HAS ALREADY BEEN TOLD ABOUT AND SPENT. `stalled` is a total and
    * totals do not say "this is happening right now" — the lesson `noCardRun` is the receipt
    * for, and the reason the halt banner's count is per accounting period rather than per
@@ -1748,18 +1764,21 @@ export function CaptureScreen() {
 
       setTriggerMode(mode)
       setMotionDiag(null)
+      lensRef.current += 1
       // The machine that counted the stalls goes with the mode, so the unanswered ones are carried.
       const stalls = stallsOpen.current
       stallsOpen.current = 0
       setDeclined((n) => n + stalls)
       setStallsSpent(0)
-      setSwallowed({ busy: 0, halted: 0, noBox: 0, notReady: 0, held: 0 })
+      // A stop that is still up keeps its count: the cards it counted are unrecorded until it is answered.
+      const stopped = halt !== null || sectionStopRef.current
+      setSwallowed((prev) => ({ busy: 0, halted: stopped ? prev.halted : 0, noBox: 0, notReady: 0, held: 0 }))
       // The trace belongs to one armed session, exactly like the machine's own counters:
       // arming starts a fresh recording, disarming keeps the old one around so it can
       // still be saved after the run stops. The file says which machine recorded it.
       if (mode === 'motion') traceRef.current = new MotionTrace(DEFAULT_PARAMS, 'motion')
     },
-    [triggerMode],
+    [halt, triggerMode],
   )
 
   /* D19's Tier-1 tuning instrument. A ref, not state: it takes ~30 writes a second and
@@ -3415,29 +3434,41 @@ export function CaptureScreen() {
    *  `Halt` type). Never called from `doSection`: an S is the operator pressing right now, and
    *  its own inline refusal already carries the server's sentence. */
   const handleSectionMismatch = useCallback(
-    async (code: string, text: string, retake: boolean) => {
-      if (box === null) return
+    async (code: string, text: string, about: AimedAt, retake: boolean, lens?: string) => {
       sectionStopRef.current = true
-      const staleOrdinal = pickedSection?.section ?? null
-      const staleName = pickedSection?.name ?? null
-      // PINNED NOW, NOT RE-READ LATER (finding 6) — this halt is about THIS box and THIS bid,
-      // and its two actions check the live `box`/`boxBid` state again at press time so a box
-      // switch while the halt sits on screen cannot apply its answer to the wrong box.
-      const staleBox = box
-      const staleBid = boxBid
       // THE STORED PICK REVERTS NOW — whatever the operator answers, a stale localStorage
       // entry must not survive to mislead the NEXT restore.
-      forgetSectionPick(sectionPickKey(staleBox, staleBid))
-      setSelectedDiv(null)
-      setSectionPickNote(null)
+      forgetSectionPick(sectionPickKey(about.box, about.bid))
+      // The pick on screen is that box's only while that box is on screen.
+      if (boxNowRef.current === about.box) {
+        setSelectedDiv(null)
+        setSectionPickNote(null)
+      }
+      const ordinal = about.section?.section ?? null
+      // The stop goes up before the re-read, so no press lands in a silent gap. PINNED NOW (finding 6):
+      // it is about THIS box and THIS bid, and its two actions check the live ones again at press time.
+      const raised: Halt = {
+        where: 'section',
+        code,
+        text,
+        box: about.box,
+        bid: about.bid,
+        ordinal,
+        name: about.section?.name ?? null,
+        keepDiv: null,
+        retake,
+        lens,
+        reading: ordinal !== null,
+      }
+      setHalt(raised)
       let keepDiv: string | null = null
       try {
         const answer = await getBoxes()
-        const fresh = answer.boxes.find((entry) => entry.box === staleBox)
+        const fresh = answer.boxes.find((entry) => entry.box === about.box)
         if (fresh !== undefined) {
           setBoxRecords((prev) => [...prev.filter((entry) => entry.box !== fresh.box), fresh])
-          if (staleOrdinal !== null) {
-            const atOrdinal = fresh.sections_detail.find((span) => span.section === staleOrdinal)
+          if (ordinal !== null) {
+            const atOrdinal = fresh.sections_detail.find((span) => span.section === ordinal)
             if (atOrdinal !== undefined && atOrdinal.div != null) keepDiv = atOrdinal.div
           }
         }
@@ -3445,19 +3476,10 @@ export function CaptureScreen() {
         // The re-read itself failed — `keepDiv` stays null, and the halt offers only the
         // one action the box's OLD record can still support: the last section.
       }
-      setHalt({
-        where: 'section',
-        code,
-        text,
-        box: staleBox,
-        bid: staleBid,
-        ordinal: staleOrdinal,
-        name: staleName,
-        keepDiv,
-        retake,
-      })
+      // Only the stop this read was for: one already answered stays answered.
+      setHalt((prev) => (prev === raised ? { ...raised, keepDiv, reading: false } : prev))
     },
-    [box, boxBid, pickedSection, sectionPickKey],
+    [sectionPickKey],
   )
 
   /* `retrySaving` is built once, so it reaches the newest handler through a ref. */
@@ -3549,6 +3571,8 @@ export function CaptureScreen() {
     // Both read at the press: an S still out moves the aim, and a later re-pick does not.
     const ahead = sectionInFlightRef.current
     const aim = aimNow()
+    const about: AimedAt = { box, bid: boxBid, section: pickedSection }
+    const lens = lensMark()
     busyRef.current = true
     grabbingRef.current = true
     setBusy(true)
@@ -3747,12 +3771,12 @@ export function CaptureScreen() {
             if (triggerMode !== 'manual') setSwallowed((prev) => ({ ...prev, halted: prev.halted + 1 }))
             return
           }
-          void handleSectionMismatch(err.code, describe(err).text, triggerMode !== 'manual')
+          void handleSectionMismatch(err.code, describe(err).text, about, triggerMode !== 'manual', lens)
           return
         }
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
         // earlier failure raises no halt of its own: the earlier one already did.
-        holdUnsaved({ id: captureId, label: heldLabel, aim, run: async () => applyAnswer(await sendFrame()) })
+        holdUnsaved({ id: captureId, label: heldLabel, aim, about, run: async () => applyAnswer(await sendFrame()) })
         if (err instanceof SaveHeld) return
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
@@ -3802,8 +3826,10 @@ export function CaptureScreen() {
     halt,
     handleSectionMismatch,
     layoutToken,
+    lensMark,
     patchOnHand,
     patchSectionCount,
+    pickedSection,
     haltIfPickExpired,
     pickVerdict,
     product,
@@ -3839,7 +3865,7 @@ export function CaptureScreen() {
       } catch (err) {
         // The held photo stays; the section stop's answer re-aims it, and Retry saving sends it.
         if (!isSectionRefusal(err)) haltOnFailure({ where: 'server', ...describe(err) })
-        else if (!sectionStopRef.current) void sectionMismatchRef.current(err.code, describe(err).text, false)
+        else if (!sectionStopRef.current) void sectionMismatchRef.current(err.code, describe(err).text, held.about, false)
         ok = false
         break
       }
@@ -4374,6 +4400,7 @@ export function CaptureScreen() {
        * no record — spec 5.5's failure — and the halt banner below renders the `halted`
        * count as exactly that sentence. */
       if (triggerMode !== 'manual') {
+        lensRef.current += 1
         const reason = busyRef.current || (savesOut.current > 0 && !dealingRef.current)
           ? ('busy' as const)
           : halt !== null || sectionStopRef.current
@@ -4457,26 +4484,37 @@ export function CaptureScreen() {
    * the shot object would otherwise wipe a note being typed. */
   /* THE SECTION STOP'S ANSWER, BOTH BUTTONS. A held photo is re-aimed at it. A card the server refused
    * in motion mode is still at the lens and motion will not fire on it again, so it is photographed
-   * here — unless others passed meanwhile: then it is not the one at the lens, and the stop counted it. */
+   * here — unless another card may have replaced it, or another box is on screen: then the stop counts it. */
   const [retake, setRetake] = useState(0)
   useEffect(() => {
     if (retake > 0) fireCaptureRef.current()
   }, [retake])
+  /* One answer for the stop's sentence, its count and its buttons. */
+  const willRetake = () =>
+    halt !== null &&
+    halt.where === 'section' &&
+    halt.retake === true &&
+    triggerMode === 'motion' &&
+    box === halt.box &&
+    boxBid === halt.bid &&
+    halt.lens === lensMark()
   const answerSectionStop = (div: string | null) => {
     if (halt === null || halt.where !== 'section') return
+    const again = willRetake()
     sectionStopRef.current = false
-    // Each answer checks the LIVE box: a switch while the stop is up must not take another box's answer.
-    const here = box === halt.box && boxBid === halt.bid
-    if (here) {
-      // A re-space leaves every held aim stale. An expired pick does not.
-      if (halt.expired !== true)
-        heldSaves.current.forEach((held) => Object.assign(held.aim, { div, token: layoutToken }))
-      pickSection(div, undefined, true)
+    // A re-space leaves every held aim of that box stale, on screen or not. An expired pick does not.
+    if (halt.expired !== true) {
+      const token = boxRecords.find((record) => record.box === halt.box)?.layout_token
+      heldSaves.current
+        .filter((held) => held.about.box === halt.box)
+        .forEach((held) => Object.assign(held.aim, { div, token }))
     }
+    // The pick on screen checks the LIVE box: a switch while the stop is up must not take another box's answer.
+    if (box === halt.box && boxBid === halt.bid) pickSection(div, undefined, true)
     setHalt(null)
     setSwallowed((prev) => ({ ...prev, halted: 0 }))
     void loadStatus()
-    if (here && halt.retake === true && swallowed.halted === 0) setRetake((n) => n + 1)
+    if (again) setRetake((n) => n + 1)
   }
 
   /* A LOST CAMERA IN MOTION MODE STOPS THE RUN. No card is at a shutter to fail on, and nobody at a
@@ -4551,7 +4589,12 @@ export function CaptureScreen() {
       icon: 'alert',
       tone: 'warn',
       // A failed save has its own notice: one notice, not two.
-      text: halt.where === 'server' && photoHeld() && triggerMode !== 'manual' ? null : 'Captures stopped. Resume them above.',
+      text:
+        halt.where === 'server' && photoHeld() && triggerMode !== 'manual'
+          ? null
+          : halt.where === 'section'
+            ? 'Captures stopped. Choose a section above.'
+            : 'Captures stopped. Resume them above.',
       fix: null,
     })
   } else {
@@ -4719,7 +4762,10 @@ export function CaptureScreen() {
   const motionArmed = triggerMode === 'motion' && motionDiag?.hasBaseline === true
   const dealer = useDealer({
     onMark: (name, card) => {
-      if (name === 'start-sent') setNoCardDealt(false)
+      if (name === 'start-sent') {
+        setNoCardDealt(false)
+        lensRef.current += 1
+      }
       traceRef.current?.mark(name, card)
     },
     halted: halt !== null,
@@ -4798,7 +4844,9 @@ export function CaptureScreen() {
           ? // A failed save with no Resume button on screen: Retry saving is the way out.
             halt?.where === 'server' && photoHeld()
             ? blockerWord.unsaved
-            : (blockerWord[blockers[0]?.key ?? ''] ?? 'Capture is blocked')
+            : halt?.where === 'section' && blockers[0]?.key === 'halt'
+              ? 'Choose a section first'
+              : (blockerWord[blockers[0]?.key ?? ''] ?? 'Capture is blocked')
           : null
   /* A halt is an overlay pinned over the page top, so it carries the not-saved notice INSIDE it:
    * no second notice is ever laid where the overlay lands. */
@@ -4825,11 +4873,12 @@ export function CaptureScreen() {
   const pressSaid = pressNote === null || (pressNote.kind === 'dealer' && dealer.state !== 'dealing') ? null : pressNote.text
 
   /* THE STOP SAYS HOW MANY CARDS PASSED. A refused card that motion was to take again is one of them
-     once any other passed: it is no longer the card at the lens. */
+     once it cannot be taken again. Only motion counts into `halted`, so the line stands through a mode switch. */
   const stopRetake = halt !== null && halt.where === 'section' && halt.retake === true
-  const passed = swallowed.halted + (stopRetake && swallowed.halted > 0 ? 1 : 0)
+  const retakes = willRetake()
+  const passed = swallowed.halted + (stopRetake && !retakes ? 1 : 0)
   const passedLine =
-    triggerMode !== 'manual' && passed > 0 ? (
+    passed > 0 ? (
       <p className="capture-halt-message capture-halt-count">
         <span className="capture-inline-count">{count(passed, 'card')}</span> may have passed the lens unrecorded while
         captures were stopped. Set {passed === 1 ? 'it' : 'them'} aside and re-feed {passed === 1 ? 'it' : 'them'} after
@@ -5241,25 +5290,31 @@ export function CaptureScreen() {
               <p className="capture-halt-message">
                 {halt.expired === true
                   ? 'No photo was taken. Choose where the next capture goes, then resume.'
-                  : halt.retake === true && swallowed.halted === 0
+                  : retakes
                     ? 'Nothing was written. Choose where the next capture goes. The card at the lens is then photographed again.'
                     : 'Nothing was written. Choose where the next capture goes, then resume.'}
               </p>
               {passedLine}
             </div>
             <div className="bn-actions-stack">
-              {halt.keepDiv === null ? null : (
+              {/* "Keep" holds its place while the box is read again, so the other button does not move (D313). */}
+              {halt.keepDiv === null && halt.reading !== true ? null : (
                 <Button
                   variant="primary"
                   size="lg"
                   className="capture-resume"
+                  disabled={halt.keepDiv === null}
                   onClick={() => answerSectionStop(halt.keepDiv)}
                 >
-                  {halt.name === null ? `Keep section ${halt.ordinal}` : `Keep ${halt.name}`}
+                  {halt.keepDiv === null
+                    ? 'Checking the box'
+                    : halt.name === null
+                      ? `Keep section ${halt.ordinal}`
+                      : `Keep ${halt.name}`}
                 </Button>
               )}
               <Button
-                variant={halt.keepDiv === null ? 'primary' : 'default'}
+                variant={halt.keepDiv === null && halt.reading !== true ? 'primary' : 'default'}
                 size="lg"
                 className="capture-resume"
                 onClick={() => answerSectionStop(null)}
