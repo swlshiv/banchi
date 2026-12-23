@@ -16,12 +16,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from types import SimpleNamespace
+from unittest import mock
+
 from decimal import Decimal
 from fractions import Fraction
 from harness.tests import Checks
 from cli import resolve
 from pipeline import join, pirateship, shipping
 from server import capture_server, order_transport, shipping_routes
+from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
     cid_at,
@@ -283,6 +287,21 @@ def check_shipping_lane(checks: Checks) -> None:
             "is the shape an expensive single takes",
         )
 
+        # --------------------------------------------------- a sealed item among singles
+        mixed = shipping.route(_shipment(**{"Product Weight": "3.20", "Item Count": "11"}))
+        checks.equal(
+            (mixed.lane, mixed.reason),
+            ("parcel", "non_card_signal"),
+            "A SEALED PRODUCT WITH TEN SINGLES IS A PARCEL: 3.20 oz over 11 items is more than "
+            "11 singles can weigh, however low the average per item reads",
+        )
+        for weight, count, what in (("0.77", "11", "11 singles"), ("4.62", "66", "66 singles")):
+            checks.equal(
+                shipping.route(_shipment(**{"Product Weight": weight, "Item Count": count})).lane,
+                "envelope",
+                f"the control: {what} at exactly the singles weight stay in the envelope lane",
+            )
+
         # -------------------------------------------------------------- the emitter
         # CHOSEN FOR ITS WEIGHT, NOT TAKEN FIRST, and the first draft of this block took
         # the first row and failed: 58 of the 126 in this lane are `value_at_threshold` and
@@ -435,6 +454,87 @@ def home_files(home):
         if path.suffix not in (".sqlite-wal", ".sqlite-shm")
         and not path.name.endswith(("-wal", "-shm"))
     )
+
+
+def _check_shipping_ledger_status(checks: Checks, fixture: str) -> None:
+    """A canceled order is left out of the Pirate Ship file and a shipped one stays.
+
+    Driven through the live route, because the ledger is read by `capture_server`'s handler. Its own
+    home, because this case writes orders.
+    """
+    table = list(csv.reader(io.StringIO(fixture)))[1:]
+    canceled, shipped, live = [row[0] for row in table if Decimal(row[13]) >= Decimal("50")][:3]
+    with isolated_home():
+        for number, status in ((canceled, "Canceled"), (shipped, "Shipped - In Transit"), (live, "Ready to Ship")):
+            capture_server.do_order_ingest({"orders": [{
+                "source": "TCGplayer", "number": number, "status": status,
+                "placed_at": "2026-08-28T10:00:00.000+00:00",
+                "lines": [{"sku": "9191486", "quantity": 1}],
+            }]})
+        capture_server.do_capture(capture_payload(3, capture_id="status1"))
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                "3/1", name="Moonfall", number="198/219", printed_total="219", confidence="high",
+            )
+            snapshot.inventory.cards["3/1"].sku = "9191486"
+
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+        try:
+            def in_file(batch_id: str) -> list:
+                _, raw, _ = request(
+                    port, "GET", f"/shipping/batches/{batch_id}/file?name=pirateship-import.csv"
+                )
+                return [row[8] for row in list(csv.reader(io.StringIO(raw.decode("utf-8"), newline="")))[1:]]
+
+            status, raw, _ = request(
+                port, "POST", "/shipping/batches", payload={"name": "s.csv", "content": fixture}
+            )
+            read = json.loads(raw) if status == 200 else {}
+            if not checks.equal(status, 200, "the live route reads the export over a ledger with a canceled order"):
+                return
+            ids = in_file(read["batch"])
+            checks.ok(
+                canceled not in ids,
+                "A CANCELED ORDER IS NOT IN THE FILE, so no postage is bought for it",
+            )
+            checks.ok(shipped in ids and live in ids, "the control: the shipped and the live order stay in it")
+            checks.equal(read["parcel_count"], len(ids), "the download's order count is the file's row count")
+            checks.ok(
+                any(row["order"] == canceled for row in read["rows"]),
+                "and the canceled order still has its row on the screen's list, which is where it is said",
+            )
+            for lane, total in read["lane_counts"].items():
+                checks.equal(
+                    total,
+                    sum(1 for row in read["rows"] if row["lane"] == lane),
+                    f"the {lane} count is the count of its rows",
+                )
+
+            status, raw, _ = request(port, "POST", f"/shipping/batches/{read['batch']}/stamps", payload={})
+            filled = json.loads(raw) if status == 200 else {}
+            checks.equal(status, 200, "Locations answers over that batch")
+            ids = in_file(read["batch"])
+            checks.ok(canceled not in ids, "AND THE CANCELED ORDER IS STILL NOT IN THE FILE after Locations")
+            rows = {row["order"]: row for row in filled.get("rows", [])}
+            checks.equal(
+                (rows.get(canceled) or {}).get("stamp"),
+                None,
+                "and its row carries no pick location: nobody is sent to pull a card nobody bought",
+            )
+            checks.ok(bool((rows.get(live) or {}).get("stamp")), "the control: the live order gets its location")
+            stamps = filled.get("stamps") or {}
+            checks.equal(filled.get("parcel_count"), len(ids), "and the count still agrees with the file")
+            checks.equal(
+                (stamps.get("stamped") or 0) + (stamps.get("unstamped") or 0),
+                len(ids),
+                "and stamped plus unstamped is that same count",
+            )
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
 
 
 def check_shipping_routes(checks: Checks) -> None:
@@ -710,6 +810,52 @@ def check_shipping_routes(checks: Checks) -> None:
             "every Python edit — a refusal that reads like a bug costs a support round trip",
         )
 
+        # -------------------------------------------- a wrong file is refused in plain words
+        def said(payload_content: str) -> str:
+            try:
+                shipping_routes.do_shipping_batches({"content": payload_content})
+            except shipping_routes.ShippingRefusal as caught:
+                return str(caught)
+            return ""
+
+        wrong = said((REPO_ROOT / "fixtures" / "sv09_export_untouched.csv").read_text("utf-8"))
+        checks.ok(
+            bool(wrong) and not any(word in wrong for word in ("[", "missing", "unexpected")),
+            "THE WRONG EXPORT IS REFUSED WITHOUT THE PARSER'S COLUMN LISTS in the sentence",
+            wrong[:200],
+        )
+        large = said("a,b\n" + "x" * shipping_routes.MAX_EXPORT_CHARS)
+        checks.ok(
+            "MB" in large and "character" not in large,
+            "AN OVERSIZE FILE IS SIZED IN MB and never in characters",
+            large,
+        )
+
+        # ------------------------------------------- the seconds really left, on a set clock
+        clock = [1000.0]
+        with mock.patch.object(shipping_routes, "time", SimpleNamespace(monotonic=lambda: clock[0])):
+            timed = shipping_routes.do_shipping_batches({"name": "s.csv", "content": fixture})
+            checks.equal(timed["expires_in"], 1800, "the control: a fresh read has 1800 seconds left")
+            clock[0] += 1700
+            later = shipping_routes.do_shipping_stamps(timed["batch"], {}, lambda numbers: (0, {}))
+            checks.equal(
+                later["expires_in"],
+                100,
+                "A PRESS 1700 SECONDS LATER ANSWERS THE 100 SECONDS REALLY LEFT, not the whole term",
+            )
+            clock[0] += 101
+            try:
+                shipping_routes.do_shipping_file(timed["batch"], "pirateship-import.csv")
+                gone = ""
+            except shipping_routes.ShippingRefusal as caught:
+                gone = str(caught) if caught.code == "no_such_batch" else ""
+            checks.ok(
+                "minutes" in gone,
+                "AN EXPORT THAT RAN OUT OF TIME IS REFUSED IN A SENTENCE THAT SAYS SO: it names "
+                "the minutes it is held for",
+                gone,
+            )
+
         # ----------------------------------------------------------- the way back, and the bound
         checks.equal(
             answers(
@@ -770,6 +916,8 @@ def check_shipping_routes(checks: Checks) -> None:
             "exists to make possible, and a cache directory, a temp file or a log line "
             "carrying a row would each be one line to add here",
         )
+
+    _check_shipping_ledger_status(checks, fixture)
 
     # ----------------------------------------- T3: the order transport, with no socket at all
     env_keys = ("BANCHI_TCG_ORDERS_URL",)
@@ -1321,6 +1469,70 @@ def check_shipping_stamps(checks: Checks) -> None:
             "import and hands it over without writing one file — D61's rule that buyer PII "
             "passes through and is never kept, asserted over the one route that gave that "
             "module a reason to reach the store at all",
+        )
+
+    # --------------------------------------------- a stamp per copy still owed, and no more
+    one, rest, filled, stood, short, half = lane[4:10]
+
+    def lines(number: str, *wanted) -> dict:
+        body = sale(number, wanted[0][0], wanted[0][1], "2026-08-27T10:00:00.000+00:00")
+        body["orders"][0]["lines"] = [{"sku": sku, "quantity": qty} for sku, qty in wanted]
+        return body
+
+    with isolated_home():
+        boxes = {"A1": (11, 5), "B1": (12, 5), "C1": (13, 2), "C2": (14, 1), "D1": (15, 1),
+                 "D2": (16, 1), "E1": (17, 1), "F1": (18, 1)}
+        for sku, (box, held_count) in boxes.items():
+            stock(box, held_count, sku, f"owed{sku}")
+        capture_server.do_order_ingest(lines(one, ("A1", 1)))
+        capture_server.do_order_ingest(lines(rest, ("B1", 3)))
+        capture_server.do_order_ingest(lines(filled, ("C1", 1), ("C2", 1)))
+        capture_server.do_order_ingest(lines(stood, ("D1", 1), ("D2", 1)))
+        capture_server.do_order_ingest(lines(short, ("E1", 3)))
+        capture_server.do_order_ingest(lines(half, ("F1", 1), ("G-NONE", 1)))
+        for number, sku, box, taken in ((rest, "B1", 12, (1, 2)), (filled, "C1", 13, (1,))):
+            capture_server.do_order_pull({
+                "source": "TCGplayer", "number": number, "sku": sku,
+                "targets": [{"box": box, "index": at, "cid": cid_at(box, at)} for at in taken],
+            })
+        capture_server.do_order_close({
+            "lines": [{"source": "TCGplayer", "number": stood, "sku": "D1"}],
+            "reason": order_store.CLOSE_NOT_SHIPPING,
+        })
+
+        batch = shipping_routes.do_shipping_batches({"name": "s.csv", "content": fixture})
+        answer = shipping_routes.do_shipping_stamps(batch["batch"], {}, capture_server._order_stamps)
+        got = {row["order"]: (row["stamp"].split(" / ") if row["stamp"] else []) for row in answer["rows"]}
+        views = resolve.box_views(Store().read().inventory)
+
+        def of(sku: str) -> set:
+            box, held_count = boxes[sku]
+            return {views.get(box, join.BoxView()).at(box, at).label for at in range(1, held_count + 1)}
+
+        for number, sku, what in (
+            (one, "A1", "an order for 1 copy with 5 on hand"),
+            (rest, "B1", "a line of 3 with 2 already pulled"),
+            (filled, "C2", "an order whose other line is filled"),
+            (stood, "D2", "an order whose other line is stood down"),
+        ):
+            checks.ok(
+                len(got[number]) == 1 and got[number][0] in of(sku),
+                f"ONE PICK LOCATION for {what}: the one copy still owed, of the right card",
+                f"{got[number]!r}",
+            )
+        for number, what in (
+            (short, "an order owing 3 copies with 1 on hand"),
+            (half, "a two-line order with nothing on hand for one line"),
+        ):
+            checks.equal(
+                got[number],
+                [],
+                f"NO PICK LIST AT ALL for {what}: a partial list reads as a complete one",
+            )
+        checks.equal(
+            (answer["stamps"]["stamped"], answer["stamps"]["stamped"] + answer["stamps"]["unstamped"]),
+            (4, answer["parcel_count"]),
+            "and the tally counts those four as stamped and the two short orders as unstamped",
         )
 
 
