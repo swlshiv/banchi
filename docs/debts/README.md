@@ -12,7 +12,7 @@ never reused. The numbers with no entry are:
 1, 4, 5, 7, 10, 12, 13, 15, 16, 17, 18, 21, 24, 25, 28, 29,
 35, 36, 37, 38, 40, 42, 43, 45, 46, 47, 49, 51, 52, 53, 54, 55,
 56, 57, 58, 66, 71, 72, 73, 74, 75, 76, 78, 79, 80, 81, 87, 88,
-92, 93, 94, 95, 97, 98, 105, 107, 108, 111, 112, 116, 117, 120, 124, 127,
+92, 93, 94, 95, 97, 98, 105, 106, 107, 108, 111, 112, 116, 117, 120, 124, 127,
 128, 131, 132, 133
 ```
 
@@ -86,7 +86,6 @@ DEBT101 a sent copy whose SKU left the live export is refused every time
 DEBT102 a send writes its import file outside the store lock
 DEBT103 A nightly sweep that stops still ends the job with exit 0
 DEBT104 a death between an Unhold's receipt write and its store commit leaves the mark without the change
-DEBT106 a package install in design-check can fail a shard on a mirror stall
 DEBT109 the assertion after Escape goes red on the CI runner, and the cause is unread
 DEBT110 the merge-speed guard's 10 s wall-clock backstop can fail on a loaded machine
 DEBT113 two design-check tests went red once on main, with no cause read
