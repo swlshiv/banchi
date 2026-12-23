@@ -66,6 +66,12 @@ export function calendarDays(when: Date, now: Date): number {
   return (day(now) - day(when)) / DAY
 }
 
+/** The days an age is said in: 0 under 24 hours, where hours are said, and `calendarDays` from there. It is 0
+ *  too for 24 hours inside a 25 hour day. THE one day count of an age. */
+export function ageDays(when: Date, now: Date): number {
+  return now.getTime() - when.getTime() < DAY ? 0 : calendarDays(when, now)
+}
+
 /** `just now`, `5 minutes ago`, `2 hours ago`, `yesterday`, `3 days ago`; a week or more, or a
  *  moment in the future, reads as `absoluteDate`. `—` where there is no date. THE one relative
  *  format. Hours under 24; from there `yesterday` and the day counts are calendar days.
@@ -80,8 +86,7 @@ export function relativeDate(at: Date | string | number | null | undefined, now:
     const minutes = Math.floor(elapsed / MINUTE)
     return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
   }
-  /* A 25 hour day holds 24 hours that are still the same day. */
-  const days = elapsed < DAY ? 0 : calendarDays(when, now)
+  const days = ageDays(when, now)
   if (days === 0) {
     const hours = Math.floor(elapsed / HOUR)
     return `${hours} hour${hours === 1 ? '' : 's'} ago`
@@ -110,15 +115,15 @@ export function localDay(at: Date = new Date()): string {
 }
 
 /** `just now`, `5m ago`, `5h ago`, `2d ago`, `—` where there is no date: `relativeDate` cut to a
- *  narrow cell, in whole blocks of 24 hours, and never a date. */
+ *  narrow cell, counting the same days, and never a date. */
 export function relativeDateShort(at: Date | string | number | null | undefined, now: Date = new Date()): string {
   const when = toDate(at)
   if (when === null) return '—'
   const elapsed = Math.max(0, now.getTime() - when.getTime())
   if (elapsed < MINUTE) return 'just now'
   if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)}m ago`
-  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)}h ago`
-  return `${Math.floor(elapsed / DAY)}d ago`
+  const days = ageDays(when, now)
+  return days === 0 ? `${Math.floor(elapsed / HOUR)}h ago` : `${days}d ago`
 }
 
 /** `Thursday, September 25`, or `—` where there is no date. For a screen naming today, not a

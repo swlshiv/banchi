@@ -14,9 +14,7 @@
  */
 
 import type { RetireReason } from './types'
-import { absoluteDate, clockTime, relativeDate, toDate } from './dates'
-
-const DAY = 86_400_000
+import { absoluteDate, ageDays, clockTime, relativeDate, toDate } from './dates'
 
 /** The ago phrase for a reading's stamp, or null where it has none. `dates.relativeDate` is the home. */
 export function readingAgo(at: string | null | undefined): string | null {
@@ -35,11 +33,10 @@ export function readingBound(at: string | null | undefined): string | null {
   return unit(Math.floor(elapsed / 86_400_000), 'day')
 }
 
-/** Whole days since a reading, or null when it has no usable stamp. */
+/** The days of a reading's age, as its age phrase counts them, or null when it has no usable stamp. */
 export function readingDays(at: string | null | undefined): number | null {
-  if (typeof at !== 'string' || at.trim() === '') return null
-  const when = Date.parse(at)
-  return Number.isNaN(when) ? null : Math.floor(Math.max(0, Date.now() - when) / DAY)
+  const when = toDate(at)
+  return when === null ? null : ageDays(when, new Date())
 }
 
 /** A reading this many days old draws its dot amber. PROVISIONAL (card-detail spec, item 4): the
