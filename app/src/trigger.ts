@@ -14,7 +14,7 @@
  * because under a feeder a silently swallowed fire is a card with no record.
  */
 
-import { isEditableTarget } from './keys'
+import { listenScreenKeys } from './kit/overlay'
 
 export type Trigger = {
   /** Which implementation is behind the seam, as a greppable machine string —
@@ -48,40 +48,26 @@ export function manualTrigger(key: string): Trigger {
     name: `manual:${keyLabel(key)}`,
 
     start(onFire) {
-      const onKeyDown = (event: KeyboardEvent) => {
+      /* A SCREEN KEY (`listenScreenKeys`), so it is silent under a layer, in a field, with Cmd,
+       * Ctrl or Alt held, and on a held key's repeats. A held key is a stack of captures of one
+       * card sitting in the lens, and undo walks them back one call at a time
+       * (docs/specs/capture-app.md section 3). A capture fired by Cmd-Space is one nobody asked
+       * for. Shift is heard: `event.key` already carries the shifted character. */
+      return listenScreenKeys((event) => {
         /* CASE-FOLDED, because `event.key` carries the SHIFTED character. With Caps Lock on,
          * or a thumb still on Shift, `c` arrives as `C` and a raw `!==` declined it — both
-         * hotkeys dead, no error, no HUD change, nothing on screen. This file already names
-         * that failure class: a dead key at a rig reads as a broken app, and at feeder pace
-         * the operator is watching cards rather than the screen, so the first symptom is a
-         * box of photographs that were never taken. `ReviewQueue.tsx` already folds case on
-         * its own digit keys; this is the same fix in the place it was missing. */
+         * hotkeys dead, no error, no HUD change, nothing on screen. A dead key at a rig reads as
+         * a broken app, and at feeder pace the operator is watching cards rather than the
+         * screen, so the first symptom is a box of photographs that were never taken.
+         * `ReviewQueue.tsx` already folds case on its own digit keys. */
         if (event.key.toLowerCase() !== key.toLowerCase()) return
-
-        /* Auto-repeat is a held key, and a held key is a stack of captures of one card
-         * sitting in the lens. Undo walks backwards one call at a time
-         * (docs/specs/capture-app.md section 3), so the cleanup is linear in a mistake
-         * that takes one second to make. */
-        if (event.repeat) return
-
-        /* Modifiers belong to the browser and the OS. A capture fired by Cmd-Space is a
-         * capture nobody asked for, and worse, it is one taken while the owner was
-         * looking at Spotlight rather than at the card. Shift is deliberately not in this
-         * list: `event.key` already carries the shifted character for letter keys, so a
-         * shifted Space is still the key that was asked for. */
-        if (event.metaKey || event.ctrlKey || event.altKey) return
-
-        if (isEditableTarget(event.target)) return
 
         /* Space scrolls the page by default, which would walk the live preview off screen
          * on the one screen where it is the whole point. Only prevented on the path that
          * actually fires, so every ignored press above keeps its normal behaviour. */
         event.preventDefault()
         onFire()
-      }
-
-      window.addEventListener('keydown', onKeyDown)
-      return () => window.removeEventListener('keydown', onKeyDown)
+      })
     },
   }
 }

@@ -17,7 +17,7 @@ and a local DNS record mapping the name to it. Four are here: Vite's `allowedHos
 client composing the capture base from `location.hostname`, `BANCHI_LAN_NAME` in `.env`, and
 the `BANCHI_ALLOWED_ORIGINS` the supervisor composes from it.
 
-THE FAILURE THIS EXISTS FOR IS SILENT, WHICH IS WHY LOOKING IS NOT ENOUGH. Reads are ungated
+THE FAILURE THIS EXISTS FOR IS SILENT, WHICH IS WHY LOOKING IS NOT ENOUGH. Reads need no `Origin`
 and writes are origin-checked (D43). If `BANCHI_LAN_NAME` goes missing from `.env` — a fresh
 clone, a rewritten `.env`, a `.env` copied from `.env.example` before this variable was listed
 there — every screen still renders and the whole inventory still draws, and capture, undo,

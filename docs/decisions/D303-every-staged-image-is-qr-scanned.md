@@ -37,8 +37,8 @@ an image cannot be opened (`qr.QrUnavailable`, or any decode exception). The hoo
 the only piece softening that into a warning for the missing-interpreter case. It no longer
 does. Unavailable is not the same as clear.
 
-**What did not change.** The printed-code layout check (four hyphen-separated groups) stays
-untouched. `BANCHI_QR=off` still bypasses the whole block, loudly, exactly as before.
+**What did not change.** This ruling does not touch the printed-code layout check, whose
+shapes are `scripts/githooks/code_layout.py`. `BANCHI_QR=off` still bypasses the whole block, loudly, exactly as before.
 `captures/` stays exempt, for the reason stated above.
 
 Proved by `make githooks-selftest`, extended rather than rewritten. A decodable QR in a

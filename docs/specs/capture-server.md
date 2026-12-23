@@ -183,14 +183,30 @@ revert the correction. It appends a `corrected` event.
 these strings. Reserve 500 for bugs. Every anticipated condition gets its own code.
 
 **CORS and origin gate.** The app is a different origin, and the Fulfiller's device is on the
-LAN. There is no auth and no TLS on this LAN tool (D13, D5). Do not add a login screen.
+LAN. There is no auth and no TLS on this LAN tool (D13, D5). Do not add a login screen. The
+rules below limit what another device on the network, or another site's page, can do. A device
+on the network can still read what holds no street address, the buyer names on `GET /orders`
+included.
 
-- Reads allow any origin, so `GET /photo/...` stays embeddable.
+- A page of an unknown origin reads `GET /status` and nothing else. `/status` answers
+  `Access-Control-Allow-Origin: *`. Every other response carries that header for an allowed
+  origin only. An `<img>` shows a photo without it.
+- A request whose `Host` is not one of this Mac's names is refused with `unknown_host`. A page
+  that points its own domain at this Mac is same-origin, so CORS cannot stop it. The names are
+  the loopback names, the Mac's own addresses, the hosts of the allowed origins and any name
+  that ends in `.local` or `.lan`. A request with no `Host` is served.
+- The label list, a label's PDF, a batch's combined label PDF and a batch's import file hold
+  street addresses. They answer this Mac only (`not_the_mac`), so no label prints and no
+  import file downloads on the phone or the iPad. A batch answer says so
+  (`file.downloads_here`), and the Shipping screen then turns Download off and says why. This is
+  a choice that the owner can change. The other way is a pairing secret, and this section says to
+  add no login screen.
 - The mutating verbs are gated by an origin allowlist. `_dispatch` runs the gate ahead of
   every handler. Without it, any page open in the owner's browser could preflight and send
   `DELETE /inventory/3/17`, which hard-deletes the record, the sidecar and the photo.
-- An absent `Origin` may write. A browser page cannot omit the header. `curl`, `./banchi`
-  and the harness all omit it, so requiring it would break every command-line path.
+- A write with no `Origin` is taken from this Mac only: a loopback address or one of the
+  Mac's own (`not_the_mac` otherwise). A browser page cannot omit the header. `curl`,
+  `./banchi` and the harness all omit it, so requiring it would break every command-line path.
 - An unknown origin is told `GET, HEAD, OPTIONS` only. Its preflight for a write fails in the
   browser, and the request never leaves. `fetch` then rejects with a bare `TypeError`.
   `app/src/server.ts` probes `GET /status` on that path and raises `origin_blocked`, which
@@ -204,12 +220,15 @@ LAN. There is no auth and no TLS on this LAN tool (D13, D5). Do not add a login 
   it through `envfile`, so it belongs in `.env` and not in a shell profile. It composes
   `BANCHI_ALLOWED_ORIGINS` from that name and this Mac's Bonjour name. A phone can then
   write and not only read.
+- One thing stays open. A device on the home network can send an allowed `Origin` that it
+  made up, and its write is served. Only a pairing secret stops that. That is the owner's
+  choice.
 
 ### 6.4b — Is the LAN URL still good? (`make lan-check`)
 
 `make lan-check` runs the whole chain from this machine and says whether the LAN address works
-for a phone. Reads are ungated and writes are origin-checked. Losing the LAN name leaves the
-app rendering every screen while capture, undo, mark-sold and every other write answer 403
+for a phone. A read needs no `Origin` and a write is origin-checked. Losing the LAN name leaves
+the app rendering every screen while capture, undo, mark-sold and every other write answer 403
 `origin_not_allowed`. So "I opened it and it looked fine" is not evidence. The check presses a
 write to find out.
 
