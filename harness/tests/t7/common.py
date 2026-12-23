@@ -42,7 +42,7 @@ from pipeline import join, tcgcsv
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
 from store.skus import SkuRow
-from server import capture_server, pipeline_routes, send_routes, shipping_routes
+from server import capture_server, pipeline_routes, send_routes, session_routes, shipping_routes
 from store import clock, db, files, master, photos, queues
 from store.session import Store
 
@@ -874,6 +874,26 @@ def request(port, method, path, *, origin=None, payload=None, extra_headers=None
             return int(response.status), response.read(), dict(response.headers)
     except urllib.error.HTTPError as refused:
         return int(refused.code), refused.read(), dict(refused.headers)
+
+
+# Documentation addresses: this Mac on the home network, and another device on it.
+MAC_ADDRESSES = ("192.0.2.10", "2001:db8::10")
+OTHER_DEVICE = "192.0.2.50"
+
+
+@contextmanager
+def from_device(address):
+    """Every request handled inside reads as sent from `address`, on a Mac that holds `MAC_ADDRESSES`.
+    The test sockets are loopback, so a device on the network has to be faked."""
+    real = capture_server.CaptureHandler.setup
+
+    def setup(handler):
+        real(handler)
+        handler.client_address = (address, *handler.client_address[1:])
+
+    with mock.patch.object(capture_server.CaptureHandler, "setup", setup), \
+            mock.patch.object(session_routes, "own_addresses", lambda: MAC_ADDRESSES):
+        yield
 
 
 def error_code(body):
