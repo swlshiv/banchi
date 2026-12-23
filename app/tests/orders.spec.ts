@@ -849,9 +849,10 @@ test('a line no pull can reach offers the two presses that can, and each sends i
   await page.locator('.orders-manage-sheet').getByRole('button', { name: /^Already Sent It$/ }).click()
   const receipt = page.locator('.bn-toast-receipt', { hasText: 'Sunrise' })
   await expect(receipt).toContainText(ORDER_NUMBER)
-  await expect.soft(receipt, 'the receipt says the card was never photographed, and it was').not.toContainText(/not photographed/i)
-  await expect.soft(receipt, 'the receipt calls a single card not a single').not.toContainText(/not a single/i)
-  await expect(receipt, 'the receipt says nothing of the card having gone already').toContainText(/sent|sold/i)
+  const said = await receipt.innerText() // read once: the toast leaves on its own clock
+  expect.soft(said, 'the receipt says the card was never photographed, and it was').not.toMatch(/not photographed/i)
+  expect.soft(said, 'the receipt calls a single card not a single').not.toMatch(/not a single/i)
+  expect(said, 'the receipt says nothing of the card having gone already').toMatch(/sent|sold/i)
 })
 
 test('a refused Undo on a hand fill’s toast re-reads the store, as every other refused write does', async ({ page }) => {

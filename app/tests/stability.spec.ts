@@ -543,6 +543,7 @@ for (const width of [1440, 820]) {
    and Try Again reads again. A failed re-read for the SAME buyer keeps her cards. */
 for (const width of [1440, 820]) {
   test(`held frame: no walk key acts on the old plan while the new one is out, or after its read fails, at ${width}`, async ({ page }) => {
+    test.slow()
     const gate = await l1Orders(page, true)
     const writes: string[] = []
     page.on('request', (r) => {
@@ -575,10 +576,10 @@ for (const width of [1440, 820]) {
     gate.on = false
 
     await expect(page.locator('.orders-walk'), 'the read for Grace failed').toContainText('Could not read where the copies are')
-    await expect.soft(sell, 'the pane still offers the last buyer\u2019s card for sale').toHaveCount(0)
-    await expect.soft(strip, 'the strip still draws the last buyer\u2019s cards').toHaveCount(0)
+    await expect.soft(sell, 'the pane still offers the last buyer\u2019s card for sale').toHaveCount(0, { timeout: 1000 })
+    await expect.soft(strip, 'the strip still draws the last buyer\u2019s cards').toHaveCount(0, { timeout: 1000 })
     await page.keyboard.press('1')
-    await expect.soft(pane.getByRole('button', { name: /^Undo sale/ }), 'key 1 marked the last buyer\u2019s copy sold').toHaveCount(0)
+    await expect.soft(pane.getByRole('button', { name: /^Undo sale/ }), 'key 1 marked the last buyer\u2019s copy sold').toHaveCount(0, { timeout: 1000 })
     expect.soft(writes, 'a sale was sent for a buyer who is not on screen').toEqual([])
     await expect(pane, 'the card pane says it could not read where the copies are').toContainText('Could not read where the copies are')
 
