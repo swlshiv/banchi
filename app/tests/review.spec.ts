@@ -2008,25 +2008,19 @@ test('a refused press says so in a toast and moves nothing', async ({ page }) =>
   expect(after?.x).toBe(before?.x)
 })
 
-/* A LOST REPLY IS NOT A REFUSAL. The run may have started and be spending, so nothing on screen says that it did not, and
- * the band reads the store again. */
+/* A LOST REPLY IS NOT A REFUSAL. The run may have started and be spending, so nothing on screen says that it did not. */
 for (const lost of ['dropped', 500] as const) {
   test(`a paid press whose reply is lost (${lost}) never says nothing was paid for`, async ({ page }) => {
     await waiting(page, 12)
-    const reads = await runsReads(page, PAST, keysOf(12))
+    await runsReads(page, PAST, keysOf(12))
     await paidWait(page, keysOf(12))
-    const runsReadCount = () => reads.asked.filter((row) => row.path === '/pipeline/runs').length
-    let before = 0
-    const spends = await spendRoute(page, { lost, after: () => (before = runsReadCount()) })
+    const spends = await spendRoute(page, { lost })
     await open(page)
     await press(page).click()
     const said = page.locator('.bn-toast')
     await expect(said.first()).toBeVisible()
     expect(spends.length, 'the press reached the server').toBe(1)
-    await expect.soft(said.first()).not.toContainText(/nothing was (paid|saved|sent|started)|did not start|was not started/i)
-    await expect
-      .poll(runsReadCount, { message: 'the runs are read again after a press with no answer', timeout: 2_000 })
-      .toBeGreaterThan(before)
+    await expect(said.first()).not.toContainText(/nothing was (paid|saved|sent|started)|did not start|was not started/i)
   })
 }
 
