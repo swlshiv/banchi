@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { afterPaint, settleMotion } from './motionSettled'
+import { connectCanvasCamera } from './canvasCamera'
 
 /* SUB-BOX CAPTURE, LANE B — the Capture screen's own section picker
  * (docs/specs/subbox-capture.md §5). Lane A (the store, the server, the harness) is proved by
@@ -70,6 +71,24 @@ function threeSections(): Span[] {
     { section: 2, start: 6, end: 10, count: 5, name: 'Rares', div: '6' },
     { section: 3, start: 11, end: null, count: 0, name: null, div: '11' },
   ]
+}
+
+/** Box 5 with `counts[i]` cards in section i + 1. Each section's divider is keyed as `threeSections` keys it:
+ *  "1" at the front, then the card number that starts the section. Section 2 keeps the name "Rares". */
+function sectionsHolding(counts: readonly number[]): Span[] {
+  let start = 1
+  return counts.map((count, i) => {
+    const span: Span = {
+      section: i + 1,
+      start,
+      end: i === counts.length - 1 ? null : start + count - 1,
+      count,
+      name: i === 1 ? 'Rares' : null,
+      div: i === 0 ? '1' : String(start),
+    }
+    start += count
+    return span
+  })
 }
 
 const BOX = {
@@ -148,6 +167,8 @@ async function open(
     /** Holds the first frame grab of a capture (`createImageBitmap`, the first await of
      *  `doCapture`) until `releaseGrab` is called. `grabHeld` says whether it is holding. */
     holdGrab?: boolean
+    /** Holds the grab of the Nth capture of this page (1-based) instead of the first. */
+    holdGrabAt?: number
   } = {},
 ): Promise<{
   opens: { box: string; after?: string }[]
@@ -189,6 +210,8 @@ async function open(
       page.evaluate(() => (window as unknown as { __grab?: { release: () => void } }).__grab?.release()),
   }
   let spans = options.spans ?? threeSections()
+  // The box's card totals come from its sections, so a fixture with 13 cards in its last section reads as one.
+  const held = spans.reduce((n, s) => n + s.count, 0)
   let tokenGen = 1
   let token = 'tok1'
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
@@ -217,15 +240,16 @@ async function open(
   // counts a save out, and the grab's first await is `createImageBitmap(video)` (useCamera.ts).
   // Wrapping it here holds that await without touching the camera: the first call waits for
   // `releaseGrab`, and every later call passes straight through.
-  if (options.holdGrab === true) {
-    await page.addInitScript(() => {
+  const holdAt = options.holdGrabAt ?? (options.holdGrab === true ? 1 : 0)
+  if (holdAt > 0) {
+    await page.addInitScript((nth: number) => {
       const real = window.createImageBitmap.bind(window)
       const grab: { held: boolean; release: () => void } = { held: false, release: () => undefined }
       ;(window as unknown as { __grab: typeof grab }).__grab = grab
-      let armed = true
+      let calls = 0
       window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
-        if (armed) {
-          armed = false
+        calls += 1
+        if (calls === nth) {
           grab.held = true
           await new Promise<void>((resolve) => {
             grab.release = resolve
@@ -233,7 +257,7 @@ async function open(
         }
         return real(...args)
       }) as typeof window.createImageBitmap
-    })
+    }, holdAt)
   }
 
   await page.route(/\/games$/, (route) =>
@@ -243,10 +267,18 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ cards: 0, next_index: { '5': 11 } }),
+      body: JSON.stringify({ cards: 0, next_index: { '5': held + 1 } }),
     }),
   )
-  const boxRow = () => ({ ...BOX, sections_detail: spans, layout_token: token })
+  const boxRow = () => ({
+    ...BOX,
+    cards: held,
+    fill: held,
+    on_hand: held,
+    next_index: held + 1,
+    sections_detail: spans,
+    layout_token: token,
+  })
   await page.route(/\/boxes$/, (route) =>
     route.fulfill({
       status: 200,
@@ -275,7 +307,7 @@ async function open(
     }),
   )
 
-  let nextIndex = 11
+  let nextIndex = held + 1
   await page.route(/\/capture$/, (route) => {
     const asked = route.request().postDataJSON() as { section?: string; layout_token?: string }
     // Whatever section the request named, or the last one — read here, never composed
@@ -406,17 +438,35 @@ async function open(
   }).toPass({ timeout: 15_000 })
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')
-  await page.keyboard.press('v')
-  await page.getByLabel('Rig').getByRole('button', { name: 'Connect' }).click()
-  await page.locator('.capture-opt').filter({ hasText: /Canvas Cam Link/ }).click()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await connectCanvasCamera(page)
 
   return wire
 }
 
 function sectionRow(page: Page) {
   return page.locator('.capture-section-slot .capture-row').first()
+}
+
+/** Every capture POST this page sends, in order. Registered before the press under test, so a
+ *  capture that goes out is seen, and the array stays empty when none does. */
+function capturePosts(page: Page): unknown[] {
+  const posts: unknown[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/capture$/.test(r.url())) posts.push(r.postDataJSON())
+  })
+  return posts
+}
+
+/** Box 5 with section 2 (Rares) picked, then the sitting ends with the page still open. Nothing
+ *  navigates after this, so only Capture's own live check can see that the pick has expired. */
+async function pickRaresThenExpire(page: Page, options: { holdGrab?: boolean } = {}) {
+  await page.clock.install()
+  const wire = await open(page, options)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+  await expect(sectionRow(page)).toContainText('Rares')
+  await page.clock.runFor(31 * 60_000)
+  return wire
 }
 
 /** Document-relative, never `boundingBox()` — D313's own measure (`capture-undo.spec.ts`
@@ -877,7 +927,7 @@ test('S at the back is the ordinary S, and sends no `after`', async ({ page }) =
   await expect(page.locator('.capture-quiet').filter({ hasText: /is now/ })).toHaveCount(0)
 })
 
-test('a stale pick falls back to the last section, with one plain sentence', async ({ page }) => {
+test('a stale pick on page load stops Capture at the section halt, and a press under it sends no capture', async ({ page }) => {
   await page.clock.install()
   await open(page)
   await sectionRow(page).click()
@@ -908,29 +958,140 @@ test('a stale pick falls back to the last section, with one plain sentence', asy
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')
 
+  // THE RESTORE RAISES THE SECTION HALT ON THE LOAD, before any press: the pick is not dropped to
+  // the last section behind a note. Nothing is taken until one of the halt's two buttons is pressed.
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Keep Rares' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use the last section' })).toBeVisible()
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  expect(posts).toEqual([])
+
+  await page.getByRole('button', { name: 'Use the last section' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  for (const { width, height } of WARNING_SIZES) {
-    await setViewport(page, { width, height })
-    await expectWarningClearOfCapture(page, 'Your pick expired')
-  }
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+})
+
+test('a press after the pick expires stops Capture at the section halt, and takes no photo', async ({ page }) => {
+  const wire = await pickRaresThenExpire(page, { holdGrab: true })
+  const posts = capturePosts(page)
+
+  await page.keyboard.press('c')
+
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Keep Rares' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use the last section' })).toBeVisible()
+  // The halt is raised before the frame is grabbed: no grab began and no capture was sent.
+  expect(await wire.grabHeld()).toBe(false)
+  expect(posts).toEqual([])
+})
+
+test('S after an expired pick raises the same halt and opens no section, and a press after Keep does', async ({ page }) => {
+  const wire = await pickRaresThenExpire(page)
+  await page.keyboard.press('s')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  expect(wire.opens, 'the stopped S sent nothing').toEqual([])
+
+  await page.getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  expect(wire.opens, 'Keep does not re-run the stopped S').toEqual([])
+
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/boxes\/5\/sections/.test(r.url()))
+  await page.keyboard.press('s')
+  await answered
+  expect(wire.opens, 'a new press opens the section after the kept pick').toHaveLength(1)
+})
+
+test('Keep after an expired pick restores that section, and the next capture sends it', async ({ page }) => {
+  await pickRaresThenExpire(page)
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+
+  // KEEP STARTS THE PICK'S CLOCK AGAIN, so this capture is not expired a second time.
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
+    'aria-label',
+    /Box 5, Section 2, Card 11$/,
+  )
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0]).toMatchObject({ section: '6', layout_token: 'tok1' })
+})
+
+test('Use the last section after an expired pick sends the last section', async ({ page }) => {
+  await pickRaresThenExpire(page)
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Use the last section' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  await expect(sectionRow(page)).toContainText('Section 3 of 3')
+
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
+    'aria-label',
+    /Box 5, Section 3, Card 11$/,
+  )
+  await expect.poll(() => posts.length).toBe(1)
+  // The default sends no `section` field at all (I1).
+  expect(posts[0]).not.toHaveProperty('section')
+})
+
+test('an expired pick from an older layout offers only the last section, never Keep', async ({ page }) => {
+  await open(page)
+  // Old token AND past the sitting: the key `6` may now name another section, so Keep is not offered.
+  await page.evaluate(() => {
+    // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST.
+    localStorage.setItem(
+      'banchi.capture.sections',
+      JSON.stringify({ 'bid:15': { div: '6', at: Date.now() - 31 * 60_000, token: 'tok-old' } }),
+    )
+  })
+  await page.reload()
+  await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
+  await expect(async () => {
+    await page.keyboard.press('b')
+    await expect(page.locator('.capture-opt').filter({ hasText: /Sub-box test/ })).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+  await page.keyboard.type('5')
+  await page.keyboard.press('Enter')
+
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use the last section' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Keep/ })).toHaveCount(0)
 })
 
 test('a saved capture clears the dropped-pick warning from the Section row', async ({ page }) => {
-  await page.clock.install()
   await open(page)
-  await sectionRow(page).click()
-  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
-  await expect(sectionRow(page)).toContainText('Rares')
+  // A PICK MADE AGAINST AN OLDER LAYOUT TOKEN, seeded as the token case further down seeds it: the
+  // restore reads it as gone, a key a re-space took away. That keeps its own sentence and never halts.
+  await page.evaluate(() => {
+    // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST (finding 1's own token field).
+    localStorage.setItem(
+      'banchi.capture.sections',
+      JSON.stringify({ 'bid:15': { div: '6', at: Date.now(), token: 'tok-old' } }),
+    )
+  })
+  await page.reload()
+  await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
+  await expect(async () => {
+    await page.keyboard.press('b')
+    await expect(page.locator('.capture-opt').filter({ hasText: /Sub-box test/ })).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+  await page.keyboard.type('5')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick is gone')
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  await connectCanvasCamera(page)
 
-  // PAST THE SITTING, THE PAGE STILL OPEN — the first press drops the pick, names it and is
-  // refused, so the warning is on the row before the capture this case is about.
-  await page.clock.runFor(31 * 60_000)
-  await page.keyboard.press('c')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
-
-  // THE SECOND PRESS IS A SAVED CAPTURE into the last section, which is the only thing that
-  // clears the warning here. The label proves the write landed, so the clear is not vacuous.
+  // THE FIRST PRESS IS A SAVED CAPTURE into the last section, which is the only thing that clears
+  // the warning here. The label proves the write landed, so the clear is not vacuous.
   await page.keyboard.press('c')
   await expect(page.locator('.capture-undo-row').first()).toHaveAttribute(
     'aria-label',
@@ -939,7 +1100,9 @@ test('a saved capture clears the dropped-pick warning from the Section row', asy
   await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
 })
 
-test('a divider undo clears the dropped-pick warning from the Section row', async ({ page }) => {
+test('a divider undo after an expired pick is answered restores the prior pick, with no halt left', async ({
+  page,
+}) => {
   await page.clock.install()
   const wire = await open(page)
   await sectionRow(page).click()
@@ -951,15 +1114,18 @@ test('a divider undo clears the dropped-pick warning from the Section row', asyn
   await expect.poll(() => wire.opens).toHaveLength(1)
   await expect(sectionRow(page)).toContainText('Section 3 of 4')
 
-  // PAST THE SITTING: the press drops the pick S just made, names it and is refused.
+  // PAST THE SITTING: the press raises the section halt over the pick S just made.
   await page.clock.runFor(31 * 60_000)
   await page.keyboard.press('c')
-  await expect(page.locator('.capture-section-slot .capture-refused')).toContainText('Your pick expired')
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  await page.getByRole('button', { name: 'Use the last section' }).click()
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
 
-  // U CLOSES THE DIVIDER S OPENED and restores the pick the owner had before it. The
-  // restore is what clears the note; the row's own pick proves the undo landed.
+  // U CLOSES THE DIVIDER S OPENED and restores the pick the owner had before it. The row's own
+  // pick proves the undo landed, and no halt or note is left on the screen.
   await page.keyboard.press('u')
   await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
   await expect(page.locator('.capture-section-slot .capture-refused')).toHaveCount(0)
 })
 
@@ -1497,6 +1663,234 @@ for (const [width, height] of [
   })
 }
 
+/* CAPTURE ASKS ABOUT A NEW SECTION AFTER A PAUSE (D010; the notes and mockup are docs/design/capture-section-ask/).
+ * After more than 10 cards in the section the next card goes to, and 10 seconds with no capture, the note line under
+ * the Section button asks "Start a new section?". It never presses S. Every number below is read off the clock or the
+ * fixture, never off a product constant. */
+test.describe('Capture asks about a new section after a pause', () => {
+  const ask = (page: Page) => page.getByText('Start a new section?')
+  const askFor = (page: Page, cards: number, section = 3) =>
+    page.getByText(`Start a new section? Section ${section} has ${cards} cards.`)
+  const newSection = (page: Page) => page.getByRole('button', { name: 'New Section' })
+  const notNow = (page: Page) => page.getByRole('button', { name: 'Not Now' })
+  const startsSection = (page: Page) =>
+    page.waitForResponse((r) => r.request().method() === 'POST' && /\/boxes\/5\/sections/.test(r.url()))
+
+  /** One Capture press, awaited to the card it lands as: `Card N` is the number the server gave it. */
+  async function captureAs(page: Page, card: number): Promise<void> {
+    await page.keyboard.press('c')
+    await expect(page.locator('.capture-undo-row').first()).toHaveAttribute('aria-label', new RegExp(`Card ${card}$`))
+  }
+
+  test('after 10 seconds with no capture, asks for a new section once the section holds more than 10 cards', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    // No capture yet this sitting: a long pause asks nothing.
+    await page.clock.runFor(60_000)
+    await expect(ask(page), 'no ask before a capture this sitting').not.toBeVisible()
+
+    await captureAs(page, 24)
+    await page.clock.runFor(9_000)
+    await expect(ask(page), 'no ask 9 seconds after the capture').not.toBeVisible()
+    await page.clock.runFor(1_000)
+    await expect(askFor(page, 14), 'the ask 10 seconds after the capture, with section 3 at 14 cards').toBeVisible()
+    await expect(newSection(page), 'the ask offers New Section').toBeVisible()
+    await expect(notNow(page), 'the ask offers Not Now').toBeVisible()
+  })
+
+  test('New Section starts a section as S does, and the ask sends nothing until it is pressed', async ({ page }) => {
+    await page.clock.install()
+    const wire = await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+    expect(wire.opens, 'the ask presses nothing by itself').toEqual([])
+
+    const answered = startsSection(page)
+    await newSection(page).click()
+    await answered
+    expect(wire.opens, 'New Section sends the POST that S sends at the back').toEqual([{ box: '5', after: undefined }])
+    await expect(ask(page), 'the ask goes once the section is started').not.toBeVisible()
+  })
+
+  test('S answers the ask the way New Section does', async ({ page }) => {
+    await page.clock.install()
+    const wire = await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    const answered = startsSection(page)
+    await page.keyboard.press('s')
+    await answered
+    expect(wire.opens, 'S on the ask sends the POST that S sends at the back').toEqual([{ box: '5', after: undefined }])
+    await expect(ask(page), 'the ask goes once the section is started').not.toBeVisible()
+  })
+
+  test('the ask is text in its own polite live region, with the buttons outside it, and takes no focus', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    const region = page.getByRole('status').filter({ hasText: 'Start a new section?' }).last()
+    await expect(region, 'the sentence sits in a live region').toContainText('Start a new section? Section 3 has 14 cards.')
+    await expect(region.getByRole('button'), 'the two buttons are not read out with the sentence').toHaveCount(0)
+    await expect(newSection(page), 'the ask takes no focus').not.toBeFocused()
+    await expect(notNow(page), 'the ask takes no focus').not.toBeFocused()
+  })
+
+  test('a capture while the ask shows removes it, and it returns at the next 10-second pause', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    await captureAs(page, 25)
+    await expect(ask(page), 'a capture takes the ask off the line').not.toBeVisible()
+    await page.clock.runFor(9_000)
+    await expect(ask(page), 'the ask does not return before the next 10-second pause').not.toBeVisible()
+    await page.clock.runFor(1_000)
+    await expect(askFor(page, 15), 'the ask returns at the next pause, with the count moved on').toBeVisible()
+  })
+
+  test('Not Now hides the ask until 10 more cards are in the section', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    await notNow(page).click()
+    await expect(ask(page), 'Not Now takes the ask off the line').not.toBeVisible()
+    for (let card = 25; card <= 33; card += 1) await captureAs(page, card)
+    await page.clock.runFor(10_000)
+    await expect(ask(page), 'nine cards after Not Now, 23 in the section, keep the ask hidden').not.toBeVisible()
+    await captureAs(page, 34)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 24), 'the tenth card after Not Now brings the ask back at the next pause').toBeVisible()
+  })
+
+  test('a box change clears Not Now, so the ask comes back at the next pause', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]), six: 'undeclared' })
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+
+    await notNow(page).click()
+    await expect(ask(page), 'Not Now takes the ask off the line').not.toBeVisible()
+    await pickBox(page, 6)
+    await pickBox(page, 5)
+    await captureAs(page, 25)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 15), 'a box change clears Not Now, so 15 cards asks again').toBeVisible()
+  })
+
+  /** Presses Capture `n` times, each awaited to its saved answer by the count of capture POSTs. */
+  async function captureMany(page: Page, posts: unknown[], n: number): Promise<void> {
+    const target = posts.length + n
+    for (let i = posts.length; i < target; i += 1) {
+      await page.keyboard.press('c')
+      await expect.poll(() => posts.length, { message: `capture ${i + 1} reaches the server` }).toBe(i + 1)
+      await expect(page.locator('.capture-undo-row').first()).toBeVisible()
+    }
+  }
+
+  test('a new section after Not Now is a fresh count: the ask comes back at 11 cards in it', async ({ page }) => {
+    await page.clock.install()
+    const wire = await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    const posts = capturePosts(page)
+    await captureAs(page, 24)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 14)).toBeVisible()
+    await notNow(page).click()
+
+    // Pick section 2 and start a section after it: the new divider reuses ordinal 3.
+    await page.keyboard.press('[')
+    await expect(sectionRow(page)).toContainText('Rares')
+    const answered = startsSection(page)
+    await page.keyboard.press('s')
+    await answered
+    expect(wire.opens).toHaveLength(1)
+    await captureMany(page, posts, 11)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 11), 'the new section 3 holds 11 cards, and Not Now was for the old one').toBeVisible()
+  })
+
+  test('Not Now leaves the note line empty, and the old receipt does not come back', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 13]) })
+    const posts = capturePosts(page)
+    const answered = startsSection(page)
+    await page.keyboard.press('s')
+    await answered
+    await expect(page.locator('.capture-section-note')).toContainText('from card')
+    await captureMany(page, posts, 11)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 11, 4)).toBeVisible()
+
+    await notNow(page).click()
+    await expect(ask(page)).not.toBeVisible()
+    await expect(page.locator('.capture-section-note'), 'the line stays empty').not.toContainText('from card')
+  })
+
+  test('at 10 cards the section does not ask, and the 11th card does', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 5, 9]) })
+    await captureAs(page, 20)
+    await page.clock.runFor(10_000)
+    await expect(ask(page), 'ten cards is not more than 10').not.toBeVisible()
+
+    await captureAs(page, 21)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 11), 'the 11th card asks at the pause').toBeVisible()
+  })
+
+  test('no ask while the section halt is up, and the capture after Keep asks at its own pause', async ({ page }) => {
+    await page.clock.install()
+    await open(page, { spans: sectionsHolding([5, 13, 0]) })
+    await sectionRow(page).click()
+    await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+    await expect(sectionRow(page)).toContainText('Rares')
+    await captureAs(page, 19)
+
+    // The pick expires, and a press under the halt takes no photo.
+    await page.clock.runFor(31 * 60_000)
+    await page.keyboard.press('c')
+    await expect(page.locator('.capture-halt')).toBeVisible()
+    await page.clock.runFor(10_000)
+    await expect(ask(page), 'no ask while the section halt is up').not.toBeVisible()
+
+    await page.getByRole('button', { name: 'Keep Rares' }).click()
+    await expect(page.locator('.capture-halt')).toHaveCount(0)
+    await captureAs(page, 20)
+    await page.clock.runFor(10_000)
+    await expect(askFor(page, 15, 2), 'the capture after Keep asks at its own pause, for section 2').toBeVisible()
+  })
+
+  test('no ask while a photo is still saving, and the ask waits for that capture to land', async ({ page }) => {
+    await page.clock.install()
+    const wire = await open(page, { spans: sectionsHolding([5, 5, 13]), holdGrabAt: 2 })
+    await captureAs(page, 24)
+    await page.clock.runFor(5_000)
+    // The second capture's photo is held mid-save, so the Section button is off.
+    await page.keyboard.press('c')
+    await expect.poll(() => wire.grabHeld(), 'the second photo is held mid-save').toBe(true)
+    await page.clock.runFor(5_000)
+    await expect(ask(page), 'no ask while the photo is still saving').not.toBeVisible()
+
+    await wire.releaseGrab()
+    await expect(page.locator('.capture-undo-row').first()).toHaveAttribute('aria-label', /Card 25$/)
+    await page.clock.runFor(9_000)
+    await expect(ask(page), 'no ask 9 seconds after the photo landed').not.toBeVisible()
+    await page.clock.runFor(1_000)
+    await expect(askFor(page, 15), 'the ask 10 seconds after the photo landed').toBeVisible()
+  })
+})
+
 /* THE BACKGROUND READER'S SWITCH (docs/specs/identify-engine-pick.md, section 8), a row on the Rig
  * panel. No box is open, so the panel is shown on arrival. */
 test.describe('Background Match', () => {
@@ -1612,3 +2006,37 @@ test('Background Match: a failed first read shows Unavailable, a press re-reads,
   expect(sweep.on).toBe(true)
   await expect(page.locator('.capture-odo .bn-stat').filter({ hasText: 'matched' }).locator('.bn-stat-value')).toHaveText('3')
 })
+
+/* S UNDER A CAPTURE DIALOG STARTS NO SECTION: the person is answering a question about something else. */
+for (const dialog of ['Remove', 'Clear'] as const) {
+  async function dialogUp(page: Page) {
+    if (dialog === 'Remove') {
+      await page.getByRole('button', { name: 'Capture', exact: true }).click()
+      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
+    } else {
+      await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    }
+    const up = page.getByRole('heading', { name: dialog === 'Remove' ? 'Remove just this card?' : 'Clear the setup?' })
+    await expect(up).toBeVisible()
+    return up
+  }
+
+  test(`with the ${dialog} dialog open, S starts no new section`, async ({ page }) => {
+    const wire = await open(page)
+    const up = await dialogUp(page)
+    await page.keyboard.press('s')
+    await afterPaint(page)
+    await page.keyboard.press('Escape')
+    await expect(up).toBeHidden()
+    expect(wire.opens, `s started a new section behind the ${dialog} dialog`).toEqual([])
+  })
+
+  test(`control: once the ${dialog} dialog closes, S starts a section again`, async ({ page }) => {
+    const wire = await open(page)
+    const up = await dialogUp(page)
+    await page.keyboard.press('Escape')
+    await expect(up).toBeHidden()
+    await page.keyboard.press('s')
+    await expect.poll(() => wire.opens.length).toBe(1)
+  })
+}

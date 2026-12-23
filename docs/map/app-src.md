@@ -23,7 +23,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/CaptureScreen.css` — Its layout, at the dense end of docs/DESIGN.md's one system, two densities.
   - Decisions: `D272`, `D275`, `D218`, `D313`, `D195`, `D142`, `D117`, `D164`, `D205`, `D3`, `D5`, `D27`, `D41`, `D50`, `D65`, `D144`, `D197`
 - `app/src/CaptureScreen.tsx` — The capture screen: every control is one hairline row at rest (key chip, label, value), and one field is open at a time.
-  - Decisions: `D3`, `D196`, `D299`, `D67`, `D21`, `D172`, `D92`, `D10`, `D260`, `D259`, `D58`, `D145`, `D142`, `D65`, `D27`, `D183`, `D144`, `D19`, `D313`, `D117`, `D164`, `D22`, `D23`, `D132`, `D153`, `D271`, `D34`, `D36`, `D13`, `D128`, `D121`, `D264`, `D211`, `D218`, `D316`, `D131`, `D56`, `D20`, `D170`, `D28`, `D41`, `D81`
+  - Decisions: `D3`, `D196`, `D299`, `D67`, `D21`, `D172`, `D92`, `D10`, `D260`, `D259`, `D58`, `D145`, `D142`, `D65`, `D27`, `D183`, `D144`, `D19`, `D313`, `D117`, `D164`, `D22`, `D23`, `D132`, `D153`, `D271`, `D34`, `D36`, `D13`, `D128`, `D121`, `D264`, `D211`, `D218`, `D316`, `D131`, `D56`, `D20`, `D170`, `D28`, `D41`, `D81`, `D300`
 - `app/src/CardHero.css` — The listing-correction control's own spacing.
   - Decisions: `D252`, `D94`, `D313`, `D117`
 - `app/src/CardHero.tsx` — The card pane's shared pieces, lifted out of `BoxBrowse.tsx` so `#/orders`' walk can reuse them (`docs/specs/order-walk-plan.md` §`13`: "Inventory's card pane, unchanged").
@@ -282,7 +282,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D5`
 - `app/src/kit/match.ts` — ONE FORGIVING MATCHER for every search the browser runs: every word in any order; case, accents and punctuation folded; a card number with or without its leading zeros, split by a space, a hyphen or a slash; a box by its name only, never by its number; a SKU by its start.
   - Decisions: `D271`, `D5`
-- `app/src/kit/overlay.tsx` — The kit's overlays: `Sheet`, `Modal`, `Popover` and `ConfirmSheet`, each with one header and one Close, focus kept inside and given back, Escape for the top one only, portalled to <body>.
+- `app/src/kit/overlay.tsx` — The kit's overlays: `Sheet`, `Modal`, `Popover` and `ConfirmSheet`, each with one header and one Close, focus kept inside and given back, Escape for the top one only, portalled to <body>. Holds the one door for a screen's own keys (`useScreenKeys`), silent under a layer.
   - Decisions: `D291`, `D128`, `D288`, `D94`, `D95`, `D313`
 - `app/src/kit/rarityMarks.ts` — The one (game, rarity, palette) table the neighbor row's mark reads: Riftbound's gem colors, a plainest-to-richest ladder for Pokemon and One Piece in pipeline/games.py's stack order, bluesteel for anything unlisted.
   - Decisions: `D315`, `D94`, `D102`, `D22`

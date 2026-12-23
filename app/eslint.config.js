@@ -248,6 +248,29 @@ const HAND_SEARCH_RULES = [
   },
 ]
 
+const SCREEN_KEY =
+  "A screen's own key goes through `useScreenKeys` (or `listenScreenKeys`) in app/src/kit/overlay.tsx, " +
+  'and `U` through `useUndoHotkey`. A `keydown` listener of its own on `window` or `document` acts ' +
+  'under an open sheet, dialog or photo, on a screen the person cannot see: `U` undid a sale and a ' +
+  'digit answered a card that way. A key a layer owns goes in the list of files beside this rule.'
+
+/* BY THE CALL, on `window`, `document` or the bare global. A listener on an element is that
+ * element's own and hears nothing from behind a layer. */
+const SCREEN_KEY_RULES = [
+  {
+    selector: 'CallExpression[callee.object.name=/^(window|document)$/][callee.property.name="addEventListener"][arguments.0.value="keydown"]',
+    message: SCREEN_KEY,
+  },
+  {
+    selector: 'CallExpression[callee.name="addEventListener"][arguments.0.value="keydown"]',
+    message: SCREEN_KEY,
+  },
+]
+
+/* The files whose `keydown` listener is a layer's own key, not a screen's: the Runs composer's
+ * preview arrows. The kit, which holds the one hook and the layers' keys, is exempt as a folder. */
+const LAYER_KEY_FILES = ['src/RunsComposer.tsx']
+
 export default tseslint.config(
   {
     /* node_modules is ignored by flat config already. These three are build and test
@@ -313,6 +336,24 @@ export default tseslint.config(
     },
   },
   {
+    /* THE SCREEN-KEY RULE REACHES `src/` OUTSIDE THE KIT. `no-restricted-syntax` takes one array per
+     * block, so this block re-lists every guard of the first one. */
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: ['src/kit/**', ...LAYER_KEY_FILES],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...FACING_MODE_RULES,
+        ...SPLIT_COMMA_RULES,
+        ...TWO_ARG_THEN_RULES,
+        ...LOCAL_STORAGE_RULES,
+        ...HAND_SEARCH_RULES,
+        ...CARD_PATH_RULES,
+        ...SCREEN_KEY_RULES,
+      ],
+    },
+  },
+  {
     /* The second exception, and the fourth rule's whole reason for having a shape rather
      * than being a ban. TWO FILES, exempted outright. `useCamera.ts` is where D27's carve-out
      * was argued informally before it was a
@@ -358,6 +399,7 @@ export default tseslint.config(
         ...FACING_MODE_RULES,
         ...SPLIT_COMMA_RULES,
         ...TWO_ARG_THEN_RULES,
+        ...SCREEN_KEY_RULES,
       ],
     },
   },

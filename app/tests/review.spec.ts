@@ -3,7 +3,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest, settleAnimations, stubStore } from './shell'
-import { settleMotion } from './motionSettled'
+import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
@@ -3161,4 +3161,63 @@ test.describe('the Review band sheets', () => {
       }
     }
   })
+})
+
+/* A KEY PRESSED UNDER THE RUNS SHEET NEVER ACTS ON THE CARD BEHIND IT: the person cannot see the card it would answer. */
+
+/** One card answered, so `U` has something to reverse, then the Runs sheet open over the next card. */
+async function runsSheetUp(page: Page) {
+  await runsReads(page, [])
+  const sent = await open(page)
+  const position = page.locator('.review-position')
+  const first = await position.innerText()
+  await page.locator('.review-candidate').first().click()
+  await expect.poll(() => sent.filter((s) => s.method === 'POST').length).toBe(1)
+  await expect(page.locator('.review-receipt').getByRole('button', { name: 'Undo' })).toBeVisible()
+  await expect(position).not.toHaveText(first, { useInnerText: true })
+  const behind = await position.innerText()
+  await page.locator('.review-runs-open').click()
+  const sheet = page.locator('.review-runs-sheet')
+  await expect(sheet).toBeVisible()
+  await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  expect(await page.evaluate(() => document.activeElement?.matches('input, textarea, select') ?? false)).toBe(false)
+  return { writes: () => sent.filter((s) => s.method === 'POST'), position, behind, sheet }
+}
+
+for (const [key, harm] of [
+  ['1', 'answered the card'],
+  ['s', 'skipped the card'],
+  ['x', 'opened the close panel on the card'],
+  ['u', 'reversed the last answer'],
+] as const) {
+  test(`with the Runs sheet open, ${key.toUpperCase()} does nothing to the card behind it`, async ({ page }) => {
+    const { writes, position, behind, sheet } = await runsSheetUp(page)
+
+    await page.keyboard.press(key)
+    await afterPaint(page)
+    await expect(page.locator('.review-close'), `${key} ${harm} behind the Runs sheet`).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+
+    await expect(position, `${key} ${harm} behind the Runs sheet`).toHaveText(behind, { useInnerText: true })
+    expect(writes(), `${key} ${harm} behind the Runs sheet`).toHaveLength(1)
+  })
+}
+
+test('control: once the Runs sheet closes, X, S, 1 and U act on the card again', async ({ page }) => {
+  const { writes, position, behind, sheet } = await runsSheetUp(page)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+
+  await page.keyboard.press('x')
+  await expect(page.locator('.review-close')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.review-close')).toHaveCount(0)
+  await page.keyboard.press('s')
+  await expect(position).not.toHaveText(behind, { useInnerText: true })
+  await page.keyboard.press('1')
+  await expect.poll(() => writes().length).toBe(2)
+  await expect(page.locator('.review-candidate').first()).toBeEnabled()
+  await page.keyboard.press('u')
+  await expect.poll(() => writes().length).toBe(3)
 })

@@ -284,7 +284,9 @@ reused box number cannot inherit a stale pick this way. The key lives in
 `{div, at, token}`. On a box's first read after `GET /boxes` answers, the screen checks `at`
 against `GAP_MINUTES` (`storeHistory.ts`'s own 30-minute sitting gap, D164). It checks the div
 and the token too, against the box's current `sections_detail` and `layout_token`. Fresh and
-known: the pick restores. Stale, or naming a divider the box no longer has: the entry is
+known: the pick restores. Past `GAP_MINUTES`: Capture and S stop until the operator chooses
+Keep or the last section (D300, capture fills the picked section); Keep is offered only while
+the layout token is unchanged. Naming a divider the box no longer has: the entry is
 forgotten. The pick falls back to the last section, and one plain sentence says so. While
 that warning stands, the row's second line shows it in place of the next card number. A new
 pick, an undo that restores a section, or a saved capture clears it. **The server keeps no
@@ -294,7 +296,7 @@ A stored pick's `token` is read at pick time. It is checked again at restore and
 capture into the pick. A `div` that is still a real key in `sections_detail` can name a
 DIFFERENT section after a re-space. Membership alone cannot see that. The token can. A token
 mismatch reads like a missing key: the pick is gone, not merely expired. A pick past
-`GAP_MINUTES` reads as EXPIRED, a different sentence. It is checked live on every capture
+`GAP_MINUTES` reads as EXPIRED and stops Capture. It is checked live on every capture
 attempt, not only when the screen mounts. A capture into a picked section refreshes that
 pick's own clock. A sitting that keeps capturing into one section never expires mid-stream.
 
