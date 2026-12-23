@@ -213,6 +213,7 @@
   }
   .orders-stage.is-walking .orders-walk-list { gap: var(--bn-2); }
   .orders-stage.is-walking .orders-walk[data-held] { height: auto; } /* no buyer list under it to hold still */
+  .orders-stage.is-walking .orders-walk[data-held='failed'] > .orders-missing { flex: none; }
 }
 .orders-walkchip {
   flex: 1 1 auto;
@@ -1279,9 +1280,6 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* ---- the plan could not be read: an empty card panel at the frame's height, the notice at its top (D313) ---- */
 .orders-pickfail { flex: 1 0 auto; }
 .orders-cardcol:not([data-held]) > .orders-pickfail { min-height: min(720px, max(520px, calc(100dvh - 280px))); }
-/* The arrows' row keeps its place only where a card stood before. */
-.orders-pickfail + .orders-pick-nav { display: none; }
-.orders-cardcol[data-held] > .orders-pickfail + .orders-pick-nav { display: flex; }
 
 /* ---- the missing cards: large in the card pane, or the walk list's last group ---- */
 .orders-missing { min-width: 0; }
@@ -1311,8 +1309,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 @container orders (min-width: 560px) { .orders-missing.is-fallback { display: none; } }
 /* HELD AFTER A SALE MADE A CARD MISSING (`HoldWalkHeight`): the walk scrolls in place, shaded while there is more below. */
 @container orders (min-width: 560px) {
-  .orders-walk[data-held] {
-    height: var(--orders-walk-held);
+  .orders-walk[data-held] { height: var(--orders-walk-held); }
+  .orders-walk[data-held],
+  .orders-walk[data-held='failed'] > .orders-missing {
     overflow-y: auto;
     background:
       linear-gradient(var(--bn-surface), var(--bn-surface)) bottom / 100% var(--bn-6) no-repeat local,
@@ -1320,6 +1319,10 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
       var(--bn-surface);
   }
   .orders-walk[data-held] > * { flex-shrink: 0; } /* the column scrolls; its rows never squeeze */
+  /* THE FAILURE NOTICE IS NEVER CUT. After a failed read the held height is a floor (`min-height`), so the column
+     grows where the frame before was too short for the notice, and the missing cards scroll in the room left. */
+  .orders-walk[data-held='failed'] { height: auto; }
+  .orders-walk[data-held='failed'] > .orders-missing { flex: 1 1 0; min-height: var(--bn-control-h-lg); }
 }
 @container orders (max-width: 559px) { .orders-walk:has(.orders-missing) .orders-walk-empty { display: none; } }
 

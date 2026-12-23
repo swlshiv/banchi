@@ -282,7 +282,8 @@ below hold for the walk in that screen.
 ### The plan moves when the walked set moves, on a return, and on each write's answer
 
 `app/src/OrdersWalkPane.tsx:useOrderWalk` fetches `POST /orders/walk-plan` again when the key set
-changes, and never on a press. On a return (window focus, or the tab becoming visible) it fetches
+changes. A press that leaves the key set unchanged fetches it only after a failed read: Try Again,
+or a buyer already walked pressed again. On a return (window focus, or the tab becoming visible) it fetches
 once more, after a 300 ms debounce and silently. That read keeps any figure a write answered since
 the read was issued (`keepNewerOwed`). A write's answer sets its own order's `owed` (`applyOwed`),
 and nothing else on the plan moves. A plan is drawn and sold from only for the key set it was read

@@ -2863,7 +2863,10 @@ function OrderPickPane({
     peak.current = reachablePickPeak(takes, owedBySku, walk.homedKeys, peak.current)
   }, [walk.rows, owedBySku, walk.homedKeys])
   const reach = peak.current
-  if (walk.failure !== null) return <WalkReadFailed walk={walk} />
+  /* The arrows' row keeps its place on a failed read only where a card stood before. */
+  const stood = useRef(false)
+  if (walk.failure === null) stood.current = currentRow !== null && currentGroup !== null && currentWhere !== null
+  if (walk.failure !== null) return <WalkReadFailed walk={walk} arrows={stood.current} />
   if (currentRow === null || currentGroup === null || currentWhere === null) return null
   const where = currentWhere
   const spareOpen = walk.openSpares.has(currentRow.takeKey)
@@ -3800,6 +3803,8 @@ function PullStage({
   }, [walk])
 
   const select = (key: string) => {
+    /* "Pick a buyer again" after a failed read: a buyer already walked leaves the key set as it is, so ask again. */
+    if (walk.failure !== null && (key === selectedKey || walkTicked.has(key))) walk.retry()
     walkTo(key)
     setBuyersOpen(false)
     /* THE WALK COLUMN HAS NO SCROLL OF ITS OWN (UX-201: one scroll, the page's) — so a

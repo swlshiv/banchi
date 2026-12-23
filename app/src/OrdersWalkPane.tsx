@@ -760,8 +760,9 @@ type ReadPlan = { readonly sig: string; readonly plan: WalkPlan }
  *  one, re-solved every time that set changes (§13: "each tick re-plans"). There is no frozen
  *  pass any more (§13 supersedes §8/§12's "Start"): selecting an order starts its walk at once,
  *  the same as clicking a box opens it, so the plan is simply a live read of the current
- *  selection — `POST /orders/walk-plan` fetched again whenever the KEY SET changes, never on a
- *  press. */
+ *  selection — `POST /orders/walk-plan` fetched again whenever the KEY SET changes, and once
+ *  more on a return. A press that leaves the key set as it is reads it only after a failed read:
+ *  Try Again, or a buyer already walked pressed again (`Orders.tsx`'s `select`). */
 export function useOrderWalk({
   walkedKeys,
   ordersByKey,
@@ -1467,9 +1468,9 @@ export function PickNav({ walk, off }: { readonly walk: OrderWalk; readonly off?
   )
 }
 
-/** THE CARD PANEL WHEN THE PLAN COULD NOT BE READ: nothing to sell, what happened, and Try Again. The arrows' row
- *  keeps its place and is not drawn (`Orders.css` drops it where no card stood before). */
-export function WalkReadFailed({ walk }: { readonly walk: OrderWalk }) {
+/** THE CARD PANEL WHEN THE PLAN COULD NOT BE READ: nothing to sell, what happened, and Try Again. `arrows` says the
+ *  frame before drew the arrows' row, which then keeps its place and is not drawn. */
+export function WalkReadFailed({ walk, arrows }: { readonly walk: OrderWalk; readonly arrows: boolean }) {
   /* A BUSY BUTTON IS DISABLED AND LOSES FOCUS. A press that had it hands it to the walk column, the skip link's
      landing, when this panel goes. Never from the phone's sheet, and never off another control. */
   const pressed = useRef(false)
@@ -1507,7 +1508,7 @@ export function WalkReadFailed({ walk }: { readonly walk: OrderWalk }) {
           }
         />
       </section>
-      <PickNav walk={walk} off />
+      {arrows ? <PickNav walk={walk} off /> : null}
     </>
   )
 }
@@ -1709,24 +1710,26 @@ export function RowAction({ walk, copy, take, hint }: { readonly walk: OrderWalk
 export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWalk; readonly notInBoxes: number; readonly holds: boolean }) {
   const cards = cardLinesOf(allTakeLinesOf(walk.sections))
   const none = cards.length < 2 && notInBoxes === 0 && !(holds && cards.length > 0)
-  /* A FAILED READ KEEPS THE STRIP'S BOX AND DRAWS NOTHING TO PRESS (D313), where the frame before drew one. */
-  const drawn = useRef(false)
-  if (walk.failure === null) drawn.current = !none
+  /* A FAILED READ KEEPS THE STRIP'S SIZE AND DRAWS NOTHING TO PRESS (D313). `shape` is what the last plan drew: no
+     strip, the count alone, or the thumbnails. With no plan before it, a failed read draws a strip only for a count. */
+  const shape = useRef<'none' | 'count' | 'thumbs' | null>(null)
+  if (walk.failure === null) shape.current = walk.plan === null ? null : none ? 'none' : cards.length > 0 ? 'thumbs' : 'count'
   if (walk.failure !== null) {
-    if (!drawn.current && notInBoxes === 0) return null
+    const was = (shape.current ??= notInBoxes > 0 ? 'count' : 'none')
+    if (was === 'none') return null
     const blank = notInBoxes === 0
     return (
       <div className="orders-strip" aria-hidden={blank || undefined} style={blank ? { visibility: 'hidden' } : undefined}>
         <ol className="orders-strip-row" aria-hidden="true" style={{ visibility: 'hidden' }}>
-          <li>
-            <CardThumb src={null} alt="" size="md" pending className="orders-strip-blank" />
-          </li>
+          {was === 'thumbs' ? (
+            <li>
+              <CardThumb src={null} alt="" size="md" pending className="orders-strip-blank" />
+            </li>
+          ) : null}
         </ol>
-        {blank ? null : (
-          <span className="orders-strip-missing">
-            <Pill tone="warn" icon="box">{notInBoxes} not in boxes</Pill>
-          </span>
-        )}
+        <span className={blank ? 'orders-strip-missing is-held' : 'orders-strip-missing'}>
+          <Pill tone="warn" icon="box">{notInBoxes} not in boxes</Pill>
+        </span>
       </div>
     )
   }

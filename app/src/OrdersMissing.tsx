@@ -184,8 +184,8 @@ type HoldProps = {
 type Heights = { readonly column: number; readonly beside: number }
 
 /** Keeps `node` at `height`, or lets it take its own again (`null`). `data-held` and the property are what `Orders.css`
- *  reads; `min-height` holds where its rule sets the held height to `auto`. */
-function hold(node: HTMLElement | null, height: number | null): void {
+ *  reads; `min-height` holds where its rule sets the held height to `auto`. `as` is the value of `data-held`. */
+function hold(node: HTMLElement | null, height: number | null, as: '' | 'failed' = ''): void {
   if (node === null) return
   if (height === null) {
     node.style.removeProperty('min-height')
@@ -194,13 +194,14 @@ function hold(node: HTMLElement | null, height: number | null): void {
   }
   node.style.setProperty('--orders-walk-held', `${height}px`)
   node.style.minHeight = `${height}px`
-  node.dataset.held = ''
+  node.dataset.held = as
 }
 
 /** A SALE MOVES NOTHING (D313). A card a sale makes missing joins the end of the walk list, and the buyer list
  *  stands under the walk, so the walk column keeps the height it had and scrolls in place. A FAILED READ MOVES NOTHING
- *  EITHER: the walk column and the card column keep the height of the plan they drew, until a read lands. A first read
- *  that fails has no such frame. A class for `getSnapshotBeforeUpdate`, which reads the height before the change is drawn. */
+ *  EITHER: the walk column and the card column keep at least the height of the plan they drew, until a read lands (the
+ *  walk column grows only to show the failure notice whole). A first read that fails has no such frame. A class for
+ *  `getSnapshotBeforeUpdate`, which reads the height before the change is drawn. */
 export class HoldWalkHeight extends Component<HoldProps> {
   /** The cards that arrived by a sale. The column stays held while one of them is still listed. */
   private arrived = new Set<string>()
@@ -215,7 +216,7 @@ export class HoldWalkHeight extends Component<HoldProps> {
     if (column === null) return
     if (this.props.failed) {
       if (!before.failed && before.drawn) {
-        hold(column, heights.column)
+        hold(column, heights.column, 'failed')
         hold(this.props.beside.current, heights.beside)
       }
       return
