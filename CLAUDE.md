@@ -140,6 +140,8 @@ whole repo:
 - A design lands in `docs/specs/`, or in the decision that owns it.
 - The page writer copies the page's data to `waiting/` on the record branch (D327, the waiting page is committed). Shared record
   `waiting-data-in-repo` and skill `waiting-page` give the rest.
+- While the whole-repo pass runs (bugs, stale records, design), one session leads all Banchi work, by the owner's ruling. It tells every
+  other Banchi session what to land, and it does the rest itself. The triage session names it.
 - When compacting, also keep the fixture schema facts.
 - The session that merges or closes a lane's PR archives that lane once it is idle, without asking the owner (claude-settings decision `session-tiers`, the session roles).
 
