@@ -1581,7 +1581,11 @@ test('U undoes the newest pull, on the Pull stage', async ({ page }) => {
     .poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length)
     .toBe(2)
   const pulls = wire.filter((one) => one.path.endsWith('/orders/pull'))
-  expect(pulls[1]?.body).toEqual({ undo: true, targets: [{ box: 3, index: 21, cid: 'cap-a' }] })
+  expect(pulls[1]?.body, 'the undo names the copy, and asks for the place of the card coming back').toEqual({
+    undo: true,
+    targets: [{ box: 3, index: 21, cid: 'cap-a' }],
+    refresh: [{ box: 3, index: 21 }],
+  })
   await expect(page.locator('.bn-toast', { hasText: 'Pull undone' })).toBeVisible()
 })
 
@@ -5262,7 +5266,10 @@ test('a sale does not re-sort the walk list, and this section leads', async ({ p
      and `after` differ for a reason this case is not naming. */
   await page.getByRole('button', { name: /^Picked/ }).click()
 
-  const before = await page.locator('.orders-walk-list .browse-secttitle, .orders-walk-list .orders-walk-name').allTextContents()
+  const order = page.locator('.orders-walk-list .browse-secttitle-head, .orders-walk-list .orders-walk-name')
+  const counts = page.locator('.orders-walk-list .browse-secttitle-count')
+  const before = await order.allTextContents()
+  await expect(counts, 'before the sale both sections say their count').toHaveCount(2)
 
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   /* UN-6 REBUILD: the pane no longer advances itself. Wait for the sale to land (the row's
@@ -5273,8 +5280,8 @@ test('a sale does not re-sort the walk list, and this section leads', async ({ p
     .poll(async () => (await page.locator('.browse-card .browse-hero-name').textContent()) ?? '')
     .not.toBe('Volcanion')
 
-  const after = await page.locator('.orders-walk-list .browse-secttitle, .orders-walk-list .orders-walk-name').allTextContents()
-  expect(after).toEqual(before)
+  await expect(counts, 'the section with every copy sold says no count; the other keeps its own').toHaveCount(1)
+  expect(await order.allTextContents()).toEqual(before)
 })
 
 /* ---------------------------------------------------------------- the sidebar-review "Should" pass */
@@ -7013,7 +7020,15 @@ test('a remount with a sale in flight keeps it: the toast fires, its row reads S
   await stubStore(page)
   await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan() })
   const seen = await gatedPulls(page)
+  /* As the server answers: a copy whose sale has been written is in no later plan. Sales go one at a time, in press order. */
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    const sold = seen.asked.slice(0, seen.answered).filter((cid) => !seen.undoneIds.includes(cid))
+    const copies = threeCopyPlan().stops[0]!.takes[0]!.copies.filter((copy) => !sold.includes(copy.cid!))
+    const plan = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: copies.length, copies })] })])
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(plan) })
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  const rowOf = (index: number) => page.locator(`${CURRENT_PICK} [data-copy-key="3/${index}"]`)
   await expect(page.locator(`${CURRENT_PICK} .card-locations-sell[aria-keyshortcuts]`)).toHaveCount(3)
   await walkTakesKeys(page)
   await page.keyboard.press('1')
@@ -7026,18 +7041,18 @@ test('a remount with a sale in flight keeps it: the toast fires, its row reads S
   await page.locator('a.app-nav-link[href="#/shipping"]').click()
   await expect(page).toHaveURL(/#\/shipping/)
   await page.locator('a.app-nav-link[href="#/orders"]').click()
-  await expect(rows).toHaveCount(3)
+  await expect(rows, 'the walk that mounts next lists the two copies not yet written as sold').toHaveCount(2)
   await letNextWrite(seen)
   await expect.poll(() => seen.answered).toBe(2)
   /* cap-b is recorded, so cap-a's receipt has lost its Undo: only the newest receipt keeps one. */
   await expect(page.locator('.bn-toast-receipt button.bn-toast-action')).toHaveCount(1)
-  await expect(rows.nth(1).getByRole('button', { name: /^Undo/ })).toBeVisible()
-  await expect(rows.nth(0).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+  await expect(rowOf(22).getByRole('button', { name: /^Undo/ })).toBeVisible()
+  await expect(rowOf(23).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
   await page.keyboard.press('u')
   await expect.poll(() => seen.undoneIds, 'U reversed the newest press, the one left in flight').toEqual(['cap-b'])
   await letNextWrite(seen)
-  await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
-  await expect(rows.nth(0).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+  await expect(rowOf(22).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
+  await expect(page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Undo/ }), 'U did not hand the older sale an Undo here').toHaveCount(0)
 })
 
 /* THE TOAST'S UNDO BEHIND A SALE. The toast's own Undo runs through the page's line, so it waits for the write in
