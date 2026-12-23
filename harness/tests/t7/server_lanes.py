@@ -852,10 +852,10 @@ def check_request_slots(checks: Checks) -> None:
         (capture_server.REQUEST_SLOTS,) * 2,
         "every read place is held before and after the two presses — the guard on the readings below",
     )
-    checks.equal(wrote, 200, "a write is answered while every read place is held and more reads wait")
+    checks.equal(wrote, 201, "a write is answered while every read place is held and more reads wait")
     checks.equal(copies, None, "and a read-only POST (`/inventory/copies`) waits with the reads")
     inside, _, copies, wrote = press(capture_server.REQUEST_SLOTS - 1, "one place free")
-    checks.equal((copies, wrote), (200, 200), "with a read place free, both POSTs are answered")
+    checks.equal((copies, wrote), (200, 201), "with a read place free, both POSTs are answered")
 
     # ------------------------------------------------------------------ leg 5: unfinished bodies
     checks.note("")
@@ -885,7 +885,7 @@ def check_request_slots(checks: Checks) -> None:
             httpd.shutdown()
             httpd.server_close()
             thread.join(timeout=5)
-    checks.equal(wrote, 200, "a write is answered beside writes that sent only part of their body")
+    checks.equal(wrote, 201, "a write is answered beside writes that sent only part of their body")
     checks.equal(read, 200, "and so is a read")
 
     checks.equal(
