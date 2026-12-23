@@ -21,7 +21,6 @@ import {
   answerReview,
   answerReviewGroup,
   describeFailure,
-  failureGotNoAnswer,
   getQueues,
   getRuns,
   getRecentStatus,
@@ -712,6 +711,11 @@ const STALE_CODES: ReadonlySet<string> = new Set([
   'card_departed',
 ])
 
+/** Whether a refusal's sentence says which card: the server's card place ends `Card <n>` (`pipeline/join.py`). */
+function namesCardPlace(message: string): boolean {
+  return /\bCard \d+/.test(message)
+}
+
 function isStale(err: unknown): boolean {
   return err instanceof ServerError && STALE_CODES.has(err.code)
 }
@@ -783,6 +787,8 @@ export function ReviewQueue() {
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
   const [lookupFailed, setLookupFailed] = useState<string | null>(null)
+  /** The key of the card whose opening lookup has answered or failed. */
+  const [lookupDone, setLookupDone] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
   const [lookingAt, setLookingAt] = useState<string | null>(null)
   const [photoAbsent, setPhotoAbsent] = useState<string | null>(null)
@@ -1265,9 +1271,8 @@ export function ReviewQueue() {
             setRefusal({
               failure: {
                 code: 'group_undo_incomplete',
-                /* The server's refusal names the card's place as it is now, so the row's own label goes only on a
-                   member that got no answer. */
-                message: `${lead}${failures.map(({ label, failure }) => (failureGotNoAnswer(failure) ? `${label}: ${failure.message}` : said(failure.message))).join(' ')}`,
+                /* A sentence that names a card's place names it as it is now. Any other sentence gets the row's own label. */
+                message: `${lead}${failures.map(({ label, failure }) => (namesCardPlace(failure.message) ? said(failure.message) : `${label}: ${said(failure.message)}`)).join(' ')}`,
               },
               at: null,
               stale: failures.some(({ failure }) => STALE_CODES.has(failure.code)),
@@ -1402,6 +1407,7 @@ export function ReviewQueue() {
     setLookup(null)
     setLookupFailed(null)
     setTyped('')
+    setLookupDone(null)
     if (lookupFor === null) return
     let canceled = false
     void reviewCatalog(lookupFor.entry.box, lookupFor.entry.index, '')
@@ -1410,6 +1416,9 @@ export function ReviewQueue() {
       })
       .catch((err: unknown) => {
         if (!canceled) setLookupFailed(describeFailure(err).message)
+      })
+      .finally(() => {
+        if (!canceled) setLookupDone(lookupKey)
       })
     return () => {
       canceled = true
@@ -1602,12 +1611,18 @@ export function ReviewQueue() {
   const activity = busy ? 'Writing…' : loading ? 'Reading the queues…' : null
 
   /* A REFUSAL IS SEEN WHERE THE PRESS WAS MADE. Below 900 the tray sits under every candidate row, so a new refusal is
-     scrolled into view. Nothing lies over the controls. The phone's tray is already stuck in view and stays as it is. */
+     scrolled into view. Nothing lies over the controls. The phone's tray is already stuck in view and stays as it is.
+     A refused card comes back and its catalog is read again, so the rows land after the refusal and push the tray down:
+     the scroll is made again when they have landed, and then no more for that refusal. */
+  const catalogComing = showCatalog && lookupDone !== lookupKey
+  const seenRefusal = useRef<Refusal | null>(null)
   const trayRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const slot = trayRef.current
-    if (refusal !== null && slot !== null && getComputedStyle(slot).position !== 'sticky') slot.scrollIntoView({ block: 'nearest' })
-  }, [refusal])
+    if (refusal === null || slot === null || seenRefusal.current === refusal) return
+    if (!catalogComing) seenRefusal.current = refusal
+    if (getComputedStyle(slot).position !== 'sticky') slot.scrollIntoView({ block: 'nearest' })
+  }, [refusal, catalogComing])
 
   const tray = (
     <Tray
