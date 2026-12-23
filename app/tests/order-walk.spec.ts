@@ -850,6 +850,145 @@ test('a stock image that fails to load falls back to the owner\'s photograph, an
   await expect(thumbs.nth(1).locator('.orders-strip-count')).toHaveText('2')
 })
 
+/* ------------------------------------------------- the strip draws one picture per card (SKU)
+
+   `docs/design/orders-strip-per-card/strip-per-card-notes.md`. One SKU stands at two stops; every take of it lists every
+   on-hand copy (D212), `here` for the copies its own stop reaches. Copies `a`, `b` are stop 1's, `e`, `f` are stop 3's,
+   `d` is a spare no stop reaches, and `c` is the other card, at stop 2 between them. */
+
+const GROUP_PLACES = { a: [3, 21], b: [3, 22], c: [4, 10], d: [6, 50], e: [5, 40], f: [5, 41] } as const
+type GroupCopy = keyof typeof GROUP_PLACES
+
+function groupCopy(name: GroupCopy, here: boolean): WalkPlanCopy {
+  const [box, index] = GROUP_PLACES[name]
+  return walkPlanCopy({ box, index, card: index, capture_id: cidOf(name), key: `${box}/${index}`, label: `Box ${box}, Section 2, Card ${index}`, here })
+}
+
+/** Stop 1 takes the card, stop 2 (only when `other` is named) takes another SKU, stop 3 takes the card again. */
+function groupedPlan(options: { first: { wanted: number; here: GroupCopy[] }; last: { wanted: number; here: GroupCopy[] }; spare?: boolean; other?: Partial<WalkPlanTake> }): WalkPlan {
+  const { first, last, spare = false, other } = options
+  const names: GroupCopy[] = [...first.here, ...last.here, ...(spare ? (['d'] as const) : [])]
+  const owed = first.wanted + last.wanted
+  const takeAt = (at: typeof first) =>
+    walkPlanTake({
+      wanted: at.wanted,
+      for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed }],
+      copies: names.map((name) => groupCopy(name, at.here.includes(name))),
+    })
+  const middle = other === undefined ? [] : [walkPlanStop({ key: 'box/4/section/2', box: 4, order: 2, takes: [walkPlanTake({ sku: SKU_B, copies: [groupCopy('c', true)], ...other })] })]
+  return walkPlanOf([walkPlanStop({ takes: [takeAt(first)] }), ...middle, walkPlanStop({ key: 'box/5/section/2', box: 5, order: 3, takes: [takeAt(last)] })])
+}
+
+/** A card per copy of the plan, so the pane draws whichever copy the walk stands on. */
+function groupedCards(plan: WalkPlan): Record<string, object> {
+  const copies = plan.stops.flatMap((stop) => stop.takes.flatMap((take) => take.copies.map((copy) => ({ take, copy }))))
+  return Object.fromEntries(
+    copies.map(({ take, copy }) => [
+      copy.key,
+      { ...WALK_CARD, box: copy.place.box, index: copy.place.index, capture_id: copy.capture_id, cid: copy.cid, sku: take.sku, name: take.name },
+    ]),
+  )
+}
+
+/** `missing` is the line's outstanding count: above 0 it draws the "not in boxes" pill, which keeps a one-card strip. */
+async function openGrouped(page: Page, plan: WalkPlan, missing = 3): Promise<Wire[]> {
+  const wire = await open(page, { plan, orders: oneOpenOrder(missing), cards: groupedCards(plan) })
+  await expect(page.locator('.orders-walk-press').first()).toBeVisible()
+  return wire
+}
+
+const walkLine = (page: Page, at: number) => page.locator('.orders-walk-press').nth(at)
+
+async function sellInPane(page: Page, name: GroupCopy): Promise<void> {
+  const card = GROUP_PLACES[name][1]
+  await page.locator(CURRENT_PICK).getByRole('button', { name: new RegExp(`^Mark Sold: .*Card ${card}$`) }).click()
+  await expect(page.locator(CURRENT_PICK).getByRole('button', { name: new RegExp(`^Undo sale: .*Card ${card}$`) })).toBeVisible()
+}
+
+const ONE_AND_ONE = { first: { wanted: 1, here: ['a'] as GroupCopy[] }, last: { wanted: 1, here: ['e'] as GroupCopy[] } }
+
+test('the strip draws one thumbnail per SKU with the summed count, and two conditions of one card stay two', async ({ page }) => {
+  // The other card has the same name and number: only its SKU and condition tell it apart.
+  await openGrouped(page, groupedPlan({ ...ONE_AND_ONE, other: { condition: 'Lightly Played' } }))
+
+  await expect(page.locator('.orders-walk-press')).toHaveCount(3)
+  const thumbs = page.locator(STRIP_CARD)
+  await expect(thumbs, 'one thumbnail for each SKU, not one for each take').toHaveCount(2)
+  await expect(thumbs.locator('.orders-strip-count'), 'the badge sums the takes, in the walk\'s first-met order').toHaveText(['2', '1'])
+})
+
+test('one card at two stops with nothing missing draws no strip', async ({ page }) => {
+  await openGrouped(page, groupedPlan(ONE_AND_ONE), 0)
+
+  await expect(page.locator('.orders-walk-press')).toHaveCount(2)
+  await expect(page.locator(`${CURRENT_PICK} .card-locations-row`).first()).toBeVisible()
+  await expect(page.locator('.orders-strip'), 'the hide rule counts cards, not takes').toHaveCount(0)
+})
+
+test('one card at two stops with copies not in boxes keeps one thumbnail showing 2', async ({ page }) => {
+  await openGrouped(page, groupedPlan(ONE_AND_ONE))
+
+  await expect(page.locator('.orders-strip-missing')).toContainText('not in boxes')
+  await expect(page.locator(`${STRIP_CARD} .orders-strip-count`), 'one thumbnail, the count of both stops').toHaveText(['2'])
+})
+
+test('a sold spare does not tick the strip while another copy is still to pick', async ({ page }) => {
+  await openGrouped(page, groupedPlan({ ...ONE_AND_ONE, spare: true }))
+
+  await page.getByRole('button', { name: /more elsewhere$/ }).click()
+  await sellInPane(page, 'd')
+
+  await expect(page.locator(`${STRIP_CARD}.is-done`), '1 of 2 sold: a spare counts once, so no tick').toHaveCount(0)
+  await expect(page.locator(STRIP_CARD)).toHaveCount(1)
+})
+
+test('takes of 2 and 1 filled as 1 and 2 tick the card', async ({ page }) => {
+  await openGrouped(page, groupedPlan({ first: { wanted: 2, here: ['a', 'b'] }, last: { wanted: 1, here: ['e', 'f'] } }))
+
+  await sellInPane(page, 'a')
+  await walkLine(page, 1).click()
+  await sellInPane(page, 'e')
+  await sellInPane(page, 'f')
+
+  await expect(page.locator(`${STRIP_CARD}:not(.is-done)`), '3 distinct copies sold of 3 wanted: the card is ticked').toHaveCount(0)
+  await expect(page.locator(`${STRIP_CARD}.is-done`)).toHaveCount(1)
+})
+
+test('the strip rings the card while the walk stands on any of its takes', async ({ page }) => {
+  await openGrouped(page, groupedPlan({ ...ONE_AND_ONE, other: { name: 'Tricksy Tentacles' } }))
+  const thumbs = page.locator(STRIP_CARD)
+
+  await walkLine(page, 1).click()
+  await expect(thumbs.nth(1)).toHaveClass(/is-current/)
+  await expect(thumbs.nth(0)).not.toHaveClass(/is-current/)
+
+  await walkLine(page, 2).click()
+  await expect(thumbs.nth(0), 'the walk stands on the card\'s second take').toHaveClass(/is-current/)
+  await expect(thumbs.nth(0)).toHaveAttribute('aria-current', 'true')
+})
+
+test('a strip press goes to the first unsold copy of the first unpicked take, else to the first copy', async ({ page }) => {
+  await openGrouped(page, groupedPlan({ first: { wanted: 1, here: ['a'] }, last: { wanted: 2, here: ['e', 'f'] }, other: { name: 'Tricksy Tentacles' } }))
+  const card = page.locator(STRIP_CARD).first()
+  const photo = page.locator('img.browse-photo')
+
+  await sellInPane(page, 'a')
+  await walkLine(page, 2).click()
+  await sellInPane(page, 'e')
+
+  await walkLine(page, 1).click()
+  await expect(photo).toHaveAttribute('src', new RegExp(cidOf('c')))
+  await card.click()
+  await expect(photo, 'the first take is picked, so the press goes to the second take\'s unsold copy').toHaveAttribute('src', new RegExp(cidOf('f')))
+
+  await walkLine(page, 2).click()
+  await sellInPane(page, 'f')
+  await walkLine(page, 1).click()
+  await expect(photo).toHaveAttribute('src', new RegExp(cidOf('c')))
+  await card.click()
+  await expect(photo, 'every take is picked, so the press goes to the first row').toHaveAttribute('src', new RegExp(cidOf('a')))
+})
+
 /* ------------------------------------------------- a shipped order that still owes copies
 
    A TCGplayer order already at "Shipped - In Transit" when Banchi first fetches it: one line, 4 of
