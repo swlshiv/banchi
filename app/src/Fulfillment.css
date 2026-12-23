@@ -453,13 +453,13 @@
 /* D218: the server's own parts, kept apart by CSS. */
 .ff-done-place > span:not(:first-child)::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
 /* An older sale's own way back (finding #1): pushed to the row's own trailing edge, never a
-   second sheet. Same 40px floor every thumb target on this screen keeps. */
+   second sheet. 44px, the floor every press on this screen keeps (docs/DESIGN.md). */
 .ff-done-undo {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: var(--bn-1);
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 var(--bn-4);
   border-radius: var(--bn-r-full);
   background: var(--bn-surface-2);

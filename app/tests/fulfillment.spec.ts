@@ -3045,6 +3045,7 @@ test('"?" opens this screen\'s own keyboard reference, and closes it again', asy
   await expect(sheet).toBeVisible()
   await expect(sheet).toContainText('Esc')
   await expect(sheet).toContainText('Close the enlarged photograph')
+  await expect(sheet, 'the U row does not read "Undo the sale"').toContainText('Undo the sale')
   // THE MODAL'S OWN ENTRANCE ANIMATION (`bn-dialog-in`/`bn-sheet-up`, kit.css) SCALES AND
   // TRANSLATES IT IN over `--bn-t-slow` — a transform, so `getBoundingClientRect()` reads the
   // TRANSIENT painted size mid-animation, not the settled one. `toBeVisible()` above passes
@@ -3122,7 +3123,7 @@ test('a zoomed photo and the "?" sheet share one Escape and one order, and each 
  * 1440px). `.ff-keys-key`'s fixed `width` is the fix; this is what proves it, at both a
  * width where the dialog is centered (1440) and one where it is a full-bleed bottom sheet
  * (390) — the two layouts this sheet actually draws. THREE ROWS SINCE UN-10
- * (`docs/specs/undo.md` §11.3): `U`, undo the newest sale, joined `Esc` and `?`. */
+ * (`docs/specs/undo.md` §11.3): `U`, undo the sale, joined `Esc` and `?`. */
 async function keysSentenceXs(page: Page): Promise<number[]> {
   await page.keyboard.press('?')
   // Unscoped: the kit's `Modal` portals `.ff-keys` to `document.body`, not into `main.fulfillment`.
@@ -3532,6 +3533,8 @@ test(`finding #1 (the delta review round, low item 7) — the sheet holds exactl
 
   const closed = view(page).locator('.ff-done-row', { hasText: 'Iono' })
   await expect(closed.getByRole('button', { name: 'Undo' }), 'the closed sale is not in Pulled today with its own Undo').toBeVisible()
+  const rowUndo = await boxOf(closed.getByRole('button', { name: 'Undo' }))
+  expect.soft(rowUndo.height, `the Pulled today Undo is under the press floor at ${size.width}`).toBeGreaterThanOrEqual(TARGET_FLOOR)
   await expect(view(page).locator('.ff-receipt'), 'the X closes the receipt panel, and no older receipt takes its place').toHaveCount(0)
   await expect(view(page).locator('.ff-done-row', { hasText: 'Charizard ex' }).getByRole('button', { name: 'Undo' })).toBeVisible()
 
@@ -3714,6 +3717,135 @@ test('an X pressed while an Undo waits still lets that Undo run once the sale sa
   await expect(row, 'the reversal lands and the row goes').toHaveCount(0)
 })
 
+/* The sheet's own button and not `U`: a `U` with every receipt closed opens one by its own rule. */
+test('an X pressed while an Undo is out: the refusal on a card view opens the receipt again with its words', async ({ page }) => {
+  const wire: Wire[] = []
+  const reversal = gate()
+  await openList(page, wire, {
+    holdSold: (undo) => (undo ? reversal.promise : null),
+    sold: (undo, key, states) =>
+      undo ? refuses('store_busy', 'The staged import is locked; retry after batch.') : soldModel(undo, key, states),
+  })
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await openCard(page, 'Pidgeot ex')
+
+  await page.locator('.ff-undo').click()
+  await expect.poll(() => reversals(wire).length, 'the reversal is out and held').toBe(1)
+  await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+  const receipt = view(page).locator('.ff-receipt')
+  await expect(receipt, 'the receipt is closed while its undo is out').toHaveCount(0)
+
+  reversal.release()
+  await expect(receipt, 'the refused Undo says nothing on the card view').toContainText('Press Undo again')
+  await expect(receipt).toContainText('Charizard ex')
+  await expect(receipt.getByRole('button', { name: 'Undo' }), 'the receipt came back without its Undo').toBeVisible()
+})
+
+/* `U` reaches past the open receipt only where that receipt has no Undo. */
+test('a U refused on an older sale under another receipt puts the refused card on the sheet', async ({ page }) => {
+  const wire: Wire[] = []
+  await openList(page, wire, {
+    sold: (undo, key, states) => {
+      if (undo) return refuses('store_busy', 'The staged import is locked; retry after batch.')
+      if (key !== IONO_KEY) return soldModel(undo, key, states)
+      return { status: 200, body: { position: key, undone: false, restores_to: null } }
+    },
+  })
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  // A card view, where no Pulled today row is drawn to carry the words.
+  await openCard(page, 'Pidgeot ex')
+  const receipt = view(page).locator('.ff-receipt')
+  await expect(receipt.locator('.ff-receipt-name'), 'the newer sale holds the sheet').toHaveText('Iono')
+
+  await page.keyboard.press('u')
+  await expect.poll(() => reversals(wire).length, 'U sends a reversal').toBe(1)
+  expect(reversals(wire)[0]!.url, 'U reversed a sale that offers no Undo').toContain(CHARIZARD_SOLD)
+  await expect(receipt.locator('.ff-receipt-name'), 'the sheet does not name the refused card').toHaveText('Charizard ex')
+  await expect(receipt).toContainText('Press Undo again')
+})
+
+test('after a refused Undo raises an older receipt, U takes back the sale on it, and names any other it takes back', async ({
+  page,
+}) => {
+  const wire: Wire[] = []
+  const reversal = gate()
+  const mood: Mood = {
+    holdSold: (undo) => (undo ? reversal.promise : null),
+    sold: (undo, key, states) =>
+      undo && key === '3/7' ? refuses('store_busy', 'The staged import is locked; retry after batch.') : soldModel(undo, key, states),
+  }
+  await openList(page, wire, mood)
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+
+  // The older sale's row Undo, refused once a card view has taken the row off screen.
+  await view(page).locator('.ff-done-row', { hasText: 'Charizard ex' }).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => reversals(wire).length, 'the reversal of the older sale is out and held').toBe(1)
+  await openCard(page, 'Pidgeot ex')
+  reversal.release()
+  const receipt = view(page).locator('.ff-receipt')
+  await expect(receipt.locator('.ff-receipt-name'), 'the refused older sale did not take the sheet').toHaveText('Charizard ex')
+  await expect(receipt).toContainText('Press Undo again')
+
+  mood.sold = (undo, key, states) =>
+    undo && key === '3/7' ? refuses('sale_built_on', BUILT_ON_SHIPPED) : soldModel(undo, key, states)
+  await page.keyboard.press('u')
+  await expect.poll(() => reversals(wire).length, 'U sends one more reversal').toBe(2)
+  expect(reversals(wire)[1]!.url, 'U took back a sale the sheet does not name').toContain(CHARIZARD_SOLD)
+  await expect(receipt).toContainText(/ask for help/i)
+
+  // The sheet's sale has no Undo now, so U takes the newer one, which the screen must name.
+  await page.keyboard.press('u')
+  await expect.poll(() => reversals(wire).length, 'U reaches past the receipt with no Undo').toBe(3)
+  expect(reversals(wire)[2]!.url).toContain('/inventory/1/3/sold')
+  await expect(receipt, 'U took a card back and the screen does not say which').toContainText('Sale undone. This card is back on your list.')
+  await expect(receipt.locator('.ff-receipt-name')).toHaveText('Iono')
+  await expect(receipt.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+})
+
+/* A key press draws a focus ring, so its row comes into view. A tap moves nothing (D313). */
+for (const press of ['Enter key', 'tap'] as const) {
+  test(`the X on a scrolled page, by ${press}: ${press === 'tap' ? 'the closed sale row stays where it is' : 'the focused row comes into view'}`, async ({
+    page,
+  }) => {
+    await openList(page, [], { orders: ONE_OPEN_ORDER, plan: longListPlan() as typeof ONE_OPEN_ORDER_PLAN })
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await expect(view(page).locator('.ff-owed-card').first(), 'the list is back').toBeVisible()
+    await settleLayout(page)
+    await settleAnimations(page)
+    await page.evaluate(() => window.scrollTo(0, 1200))
+    await expect.poll(() => page.evaluate(() => window.scrollY), 'the page is scrolled far down').toBeGreaterThan(800)
+
+    const dismiss = page.getByRole('button', { name: 'Dismiss this receipt' })
+    if (press === 'tap') {
+      await dismiss.click()
+    } else {
+      await dismiss.focus()
+      await page.keyboard.press('Enter')
+    }
+    const row = view(page).locator('.ff-done-row', { hasText: 'Charizard ex' })
+    await expect(row, 'the focus did not go to the closed sale row').toBeFocused()
+    await settleAnimations(page)
+    // `boundingBox` is read against the viewport; `boxOf` adds the scroll.
+    const place = (await row.boundingBox())!
+    const bar = (await view(page).locator('.ff-bar').boundingBox())!
+    const barEnd = bar.y + bar.height
+    if (press === 'tap') {
+      expect(place.y + place.height, 'a tap brought the row into view').toBeLessThanOrEqual(barEnd)
+      return
+    }
+    expect(place.y, 'the focused row is above the screen or under the pinned bar').toBeGreaterThanOrEqual(barEnd)
+    await expectInViewport(page, row, 'the focused row after a keyboard X')
+  })
+}
+
 test('control: at rest the sheet Undo and the Pulled today Undo keep today\'s look and carry no queued mark', async ({ page }) => {
   const wire: Wire[] = []
   await openList(page, wire)
@@ -3728,7 +3860,7 @@ test('control: at rest the sheet Undo and the Pulled today Undo keep today\'s lo
   await expect(sheetUndo).toBeVisible()
   await expect(sheetUndo, 'the sheet Undo keeps its 20px label').toHaveCSS('font-size', '20px')
   await expect(sheetUndo, 'the sheet Undo keeps its 56px height floor').toHaveCSS('min-height', '56px')
-  await expect(doneUndo, 'the Pulled today Undo keeps its 40px height floor').toHaveCSS('min-height', '40px')
+  await expect(doneUndo, 'the Pulled today Undo keeps its 44px height floor').toHaveCSS('min-height', '44px')
   for (const control of [sheetUndo, doneUndo]) {
     await expect(control, 'at rest the Undo carries no queued mark').not.toHaveAttribute('data-busy')
     await expect(control, 'at rest the Undo is not refused').not.toHaveAttribute('aria-disabled')
@@ -3869,6 +4001,24 @@ test('a final refusal of an undo on a Pulled today row says to ask for help, and
 
 /* The other device (D13), which is the reason the list is read again at all.
  */
+
+test('a newer sale drops the "Already sold." receipt for good', async ({ page }) => {
+  const wire: Wire[] = []
+  const store = await openList(page, wire)
+  store['3/7'] = 'sold'
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  const receipt = view(page).locator('.ff-receipt')
+  await expect(receipt).toContainText('Already sold.')
+
+  // No X: a closed receipt opens no more, so only a newer sale over an open one can show the defect.
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await expect(receipt.locator('.ff-receipt-name')).toHaveText('Iono')
+  await receipt.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByRole('button', { name: 'Iono' })).toBeVisible()
+  await expect(receipt, 'the "Already sold." receipt came back').toHaveCount(0)
+})
 
 test('a card the other device already sold is not this device sale, and gets no undo', async ({
   page,
@@ -4252,6 +4402,7 @@ test('finding #11 (the Opus review round) — `U` itself still undoes the newest
   await expect.poll(() => reversals(wire).length).toBe(1)
   expect(reversals(wire)[0]!.url).toContain('/inventory/3/7/sold')
   await expect(page.getByRole('button', { name: 'Charizard ex' })).toBeVisible()
+  await expect(view(page).locator('.ff-receipt'), 'U on the sale the receipt names put up another receipt').toHaveCount(0)
 
   // Two sales, and the X on the newer one: `U` must not move on to the older card.
   await sellTwoAndCloseReceipt(page)

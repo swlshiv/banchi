@@ -563,12 +563,13 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         run: pipx run zizmor==1.30.1 .github/workflows .github/dependabot.yml
 
-  # THE MUTATION REPORT OF A BATCH. Only the integration PR goes ready, so a non-draft PR is the
-  # batch run and the job needs no head-ref gate. The action reports the catch share of the lines the change adds and never
-  # fails on it; it fails only when a known defect of `.github/known-defects.json` is MISS or UNKNOWN. A push or a schedule
-  # reaches the action, which skips there itself. The profile builds its own venv and runs `npm ci` in `app/`.
-  # Cap (ci-job-caps): claude-settings' own run took 34 s (run 42064515414; wall budget 300 s plus setup). Banchi's cost is
-  # unmeasured, and the first run on a batch replaces the 60 min.
+  # THE MUTATION REPORT. The action plants wrong edits in the lines a change adds and reports how many the suites catch. A low
+  # share never fails the job. A known defect of `.github/known-defects.json` that reads MISS, UNKNOWN, MISSING or CHANGED
+  # does. The action skips itself on every event but a pull request and a dispatch. The profile builds its own venv and runs
+  # `npm ci` in `app/`.
+  # `limit` COUNTS PER PART of the profile (TypeScript, Python): two planted edits for each on a lane's branch, ten for each
+  # on a batch (a branch named `batch-*`). The rollup waits for this job. With ten it took 13 min in run 51338905515 and
+  # 20 min in run 51343518283, and ended 6 and 11 min after every other job.
   mutation-report:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -592,6 +593,7 @@ jobs:
       - uses: swlshiv/claude-settings/actions/mutation-report@stable # tracks claude-settings stable
         with:
           profile: banchi
+          limit: ${{ startsWith(github.head_ref || github.ref_name, 'batch-') && '10' || '2' }}
 
   # HAS THIS TREE ALREADY PASSED? Asked on a push to main only (D136), on the owner's word. The
   # job itself runs on every non-draft event, because `all-jobs-passed` fails on a skipped need;
