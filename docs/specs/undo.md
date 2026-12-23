@@ -14,7 +14,8 @@ it. After that, the fix is an ordinary action. A toast fades on a timer. The und
 | the slow path | the sale, the retirement, the move | until built on | the card's own row on `#/inventory` |
 | the record's control | the hand-fill, the stand-down | for the life of the line | the line's own row |
 
-No server enforces a time limit. `undo_too_late` is a state test, not a clock. Every reversal decides
+No server enforces a time limit, except on a capture sitting, which ends after `SITTING_GAP_MINUTES`
+(`server/capture_server.py` `_open_sitting`). `undo_too_late` is a state test, not a clock. Every reversal decides
 "built on" from a store fact, and the server refuses with a sentence. The screen never guesses.
 `store/orders.py`'s `reopen_line` has no window or clock. How long an undo stays offered is the screen's business, and no screen offers a fixed window. The receipt has no
 window. `UNDO_WINDOW_MS` is only the toast's TTL (`Inventory.tsx`, `Orders.tsx`).
