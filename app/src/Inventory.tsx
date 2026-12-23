@@ -860,13 +860,15 @@ function InventoryWalk({
       const row = document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')
       if (!(row instanceof HTMLElement)) return
       showRow.current = null
-      /* The panel's own list scrolls, and then the page stays where it is. Where that list has no scroll of its own, as at
-         820 wide, the page holds the rows: it moves, and only when more than a quarter of the row is out of view. A list
-         that snaps to a row may leave a few pixels of it outside a short window, and that moves nothing. */
+      /* The panel's own list scrolls first. Then the page moves only for a row that is still cut. A list that scrolls snaps
+         to its rows and may leave up to a quarter of one outside a short window, and that moves nothing. Where the list has
+         no scroll of its own, as at 820 wide, the page holds the rows, and any cut may hide the row's Move button. */
       scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'nearest')
+      const list = row.closest<HTMLElement>('.card-locations-rows')
+      const listScrolls = list !== null && list.scrollHeight > list.clientHeight + 1
       const at = row.getBoundingClientRect()
-      const seen = Math.min(at.bottom, window.innerHeight) - Math.max(at.top, 0)
-      if (seen < at.height * 0.75) row.scrollIntoView({ block: 'center' })
+      const cut = Math.max(0, -at.top) + Math.max(0, at.bottom - window.innerHeight)
+      if (cut > (listScrolls ? at.height / 4 : 1)) row.scrollIntoView({ block: 'center' })
     } else if (asked.standing === null) {
       asked.standing = currentCopy.key
     } else if (currentCopy.key !== asked.standing && currentCopy.key === selected?.key) {
