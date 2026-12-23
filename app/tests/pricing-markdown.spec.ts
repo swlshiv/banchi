@@ -1290,13 +1290,13 @@ test('a failed Send on a read whose table then answers sent offers no Try Again'
     answers: RIDES,
     send: () => {
       pressed = true
-      return { status: 409, code: 'refused' }
+      return { status: 502, code: 'live_check_failed' }
     },
     sent: () => (pressed ? ['8608859'] : undefined),
   })
   const tryAgain = sendCard(page).getByRole('button', { name: 'Try again' })
   await sendCard(page).locator('.send-press').click()
-  await expect(tryAgain, 'the refused send offers Try Again').toBeVisible()
+  await expect(tryAgain, 'the failed send offers Try Again').toBeVisible()
 
   await goToLoadedRead(page, OTHER)
   await goToLoadedRead(page, STAMP)
