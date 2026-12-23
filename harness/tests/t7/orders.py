@@ -3616,7 +3616,7 @@ def check_order_screen(checks: Checks) -> None:
         pull("READ-HOLDS-IT", 1, 4)
         checks.equal(for_sale(), 2, "A SALE THE READING ALREADY HOLDS is not taken off again by its pull")
         mark(2, 5)
-        checks.equal(for_sale(), 1, "control: a hand mark after the reading still takes one off")
+        checks.equal(for_sale(), 1, "and a hand mark after the reading takes exactly one off")
         with at(6):
             capture_server.do_order_pull({"undo": True, "targets": [target(3, 1)]})
         checks.equal(for_sale(), 1, "AN UNDO gives back only a sale that still counts: this one did not")

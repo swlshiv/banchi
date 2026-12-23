@@ -3092,6 +3092,8 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
     with _case(checks, "shipped orders: a pulled copy is taken off once"), send_portal() as portal, synced_home():
         stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
         _open_order(ARTICUNO_SKU, 1, "O-PULLED", _from_press(stamp, 1), shipped)
+        with Store().write() as snapshot:  # a pull is recorded against the card's capture id
+            snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-1"
         capture_server.do_order_pull(
             {
                 "source": "TCGplayer", "number": "O-PULLED", "sku": ARTICUNO_SKU,
