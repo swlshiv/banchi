@@ -1150,10 +1150,21 @@ export function Pricing() {
 
   const reload = useCallback(() => void load(picked, hashStamp), [load, picked, hashStamp])
 
+  /* The load, and the read opened by its stamp: a stamp on the hash swaps the rows before its own load lands. */
+  const loadKey = `${landed}:${stamp ?? ''}`
+  const [arrival, setArrival] = useState<Arrival | null>(null)
+  /** Each row's group as this load filed it. Undefined until this load's arrival is taken. */
+  const groupAtLoad = arrival?.key === loadKey ? arrival.group : undefined
+  /** The same, for the re-read below, which looks after its answer is in: by then a newer load may have filed the rows. */
+  const groupAtLoadNow = useRef(groupAtLoad)
+  groupAtLoadNow.current = groupAtLoad
+
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
    *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and each live
    *  listing's suggestion (the server floors both, so a floor saved here moves them), laid on the rows held. It adds, drops
-   *  and moves no row (D313): each is drawn where the load filed it (`Arrival`). It leaves the answers, the undo stack and a
+   *  and moves no row (D313): each is drawn where the load filed it (`Arrival`), and none gains or loses its reason line, which
+   *  would move the rows under it. So a listing the load filed at the rule stays as it was until the next load, and one whose
+   *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
     /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
@@ -1167,13 +1178,18 @@ export function Pricing() {
     const readNow = new Map((fresh.live ?? []).map((one) => [one.sku, one]))
     /* A TICK PRESS MOVES NO SUGGESTION, so its read lays the tick alone. Nor do a suggestion's figures lie over a newer load. */
     const figuresRead = kind === 'other' && walk === loadWalk.current
+    const filed = groupAtLoadNow.current
     const laid = (one: LiveListing): LiveListing => {
       const now = readNow.get(one.sku)
-      if (now === undefined) return one
+      /* BY THE GROUP AT THE LOAD, not the one held now: a suggestion that one floor took away may come back with the next. */
+      if (now === undefined || filed?.get(one.sku) === 'at_rule') return one
+      /* The server's word is taken whole, so a send carries nothing for a listing it has no suggestion for. The line's words
+         hold for any write that brings this read, a send that got no answer included. */
+      const reason = now.group === 'at_rule' ? 'Nothing to change at the current floor.' : now.reason
       const next: LiveListing = {
         ...one,
         ticked: now.ticked,
-        ...(figuresRead ? { asking: now.asking, group: now.group, price: now.price, source: now.source, reason: now.reason } : {}),
+        ...(figuresRead ? { asking: now.asking, group: now.group, price: now.price, source: now.source, reason } : {}),
       }
       return (Object.keys(next) as (keyof LiveListing)[]).every((key) => next[key] === one[key]) ? one : next
     }
@@ -1248,12 +1264,12 @@ export function Pricing() {
   /** The ticks pressed on a new copy, by SKU, this visit. Absent is unticked. */
   const [ticks, setTicks] = useState<Readonly<Record<string, boolean>>>({})
   /** THE TICKS PRESSED ON A LIVE LISTING'S SUGGESTION THIS VISIT, each with the suggested price it was
-   *  pressed against and the group the row sat in. The server keeps every one (`keepTicks`) and answers
-   *  which still hold on each row (`LiveListing.ticked`, in the same group and within the send's own
-   *  drift), so this only bridges the press and the next read: it stands while the row's suggestion is
-   *  the same figure and the row is in the same group. */
+   *  pressed against, the group the row sat in and the load it was pressed on. The server keeps every one
+   *  (`keepTicks`) and answers which still hold on each row (`LiveListing.ticked`, in the same group and
+   *  within the send's own drift). A tick stands here while the row's suggestion is the same figure and the
+   *  row is in the same group. An untick also stands until the next load, whatever a saved floor does. */
   const [listedTicks, setListedTicks] = useState<
-    Readonly<Record<string, { on: boolean; price: string; group: KeptTick['group'] }>>
+    Readonly<Record<string, { on: boolean; price: string; group: KeptTick['group']; load: string }>>
   >({})
   /** SKUs whose kept tick was cleared this visit. The server dropped it, but the load-time read still
    *  says `ticked`, so such a row draws its group's start until a new press (`pressTick`) replaces it. */
@@ -1261,11 +1277,6 @@ export function Pricing() {
   /** How many tick presses are still on their way to the server. The send waits for them to land: the
    *  server exempts a past-limit suggestion only on a tick it kept (`settled` on the send card). */
   const [ticksPending, setTicksPending] = useState(0)
-  /* The load, and the read opened by its stamp: a stamp on the hash swaps the rows before its own load lands. */
-  const loadKey = `${landed}:${stamp ?? ''}`
-  const [arrival, setArrival] = useState<Arrival | null>(null)
-  /** Each row's group as this load filed it. Undefined until this load's arrival is taken. */
-  const groupAtLoad = arrival?.key === loadKey ? arrival.group : undefined
 
   /** A live listing's suggestion is ticked by the owner's press, else by the server's kept tick, else by
    *  its group's own start. It starts ticked only when it is suggested now and was at the load: one that a
@@ -1274,13 +1285,14 @@ export function Pricing() {
     (sku: string): boolean => {
       const one = listed.get(sku)
       const pressed = listedTicks[sku]
+      if (pressed !== undefined && !pressed.on && pressed.load === loadKey) return false
       if (pressed !== undefined && pressed.group === one?.group && centsOf(pressed.price) === centsOf(one?.price ?? ''))
         return pressed.on
       const start = one !== undefined && one.group === 'suggested' && (groupAtLoad?.get(sku) ?? one.group) === 'suggested'
       if (listedDropped.has(sku)) return start
       return one?.ticked ?? start
     },
-    [listed, listedTicks, listedDropped, groupAtLoad],
+    [listed, listedTicks, listedDropped, groupAtLoad, loadKey],
   )
   const listedTypedNow = useRef(listedTyped)
   useEffect(() => {
@@ -1292,7 +1304,7 @@ export function Pricing() {
       const price = one?.price
       const group = one?.group
       if (price === null || price === undefined || group === undefined || group === 'at_rule') return
-      setListedTicks((held) => ({ ...held, [sku]: { on, price, group } }))
+      setListedTicks((held) => ({ ...held, [sku]: { on, price, group, load: loadKey } }))
       setListedDropped((held) => {
         if (!held.has(sku)) return held
         const next = new Set(held)
@@ -1325,7 +1337,7 @@ export function Pricing() {
         })
         .finally(() => setTicksPending((n) => n - 1))
     },
-    [listed],
+    [listed, loadKey],
   )
   const doc = useMemo(() => corpusAsDoc(book, run), [book, run])
 
@@ -2559,6 +2571,34 @@ export function Pricing() {
     setHoldFor(sku.sku)
   }, [])
 
+  /* WHAT THE NEXT SEND DOES WITH A ROW JUST RELEASED, by the rules the send goes by. `restored` is the answer the release
+     puts back. A live listing takes none: its field opens on the server's word. */
+  const releasedSays = useCallback(
+    (row: PricingSku, restored: unknown): string => {
+      const goes = 'It goes out with the next send.'
+      const waits = 'It is no longer held. Tick it to send it.'
+      const stays = 'It is no longer held. It is not in the next send.'
+      const typed = typeof restored === 'string'
+      /* A READ OPENED BY ITS STAMP sends only a typed price that differs from the live one, and none once it is stale (`pushable`). */
+      if (readView) return !readStale && source.locked(row.sku) === null && typed && centsOf(restored) !== centsOf(askingOf.get(row.sku)) ? goes : stays
+      const one = listed.get(row.sku)
+      if (one !== undefined) {
+        if (one.source !== 'Suggested' || one.price === null) return 'It is no longer held. Its live price stays unless you type a new one.'
+        return tickedOf(row.sku) ? goes : waits
+      }
+      const share = rowShare(row, restored)
+      if (share.needsPrice) return 'It needs a price before it can go out.'
+      if (!typed && canTick(row) && ticks[row.sku] !== true) return waits
+      const asked = askedByHand(row.sku)
+      if (Math.min(asked ?? share.ready, share.ready) > 0) return goes
+      /* NO COPY GOES, so only a typed price that moves the live copies does (`priceChanges`). */
+      const now = liveOf(row)
+      const reprices = typed && (row.at_cap || asked === 0) && now.copies > 0 && (now.price === null || Number(restored) !== Number(now.price))
+      return reprices ? goes : stays
+    },
+    [readView, readStale, source, askingOf, listed, tickedOf, canTick, ticks, askedByHand],
+  )
+
   const toggleHold = useCallback(
     (sku: PricingSku) => {
       /* THE ROW'S OWN ANSWER, read the way the row is drawn (`answerFor`), so a hold stored as
@@ -2577,9 +2617,8 @@ export function Pricing() {
         toast({
           kind: 'receipt',
           title: `Released ${sku.name}`,
-          /* THE TOAST SAYS WHAT THE NEXT SEND WILL DO. A row left with no answer and no market
-           * price is left out of a send until it has a price. */
-          body: empty && sku.bucket === 'no_market_data' ? 'It needs a price before it can go out.' : 'It goes out with the next send.',
+          /* THE TOAST SAYS WHAT THE NEXT SEND WILL DO (`releasedSays`). */
+          body: releasedSays(sku, empty ? undefined : prior.value),
           ttlMs: 8000,
           action: { label: 'Undo', kbd: 'U', onPress: () => undoByIdRef.current(id) },
         })
@@ -2587,7 +2626,7 @@ export function Pricing() {
       }
       openHold(sku)
     },
-    [answerFor, write, writeMany, openHold],
+    [answerFor, write, writeMany, openHold, releasedSays],
   )
 
   /* COPIES THE OWNER REMOVED FROM TCGPLAYER BY HAND (D273, R-S4). Unhold puts them back on the
@@ -4109,7 +4148,8 @@ function PricingRow({
       </div>
 
       {/* WHY THE SERVER SUGGESTS THIS PRICE, in its own words (D59): the row's second line, under the name
-          and the figures, so it reads on one line. A row has a live listing's reason or a new copy's, never both. */}
+          and the figures, so it reads on one line. A row has a live listing's reason or a new copy's, never both.
+          One sentence is the screen's own: a suggestion that a re-read took away says so in the line it had (`rereadTicks`). */}
       {listed === undefined || listed.reason === '' ? null : (
         <span className="pricing-reason" data-tone={listed.tone}>
           {listed.reason}
