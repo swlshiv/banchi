@@ -663,7 +663,13 @@ export function Home() {
       /* THE HEADLINE IS THE COUNT THE NOTE LEADS WITH (B10): with no run owing a price the note
          names the ready copies, so the figure is that count. */
       figure:
-        runsToPrice === null ? '—' : runsToPrice === 0 && readyCopies !== null && readyCopies > 0 ? readyCopies.toLocaleString() : String(runsToPrice),
+        runsToPrice === null
+          ? '—'
+          : runsToPrice === 0 && readyCopies !== null && readyCopies > 0
+            ? readyCopies.toLocaleString()
+            : runsToPrice === 0 && waitingCopies > 0
+              ? waitingCopies.toLocaleString()
+              : String(runsToPrice),
       note:
         runsToPrice === null
           ? pricing.state === 'failed'

@@ -2342,7 +2342,7 @@ export function Pricing() {
         )
         for (const row of copyRows) {
           const input = inputs.current.get(row.sku)
-          if (input && answerFor(row) === undefined && row.bucket !== 'sub_threshold') {
+          if (input && priceAnswer(row) === undefined && row.bucket !== 'sub_threshold') {
             const next = row.presets[key] ?? ''
             if (input.value !== next) {
               input.value = next
@@ -2407,7 +2407,7 @@ export function Pricing() {
         },
       })
     },
-    [rows, copyRows, table, answerFor, source, book, recordUndo],
+    [rows, copyRows, table, answerFor, priceAnswer, source, book, recordUndo],
   )
 
   /** The live rows a floor press would move: under the line, and nobody answered them. */
@@ -2566,7 +2566,7 @@ export function Pricing() {
       )
       setBook((current) => (current === null ? current : { ...current, policy: { ...current.policy, rule, basis: draft.basis } }))
       for (const row of copyRows) {
-        if (row.bucket === 'sub_threshold' || answerFor(row) !== undefined) continue
+        if (row.bucket === 'sub_threshold' || priceAnswer(row) !== undefined) continue
         const input = inputs.current.get(row.sku)
         if (!input || input.value === '') continue
         input.value = ''
@@ -2574,7 +2574,7 @@ export function Pricing() {
       }
       setNote(null)
     },
-    [doc, copyRows, answerFor, book, recordUndo],
+    [doc, copyRows, priceAnswer, book, recordUndo],
   )
 
   /** Reverses one entry, whichever kind it is — shared by `undoLast` (`U`, the toolbar) and
@@ -2606,7 +2606,7 @@ export function Pricing() {
         const was = PRESETS.find((p) => p.rule === top.before.rule && p.basis === top.before.basis)
         for (const row of copyRows) {
           const input = inputs.current.get(row.sku)
-          if (!input || answerFor(row) !== undefined || row.bucket === 'sub_threshold') continue
+          if (!input || priceAnswer(row) !== undefined || row.bucket === 'sub_threshold') continue
           const next = was === undefined ? '' : (row.presets[was.key] ?? '')
           if (input.value !== next) {
             input.value = next
@@ -2655,7 +2655,7 @@ export function Pricing() {
         touched.current.delete(w.sku)
       }
     },
-    [rows, copyRows, suggestionFor, answerFor, listed, backed],
+    [rows, copyRows, suggestionFor, priceAnswer, listed, backed],
   )
 
   /* THE NEWEST, AND ONLY THE NEWEST (`U` and the toolbar's own Undo): `docs/specs/undo.md`
@@ -2692,14 +2692,14 @@ export function Pricing() {
     for (const row of copyRows) {
       if (row.bucket !== 'sub_threshold') continue
       if (touched.current.has(row.sku)) continue
-      const standing = answerFor(row)
+      const standing = priceAnswer(row)
       if (typeof standing === 'string' || isWithheld(standing)) continue
       const input = inputs.current.get(row.sku)
       if (!input || input.value === cut) continue
       input.value = cut
       flash(input)
     }
-  }, [cut, copyRows, answerFor, source])
+  }, [cut, copyRows, priceAnswer, source])
 
   const openHold = useCallback((sku: PricingSku) => {
     holdAnchor.current = holdButtons.current.get(sku.sku) ?? null

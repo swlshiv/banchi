@@ -65,7 +65,7 @@ The sizes are 1440 and 820. The repo's device list answered unknown.
    `SuggestionNotes`: the sentence, then "Show Every Price" at the end of the same row. With nothing
    to move it says "This press changes no live price." With prices to move it says "Live prices this
    press changes." A new copy's first price is not a change. The loading bar holds its room, empty.
-   Departs from: `app/src/SendCard.tsx` `MovesList`, which draws nothing below two different prices.
+   Departs from: the live-copy list `app/src/SendCard.tsx` drew, which showed nothing below two different prices. `PricesList` takes its place.
    Gain: no tick ever adds or removes a line. With prices moving, the bar is 18px shorter than today
    at 1440 and the same height at 820. Loss: with nothing moving, the bar is 56px taller at 1440 and
    58px at 820. Pick: always there.
@@ -75,8 +75,8 @@ The sizes are 1440 and 820. The repo's device list answered unknown.
    new copies move its live ones, with its live copy count, as today. The two heading counts are the
    button's two counts. A listing on the wire carries no copy count, so a price change shows none.
    The list floats over the rows in today's scroll box.
-   Departs from: `MovesList`, which lists the live copies only, and D273's "Moves to more than one
-   price are listed card by card", which this widens to every price change. No grant is needed: the
+   Departs from: that list, which held the live copies only, and D273's rule for moves to more than one
+   price, which this widens to every price change. No grant is needed: the
    lane's brief asks for this open list and puts no question to the owner, and D273's rule for live
    copies stays as it is.
    Gain: he can read every price before the press. Loss: about 340 lines is a long scroll. Pick: one
