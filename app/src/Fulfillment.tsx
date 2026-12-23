@@ -614,8 +614,8 @@ export function Fulfillment() {
    *  plain, as though nothing had changed. Cleared when another card opens. */
   const [notNeededKey, setNotNeededKey] = useState<string | null>(null)
   /* THE ONE LIST (finding #1): the newest open receipt is the sheet's, and every
-     other sale is a "Pulled today" row below — no second, parallel `done` array that the sheet's
-     Undo never reached. */
+     other sale is a "Pulled today" row below, a card somebody else sold excepted — no second, parallel
+     `done` array that the sheet's Undo never reached. */
   const [sales, setSales] = useState<Sale[]>([])
   /** Copies sold here, so search results fetched before the sale drop them too. */
   const [soldHere, setSoldHere] = useState<string[]>([])
@@ -875,7 +875,11 @@ export function Fulfillment() {
   }, [results, soldSet])
 
   const remember = useCallback((sale: Sale) => {
-    setSales((held) => [sale, ...held.filter((standing) => standing.card.key !== sale.card.key)])
+    /* An "Already sold." receipt goes for good under a newer one: it has no row to wait in. */
+    setSales((held) => [
+      sale,
+      ...held.filter((standing) => standing.card.key !== sale.card.key && standing.elsewhere !== true),
+    ])
   }, [])
 
   const openCard = useCallback((card: Sellable) => {
@@ -1012,8 +1016,8 @@ export function Fulfillment() {
     [backOnHand],
   )
 
-  /* A PRESS OF U, OR OF AN UNDO. It targets the card its own control names (U: the newest standing receipt, read when it is
-     pressed). When a write is out it waits behind that write and says so at once, on that card's own Undo (D329). One Undo
+  /* A PRESS OF U, OR OF AN UNDO. It targets the card its own control names (U: the sheet's sale where it has an Undo, else
+     the newest sale that has one, read when it is pressed). When a write is out it waits behind that write and says so at once, on that card's own Undo (D329). One Undo
      waits at a time, and an Undo pressed on the card whose undo is out sends nothing. The X on a receipt does not cancel
      it: the press was taken, and the card is what the undo needs. */
   const doUndo = useCallback(
