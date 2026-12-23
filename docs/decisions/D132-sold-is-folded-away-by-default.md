@@ -22,7 +22,7 @@ Each screen answers to the person walking the boxes, not to the store's own keys
 
    **`CardLocations` rule 1 is amended.** It read "none is dropped for being far away, sold or spoken for". Sold is now the exception, on the owner's word. The comment says so.
 
-2. **The address leads with the box's NAME.** `PositionLabel` takes `boxName`. The first path part's VALUE becomes the name (`BOX WB1 R1`), and the index moves into the note beside it (`Box 3`). The location card's corner used to say the name. It now says `Box 3`, and only when there is a name. An unnamed box already reads `BOX 3` in the address. The copies rows do the same (`boxName` in place of `boxNote`), on the owner's answer that the two panels should agree. **The server string is still never edited.** `aria-label` carries it verbatim. Every spec asserts that property. It is why this is a rendering and not a write.
+2. **The address leads with the box name, with no box number** (D259, a box is shown only by its name). `PositionLabel` takes `boxName` as the box part's value. The copies rows do the same. **The server string is never edited.** `aria-label` speaks it as a sentence (`app/src/position.ts` `sayPlace`), past tense once departed.
 
 3. **The rail draws no box numbers and is ordered by the hand.** `.browse-boxcell-num` is gone. The name column already falls back to `Box N` for an unnamed box. Every cell's accessible name still says `Box N`, so nothing is lost to a screen reader or a locator. Boxes sort by **when this browser last opened them**, newest first. Then by **cards on hand**, most first. That is `on_hand`, not `cards`, because a box full of sold records is not a box worth reaching for. Then by number, the last thing the owner thinks in. The collapsed rail's 36px tiles draw the first word of the name, four characters at most, and the number only where there is no name.
 
@@ -35,18 +35,15 @@ Each screen answers to the person walking the boxes, not to the store's own keys
 ### What is recorded rather than re-litigated
 
 **`LocationCard` existed in `Inventory.tsx` while this was built. D119 says it was deleted.** An earlier version of this entry said it stayed, because the owner was using it. That was wrong. The owner's screenshot showed it only because commit `9439765` had put it back by accident. Nobody had asked for it back. The owner's ruling in D119 stood the whole time.
-The deletion is re-applied, and D119 is amended with the account (its final section). What this entry changed on the card survives on the copies row the walk stands on. That is the corner saying `Box 3`, and the address leading with the name. D119 says the address is drawn there.
+The deletion is re-applied, and D119 is amended with the account (its final section). What this entry changed on the card survives on the copies row the walk stands on. That is the address leading with the name. D119 says the address is drawn there.
 
-### Amendment: a search lands on the fullest section, and the index is said once
+### Amendment: a search lands on the fullest section
 
-**Three corrections, each on the owner's word.**
+**Two corrections, each on the owner's word.**
 
 **A search never lands on a sold copy.** The owner's screenshot showed a search returning a sold listing as the front runner, while copies were in stock. The walk kept the box it was on, because that box had a match: the sold one. It landed on the only row it had, and the live copies sat in the next box. Under a query, a box now counts only if one of its matches is still on hand.
 
 **The order is the largest quantity of the answer, by section.** The owner confirmed the rule: the largest quantity of whatever was searched, by section, is the order. The copies list groups by box and section. It draws the section holding the most live copies first. Within a section, the server's card order holds. Under a query, the rail ranks a box by its **fullest section**, not by its total. Three in one section outranks one-plus-two across two. So the rail, the list and the landing agree. A fresh answer moves the walk to the first live row of that section, in that box. A rail press under the same query lands in that box's fullest section. A copy sold from this screen still counts for its section while its receipt stands, so the press moves no row (D313). With nothing live anywhere, the older rules stand.
-
-**The index is said once on the location card.** `BOX WB1 R2  Box 4` beside a corner that also said `Box 4` stated the same fact twice. `PositionLabel`'s `indexNote` was off there. The copies rows have no corner and keep the note.
-D119's re-application overtook this the same day. The location card is deleted again. So there is no corner and no second saying of it. Every row keeps the note. `indexNote` is gone with its only caller.
 
 ### What is not built
 
