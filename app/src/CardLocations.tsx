@@ -6,7 +6,7 @@ import { isDeparted, placeSentence, previewUrl } from './server'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
-import { placePartsOf, sayPlace, sectionCountOf, type Persona } from './position'
+import { placePartsOf, sayPlace, sectionCountOf, type Persona, placeWithoutCardOf } from './position'
 import { collectorNumber } from './cardNumber'
 import { Icon, IconButton, Pill, type Busy, type LogoVariant } from './kit'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
@@ -107,12 +107,15 @@ function RowIdentity({
   sectionName,
   departed,
   sectionTotal,
+  noNumber = false,
 }: {
   label: string
   boxName: string | null
   sectionName: string | null
   departed: boolean
   sectionTotal: number | null
+  /** The figure is drawn as a dash: the number this copy stood at belongs to the next card now. */
+  noNumber?: boolean
 }): ReactNode {
   const parts = placePartsOf(label)
   if (parts === null) {
@@ -122,10 +125,11 @@ function RowIdentity({
     return <span className="card-locations-identity is-unparsed">{label}</span>
   }
 
-  const gone = departed || parts.card === null
+  const gone = departed || noNumber || parts.card === null
   const named = boxName !== null && boxName.trim() !== '' ? boxName.trim() : parts.box
   const sectioned = sectionName !== null && sectionName.trim() !== '' ? sectionName.trim() : null
-  const aria = gone ? `Was at ${sayPlace(label)}` : sayPlace(label)
+  const said = noNumber ? placeWithoutCardOf(label) : sayPlace(label)
+  const aria = gone ? `Was at ${said}` : said
 
   return (
     <span className="card-locations-identity" role="group" aria-label={aria} data-departed={gone ? 'true' : undefined}>
@@ -138,8 +142,8 @@ function RowIdentity({
       )}
       {parts.card === null ? null : (
         <span className="card-locations-identity-fact card-locations-identity-card">
-          Card <b className="card-locations-identity-num">{parts.card}</b>
-          {departed || sectionTotal === null ? null : ` of ${sectionTotal}`}
+          Card <b className="card-locations-identity-num">{noNumber ? '—' : parts.card}</b>
+          {departed || noNumber || sectionTotal === null ? null : ` of ${sectionTotal}`}
         </span>
       )}
     </span>
@@ -177,6 +181,10 @@ export type CardLocationsProps = {
 
   /** Copies the caller has already sold and is holding a receipt for. An optimistic overlay. */
   soldKeys: ReadonlySet<string>
+
+  /** A copy in `soldKeys` draws a dash for its card number, where the caller's other rows now count without it (the
+   *  Orders walk). Owner skin only. Without it a sold copy keeps the number it was drawn with. */
+  soldLosesNumber?: boolean
 
   /** Each box's own divider layout, keyed by `Place.box` — handed to every `PositionBar`.
    *  A map per box and never one array, because a search group is not a box. Optional; the
@@ -678,6 +686,7 @@ function OwnerRows({
   hideSold = false,
   frozen = RANK_IS_CURRENT,
   preserveOrder = false,
+  soldLosesNumber = false,
   mark,
   glint = false,
   className,
@@ -814,6 +823,7 @@ function OwnerRows({
                           sectionName={copy.place.section_name ?? null}
                           departed={departed}
                           sectionTotal={sectionCountOf(copy.place)?.of ?? null}
+                          noNumber={soldLosesNumber && soldKeys.has(copy.key)}
                         />
                       ) : (
                         <button
@@ -828,6 +838,7 @@ function OwnerRows({
                             sectionName={copy.place.section_name ?? null}
                             departed={departed}
                             sectionTotal={sectionCountOf(copy.place)?.of ?? null}
+                            noNumber={soldLosesNumber && soldKeys.has(copy.key)}
                           />
                           <Icon name="arrowUpRight" size={14} className="card-locations-goto-icon" />
                         </button>

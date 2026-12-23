@@ -24,6 +24,10 @@ type Line = {
   out: Entry | null
   /** Writes not yet answered: those waiting and the one out. */
   unanswered: number
+  /** Writes sent and answered since the page loaded: a read compares it to see whether one landed while it was out. */
+  answered: number
+  /** Whoever waits for the line to hold no unanswered write. */
+  readonly idle: (() => void)[]
 }
 
 /** The line a caller that names no screen gets. */
@@ -35,10 +39,14 @@ const entries = new WeakMap<LineJob, Entry>()
 function lineOf(screen: string): Line {
   let line = lines.get(screen)
   if (line === undefined) {
-    line = { waiting: [], draining: false, out: null, unanswered: 0 }
+    line = { waiting: [], draining: false, out: null, unanswered: 0, answered: 0, idle: [] }
     lines.set(screen, line)
   }
   return line
+}
+
+function wakeIdle(line: Line): void {
+  if (line.unanswered === 0) for (const wake of line.idle.splice(0)) wake()
 }
 
 /** THE LINE'S ONE WORKER. The first write starts in the press's own turn, so a screen that guards on "a write is out"
@@ -60,7 +68,9 @@ function pump(line: Line): void {
           entry.state = 'over'
           line.out = null
           line.unanswered -= 1
+          line.answered += 1
           entry.resolve()
+          wakeIdle(line)
         }
         /* The next write goes out a turn later, so whoever awaits this write's `done` sees it answered, and the count down by one, before the next write is sent. */
         if (line.waiting.length > 0) await new Promise<void>((next) => setTimeout(next, 0))
@@ -99,12 +109,24 @@ export function cancel(job: LineJob): boolean {
   entry.state = 'over'
   entry.line.unanswered -= 1
   entry.resolve()
+  wakeIdle(entry.line)
   return true
 }
 
 /** The writes of one screen's line not yet answered, waiting or out. */
 export function writesInLine(screen: string = SHARED): number {
   return lines.get(screen)?.unanswered ?? 0
+}
+
+/** The writes of one screen's line sent and answered so far. A cancelled write was never sent, so it is not counted. */
+export function writesAnswered(screen: string = SHARED): number {
+  return lines.get(screen)?.answered ?? 0
+}
+
+/** Settles once one screen's line holds no unanswered write: at once when it holds none now. */
+export function lineDrained(screen: string = SHARED): Promise<void> {
+  const line = lineOf(screen)
+  return line.unanswered === 0 ? Promise.resolve() : new Promise((wake) => line.idle.push(wake))
 }
 
 /** What the write out on a screen's line is (the `what` it was queued with), or null when none is out. A press that must wait

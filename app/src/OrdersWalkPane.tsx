@@ -11,6 +11,11 @@
  * copy of the solver's reach, because the press and its undo act on one physical copy; the list
  * folds them by take. `here` is the solver's own flag and this file does not recompute it.
  *
+ * EVERY COPY HAS ONE PLACE, AND THE WALK HOLDS ITS STOPS (`docs/specs/order-walk-plan.md` §8). The held plan's
+ * copies carry the newest place a sale, an undo or a re-read answered, and the list, the section title, the pane and
+ * the buttons all read it there. While the same buyers are walked, a re-read keeps the stops and copies and takes
+ * their places and owed figures (`holdWalk`); it takes a new plan only when the held copies cannot cover what is owed.
+ *
  * THE CARD PANE MOVED OUT (D304, lane A3): what
  * used to be `WalkCardPane` here is now `Orders.tsx`'s own use of `CardHero.tsx:CardPane` and
  * `CardLocations.tsx:CardLocations`, reused whole rather than forked — the walk-only pane and
@@ -21,12 +26,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
 import { dismissToast, toast } from './kit/toast'
-import { sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
+import { placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel } from './orderView'
 import { SectionTitle } from './SectionTitle'
-import { cancel, queueWrite, sayQueued, writesInLine, type LineJob } from './writeLine'
+import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
-import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSale, walkPlan } from './server'
+import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, getInventoryCopies, photoUrl, unconfirmedSale, walkPlan } from './server'
 import type { Failure } from './server'
 import type {
   InventoryCard,
@@ -129,13 +134,18 @@ function soldAgainstOf(take: WalkPlanTake, soldKeys: ReadonlySet<string>, homedK
  *  but it's not intuitive to use so much verbiage").
  *
  *  A SHIPPED ORDER IS NEVER SHORT (D63): `shippedBySku` is its share of `owedBySku`, walked and
- *  picked like the rest but left out of `short`. */
+ *  picked like the rest but left out of `short`.
+ *
+ *  `soldKeys` ARE THE COPIES NO LONGER THERE, `pickedKeys` THE ONES THE WALK SOLD. A copy another screen took is in the
+ *  first only; `waived` says how many of those this line no longer wants (`holdWalk`). */
 export function pickFigureOf(
   take: WalkPlanTake,
   owedBySku: ReadonlyMap<string, number>,
   soldKeys: ReadonlySet<string> = NO_SOLD,
   homedKeys: ReadonlySet<string> = NO_SOLD,
   shippedBySku: ReadonlyMap<string, number> = NO_SHIPPED,
+  pickedKeys: ReadonlySet<string> = soldKeys,
+  waived = 0,
 ): { readonly of: number; readonly short: number; readonly total: number; readonly here: number; readonly done: boolean } {
   /* A SOLD COPY IS NOT STILL TO PICK AND NOT ON HAND: `groupOf` keeps every take copy (the rows draw sold ones), so a
      caller that holds the walk's `soldKeys` passes them and this nets them out of every figure below. With none passed
@@ -145,7 +155,7 @@ export function pickFigureOf(
   /* A COPY SOLD AT ANOTHER STOP IS THAT STOP'S PICK, NOT THIS ONE'S: a take lists every on-hand copy (D212) and `wanted`
      is what this stop is to supply. Counts against it: a copy this stop reaches (`here`), or a spare no stop reaches
      (`homedKeys` holds every copy some stop reaches), which a take may sell. */
-  const soldHere = soldAgainstOf(take, soldKeys, homedKeys)
+  const soldHere = soldAgainstOf(take, pickedKeys, homedKeys) + waived
   const wantedLeft = Math.max(0, take.wanted - soldHere)
   const owed = Math.max(wantedLeft, owedBySku.get(take.sku) ?? wantedLeft)
   const of = Math.min(owed, onHand)
@@ -156,13 +166,14 @@ export function pickFigureOf(
      hand-built take reached that, but the figure must hold for any take.
      `here` is how many of it this stop holds, so the chip can say a copy waits at another stop. */
   const here = Math.min(wantedLeft, unsold.filter((copy) => copy.here).length, of)
-  /* `done`: every copy this take wanted has been sold this walk, so nothing is left to pick for it. `owedBySku` is the
-     server's figure and lags the walk's own sales until the orders re-read, so it must not read as "short" here. */
-  const done = take.wanted > 0 && wantedLeft === 0
+  /* `done`: nothing is left to pick for this take, by the walk's own sales or because it is no longer wanted. `owedBySku`
+     is the server's figure and lags the walk's own sales until the orders re-read, so it must not read as "short" here. */
+  const done = wantedLeft === 0
   return { of, short: Math.max(0, owed - (shippedBySku.get(take.sku) ?? 0) - onHand), total: of, here, done }
 }
 
 const NO_SOLD: ReadonlySet<string> = new Set()
+const NO_WAIVED: ReadonlyMap<string, number> = new Map()
 const NO_SHIPPED: ReadonlyMap<string, number> = new Map()
 
 /** EVERY FIGURE A TAKE'S PICK CHIP CAN SHOW AS THE WALK SELLS ITS COPIES (D313). A sale removes one copy from the take's
@@ -274,14 +285,15 @@ function rowsOf(plan: WalkPlan | null): WalkRow[] {
  *  it read `#${place.card}`, the number WITHIN THE SECTION (`pipeline/join.py:Position.card`);
  *  `span` is `section_start`/`section_end`, counted across the whole box. `#54–#93` over a row
  *  reading `#37` is two rulers on one screen, the defect `sectionCountOf` already fixed on
- *  `#/inventory`. `place` is the section's first row's copy — a `here` copy, so it stands in
- *  this stop's box and section. */
-function stopTitle(stop: WalkPlanStop, place: Place): SectionTitleParts {
+ *  `#/inventory`. `place` is that of the section's first copy still there — a `here` copy, so it
+ *  stands in this stop's box and section. Null where every copy of the section has left, and the
+ *  title then says no count. */
+function stopTitle(stop: WalkPlanStop, place: Place | null): SectionTitleParts {
   if (stop.pooled) return { head: `Pooled: ${stop.game_display ?? 'cards'}`, count: null }
   const box = stop.box_name ?? ''
   if (stop.section === null) return { head: box, count: null }
   const named = stop.section_name ? `Section ${stop.section}: ${stop.section_name}` : `Section ${stop.section}`
-  return { head: box ? `${box}, ${named}` : named, count: sectionCountWords(sectionCountOf(place)) }
+  return { head: box ? `${box}, ${named}` : named, count: place === null ? null : sectionCountWords(sectionCountOf(place)) }
 }
 
 export type WalkSection = { readonly key: string; readonly title: string; readonly parts: SectionTitleParts; readonly rows: readonly WalkRow[] }
@@ -289,21 +301,21 @@ export type WalkSection = { readonly key: string; readonly title: string; readon
 /** Run-length over the flat rows, the same trick `BoxBrowse.tsx:sectionsOf` uses, keyed by the
  *  stop rather than by a title string so a re-plan cannot merge two stops that only happen to
  *  print the same words. */
-function sectionsOf(plan: WalkPlan | null, rows: readonly WalkRow[]): WalkSection[] {
+function sectionsOf(plan: WalkPlan | null, rows: readonly WalkRow[], soldKeys: ReadonlySet<string>): WalkSection[] {
   if (plan === null) return []
   const stopByKey = new Map(plan.stops.map((stop) => [stop.key, stop] as const))
-  const out: WalkSection[] = []
+  const runs: { readonly key: string; readonly rows: WalkRow[] }[] = []
   for (const row of rows) {
-    const open = out[out.length - 1]
-    if (open !== undefined && open.key === row.stopKey) {
-      ;(open.rows as WalkRow[]).push(row)
-      continue
-    }
-    const stop = stopByKey.get(row.stopKey)
-    const parts: SectionTitleParts = stop === undefined ? { head: row.stopKey, count: null } : stopTitle(stop, row.copy.place)
-    out.push({ key: row.stopKey, title: sectionTitleText(parts), parts, rows: [row] })
+    const open = runs[runs.length - 1]
+    if (open !== undefined && open.key === row.stopKey) open.rows.push(row)
+    else runs.push({ key: row.stopKey, rows: [row] })
   }
-  return out
+  return runs.map((run) => {
+    const stop = stopByKey.get(run.key)
+    const there = run.rows.find((row) => !soldKeys.has(row.copy.key))
+    const parts: SectionTitleParts = stop === undefined ? { head: run.key, count: null } : stopTitle(stop, there?.copy.place ?? null)
+    return { key: run.key, title: sectionTitleText(parts), parts, rows: run.rows }
+  })
 }
 
 /** `Inventory.tsx`'s own `loneGroup` and the old `TakeBlock`'s `group`, restated: a
@@ -313,12 +325,12 @@ function sectionsOf(plan: WalkPlan | null, rows: readonly WalkRow[]): WalkSectio
  *  drawn with `preserveOrder` below so `CardLocations` never re-sorts it either. `on_hand`
  *  stays the take's TRUE store-wide count regardless of which subset `copies` draws, because a
  *  line's own group still answers "how many are there", not "how many are here".
- *  `facts` OVERLAYS A COPY'S REFRESHED PLACE (D58's renumbering after a sale elsewhere in the
- *  same box) — the same map both callers share, off the one hook. */
+ *  A COPY IN `soldKeys` IS DRAWN AS A DEPARTED ONE (D259): no card number and no mark on its ruler, since
+ *  the number it stood at is the next card's now. */
 function groupOf(
   take: WalkPlanTake,
   copies: readonly WalkPlanCopy[],
-  facts: ReadonlyMap<string, Place>,
+  soldKeys: ReadonlySet<string>,
   cards: ReadonlyMap<string, InventoryCard>,
 ): SearchGroup {
   return {
@@ -339,8 +351,7 @@ function groupOf(
     // NEVER READ HERE. A synthesised group, one take and never ranked against another.
     rank: 0,
     copies: copies.map((copy): SearchCopy => {
-      const fresh = facts.get(copy.key)
-      const place = fresh ?? copy.place
+      const place = soldKeys.has(copy.key) ? { ...copy.place, slot: null, card: null, fraction: null } : copy.place
       /* THE WALK PLAN'S PLACES CARRY NO NEIGHBOURS, ON PURPOSE (`capture_server.py`'s pick
          constructor answers null for them). The inventory read `Orders.tsx` already holds does, so
          the row draws the same neighbour line Inventory's does: borrowed from the card at this
@@ -562,7 +573,9 @@ async function runUndo(job: Extract<LineWrite, { kind: 'undo' }>): Promise<void>
   setLineBusy(sale.copyKey)
   let outcome: WalkUndoOutcome
   try {
-    outcome = await sale.onUndo(sale.target, sale.place, sale.name, sale.refresh(), sale.rowPlace() ?? sale.place)
+    /* The card coming back is asked about too: its number may have moved since it was sold. */
+    const refresh = [...sale.refresh(), { box: sale.target.box, index: sale.target.index }]
+    outcome = await sale.onUndo(sale.target, sale.place, sale.name, refresh, sale.rowPlace() ?? sale.place)
   } catch {
     outcome = { ok: false }
   }
@@ -757,10 +770,184 @@ function unansweredOf(receipts: ReadonlyMap<string, Receipt>, sku: string): Map<
   return out
 }
 
+/* -------------------------------------------------------------------------------- the held walk */
+
+/** A plan as the walk holds it. `gone` names the copies another screen took off the shelf: their rows stay, marked.
+ *  `waived` counts, per pick line, how many of those the line no longer wants. */
+type HeldPlan = {
+  readonly plan: WalkPlan
+  readonly gone: ReadonlySet<string>
+  readonly waived: ReadonlyMap<string, number>
+}
+
+/** For the SKUs a re-read no longer names: the card ids the store still has on hand. */
+type OnHand = { readonly skus: ReadonlySet<string>; readonly ids: ReadonlySet<string> }
+
+/** A copy's card id (D172), which follows the card when a removal slides its key. */
+const copyIdOf = (copy: WalkPlanCopy): string => copy.cid ?? copy.key
+
+const takesOf = (plan: WalkPlan): WalkPlanTake[] => plan.stops.flatMap((stop) => stop.takes)
+
+/** `plan` with `change` applied to every copy of every take: the same object when nothing changes. */
+function withCopies(plan: WalkPlan, change: (copy: WalkPlanCopy) => WalkPlanCopy): WalkPlan {
+  let changed = false
+  const stops = plan.stops.map((stop) => ({
+    ...stop,
+    takes: stop.takes.map((take) => ({
+      ...take,
+      copies: take.copies.map((copy) => {
+        const next = change(copy)
+        if (next !== copy) changed = true
+        return next
+      }),
+    })),
+  }))
+  return changed ? { ...plan, stops } : plan
+}
+
+/** Which card each key belongs to, off the held copies and the walk's receipts. */
+function keyOwners(held: WalkPlan, receipts: ReadonlyMap<string, Receipt>): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const [key, receipt] of receipts) out.set(key, receipt.target.cid)
+  for (const take of takesOf(held)) for (const copy of take.copies) out.set(copy.key, copyIdOf(copy))
+  return out
+}
+
+/** The copy's own key, unless another card holds it: a card that slid onto a sold card's position must not draw as sold. */
+const freeKey = (copy: WalkPlanCopy, owners: ReadonlyMap<string, string>): string =>
+  (owners.get(copy.key) ?? copyIdOf(copy)) === copyIdOf(copy) ? copy.key : `${copy.key}:${copyIdOf(copy)}`
+
+/** A new plan for the same buyers, with each card the walk already held keeping the key it held it under. */
+function keepingKeys(answer: WalkPlan, held: WalkPlan, receipts: ReadonlyMap<string, Receipt>): WalkPlan {
+  const owners = keyOwners(held, receipts)
+  const heldKey = new Map(takesOf(held).flatMap((take) => take.copies.map((copy) => [copyIdOf(copy), copy.key] as const)))
+  return withCopies(answer, (copy) => {
+    const key = heldKey.get(copyIdOf(copy)) ?? freeKey(copy, owners)
+    return key === copy.key ? copy : { ...copy, key }
+  })
+}
+
+/** The SKUs the walk holds that the answer says nothing about: nothing owes them, so it lists no copy of them. */
+function unnamedSkus(held: WalkPlan, answer: WalkPlan): string[] {
+  const named = new Set([...takesOf(answer).map((take) => take.sku), ...answer.shortfall.map((short) => short.sku)])
+  return [...new Set(takesOf(held).map((take) => take.sku))].filter((sku) => !named.has(sku))
+}
+
+/** The receipts whose card the store has on hand again: the sale was taken back on another screen. */
+function reversedSales(receipts: ReadonlyMap<string, Receipt>, answer: WalkPlan, onHand: OnHand | null): string[] {
+  const there = new Set(takesOf(answer).flatMap((take) => take.copies.map(copyIdOf)))
+  return [...receipts].filter(([, receipt]) => there.has(receipt.target.cid) || onHand?.ids.has(receipt.target.cid) === true).map(([key]) => key)
+}
+
+/** THE HELD WALK OVER A RE-READ FOR THE SAME BUYERS: the stops, takes, copies and their order stay, and each copy takes
+ *  the place the answer gives its card. Owed and listing figures are the answer's. A copy that left elsewhere stays,
+ *  in `gone`. A line wants less by the copies that left and are no longer asked for, and another line of the card takes
+ *  on what its own stop cannot supply. Null when the held copies cannot cover what is owed, or a card is owed that the
+ *  walk does not hold: the walk then takes the new plan. `receipts` are the walk's sales that still stand. */
+function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string, Receipt>, onHand: OnHand | null): HeldPlan | null {
+  const answered = takesOf(answer)
+  const lines = held.plan.stops.flatMap((stop) => stop.takes.map((take) => ({ takeKey: rowKeyOf(stop.key, take.sku), take })))
+  const skus = new Set(lines.map((line) => line.take.sku))
+  if (answered.some((take) => !skus.has(take.sku))) return null
+
+  const fresh = new Map(answered.flatMap((take) => take.copies.map((copy) => [copyIdOf(copy), copy] as const)))
+  const listed = new Set(answered.map((take) => take.sku))
+  const emptied = new Set(answer.shortfall.filter((short) => short.on_hand === 0).map((short) => short.sku))
+  const picked = new Set(receipts.keys())
+  const homed = new Set(rowsOf(held.plan).map((row) => row.copy.key))
+
+  const gone = new Set<string>()
+  for (const { take } of lines) {
+    for (const copy of take.copies) {
+      if (picked.has(copy.key) || fresh.has(copyIdOf(copy))) continue
+      const left =
+        onHand?.skus.has(take.sku) === true
+          ? !onHand.ids.has(copyIdOf(copy))
+          : listed.has(take.sku) || emptied.has(take.sku) || held.gone.has(copy.key)
+      if (left) gone.add(copy.key)
+    }
+  }
+
+  const waived = new Map<string, number>()
+  const wanted = new Map<string, number>()
+  for (const sku of skus) {
+    let owed = answered.filter((take) => take.sku === sku).reduce((sum, take) => sum + take.wanted, 0)
+    const shares = lines
+      .filter((line) => line.take.sku === sku)
+      .map(({ takeKey, take }) => ({
+        takeKey,
+        take,
+        still: Math.max(0, take.wanted - soldAgainstOf(take, picked, homed)),
+        cap: take.copies.filter((copy) => copy.here && !picked.has(copy.key) && fresh.has(copyIdOf(copy))).length,
+        share: 0,
+      }))
+    if (owed > shares.reduce((sum, one) => sum + one.cap, 0)) return null
+    /* Each line keeps what it still wants first; what its stop cannot supply goes to a line with copies to spare. */
+    for (const one of shares) {
+      one.share = Math.min(one.still, one.cap, owed)
+      owed -= one.share
+    }
+    for (const one of shares) {
+      const more = Math.min(one.cap - one.share, owed)
+      one.share += more
+      owed -= more
+    }
+    for (const one of shares) {
+      const drop = Math.max(0, one.still - one.share)
+      const excused = Math.min(soldAgainstOf(one.take, gone, homed), drop)
+      waived.set(one.takeKey, excused)
+      wanted.set(one.takeKey, one.share > one.still ? soldAgainstOf(one.take, picked, homed) + one.share : one.take.wanted - drop + excused)
+    }
+  }
+
+  /* A card the store holds now that the walk never listed joins its takes as a spare (D93: every copy is drawn). */
+  const owners = keyOwners(held.plan, receipts)
+  const known = new Set(lines.flatMap((line) => line.take.copies.map(copyIdOf)))
+  const added = new Map<string, WalkPlanCopy[]>()
+  for (const take of answered) {
+    for (const copy of take.copies) {
+      if (known.has(copyIdOf(copy))) continue
+      known.add(copyIdOf(copy))
+      added.set(take.sku, [...(added.get(take.sku) ?? []), { ...copy, key: freeKey(copy, owners), here: false }])
+    }
+  }
+
+  const stops = held.plan.stops.map((stop) => ({
+    ...stop,
+    takes: stop.takes.map((take) => {
+      const read = answered.find((one) => one.sku === take.sku)
+      const refs = read?.for ?? answer.shortfall.find((short) => short.sku === take.sku)?.for ?? []
+      const owedBy = new Map(refs.map((ref) => [ref.key, ref.owed] as const))
+      return {
+        ...take,
+        wanted: wanted.get(rowKeyOf(stop.key, take.sku)) ?? take.wanted,
+        for: [
+          ...take.for.map((ref) => ({ ...ref, owed: owedBy.get(ref.key) ?? 0 })),
+          ...refs.filter((ref) => !take.for.some((one) => one.key === ref.key)),
+        ],
+        listed: read === undefined ? take.listed : read.listed,
+        live_as_of: read === undefined ? take.live_as_of : read.live_as_of,
+        sold_here: read === undefined ? take.sold_here : read.sold_here,
+        copies: [
+          ...take.copies.map((copy) => {
+            const now = fresh.get(copyIdOf(copy))
+            return now === undefined ? copy : { ...copy, place: now.place }
+          }),
+          ...(added.get(take.sku) ?? []),
+        ],
+      }
+    }),
+  }))
+  return { plan: { ...held.plan, shortfall: answer.shortfall, stops }, gone, waived }
+}
+
+/** Would the screen draw these two differently? */
+const heldSig = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.gone], [...held.waived]])
+
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
 /** A plan and the key set it was read for, held as one value so neither can move without the other. */
-type ReadPlan = { readonly sig: string; readonly plan: WalkPlan }
+type ReadPlan = HeldPlan & { readonly sig: string }
 
 /** THE WALK, OVER THE UNION `#/orders`' rail hands it — the selected order plus every ticked
  *  one, re-solved every time that set changes (§13: "each tick re-plans"). There is no frozen
@@ -822,14 +1009,60 @@ export function useOrderWalk({
     for (const id of notReady.current.splice(0)) dismissToast(id)
   }, [settledSig, keysSig])
 
-  /** A read that answered. The plan is for `sig`, and `sig` is the key set walked now. */
-  const land = (sig: string, answer: WalkPlan, issued: number) => {
+  /* A WALK-PLAN READ, noted with what the line had done when it was sent. */
+  const keysNow = useRef(walkedKeys)
+  keysNow.current = walkedKeys
+  const readWalk = async (sig: string) => {
+    const issued = { owed: writes.current, answered: writesAnswered(WALK_LINE) }
+    const answer = await walkPlan([...keysNow.current])
+    /* A card no order owes any more is in no take, so the store is asked whether its copies are still there. */
     const held = planNow.current
-    const got = keepNewerOwed(answer, held?.plan ?? null, answeredAt.current, issued)
-    /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
-    if (held === null || held.sig !== sig || JSON.stringify(got) !== JSON.stringify(held.plan)) {
-      planNow.current = { sig, plan: got }
-      setRead(planNow.current)
+    const unnamed = held === null || held.sig !== sig ? [] : unnamedSkus(held.plan, answer)
+    const onHand =
+      unnamed.length === 0
+        ? null
+        : await getInventoryCopies(unnamed).then(
+            ({ cards }): OnHand => ({ skus: new Set(unnamed), ids: new Set(Object.values(cards).flatMap((card) => (card.cid ? [card.cid] : []))) }),
+            () => null,
+          )
+    if (live.current && currentSig.current === sig) land(sig, answer, issued, onHand)
+  }
+
+  /* A READ A WRITE OVERTOOK is asked once more when the line is empty: it may show the store from before that write. */
+  const askingAgain = useRef(false)
+  const askAgainOnceDrained = () => {
+    if (askingAgain.current) return
+    askingAgain.current = true
+    void lineDrained(WALK_LINE).then(() => {
+      askingAgain.current = false
+      if (!live.current || keysNow.current.size === 0) return
+      readWalk(currentSig.current).catch(() => {
+        /* As a failed return read: the plan stays held. */
+      })
+    })
+  }
+
+  /** A read that answered. The plan is for `sig`, and `sig` is the key set walked now. */
+  const land = (sig: string, answer: WalkPlan, issued: { readonly owed: number; readonly answered: number }, onHand: OnHand | null) => {
+    const held = planNow.current
+    const same = held !== null && held.sig === sig
+    const overtaken = writesAnswered(WALK_LINE) !== issued.answered || writesInLine(WALK_LINE) > 0
+    if (overtaken) askAgainOnceDrained()
+    /* An overtaken read of the key set already held changes nothing: the walk holds what the write answered. */
+    if (!same || !overtaken) {
+      const back = same ? reversedSales(receiptsRef.current, answer, onHand) : []
+      const standing = new Map([...receiptsRef.current].filter(([key]) => !back.includes(key)))
+      const next: HeldPlan = (same ? holdWalk(held, answer, standing, onHand) : null) ?? {
+        plan: same ? keepingKeys(answer, held.plan, receiptsRef.current) : keepNewerOwed(answer, held?.plan ?? null, answeredAt.current, issued.owed),
+        gone: NO_SOLD,
+        waived: NO_WAIVED,
+      }
+      if (back.length > 0) commitReceipts(standing)
+      /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
+      if (!same || heldSig(next) !== heldSig(held)) {
+        planNow.current = { sig, ...next }
+        setRead(planNow.current)
+      }
     }
     setFailure(null)
     setSettledSig(sig)
@@ -850,14 +1083,10 @@ export function useOrderWalk({
     }
     setLoading(true)
     const asked = keysSig
-    const issued = writes.current
-    const current = () => live.current && currentSig.current === asked
-    walkPlan([...walkedKeys])
-      .then((got) => {
-        if (current()) land(asked, got, issued)
-      })
+    readWalk(asked)
       .catch((err) => {
-        if (!current()) return
+        if (!live.current || currentSig.current !== asked) return
+        startAt.current = null
         /* A FAILED READ OF A NEW KEY SET LEAVES NO PLAN: the old one is another buyer's, and nothing may be sold from it.
            A failed re-read of the SAME key set keeps the plan read for it. */
         if (planNow.current?.sig === asked) setFailure(null)
@@ -882,15 +1111,9 @@ export function useOrderWalk({
       if (document.visibilityState === 'hidden') return
       clearTimeout(timer)
       timer = setTimeout(() => {
-        const asked = keysSig
-        const issued = writes.current
-        walkPlan([...walkedKeys])
-          .then((got) => {
-            if (live.current && currentSig.current === asked) land(asked, got, issued)
-          })
-          .catch(() => {
-            /* A failed return read leaves the plan held: the walk is stale, not dark. */
-          })
+        readWalk(keysSig).catch(() => {
+          /* A failed return read leaves the plan held: the walk is stale, not dark. */
+        })
       }, 300)
     }
     window.addEventListener('focus', reread)
@@ -904,7 +1127,6 @@ export function useOrderWalk({
   }, [keysSig])
 
   const rows = useMemo(() => rowsOf(plan), [plan])
-  const sections = useMemo(() => sectionsOf(plan, rows), [plan, rows])
 
   const [current, setCurrent] = useState<string | null>(null)
   /* WHICH PICKS SHOW THEIR SPARES: the copies of a take the solver did not pick (`here: false`),
@@ -923,19 +1145,20 @@ export function useOrderWalk({
      never off `rows`'s content, so re-deriving `rows` from an unchanged plan cannot reset where
      the operator is standing. */
   const planRef = useRef<WalkPlan | null>(null)
+  /* THE KEY SET A START WALK PRESS WAITS FOR: its plan is the one to stand on the first row of. */
+  const startAt = useRef<string | null>(null)
   useEffect(() => {
     if (plan === planRef.current) return
     planRef.current = plan
     /* A NEW PLAN STARTS ON ITS FIRST ROW, unless the walk already stands on a row this plan holds: a key
        pressed in the frame the plan landed has moved `current` already, and this effect must not put
-       it back. */
+       it back. A plan a Start Walk press asked for starts on its first row whatever it holds. */
     const first = rowsOf(plan)
-    setCurrent((held) => (held !== null && first.some((row) => row.rowKey === held) ? held : (first[0]?.rowKey ?? null)))
+    const started = startAt.current !== null && planNow.current?.sig === startAt.current
+    if (started) startAt.current = null
+    setCurrent((held) => (!started && held !== null && first.some((row) => row.rowKey === held) ? held : (first[0]?.rowKey ?? null)))
   }, [plan])
 
-  const [facts, setFacts] = useState<ReadonlyMap<string, Place>>(new Map())
-  const factsNow = useRef(facts)
-  factsNow.current = facts
   /* A WALK MOUNTED AFTER A PRESS (the router remounts the screen on every route change) STARTS FROM WHAT THE
      PAGE'S LINE STILL HOLDS: its rows draw those sales as sold and their Undo works. */
   const [receipts, setReceipts] = useState<ReadonlyMap<string, Receipt>>(lineReceipts)
@@ -960,9 +1183,10 @@ export function useOrderWalk({
     }
     if (event.owed !== undefined) applyOwed(event.owed)
     if (!receiptsRef.current.has(event.copyKey)) return
-    if (event.refreshed !== undefined) absorb(event.refreshed)
+    /* The receipt changes first, so an undone copy is there again when its refreshed place lands. */
     if (event.type === 'drop') dropSale(event.copyKey)
     else patchReceipt(event.copyKey, event.place === undefined ? { phase: event.phase } : { phase: event.phase, place: event.place })
+    if (event.refreshed !== undefined) absorb(event.refreshed)
   }
   useEffect(() => {
     const listener = (event: LineEvent) => onLine.current(event)
@@ -971,13 +1195,30 @@ export function useOrderWalk({
   }, [])
 
   useEffect(() => {
-    setFacts(new Map())
+    if (startAt.current !== keysSig) startAt.current = null
     const held = lineReceipts()
     commitReceipts(held)
     setBusyCopy(lineBusyCopy)
   }, [keysSig])
 
-  const soldKeys = useMemo(() => new Set(receipts.keys()), [receipts])
+  /* START WALK STANDS ON THE FIRST STOP: at once when the walked set does not change, else when its plan lands. The
+     press bumps a count, so this runs after the press's own ticks have changed the key set. */
+  const [startPress, setStartPress] = useState(0)
+  useEffect(() => {
+    if (startPress === 0) return
+    const held = planNow.current
+    if (held !== null && held.sig === keysSig) setCurrent(rowsOf(held.plan)[0]?.rowKey ?? null)
+    else startAt.current = keysSig
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the press is the event; the key set is read at it.
+  }, [startPress])
+
+  /* TWO FACTS APART: the copies no longer there to pick (the walk's sales and those taken elsewhere), and the walk's
+     own sales, which with `waived` are what counts toward the copies a line wants. */
+  const pickedKeys = useMemo(() => new Set(receipts.keys()), [receipts])
+  const gone = read?.gone ?? NO_SOLD
+  const waived = read?.waived ?? NO_WAIVED
+  const soldKeys = useMemo(() => new Set([...pickedKeys, ...gone]), [pickedKeys, gone])
+  const sections = useMemo(() => sectionsOf(plan, rows, soldKeys), [plan, rows, soldKeys])
   const homedKeys = useMemo(() => new Set(rows.map((row) => row.copy.key)), [rows])
 
   /* A COPY SOLD THIS WALK KEEPS ITS REAL CARD. `Orders.tsx` refills `readCards` after every
@@ -993,7 +1234,7 @@ export function useOrderWalk({
     let merged: Map<string, InventoryCard> | null = null
     for (const row of rows) {
       if (!soldKeys.has(row.copy.key)) continue
-      const place = facts.get(row.copy.key) ?? row.copy.place
+      const place = row.copy.place
       const mapKey = `${place.box}/${place.index}`
       const kept = seen.current.get(mapKey)
       if (readCards.has(mapKey) || kept === undefined) continue
@@ -1001,7 +1242,7 @@ export function useOrderWalk({
       merged.set(mapKey, kept)
     }
     return merged ?? readCards
-  }, [readCards, soldKeys, rows, facts])
+  }, [readCards, soldKeys, rows])
 
   /** NO CLOCK (`docs/specs/undo.md` §3, D164): only the NEWEST pull this walk made stays
    *  undoable from its own row — the owner declined per-copy granularity here, so an older
@@ -1019,8 +1260,8 @@ export function useOrderWalk({
    *  re-sorts it either. */
   const currentGroup: SearchGroup | null = useMemo(() => {
     if (currentRow === null) return null
-    return groupOf(currentRow.take, currentRow.take.copies, facts, rawCards)
-  }, [currentRow, facts, rawCards])
+    return groupOf(currentRow.take, currentRow.take.copies, soldKeys, rawCards)
+  }, [currentRow, soldKeys, rawCards])
 
   /** WHERE THE CURRENT PICK'S COPIES ARE, in the order the digit keys reach them: the copies at its stop,
    *  then, only while its fold is open, its spares (`keyedCopiesOf`). The pane draws this one group and
@@ -1028,9 +1269,9 @@ export function useOrderWalk({
   const currentLine = currentRow === null ? null : (allTakeLinesOf(sections).find((line) => line.rows.some((row) => row.rowKey === currentRow.rowKey)) ?? null)
   const currentWhere: SearchGroup | null = useMemo(() => {
     if (currentRow === null || currentLine === null) return null
-    return groupOf(currentRow.take, keyedCopiesOf(currentLine, openSpares), facts, rawCards)
+    return groupOf(currentRow.take, keyedCopiesOf(currentLine, openSpares), soldKeys, rawCards)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `currentLine` is rebuilt per render; its inputs are these.
-  }, [currentRow, sections, openSpares, facts, rawCards])
+  }, [currentRow, sections, openSpares, soldKeys, rawCards])
   const currentSpares = currentLine === null ? 0 : sparesOf(currentLine.take).length
 
   /** THE CURRENT CARD, WHOLE (§13: inventory's card pane, unchanged) — the real `InventoryCard`
@@ -1041,12 +1282,12 @@ export function useOrderWalk({
    *  names, so this is only ever transiently null on a fresh plan). */
   const currentCard: InventoryCard | null = useMemo(() => {
     if (currentRow === null) return null
-    const place = facts.get(currentRow.copy.key) ?? currentRow.copy.place
+    const place = currentRow.copy.place
     return rawCards.get(`${place.box}/${place.index}`) ?? null
-  }, [currentRow, facts, rawCards])
+  }, [currentRow, rawCards])
 
   /** Every copy in the plan sitting in `box`, minus the one being pressed and minus a copy
-   *  already sold here — `OrdersWalk.tsx`'s own `staleAfter`, restated over the flat
+   *  no longer there, sold here or elsewhere — `OrdersWalk.tsx`'s own `staleAfter`, restated over the flat
    *  `rows` this file keeps instead of a `RowState` map per take. */
   const staleAfter = (box: number, pressedKey: string): PullRefresh[] => {
     const held = planNow.current?.plan
@@ -1057,7 +1298,7 @@ export function useOrderWalk({
       for (const take of stop.takes) {
         for (const copy of take.copies) {
           if (copy.place.box !== box) continue
-          if (copy.key === pressedKey || receiptsRef.current.has(copy.key)) continue
+          if (copy.key === pressedKey || receiptsRef.current.has(copy.key) || planNow.current?.gone.has(copy.key)) continue
           if (seen.has(copy.key)) continue
           seen.add(copy.key)
           out.push({ box: copy.place.box, index: copy.place.index })
@@ -1067,24 +1308,31 @@ export function useOrderWalk({
     return out
   }
 
-  /** THE PLACE LABEL A COPY'S ROW DRAWS NOW: the place the first sale's answer gave it (`facts`), else the plan's own. */
+  /** THE PLACE LABEL THE HELD PLAN GIVES A COPY NOW. */
   const rowPlaceOf = (copyKey: string): string | null => {
     for (const stop of planNow.current?.plan.stops ?? []) {
       for (const take of stop.takes) {
         const copy = take.copies.find((candidate) => candidate.key === copyKey)
-        if (copy !== undefined) return (factsNow.current.get(copyKey) ?? copy.place).label
+        if (copy !== undefined) return copy.place.label
       }
     }
     return null
   }
 
+  /** A write's `refreshed` places go onto the held plan's own copies (D58's renumbering), found by where each stands
+   *  now. A copy no longer there is skipped: a removal may have slid another card onto its position. */
   const absorb = (blocks: readonly Place[]) => {
-    if (blocks.length === 0) return
-    setFacts((prev) => {
-      const next = new Map(prev)
-      for (const block of blocks) next.set(`${block.box}/${block.index}`, block)
-      return next
+    const held = planNow.current
+    if (held === null || blocks.length === 0) return
+    const at = new Map(blocks.map((block) => [`${block.box}/${block.index}`, block] as const))
+    const next = withCopies(held.plan, (copy) => {
+      if (receiptsRef.current.has(copy.key) || held.gone.has(copy.key)) return copy
+      const place = at.get(`${copy.place.box}/${copy.place.index}`)
+      return place === undefined ? copy : { ...copy, place }
     })
+    if (next === held.plan) return
+    planNow.current = { ...held, plan: next }
+    setRead(planNow.current)
   }
 
   const select = (rowKey: string) => setCurrent(rowKey)
@@ -1129,7 +1377,7 @@ export function useOrderWalk({
     if (was === null) return
     const next = withOwed(held.plan, note.sku, note.orderKey, note.owed ?? Math.max(0, was + note.delta))
     if (next === held.plan) return
-    planNow.current = { sig: held.sig, plan: next }
+    planNow.current = { ...held, plan: next }
     setRead(planNow.current)
   }
 
@@ -1153,7 +1401,7 @@ export function useOrderWalk({
    *  its write is answered (`pickOrderFor`, the "nobody owes" refusal), and a failed write puts back only its own row. */
   const onSell = (copy: SearchCopy, forTake?: WalkPlanTake) => {
     /* A copy that already has a receipt (sold, queued or out) is not sold twice, however quickly it is pressed. */
-    if (receiptsRef.current.has(copy.key) || lineSales.has(copy.key)) return
+    if (receiptsRef.current.has(copy.key) || lineSales.has(copy.key) || planNow.current?.gone.has(copy.key)) return
     /* EVERY CALLER NAMES ITS TAKE, OR FALLS BACK TO THE PICK THE WALK STANDS ON. The walk column's
        copy rows pass `forTake` (a row can belong to a different take than the one the panel shows),
        and the digit keys sell the current pick's copies through `currentLineOf`. The card panel no
@@ -1250,9 +1498,10 @@ export function useOrderWalk({
    *  drops its receipt from the line's answer. Keyed off the `PullTarget` the toast carries, never off `rows`, which may
    *  already be behind a re-plan. False for a copy this walk holds no recorded sale of. */
   const undoRecordedTarget = (target: PullTarget): boolean => {
-    const copyKey = `${target.box}/${target.index}`
-    const receipt = receiptsRef.current.get(copyKey)
-    if (receipt === undefined || receipt.phase !== 'recorded' || receipt.target.cid !== target.cid) return false
+    /* BY CARD ID: the walk's key for a copy is not its position once a removal has slid it. */
+    const found = [...receiptsRef.current].find(([, one]) => one.target.cid === target.cid)
+    if (found === undefined || found[1].phase !== 'recorded') return false
+    const [copyKey, receipt] = found
     noteUndoPressedBy(copyKey)
     queueReversal(copyKey, receipt)
     return lineSales.has(copyKey)
@@ -1292,13 +1541,12 @@ export function useOrderWalk({
     busyCopy,
     receipts,
     soldKeys,
+    pickedKeys,
+    waived,
+    startOnFirstStop: () => setStartPress((n) => n + 1),
     /** Every copy some stop of the plan reaches: what is left over is a spare, and a spare's sale counts for its take. */
     homedKeys,
     newestUndoKey,
-    /** THE REFRESHED PLACES (A4), so `WalkList`'s own per-line groups can read the same
-     *  post-sale facts the pane already does — `groupOf`'s own overlay, shared rather than
-     *  copied. */
-    facts,
     rawCards,
     stepPick,
     openSpares,
@@ -1351,7 +1599,7 @@ export function useWalkKeys(walk: OrderWalk): void {
       if ((pane === null || getComputedStyle(pane).display === 'none') && document.querySelector(WALK_SHEET) === null) return
       const line = currentLineOf(walk)
       if (line === null) return
-      const copy = groupOf(line.take, keyedCopiesOf(line, walk.openSpares), walk.facts, walk.rawCards).copies[Number(event.key) - 1]
+      const copy = groupOf(line.take, keyedCopiesOf(line, walk.openSpares), walk.soldKeys, walk.rawCards).copies[Number(event.key) - 1]
       if (copy === undefined || walk.soldKeys.has(copy.key) || copy.state === 'sold' || copy.state === 'retired') return
       event.preventDefault()
       walk.onSell(copy, line.take)
@@ -1403,18 +1651,21 @@ function takeLinesOf(rows: readonly WalkRow[]): WalkTakeLine[] {
   return out
 }
 
-/** How many sales count against this line's `wanted`. A take lists every on-hand copy in the store (D212) and `wanted`
+/** How many copies count against this line's `wanted`. A take lists every on-hand copy in the store (D212) and `wanted`
  *  is what THIS stop is to supply, so a copy sold at another stop is that stop's pick: counting it struck a stop
- *  through that nothing had been sold at. A copy counts when this stop reaches it (`here`) or when no stop does (a
- *  spare, which a take may sell; `homedKeys` holds every copy some stop reaches). One count for the
- *  line's figure, its `is-done` styling and the press's snapshot. */
-function pickedOf(line: WalkTakeLine, soldKeys: ReadonlySet<string>, homedKeys: ReadonlySet<string>): number {
-  return soldAgainstOf(line.take, soldKeys, homedKeys)
+ *  through that nothing had been sold at. A sale of this walk counts when this stop reaches the copy (`here`) or when no
+ *  stop does (a spare, which a take may sell; `homedKeys` holds every copy some stop reaches). A copy taken elsewhere
+ *  counts where the line no longer wants it (`waived`). One count for the line's figure, its `is-done` styling and the
+ *  press's snapshot. */
+type Tally = Pick<OrderWalk, 'pickedKeys' | 'homedKeys' | 'waived'>
+
+function pickedOf(line: WalkTakeLine, walk: Tally): number {
+  return soldAgainstOf(line.take, walk.pickedKeys, walk.homedKeys) + (walk.waived.get(line.takeKey) ?? 0)
 }
 
-/** Every copy the wanted count is asking for has a receipt against it. */
-function pickedAllOf(line: WalkTakeLine, soldKeys: ReadonlySet<string>, homedKeys: ReadonlySet<string>): boolean {
-  return pickedOf(line, soldKeys, homedKeys) >= line.take.wanted
+/** Every copy the wanted count is asking for is counted against it. */
+function pickedAllOf(line: WalkTakeLine, walk: Tally): boolean {
+  return pickedOf(line, walk) >= line.take.wanted
 }
 
 /** Every take key across every section, flat — what a press of Hide picked snapshots. */
@@ -1566,6 +1817,8 @@ export function WalkList({
   const [foldedKeys, setFoldedKeys] = useState<ReadonlySet<string>>(new Set())
   const wasHiding = useRef(hideSold)
   const selectionRef = useRef(walk.keysSig)
+  /* THE NUMBERS EACH LINE WAS FIRST DRAWN WITH, which its slot keeps room for (D313): by line and copies. */
+  const slotRoom = useRef(new Map<string, string>())
   useEffect(() => {
     if (walk.keysSig !== selectionRef.current) {
       selectionRef.current = walk.keysSig
@@ -1573,12 +1826,13 @@ export function WalkList({
     } else if (hideSold && !wasHiding.current) {
       const picked = new Set<string>()
       for (const line of allTakeLinesOf(walk.sections)) {
-        if (pickedAllOf(line, walk.soldKeys, walk.homedKeys)) picked.add(line.takeKey)
+        if (pickedAllOf(line, walk)) picked.add(line.takeKey)
       }
       setFoldedKeys(picked)
     }
     wasHiding.current = hideSold
-  }, [hideSold, walk.keysSig, walk.sections, walk.soldKeys, walk.homedKeys])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `walk` is a new object each render; these are what it reads here.
+  }, [hideSold, walk.keysSig, walk.sections, walk.pickedKeys, walk.homedKeys, walk.waived])
 
   if (walk.loading && walk.plan === null && walk.failure === null) {
     return (
@@ -1607,10 +1861,26 @@ export function WalkList({
             <WalkGroupHead parts={section.parts} count={shown.length} open={!isFolded} onToggle={() => onToggleSection(section.key)} />
             {isFolded ? null : <ul className="orders-walk-rows">
               {shown.map((line) => {
-                const done = pickedAllOf(line, walk.soldKeys, walk.homedKeys)
+                const done = pickedAllOf(line, walk)
                 const figure = pickFigureOf(line.take, owedBySku, undefined, undefined, shippedBySku)
                 const current = line.rows.some((row) => row.rowKey === walk.current)
-                const slots = line.rows.map((row) => row.copy.place.card).filter((card): card is number => card !== null)
+                /* A LINE PRINTS THE NUMBERS OF THE COPIES STILL THERE: a sold copy's number is the next card's now. */
+                const slots = line.rows
+                  .filter((row) => !walk.soldKeys.has(row.copy.key))
+                  .map((row) => row.copy.place.card)
+                  .filter((card): card is number => card !== null)
+                const numbers = slots.length === 0 ? '—' : slots.map((slot) => `#${slot}`).join(', ')
+                /* "(either)" is judged against the copies still wanted here. */
+                const stillWanted = line.take.wanted - pickedOf(line, walk)
+                const either = stillWanted > 0 && slots.length > stillWanted
+                const roomKey = `${line.takeKey} ${line.rows.map((row) => row.copy.key).join(' ')}`
+                let room = slotRoom.current.get(roomKey)
+                if (room === undefined) {
+                  /* A spare's sale can add "(either)" where the line holds two copies or more, so its room is held too. */
+                  const mayAdd = either || (line.rows.length > 1 && sparesOf(line.take).length > 0)
+                  room = mayAdd ? `${numbers} (either)` : numbers
+                  slotRoom.current.set(roomKey, room)
+                }
                 const next = line.rows.find((row) => !walk.soldKeys.has(row.copy.key)) ?? line.rows[0]
                 return (
                   <li className={done ? 'orders-walk-line is-done' : 'orders-walk-line'} key={line.takeKey} data-take-key={line.takeKey}>
@@ -1624,14 +1894,16 @@ export function WalkList({
                         onPick?.()
                       }}
                     >
-                      <span className="orders-walk-slot">
-                        {slots.length === 0 ? '—' : slots.map((slot) => `#${slot}`).join(', ')}
-                        {/* MORE CANDIDATES HERE THAN THE TAKE WANTS: every copy is fungible
-                         * (D212), so listing two card numbers for a "Pick 1" read as "take
-                         * both" (review, finding 2 — Allen's #61/#62 row named neither copy
-                         * as the one to pull). Saying so, tersely, is the fix the wording
-                         * ruling asks for over a full explanation. */}
-                        {slots.length > line.take.wanted ? <span className="orders-walk-slot-either"> (either)</span> : null}
+                      <span className="orders-walk-slot" data-room={room}>
+                        <span>
+                          {numbers}
+                          {/* MORE CANDIDATES HERE THAN THE TAKE WANTS: every copy is fungible
+                           * (D212), so listing two card numbers for a "Pick 1" read as "take
+                           * both" (review, finding 2 — Allen's #61/#62 row named neither copy
+                           * as the one to pull). Saying so, tersely, is the fix the wording
+                           * ruling asks for over a full explanation. */}
+                          {either ? <span className="orders-walk-slot-either"> (either)</span> : null}
+                        </span>
                       </span>
                       <span className={line.take.name === null ? 'orders-walk-name is-unnamed' : 'orders-walk-name'}>
                         {line.take.name ?? 'Not Identified Yet'}
@@ -1679,8 +1951,11 @@ export function RowAction({ walk, copy, take, hint }: { readonly walk: OrderWalk
   const queued = receipt?.phase === 'undoQueued'
   const busy = receipt?.phase === 'sending' || receipt?.phase === 'undoing'
   const noteId = `queued-note-${copy.key}`
-  const where = copy.place.label === null ? copy.key : sayPlace(copy.place.label)
-  if (receipt !== undefined && copy.key !== walk.newestUndoKey) return <Pill tone="ok" icon="check">Sold</Pill>
+  /* A copy no longer there is named without the card number it stood at, which is the next card's now. */
+  const sold = walk.soldKeys.has(copy.key)
+  const where = copy.place.label === null ? copy.key : sold ? placeWithoutCardOf(copy.place.label) : sayPlace(copy.place.label)
+  /* Sold with no button: an older sale of this walk, or a copy taken on another screen. */
+  if (sold && (receipt === undefined || copy.key !== walk.newestUndoKey)) return <Pill tone="ok" icon="check">Sold</Pill>
   const undo = receipt !== undefined
   /* MARK SOLD IS INVENTORY'S OWN PRESS (`CardLocations.tsx:MarkSoldButton`), so a change to it
      reaches the walk with no second edit. Undo is the icon it always was. */
@@ -1758,14 +2033,14 @@ export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWal
           const wanted = lines.reduce((sum, one) => sum + one.take.wanted, 0)
           /* EVERY TAKE LISTS EVERY COPY ON HAND (D212), so the sold ones are collected as a set: adding up each take's
              picked figure would count one sold spare once per take. */
-          const sold = new Set(lines.flatMap((one) => one.take.copies).filter((copy) => walk.soldKeys.has(copy.key)).map((copy) => copy.key))
-          const done = sold.size >= wanted
+          const sold = new Set(lines.flatMap((one) => one.take.copies).filter((copy) => walk.pickedKeys.has(copy.key)).map((copy) => copy.key))
+          const done = sold.size + lines.reduce((sum, one) => sum + (walk.waived.get(one.takeKey) ?? 0), 0) >= wanted
           const current = lines.some((one) => one.rows.some((row) => row.rowKey === walk.current))
-          const unpicked = lines.find((one) => !pickedAllOf(one, walk.soldKeys, walk.homedKeys))
+          const unpicked = lines.find((one) => !pickedAllOf(one, walk))
           const target = unpicked === undefined ? first : firstUnsoldRowOf(unpicked.rows, walk.soldKeys)
           /* THE PANE'S OWN LOOKUP: a card the inventory read has not answered draws no photograph, a pooled
              copy never does (D24, opsec). */
-          const place = first === undefined ? null : (walk.facts.get(first.copy.key) ?? first.copy.place)
+          const place = first === undefined ? null : first.copy.place
           const card = place === null ? null : (walk.rawCards.get(`${place.box}/${place.index}`) ?? null)
           return (
             <li key={line.take.sku}>

@@ -259,6 +259,14 @@ export function placePartsOf(label: string | null | undefined): PlaceText | null
   return null
 }
 
+/** A place label with its card number left out, `RB Origins, Section 2`: for a copy that has left the shelf, whose
+ *  number now belongs to the next card. A label of no place shape is answered as a sentence, whole. */
+export function placeWithoutCardOf(label: string): string {
+  const place = placePartsOf(label)
+  if (place === null) return sayPlace(label)
+  return place.section === null ? place.box : `${place.box}, Section ${place.section}`
+}
+
 /** A place label as the words a screen draws one per element, the separator drawn by CSS (D218):
  *  `['RB Origins', 'Section 2', 'Card 5']`, or the label whole when it is no place. */
 export function placeWordsOf(label: string): string[] {

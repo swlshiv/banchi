@@ -405,7 +405,11 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 .orders-walk-press:hover { background: var(--bn-hover); }
 .orders-walk-press[aria-current='true'] { background: var(--bn-accent-tint); }
-.orders-walk-slot { grid-area: slot; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+.orders-walk-slot { grid-area: slot; display: grid; justify-items: start; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+/* The slot keeps the room of the numbers it was first drawn with (`data-room`), so a sale does not change the row. */
+.orders-walk-slot > span,
+.orders-walk-slot::after { grid-area: 1 / 1; }
+.orders-walk-slot::after { content: attr(data-room); visibility: hidden; }
 /* "(either)": more candidate copies stand here than this take wants (D212, review finding 2).
    Quiet and unweighted on purpose — it names a fact about the copies, not a second number. */
 .orders-walk-slot-either { font-weight: 400; font-variant-numeric: normal; color: var(--bn-ink-3); }

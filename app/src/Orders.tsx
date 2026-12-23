@@ -53,7 +53,7 @@ import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { hubState, setHub, useHub, type PullNote, type Stage } from './OrdersHubStore'
 import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
-import { sayPlace } from './position'
+import { sayPlace, placeWithoutCardOf } from './position'
 import { isCanceled } from './revenueMath'
 import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
 import {
@@ -2966,7 +2966,8 @@ function OrderPickPane({
   const where = currentWhere
   const spareOpen = walk.openSpares.has(currentRow.takeKey)
 
-  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.homedKeys, shippedBySku)
+  const waived = walk.waived.get(currentRow.takeKey) ?? 0
+  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.homedKeys, shippedBySku, walk.pickedKeys, waived)
   /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and never a "short" off the server's lagging figure. */
   const picked = figure.done
   const elsewhere = !picked && figure.here < figure.of
@@ -2980,7 +2981,9 @@ function OrderPickPane({
    *  live code (D24, opsec), and an unresolved one has none to show yet either — both read
    *  `photo: null`, which `PhotoPanel` draws as its own honest placeholder. */
   const row: Row = { key: currentRow.copy.key, card: currentCard ?? syntheticCard(currentRow) }
-  const place = currentRow.copy.place.label
+  /* A sold copy's photograph is named without its card number, which is the next card's now. */
+  const label = currentRow.copy.place.label
+  const place = label !== null && walk.soldKeys.has(currentRow.copy.key) ? placeWithoutCardOf(label) : label
   /* THE SAME BAND INVENTORY DRAWS (`CardHero.tsx:CardHeroHead`), fed from the walk's own group.
      `hidden` is 0 because the walk folds nothing (`preserveOrder`), and `cap` is null because a take
      carries no ceiling: a screen that cannot say the ceiling draws no meter. */
@@ -3071,6 +3074,7 @@ function OrderPickPane({
               onSell={walk.onSell}
               busyKey={walk.busyCopy}
               soldKeys={walk.soldKeys}
+              soldLosesNumber
               sections={sections}
               currentKey={currentRow.copy.key}
               preserveOrder
@@ -3988,6 +3992,7 @@ function PullStage({
         onClick={() => {
           setWalkNote(null)
           setWalkTicked(allTicked ? new Set() : new Set(tickableKeys))
+          if (!allTicked) walk.startOnFirstStop()
         }}
       >
         {allTicked ? 'Stop' : 'Start Walk'}
@@ -4256,7 +4261,7 @@ function PullStage({
               </Button>
             )}
             <span className="bn-spacer" />
-            <HideToggle checked={hideSold} onChange={setHideSold} count={walk.soldKeys.size}>
+            <HideToggle checked={hideSold} onChange={setHideSold} count={walk.pickedKeys.size}>
               Picked
             </HideToggle>
           </div>
