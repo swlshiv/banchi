@@ -52,7 +52,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D24`, `D58`, `D68`, `D41`, `D93`, `D119`, `D102`, `D300`, `D5`, `D6`, `D50`, `D67`, `D94`, `D95`, `D117`, `D313`
 - `app/src/HistoryFloat.css` — The card at `--bn-*` tokens only: fixed, fixed-height chart box, `560px` wide at `1440` and `384px` below.
   - Decisions: `D313`, `D278`, `D227`
-- `app/src/HistoryFloat.tsx` — The floating price-history card (spec pricing-suggest `9c`): opens above a row when a price field takes focus or its history door is pressed, draws `ProductHistory.tsx:ProductChart` with the owner's asking step line and the suggestion dot, holds its size while history loads, takes focus only in door mode.
+- `app/src/HistoryFloat.tsx` — The floating price-history card (spec pricing-suggest `9c`): opens above a row when a price field takes focus or its history door is pressed, draws `ProductHistory.tsx:ProductChart` with the owner's asking step line and the suggestion dot, holds its size while history loads, names the range it draws, says a failed read with a retry, takes focus only in door mode.
   - Decisions: `D313`, `D278`, `D227`
 - `app/src/Home.css` — The home screen's look: the hero and its deck, the stage spine, the box and run cards.
   - Decisions: `D275`, `D313`, `D110`, `D50`, `D218`, `D117`, `D5`, `D32`, `D94`, `D121`
