@@ -327,7 +327,7 @@ def price_changes(
 
     `suggested` is SKU -> the live export's row, for the named prices that have no plan row (a
     kept suggestion, or a typed price sent with no run). Such a row is judged as a typed one is
-    (its `candidates` entry is its own price, since it is saved nowhere) and its change carries
+    (its `candidates` entry is its own price, since the store does not hold it) and its change carries
     that row. Its change is also `postings.SUGGESTED` when the SKU is in `kept` (all of
     `suggested` when `kept` is not given).
     """

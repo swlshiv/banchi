@@ -1554,12 +1554,13 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
                 f"Nothing was {step}. Reload the list and keep the suggestions again.",
                 data={"changed": sorted(out)},
             )
-        payload = dict(payload, prices=rest, moves=moves)
         # A LEFT-OUT CARD'S NEW COPIES WAIT WITH IT: at any other price they would move its live copies to a price
-        # the button never named.
+        # the button never named. Such a card is one the press named a move of.
+        held_back = {row["sku"]: 0 for row in payload.get("moves") or [] if row["sku"] in out}
         asked = payload.get("quantities")
-        if asked is None or isinstance(asked, dict):  # any other shape is `_quantity_flags`'s to refuse
-            payload = dict(payload, quantities={**(asked or {}), **{sku: 0 for sku in out}})
+        if held_back and (asked is None or isinstance(asked, dict)):  # any other shape is `_quantity_flags`'s to refuse
+            payload = dict(payload, quantities={**(asked or {}), **held_back})
+        payload = dict(payload, prices=rest, moves=moves)
     if sending:
         # THE MOVE OF LIVE COPIES GOES AT THE FRESH PRICE TOO, or `emit` reads it as a move the button did not name.
         for key in ("prices", "moves"):

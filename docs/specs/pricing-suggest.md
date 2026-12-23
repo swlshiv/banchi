@@ -62,8 +62,9 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
   that no run holds. One typed on a card a run holds is saved with that card. So D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
-  lapses by price drift and never by a clock. Not covered: the tick on a new copy under Needs you, which has no
-  suggested price to hold it against and is still held for the visit.
+  lapses by price drift and never by a clock. A new copy of a listed card that shows the suggestion takes
+  the same kept tick. Not covered: the tick on a new copy under Needs you with no suggestion to hold it against,
+  which is still held for the visit.
 - A suggestion may raise a price, up to the cap. The owner reopened D107 (a typed price goes
   either direction, and only the rule never proposes a raise) for it: section 5, step 4.
   D100 (never delete to lower a price) stands.

@@ -761,8 +761,8 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
     except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
         raise PriceRefused(f"the live export's prices could not be read: {exc}") from None
     # A KEPT SUGGESTION IS A PRICE FOR A LISTING THIS PRESS MAY HOLD NO RUN ROW FOR, so it is
-    # judged and filed on TCGplayer's own row, never on a plan row. Its price is saved nowhere,
-    # so the candidate price is the named one. A SKU TCGplayer does not list stays out of
+    # judged and filed on TCGplayer's own row, never on a plan row. The store holds its price only
+    # once it is live, so the candidate price is the named one. A SKU TCGplayer does not list stays out of
     # `candidates` and is refused `not_in_send`.
     live_rows = {tcgcsv.sku_cell(row): row for row in export.rows}
     # A PRESS WITH NO RUN HAS NO PLAN ROW FOR ANY NAMED PRICE: a typed one is judged on the live
