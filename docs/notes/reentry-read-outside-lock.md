@@ -1,0 +1,1 @@
+- reentry-read-outside-lock: the fallback in `scripts/worktree-create.sh` reads `git worktree list`, and prunes, before it takes the file lock for the add. Two creations of one name at once can both find no tree there, and the second one's add then fails. The shared `session-setup create` looks again under its lock. Read from the code. Seen: 2026-12-23 x1
