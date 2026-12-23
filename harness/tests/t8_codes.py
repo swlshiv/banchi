@@ -165,6 +165,123 @@ def _scan_after_a_renumber(c: Checks, rng) -> None:
         c.ok(cids["other_game"][:12] in out or "1/4" in out, "and is named as skipped")
 
 
+def _rescan_after_a_remove(c: Checks, rng) -> None:
+    """Scan, remove the card in front, scan again. Each code card changed its number and not its
+    photograph, so each ledger line follows it and nothing reads as a duplicate."""
+    import hashlib
+    import io
+
+    from cli import cmd_scan
+    from codes import ledger
+    from harness.tests.home import isolated_home
+    from server import capture_server
+    from store import photos
+    from store.session import Store
+
+    codes = {name: _a_code(rng) for name in ("first", "second")}
+    blobs = {}
+    for name, payload in [(n, _BASE_QUERY + code) for n, code in codes.items()] + [("single", "")]:
+        out = io.BytesIO()
+        _frame(payload, blank=not payload).save(out, "JPEG", quality=88)
+        blobs[name] = out.getvalue()
+    cids = {name: hashlib.sha256(blob).hexdigest() for name, blob in blobs.items()}
+
+    with isolated_home() as home:
+        (home / "inventory").mkdir(parents=True, exist_ok=True)
+        with Store().write() as snapshot:
+            for index, name in enumerate(("single", "first", "second"), start=1):
+                game = "pokemon" if name == "single" else "pokemon_code"
+                snapshot.inventory.allocate_capture(1, capture_id=name, cid=cids[name], game=game)
+                photos.write(cids[name], blobs[name], home)
+                photos.write_sidecar(
+                    cids[name], {"box": 1, "index": index, "game": game, "product": "booster"}, home
+                )
+
+        args = type("A", (), {"capture_dir": str(home / "photos"), "box": None, "dry_run": False})()
+
+        def lines():
+            by_code = {entry.code: entry for entry in ledger.read()}
+            return {name: by_code.get(code) for name, code in codes.items()}
+
+        cmd_scan.run(args, lambda _line: None)
+        before = {name: e and (e.box, e.index) for name, e in lines().items()}
+        c.ok(before == {"first": (1, 2), "second": (1, 3)},
+             "the first scan files each code at its card's number", f"lines at {before}")
+        capture_server.do_remove_card(1, 1, {"cid": cids["single"]})
+
+        said = []
+        cmd_scan.run(args, said.append)
+        c.ok("DUPLICATE" not in "\n".join(said),
+             "a rescan after a remove reports no duplicate")
+        after = lines()
+        at = {name: e and (e.box, e.index) for name, e in after.items()}
+        c.ok(at == {"first": (1, 1), "second": (1, 2)},
+             "and each ledger line names where its card is now", f"lines at {at}")
+        c.ok(all(e is not None and not e.duplicate_positions for e in after.values()),
+             "and no line holds a second position")
+
+
+def _reads_of_a_card_that_moved(c: Checks, rng) -> None:
+    """A read is matched to its line by the photograph's name, whatever number the card has now."""
+    from codes import ledger
+
+    code = _a_code(rng)
+    mine, other = (f"photos/{ch * 2}/{ch * 64}.jpg" for ch in "ab")
+
+    def read(index, photo, box=1):
+        return ledger.Entry(code=code, box=box, index=index, photo=photo, product="booster")
+
+    entries, _ = ledger.merge([], [read(1, mine)])
+    entries, _ = ledger.merge(entries, [read(2, other)])
+    entries, counts = ledger.merge(entries, [read(5, other, box=4)])
+    held = [(p["box"], p["index"]) for p in entries[0].duplicate_positions]
+    c.ok(held == [(4, 5)] and counts["duplicate"] == 0,
+         "a second card with the same code that moved updates its row and adds none",
+         f"rows at {held}, {counts['duplicate']} new")
+
+    entries, _ = ledger.merge([], [read(1, mine)])
+    ledger.reserve(entries, code, order_id="order-1", buyer="somebody")
+    ledger.deliver(entries, code)
+    sold = (entries[0].state, entries[0].order_id, entries[0].buyer)
+    entries, counts = ledger.merge(entries, [read(3, mine, box=2)])
+    line = entries[0]
+    c.ok((line.box, line.index) == (2, 3),
+         "a delivered line follows its card", f"line at {(line.box, line.index)}")
+    c.ok((line.state, line.order_id, line.buyer) == sold and not line.duplicate_positions,
+         "and keeps its state and sale, with no duplicate")
+
+
+def _apply_after_the_slot_changed(c: Checks, rng) -> None:
+    """Between the read and the write another thing happened to the slot: its card's game was
+    corrected, or a different code card took it. The code is stamped on neither."""
+    import hashlib
+
+    from codes import ledger
+    from codes import scan as codescan
+    from harness.tests.home import isolated_home
+    from store.session import Store
+
+    read_cid, other_cid = (hashlib.sha256(seed).hexdigest() for seed in (b"read", b"other"))
+    slots = [
+        ("the same card, its game corrected", read_cid, "pokemon", False),
+        ("a different code card", other_cid, "pokemon_code", False),
+        ("the card that was read", read_cid, "pokemon_code", True),
+    ]
+    for what, cid, game, stamps in slots:
+        code = _a_code(rng)
+        with isolated_home() as home:
+            (home / "inventory").mkdir(parents=True, exist_ok=True)
+            with Store().write() as snapshot:
+                snapshot.inventory.allocate_capture(1, capture_id="a", cid=cid, game=game)
+            entry = ledger.Entry(code=code, box=1, index=1, photo=f"photos/{read_cid[:2]}/{read_cid}.jpg")
+            with Store().write() as snapshot:
+                _, _, stamped = codescan.apply(snapshot, [entry])
+            card = Store().read().inventory.get("1/1")
+            c.ok((card.number == code) is stamps and stamped == int(stamps),
+                 f"apply {'stamps' if stamps else 'does not stamp'} a slot holding {what}",
+                 f"stamped {stamped}")
+
+
 def run() -> Result:
     from codes import ledger, products, qr
     from codes import scan as codescan
@@ -353,6 +470,9 @@ def run() -> Result:
 
     # ------------------------------------------- 4b. `banchi scan` over the photograph store
     _scan_after_a_renumber(c, rng)
+    _rescan_after_a_remove(c, rng)
+    _reads_of_a_card_that_moved(c, rng)
+    _apply_after_the_slot_changed(c, rng)
 
     # -------------------------------------------------------------- 5. the lot builder
     from codes import lots
