@@ -1,63 +1,22 @@
 #!/usr/bin/env bash
-# SessionStart hook. Provisions a git worktree's untracked state before any work starts, and a
-# cloud session's clone the same way (its own block, below).
+# SessionStart hook. Writes the launch config, syncs the main checkout or reports on it, starts
+# a worktree's setup, and says which ports a worktree owns.
 #
-# THE PROBLEM IT EXISTS FOR, measured 2026-08-29. A worktree gets the TRACKED files and
-# nothing else, and four things `make check` needs are gitignored by deliberate decision:
+# WHY A WORKTREE NEEDS SETUP. It gets the TRACKED files and nothing else. .venv/,
+# harness/.cache/ and app/node_modules/ are gitignored, and the failures their absence causes
+# name numpy, a fixture's internals and an empty cache, never the worktree. The shared
+# `session-setup` command of claude-settings does that setup, from the steps
+# `.session-setup.json` names. A cloud session's clone still has its own block below.
 #
-#   .venv/              -> T6 "No module named 'numpy'"
-#                          T7 "AttributeError: 'NoneType' object has no attribute 'new'"
-#   harness/.cache/     -> T1 has nothing to replay
-#   app/node_modules/   -> `make check` stops at lint
-#   .git is a FILE      -> handled in scripts/docs-audit.py, not here
+# .claude/launch.json is written in EVERY checkout, because its absence is worse than its
+# presence: it gets filled in from a template with a hardcoded port, which previews the MAIN
+# TREE from a worktree while looking like it worked (D43).
 #
-# NOT ONE OF THOSE MESSAGES CONTAINS THE WORD "worktree". A session lands in a fresh tree,
-# the Stop hook runs the harness, three tests fail with errors that point at numpy, at a
-# fixture's internals and at an empty cache, and the turn is spent diagnosing the
-# environment instead of doing the work. That happened, and this script is its receipt.
-#
-# WHY NOT A DEVCONTAINER, since it is the obvious suggestion. A devcontainer's
-# postCreateCommand fires when a CONTAINER is created. Claude Code's worktrees are created
-# by `git worktree add` inside an existing checkout, sharing one container and one
-# filesystem, so postCreateCommand never fires for them and every new worktree would start
-# exactly as bare as before. A devcontainer answers "new machine, new clone", which is a
-# real need and a different one. SessionStart is the event that actually corresponds to
-# "somebody is about to work in this tree".
-#
-# WHAT IT INSTALLS AND WHAT IT ONLY REPORTS, because the line is deliberate:
-#
-#   harness/.cache/  COPIED. Local, ~90 KB, no network. It is also the SAFETY one: without
-#     harness/images   it T1 has nothing to replay, and T1's refusal is what stands between a
-#   app/node_modules cold cache and a paid submission at the end of every turn. The mirror
-#                    (133 MB) is SYMLINKED rather than copied, asked for rather than assumed
-#                    — see scripts/worktree-provision.sh's header for why, and D47 for the
-#                    drift that assuming cost once already. node_modules (~80 MB) is
-#                    REPORTED, NEVER INSTALLED, for the reason the Makefile's NPM_GUARD
-#                    already argues: an implicit install hides a slow, network-touching
-#                    step, and nothing on the turn-end path needs it. All three are shared
-#                    with `make worktree-setup` through that one script rather than kept as
-#                    two copies of the same logic.
-#   .venv/           BUILT. A network pip install, but small, idempotent, and once per
-#                    worktree — and it is what makes the harness able to run at all, which
-#                    is the thing the Stop hook demands every turn.
-#   .claude/         WRITTEN, and it is the only one wanted in EVERY checkout rather than
-#     launch.json    only in a worktree — `ports.dev_port()` answers the main tree's 5173
-#                    there by construction. It is also the only one whose ABSENCE is worse
-#                    than its presence: the others fail loudly, and a missing launch.json
-#                    gets filled in from a template with a hardcoded port, which previews
-#                    the MAIN TREE from a worktree while looking like it worked (D43).
-#                    Written conservatively — absent or stale only, a hand-edit reported
-#                    and never overwritten — because this runs unasked.
-#
-# IT FAILS OPEN, ALWAYS, which is this repo's standing rule for hooks and was learned the
-# hard way — scripts/guard-opsec.sh over-triggered and was disabled within a day. A hook
-# that can break a session is a hook that gets removed, and a removed hook guards nothing.
-# Every path here exits 0: not a worktree, nothing missing, a failed copy, a failed pip, a
-# bug in this file. The worst outcome is the bare worktree you already had.
+# IT FAILS OPEN, ALWAYS, which is this repo's standing rule for hooks. A hook that can break a
+# session is a hook that gets removed. Every path here exits 0.
 #
 # It is NOT on the commit path and must never be put there. D18: nothing that writes may
-# run where a commit is decided. This writes, so it belongs at session start and nowhere
-# near the git hook or `make check`.
+# run where a commit is decided.
 
 set -uo pipefail
 cd "$(dirname "$0")/.." 2>/dev/null || exit 0
@@ -204,46 +163,29 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ] && [ -d .git ] && git rev-parse --ver
   fi
 fi
 
-[ -f .git ] || exit 0
-
-main="$(dirname "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null)" || exit 0
-[ -n "$main" ] && [ -d "$main" ] || exit 0
-[ "$main" = "$(pwd)" ] && exit 0
-
-did_something=0
-
-# Cache and image-mirror provisioning is shared with `make worktree-setup` — see
-# scripts/worktree-provision.sh's header for why this used to be two copies of the same
-# cp/ln/python-one-liner sequence, and D47 for the drift that duplication cost. Presence is
-# checked before and after so `did_something` still gates the summary line below exactly as
-# it did when this logic lived here directly; the script itself is silent about which case
-# it hit.
-had_cache=0; [ -d harness/.cache ] && had_cache=1
-had_images=0; [ -e harness/images ] && had_images=1
-
-bash "$(dirname "$0")/worktree-provision.sh" --prefix "worktree-guard: " "$main"
-
-{ [ "$had_cache" = 0 ] && [ -d harness/.cache ]; } && did_something=1
-{ [ "$had_images" = 0 ] && [ -e harness/images ]; } && did_something=1
-
-if [ ! -x .venv/bin/python ]; then
-  echo "worktree-guard: building .venv (once for this worktree)…"
-  if make venv >/dev/null 2>&1; then
-    echo "worktree-guard: .venv ready — T6 and T7 can run."
-    did_something=1
+# A WORKTREE'S SETUP IS THE SHARED COMMAND'S (claude-settings `session-setup`), from the steps in
+# `.session-setup.json`. The tree is the one the session works in: the hook payload's `cwd`, else
+# the tree this copy sits in. A desktop worktree session runs this copy from the main checkout, so
+# this comes before the main-checkout exit below. The main checkout is never set up.
+tree="$(pwd)"
+if [ ! -t 0 ]; then
+  cwd="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("cwd") or "")' 2>/dev/null)"
+  [ -n "$cwd" ] && tree="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || pwd)"
+fi
+if [ -f "$tree/.git" ]; then
+  if [ -x "$HOME/.claude/bin/session-setup" ]; then
+    "$HOME/.claude/bin/session-setup" start --tree "$tree" </dev/null || true
   else
-    echo "worktree-guard: \`make venv\` failed. Run it by hand to see why; the harness"
-    echo "                will fail T1, T6 and T7 until it succeeds."
+    echo "worktree-guard: no ~/.claude/bin/session-setup, so this worktree is not set up."
   fi
 fi
 
-[ "$did_something" = "1" ] && echo "worktree-guard: this worktree is provisioned. See \`make worktree-setup\`."
+[ -f .git ] || exit 0
 
 # WHICH PORTS THIS TREE OWNS, SAID BEFORE ANY WORK STARTS (D43).
 #
-# Unconditional in a worktree, and deliberately not gated on `did_something`: a provisioned
-# tree is exactly the one a session will now start servers in, and the numbers are the thing
-# it cannot guess. The store defaults to the checkout the code runs from, so a worktree's
+# Unconditional in a worktree: a worktree is exactly the tree a session will now start
+# servers in, and the numbers are the thing it cannot guess. The store defaults to the checkout the code runs from, so a worktree's
 # `make server` serves that worktree's own — usually EMPTY — inventory, and before D43 they
 # all fought over one port and whichever won answered everybody. That is how the main tree's
 # real captures could have landed in a directory deleted with a branch.
