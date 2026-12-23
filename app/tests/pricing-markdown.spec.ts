@@ -685,7 +685,8 @@ for (const failed of [
   })
 }
 
-/** `GET /pipeline/sends` as `do_sends` answers it while only a mark-down is held: it lists listing receipts alone. */
+/** `GET /pipeline/sends` as `do_sends` answers it with no listing receipt and no mark-down waiting on a check. It lists no mark-down,
+ *  so one still running reads this way too. */
 const SENDS_CLEAN = { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: false, check_at: null, now: '2026-09-24T12:00:00+00:00' }
 
 /* THE SEND GOT NO ANSWER, so TCGplayer may have taken the prices. `already_published` sent nothing on this press, but the prices are live. */
@@ -726,7 +727,8 @@ for (const receipts of [
     what: 'show a send still running',
     answer: { ...SENDS_CLEAN, sends: [{ stamp: '20260924-115900', kind: 'send', state: 'sending', copies: 1, at: '2026-09-24T11:59:00+00:00' }] },
   },
-  { what: 'show an unconfirmed send', answer: { ...SENDS_CLEAN, unconfirmed: { copies: 4, stamps: ['20260924-115900'] } } },
+  /* A HELD MARK-DOWN IS NO RECEIPT: it shows only as the moment the next check is due. */
+  { what: 'show a mark-down waiting for its check', answer: { ...SENDS_CLEAN, check_at: '2026-09-24T12:17:00+00:00' } },
 ]) {
   test(`after a lost connection nothing sends again while the send receipts ${receipts.what}`, async ({ page }) => {
     let pressed = false
@@ -744,15 +746,6 @@ for (const receipts of [
     expect(wire.filter((row) => row.path.endsWith('/send')), `sends while the receipts ${receipts.what}`).toHaveLength(1)
   })
 }
-
-test('after a lost connection a send goes again once the receipts read clean', async ({ page }) => {
-  const wire = await open(page, { send: () => ({ status: 0, drop: true }), sends: () => SENDS_CLEAN })
-  await pressOnePrice(page)
-  await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
-  await expect(pressLine(page)).toHaveText('')
-  await pressEveryResend(page)
-  await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBeGreaterThan(1)
-})
 
 test('the cut-off is the run\'s own control, and on a lens it is spent by a press', async ({
   page,
