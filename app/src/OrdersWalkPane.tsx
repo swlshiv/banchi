@@ -886,6 +886,8 @@ function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string
     for (const copy of take.copies) {
       const now = fresh.get(copyIdOf(copy))
       if (!copy.here || picked.has(copy.key) || !now) continue
+      /* A pooled copy and a box the store cannot count have no section, and say nothing about a move. */
+      if (now.section === null || copy.place.section === null) continue
       if (now.box !== copy.place.box || now.section !== copy.place.section) moved.add(copy.key)
     }
   }

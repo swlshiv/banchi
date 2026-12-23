@@ -339,8 +339,8 @@ Its row reads `Card —` and names no number on its button. The list prints the 
 still there, or `—`. The list's slot keeps the room of what it first drew. The section title counts
 from a copy still there, and says no count where the section has none. A copy that left on another
 screen keeps its row, reads Gone, and offers no press: the answer does not say whether it was sold,
-retired or removed. A line that wants nothing and has nothing picked reads Not needed, and is never
-folded as picked. Start Walk stands on the first stop. A tick and a re-read keep the place.
+retired or removed. A line that wants nothing reads Not needed, and is never folded as picked. Start
+Walk stands on the first stop. A tick and a re-read keep the place.
 
 Nothing here may move anything on screen (D313). A refreshed fact changes the text inside a row that
 is already there, at a height already reserved. A row that grows or shrinks on another row's press is
