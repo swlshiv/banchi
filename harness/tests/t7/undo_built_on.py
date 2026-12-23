@@ -1428,7 +1428,7 @@ def check_undo_order_shipped_before_sale(checks: Checks) -> None:
         ("tie-shipped", "TIE-SHIPPED", (), "a shipment stamped in the sale's millisecond"),
         ("tie-canceled", "TIE-CANCELED", ("Canceled",), "a cancel stamped in the sale's millisecond"),
     ):
-        def tied():
+        def tied(capture_id=capture_id, number=number, later=later):
             _sold_to_order(capture_id, number, "Ready to Ship")
             for status in ("Shipped - In Transit", *later):
                 _feed_order(number, status)
