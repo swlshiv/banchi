@@ -232,12 +232,16 @@ def _export_for(game: str, *, fresh: bool = False):
 def _still_here(inventory, card) -> bool:
     """THE CARD MAY HAVE CHANGED WHILE IT WAS READ: gone, no longer captured, re-shot (a new
     capture id) or renamed (a new cid). Then the answer is about bytes that no longer stand there.
-    A card with no `cid` cannot be checked, so nothing is written on it (`Inventory.aimed_card`)."""
+    Or a claim it was read under changed (set hint, rarity, game): the answer is thrown away and
+    the card stays queued. A card with no `cid` cannot be checked, so nothing is written on it
+    (`Inventory.aimed_card`)."""
     try:
         now = inventory.aimed_card(card.box, card.index, card.cid)
     except master.AimRefused:
         return False
-    return now.state == "captured" and now.capture_id == card.capture_id
+    return now.state == "captured" and all(
+        getattr(now, field) == getattr(card, field) for field in ("capture_id", "set_hint", "rarity_claim", "game")
+    )
 
 
 def _adopt(target, accepted, meta, paths, session, *, rehearsal=False):

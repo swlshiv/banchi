@@ -36,6 +36,7 @@ from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import games, join, orders, pricing, routing, sendguard, tcgcsv, variant
 from store import files, master, photos, queues
+from store.cache import ENGINE_MATCHER
 from store.session import Store
 
 
@@ -2617,6 +2618,13 @@ def _resolve(
         # already holds is never pinned to a copy: it is a count per SKU, spent off
         # `SkuMatch.unsent` (D147).
         committed = held is not None and held.state in master.TERMINAL_STATES
+        # WHO READ IT: a run's own record carries the engine; a store-backed payload does not, so the
+        # saved answer says. A card already bound to a product is not asked about again.
+        engine = identification.get("engine")
+        if engine is None:
+            saved = snapshot.cache.get(key)
+            engine = saved.engine if saved is not None else None
+        one_signal = engine == ENGINE_MATCHER and not (held is not None and held.sku)
         join_reads[f"{int(box)}/{int(index)}"] = JoinRead(
             cid=held.cid if held is not None else None,
             name=identification.get("name") or "",
@@ -2664,6 +2672,7 @@ def _resolve(
                 answered_sku=held.sku if answered else None,
                 answered_condition=held.condition if answered else None,
                 committed=committed,
+                one_signal=one_signal,
             )
         )
 

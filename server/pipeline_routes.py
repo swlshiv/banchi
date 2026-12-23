@@ -1291,8 +1291,8 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
             found[str(key)] = (int(box), int(idx), str(cid or ""), str(hint), claim)
         if detail == "matched":
             for key, name, number, set_, rule, set_name in conn.execute(
-                "select i.key, json_extract(i.payload, '$.name'), json_extract(i.payload, '$.number'), "
-                "json_extract(i.payload, '$.set'), json_extract(i.payload, '$.accept_rule'), c.set_name "
+                "select i.key, json_extract(i.payload, '$.identification.name'), json_extract(i.payload, '$.identification.number'), "
+                "json_extract(i.payload, '$.identification.set'), json_extract(i.payload, '$.identification.accept_rule'), c.set_name "
                 f"from identifications i join cards c on c.key = i.key where i.key in ({marks})", chunk
             ):
                 said[str(key)] = {"name": name or "", "set": set_name or set_ or "", "number": number or "", "accept": rule or "baseline"}

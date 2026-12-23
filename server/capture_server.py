@@ -1304,7 +1304,7 @@ UNANSWERED = "unanswered"
 # it lives in `master.STATES`, is logged by `Inventory.retire` through the store's own
 # `_log`, and is deliberately NOT in this tuple: putting it here too would be the exact name
 # collision D26 renamed the state to avoid.
-RESHOT = "reshot"
+RESHOT = master.RESHOT
 
 # THE SEVENTH AND EIGHTH ROUTE-WRITTEN EVENTS (D10's three owner rulings, 2026-08-23).
 #
