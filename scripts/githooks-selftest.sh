@@ -445,8 +445,23 @@ layout_case refuse "a code on an added line that starts with two plus signs" "++
 layout_case refuse "a letters-only code on an added line that reads like a file header" \
   "++ b/$(dashed - "$abc_a" "$abc_b" "$abc_c" "$abc_d")"
 
-# Ordinary text of the same 3-4-3-3 shape. The path data, the CSS note and the capitals are
-# tracked in this repo today. One line each, so a failure names one cause.
+# A capitals code with no digit, touched by a lowercase letter, is still that code. Only a capital
+# neighbor makes it part of a longer word. The commit hook alone: the write hook needs a digit.
+no_digit="$(dashed - "$abc_a" "$abc_b" "$abc_c" "$abc_d")"
+layout_case refuse "a letters-only code right after a written backslash-n" '\n'"$no_digit"
+layout_case refuse "a letters-only code with a plural s after it" "${no_digit}s"
+layout_case refuse "a letters-only code right after a lowercase letter" "x${no_digit}"
+layout_case allow "capitals words where the layout runs on into a capital after it" "ONE-OVER-THE-TOPS"
+layout_case allow "capitals words where the layout starts inside a longer capitals word" "SOME-OVER-THE-TOP"
+
+# An en or em dash beside a code does not put it in a longer chain, as a hyphen does.
+writing "a code with an en dash before it and an em dash after it" "${en}${real_code}${em}"
+opsec_case allow "a code window that a hyphen joins to a group after it" "${real_code}-${real_c}"
+opsec_case allow "a code window that a hyphen joins to a group before it" "${real_c}-${real_code}"
+
+# Ordinary text of the same 3-4-3-3 shape. The path data and the CSS note are tracked in this repo
+# today, and so is the decision citation, the one capitals line that is. One line each, so a
+# failure names one cause.
 ordinary() {   # ordinary <title> <text>
   layout_case allow "$1" "$2"
   opsec_case allow "$1" "$2"
