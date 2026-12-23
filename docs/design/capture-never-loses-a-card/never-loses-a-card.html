@@ -4214,7 +4214,7 @@ function stage(f) {
   } else {
     overlay = '<div class="capture-frame-note"><span class="capture-frame-glyph is-danger">' + icon('alert', 26) + '</span><p class="capture-frame-title">Camera fault</p><p class="capture-frame-body">The camera closed while it was open. Check the Cam Link cable and that the camera is awake, then reopen the camera below.</p>' + btn({ icon: 'refresh', label: 'Reopen the camera' }) + '</div>';
   }
-  var warn = f.warn ? '<div class="capture-stage-warn" role="alert" id="new-drop-warn">' + icon('alert', 16) + '<p class="capture-refused">2 cards went past while no photo could be taken. Set them aside and feed them again.</p>' + btn({ size: 'sm', icon: 'check', label: 'Set aside' }) + '</div>' : '';
+  var warn = f.warn ? '<div class="capture-stage-warn" role="alert" id="new-drop-warn">' + icon('alert', 16) + '<p class="capture-refused">2 cards passed while no photo could be taken. Set them aside and feed them again.</p>' + btn({ size: 'sm', icon: 'check', label: 'Set aside' }) + '</div>' : '';
   var sum = f.mode === 'manual' ? '' : parts(['watching', '54 fires']) + (f.dropped ? parts([f.dropped + ' dropped']) : '');
   return '<section class="capture-stage" aria-label="Viewfinder"><div class="capture-stage-head"><div class="capture-lamps">' + lamp + mode + '</div></div>' +
     '<div class="capture-viewfinder"><div class="capture-viewport"><div class="capture-frame capture-frame-live" data-phase="' + (f.mode === 'manual' ? 'manual' : 'watching') + '">' +

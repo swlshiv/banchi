@@ -67,9 +67,11 @@ No item below changes a spec or a ruling, so no item asks the owner.
    This is not the standing "Open the camera first" line that the spec removes: it shows only
    after a press.
 10. **Swallowed motion fires get a stage warning** (`press-motion`), in `.capture-stage-warn` with
-    a "Set aside" press, like the stall warning: "2 cards went past while no photo could be
-    taken. Set them aside and feed them again." With one card: "1 card went past while no photo
+    a "Set aside" press, like the stall warning: "2 cards passed while no photo could be
+    taken. Set them aside and feed them again." With one card: "1 card passed while no photo
     could be taken. Set it aside and feed it again."
+    "Passed" is the word the section halt already uses, and the word the red case in
+    `app/tests/dispenser.spec.ts` looks for.
     The count is the drops in `swallowed` other than `halted`, plus unacknowledged stalls. Draw
     one warning at a time, because each sits at the same place. With stalls only, keep today's
     words. With both: "3 cards were not photographed. Set them aside and feed them again."
@@ -146,5 +148,8 @@ No item below changes a spec or a ruling, so no item asks the owner.
   Nothing else about them changes.
 - An in-app leave brings back the notice "Unconfirmed capture from before reload", though nothing
   reloaded (`carried` in `CaptureScreen`). Its title could drop "from before reload".
-- A stored photo that cannot be read still draws a broken image in Last capture. Not drawn: the
-  brief does not name it.
+- A stored photo that cannot be read still draws a broken image in Last capture.
+- Not drawn, though red cases in `app/tests/` expect words for them: that
+  stored photo (the words "no photo"), a sitting that cannot be read (the strip's line and "Ask
+  again", as item 13), and a camera that did not open. The design task's list of states does not
+  name them.
