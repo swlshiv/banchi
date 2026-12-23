@@ -36,9 +36,9 @@ kit-adoption` fails a screen that binds `U` itself. Pricing's price field keeps 
 typing. That exception is listed in `scripts/kit-adoption-allow.json`.
 
 A screen's keys are silent under a sheet, dialog, drawer or full-size photo (`useScreenKeys` in
-`app/src/kit/overlay.tsx`). A key that names a layer as the screen's own (`ownLayer`) acts under it as it does
-with no layer. The walk's card sheet on a narrow screen keeps the walk's keys and `U`. Review's queue drawer
-keeps `U` alone, because it draws the receipts `U` takes back.
+`app/src/kit/overlay.tsx`). A key that names a layer as the screen's own (`ownLayer`) is still heard under it,
+and the screen decides what it does there. The walk's card sheet on a narrow screen keeps the walk's keys and
+`U`. Review's queue drawer keeps `U` alone, because it draws the receipts `U` takes back.
 
 On a screen that arms `useUndoHotkey`, `U` under any other layer presses the newest `Undo` a toast on screen
 still offers, because a toast draws above every layer. With no such toast it does nothing, and it never reaches
