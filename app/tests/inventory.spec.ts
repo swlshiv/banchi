@@ -173,7 +173,7 @@ function card(input: {
   /* A DEPARTED CARD IS IN NO SLOT (D58), and the fixture has to say so or it is asserting
      against a shape the server cannot produce: the number it used to hold belongs to the card
      that closed up behind it. `join.departed_label` is the one composer of this string. */
-  const gone = input.state === 'sold' || input.state === 'retired'
+  const gone = input.state === 'sold' || input.state === 'retired' || input.state === 'moved'
   const place = gone
     ? {
         located: true,
@@ -6076,10 +6076,37 @@ async function moveToSpares(page: Page) {
   await dialog.getByRole('button', { name: 'Move', exact: true }).click()
 }
 
+/** `ACROSS` with its own copy of the cards, so a write can change what the next read answers, and boxes that
+ *  `respace` re-draws under a new token. The re-space puts card 2/6's old place in section 1. */
+async function openAimed(page: Page) {
+  const cards: Cards = { ...ELSEWHERE }
+  let changed = false
+  await open(
+    page,
+    () => (changed ? aimedBoxes('tok-2-b', { start: 6, end: 7, count: 2 }) : AIMED),
+    { cards, search: (query) => searchAnswer(query, cards) },
+    () => PRICING,
+    SALE,
+    { route: '/#/inventory?box=2' },
+  )
+  const respace = () => {
+    changed = true
+    cards['2/6'] = inteleon({ index: 6, state: 'moved', at: 4, section: 1, sectionStart: 1, sectionEnd: 5 })
+  }
+  return { cards, respace }
+}
+
+/** One record of the card these cases move, wherever it is. */
+function inteleon(where: Omit<Parameters<typeof card>[0], 'name' | 'sku' | 'state'> & { state?: 'identified' | 'moved' }) {
+  return card({ state: 'identified', ...where, name: 'Inteleon', sku: '8937373' })
+}
+const IN_SPARES = { index: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41, section: 1, sectionStart: 1, sectionEnd: 41 }
+
 /** Card 2/6 (box 2, section 2) moves to box 7, and the move's own undo is refused `move_built_on`. The
  *  move back is answered in `do_move_card`'s own order: the section, the token, then whether the pair
- *  still names a section. `gone` refuses every pair. */
-async function builtOnMoves(page: Page, gone: boolean) {
+ *  still names a section. `takes` is the one pair the server still knows and the record the card lands as,
+ *  or null for none. */
+async function builtOnMoves(page: Page, cards: Cards, takes: { token: string; section: string; back: ReturnType<typeof card> } | null) {
   const sent: { path: string; body: Record<string, unknown> }[] = []
   await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
     const url = new URL(route.request().url())
@@ -6090,17 +6117,21 @@ async function builtOnMoves(page: Page, gone: boolean) {
     const refuse = (status: number, code: string, message: string) => answer(status, { error: { code, message } })
     if (body.undo === true) return refuse(409, 'move_built_on', 'This move can no longer be undone. Move the card back instead.')
     if (url.pathname !== '/inventory/7/41/move') {
+      cards['2/6'] = inteleon({ index: 6, state: 'moved', at: 4, section: 2, sectionStart: 4, sectionEnd: 5 })
+      cards['7/41'] = inteleon(IN_SPARES)
       return answer(200, { moved: '2/6', to: '7/41', box: 2, index: 6, new_box: 7, new_index: 41, card: { capture_id: 'cap-6' } })
     }
     if (body.section === undefined) {
       return refuse(400, 'section_required', 'Choose the section of the box the card goes into. A move has no default place. Send `section`, a section\'s `div` from GET /boxes.')
     }
     if (body.layout_token === undefined) return refuse(400, 'layout_token_required', 'Send `layout_token` from GET /boxes beside the section it names.')
-    if (gone || body.layout_token !== 'tok-2-a' || body.section !== '6') {
+    if (takes === null || body.layout_token !== takes.token || body.section !== takes.section) {
       return refuse(409, 'section_gone', 'The sections of ME01 commons changed after the screen read them. Read the box again and choose a section.')
     }
     /* A fresh index, never the tombstoned one: the toast reads this label. */
-    return answer(200, { moved: '7/41', to: '2/9', box: 7, index: 41, new_box: 2, new_index: 9, card: { capture_id: 'cap-6', label: 'ME01 commons, Section 2, Card 3' } })
+    cards['7/41'] = inteleon({ ...IN_SPARES, state: 'moved' })
+    cards['2/9'] = takes.back
+    return answer(200, { moved: '7/41', to: '2/9', box: 7, index: 41, new_box: 2, new_index: 9, card: { capture_id: 'cap-6', label: takes.back.label } })
   })
   return sent
 }
@@ -6121,8 +6152,9 @@ test('UN-14 — a move built on is moved back into the section the card came fro
    * `undoMove` refuses `move_built_on`, and the fix is an ORDINARY `moveCard` again, aimed at
    * the transplant's CURRENT position, back to the box the receipt started from. The server takes
    * no move without a section and its layout token. */
-  await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
-  const sent = await builtOnMoves(page, false)
+  const { cards } = await openAimed(page)
+  const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
+  const sent = await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
   const toast = await moveFromSectionTwo(page)
   await toast.getByRole('button', { name: 'Undo' }).click()
 
@@ -6134,22 +6166,37 @@ test('UN-14 — a move built on is moved back into the section the card came fro
   const backToast = page.locator('.bn-toast', { hasText: 'Move undone' })
   await expect(backToast).toBeVisible()
   /* FINDING #5: the toast names where the remedy actually put it, never the receipt's stale place. */
-  await expect(backToast).toContainText('ME01 commons, Section 2, Card 3')
+  await expect(backToast).toContainText('Section 2, Card 3')
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity'), 'the walk did not follow the card back').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
   expect(sent).toHaveLength(3)
+})
+
+test('UN-14 — a move back whose section is gone names the section that holds the old place now', async ({ page }) => {
+  const { cards, respace } = await openAimed(page)
+  const back = inteleon({ index: 9, at: 4, section: 1, sectionStart: 1, sectionEnd: 5 })
+  const sent = await builtOnMoves(page, cards, { token: 'tok-2-b', section: '1', back })
+  const toast = await moveFromSectionTwo(page)
+  respace()
+  await toast.getByRole('button', { name: 'Undo' }).click()
+
+  await expect.poll(() => sent.length, { message: 'no second aim went out' }).toBeGreaterThanOrEqual(4)
+  expect(sent[2]?.body, 'the first aim is not the section the card came from').toMatchObject({ to_box: 2, section: '6', layout_token: 'tok-2-a' })
+  expect(sent[3]?.path).toBe('/inventory/7/41/move')
+  expect(sent[3]?.body, 'the second aim does not name the section of the old place').toMatchObject({ to_box: 2, section: '1', layout_token: 'tok-2-b' })
+  await expect(page.locator('.bn-toast', { hasText: 'Move undone' })).toContainText('Section 1, Card 4')
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity'), 'the walk did not follow the card back').toHaveAttribute('aria-label', 'Box 2, Section 1, Card 4')
+  expect(sent).toHaveLength(4)
 })
 
 test('UN-14 — a move back the server cannot place says the card stays, to use Move, and drops the Undo', async ({ page }) => {
   /* After the move, box 2 is re-spaced: the old place (the fourth card) is in section 1 now, and
    * the key `6` names a later section. */
-  let changed = false
-  await open(page, () => (changed ? aimedBoxes('tok-2-b', { start: 6, end: 7, count: 2 }) : AIMED), ACROSS, () => PRICING, SALE, {
-    route: '/#/inventory?box=2',
-  })
-  const sent = await builtOnMoves(page, true)
+  const { cards, respace } = await openAimed(page)
+  const sent = await builtOnMoves(page, cards, null)
   const toast = await moveFromSectionTwo(page)
-  changed = true
+  respace()
   await toast.getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(() => sent.length, { message: 'the Undo sent nothing' }).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => sent.filter((s) => s.body.layout_token === 'tok-2-b').length, { message: 'no aim went out under the new token' }).toBeGreaterThan(0)
 
   const stays = /stays|still (in|at)|where it is|did not move|has not moved|was not moved/i
   const choose = /choose (a|the) section/i
@@ -6165,6 +6212,9 @@ test('UN-14 — a move back the server cannot place says the card stays, to use 
   await page.keyboard.press('u')
   await afterPaint(page)
   expect(sent, 'U still reaches the dropped receipt').toHaveLength(out)
+
+  await page.getByRole('button', { name: 'Show Card' }).click()
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity'), 'Show Card did not land on the live card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
 })
 
 test('a later failed read of the boxes keeps the old list and says it is the old list', async ({ page }) => {
