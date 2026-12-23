@@ -280,9 +280,8 @@ def _sweep(args, say) -> int:
     attempts = archive_walk.load_attempts(attempts_path)
 
     # RESOLVED BY THE SKU, NEVER BY THE CARD'S OWN READ FIELDS FIRST
-    # (D254, owner's ruling 2026-09-23). Read once, here, so
-    # every chunk's own `sweep()` call sees the same archive and the same export cache
-    # rather than each chunk re-deriving `export_rows` off disk.
+    # (D254). Read once, at the top, so every chunk's own `sweep()` call sees the same archive
+    # and the same export cache rather than each chunk re-deriving `export_rows` off disk.
     _resolved, verified, tiers = archive_walk.resolve_by_sku(rows, current, export_index)
     tier_counts: Dict[str, int] = {}
     for tier in tiers.values():
@@ -418,7 +417,7 @@ def _sweep(args, say) -> int:
                 say(f"still throttled at {new_delay:.2f}s between requests — stopping this "
                     "pass here.")
                 say("every bucket committed above is safe. Re-run `archive sweep --write` "
-                    "later to resume; it will not re-read what this pass already archived.")
+                    "later to resume; it skips each SKU that has a recent bucket in every range.")
                 stopped_early = True
                 break
             say(f"pacing to {new_delay:.2f}s between requests (was "

@@ -143,10 +143,9 @@ PACE_EASE_FACTOR = 0.9
 # What `classify_refusals` writes in place of a 403 that came after a success. A reader of the
 # rewritten text (`cli/archive_review.py:_NETWORK_SIGNATURES`) points at this constant.
 THROTTLE_REWRITE = (
-    "the host answered HTTP 403 after this pass had already read other "
-    "SKUs successfully — a throttle, not an authorization problem. Re-run "
-    "`archive sweep --write` later; it will not re-read what this pass "
-    "already archived."
+    "the host answered HTTP 403 after it had already answered this pass — a "
+    "throttle, not an authorization problem. Re-run `archive sweep --write` "
+    "later; it skips each SKU that has a recent bucket in every range."
 )
 
 
