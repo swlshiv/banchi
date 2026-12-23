@@ -21,10 +21,11 @@ times a day. Each start skips a refresh that finished today and a sweep that fin
 runs whichever is left. A failed refresh or a stopped sweep is not finished, so the next start runs
 it again. The sweep has no wall-clock cap and holds the Mac awake never; its pace reads a monotonic
 clock, so a sleep does not inflate it. A failed refresh skips the sweep and the log says so. A
-sweep that stops (a second throttle, a host that refused from the first sku or answered a whole
-batch nothing), a call that got no answer, or an unreadable store is a failed `archive` step in
-the `#/pricing` note, still ends the job with exit 0, and the next run resumes without re-reading
-what is fresh. An answered pass that wrote no bucket is ok.
+sweep that stops (a second throttle, a host that refused from the first sku, or a whole batch
+answered nothing: at once when a call in it was lost, else the third in a row), any batch answered
+nothing, a call that got no answer, or an unreadable store is a failed `archive` step in the
+`#/pricing` note, still ends the job with exit 0, and the next run resumes without re-reading what
+is fresh. An answered pass that wrote no bucket is ok.
 The sweep holds the refresh lock while it reads, so a "Refresh now" press mid-sweep is turned
 away. If the server holds that lock when the sweep starts, the sweep waits `LOCK_WAIT_S` and then
 skips tonight; the next start runs it. `make price-refresh` is a manual read: it passes `--now`
@@ -140,9 +141,10 @@ def sweep_archive(pricerefresh):
     sweep finished. It holds `refresh_lock` while it reads, so a "Refresh now" press mid-sweep is
     turned away. A server refresh already holding the lock is waited for, `LOCK_WAIT_S` at most, and
     then tonight's sweep is skipped (the next run of this job sweeps). Exit code 1 is a stop (a
-    second throttle, a host that refused from the first sku or answered a whole batch nothing, an
-    unreadable store the refresh just read) or a call that got no answer: written buckets stay,
-    the `archive` step is not ok and the job still ends 0."""
+    second throttle, a host that refused from the first sku, a whole batch answered nothing (at
+    once when a call in it was lost, else the third in a row), an unreadable store the refresh just
+    read), any batch answered nothing, or a call that got no answer: written buckets stay, the
+    `archive` step is not ok and the job still ends 0."""
     from cli import cmd_pricearchive
 
     if pricerefresh.step_ok_today("archive"):

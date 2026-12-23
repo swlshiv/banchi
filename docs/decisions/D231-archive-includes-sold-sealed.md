@@ -50,7 +50,8 @@ A sold SKU with a row in the `skus` table (any game, any condition), or with an
 archived productId, is read with no name parse. The refusal is `CLAUDE.md`'s
 both-directions rule. An unshaped name, an uncatalogued product line, and a group the
 mirror's own list does not carry all report the SKU and why. A catalog lookup that the host
-did not answer says that instead, and a lost call there fails the pass. `rows_from_store`'s new
+did not answer says that instead, and a lost call there fails the pass. It does not where a saved
+catalog list answers instead, or where a card covers the sold SKU. `rows_from_store`'s new
 `refusals` out-parameter carries them. `cli/cmd_pricearchive.py` prints them before the
 pass begins.
 
