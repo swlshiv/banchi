@@ -1198,9 +1198,9 @@ def policy_rulings():
         number = fake_code()
         base, snapshot, code_cid, single_cid = code_snapshot("codebuild", number, fake_code())
         home = base / "home"
-        with env(BANCHI_HOME=str(home)):
-            with mirror_without_decoder(demo_mirror, snapshot), contextlib.redirect_stdout(io.StringIO()):
-                demo_mirror.build(home, 1)
+        with env(BANCHI_HOME=str(home)), mirror_without_decoder(demo_mirror, snapshot), \
+                contextlib.redirect_stdout(io.StringIO()):
+            demo_mirror.build(home, 1)
         return home, code_cid, single_cid, number
 
     def mirror_cards(home):
@@ -1244,15 +1244,14 @@ def policy_rulings():
         def record(home):
             bundle.write_text(json.dumps({"responses": {"/search?q=x": {"body": {"hits": [{"said": served}]}}}}))
 
-        with env(BANCHI_HOME=str(base / "home")):
-            with mirror_without_decoder(demo_mirror, snapshot, APP_BUNDLE=bundle, record=record,
-                                        commit_output=lambda: committed.append(True)):
-                with argv("demo-mirror.py", "--home", str(base / "home"), "--jobs", "1"), \
-                        contextlib.redirect_stdout(printed):
-                    try:
-                        demo_mirror.main()
-                    except (AssertionError, SystemExit) as exc:
-                        refusal = str(exc)
+        fakes = {"APP_BUNDLE": bundle, "record": record, "commit_output": lambda: committed.append(True)}
+        with env(BANCHI_HOME=str(base / "home")), mirror_without_decoder(demo_mirror, snapshot, **fakes), \
+                argv("demo-mirror.py", "--home", str(base / "home"), "--jobs", "1"), \
+                contextlib.redirect_stdout(printed):
+            try:
+                demo_mirror.main()
+            except (AssertionError, SystemExit) as exc:
+                refusal = str(exc)
         return refusal, bool(committed), printed.getvalue()
 
     def need_refused(got, value):
