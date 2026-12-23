@@ -6735,11 +6735,11 @@ function agedWorklist(rows: { sku: string; name: string; market: string; ageSeco
 }
 
 /** Saved strips whose entries also carry the facts the Range 7d cell reads. */
-const savedWithFacts = (at: number, skus = ['111', '222']) => ({
+const savedWithFacts = (at: number, skus = ['111', '222'], through = '2026-09-30') => ({
   skus: Object.fromEntries(
     skus.map((id) => [
       id,
-      { at, ranges: trends([id]).skus[id]!.ranges, through: '2026-09-30', facts: FACTS },
+      { at, ranges: trends([id]).skus[id]!.ranges, through, facts: FACTS },
     ]),
   ),
   note: { at, ok: true, asked: 2, read: 2, no_history: 0, unreadable: 0, failed: 0, message: '' },
@@ -6876,6 +6876,29 @@ test('7b-15: a card with no saved history draws a dash that says why', async ({ 
   const dash = page.locator('.pricing-row').first().locator('[title]', { hasText: '—' })
   await expect(dash.first()).toHaveAttribute('title', /history/i)
 })
+
+/* HISTORY THROUGH YESTERDAY IS CURRENT AT ANY HOUR, by the US Central day, as the server rules when it decides to read
+   history again. The prices are read at the pinned instant, so "Prices as of" falls on the same evening or night. */
+for (const [when, at, yesterday, before] of [
+  ['8 PM, winter', '2026-12-22T20:00:00-06:00', '2026-12-21', '2026-12-20'],
+  ['12:01 AM, winter', '2026-12-23T00:01:00-06:00', '2026-12-22', '2026-12-21'],
+  ['8 PM, summer', '2026-06-23T20:00:00-05:00', '2026-06-22', '2026-06-21'],
+  ['12:01 AM, summer', '2026-06-24T00:01:00-05:00', '2026-06-23', '2026-06-22'],
+] as const) {
+  test(`7b-15: at ${when} a range through yesterday is not marked old, and one a day older is`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await page.clock.setFixedTime(new Date(at))
+    const read = Math.floor(Date.parse(at) / 1000)
+    const saved = savedWithFacts(read, ['111'], yesterday)
+    Object.assign(saved.skus, savedWithFacts(read, ['222'], before).skus)
+    await open(page, { skus: SAVED_ROWS(), saved, refresh: refreshState('idle', { note: refreshNote(read) }) })
+    await expect(page.getByText(AS_OF)).toBeVisible()
+    const age = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-col-range .pricing-ref-age')
+    await expect(age('Second card'), 'history a day older than yesterday is marked old').toHaveAttribute('data-stale', 'true')
+    await expect(age('First card'), 'history through yesterday is marked old').not.toHaveAttribute('data-stale', 'true')
+    await expect(age('First card'), 'history through yesterday draws a date').toHaveText('')
+  })
+}
 
 test('7b-15: a figure over an hour older than the page time draws its date in the warn tone, and a fresh one draws none', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })

@@ -20,7 +20,6 @@
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-const WEEK = 7 * DAY
 
 const ABSOLUTE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -52,24 +51,47 @@ export function dayDate(day: string | null | undefined): string {
   return day ? absoluteDate(`${day}T12:00:00`) : '—'
 }
 
+/** A queued card's `first_seen` as Review and Inventory both say it, `Aug 24`, and the raw string when it
+ *  is not a date. A bare day is read as a local day, so it does not slip back a day west of UTC. */
+export function sinceText(raw: string): string {
+  const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00` : raw)
+  if (Number.isNaN(parsed.getTime())) return raw
+  return monthDay(parsed)
+}
+
+/** Whole calendar days from `when` to `now` in the runtime's zone. Counted from year, month and day, so a
+ *  23 or 25 hour day is one day. THE one count of days between two moments. */
+export function calendarDays(when: Date, now: Date): number {
+  const day = (at: Date): number => Date.UTC(at.getFullYear(), at.getMonth(), at.getDate())
+  return (day(now) - day(when)) / DAY
+}
+
+/** The days an age is said in: 0 under 24 hours, where hours are said, and `calendarDays` from there. It is 0
+ *  too for 24 hours inside a 25 hour day. THE one day count of an age. */
+export function ageDays(when: Date, now: Date): number {
+  return now.getTime() - when.getTime() < DAY ? 0 : calendarDays(when, now)
+}
+
 /** `just now`, `5 minutes ago`, `2 hours ago`, `yesterday`, `3 days ago`; a week or more, or a
  *  moment in the future, reads as `absoluteDate`. `—` where there is no date. THE one relative
- *  format. `now` is a parameter so a spec can pin it. */
+ *  format. Hours under 24; from there `yesterday` and the day counts are calendar days.
+ *  `now` is a parameter so a spec can pin it. */
 export function relativeDate(at: Date | string | number | null | undefined, now: Date = new Date()): string {
   const when = toDate(at)
   if (when === null) return '—'
   const elapsed = now.getTime() - when.getTime()
-  if (elapsed < -MINUTE || elapsed >= WEEK) return absoluteDate(when)
+  if (elapsed < -MINUTE) return absoluteDate(when)
   if (elapsed < MINUTE) return 'just now'
   if (elapsed < HOUR) {
     const minutes = Math.floor(elapsed / MINUTE)
     return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
   }
-  if (elapsed < DAY) {
+  const days = ageDays(when, now)
+  if (days === 0) {
     const hours = Math.floor(elapsed / HOUR)
     return `${hours} hour${hours === 1 ? '' : 's'} ago`
   }
-  const days = Math.floor(elapsed / DAY)
+  if (days >= 7) return absoluteDate(when)
   return days === 1 ? 'yesterday' : `${days} days ago`
 }
 
@@ -92,21 +114,16 @@ export function localDay(at: Date = new Date()): string {
   return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`
 }
 
-/** `YYYY-MM-DD` in UTC: for a stamp the server keys in UTC (`placed_at`, a cutoff). */
-export function utcDay(at: Date = new Date()): string {
-  return at.toISOString().slice(0, 10)
-}
-
 /** `just now`, `5m ago`, `5h ago`, `2d ago`, `—` where there is no date: `relativeDate` cut to a
- *  narrow cell. Never a date. */
+ *  narrow cell, counting the same days, and never a date. */
 export function relativeDateShort(at: Date | string | number | null | undefined, now: Date = new Date()): string {
   const when = toDate(at)
   if (when === null) return '—'
   const elapsed = Math.max(0, now.getTime() - when.getTime())
   if (elapsed < MINUTE) return 'just now'
   if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)}m ago`
-  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)}h ago`
-  return `${Math.floor(elapsed / DAY)}d ago`
+  const days = ageDays(when, now)
+  return days === 0 ? `${Math.floor(elapsed / HOUR)}h ago` : `${days}d ago`
 }
 
 /** `Thursday, September 25`, or `—` where there is no date. For a screen naming today, not a

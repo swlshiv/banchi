@@ -47,7 +47,8 @@ the screen's own write behind the layer. Capture's `U` is its trigger's key (`ap
 
 Rank decides the fast path. Rank never decides which rows draw a control. `U` and a toast's own Undo reach
 only the newest reversible write. Every sold row keeps its own Undo until that write is built on. This
-holds on Inventory and on Cards to pull. Fulfillment's "Pulled today" list works the same way.
+holds on Inventory and on Cards to pull. Fulfillment's "Pulled today" list works the same way, and a pull from an
+earlier day keeps its row and its Undo under "Pulled earlier".
 On Cards to pull, `U` takes the sale on the receipt where that sale can be undone. That is the newest sale, except
 after a refused Undo put an older sale's receipt back on the sheet.
 There, a `U` that takes back a sale the open receipt does not name puts up a receipt that names that card.

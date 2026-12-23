@@ -352,7 +352,7 @@ from pipeline import walkplan  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as cli_runs  # noqa: E402
 from server import match  # noqa: E402
-from store import Store, db, files, master, numbers, photos, queues  # noqa: E402
+from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
@@ -16024,10 +16024,10 @@ _CUTOFF_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _reconcile_cutoff(payload: dict) -> str:
-    """A plain date, `YYYY-MM-DD`, or the refusal saying so. Defaults to today's UTC date.
+    """A plain date, `YYYY-MM-DD`, or the refusal saying so. Defaults to today, the US Central day.
 
-    A DATE ALONE, NEVER A TIMESTAMP — compared against the first ten characters of
-    `placed_at`, which is `store/orders.py:now`'s own format and always starts with one.
+    A DATE ALONE, NEVER A TIMESTAMP — compared against the US Central day of `placed_at`, the
+    day the order's row shows.
 
     NEVER AFTER TODAY (the search-server lane, 2026-09-24, from the Orders review). A
     future cutoff would stand down every order placed before a day that has not happened
@@ -16073,10 +16073,10 @@ def _reconcile_candidates(
                       carrying so much as one recorded copy — pulled or hand-filled — takes the
                       whole order out of the candidate set: a part-pulled order is live work,
                       never backlog.
-      BEFORE THE CUTOFF  `placed_at`'s first ten characters compared against `cutoff` as plain
-                      strings, which is exactly right for two ISO-8601 dates. An order with no
-                      `placed_at` is never a candidate — there is no date to test, and the safe
-                      answer to an unknown one is no.
+      BEFORE THE CUTOFF  the US Central day of `placed_at` compared against `cutoff` as two
+                      ISO-8601 dates. An order with no readable `placed_at` is never a
+                      candidate — there is no date to test, and the safe answer to an unknown
+                      one is no.
 
     SORTED, so two callers computing the same predicate over the same ledger see candidates in
     the same order — the same discipline `do_orders`'s own `sequence` keeps.
@@ -16086,8 +16086,8 @@ def _reconcile_candidates(
     for key, record in sorted(ledger.orders.items()):
         if key not in open_keys:
             continue
-        placed = record.placed_at
-        if not placed or placed[:10] >= cutoff:
+        placed = clock.parse(record.placed_at)
+        if placed is None or clock.central_day(placed).isoformat() >= cutoff:
             continue
         recorded_total = sum(ledger.fulfilled(key, line.sku) for line in record.lines)
         if recorded_total != 0:
