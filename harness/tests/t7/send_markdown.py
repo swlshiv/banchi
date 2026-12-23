@@ -9130,35 +9130,33 @@ def check_send_cut_live_export_is_a_failed_download(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("LIVE EXPORT — a download cut short sends nothing and keeps nothing")
-    with _case(checks, "cut live export"), send_portal() as portal, synced_home():
-        run_dir, _ = seam_run(checks, _articuno_cards(range(1, 4)))
-        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0, ARTICUNO_SKU: 2})
-        portal["cut"] = len(b"".join(portal["live"].splitlines(True)[:2]))
-        payload = {"runs": [run_dir.name], "confirm": True}
-        _, caught = attempt(lambda: send_routes.do_send(payload))
-        checks.equal(
-            getattr(caught, "code", None),
-            "live_check_failed",
-            "THE SEND IS REFUSED: a download shorter than declared could not be read",
-        )
-        checks.equal(
-            [name for name in _posts(portal) if name == "uploadexportcsv"],
-            [],
-            "and NOTHING is added at TCGplayer",
-        )
-        checks.equal(
-            sorted(path.name for path in (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv")),
-            [],
-            "and the cut file is not kept",
-        )
-        portal["cut"] = None
-        portal["rows"].clear()
-        send_routes.do_send(payload)
-        checks.equal(
-            list(_portal_rows(portal).values()),
-            ["1"],
-            "CONTROL: the whole file adds the one copy that is not already live",
-        )
+    for cut in (True, False):
+        with _case(checks, f"cut live export: cut={cut}"), send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, _articuno_cards(range(1, 4)))
+            portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0, ARTICUNO_SKU: 2})
+            if cut:
+                portal["cut"] = len(b"".join(portal["live"].splitlines(True)[:2]))
+            payload = {"runs": [run_dir.name], "confirm": True}
+            _, caught = attempt(lambda: send_routes.do_send(payload))
+            if not cut:
+                checks.equal(
+                    (caught, list(_portal_rows(portal).values())),
+                    (None, ["1"]),
+                    "CONTROL: the whole file adds the one copy that is not already live",
+                )
+                continue
+            checks.equal(
+                getattr(caught, "code", None),
+                "live_check_failed",
+                "THE SEND IS REFUSED: a download shorter than declared could not be read",
+            )
+            checks.equal(
+                [name for name in _posts(portal) if name == "uploadexportcsv"],
+                [],
+                "and NOTHING is added at TCGplayer",
+            )
+            kept = (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv")
+            checks.equal(sorted(path.name for path in kept), [], "and the cut file is not kept")
 
 
 def _live_export_with(cell: Optional[str]) -> bytes:
