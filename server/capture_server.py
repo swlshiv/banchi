@@ -4392,9 +4392,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
     }
 
 
-def _listing_hold(
-    inventory: master.Inventory, card: master.Card
-) -> List[Tuple[str, int]]:
+def _listing_hold(snapshot, card: master.Card) -> List[Tuple[str, int]]:
     """Every non-zero listing stage on this card's SKU where this one copy may not leave, or an
     empty list: the SKU has no copy unsent (D147), or a count will not read.
 
@@ -4417,19 +4415,24 @@ def _listing_hold(
     """
     if not card.sku:
         return []
-    return _would_go_short(inventory, {card.sku: 1}).get(card.sku, [])
+    return _would_go_short(snapshot, [card]).get(card.sku, [])
 
 
-def _would_go_short(
-    inventory: master.Inventory, leaving: Mapping[str, int]
-) -> Dict[str, List[Tuple[str, int]]]:
-    """SKU -> its non-zero stages, for each SKU whose `leaving` copies, summed over one act, do
-    not fit in its unsent count: taking them would leave fewer copies on hand than are out."""
-    unsent = _unsent_of_held(inventory, [sku for sku in leaving if sku])
+def _would_go_short(snapshot, leaving: Iterable[master.Card]) -> Dict[str, List[Tuple[str, int]]]:
+    """SKU -> its non-zero stages, for each SKU whose `leaving` cards, summed over one act, do not
+    fit in its unsent count: taking them would leave fewer copies on hand than are out. It is counted
+    twice: over the cards on the shelf, and over the copies that can back a listing, which a
+    stood-down card is not (D37)."""
+    cards = [card for card in leaving if card.sku]
+    down = snapshot.stood_down()
+    every = Counter(card.sku for card in cards)
+    backing = Counter(card.sku for card in cards if card.key not in down)
+    shelf = _unsent_of_held(snapshot.inventory, list(every))
+    backed = _unsent_of_held(snapshot.inventory, list(backing), down=down) if down else shelf
     return {
-        sku: _stages_held(inventory.listings.get(sku))
-        for sku, count in unsent.items()
-        if leaving[sku] > count
+        sku: _stages_held(snapshot.inventory.listings.get(sku))
+        for sku, count in shelf.items()
+        if every[sku] > count or backing[sku] > backed.get(sku, count)
     }
 
 
@@ -4438,6 +4441,7 @@ def _unsent_of_held(
     skus: Optional[Iterable[str]] = None,
     *,
     by_sku: Optional[Mapping[str, Sequence[object]]] = None,
+    down: Set[str] = frozenset(),
 ) -> Dict[str, int]:
     """SKU -> its unsent count (`cli/resolve.py:unsent_counts`), for each SKU whose listing holds
     a stage; every held SKU where `skus` is None. -1 where a count will not read, so no copy may
@@ -4452,7 +4456,7 @@ def _unsent_of_held(
             out[sku] = -1
             continue
         try:
-            pools = run_resolve.unsent_counts(inventory, {}, by_sku=by_sku, skus=[sku])
+            pools = run_resolve.unsent_counts(inventory, {}, by_sku=by_sku, skus=[sku], down=down)
         except (TypeError, ValueError):
             out[sku] = -1
             continue
@@ -4714,7 +4718,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # `pushed` stopped being a card state in v2, so "has this card's row been emitted"
         # is now a question about `inventory.listings` and this is where it gets asked.
         # Same code, because the reason has not changed — only where the fact lives.
-        held = _listing_hold(inventory, card)
+        held = _listing_hold(snapshot, card)
         if held:
             summary = ", ".join(f"{count} {stage}" for stage, count in held)
             raise BadRequest(
@@ -4905,7 +4909,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 f"{join.said_place(inventory, box, index)} was moved to {card.moved_to}, and its place stays reserved. "
                 f"Delete the card at {card.moved_to} instead.",
             )
-        held = _listing_hold(inventory, card)
+        held = _listing_hold(snapshot, card)
         if held:
             summary = ", ".join(f"{count} {stage}" for stage, count in held)
             raise BadRequest(
@@ -6932,10 +6936,7 @@ def do_delete_box(box: int) -> dict:
         # D134: a departed record (sold, retired, moved) no longer blocks — it is buried below.
         # Only the ON-HAND copies can leave a listing short, SUMMED PER SKU: two copies of one
         # SKU do not fit in one unsent copy (D147).
-        short = _would_go_short(
-            inventory,
-            Counter(card.sku for _at, _key, card in holds if card.sku and master.is_on_hand(card)),
-        )
+        short = _would_go_short(snapshot, [card for _at, _key, card in holds if master.is_on_hand(card)])
         for at, _card_key, card in holds:
             held = short.get(card.sku) if master.is_on_hand(card) else None
             if held:
@@ -8417,7 +8418,7 @@ def do_review_catalog(box: int, index: int, query: str) -> dict:
 
 
 def _sent_copy_listing(
-    inventory: master.Inventory,
+    snapshot,
     key: str,
     card: master.Card,
     sku: str,
@@ -8434,13 +8435,19 @@ def _sent_copy_listing(
     fewer copies unsent than are `leaving` it (D147): nothing says which copy went, so while
     enough are unsent the act takes those. `leaving` is more than one only for an act that moves
     several copies off one SKU. An unreadable count raises.
+
+    A STOOD-DOWN CARD CAN BACK NO LISTING (D37). It is in no pool, so it keeps no other copy's
+    listing alive, and moving it takes nothing out of the pool.
     """
+    inventory = snapshot.inventory
     if not card.sku or str(card.sku) == str(sku) or not master.is_on_hand(card):
         return None
     entry = inventory.listings.get(card.sku)
     if entry is None:
         return None
-    if run_resolve.unsent_counts(inventory, {}, skus=[card.sku])[card.sku].unsent >= leaving:
+    down = snapshot.stood_down()
+    pool = run_resolve.unsent_counts(inventory, {}, skus=[card.sku], down=down)[card.sku]
+    if len(pool.keys) - pool.held >= leaving - (key in down):
         return None
     if entry.live >= 1:
         box, index = (int(part) for part in key.split("/"))
@@ -8456,12 +8463,13 @@ def _sent_copy_listing(
 
 
 def _release_sent_copy(
-    inventory: master.Inventory, key: str, card: master.Card, sku: str, *, then: str,
+    snapshot, key: str, card: master.Card, sku: str, *, then: str,
 ) -> Tuple[Dict[str, int], Optional[dict]]:
     """Give up the sent copy `_sent_copy_listing` names (D34), before the card is rebound.
     Returns what went and the listing's stamps from before it: `_give_back_listing`'s two inputs.
     """
-    entry = _sent_copy_listing(inventory, key, card, sku, then=then)
+    inventory = snapshot.inventory
+    entry = _sent_copy_listing(snapshot, key, card, sku, then=then)
     if entry is None:
         return {}, None
     stamps = {"staged_at": entry.staged_at, "live_as_of": entry.live_as_of}
@@ -8514,7 +8522,7 @@ def _apply_correction(
     }
     old_sku = card.sku
     released, stamps_before = _release_sent_copy(
-        snapshot.inventory, key, card, sku, then="correct again",
+        snapshot, key, card, sku, then="correct again",
     )
 
     _bind_identity(
@@ -8597,7 +8605,7 @@ def _answer_listing_disputed(
             restores_to=full_snapshot,
             queues_closed=[name for name, done in cleared.items() if done],
         )
-        held = _listing_hold(snapshot.inventory, card)
+        held = _listing_hold(snapshot, card)
         return {
             "position": key,
             "box": int(box),
@@ -8635,7 +8643,7 @@ def _answer_listing_disputed(
         stamps=result["stamps_before"],
         queues_closed=[name for name, done in cleared.items() if done],
     )
-    held = _listing_hold(snapshot.inventory, card)
+    held = _listing_hold(snapshot, card)
     return {
         "position": key,
         "box": int(box),
@@ -8870,7 +8878,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
         # nothing.
         old_sku = card.sku
         released, stamps = _release_sent_copy(
-            snapshot.inventory, key, card, sku, then="answer again",
+            snapshot, key, card, sku, then="answer again",
         )
 
         # identity-follows-sku.md §4.1/§4.2: THE ONE WRITER. `bind_sku` sets `sku`,
@@ -8952,7 +8960,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
         # path, because this call is the thing writing that history. It is why the field is
         # nullable all the same: `_reverse_answer` refuses in `answer_origin_unknown` for a log
         # written by a server older than this change, and one shape reads both directions.
-        held = _listing_hold(snapshot.inventory, card)
+        held = _listing_hold(snapshot, card)
 
         body = {
             "answered": key,
@@ -9344,7 +9352,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
                 f"on the other device. Reload the queue.",
             )
 
-        held = _listing_hold(snapshot.inventory, card)
+        held = _listing_hold(snapshot, card)
         if held:
             summary = ", ".join(f"{count} {stage}" for stage, count in held)
             raise BadRequest(
@@ -9743,7 +9751,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
         # the row this card now carries already out of this Mac. If it is — a coincidence, or
         # this same SKU pushed from another copy — an undo of THIS correction would leave an
         # import file disagreeing with the inventory, exactly as it would there.
-        held = _listing_hold(snapshot.inventory, card)
+        held = _listing_hold(snapshot, card)
 
         body = {
             "position": key,
@@ -9838,7 +9846,7 @@ def _reverse_correction(box: int, index: int, cid) -> dict:
                 f"Correct the card by hand.",
             )
 
-        held = _listing_hold(snapshot.inventory, card)
+        held = _listing_hold(snapshot, card)
         if held:
             summary = ", ".join(f"{count} {stage}" for stage, count in held)
             raise BadRequest(
@@ -10333,7 +10341,7 @@ def do_review_group_answer(payload: dict) -> dict:
                     if card.sku and card.sku != sku and master.is_on_hand(card):
                         leaving[card.sku] += 1
                     _sent_copy_listing(
-                        snapshot.inventory, key, card, sku, then="answer again",
+                        snapshot, key, card, sku, then="answer again",
                         leaving=leaving[card.sku],
                     )
             except BadRequest as exc:
@@ -10476,7 +10484,7 @@ def do_review_group_answer(payload: dict) -> dict:
             # member reads the unsent count that is left.
             old_sku = card.sku
             released, stamps = _release_sent_copy(
-                snapshot.inventory, target["key"], card, target["sku"], then="answer again",
+                snapshot, target["key"], card, target["sku"], then="answer again",
             )
             _bind_identity(
                 snapshot, target["key"], target["sku"], bound_by="group_answer",
@@ -10524,7 +10532,7 @@ def do_review_group_answer(payload: dict) -> dict:
 
         # THE UNDO OFFERS ARE SUMMED PER SKU (D147): where this group put more copies of a SKU
         # in the box than it has unsent, undoing them one after another would be refused.
-        short = _would_go_short(snapshot.inventory, Counter(target["sku"] for target in targets))
+        short = _would_go_short(snapshot, [snapshot.inventory.cards[target["key"]] for target in targets])
         for result in results:
             if result["sku"] in short:
                 result["restores_to"] = None

@@ -600,9 +600,10 @@ def _live_guard(args):
     return target.name, live
 
 
-def _apply_guard(guard, matches_by_sku, inventory):
+def _apply_guard(guard, matches_by_sku, inventory, down):
     """Bound every matched SKU by the guard's room. Returns what `_say_guard` reads, or None.
 
+    `down` is the stood-down cards (D37): no send carries one, so none is a copy this ceiling counts.
     `matches_by_sku` is SKU -> every match that sends it (one on the single-run path, one per
     leg on the merged path). The room is computed ONCE over the union of their positions, and
     every leg is bounded by it, so the merged plan's `min` over legs is the union's room and
@@ -626,7 +627,7 @@ def _apply_guard(guard, matches_by_sku, inventory):
                 for position in match.positions
             }
         )
-        held[sku] = sendguard.on_hand(inventory.copies_on_hand(sku), inventory.cards, keys, sku)
+        held[sku] = len(sendguard.on_hand_keys(inventory.copies_on_hand(sku), inventory.cards, keys, sku) - down)
         rooms[sku] = sendguard.room(live.get(sku, 0), held[sku])
         for match in matches:
             # THE GUARD'S READING NO LONGER FEEDS THE CAP (D7, the owner's ruling of
@@ -1445,7 +1446,7 @@ def run_prices_only(args, say) -> int:
         return 1
     try:
         floor = pricing.check_threshold(corpus.Corpus.read().policy_for()["threshold"])
-        changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None), {}, {}, floor, say, no_run=True)
+        changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None, set()), {}, {}, floor, say, no_run=True)
     except (decisions.MalformedDecisions, pricing.InvalidThreshold, GuardRefused, PriceRefused) as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         return 1
@@ -1635,6 +1636,7 @@ def run(args, say) -> int:
             _live_guard(args),
             {sku: [match] for sku, match in resolved.matches.items()},
             snapshot.inventory,
+            snapshot.stood_down(),
         )
     except GuardRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -2442,9 +2444,10 @@ def _run_merged(args, say) -> int:
     for resolved in resolved_by_run.values():
         for sku, match in resolved.matches.items():
             legs_by_sku.setdefault(sku, []).append(match)
+    now = Store().read()
     try:
         guarded = _apply_guard(
-            _live_guard(args), legs_by_sku, Store().read().inventory
+            _live_guard(args), legs_by_sku, now.inventory, now.stood_down()
         )
     except GuardRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")

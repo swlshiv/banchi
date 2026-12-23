@@ -1012,8 +1012,12 @@ def unsent_counts(
     matched: Optional[Mapping[str, Iterable[str]]] = None,
     by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
     skus: Optional[Iterable[str]] = None,
+    down: Set[str] = frozenset(),
 ) -> Dict[str, Pool]:
     """Per SKU, off the store: the copies on hand, `copies_out`, and `sendguard.unsent` of the two.
+
+    `down` names the stood-down cards (D37). A caller that asks which copies can BACK a listing or
+    be sent passes `Snapshot.stood_down()`, as `_fill_pools` does. Without it the count is the shelf's.
 
     `matched` is SKU -> the positions an act matched to it that the store may not have stamped
     (`pipeline/sendguard.py:on_hand_keys`). `skus` scopes the answer to those SKUs with indexed
@@ -1029,7 +1033,7 @@ def unsent_counts(
     for sku in set(by_sku) | set(matched) if wanted is None else wanted:
         keys = sendguard.on_hand_keys(
             by_sku.get(sku, ()), inventory.cards, matched.get(sku, ()), sku
-        )
+        ) - down
         held = out.get(sku, 0)
         pools[sku] = Pool(frozenset(keys), held, sendguard.unsent(held, keys))
     return pools
