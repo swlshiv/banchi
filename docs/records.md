@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0b7e9c6c3dde98ec973d3912e8ececc815487b99
+Built from commit 0a152d08099c16f38e900c9f24f4779498c82dd1
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -341,7 +341,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `102-send-file-outside-lock` | A send plans and writes its import file, then takes the store lock to stamp. | [`docs/debts/102-send-file-outside-lock.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/102-send-file-outside-lock.md) |
 | `103-throttled-nightly-sweep` | The daily price job runs `archive sweep --write` after its refresh (D224). | [`docs/debts/103-throttled-nightly-sweep.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/103-throttled-nightly-sweep.md) |
 | `104-unhold-death-gap` | `send_routes._unhold` and `send_routes._rehold` write the receipt's `unheld` inside the store write, before the commit. | [`docs/debts/104-unhold-death-gap.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/104-unhold-death-gap.md) |
-| `106-apt-install-timeout` | The install step in `design-check`, which installs the build tools and fonts, runs `apt-get` under two 60 s timeouts, and when both expire it exits 124 and fails the shard before any test runs. | [`docs/debts/106-apt-install-timeout.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/106-apt-install-timeout.md) |
 | `109-escape-runner-red` | A `design-check` shard fails on the assertion right after `keyboard.press('Escape')` in `capture-claims.spec.ts` or `live-reconcile.spec.ts`, and it does so on the CI runner. | [`docs/debts/109-escape-runner-red.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/109-escape-runner-red.md) |
 | `110-merge-speed-backstop` | `harness/tests/t7_box_map.py:check_merge_speed` can fail through its 10 s wall-clock backstop on a loaded machine, with no defect in the merge. | [`docs/debts/110-merge-speed-backstop.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/110-merge-speed-backstop.md) |
 | `113-single-reds-on-main` | Two design-check tests went red once each on main, and their causes are unread. | [`docs/debts/113-single-reds-on-main.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/113-single-reds-on-main.md) |
