@@ -44,6 +44,8 @@ STATES = (STATE_LIVE, STATE_RELEASED)
 
 KIND_LISTING = "listing"
 KIND_MARKDOWN = "markdown"
+#: A mark-down's claim key: this prefix and the mark-down's stamp. The press writes it and `reprice apply` reads it.
+MARKDOWN_CLAIM = "md-"
 KINDS = (KIND_LISTING, KIND_MARKDOWN)
 
 

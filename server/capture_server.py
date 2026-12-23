@@ -117,6 +117,8 @@
     GET    /pipeline/markdowns/<stamp>/file    the worklist to edit, and the import to upload
     POST   /pipeline/markdowns/<stamp>/send    reads what is live, then that push and that
                                                publish, in one press
+    POST   /pipeline/markdowns/<stamp>/dismiss   the owner has read what the check found, so
+                                               the card stops drawing it
     POST   /pipeline/send                  THE ONE PRESS for listings: reads what is live,
                                            writes the file behind the double-send guard, sends
                                            it and makes it live. `download` stops at the file
@@ -788,6 +790,7 @@ _MARKDOWN_ROLLBACK_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/ro
 # ONE PRESS, `D273`: the live read, the push and the publish of one
 # mark-down. The two routes above stay, and this one calls them in order.
 _MARKDOWN_SEND_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/send$")
+_MARKDOWN_DISMISS_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/dismiss$")
 # A written file's copies back on the list (the owner's Q8 ruling). A send stamp, the same shape.
 # THE SHAPE IS `send_routes.STAMP_SHAPE`, never a copy of it: a copy typed here missed the random
 # tail every press has written since round 2, and matched no new receipt.
@@ -17529,6 +17532,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 # push and the publish below, in order. A failed publish rolls the push back.
                 return self._json(
                     HTTPStatus.OK, send_routes.do_markdown_send(match.group(1), self._body())
+                )
+            match = _MARKDOWN_DISMISS_RE.match(path)
+            if match:
+                # The owner has read what the check past the wait found. Changes nothing else.
+                return self._json(
+                    HTTPStatus.OK, send_routes.do_markdown_dismiss(match.group(1), self._body())
                 )
             match = _MARKDOWN_PUSH_RE.match(path)
             if match:

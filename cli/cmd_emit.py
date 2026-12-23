@@ -1683,7 +1683,7 @@ def run(args, say) -> int:
     # A HOLD TAKES ITS LIVE COPIES OFF (D100, the owner's ruling). Refused before any file when
     # a held card has sent copies and no live read.
     takes, blocked, notes = _takeoffs(
-        [resolved], book.for_run(run_dir.name).withheld(), snapshot.inventory, args
+        [resolved], book.holds_for_run(run_dir.name).withheld(), snapshot.inventory, args
     )
     if blocked:
         return _refuse_no_read(blocked, say)
@@ -2538,7 +2538,7 @@ def _run_merged(args, say) -> int:
     # A HOLD TAKES ITS LIVE COPIES OFF (D100, the owner's ruling), one row per held SKU, filed
     # with the plan's rows by `_Take`'s own shape.
     takes, blocked, notes = _takeoffs(
-        list(resolved_by_run.values()), book.for_run(dirs[-1].name).withheld(), snapshot.inventory, args
+        list(resolved_by_run.values()), book.holds_for_run(dirs[-1].name).withheld(), snapshot.inventory, args
     )
     if blocked:
         return _refuse_no_read(blocked, say)

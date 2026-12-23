@@ -349,6 +349,11 @@ class Corpus:
         """
         return self._decisions(run_name, self.answers.keys(), ())
 
+    def holds_for_run(self, run_name: str) -> decisions_mod.Decisions:
+        """`for_run` narrowed to the holds, for a caller that only asks what is withheld. It parses no
+        stored price, so one card's unreadable answer stops no run that does not hold that card."""
+        return self._decisions(run_name, [sku for sku, answer in self.answers.items() if answer.is_hold], ())
+
     def _decisions(
         self, run_name: Optional[str], wanted: Iterable[str], unpriced: Iterable[str]
     ) -> decisions_mod.Decisions:

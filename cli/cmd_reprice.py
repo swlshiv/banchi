@@ -47,7 +47,8 @@ from typing import Dict, List, Optional
 
 from cli import runs
 from pipeline import corpus, decisions, pricing, reprice, tcgcsv
-from store import files, master
+from store import db as store_db
+from store import files, master, sendclaims
 from store.session import Store
 
 DIRNAME = "markdowns"
@@ -59,6 +60,8 @@ MANIFEST = "manifest.json"
 SURVEY = "survey.json"
 REPORT = "report.txt"
 RECEIPT = "receipt.txt"
+#: The push receipt beside `import.csv`. Read here to close a read whose prices are live or held.
+PUSH_RECORD = "push.json"
 
 #: How many rows of a block are printed before it is summarised. The report is read in a
 #: terminal and in a `<pre>` on `#/runs`; a full store is 441 live rows.
@@ -123,7 +126,7 @@ def published_recently(now: Optional[datetime] = None, window_s: int = PUBLISH_L
     # press existed a listing publish happened by hand in the portal, which no receipt could
     # see — the flow review's second hazard.
     receipts = []
-    for root, name in ((_markdowns_dir(), "push.json"), (files.inventory_dir() / SENDS, SEND_RECEIPT)):
+    for root, name in ((_markdowns_dir(), PUSH_RECORD), (files.inventory_dir() / SENDS, SEND_RECEIPT)):
         if root.is_dir():
             receipts += [(directory, directory / name) for directory in root.iterdir()]
     for directory, receipt in receipts:
@@ -418,7 +421,7 @@ def _surveyed(row, standing: str) -> dict:
     }
 
 
-def _write_worklist(plan, source, say) -> Path:
+def _write_worklist(plan, source, say, at: Optional[str]) -> Path:
     directory = _markdowns_dir() / _stamp()
     directory.mkdir(parents=True, exist_ok=True)
 
@@ -444,7 +447,7 @@ def _write_worklist(plan, source, say) -> Path:
 
     manifest = {
         "kind": "markdown",
-        "at": master.now(),
+        "at": at,
         "asked": plan.asked,
         "source": source,
         "skus": {
@@ -504,6 +507,19 @@ def _write_worklist(plan, source, say) -> Path:
     return directory
 
 
+#: Why `list` failed, on the one JSON line `--report` prints. The screen titles each.
+NOT_LIVE_EXPORT = "not_live_export"
+NOTHING_LIVE = "nothing_live"
+#: The columns a live export cannot be without.
+LIVE_COLUMNS = (tcgcsv.SKU_COLUMN, tcgcsv.LIVE_QUANTITY_COLUMN, tcgcsv.PRICE_COLUMN)
+
+
+def _report(args, say, key: str, fields: dict) -> None:
+    """The one machine-readable line a route asks for (`--report`)."""
+    if getattr(args, "report", False):
+        say(json.dumps({key: fields}))
+
+
 def _list(args, say) -> int:
     path = Path(args.export)
     if not path.is_file():
@@ -526,7 +542,21 @@ def _list(args, say) -> int:
         say(f"--cap: {exc}")
         return 1
 
-    export = tcgcsv.read_export(path)
+    try:
+        export = tcgcsv.read_export(path)
+    except tcgcsv.MalformedCsv as exc:
+        say(f"not a TCGplayer live export: {exc}")
+        _report(args, say, "reprice_list", {"code": NOT_LIVE_EXPORT})
+        return 1
+    absent = [column for column in LIVE_COLUMNS if column not in export.header]
+    if absent:
+        say(f"not a TCGplayer live export: no {', '.join(absent)} column")
+        _report(args, say, "reprice_list", {"code": NOT_LIVE_EXPORT})
+        return 1
+    if not any(tcgcsv.parse_quantity(row.get(tcgcsv.LIVE_QUANTITY_COLUMN, "")) > 0 for row in export.rows):
+        say("no live listing in this export")
+        _report(args, say, "reprice_list", {"code": NOTHING_LIVE})
+        return 1
     source = runs.describe_source(path)
     snapshot = Store().read()
     owned_since, last_sold = _card_facts(snapshot.inventory)
@@ -620,8 +650,10 @@ def _list(args, say) -> int:
         say("then edit its `TCG Marketplace Price` column and hand it to `banchi reprice apply`.")
         return 0
 
+    read_at = getattr(args, "read_at", None)
+    at = master.now() if read_at is None else (None if read_at == "none" else read_at)
     try:
-        directory = _write_worklist(plan, source, say)
+        directory = _write_worklist(plan, source, say, at)
     except (ValueError, tcgcsv.ReadOnlyColumn, tcgcsv.MalformedCsv) as exc:
         say(str(exc))
         return 1
@@ -691,7 +723,50 @@ def _survey_beside(manifest_path: Path):
     return by_sku, barred
 
 
+def _closed(directory: Path, claims) -> Optional[str]:
+    """Why nothing may be written over this read's file: `published` (its prices are live) or `held`
+    (its last send has no answer, or a press still holds it). None where the read is open."""
+    record = files.read_json(directory / PUSH_RECORD, {}) or {}
+    if record.get("published_at"):
+        return "published"
+    unknown = record.get("unknown") or {}
+    if unknown and not unknown.get("resolved"):
+        return "held"
+    claim = claims.get(f"{sendclaims.MARKDOWN_CLAIM}{directory.name}")
+    return "held" if claim is not None and claim.live else None
+
+
+def _own_prices(directory: Path, read_at: str, skus) -> Dict[str, set]:
+    """SKU -> the prices an apply over this same read posted. Its own answers are dated after the
+    read, and are not a later decision."""
+    same: Dict[str, bool] = {directory.name: True}
+    out: Dict[str, set] = {}
+    conn = store_db.connect(files.inventory_dir())
+    try:
+        for sku in skus:
+            for row in store_db.postings_for_sku(conn, sku):
+                run = str(row["run"] or "")
+                if row["source"] != "reprice" or not run:
+                    continue
+                if run not in same:
+                    manifest = files.read_json(_markdowns_dir() / run / MANIFEST, {}) or {}
+                    same[run] = str(manifest.get("at") or "") == read_at
+                if same[run]:
+                    out.setdefault(sku, set()).add(tcgcsv.parse_price(str(row["price"])))
+    finally:
+        conn.close()
+    return out
+
+
 def _apply(args, say) -> int:
+    report = {"wrote": False, "refused": [], "closed": None}
+    try:
+        return _apply_rows(args, say, report)
+    finally:
+        _report(args, say, "reprice_apply", report)
+
+
+def _apply_rows(args, say, report: dict) -> int:
     path = Path(args.worklist)
     if not path.is_file():
         say(f"worklist not found: {path}")
@@ -758,6 +833,25 @@ def _apply(args, say) -> int:
             earlier[sku] = tcgcsv.parse_price(answer.value)
         except ArithmeticError:
             continue
+    # A CARD KEPT OFF, OR PRICED AFTER THE READ, KEEPS THAT ANSWER. A SKU typed on this visit is the
+    # screen's own latest word, so its date is not judged.
+    answers = corpus.Corpus.read().answers
+    held = {sku: reprice.HELD for sku, answer in answers.items() if answer.is_hold}
+    later = {}
+    for sku, answer in answers.items():
+        if sku in typed_here or sku in held or answer.channel != "price" or not isinstance(answer.value, str):
+            continue
+        if not (read_at and answer.at and str(answer.at) >= read_at):
+            continue
+        try:
+            price = tcgcsv.parse_price(answer.value)
+        except ArithmeticError:
+            continue
+        if price is not None:
+            later[sku] = price
+    for sku, prices in _own_prices(path.parent, read_at, list(later)).items():
+        if later[sku] in prices:
+            del later[sku]
     proposed = {}
     for sku, entry in entries.items():
         try:
@@ -776,11 +870,21 @@ def _apply(args, say) -> int:
         live={sku: int(entry.get("live") or 0) for sku, entry in known.items()},
         names={sku: str(entry.get("name") or "") for sku, entry in known.items()},
         offered=list(entries),
-        unpriceable=unpriceable,
+        unpriceable={**held, **unpriceable},
         floor=floor,
         earlier=earlier,
         proposed=proposed,
+        later=later,
     )
+    report["refused"] = [
+        {
+            "sku": edit.sku,
+            "name": edit.name or edit.sku,
+            "why": edit.refusal,
+            "kept": _cash(edit.kept),
+        }
+        for edit in application.refused
+    ]
 
     say("")
     say(f"worklist         {path}")
@@ -820,7 +924,7 @@ def _apply(args, say) -> int:
         for code in (
             reprice.UNCHANGED, reprice.BELOW_FLOOR, reprice.EARLIER_LOWER, reprice.UNREADABLE,
             reprice.NOT_IN_WORKLIST, *reprice.UNPRICEABLE_CODES,
-            reprice.RAISED, reprice.DUPLICATE,
+            reprice.RAISED, reprice.DUPLICATE, reprice.HELD, reprice.PRICED_AFTER,
         ):
             group = [e for e in application.refused if e.refusal == code]
             if group:
@@ -925,6 +1029,17 @@ def _apply(args, say) -> int:
     # building a file this command may still refuse to write; this one is taken immediately
     # before the write, so nothing after it can move the file first.
     with Store().write() as writable:
+        # A READ WHOSE PRICES ARE LIVE OR HELD IS CLOSED. Judged under the lock a press claims in,
+        # and before anything is written: its `import.csv` is the record of what went.
+        report["closed"] = _closed(path.parent, writable.send_claims)
+        if report["closed"] is not None:
+            say("")
+            say(
+                "REFUSED — these prices are already live. Nothing is written. Read what is live again."
+                if report["closed"] == "published"
+                else "REFUSED — TCGplayer has not confirmed this read's last send. Nothing is written."
+            )
+            return 1
         if offered_revision:
             current = corpus.revision()
             if current and offered_revision != current:
@@ -1040,6 +1155,8 @@ def _apply(args, say) -> int:
                     say(f"  {edit.sku:<10} {tcgcsv.format_price(edit.now)}")
                 say(f"No {IMPORT} landed. Check {corpus.FILENAME} by hand before trusting it.")
             return 1
+
+        report["wrote"] = True
 
         # THIS IS THE ROUND THE OWNER ASKED ABOUT — a SKU marked down a second, third or
         # fourth time. `edit.was` is the price this markdown replaces, already in hand from

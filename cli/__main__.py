@@ -835,6 +835,13 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"write the worklist into inventory/{cmd_reprice.DIRNAME}/. Previews without it.",
     )
 
+    listing.add_argument(
+        "--read-at",
+        help="when an uploaded export was taken, as an ISO time, or `none` where nothing can date it. "
+        "A read with no date can be looked at and not written. Omit for the terminal user: now.",
+    )
+    listing.add_argument("--report", action="store_true", help="print one JSON line saying why a read failed")
+
     applying = reprice_sub.add_parser(
         "apply",
         help="read the edited worklist back and write the price-only import CSV. The `#/pricing` modal is its screen",
@@ -862,6 +869,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--write",
         action="store_true",
         help="write import.csv and record the prices. Previews without it.",
+    )
+    applying.add_argument(
+        "--report",
+        action="store_true",
+        help="print one JSON line: whether this run wrote import.csv, and each refused row",
     )
 
     return parser

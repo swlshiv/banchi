@@ -138,7 +138,7 @@ IN_FLIGHT = (PHASE_DECIDING, PHASE_SENDING, PHASE_PUBLISHING)
 
 #: THE MARK-DOWN'S CLAIM IS ITS OWN STAMP WITH THIS PREFIX, so a listing send and a price send
 #: share one claims table without sharing a key.
-MARKDOWN_CLAIM = "md-"
+MARKDOWN_CLAIM = sendclaims.MARKDOWN_CLAIM
 
 
 # ------------------------------------------------------------------ one press at a time
@@ -859,20 +859,7 @@ def _live_prices(path: Path) -> Dict[str, str]:
 # --------------------------------------------------------------------------- the write
 
 
-def _json_line(console: str, key: str) -> Optional[dict]:
-    """A command's one JSON line carrying `key`, read from the end. `_extract_rescue_report`'s
-    rule: the command prints a machine-readable line, and this is the whole of what reads it."""
-    for line in reversed(console.splitlines()):
-        line = line.strip()
-        if not (line.startswith("{") and line.endswith("}")):
-            continue
-        try:
-            parsed = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(parsed, dict) and isinstance(parsed.get(key), dict):
-            return parsed[key]
-    return None
+_json_line = pipeline_routes.json_line
 
 
 def _guard_line(console: str) -> Optional[dict]:
@@ -1454,7 +1441,7 @@ def _leave_out_held(payload: dict, directories: Sequence[Path], live_before: Dic
     if not kept:
         return payload, []
     try:
-        hold = corpus.Corpus.read().for_run(directories[-1].name if directories else None).withheld()
+        hold = corpus.Corpus.read().holds_for_run(directories[-1].name if directories else None).withheld()
     except (OSError, ValueError):
         return payload, []  # an unreadable corpus is `emit`'s to refuse by name, with the same answer
     held = sorted(
@@ -1924,6 +1911,39 @@ def _end_press(settle: Callable[[], None], may_be_live: Callable[[], bool], caug
     ) from caught
 
 
+#: What a refusal says where TCGplayer answered and did not do it, one wording for every press.
+NONE_TAKEN = "TCGplayer took none of the rows in this send."
+SAID_NO = "TCGplayer answered that it did not make the upload live."
+
+
+def _took_rows(accepted: Any, refused: Callable[[str, str], NoReturn]) -> None:
+    """TCGPLAYER TOOK NONE OF THE ROWS. There is nothing to publish; `refused` clears the upload."""
+    if int(accepted or 0) <= 0:
+        refused("tcg_nothing_accepted", NONE_TAKEN)
+
+
+def _publish(
+    upload_id: str,
+    refused: Callable[[str, str], NoReturn],
+    unknown: Callable[[bool, str], NoReturn],
+) -> Any:
+    """Make one upload live, and read what TCGplayer answered: THE ONE READING for a listing send
+    and a mark-down. `refused(code, message)` is a clear refusal. `unknown(rolled_back, cause)` is
+    no clear answer."""
+    try:
+        answer = tcg_import.move_to_live(upload_id)
+    except tcg_import.FetchRefusal as refusal:
+        if not tcg_import.unclear(refusal):
+            refused(refusal.code, refusal.message)
+        # AN UNCLEAR PUBLISH: TCGplayer may have made these live. The rollback is still asked
+        # for — if the upload was not published it stops it waiting in Staged — but its answer
+        # cannot make the outcome known, so the copies stay held either way.
+        unknown(_try_rollback(upload_id), refusal.message)
+    if isinstance(answer, dict) and answer.get("Success") is False:
+        refused("tcg_publish_refused", SAID_NO)
+    return answer
+
+
 def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
     """Steps 5 and on: push, publish, and name what happened. Every exit writes the receipt."""
     stamp = record["stamp"]
@@ -1965,26 +1985,20 @@ def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
         _fail(directory, record, refusal.code,
               f"{refusal.message} {_nothing_left(record)}")
     record["pushed"] = dict(upload.as_dict(), pushed_at=store_clock.iso(store_clock.now()))
-    if int(upload.accepted or 0) <= 0:
-        # TCGPLAYER TOOK NONE OF THE ROWS. There is nothing to publish; clear the upload.
-        _rollback_then(directory, record, str(upload.upload_id), "tcg_nothing_accepted",
-                       "TCGplayer took none of the rows in this send.")
+    upload_id = str(upload.upload_id)
+
+    def refused(code: str, message: str) -> NoReturn:
+        _rollback_then(directory, record, upload_id, code, message)
+
+    _took_rows(upload.accepted, refused)
     record["phase"] = PHASE_PUBLISHING
     record["publish_started_at"] = store_clock.iso(store_clock.now())
     _write(directory, record)
-    try:
-        answer = tcg_import.move_to_live(str(upload.upload_id))
-    except tcg_import.FetchRefusal as refusal:
-        if not tcg_import.unclear(refusal):
-            _rollback_then(directory, record, str(upload.upload_id), refusal.code, refusal.message)
-        # AN UNCLEAR PUBLISH: TCGplayer may have made these live. The rollback is still asked
-        # for — if the upload was not published it stops it waiting in Staged — but its answer
-        # cannot make the outcome known, so the copies stay held either way.
-        rolled = _try_rollback(str(upload.upload_id))
-        _unknown(directory, record, "publish", str(upload.upload_id), rolled, refusal.message)
-    if isinstance(answer, dict) and answer.get("Success") is False:
-        _rollback_then(directory, record, str(upload.upload_id), "tcg_publish_refused",
-                       "TCGplayer answered that it did not make the upload live.")
+    answer = _publish(
+        upload_id,
+        refused,
+        lambda rolled, cause: _unknown(directory, record, "publish", upload_id, rolled, cause),
+    )
     published = store_clock.now()
     record["published_at"] = store_clock.iso(published)
     record["publish_result"] = answer
@@ -2158,6 +2172,7 @@ def do_sends() -> dict:
     return {
         "sends": shown,
         "markdowns": markdowns,
+        "markdown_outcomes": _markdown_outcomes(now),
         "unconfirmed": {
             "copies": sum(int(record.get("copies_total") or 0) for _, record in unconfirmed),
             "stamps": [stamp for stamp, _ in unconfirmed],
@@ -3054,18 +3069,28 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
         record = pipeline_routes._read_push(directory) or {}
     progress["pushing"] = True
     upload_id = str(record["upload_id"])
-    try:
-        answer = tcg_import.move_to_live(upload_id)
-    except tcg_import.FetchRefusal as refusal:
-        if not tcg_import.unclear(refusal):
-            if _try_rollback(upload_id):
-                (directory / pipeline_routes.PUSH_RECORD).unlink(missing_ok=True)
-                _release(claim, "failed")
-                _markdown_rolled_back(directory, upload_id, refusal.code, refusal.message)
-            _markdown_hold(directory, record, "rollback", False, refusal.message)
-        _markdown_hold(directory, record, "publish", _try_rollback(upload_id), refusal.message)
-    record["published_at"] = store_clock.now_iso()
+
+    def refused(code: str, message: str) -> NoReturn:
+        # ROLLED BACK, AND ONLY THEN FREE: the next press starts a fresh upload.
+        if _try_rollback(upload_id):
+            (directory / pipeline_routes.PUSH_RECORD).unlink(missing_ok=True)
+            _release(claim, "failed")
+            _markdown_rolled_back(directory, upload_id, code, message)
+        _markdown_hold(directory, record, "rollback", False, message)
+
+    if "accepted" in record:
+        _took_rows(record["accepted"], refused)
+    answer = _publish(
+        upload_id,
+        refused,
+        lambda rolled, cause: _markdown_hold(directory, record, "publish", rolled, cause),
+    )
+    published = store_clock.now()
+    record["published_at"] = store_clock.iso(published)
     record["result"] = answer
+    # THE CHECK AFTER THE WAIT READS A PUBLISHED MARK-DOWN TOO, as it reads a listing send: a row
+    # TCGplayer did not take shows only there.
+    record["check_after"] = store_clock.iso(published + _lag())
     pipeline_routes._write_push(directory, record)
     _release(claim, "published")
     return {"published": record, "stamp": stamp, "left": left}
@@ -3197,20 +3222,29 @@ def _markdown_hold(
     now = store_clock.now()
     record = dict(record)
     record.setdefault("published_at", None)
+    # THE UPLOAD MAY STILL WAIT IN STAGED whenever one was opened and no rollback answered.
+    staged = bool(record.get("upload_id")) and not rolled_back
     record["unknown"] = {
         "stage": stage,
         "upload_id": record.get("upload_id"),
         "rolled_back": rolled_back,
+        "staged": staged,
         "cause": cause,
         "at": store_clock.iso(now),
     }
+    record.pop("outcome", None)
     record["check_after"] = store_clock.iso(now + _lag())
     pipeline_routes._write_push(directory, record)
+    warning = (
+        " The upload may still wait in TCGplayer's Staged list: do not publish it there."
+        if staged
+        else ""
+    )
     raise PipelineRefusal(
         HTTPStatus.CONFLICT,
         "send_unknown",
-        f"TCGplayer did not say whether these prices went live. Do not send them again: Banchi "
-        f"checks what is live after {clock(now + _lag())} and says what happened.",
+        f"TCGplayer did not say whether these prices went live.{warning} Do not send them again: "
+        f"Banchi checks what is live after {clock(now + _lag())} and says what happened.",
     )
 
 
@@ -3226,6 +3260,51 @@ def _markdown_wait(claim: Optional["sendclaims.SendClaim"], stamp: str) -> Optio
     if started is None:
         return None
     return started + timedelta(seconds=tcg_export.TIMEOUT_S) + _lag()
+
+
+def _markdown_unchecked(record: Optional[dict]) -> bool:
+    """A published mark-down the check past its wait has not read yet."""
+    return bool(
+        record and record.get("published_at") and record.get("check_after") and not record.get("outcome")
+    )
+
+
+#: How long a result that found every price live stays listed, as a checked send does.
+ALL_LIVE_SHOWN = timedelta(hours=24)
+
+
+def _markdown_outcomes(now: datetime) -> List[dict]:
+    """What the check past the wait found of each mark-down, newest first, until it is dismissed."""
+    out = []
+    for stamp in pipeline_routes._stamps():
+        record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / stamp) or {}
+        outcome = record.get("outcome")
+        if not outcome or outcome.get("dismissed_at"):
+            continue
+        at = store_clock.parse(outcome.get("at"))
+        all_live = outcome.get("state") == "live" and not outcome.get("unchanged")
+        if all_live and at is not None and now - at > ALL_LIVE_SHOWN:
+            continue
+        out.append(dict(outcome, stamp=stamp))
+    return sorted(out, key=lambda row: str(row.get("at")), reverse=True)
+
+
+def do_markdown_dismiss(stamp: str, payload: dict) -> dict:
+    """`POST /pipeline/markdowns/<stamp>/dismiss` — the owner has read what the check found. It
+    changes nothing but the result's own `dismissed_at`."""
+    directory = pipeline_routes._open_markdown(stamp)
+    with Store().write():
+        record = pipeline_routes._read_push(directory) or {}
+        outcome = record.get("outcome")
+        if not outcome or outcome.get("dismissed_at"):
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "nothing_to_dismiss",
+                "This price change carries no result to dismiss. Nothing changed.",
+            )
+        outcome["dismissed_at"] = store_clock.iso(store_clock.now())
+        pipeline_routes._write_push(directory, record)
+    return {"stamp": stamp}
 
 
 def _markdown_word(record: dict) -> Optional[str]:
@@ -3251,7 +3330,7 @@ def _markdown_records(words: Optional[Dict[str, str]] = None) -> List[Tuple[str,
     seen = set()
     for stamp in pipeline_routes._stamps():
         record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / stamp)
-        if _markdown_unknown(record):
+        if _markdown_unknown(record) or _markdown_unchecked(record):
             out.append((stamp, store_clock.parse((record or {}).get("check_after"))))
             seen.add(stamp)
         word = _markdown_word(record or {})
@@ -3291,37 +3370,54 @@ def _price(text: str) -> Optional[Decimal]:
 
 
 def _resolve_markdown(stamp: str, live_path: Path, now: datetime) -> None:
-    """A held mark-down, past its wait: did TCGplayer's prices become the file's?
+    """A mark-down past its wait: did TCGplayer's prices become the file's?
 
-    ALL MATCH: it went live, and the receipt says so. ANY DIFFERS: it did not, and the receipt
-    is marked resolved so the next press starts a fresh upload. Either way the hold goes. A
-    press that died before it pushed has no receipt, and gets one only if its prices went live.
+    A HELD ONE: ALL MATCH means it went live, and the receipt says so. ANY DIFFERS means it did
+    not, and the receipt is marked resolved so the next press starts a fresh upload. A PUBLISHED
+    one stays published. Either way the hold goes, and `outcome` names each card whose price did
+    not change. A press that died before it pushed has no receipt, and gets one only if its prices
+    went live.
     """
     claim = f"{MARKDOWN_CLAIM}{stamp}"
     directory = pipeline_routes._markdowns_dir() / stamp
     record = pipeline_routes._read_push(directory) or {}
-    if record.get("published_at"):
+    published = bool(record.get("published_at"))
+    if published and not _markdown_unchecked(record):
         # IT WENT LIVE AND SAID SO; only the release was lost.
         _release(claim, "checked")
         return
     try:
         wanted = {
-            tcgcsv.sku_cell(row): _price(row.get(tcgcsv.PRICE_COLUMN) or "")
+            tcgcsv.sku_cell(row): (
+                _price(row.get(tcgcsv.PRICE_COLUMN) or ""),
+                str(row.get(tcgcsv.NAME_COLUMN) or ""),
+            )
             for row in tcgcsv.read_export(directory / cmd_reprice.IMPORT).rows
+            if tcgcsv.sku_cell(row)
         }
     except (OSError, ValueError, tcgcsv.MalformedCsv):
         wanted = {}
     live = _live_prices(live_path)
-    matched = bool(wanted) and all(
-        _price(live.get(sku, "")) == price for sku, price in wanted.items() if sku
-    )
-    if matched:
+    unchanged = [
+        {"sku": sku, "name": name or sku, "live": live.get(sku) or None}
+        for sku, (price, name) in sorted(wanted.items())
+        if _price(live.get(sku, "")) != price
+    ]
+    matched = bool(wanted) and not unchanged
+    if matched and not published:
         record["published_at"] = store_clock.iso(now)
     if record or matched:
         unknown = dict(record.get("unknown") or {})
-        unknown["resolved"] = "live" if matched else "not_live"
-        unknown["checked_at"] = store_clock.iso(now)
-        record["unknown"] = unknown
+        if not published:
+            unknown["resolved"] = "live" if matched else "not_live"
+            unknown["checked_at"] = store_clock.iso(now)
+            record["unknown"] = unknown
+        record["outcome"] = {
+            "state": "live" if published or matched else "not_live",
+            "at": store_clock.iso(now),
+            "unchanged": unchanged,
+            "staged": bool(unknown.get("staged")) and not matched,
+        }
         pipeline_routes._write_push(directory, record)
     _release(claim, "checked")
 
