@@ -206,8 +206,8 @@ type Sale = {
   note: string | null
   /** He closed its receipt. The sale stays in this list, so it stands in "Pulled today" and `U` still reaches it. */
   closed?: boolean
-  /** Somebody else sold the card. He pulled nothing, so this is only ever a receipt, never a "Pulled today" row. */
-  elsewhere?: boolean
+  /** Only ever a receipt, never a "Pulled today" row: somebody else sold the card, or the card is back. */
+  receiptOnly?: boolean
 }
 
 type BoxGroup = { box: number; name: string | null; cards: Sellable[] }
@@ -875,10 +875,10 @@ export function Fulfillment() {
   }, [results, soldSet])
 
   const remember = useCallback((sale: Sale) => {
-    /* An "Already sold." receipt goes for good under a newer one: it has no row to wait in. */
+    /* A receipt with no row goes for good under a newer one: it has no row to wait in. */
     setSales((held) => [
       sale,
-      ...held.filter((standing) => standing.card.key !== sale.card.key && standing.elsewhere !== true),
+      ...held.filter((standing) => standing.card.key !== sale.card.key && standing.receiptOnly !== true),
     ])
   }, [])
 
@@ -926,7 +926,7 @@ export function Fulfillment() {
             said: 'Already sold.',
             canUndo: false,
             note: 'Somebody else sold this card, so it has come off your list.',
-            elsewhere: true,
+            receiptOnly: true,
           })
           return
         }
@@ -987,7 +987,16 @@ export function Fulfillment() {
           prev === null ? prev : inWalkOrder([...prev.filter((row) => row.key !== card.key), card]),
         )
         setSoldHere((held) => held.filter((key) => key !== card.key))
-        setSales((held) => held.filter((standing) => standing.card.key !== card.key))
+        setSales((held) => {
+          const rest = held.filter((standing) => standing.card.key !== card.key)
+          /* `U` never takes back a sale without the screen saying which. The open receipt names one sale; a `U` that
+             took back any other puts up a receipt for it. */
+          if (!fromKey || held.find((standing) => standing.closed !== true)?.card.key === card.key) return rest
+          return [
+            { card, said: 'Sale undone. This card is back on your list.', canUndo: false, note: null, receiptOnly: true },
+            ...rest.map((standing) => ({ ...standing, closed: true })),
+          ]
+        })
       } catch (err) {
         /* A final "no" answers the same way every time, so the Undo goes. */
         const dead = isFinalUndoRefusal(describeFailure(err))
@@ -1110,7 +1119,7 @@ export function Fulfillment() {
      leaves too little screen between the sticky bar and the layers at the bottom. Falls back to the cap in CSS. */
   const sheetNode = useRef<HTMLDivElement>(null)
   /** "Pulled today" — every sale of his that is no longer the sheet's own receipt. */
-  const done = sales.filter((standing) => standing !== newest && standing.elsewhere !== true)
+  const done = sales.filter((standing) => standing !== newest && standing.receiptOnly !== true)
   const hasSheet = newest !== null
   useEffect(() => {
     const el = sheetNode.current
@@ -1870,7 +1879,7 @@ export function Fulfillment() {
         </li>
         <li>
           <kbd className="ff-keys-key">U</kbd>
-          <span className="fulfillment-say">Undo the newest sale</span>
+          <span className="fulfillment-say">Undo the sale</span>
         </li>
       </ul>
     </Modal>

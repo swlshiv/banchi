@@ -201,7 +201,7 @@ const FULFILLMENT_KEYS: ScreenKeys = {
   where: 'On that screen, where ? lists its own keys.',
   rows: [
     { keys: ['Esc'], does: 'Close the enlarged photograph' },
-    { keys: ['U'], does: 'Undo the newest sale' },
+    { keys: ['U'], does: 'Undo the sale' },
   ],
 }
 
