@@ -36,14 +36,13 @@ tracked parcel without consulting the proxy at all.
 THE NON-CARD SIGNAL IS ALREADY DERIVED AND IS NOT RE-DERIVED HERE. `docs/specs/
 shipping-export.md` measured it and the numbers are that spec's, not this module's:
 `Product Weight` is a summed per-product CATALOG CONSTANT — 0.07 oz a single, 2.50 oz a
-sealed product, and every mixed order is an exact combination of the two — so the ratio
-proxies "does this order contain a non-single". It takes five exact values with an empty
-band between 0.0700 and 1.2850, an 18.4x separation with nothing whatsoever inside it, and
-the cut is 0.30, the geometric midpoint of that gap. Derived from where the distribution is
-empty rather than picked, which is D19's rule about tuning from a real trace.
+sealed product, and every mixed order is an exact combination of the two. So an order that
+weighs more than 0.07 oz times its item count holds something that is not a single. THE
+LINE IS THAT TOTAL AND NOT A CUT ON THE AVERAGE: one sealed product among ten singles
+averages 0.29 oz an item, which a cut placed between the two constants passes as cards.
 
-IT SAYS "HEAVIER THAN CARDS ALONE" AND MAY NEVER SAY "CONTAINS A PLAYMAT". Even at 18x that
-is an inference, and this repo prefers refusal over inference. The reason code says
+IT SAYS "HEAVIER THAN CARDS ALONE" AND MAY NEVER SAY "CONTAINS A PLAYMAT". It is still
+an inference, and this repo prefers refusal over inference. The reason code says
 `non_card_signal` and the lane it produces is the same lane the value rule produces, so
 nothing downstream needs the guess to be any sharper than it is.
 
@@ -52,6 +51,10 @@ for. `docs/specs/shipping-export.md` records that a float pass "reported a phant
 row" on a distribution whose true minimum is exactly 0.07 — and the sub-0.07 band is
 precisely where `SUB_SINGLE_WEIGHT` below abstains, so a float would manufacture the one
 outcome this module treats as impossible. `Fraction` over the decimal strings is exact.
+
+AN ORDER TO ANOTHER COUNTRY, UNDER THE THRESHOLD, IS LEFT UNJUDGED. The envelope lane is a
+US envelope, and no rule says how such an order ships. A `Shipping Method` other than
+Standard moves no lane, for the same want of a rule: the screen names it on the row.
 
 ABSTENTION IS A THIRD ANSWER AND NEVER A DEFAULT TO A LANE. `LANE_UNJUDGED` is returned,
 named, and counted. Defaulting it to the envelope ships a playmat in a stamped mailer;
@@ -63,7 +66,7 @@ no line items — no SKUs, no product names, only `Item Count`, confirmed agains
 export — which is why the weight ratio is the best signal available at all.
 `pipeline/orders.py` already answers this question properly from line kinds when a feed
 supplies them (`OrderResolution.ships_in_an_envelope`), and the day the Bridge lands, the
-cut here is the thing to delete, not the thing to re-fit.
+weight line here is the thing to delete, not the thing to re-fit.
 
 THE STREET PASSES THROUGH AND IS NOT PERSISTED. `Shipment` holds a real name and a real
 street address for as long as the caller holds it. Nothing here writes, caches, or reaches
@@ -115,6 +118,8 @@ ORDER_COLUMN = "Order #"
 WEIGHT_COLUMN = "Product Weight"
 ITEM_COUNT_COLUMN = "Item Count"
 VALUE_COLUMN = "Value Of Products"
+COUNTRY_COLUMN = "Country"
+METHOD_COLUMN = "Shipping Method"
 
 # STRUCTURALLY EMPTY ON ALL 331 ROWS — present and blank, not omitted. Named as constants
 # rather than left as two strings nobody reads, because the temptation they create is real:
@@ -142,6 +147,7 @@ CARDS_ONLY = "cards_only"
 NO_WEIGHT_DATA = "no_weight_data"
 NO_VALUE_DATA = "no_value_data"
 SUB_SINGLE_WEIGHT = "sub_single_weight"
+OUTSIDE_US = "outside_us"
 
 LANE_REASONS: Tuple[str, ...] = (
     VALUE_AT_THRESHOLD,
@@ -150,17 +156,17 @@ LANE_REASONS: Tuple[str, ...] = (
     NO_WEIGHT_DATA,
     NO_VALUE_DATA,
     SUB_SINGLE_WEIGHT,
+    OUTSIDE_US,
 )
 
 # TCGplayer mandates tracking above $49.99, so the test is `>=` against 50.00 and the
 # fixture holds a row at exactly 50.00 to prove which side of the line it falls on.
 TRACKING_THRESHOLD = Decimal("50.00")
 
-# The cut, and the constant it is a midpoint above. Both are `docs/specs/shipping-export.md`
-# measurements; neither is chosen here. `Fraction` rather than `Decimal` because the
-# comparison is against a RATIO and a ratio of two decimals is not a decimal —
-# 45.14 / 20 terminates, 115 / 86 does not, and that row is real.
-NON_CARD_CUT = Fraction(3, 10)
+# What one single weighs in the catalog, a `docs/specs/shipping-export.md` measurement.
+# `Fraction` rather than `Decimal` because the comparison is against a RATIO and a ratio of
+# two decimals is not a decimal — 45.14 / 20 terminates, 115 / 86 does not, and that row is
+# real.
 SINGLES_WEIGHT = Fraction(7, 100)
 
 
@@ -205,6 +211,17 @@ class Shipment:
             for part in (self.cells.get("FirstName", ""), self.cells.get("LastName", ""))
             if part.strip()
         )
+
+    @property
+    def outside_us(self) -> bool:
+        """Whether `Country` names a country other than the US. A blank cell names none."""
+        return (self.cells.get(COUNTRY_COLUMN) or "").strip().upper() not in ("", "US")
+
+    @property
+    def special_method(self) -> Optional[str]:
+        """The `Shipping Method` cell where it names a method other than Standard, else None."""
+        method = (self.cells.get(METHOD_COLUMN) or "").strip()
+        return None if not method or method.lower().startswith("standard") else method
 
     def _decimal(self, column: str) -> Optional[Decimal]:
         raw = (self.cells.get(column) or "").strip()
@@ -325,7 +342,7 @@ class Routing:
         """Whether the answer rests on a fact or on the proxy.
 
         `value_at_threshold` reads a published price against a published threshold.
-        `non_card_signal` and `cards_only` read an 18x separation and are inferences, which
+        `non_card_signal` and `cards_only` read catalog weights and are inferences, which
         is why a screen needs to be able to tell them apart even though two of the three
         produce the same lane.
         """
@@ -365,12 +382,17 @@ def route(shipment: Shipment, threshold: Decimal = TRACKING_THRESHOLD) -> Routin
     if value is None:
         return answer(LANE_UNJUDGED, NO_VALUE_DATA)
 
-    # 3. NO PROXY TO READ. Under the threshold, and with no usable ratio to ask about the
+    # 3. ANOTHER COUNTRY. After the threshold, so a parcel stays a parcel; before the weight,
+    #    because no weight makes a US envelope the right one.
+    if shipment.outside_us:
+        return answer(LANE_UNJUDGED, OUTSIDE_US)
+
+    # 4. NO PROXY TO READ. Under the threshold, and with no usable ratio to ask about the
     #    contents — the absent-is-not-zero rule, arriving at the decision intact.
     if ratio is None:
         return answer(LANE_UNJUDGED, NO_WEIGHT_DATA)
 
-    # 4. THE PROXY'S OWN FLOOR, AND IT ABSTAINS RATHER THAN READING AS SAFE. Every catalog
+    # 5. THE PROXY'S OWN FLOOR, AND IT ABSTAINS RATHER THAN READING AS SAFE. Every catalog
     #    weight observed is at least a single's 0.07, so a summed constant divided by the
     #    item count cannot come out below it — a ratio that does means at least one product
     #    on the order carries a catalog weight lower than a card's, which is a weightless
@@ -385,10 +407,9 @@ def route(shipment: Shipment, threshold: Decimal = TRACKING_THRESHOLD) -> Routin
     if ratio < SINGLES_WEIGHT:
         return answer(LANE_UNJUDGED, SUB_SINGLE_WEIGHT)
 
-    # 5. THE PROXY. Strictly above the cut, so a hypothetical order landing exactly on 0.30
-    #    reads as cards — the conservative side of a threshold that sits in an empty band
-    #    18x wide, where nothing has ever been observed.
-    if ratio > NON_CARD_CUT:
+    # 6. THE PROXY. Strictly above what that many singles weigh: an order of singles lands
+    #    exactly on the constant and reads as cards.
+    if ratio > SINGLES_WEIGHT:
         return answer(LANE_PARCEL, NON_CARD_SIGNAL)
     return answer(LANE_ENVELOPE, CARDS_ONLY)
 
