@@ -680,7 +680,7 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
   const wire = await slowCapture(page, slowThenQuick, () => true, 'variant_invalid')
   await twoCards(page, wire)
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
-  await expect(unsaved(page)).toContainText('That drops all 2 photos')
+  await expect(unsaved(page)).toContainText('That drops both photos')
   await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
 })
 
