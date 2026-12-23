@@ -685,11 +685,12 @@ def narrow(
         if run_keys is None:  # pragma: no cover — a caller that ignored `needs_run`
             raise SelectionError("selection_invalid", "`run` needs the run directory to read.")
         wanted = set(run_keys(selection.run))
-        # A RUN NAMES THE PHOTOGRAPHS TAKEN IN IT. A capture whose card is at the position its sidecar
-        # kept is the run's when the run names that key. A moved card's sidecar key and record position
+        # A RUN NAMES THE PHOTOGRAPHS TAKEN IN IT. A moved card's sidecar key and record position
         # differ, and either may be the key a run recorded (before or after the move) while the same key
         # can belong to a different card, so it is the run's when its PHOTOGRAPH is one the run recorded
-        # (`run_photos`: the digests of the run's photographs, by name or by `photo_sha256`); a run whose
+        # (`run_photos`: the digests of the run's photographs, by name or by `photo_sha256`). A capture
+        # at the position its sidecar kept must be both: the run names that key, and the photograph is
+        # its own, or a card shot again into a used place would join the old run. A run whose
         # photographs cannot all be named, or a capture with no digest, is read by the sidecar key.
         taken: Optional[set] = None
         asked = False
@@ -698,8 +699,9 @@ def narrow(
             nonlocal taken, asked
             if not c.has_position:
                 return False
-            if _position_key(c, places) == c.key:
-                return c.key in wanted
+            unmoved = _position_key(c, places) == c.key
+            if unmoved and c.key not in wanted:
+                return False
             if not asked and run_photos is not None:
                 asked, taken = True, run_photos(selection.run)
             digest = photos.digest_of(os.path.splitext(os.path.basename(os.fspath(c.photo)))[0])

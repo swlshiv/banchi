@@ -2141,6 +2141,7 @@ export type RunPhase =
   | 'emit'
   | 'reconcile'
   | 'done'
+  | 'failed'
 
 /* ------------------------------------------------------------------- pricing (D86)
  *
@@ -3021,6 +3022,18 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** Why a run that sent nothing ended, where `phase` is `failed`. */
+  failed_reason?: string | null
+  /** When the collect now running was pressed; null or absent where none is. */
+  collecting_since?: string | null
+  /** A collect was pressed and ended before the answers were saved. */
+  collect_stopped?: boolean
+  /** The answers are older than the service keeps them, so there is nothing to collect. */
+  answers_expired?: boolean
+  /** How many of the run's cards no batch holds. Null or absent where the run did not record it. */
+  unsent?: number | null
+  /** Whether a paid press now would read with the model that read this run. Absent counts as true. */
+  current_model?: boolean
   /** What the model read, and what that cost.
    *
    *  `cost_usd` IS THE SERVER'S AND IS NEVER DERIVED HERE. `identify/cost.py` holds the only
@@ -3213,6 +3226,10 @@ export type SubmissionClaim = {
   sample: string[]
   capture_dir: string | null
   holder_alive: boolean
+  /** The run offers a Collect now: collect before a release. */
+  collectable?: boolean
+  /** A Collect of this run is running. */
+  collecting?: boolean
 }
 
 /** THE FREE COUNT THAT COMES BEFORE THE CONTROL THAT FIRES, which is `BoxPhotoPlan`'s shape

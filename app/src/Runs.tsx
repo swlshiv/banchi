@@ -77,8 +77,8 @@ export function boxInHash(): number | null {
   return box >= 1 ? box : null
 }
 
-/** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS: every recorded spend
- *  divided by every card those runs read. The "~$X" on Review's Identify strip (D291) is this
+/** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS OF THE MODEL A PRESS NOW USES:
+ *  their recorded spend divided by the cards they read. The "~$X" on Review's Identify strip (D291) is this
  *  times the waiting count. It is not a quote, and nothing is gated on it: the composer's free
  *  preflight is still the one figure the spend press is confirmed against. A store with no run
  *  that recorded a spend has no rate, and the strip then says no figure at all rather than a
@@ -88,6 +88,7 @@ export function perCardRate(runs: readonly RunSummary[]): number | null {
   let usd = 0
   let cards = 0
   for (const run of runs) {
+    if (run.current_model === false) continue
     const spent = run.usage.cost_usd
     const read = run.counts.cards_in
     if (typeof spent !== 'number' || spent <= 0 || typeof read !== 'number' || read <= 0) continue

@@ -1199,6 +1199,19 @@ def _starting_conflict(keys: Sequence[str]) -> Optional[dict]:
     }
 
 
+def _claim_collect(run: Optional[str]) -> dict:
+    """Whether this claim's run offers a Collect now, and whether one is running."""
+    directory = files.runs_dir() / run if run else None
+    manifest = _manifest(directory) if directory is not None else {}
+    if not _collectable(manifest):
+        return {"collectable": False, "collecting": False}
+    live = _live_pid(directory) is not None
+    return {
+        "collectable": not live and not _answers_expired(manifest),
+        "collecting": live and bool(manifest.get("collect_started")),
+    }
+
+
 def _claim_rows() -> List[dict]:
     """Every live claim, as the screen draws it. FREE, reads the store and holds nothing.
 
@@ -1231,6 +1244,7 @@ def _claim_rows() -> List[dict]:
                 "sample": sorted(sub.keys, key=claims.by_position)[:CLAIM_KEYS_SHOWN],
                 "capture_dir": sub.capture_dir,
                 "holder_alive": claims.holder_alive(sub),
+                **_claim_collect(sub.run),
             }
         )
     return rows

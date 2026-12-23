@@ -537,6 +537,10 @@ class Run:
             if not digests:
                 return None
             found |= digests
+        # AND WHAT WAS SENT: a card still out has no saved answer yet, and is the run's all the same.
+        for record in (self.manifest.get("sent_cards") or {}).values():
+            photo = photos.digest_of(Path(str(record.get("photo") or "")).stem)
+            found |= {record.get("digest"), photo} - {None, ""}
         return found
 
     def write_identifications(self, payload: Dict[str, Any]) -> None:

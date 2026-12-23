@@ -648,6 +648,9 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
   min-width: min(100%, 320px);
   box-shadow: var(--bn-shadow-accent);
 }
+.runs-quote-held { display: grid; justify-items: center; align-self: stretch; }
+.runs-quote-held > * { grid-area: 1 / 1; }
+.runs-quote-held > [data-off] { visibility: hidden; }
 .runs-quote-fine { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); text-align: center; }
 .runs-quote-cache { align-self: center; text-align: center; }
 .runs-disclose {

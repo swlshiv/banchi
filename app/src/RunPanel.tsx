@@ -2,6 +2,7 @@ import { byteSize } from './kit/dataRules'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 import {
+  collectRun,
   describeFailure,
   fetchExport,
   getExportScope,
@@ -23,7 +24,19 @@ import { RunFiles } from './RunFiles'
 import { RunRescue } from './RunRescue'
 import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
-import { COMMANDS, StageBar, StagePill, matchProblemSignedOut, matchProblemTitle, runningFor, stageOf, whenLabel, type Command } from './RunsStage'
+import {
+  COMMANDS,
+  StageBar,
+  StagePill,
+  durationWords,
+  matchProblemSignedOut,
+  matchProblemTitle,
+  minutesSince,
+  runningFor,
+  stageOf,
+  whenLabel,
+  type Command,
+} from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import { boxOf, runBoxLabel } from './runScope'
 import { roundsToNothing } from './money'
@@ -162,7 +175,7 @@ function scopeOf(row: RunSummary): string {
   return label
 }
 
-type BusyKey = 'join' | 'fetch' | 'exports' | 'staged'
+type BusyKey = 'join' | 'fetch' | 'exports' | 'staged' | 'collect'
 type Trouble = { readonly key: BusyKey | 'poll' | 'detail'; readonly failure: Failure }
 
 type StepState = 'done' | 'current' | 'live' | 'todo'
@@ -253,6 +266,14 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
       </Pill>
     )
   }
+  /* A RUN THAT SENT NOTHING SPENT NOTHING, and a collect spends nothing more than the send did. */
+  if (detail.phase === 'failed' || (state === 'live' && detail.collecting_since != null)) {
+    return (
+      <Pill icon="dollar" className="run-step-money">
+        {detail.phase === 'failed' ? 'Nothing spent' : 'Already paid'}
+      </Pill>
+    )
+  }
   if (usd != null) {
     return (
       <Pill icon="dollar" className="run-step-money">
@@ -323,8 +344,105 @@ function matchReceipt(detail: RunDetail): string {
 /** Whether the figure beside the tokens is the run's own record or today's rates over it. */
 function costSaid(detail: RunDetail): string {
   return detail.usage.cost_backfilled === true
-    ? 'This run recorded the tokens it used but not what they cost, so this is what they cost at the rates in force now.'
+    ? 'These tokens at the prices of the model that read these cards'
     : 'What this run recorded it cost, at the rates in force when it ran.'
+}
+
+/** A run whose batch was sent and whose answers are not saved. */
+function cutOff(detail: RunDetail): boolean {
+  return !detail.live && !detail.collected && !detail.joined && detail.phase === 'identify' && detail.batch_ids.length > 0
+}
+
+const NO_REASON = 'The read stopped before anything was sent.'
+
+/* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
+ * person shares one grid cell, so the block is as tall as its tallest state from the first paint and
+ * nothing below it moves. A hidden state is out of reach and unread (`.runs-became [data-off]`). */
+function RunBecame({
+  detail,
+  savedHere,
+  busy,
+  onCollect,
+  onIdentify,
+}: {
+  readonly detail: RunDetail
+  readonly savedHere: boolean
+  readonly busy: boolean
+  readonly onCollect: () => void
+  readonly onIdentify: () => void
+}) {
+  const collecting = detail.live && detail.collecting_since != null
+  const off = (hidden: boolean) => (hidden ? { 'data-off': '', inert: true } : {})
+
+  if (savedHere || collecting || cutOff(detail)) {
+    if (!savedHere && !collecting && detail.answers_expired === true) {
+      return (
+        <p className="runs-step-lede" role="status">
+          These cards were sent more than 29 days ago, and the answers are no longer kept. Release them above, then
+          identify them again.
+        </p>
+      )
+    }
+    const unsent = detail.unsent ?? 0
+    const sent = detail.photographed == null ? null : detail.photographed - unsent - (detail.unconfirmed ?? 0)
+    const cards = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
+    const waited = minutesSince(detail.collecting_since)
+    const shown = savedHere ? 'saved' : collecting ? (waited >= 60 ? 'long' : 'waiting') : detail.collect_stopped ? 'stopped' : 'offer'
+    const sentences: Record<string, string> = {
+      offer:
+        `${sent === null ? 'These cards were' : `${cards(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and their answers are not saved yet. ` +
+        (unsent > 0
+          ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. Collecting sends nothing new and costs nothing more, so ${unsent === 1 ? 'that one goes' : `those ${count(unsent)} go`} back to waiting.`
+          : 'Collecting sends nothing new and costs nothing more.'),
+      stopped: 'Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.',
+      waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
+      long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
+      saved: `The answers for ${sent === null ? 'these cards' : cards(sent)} are saved. Nothing new was sent.`,
+    }
+    const pressed = collecting || busy
+    return (
+      <div className="runs-became-block">
+        <div className="runs-became">
+          <div className="runs-became-state" {...off(shown === 'saved')}>
+            <Button variant="primary" busy={pressed} disabled={pressed} onClick={onCollect}>
+              Collect Answers
+            </Button>
+          </div>
+          <div className="runs-became-state" {...off(shown !== 'saved')}>
+            <Pill tone="ok" icon="check">
+              Answers saved
+            </Pill>
+          </div>
+        </div>
+        <div className="runs-became" role="status">
+          {Object.entries(sentences).map(([key, text]) => (
+            <p key={key} className="runs-step-lede" {...off(key !== shown)}>
+              {text}
+            </p>
+          ))}
+        </div>
+        <span className="bn-mono runs-batch">{detail.batch_ids.join(', ')}</span>
+      </div>
+    )
+  }
+
+  const failed = detail.phase === 'failed'
+  if (!failed && !detail.live) return null
+  return (
+    <div className="runs-became">
+      <p className="runs-step-lede" {...off(failed)}>
+        <span className="bn-dot bn-dot-live" /> {runningFor(detail)} — keeps running if you close this tab.
+      </p>
+      <div className="runs-became-state" {...off(!failed)}>
+        <Notice tone="warn" title="Nothing was sent, so nothing was spent.">
+          {detail.failed_reason ?? NO_REASON} Press Identify Again.
+        </Notice>
+        <Button icon="zap" onClick={onIdentify}>
+          Identify Again
+        </Button>
+      </div>
+    </div>
+  )
 }
 
 type RunPanelProps = {
@@ -388,6 +506,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   const [busy, setBusy] = useState<BusyKey | null>(null)
   const [trouble, setTrouble] = useState<Trouble | null>(null)
+  /** Runs whose answers a Collect pressed here brings in: their step stays open and says so. */
+  const [collectedHere, setCollectedHere] = useState<ReadonlySet<string>>(() => new Set())
+  const collectedHereRef = useRef(collectedHere)
+  collectedHereRef.current = collectedHere
 
   /* An expired TCGplayer sign-in stops the export fetch and the automatic match. One press answers each (`SignIn.tsx`). */
   const fetchExpired = fetchRefusal !== null && isSignInExpired(fetchRefusal.code) ? fetchRefusal : null
@@ -521,6 +643,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     lastStep.current = step
     if (!changed && !moved) return
     if (!changed && stepOutRef.current !== null) return
+    /* NOTHING CLOSES UNDER THE PERSON who pressed Collect: the step holds its receipt. */
+    if (!changed && collectedHereRef.current.has(real.run)) return
     setOpenStep(step)
   }, [real])
 
@@ -628,6 +752,13 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     },
     [openRun],
   )
+
+  const doCollect = () =>
+    guard('collect', async () => {
+      if (openRun === null) return
+      await afterWrite(() => collectRun(openRun))
+      setCollectedHere((held) => new Set(held).add(openRun))
+    })
 
   const doStep = (step: 'join' | 'emit' | 'reconcile', extra: Parameters<typeof runStep>[2] = {}) =>
     guard(step === 'join' ? 'join' : 'staged', async () => {
@@ -748,6 +879,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     const st = stepState(cmd)
     switch (cmd) {
       case 'identify':
+        if (st === 'live' && detail.collecting_since != null) return 'Waiting for the answers'
+        if (detail.phase === 'failed') return 'Stopped before anything was sent'
         if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
         if (detail.unconfirmed && (detail.phase === 'ready' || detail.phase === 'identify')) return 'The send was not confirmed'
         if (detail.phase === 'identify') return 'Submitted, not yet collected'
@@ -984,6 +1117,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'identify'}
                 onToggle={() => toggleStep('identify')}
               >
+                <RunBecame
+                  detail={detail}
+                  savedHere={collectedHere.has(detail.run) && detail.collected}
+                  busy={busy === 'collect'}
+                  onCollect={() => void doCollect()}
+                  onIdentify={onIdentify}
+                />
+                {troubleFor(['collect'])}
                 <div className="runs-kv-row">
                   {detail.usage.input_tokens != null ? (
                     <span className="bn-muted">
@@ -1016,7 +1157,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       )}
                     </span>
                   ) : null}
-                  {detail.batch_ids.length > 0 ? (
+                  {detail.usage.cost_usd == null && detail.usage.input_tokens != null ? (
+                    <span className="bn-muted">Cost not known</span>
+                  ) : null}
+                  {detail.batch_ids.length > 0 && !cutOff(detail) && detail.collecting_since == null && !collectedHere.has(detail.run) ? (
                     <span className="bn-mono runs-batch">{detail.batch_ids.join(', ')}</span>
                   ) : null}
                   {freeRun(detail) ? (
@@ -1027,11 +1171,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     </span>
                   ) : null}
                 </div>
-                {detail.live ? (
-                  <p className="runs-step-lede">
-                    <span className="bn-dot bn-dot-live" /> {runningFor(detail)} — keeps running if you close this tab.
-                  </p>
-                ) : null}
                 {loading ? null : detail.console.trim() === '' ? (
                   <p className="runs-step-lede">No log for this run.</p>
                 ) : (
@@ -1053,9 +1192,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'join'}
                 onToggle={() => toggleStep('join')}
               >
-                <p className="runs-step-lede">
-                  Fixed a rarity on Inventory? Identify and match again. Both are free for cards already read.
-                </p>
+                <p className="runs-step-lede">Fixed a rarity or a finish on Inventory? Match again. It is free.</p>
                 {scopeInfo !== null && scopeSentence !== null ? (
                   <p className="run-scope-says">
                     <Icon name="external" size={14} />
