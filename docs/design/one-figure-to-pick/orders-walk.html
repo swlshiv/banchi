@@ -4560,6 +4560,7 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
 
 /* PROPOSED: the builder copies this block. Everything above it is the repo's own CSS or the mockup's frame. */
 .orders-walk-shipped { grid-column: 1 / -1; justify-self: end; font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-walk-shipped.is-held { visibility: hidden; }
 </style>
 </head>
 <body>
@@ -4602,14 +4603,14 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
   </div>`
   const crowdHead = (buyers, sub) => `<div class="orders-walk-crowd"><h2 class="orders-walk-title">${buyers}</h2>${sub ? `<p class="orders-walk-sub">${sub}</p>` : ''}</div>`
 
-  /* share: copies of this card's pick that shipped orders want. It is a figure of the pick, so a sale leaves it. */
+  /* cardShipped: a shipped order wanted this card when the walk was first drawn, so the line's room is held on each of its rows. */
   const row = (r, isNew, done, long) => `<li class="orders-walk-line${done ? ' is-done' : ''}">
     <button class="orders-walk-press" type="button"${r.current ? ' aria-current="true"' : ''}>
       <span class="orders-walk-slot">${r.slots}${r.either ? '<span class="orders-walk-slot-either"> (either)</span>' : ''}</span>
       <span class="orders-walk-name">${esc(r.name)}</span>
       <span class="orders-walk-pick">${done ? icon('check', 14) : ''}${done ? 'Picked' : 'Pick'} <span class="orders-walk-pick-count bn-live-count bn-live-count-start">${r.wanted}${r.short ? '' : ` of ${r.of}`}</span>${r.short ? ` ${pill(`${r.short} short`, 'warn')}` : ''}</span>
       ${r.buyers ? `<span class="orders-walk-for">${buyerNames(r.buyers, long)}</span>` : ''}
-      ${isNew && r.share ? `<span class="orders-walk-shipped">${r.share} of ${r.of} on shipped orders</span>` : ''}
+      ${isNew && r.cardShipped ? (r.share ? `<span class="orders-walk-shipped">${r.share} on shipped orders</span>` : '<span class="orders-walk-shipped is-held" aria-hidden="true">0 on shipped orders</span>') : ''}
     </button></li>`
 
   const LONG = { 'Ada Lovelace': 'Alexandria Featherstonehaugh', 'Grace Hopper': 'Maximiliano Vandersloot-Achterberg' }
@@ -4654,21 +4655,33 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
 
   const A = [
     ['Box 1, Section 2', [{ name: 'Boss\u2019s Orders', slots: '#21, #22, #23', either: true, wanted: 2, of: 2 }]],
-    ['Box 3, Section 1', [{ name: 'Iono', slots: '#61, #62', wanted: 2, of: 2, share: 1, current: true, pickable: true }]],
+    ['Box 3, Section 1', [{ name: 'Iono', slots: '#61, #62', wanted: 2, of: 2, share: 1, cardShipped: true, current: true, pickable: true }]],
   ]
   const A2 = [
     ['Box 1, Section 2', [
-      { name: 'Iono', slots: '#21', wanted: 1, of: 2, share: 1, buyers: [ada, grace], current: true, pickable: true },
+      { name: 'Iono', slots: '#21', wanted: 1, of: 2, cardShipped: true, buyers: [ada, grace], current: true, pickable: true },
       { name: 'Rare Candy', slots: '#40', wanted: 1, of: 1, buyers: [grace] },
     ]],
     ['Box 3, Section 1', [
-      { name: 'Iono', slots: '#61', wanted: 1, of: 2, share: 1, buyers: [ada, grace], pickable: true },
+      { name: 'Iono', slots: '#61', wanted: 1, of: 2, share: 1, cardShipped: true, buyers: [ada, grace], pickable: true },
       { name: 'Nest Ball', slots: '#8, #9', wanted: 2, of: 2, buyers: [ada] },
     ]],
   ]
   const B = [
-    ['Box 1, Section 2', [{ name: 'Iono', slots: '#21, #22, #23', either: true, wanted: 2, of: 2, share: 2, current: true, pickable: true }]],
-    ['Box 3, Section 1', [{ name: 'Pikachu ex', slots: '#14', wanted: 1, of: 1, share: 1 }]],
+    ['Box 1, Section 2', [{ name: 'Iono', slots: '#21, #22, #23', either: true, wanted: 2, of: 2, share: 2, cardShipped: true, current: true, pickable: true }]],
+    ['Box 3, Section 1', [{ name: 'Pikachu ex', slots: '#14', wanted: 1, of: 1, share: 1, cardShipped: true }]],
+  ]
+  /* After one sale that closed the shipped order: the walk has a new plan, and no shipped order wants the card now. */
+  const A_CLOSED = [
+    A[0],
+    ['Box 3, Section 1', [{ name: 'Iono', slots: '#62', wanted: 1, of: 1, cardShipped: true, current: true }]],
+  ]
+  const A2_CLOSED = [
+    ['Box 1, Section 2', [
+      { name: 'Iono', slots: '#21', wanted: 1, of: 1, cardShipped: true, buyers: [ada, grace], current: true },
+      { name: 'Rare Candy', slots: '#40', wanted: 1, of: 1, buyers: [grace] },
+    ]],
+    ['Box 3, Section 1', [{ name: 'Nest Ball', slots: '#8, #9', wanted: 2, of: 2, buyers: [ada] }]],
   ]
   const C = [
     ['Box 1, Section 2', [
@@ -4694,7 +4707,7 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
   /* ---- states ----------------------------------------------------------------------- */
   const panel = (name, orders, pillOf, figures) => panelHead({ name, orders, pill: pillOf, figures })
   const walk = (head, sections, isNew, o, extra = '') => {
-    const sold = o.picked ? sections.flatMap(([, rows]) => rows).filter((r) => r.pickable).reduce((s, r) => s + r.wanted, 0) : 0
+    const sold = o.closed ? 1 : o.picked ? sections.flatMap(([, rows]) => rows).filter((r) => r.pickable).reduce((s, r) => s + r.wanted, 0) : 0
     return `<section class="bn-panel orders-walk" aria-label="The walk"><header class="orders-walk-head">${head}</header>${tools(sections.length, sold)}${list(sections, isNew, o)}${extra}</section>`
   }
   const part = (kind, tag, body) => `<div class="mk-part" data-kind="${kind}"><span class="mk-tag">${tag}</span>${body}</div>`
@@ -4710,16 +4723,21 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
       label: 'Part shipped',
       say: 'One buyer with an open order and a shipped order. The head says 3 to pick and 1 on shipped orders. Today both rows read the same. The new row says which pick holds the shipped copy.',
       draw: (o) => {
-        const head = panel(ada, '2 orders', ['Ready', 'ok', 'check'], o.picked ? [[2, 'to pick'], [0, 'not in boxes'], [0, 'on shipped orders'], [2, 'sold']] : [[3, 'to pick'], [0, 'not in boxes'], [1, 'on shipped orders'], [0, 'sold']])
-        return pair(o, walk(head, A, false, o), walk(head, A, true, o), 'Today: walk rows', 'New: shipped share on the row')
+        const rows = o.closed ? A_CLOSED : A
+        const figures = o.closed ? [[3, 'to pick'], [0, 'not in boxes'], [1, 'sold']]
+          : o.picked ? [[2, 'to pick'], [0, 'not in boxes'], [0, 'on shipped orders'], [2, 'sold']]
+            : [[3, 'to pick'], [0, 'not in boxes'], [1, 'on shipped orders'], [0, 'sold']]
+        const head = panel(ada, '2 orders', ['Ready', 'ok', 'check'], figures)
+        return pair(o, walk(head, rows, false, o), walk(head, rows, true, o), 'Today: walk rows', 'New: shipped share on the row')
       },
     },
     a2: {
       label: 'Part shipped, two buyers',
-      say: 'Two buyers, and one card that stands in two sections. Both of its rows say the share out of the same total, so it is not read as two shipped copies. The buyer names keep their own line.',
+      say: 'Two buyers, and one card that stands in two sections. One copy is on a shipped order, so only the later row says it, and the rows add up to the head. The earlier row holds the same room, unseen.',
       draw: (o) => {
-        const head = crowdHead('2 buyers', o.picked ? '3 cards to pick' : '4 cards to pick, 1 on shipped orders')
-        return pair(o, walk(head, A2, false, o), walk(head, A2, true, o), 'Today: walk rows', 'New: shipped share on the row')
+        const rows = o.closed ? A2_CLOSED : A2
+        const head = crowdHead('2 buyers', o.closed ? '4 cards to pick' : o.picked ? '3 cards to pick' : '4 cards to pick, 1 on shipped orders')
+        return pair(o, walk(head, rows, false, o), walk(head, rows, true, o), 'Today: walk rows', 'New: shipped share on the row')
       },
     },
     b: {
@@ -4765,11 +4783,11 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
     const s = STATES[h.get('s')] ? h.get('s') : 'a'
     const w = SIZES[h.get('w')] ? h.get('w') : innerWidth < 1000 ? '820' : '1440'
     const t = THEMES[h.get('t')] ? h.get('t') : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-    return { s, w, t, picked: h.get('p') === '1', long: h.get('long') === '1' }
+    return { s, w, t, picked: h.get('p') === '1', closed: h.get('p') === '2' && (s === 'a' || s === 'a2'), long: h.get('long') === '1' }
   }
   const go = (patch) => {
     const o = { ...read(), ...patch }
-    location.hash = `s=${o.s}&w=${o.w}&t=${o.t}${o.picked ? '&p=1' : ''}${o.long ? '&long=1' : ''}`
+    location.hash = `s=${o.s}&w=${o.w}&t=${o.t}${o.picked ? '&p=1' : o.closed ? '&p=2' : ''}${o.long ? '&long=1' : ''}`
   }
   const buttons = (id, items, key, current) => {
     const box = document.getElementById(id)
@@ -4779,9 +4797,8 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
       b.type = 'button'
       b.className = 'mk-btn'
       b.textContent = label
-      const on = key === 'picked' || key === 'long' ? current : current === value
-      b.setAttribute('aria-pressed', String(on))
-      b.onclick = () => go({ [key]: key === 'picked' || key === 'long' ? !current : value })
+      b.setAttribute('aria-pressed', String(current === value))
+      b.onclick = () => go({ [key]: value })
       box.append(b)
     }
   }
@@ -4809,10 +4826,19 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
     buttons('mk-w', SIZE_ORDER.map((k) => [k, SIZES[k]]), 'w', o.w)
     buttons('mk-t', Object.entries(THEMES), 't', o.t)
     const extras = document.getElementById('mk-x')
-    buttons('mk-x', [['picked', 'First card sold']], 'picked', o.picked)
-    const picked = extras.firstChild
-    buttons('mk-x', [['long', 'Long names']], 'long', o.long)
-    extras.prepend(picked)
+    extras.textContent = ''
+    const toggle = (label, on, patch) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'mk-btn'
+      b.textContent = label
+      b.setAttribute('aria-pressed', String(on))
+      b.onclick = () => go(patch)
+      extras.append(b)
+    }
+    toggle('First card sold', o.picked, { picked: !o.picked, closed: false })
+    if (o.s === 'a' || o.s === 'a2') toggle('Sale closed the shipped order', o.closed, { closed: !o.closed, picked: false })
+    toggle('Long names', o.long, { long: !o.long })
     const page = document.getElementById('mk-page')
     page.dataset.w = o.w
     page.innerHTML = STATES[o.s].draw(o)
