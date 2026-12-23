@@ -2752,7 +2752,7 @@ _EXPORT_SENDERS = (
 
 
 def _export_redirect_cases(checks: Checks) -> None:
-    """DEBT133: the seller session goes to a redirect only over https, or to loopback in a test.
+    """The seller session goes to a redirect only over https, or to loopback in a test.
 
     Both senders of the session are driven at TCGplayer's own https URL and answered with a
     redirect. A plain-http target is refused: no request reaches it, and the refusal never quotes
