@@ -531,7 +531,7 @@ def _upgrade(
     # OPTIMISATION. `docs/specs/stable-card-id.md` §0.6 hazard 1: this step runs on the first
     # `Store.read()` after a `git pull`, `make launch-agent` keeps the capture server alive at
     # login over the owner's real store, and 2.68-3.00 s of hashing 4.45 GB with the flock
-    # held is ~5 captures arriving against `REQUEST_SLOTS = 4` at the feeder's measured
+    # held is ~5 captures arriving against `WRITE_SLOTS = 4` at the feeder's measured
     # 623 ms cadence. A capture lost mid-feeder leaves a physical card in the drawer with no
     # record, which renumbers every card behind it — silent, and physical. So the reading is
     # taken out here, where it blocks nobody, and re-checked inside the lock.

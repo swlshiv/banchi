@@ -16,15 +16,15 @@ flight, so the supervisor's drain never waits on a queued request.
 
 **The wait.** It counts from when the request reaches its pool: in line for a worker, then for a
 slot. The limit is `files.LOCK_TIMEOUT_SECONDS`, and the refusal is `server_busy` (`photo_busy` in the
-lane). What a request spent in line comes off its first wait for the store lock. A request that no
-worker has picked up is refused only when one does.
+lane). What a request spent in line comes off its first wait for the store lock. A request that waited
+longer than the limit for a worker is served when a place is free, and refused when none is.
 
 **The lane.** `PHOTO_SLOTS = 4` bounds a second pool of four workers with its own semaphore and its
 own refusal, `photo_busy`. It carries what needs no store lock. `PHOTO_LANE_PREFIXES` holds `/photo/`,
 `/assets/` and `/pipeline/match/sweep?keys=`. `PHOTO_LANE_EXACT` holds `/status`, `/queues`,
 `/capture/sitting`, `/games` and `/pipeline/match`. The cost of `/queues` and `/capture/sitting` on a
 store of 2,500 cards is unmeasured. `photo_lane_path` is the one predicate. One sorter thread peeks
-each connection's request line and picks the pool. A request line that has not arrived whole goes to
+each connection's request line and picks the pool. A partial request line of under 64 bytes goes to
 the slot pool. `_dispatch` bounds by the parsed path, so a wrong sort costs a lane and never the bound.
 A fault in the sorter degrades the server to the slot pool alone.
 
