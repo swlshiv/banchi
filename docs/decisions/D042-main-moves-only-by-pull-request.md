@@ -51,13 +51,13 @@ So `make hooks` copies the tracked hooks into `<git-common-dir>/hooks-armed`. Wh
 
 **What is given up: the copy can go stale.** A new worktree gets handed the per-worktree override again. Neither can be closed by a check without lying. The tracked file legitimately differs between branches. So *installed does not match this tree* is a fact, never a fault. It must never gate a commit. `make status` reports both instead. It reads NOT ARMED whenever the effective path is not the install. No hook prints a reminder. `post-merge` and `post-checkout` were removed on the owner's word.
 
-### A merge is one operation with two halves
+### The session that merges performs the whole merge
 
-A merge changes neither hook, nor what they refuse and why.
+An owner amendment. The sentence that changes is *the owner merges it on GitHub*. Only that sentence changes. The two hooks, and what they refuse and why, are untouched.
 
-**A merge is the merge on GitHub, then the fast-forward of local main.** The merging session runs both. A stop between them is a handoff in the middle of one operation, and it leaves every later session cutting branches from a stale main.
+**The permission covers both halves of the merge.** The owner's second amendment of the same day made this explicit. An earlier reading granted only `gh pr merge`. That left the clone one commit short. A session that merged had to stop and describe the `git pull`. That is a handoff in the middle of one operation. It leaves every later session cutting branches from a stale main.
 
-**It cannot widen what is mechanically possible.** Allow rule 3 of `scripts/githooks/reference-transaction` is `git merge-base --is-ancestor "$new" refs/remotes/origin/main`. It moves main to a commit origin already has. The commit a merged PR produces is that commit. So a merge reaches the prose and nothing else. It arms nothing and disarms nothing. It edits no file under `scripts/githooks/`, and it needs no escape hatch. **`BANCHI_MAIN=off` is not what a session reaches for here, and it must not become that.** A session that types the variable has left this rule behind.
+**It cannot widen what is mechanically possible.** Allow rule 3 of `scripts/githooks/reference-transaction` is `git merge-base --is-ancestor "$new" refs/remotes/origin/main`. It moves main to a commit origin already has. The commit a merged PR produces is that commit. So this amendment reaches the prose and nothing else. It arms nothing and disarms nothing. It edits no file under `scripts/githooks/`, and it needs no escape hatch. **`BANCHI_MAIN=off` is not what a session reaches for here, and it must not become that.** A session that types the variable has left this amendment behind.
 
 ### The local half is two states, and one question tells them apart
 
@@ -91,9 +91,9 @@ At `prepared`, the hook asks `git merge-base --is-ancestor "$new" refs/remotes/o
 
 **The unconditional shortcut is a footgun.** `git -C <main tree> pull --ff-only` is correct only while main is the branch in that tree. Run without the question above, in the state this entry describes (the main working tree on a feature branch), it fast-forwards **that feature branch**. It moves no protected ref, so no hook has anything to say. The only symptom is a branch somebody else is working on having quietly advanced.
 
-**Rejected: a `make` target that picks for you.** It would delete the choice. The choice is not what goes wrong. The two incidents were main moving *unasked*. What a picker would cost is the thing this entry values. The move is a deliberate act. A target reads as routine plumbing.
+**Rejected: a `make` target that picks for you.** It would delete the choice. The choice is not what goes wrong. The two incidents were main moving *unasked*. What a picker would cost is the thing this entry values. The move is a deliberate act on the owner's word. A target reads as routine plumbing.
 
-**That rejection is amended, and the sentence moves while the reasoning does not.** The owner ruled that `make merge` exists. It runs the shared merge tool from claude-settings (D140, merge claims the decision number). The rejection was aimed at automating the decision. The decision is untouched. Whether a PR gets merged is settled by the merge grant (below), not by this command. A bare `make merge` refuses and says there is no default, and it will not get one. `ARGS=<n>` is a preview that presses nothing. Only `ARGS="<n> --confirm"` acts. This is D33's instrument one register down. The route that can spend money refuses without an explicit field. This one refuses without an explicit number and flag.
+**That rejection is amended, and the sentence moves while the reasoning does not.** The owner ruled that `make merge` exists. It runs the shared merge tool from claude-settings (D140, merge claims the decision number). The rejection was aimed at automating the decision. The decision is untouched. Whether a PR gets merged stays the owner's word. A bare `make merge` refuses and says there is no default, and it will not get one. `ARGS=<n>` is a preview that presses nothing. Only `ARGS="<n> --confirm"` acts. This is D33's instrument one register down. The route that can spend money refuses without an explicit field. This one refuses without an explicit number and flag.
 
 **What is automated is the state lookup, which is not a choice anybody makes.** Which of the two forms applies has one right answer, and git already knows it. The footgun paragraph above shows what a wrong guess costs: no error, no hook, and a branch somebody else is working on quietly advanced. A session was being asked to remember a lookup. Now it asks git instead. It re-asks with `git rev-parse --abbrev-ref HEAD` before it pulls.
 
@@ -117,27 +117,25 @@ At `prepared`, the hook asks `git merge-base --is-ancestor "$new" refs/remotes/o
 
 ### The word
 
-**A merge that the standing merge grant (below) does not cover needs the owner's word.**
+**A merge that the standing merge grant (below) does not cover needs the word.**
 
 **The word comes from the owner in the conversation, and it applies to one instruction.** It is not a standing grant, a mode, or an inference. It has the same shape as D33's `confirm` field one register down. That route refuses without an explicit field, because the next step costs money. This refuses without an explicit instruction, because the next step is the branch every other session is cut from.
 
 **The test is whether the owner NAMED THE ACT, not whether they matched a phrase.** A past paragraph said *"merge to main" is the word*. A session read that literally and hesitated over a bare **"Merge"**. The word is the verb itself, as a direct instruction. *Merge it* and *merge the PR* count too. Approval that never names the act does not count: *ship it*, *land it*, *looks good*, or an approving review. **The line is naming the operation versus expressing satisfaction with the work.** A phrase list is a worse instrument. A session that matches on phrases balks at a plain instruction. It can also be walked into a merge by anyone who says five particular words.
 
-**The merge is one operation, performed whole.** The merging session does not stop between the halves to ask again. If the second half refuses or cannot run, the merging session reports the incomplete operation. It does not re-ask as though permission were missing.
+**The merge is one operation, performed whole. The session that merges does not stop between the halves to ask again.** The owner asked for this correction after a session merged on GitHub, reported that local main had not moved, and waited. That session read the entry correctly, which is what made it a defect here. The word covers both halves: `gh pr merge`, then the fast-forward. If the second half refuses or cannot run, that session reports it as the incomplete operation it is. It does not re-ask as though permission were missing.
 
-**What a merge does not license:** a direct push, a force push, `git branch -f` or `git update-ref`. A hook refuses all four. The merge grant unlocks none of them.
+**What the word does not license:** a direct push, a force push, `git branch -f`, `git update-ref`, or a merge of a PR the owner did not name. A hook refuses all four. The word unlocks none of them.
 
-**The local fast-forward is split, not refused whole.** The incident that list meant is `637e2e4`, a fast-forward to a commit on NOBODY's origin. The hook refuses that. What a merge licenses is the fast-forward to the merged commit ON ORIGIN. That is a different move that shares a verb. The hook has always drawn that line, and the prose draws it too.
+**The local fast-forward is split, not refused whole.** The incident that list meant is `637e2e4`, a fast-forward to a commit on NOBODY's origin. The hook refuses that. What the word licenses is the fast-forward to the merged commit ON ORIGIN. That is a different move that shares a verb. The hook has always drawn that line, and the prose draws it too.
 
 **Why this is safe to grant, and was not safe to assume.** The owner's consent was never missing. What was missing was any record that consent was required, and any mechanism that noticed its absence. Both now exist. So an explicit instruction is a decision, not a default.
 
 ### The standing merge grant
 
-**The word is per-PR by default. The standing merge grant is the one exception, and it is scoped, not a repeal.** After being asked twice to name the act for PR #349, the owner gave a standing grant to merge. Claude-settings decision `standing-merge-grant` holds it. Any session may merge any pull request in any repo of the owner's, with the merge tool, under every merge check. That names the act once, instead of once per PR.
+**"The word" above is still per-PR by default. This is the one exception, and it is scoped, not a repeal.** After being asked twice to name the act for PR #349, the owner gave a standing grant to merge. claude-settings decision standing-merge-grant now holds it: any session may merge any pull request in the owner's repos, with the merge tool, under every merge check. Ruling own-820-c-five-repos extends the own-green-run merge to all five repos, banchi included. That names the act once, instead of once per PR.
 
-**Banchi's limits hold.** A merge runs only through `make merge ARGS="<n> --confirm"`, only once the PR's own run is green, and never with `--admin`.
-
-**The batch runner's grant ended with that role, and it did not pass to every session.** Any session's merge now rests on the grant above. The role's duties are held as follows. The session that merges owns its merge and its CI wait. The session that marks a pull request, or a batch, ready runs its local checks before ready: browser checks, model smoke and docs checks. A session batches only its own pull requests, and batching across sessions has no owner. A revert of a breaking merge is a lane's work. Whoever started a session archives it, and a lane never archives itself. The role ended with ruling `own-eliminate-batch-runner` (D307 states it).
+**Each session merges its own pull request.** No batch runner merges here (ruling own-eliminate-batch-runner, owner, 2026-12-22 15:04 CST). The merge tool refuses a cloud lane outside claude-settings. Such a lane sends its pull request number and head to a local session, or to the coordinator, triage or consultant, which merges it (claude-settings decision session-tiers, Merge duties). A lane that merged its own PR is archived by whoever started it. The grant is exercised only through `make merge ARGS="<n> --confirm"`, only once the PR's own run is green, and never with `--admin`.
 
 ### A standing grant to publish a refreshed demo mirror
 
