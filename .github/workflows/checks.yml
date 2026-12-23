@@ -743,17 +743,25 @@ jobs:
 
       # THE BROWSER COMES WITH THE IMAGE (the job's `container:`), so there is no browser cache,
       # no apt cache and no `playwright install --with-deps`: those cost 13 to 33 s per shard and
-      # were the source of the mirror-stall hangs. The image tag is the one place the version is
-      # typed besides `app/package.json`'s exact `@playwright/test` pin, and this step fails the
-      # shard when the two differ: an older image cannot find its browser, a newer one would
-      # silently run a different Chromium.
+      # were the source of the mirror-stall hangs. Besides `app/package.json`'s exact
+      # `@playwright/test` pin, the version is typed only in the image tags under
+      # `.github/workflows`, and this step fails the shard when one differs from the pin: an older
+      # image cannot find its browser, a newer one would silently run a different Chromium.
       - name: Image matches the Playwright pin
         if: steps.gate.outputs.run == 'true'
         run: |
           pin="$(node -p "require('./app/package.json').devDependencies['@playwright/test']")"
-          tag="$(grep -oE 'mcr.microsoft.com/playwright:v[0-9.]+' .github/workflows/checks.yml | head -1 | sed 's/.*:v//')"
-          if [ "$pin" != "$tag" ]; then
-            echo "image is Playwright $tag but app/package.json pins $pin: move them together" >&2
+          tags="$(grep -rhoE 'mcr\.microsoft\.com/playwright:v[0-9.]+' .github/workflows | sed 's/.*:v//' | sort -u || true)"
+          if [ -z "$tags" ]; then
+            echo "no workflow names a Playwright image, so the pin $pin has nothing to match" >&2
+            exit 1
+          fi
+          if [ "$(echo "$tags" | wc -l)" -gt 1 ]; then
+            echo "the workflows name more than one Playwright image: $(echo "$tags" | tr '\n' ' ')(app/package.json pins $pin): move them together" >&2
+            exit 1
+          fi
+          if [ "$pin" != "$tags" ]; then
+            echo "image is Playwright $tags but app/package.json pins $pin: move them together" >&2
             exit 1
           fi
 
