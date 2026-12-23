@@ -105,7 +105,7 @@
 name: checks
 
 on:
-  # A draft runs no job at all (each job's `if` skips it); `ready_for_review` starts the full run when the person marks it ready.
+  # A draft runs two jobs, `records` and `checks`. They hold the ready checks (`merge.readyChecks` in .github/stamp.json), and `merge --ready` reads their steps from this run, so no Mac runs them again. The other jobs' `if` skips a draft; `ready_for_review` starts the full run.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   # Main too, and not only pull requests. A merge can break what neither side broke alone —
@@ -359,8 +359,8 @@ jobs:
   # than from a job-level `if:`. The `all jobs passed` row of `make docs-audit` reads this wiring:
   # the needs list against the jobs, the ref `stable` against every claude-settings action, and the
   # job-level `if:` of each needed job. `if: always()` because a job that `needs` a red job is
-  # otherwise skipped, and a skipped required check reads as green; the draft guard keeps a draft
-  # at zero runner starts.
+  # otherwise skipped, and a skipped required check reads as green; the draft guard keeps the rollup
+  # off a draft, which runs `records` and `checks` alone.
   # NOT needed, on purpose (the row's EXCLUDED list holds each reason): `nightly-alarm` (a reporter
   # that skips unless something failed) and `ci-done` (the last job; it reads the rollup's needs and
   # reports a red run). The pass recorder `design-check-passed` IS needed: it decides in its gate step.
@@ -403,7 +403,6 @@ jobs:
   # record. `contents: read` only. It BLOCKS a merge through `all-jobs-passed`, which lists it in
   # `needs` and fails unless it succeeded, on the owner's ruling.
   records:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -474,7 +473,6 @@ jobs:
   # same way `records` does.
   # `npm ci` because tsc reads app/'s types from app/node_modules.
   checks:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
@@ -496,7 +494,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, about 70 s here.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, and a draft runs them too.
       - name: Unit tests
         run: make unit
 
