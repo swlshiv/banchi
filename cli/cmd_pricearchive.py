@@ -68,16 +68,39 @@ when, and (with `--sku`) one SKU's own buckets across every range it has been re
 
 THE DAILY PRICE JOB CALLS `run` TOO, on the owner's word ("nightly, on the Mac").
 `scripts/price-refresh-daily.py` runs `sweep --write` in its own process after a good refresh,
-with its log as `say`, once per US Central day, and ends 0 when this command's exit 1 stops the pass.
-Exit 1 means the pass stopped (a second throttle, a host that refused from the first sku, or
-a host that gave a whole batch no answer), a call got no answer (`pricehistory.LOST_CALL_MESSAGES`)
-or the store was unreadable. A pass that was answered but wrote no bucket, a night with nothing
-left to read, and no sku all end 0.
-No launch agent of this command's own exists (D224).
+with its log as `say`, once per US Central day. It notes this command's exit 1 as a failed
+`archive` step, and itself ends 0. No launch agent of this command's own exists (D224).
+
+WHEN A `--write` PASS ENDS 1. The rule is written here only: the job and the records point here.
+Every bucket already written stays. The pass ends 1 in three cases.
+- The store could not be read or written.
+- The pass stopped early. It stops at an HTTP 403 in a batch when no batch so far, that one
+  included, read a SKU whole or read a bucket. It stops at an HTTP 403 after its one back-off, at a
+  failed batch that holds a lost call, and at the third failed batch in a row
+  (`pipeline.pricearchive.REFUSED_BATCHES_TO_STOP`).
+- The pass reached its end, but a call was lost or a batch failed on the way. A lost catalog lookup
+  for a sold SKU counts, also when no SKU is left to read. So does a saved set list that lacks the
+  set of a sold SKU, when the call for a new list was lost. D231 names the lookups that do not count.
+
+A 403 on the catalog lookup that names a sold SKU, before the first batch, does not stop the pass
+and does not make it end 1. In a batch, a 403 counts the same from the price-history service and
+from the catalog lookup for a card's product.
+
+A LOST CALL is one the network layer gives up on: it got no answer, or an HTTP status that a second
+ask can change (`pipeline.pricehistory.LOST_CALL_MESSAGES`).
+A FAILED BATCH gave no bucket and met no HTTP 403, and every SKU in it was refused, none of them for
+the card's own identification. It also holds a lost call, or at least
+`pipeline.net.PAUSE_AFTER_FAILURES` products (a SKU with no known product counts as one).
+
+Every other pass ends 0. One throttle only slows it. A smaller batch refused whole, with no lost
+call, is not the host's fault. A pass that found no sale, had nothing left to read, or had no SKU is
+a good pass.
 """
 
 from __future__ import annotations
 
+import functools
+import sqlite3
 import time
 from collections import Counter
 from typing import Dict, List
@@ -91,6 +114,11 @@ from store.session import Store
 
 from cli import archive_review
 from cli import resolve as run_resolve
+
+
+_ENDS_FAILED = (
+    "the price service failed some calls, so this pass ends as failed. The next run asks again."
+)
 
 
 def market_cache_dir():
@@ -136,21 +164,41 @@ def _format_window(seconds: int) -> str:
     return f"{seconds // 60} minute(s)"
 
 
-def _read_archive(say):
+# What a store that cannot be read or written raises: the store's own refusals, and sqlite's. A
+# file that is no database raises at the open, a damaged page at whichever later read meets it.
+_STORE_FAULTS = (files.StoreError, sqlite3.Error, OSError)
+
+
+def _say_store_fault(exc: Exception, say) -> int:
+    say(f"the store could not be read or written: {exc}")
+    return 1
+
+
+def _ends_on_store_fault(press):
+    """A press that meets a store fault says so in one line and ends 1."""
+
+    @functools.wraps(press)
+    def guarded(args, say) -> int:
+        try:
+            return press(args, say)
+        except _STORE_FAULTS as exc:
+            return _say_store_fault(exc, say)
+
+    return guarded
+
+
+def _read_store(say):
+    """One snapshot of the store, or None once it has said why there is none."""
     try:
-        return Store().read().archive
-    except (files.StoreError, OSError, ValueError, TypeError) as exc:
-        say(f"the store could not be read: {exc}")
+        return Store().read()
+    except (*_STORE_FAULTS, ValueError, TypeError) as exc:
+        _say_store_fault(exc, say)
         return None
 
 
-def _preview(rows: Dict[str, dict], ranges, say) -> int:
-    """No network call. Names the subjects, the ranges, and what the archive already holds
-    for them — the shape every other free press in this repo previews with."""
-    current = _read_archive(say)
-    if current is None:
-        return 1
-
+def _preview(rows: Dict[str, dict], ranges, current, say) -> int:
+    """No network call. Names the subjects, the ranges, and what the archive (`current`)
+    already holds for them — the shape every other free press in this repo previews with."""
     index = archive_walk.freshness_index(current.entries.values())
     now = int(time.time())
     ttl = archive_walk.RESUME_TTL_SECONDS
@@ -171,7 +219,13 @@ def _preview(rows: Dict[str, dict], ranges, say) -> int:
     return 0
 
 
+@_ends_on_store_fault
 def _sweep(args, say) -> int:
+    # One read of the store serves the whole pass up to the review queue: every write below opens
+    # its own transaction.
+    snapshot = _read_store(say)
+    if snapshot is None:
+        return 1
     # Built before the subject list, not only before a `--write` pass — resolving a sealed
     # SKU's own SET NAME (D231) needs
     # `Market.category_id`/`.groups`,
@@ -189,17 +243,13 @@ def _sweep(args, say) -> int:
     ledger_refusals: Dict[str, str] = {}
     fallback_rows: Dict[str, dict] = {}
     # Read once: the catalog tail, `resolve_by_sku` and every chunk's `sweep` share it.
-    export_index = archive_walk.merged_export_rows_by_sku()
+    export_index = archive_walk.merged_export_rows_by_sku(snapshot)
     rows = archive_walk.rows_from_store(
-        market=market, refusals=ledger_refusals, fallback_rows=fallback_rows,
+        snapshot, market=market, refusals=ledger_refusals, fallback_rows=fallback_rows,
         include_catalog=True, export_rows=export_index,
     )
+    current = snapshot.archive
     ranges = pricehistory.RANGES
-    if not rows:
-        say("no card, order-ledger line or Riftbound catalog SKU in this store resolved to "
-            "a subject — nothing to sweep")
-        return 0
-
     if ledger_refusals:
         say(f"{len(ledger_refusals)} order-ledger sku(s) could not be resolved to a "
             "subject and are skipped this pass:")
@@ -207,24 +257,31 @@ def _sweep(args, say) -> int:
             say(f"  {line}")
         say("")
 
+    # A catalog lookup that got no answer skipped a sold SKU: an outage, whatever else is read.
+    outage = any(map(pricehistory.lost_call, ledger_refusals.values()))  # the pass ends failed
+
+    if not rows:
+        say("no card, order-ledger line or Riftbound catalog SKU in this store resolved to "
+            "a subject — nothing to sweep")
+        if outage and args.write:
+            say(_ENDS_FAILED)
+            return 1
+        return 0
+
     say(f"{len(rows)} sku(s) subject to this pass, over {len(ranges)} range(s) "
         f"({', '.join(ranges)}) — sold value first, then the stalest catalog SKUs")
     say(f"up to {len(rows) * len(ranges)} request(s) if none of it is already archived "
         "(the catalog share is capped per pass)")
 
     if not args.write:
-        return _preview(rows, ranges, say)
+        return _preview(rows, ranges, current, say)
 
-    current = _read_archive(say)
-    if current is None:
-        return 1
     attempts_path = archive_walk.attempts_file()
     attempts = archive_walk.load_attempts(attempts_path)
 
     # RESOLVED BY THE SKU, NEVER BY THE CARD'S OWN READ FIELDS FIRST
-    # (D254, owner's ruling 2026-09-23). Read once, here, so
-    # every chunk's own `sweep()` call sees the same archive and the same export cache
-    # rather than each chunk re-deriving `export_rows` off disk.
+    # (D254). Read once, at the top, so every chunk's own `sweep()` call sees the same archive
+    # and the same export cache rather than each chunk re-deriving `export_rows` off disk.
     _resolved, verified, tiers = archive_walk.resolve_by_sku(rows, current, export_index)
     tier_counts: Dict[str, int] = {}
     for tier in tiers.values():
@@ -247,7 +304,9 @@ def _sweep(args, say) -> int:
             "— not re-read this pass")
     if not needed:
         say("nothing left to read — every subject is already fresh")
-        return 0
+        if outage:
+            say(_ENDS_FAILED)
+        return 1 if outage else 0
 
     chunks = archive_walk.chunk_rows(needed, archive_walk.CHUNK_SKUS)
     say(f"{len(needed)} sku(s) left to read, in {len(chunks)} batch(es) of up to "
@@ -265,7 +324,7 @@ def _sweep(args, say) -> int:
     pass_start = time.monotonic()  # asleep is not elapsed: a Mac that slept mid-pass must not inflate the pace
     stopped_early = False
     throttled = False  # the host answered 403
-    outage = False  # the host did not answer, so the pass ends failed
+    refused_in_a_row = 0  # whole batches the host answered nothing
 
     for i, chunk in enumerate(chunks, start=1):
         buckets, sources, refusals, resolved_via_ledger = archive_walk.sweep(
@@ -279,8 +338,9 @@ def _sweep(args, say) -> int:
         # before getting others blocked is not told two different stories about the same
         # pass.
         this_chunk_answered = len(chunk) - len(refusals)
-        # A SKU read in part is refused too, so a bucket is its own proof the host answered.
-        had_signal = answered_so_far > 0 or this_chunk_answered > 0 or bool(buckets)
+        # A SKU read in part is refused too, so a bucket, of this batch or an earlier one, is its
+        # own proof the host answered.
+        had_signal = answered_so_far > 0 or this_chunk_answered > 0 or total_buckets + len(buckets) > 0
         refusals, blocked_count = archive_walk.classify_refusals(
             refusals, had_earlier_success=had_signal
         )
@@ -288,13 +348,14 @@ def _sweep(args, say) -> int:
         # host's own failure when the network refused all of it and either a call was lost or it
         # held as many products as make a degraded host (`net.PAUSE_AFTER_FAILURES`). One product
         # that keeps answering 500 is neither, however few SKUs its batch holds.
-        lost = {sku for sku, why in refusals.items() if why in pricehistory.LOST_CALL_MESSAGES}
+        lost = {sku for sku, why in refusals.items() if pricehistory.lost_call(why)}
         host_down = (
             not blocked_count and not buckets and len(refusals) == len(chunk)
             and not any(map(archive_review.is_identification_refusal, refusals.values()))
             and (lost or len({verified.get(sku, sku) for sku in chunk}) >= net.PAUSE_AFTER_FAILURES)
         )
         outage = outage or bool(lost) or host_down
+        refused_in_a_row = refused_in_a_row + 1 if host_down else 0
         # Every SKU sent to the market is stamped, for the catalog tail's order (`rows_from_store`).
         # One whose call was lost, or whose batch the host answered nothing, is stamped as owed
         # instead, so the next start asks for it. A chunk a throttle stop never reaches is left
@@ -317,14 +378,14 @@ def _sweep(args, say) -> int:
                    answered=t["answered"], refused=t["refused"])
             for r, t in totals.items()
         ]
-        with Store().write() as snapshot:
-            snapshot.archive.upsert(buckets)
-            snapshot.archive.record_pass(commit_sources)
+        with Store().write() as writable:
+            writable.archive.upsert(buckets)
+            writable.archive.record_pass(commit_sources)
 
         say(f"  [{i}/{len(chunks)}] {len(chunk)} sku(s) read -> {len(buckets)} bucket(s), "
             f"{len(refusals)} refused  ({done}/{len(needed)} done)")
 
-        if host_down:
+        if host_down and (lost or refused_in_a_row >= archive_walk.REFUSED_BATCHES_TO_STOP):
             say("")
             say("the price service answered nothing in this batch — stopping this pass here. "
                 "Every bucket committed above is safe, and the next run asks again.")
@@ -356,7 +417,7 @@ def _sweep(args, say) -> int:
                 say(f"still throttled at {new_delay:.2f}s between requests — stopping this "
                     "pass here.")
                 say("every bucket committed above is safe. Re-run `archive sweep --write` "
-                    "later to resume; it will not re-read what this pass already archived.")
+                    "later to resume; it skips each SKU that has a recent bucket in every range.")
                 stopped_early = True
                 break
             say(f"pacing to {new_delay:.2f}s between requests (was "
@@ -386,7 +447,7 @@ def _sweep(args, say) -> int:
         say(f"{len(all_refusals)} sku(s) asked for and never answered:")
         for line in archive_walk.format_refusals(all_refusals):
             say(f"  {line}")
-    else:
+    elif not outage:
         say("every sku asked for came back with an answer or a known reason it could not")
 
     # A REFUSAL THAT NAMES THE CARD'S OWN IDENTIFICATION, NEVER ONE ABOUT THE NETWORK, GOES
@@ -436,9 +497,8 @@ def _sweep(args, say) -> int:
     say(f"written          {total_buckets} bucket(s) folded in across up to {len(chunks)} "
         "commit(s), never deleting one this pass did not mention")
     if outage and not stopped_early:
-        say("some calls got no answer from the price service, so this pass ends as failed. "
-            "The next run asks again.")
-    if total_buckets == 0 and not stopped_early and not all_refusals:
+        say(_ENDS_FAILED)
+    if total_buckets == 0 and not stopped_early and not all_refusals and not outage:
         say("every sku asked for was answered with no sale, so the pass wrote nothing")
 
     # THE SAVED DELAY COMES DOWN ONLY ON A CLEAN PASS (`eased_pace`). Unthrottled, `market` is
@@ -455,11 +515,13 @@ def _sweep(args, say) -> int:
     return 1 if stopped_early or outage else 0
 
 
+@_ends_on_store_fault
 def _show(args, say) -> int:
-    current = _read_archive(say)
-    if current is None:
+    snapshot = _read_store(say)
+    if snapshot is None:
         return 1
 
+    current = snapshot.archive
     entries = dict(current.entries)
     sources = current.sources_payload()
     say(f"{len(entries)} bucket(s) archived, over {len(sources)} range(s) last swept")
