@@ -40,8 +40,8 @@ output — the recorded bundle and the QR-cleared photographs — is committed, 
     bearer instrument (D70). A QR refusal is dropped silently rather than published,
     exactly as `demo-photos.py` and `demo-extra-real.py` already do.
   - **Code cards.** Their photographs, numbers and read numbers are left out, with their paid
-    answers and queue entries. A code in a copied run record or side file is blanked, and the code
-    lists are removed.
+    answers and queue entries. A code in a copied run record, side file or history line is blanked,
+    and the code lists are removed.
 - `record()` runs the ordinary `demo-record.py`, in a new `--offline` mode. The server's
   own socket `connect` is patched before its first import to refuse anything not
   loopback. A mirror holds every SKU the owner ever stocked. `#/product`'s history route

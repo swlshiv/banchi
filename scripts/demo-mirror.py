@@ -107,7 +107,8 @@ def snapshot(source: Path) -> None:
         reader.backup(writer)
     reader.close()
     writer.close()
-    for name in SIDE_FILES:
+    # The code ledger is read for its values, so the check knows them. `build` removes it.
+    for name in SIDE_FILES + ("codes.jsonl",):
         if (source / "inventory" / name).is_file():
             shutil.copyfile(source / "inventory" / name, SNAPSHOT / "inventory" / name)
     for name in SIDE_DIRS:
@@ -180,15 +181,19 @@ def _plain(text: str) -> str:
 def code_values(source: Path) -> Set[str]:
     """Every real code under `source` (a snapshot), as plain letters and digits. Never printed.
 
-    From each code card's number and read number, the code ledger, and each run's code list.
+    From each code card's number and read number, each history line of a code card, the code
+    ledger, and each run's code list.
     """
     values: List[object] = []
     if (source / "inventory" / "store.sqlite").is_file():
         from store import Store
 
-        for card in Store(directory=source / "inventory").read().inventory.cards.values():
+        store = Store(directory=source / "inventory")
+        for card in store.read().inventory.cards.values():
             if card.game == CODE_GAME:
                 values += [card.number, card.read_number]
+        # A card of a deleted box is only its history line, which holds the whole record.
+        values += [line.get("number") for line in store.history() if line.get("game") == CODE_GAME]
     for listing in [source / "inventory" / "codes.jsonl", *source.glob("runs/**/codes.jsonl")]:
         if listing.is_file():
             values += [json.loads(line).get("code") for line in listing.read_text("utf-8").splitlines() if line]
@@ -206,8 +211,9 @@ def holds_code(text: str, codes: Set[str]) -> bool:
     )
 
 
-def scrub_code_files(home: Path, codes: Set[str]) -> None:
-    """No code in the mirror home's copied files: the code lists go, and a code elsewhere is blanked."""
+def scrub_codes(home: Path, codes: Set[str]) -> None:
+    """No code in the mirror home's copied files or history: the code lists go, and a code
+    elsewhere is blanked."""
     for listing in [home / "inventory" / "codes.jsonl", *home.glob("runs/**/codes.jsonl")]:
         listing.unlink(missing_ok=True)
     if not codes:
@@ -215,6 +221,14 @@ def scrub_code_files(home: Path, codes: Set[str]) -> None:
 
     def blank(match):
         return b"" if _plain(match.group().decode("ascii")) in codes else match.group()
+
+    conn = sqlite3.connect(str(home / "inventory" / "store.sqlite"))
+    with conn:
+        for row, payload in conn.execute("SELECT id, payload FROM events").fetchall():
+            after = _TOKEN.sub(blank, payload.encode("utf-8")).decode("utf-8")
+            if after != payload:
+                conn.execute("UPDATE events SET payload = ? WHERE id = ?", (after, row))
+    conn.close()
 
     for folder in (home / "runs", home / "inventory"):
         for path in folder.rglob("*"):
@@ -283,7 +297,7 @@ def build(home: Path, jobs: int) -> None:
         shutil.copytree(SNAPSHOT / MARKET_CACHE_DEST, home / MARKET_CACHE_DEST)
 
     codes = code_values(SNAPSHOT)
-    scrub_code_files(home, codes)
+    scrub_codes(home, codes)
 
     os.environ["BANCHI_HOME"] = str(home)
     from store import Store, photos
@@ -318,12 +332,9 @@ def build(home: Path, jobs: int) -> None:
             if card.game == CODE_GAME:
                 # Nothing that was read off a code card goes out, the paid answer included.
                 code_cards += 1
-                if card.number or card.read_number:
-                    snap.inventory.record_identification(
-                        card.key, name=card.name, number=None, printed_total=card.printed_total,
-                        confidence=card.confidence, detected_finish=card.detected_finish,
-                        set_code=card.read_set_code,
-                    )
+                card.read_number = None
+                if card.number:
+                    snap.inventory.restore_identity(card.key, {"number": None}, event="code_withheld")
                 for entries in (snap.cache.entries, snap.review.entries, snap.parked.entries):
                     entries.pop(card.key, None)
                 continue

@@ -134,8 +134,6 @@ def read_directory(directory, box: Optional[int] = None) -> Reading:
     found = sidecar.scan(Path(directory), box=box)
     captures, skipped = _by_card(found)
     mine = [c for c in captures if c.game_or_default == CODE_GAME]
-    if box is not None:
-        mine = [c for c in mine if c.box is None or c.box == box]
     entries: List[ledger.Entry] = []
     problems: List[str] = []
     for capture in mine:
@@ -172,8 +170,14 @@ def apply(writable, entries) -> Tuple[List[ledger.Entry], dict, int]:
     for entry in entries:
         key = f"{entry.box}/{entry.index}"
         card = writable.inventory.get(key)
-        # A card of another game keeps its name and number, whatever the photograph read.
-        if card is not None and (card.game or CODE_GAME) == CODE_GAME:
+        # A card of another game keeps its name and number, whatever the photograph read. So
+        # does a card that took this position after a photograph named for a card was read.
+        stem = Path(entry.photo).stem if entry.photo else ""
+        if (
+            card is not None
+            and (card.game or games.DEFAULT_GAME) == CODE_GAME
+            and (not photos.is_photo_cid(stem) or card.cid == stem)
+        ):
             writable.inventory.record_identification(
                 key,
                 name=products.display(entry.product) if entry.product else "",
