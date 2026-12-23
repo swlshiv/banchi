@@ -38,22 +38,29 @@ when touched.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from cli import archive_review  # noqa: E402
+from cli import cmd_pricearchive  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from harness.tests import price_refusals  # noqa: E402
+from harness.tests.home import isolated_home  # noqa: E402
 from pipeline import pricearchive as archive_walk  # noqa: E402
 from pipeline import pricehistory  # noqa: E402
+from pipeline import routing  # noqa: E402
 from pipeline import tcgcsv  # noqa: E402
 from pipeline import variant  # noqa: E402
 from store import files  # noqa: E402
+from store import queues  # noqa: E402
 from store.master import IDENTITY_SKU, Card  # noqa: E402
 from store.session import Store  # noqa: E402
 
@@ -90,6 +97,105 @@ def _not_resolvable(name: str, number: str, set_name: str) -> str:
         "mirror does not carry it or two products share the number and the name could not "
         "tell them apart — this refuses rather than picking one."
     )
+
+
+def _refused_cards(positions) -> None:
+    """Cards of one SKU, all with the same stored identification, so one refusal matches each."""
+    with Store().write() as snapshot:
+        for index in positions:
+            snapshot.inventory.cards[f"1/{index}"] = Card(
+                box=1, index=index, sku="AAA", name="Shadbow Temple", number="",
+                set_name="Vendetta", game="riftbound", condition="Near Mint",
+                state="identified", photo=f"/photos/aaa-{index}.jpg",
+            )
+
+
+def _waiting(index: int, reason: str, *, cleared: bool = False) -> "queues.QueueEntry":
+    return queues.QueueEntry(
+        position=f"1/{index}", box=1, index=index, label=f"planted {index}",
+        photo=f"/photos/aaa-{index}.jpg", reason=reason,
+        candidates=[{"sku": "1"}, {"sku": "2"}] if reason == routing.NAME_DISPUTED else [],
+        first_seen="2026-01-01", cleared_by_human=cleared,
+    )
+
+
+def _sweep_refusing() -> tuple:
+    """`archive sweep --write` with the host's catalogue refusing to resolve every card, in the
+    reader's own words: `(exit code, lines said)`."""
+    refusal = str(price_refusals.not_resolvable_refusals()["product"])
+
+    class Unresolving:
+        requests = 0
+
+        def readings_for_rows(self, rows, ranges=(), *, product_ids=None):
+            return {}, {row[tcgcsv.SKU_COLUMN]: refusal for row in rows}
+
+    lines: list = []
+    with mock.patch.object(pricehistory, "Market", lambda **_kwargs: Unresolving()):
+        code = cmd_pricearchive._sweep(SimpleNamespace(write=True), lines.append)
+    return code, lines
+
+
+def _says(lines, count: int, word: str) -> bool:
+    """A line that gives `count` for `word`, in either order. SKU lines are not the count."""
+    number = rf"(?<![\d/]){count}(?![\d/])"
+    pattern = rf"{number}[^\d\n]{{0,60}}?{word}|{word}[^\d\n]{{0,20}}?{number}"
+    return any(re.search(pattern, line, re.I) for line in lines if "sku" not in line.lower())
+
+
+def _waiting_cards_arm() -> None:
+    print("\n-- a card already waiting for another reason stays as it is --")
+    with isolated_home():
+        _refused_cards(range(1, 11))
+        with Store().write() as snapshot:
+            # 1/1 is new. 1/2 and 1/3 wait for this same reason. 1/4 to 1/6 wait for another.
+            # 1/7 to 1/10 were answered. The counts differ, so each can be told apart.
+            for index in (2, 3):
+                snapshot.review.upsert(_waiting(index, variant.NO_CATALOG_ROW))
+            for index in (4, 5, 6):
+                snapshot.review.upsert(_waiting(index, routing.NAME_DISPUTED))
+            for index in range(7, 11):
+                snapshot.review.entries[f"1/{index}"] = _waiting(
+                    index, routing.NAME_DISPUTED, cleared=True)
+        before = dict(Store().read().review.entries)
+        code, lines = _sweep_refusing()
+        after = dict(Store().read().review.entries)
+        said = "\n".join(lines)
+        ok(code == 0, "a pass whose only leftovers are cards it could not name ends ok",
+           (code, said))
+        ok("1/1" in after and after["1/1"].reason == variant.NO_CATALOG_ROW,
+           "scope: the new card is queued", sorted(after))
+        ok(all(after[p].label != before[p].label and after[p].first_seen == before[p].first_seen
+               for p in ("1/2", "1/3")),
+           "a card waiting for this same reason is refreshed in place, first_seen kept",
+           [(after[p].label, after[p].first_seen) for p in ("1/2", "1/3")])
+        ok(all(after[p] == before[p] for p in ("1/4", "1/5", "1/6")),
+           "a card waiting for another reason keeps its reason and its choices",
+           [(after[p].reason, len(after[p].candidates)) for p in ("1/4", "1/5", "1/6")])
+        ok(all(after[f"1/{i}"] == before[f"1/{i}"] for i in range(7, 11)),
+           "an answered card stays answered")
+        ok(_says(lines, 1, r"\bnew"), "the count line says how many are new (1)", said)
+        ok(_says(lines, 2, r"\brefresh"), "and how many were refreshed (2)", said)
+        ok(_says(lines, 3, r"\breason\b"), "and how many were left for another reason (3)", said)
+        ok(_says(lines, 4, r"\banswered\b"), "and how many were answered already (4)", said)
+        ok("already queued or answered" not in said,
+           "queued and answered are never counted as one figure", said)
+
+
+def _parked_card_arm() -> None:
+    print("\n-- a parked card is not also put in Review --")
+    with isolated_home():
+        _refused_cards((1, 2))
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(_waiting(1, variant.NO_CATALOG_ROW))
+        before = dict(Store().read().parked.entries)
+        _code, lines = _sweep_refusing()
+        store = Store().read()
+        review, parked = dict(store.review.entries), dict(store.parked.entries)
+        ok("1/2" in review, "scope: the card that waits nowhere is queued", sorted(review))
+        ok("1/1" not in review, "a parked card does not show in Review too",
+           (sorted(review), "\n".join(lines)))
+        ok(parked == before, "and its Parked entry is left as it is", parked)
 
 
 def main() -> int:
@@ -316,6 +422,9 @@ def main() -> int:
            "the answer stands — this build never reopens it (see the sibling decision "
            "entry, D238, for why the real store's own 16 "
            "cards are all in exactly this state)")
+
+        _waiting_cards_arm()
+        _parked_card_arm()
 
         print("\n-- MUTATION ARM: bypassing Queue.upsert re-opens and duplicates --")
         # Reset to the pre-answer state for a clean second scenario.
