@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-22T23:51:10-06:00",
+  "context": "Goal: your orders are already in Banchi when you sit down, without pressing Fetch.\nProblem (goal): no scheduled orders pull exists, and your earlier rule says an unattended fetch needs its own ruling, so it needs your word.\nBased on (notes): a session reports that the fetch-and-save loop lives in the Orders screen, so a scheduled pull first moves it into the server.\nDeparts from: orders come in only by a press of Fetch \u2014 adds a pull that needs no press.\nWaiting on: the build of the orders pull; the refresh session acts next.",
+  "home": "step scheduled-orders-pull",
+  "kind": "decision",
+  "n": 299,
+  "options": [
+    {
+      "gain": "Orders are fresh each morning with no new background job.",
+      "how": "The daily price job also pulls orders.",
+      "id": "daily-price-job",
+      "key": "a",
+      "label": "Add it to the daily price job",
+      "lose": "They update once a day only."
+    },
+    {
+      "gain": "Orders stay fresher during the day.",
+      "how": "A new background job pulls orders several times a day.",
+      "id": "own-job",
+      "key": "b",
+      "label": "A separate job a few times a day",
+      "lose": "A second background job must be installed and watched."
+    },
+    {
+      "gain": "Nothing runs unattended.",
+      "how": "The Fetch press stays, and the Orders screen also pulls when it opens and the last pull is old.",
+      "id": "on-open",
+      "key": "c",
+      "label": "Pull when Orders opens",
+      "lose": "Nothing arrives until you open the screen."
+    }
+  ],
+  "owner": "local_a311f5bb-2938-4a3c-9815-10715e76c127",
+  "port": false,
+  "rank": 20,
+  "rankWhy": "No build starts before the answer.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Scheduled orders pull",
+  "shown": [
+    {
+      "id": "daily-price-job",
+      "key": "a",
+      "label": "Add it to the daily price job"
+    },
+    {
+      "id": "own-job",
+      "key": "b",
+      "label": "A separate job a few times a day"
+    },
+    {
+      "id": "on-open",
+      "key": "c",
+      "label": "Pull when Orders opens"
+    }
+  ],
+  "status": "open",
+  "title": "How should Banchi pull orders on a schedule?",
+  "why": "It gives fresh orders each morning without a new background job."
+}
