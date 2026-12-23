@@ -670,3 +670,45 @@ test('a stale draft on the card path is refused whole, the same way a section dr
   ).toBeVisible()
   await expect.poll(() => reads).toBeGreaterThan(before)
 })
+
+/* TEMPORARY PROOF CASES. */
+const plantStyle = (page: import('@playwright/test').Page, css: string) =>
+  page.addInitScript((text) => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const s = document.createElement('style')
+      s.textContent = text
+      document.head.appendChild(s)
+    })
+  }, css)
+
+for (const [name, body, defect] of [['OLD', 'old', false], ['NEW', 'new', false], ['DEFECT', 'new', true]] as const) {
+  test(`PLANT boxmap ${name}`, async ({ page }) => {
+    if (defect) await page.addInitScript(() => { Element.prototype.scrollBy = () => {} })
+    await setViewport(page, { width: 820, height: 600 })
+    const many = Array.from({ length: 8 }, (_, i) => box(i + 1, `Box ${i + 1}`, [section(1, `Sec ${i + 1}`, 6), section(2, `Part ${i + 1}`, 6)]))
+    await openShelf(page, RESULT, many)
+    await page.getByRole('button', { name: 'Layout' }).click()
+    const handle = page.getByRole('button', { name: 'Drag section Sec 1 of Box 1' })
+    const from = (await handle.boundingBox())!
+    const last = page.locator('section[aria-label="Box 8"]')
+    expect((await last.boundingBox())!.y).toBeGreaterThan(600)
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(from.x + from.width / 2, 590, { steps: 8 })
+    await expect.poll(async () => (await last.boundingBox())!.y, { timeout: 8000 }).toBeLessThan(560)
+    if (body === 'new') {
+      const leftToScroll = () => page.evaluate(() => {
+        const d = document.scrollingElement!
+        return d.scrollHeight - d.clientHeight - d.scrollTop
+      })
+      await expect.poll(leftToScroll, { message: 'the autoscroll has not reached the end of the page' }).toBeLessThan(1)
+    }
+    const slot = last.locator('[data-shelf-slot="2"]')
+    const to = (await slot.boundingBox())!
+    await page.waitForTimeout(800) // keep: temporary, widens the gap between the slot read and the move
+    await page.mouse.move(to.x + to.width * 0.75, to.y + to.height / 2, { steps: 8 })
+    if (body === 'new') await expect(last.locator('.shelf-drop-mark'), 'Box 8 is not the drop target under the held pointer').toHaveCount(1)
+    await page.mouse.up()
+    await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
+  })
+}

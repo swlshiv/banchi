@@ -1612,3 +1612,48 @@ test('Background Match: a failed first read shows Unavailable, a press re-reads,
   expect(sweep.on).toBe(true)
   await expect(page.locator('.capture-odo .bn-stat').filter({ hasText: 'matched' }).locator('.bn-stat-value')).toHaveText('3')
 })
+
+/* TEMPORARY PROOF CASES. */
+const plantStyle = (page: import('@playwright/test').Page, css: string) =>
+  page.addInitScript((text) => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const s = document.createElement('style')
+      s.textContent = text
+      document.head.appendChild(s)
+    })
+  }, css)
+
+const SLOW_RIG = '.capture-card, .bn-page { animation-duration: 4s !important }'
+const bgRow = (page: Page) => page.getByRole('switch', { name: /Background Match/ })
+
+/* Every height the two reading methods give while the panel is still rising. */
+test('PLANT capture OLD reads on the moving row', async ({ page }) => {
+  await plantStyle(page, SLOW_RIG)
+  await open(page, { boxes: [], holdSweep: true, bare: true })
+  await expect(bgRow(page)).toBeVisible()
+  const viaBoundingBox = new Set<number>()
+  const viaRect = new Set<number>()
+  for (let i = 0; i < 150; i += 1) {
+    viaBoundingBox.add((await bgRow(page).boundingBox())!.height)
+    viaRect.add((await boxOf(bgRow(page))).height)
+  }
+  expect.soft([...viaBoundingBox], 'boundingBox heights on the moving row').toHaveLength(1)
+  expect.soft([...viaRect], 'in-page rect heights on the moving row').toHaveLength(1)
+})
+
+for (let n = 0; n < 12; n += 1) {
+  const defect = n >= 10
+  test(`PLANT capture ${defect ? 'DEFECT' : 'NEW'} ${n}`, async ({ page }) => {
+    await plantStyle(page, SLOW_RIG)
+    const wire = await open(page, { boxes: [], holdSweep: true, bare: true })
+    await expect(bgRow(page)).toBeDisabled()
+    await settleMotion(page)
+    const before = await boxOf(bgRow(page))
+    wire.releaseSweep()
+    await expect(bgRow(page)).toBeEnabled()
+    await expect(bgRow(page)).toContainText('Off')
+    if (defect) await bgRow(page).evaluate((el) => (el.style.minHeight = '34px'))
+    await settleMotion(page)
+    expect((await boxOf(bgRow(page))).height, 'the row changed height when the state arrived').toBe(before.height)
+  })
+}
