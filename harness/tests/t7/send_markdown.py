@@ -8461,6 +8461,69 @@ def check_pricing_clear(checks: Checks) -> None:
             "user, exactly as the PUT allows",
         )
 
+    _check_clear_on_a_full_disk(checks)
+
+
+def _check_clear_on_a_full_disk(checks: Checks) -> None:
+    """A clear whose write meets a full disk loses no typed price and offers no false Undo.
+
+    THE FAULT IS NAMED BY FILE AND NOT BY CALL ORDER, so it holds whichever of the two files the
+    clear writes first.
+    """
+    real_write = files.write_json
+
+    def full_disk_at(name):
+        def write(path, *args, **kwargs):
+            if Path(path).name == name:
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            return real_write(path, *args, **kwargs)
+
+        return mock.patch.object(files, "write_json", write)
+
+    typed = {"2000": "4.50", "2001": "0.29"}
+    for failing in (corpus.LAST_CLEAR_FILENAME, corpus.FILENAME):
+        with synced_home():
+            book = corpus.Corpus()
+            book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+            book.write()
+            older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+
+            raised = False
+            with full_disk_at(failing):
+                try:
+                    pipeline_routes.do_pricing_clear({})
+                except OSError:
+                    raised = True
+            checks.ok(raised, f"a full disk at {failing}: the clear does not answer ok")
+
+            now = corpus.Corpus.read().answers
+            clears = corpus.read_clears()
+            kept = {
+                sku: row["value"] for clear in clears for sku, row in clear["cleared"].items()
+            }
+            lost = [
+                sku
+                for sku, value in typed.items()
+                if (now[sku].value if sku in now else kept.get(sku)) != value
+            ]
+            checks.equal(
+                lost,
+                [],
+                f"a full disk at {failing}: every typed price is still in prices.json or in a "
+                f"kept clear",
+            )
+            checks.ok(
+                any(clear["id"] == older for clear in clears),
+                f"a full disk at {failing}: the older kept clear is still there",
+            )
+            if failing == corpus.FILENAME:
+                checks.equal(
+                    [clear["id"] for clear in clears],
+                    [older],
+                    "a full disk at prices.json: nothing was cleared, so no Undo is offered "
+                    "for this press",
+                )
+
 
 def check_pricing_labels(checks: Checks) -> None:
     """`pricing.json`'s position labels are re-rendered on every read, and the file never moves.

@@ -24,6 +24,7 @@ import envfile
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, List, Tuple
 from unittest import mock
 from harness.tests import Checks
@@ -5377,7 +5378,170 @@ def check_prices_from_today_names_another_refresh(checks: Checks) -> None:
         )
 
 
+def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
+    """A store that has priced before, with no `prices.json`, refuses to join or emit.
+
+    THE MISTAKE: a store restored without that one file (or that lost it) read as a store that had
+    never priced. Every hold was gone and `emit` wrote the held cards into the send file at the
+    default rule.
+
+    THE CONTRACT THE BUILD MEETS:
+
+      what counts as priced before   a posted price OR a listing. Each alone is enough.
+      the doors                      `join`, `emit` of one run, `emit` of several, and the
+                                     join-time seed `cmd_join.seed_corpus`, which the background
+                                     reader also writes through.
+      a refusal                      exits non-zero, writes no `prices.json`, no send file and no
+                                     store change, names the file and restoring it, and names the
+                                     one way to accept the defaults.
+      that way                       `./banchi prices defaults --write`.
+      a new store                    no posted price and no listing: join and emit work.
+    """
+    checks.note("")
+    checks.note("LOST PRICES FILE — no held card is released")
+
+    from cli import __main__ as entry
+    from cli import cmd_join
+
+    def banchi(*argv) -> Tuple[int, str]:
+        with quiet() as said:
+            try:
+                code = entry.main(list(argv))
+            except SystemExit as stop:
+                code = stop.code
+        return code, said.getvalue()
+
+    def priced_before(how: str) -> None:
+        """One trace of an earlier send, on a SKU this case's runs do not hold."""
+        with Store().write() as writable:
+            if how == "a posted price":
+                writable.postings.record(sku="999999", price="1.00", source="suggested")
+            else:
+                writable.inventory.listing("999999").bump(master.PUSHED, 1)
+
+    def pushed() -> dict:
+        return {sku: e.pushed for sku, e in Store().read().inventory.listings.items() if e.pushed}
+
+    def sent_skus(made) -> set:
+        roots = [run.directory for run in made] + [files.inventory_dir()]
+        return {
+            str(row[tcgcsv.SKU_COLUMN])
+            for root in roots
+            for path in Path(root).rglob("import*.csv")
+            for row in tcgcsv.read_export(path).rows
+        }
+
+    def refusal(label: str, code: int, said: str) -> None:
+        low = said.lower()
+        checks.ok(code != 0, f"{label}: exits non-zero", f"exit {code}\n{said[-600:]}")
+        checks.ok(not files.prices_path().exists(), f"{label}: writes no prices.json")
+        checks.ok(
+            "prices.json" in low and "restore" in low,
+            f"{label}: says to restore prices.json",
+            said[-600:],
+        )
+        checks.ok(
+            "prices defaults" in low,
+            f"{label}: names the one way to accept the defaults",
+            said[-600:],
+        )
+        checks.ok("traceback" not in low, f"{label}: is a sentence and not a traceback", said[-600:])
+
+    # ---- join
+    for how in ("a posted price", "a listing"):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None)], join=False)
+            export = run_dir.path("export.csv")
+            priced_before(how)
+            before = pushed()
+            code, said = banchi("join", str(run_dir.directory), "--export", str(export))
+            label = f"join, the store holds {how}"
+            refusal(label, code, said)
+            checks.ok(
+                not runs.open_run(run_dir.directory).manifest.get("joined"),
+                f"{label}: the run is not marked joined",
+            )
+            checks.equal(pushed(), before, f"{label}: the listings do not move")
+
+            code, said = banchi("prices", "defaults", "--write")
+            checks.ok(code == 0, f"{label}: accepting the defaults exits 0", f"exit {code}\n{said}")
+            code, said = banchi("join", str(run_dir.directory), "--export", str(export))
+            checks.ok(code == 0, f"{label}: after that, join works", f"exit {code}\n{said[-600:]}")
+
+    # ---- emit, one run and several
+    cards = {
+        3: [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")],
+        4: [(4, 1, "Articuno", "161", None)],
+    }
+    for boxes, how in (((3,), "a posted price"), ((3,), "a listing"), ((3, 4), "a posted price")):
+        with isolated_home() as home:
+            made = [seam_run(checks, cards[box])[0] for box in boxes]
+            dirs = [str(run.directory) for run in made]
+            _m_hold([DUNSPARCE_SKU])
+            priced_before(how)
+            aside = home / "prices.json.aside"
+            files.prices_path().rename(aside)
+            before = pushed()
+            label = f"emit of {len(boxes)} run(s), the store holds {how}"
+            code, said = banchi("emit", *dirs)
+            checks.ok(
+                DUNSPARCE_SKU not in sent_skus(made),
+                f"{label}: the held card is in no send file",
+                f"sent {sorted(sent_skus(made))}",
+            )
+            checks.equal(pushed(), before, f"{label}: nothing is marked sent")
+            refusal(label, code, said)
+
+            # THE GREEN CONTROL: the same store with its file back sends, and leaves the hold out.
+            aside.replace(files.prices_path())
+            code, said = banchi("emit", *dirs)
+            checks.ok(code == 0, f"{label}: with the file restored, emit works", f"exit {code}\n{said[-600:]}")
+            checks.equal(
+                sent_skus(made) & {ARTICUNO_SKU, DUNSPARCE_SKU},
+                {ARTICUNO_SKU},
+                f"{label}: with the file restored, the send carries the free card and not the held one",
+            )
+
+    # ---- accepting the defaults lets the send go
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3])
+        priced_before("a listing")
+        files.prices_path().unlink()
+        code, said = banchi("prices", "defaults", "--write")
+        checks.ok(code == 0, "accepting the defaults exits 0", f"exit {code}\n{said}")
+        code, said = banchi("emit", str(run_dir.directory))
+        checks.ok(code == 0, "and then emit works", f"exit {code}\n{said[-600:]}")
+
+    # ---- the join-time seed, the writer the background reader shares
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3], join=False)
+        priced_before("a listing")
+        read = SimpleNamespace(
+            no_market_data_skus=set(), sub_threshold_skus=set(), matches={},
+            rule="match", basis="market",
+        )
+        with quiet():
+            try:
+                cmd_join.seed_corpus(run_dir, read)
+            except Exception:  # noqa: BLE001 - refusing by raising is allowed; writing is not
+                pass
+        checks.ok(
+            not files.prices_path().exists(),
+            "the join-time seed writes no empty prices.json over a store that has priced before",
+        )
+
+    # ---- a new store still works
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3], join=False)
+        code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        checks.ok(code == 0, "a new store with no prices.json: join works", f"exit {code}\n{said[-600:]}")
+        checks.ok(files.prices_path().is_file(), "a new store: join writes its first prices.json")
+        code, said = banchi("emit", str(run_dir.directory))
+        checks.ok(code == 0, "a new store: emit works", f"exit {code}\n{said[-600:]}")
+
+
 CHECKS = (
+    check_a_lost_prices_file_releases_no_held_card,
     check_prices_from_today_names_another_refresh,
     check_pipeline_routes,
     check_emit_claim_decides,
