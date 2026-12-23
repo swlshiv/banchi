@@ -1,6 +1,6 @@
 // Protects: Home's "cannot be filled" figure never counts an order that the feed has already closed.
 // Governs: D63, D91, D121, D218
-import { test, expect, type Route } from '@playwright/test'
+import { test, expect, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { runRow } from './routeFixtures'
 
@@ -410,13 +410,15 @@ test('every card needs a price: Home says price it, and counts no copy as ready'
   await expect(page.locator('.home-standing')).not.toContainText('before it can be sent')
 })
 
-test('every copy waits for a tick: Home names them, and never calls them ready or the store clear', async ({ page }) => {
+/** One Needs You row of 4 copies, on a card TCGplayer lists, with what the server keeps of its tick. */
+async function openOneWaiting(page: Page, ticked: boolean | null): Promise<void> {
   await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
   await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
     json(route, {
       runs: [],
       roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 4 }],
       skus: [mixedSku('7004', 'listable', 4, 'needs_you')],
+      live: [{ sku: '7004', group: 'needs_you', asking: '1.00', price: '2.00', source: 'Suggested', ticked }],
       written_at: {},
       skipped: [],
       asked: [],
@@ -426,10 +428,27 @@ test('every copy waits for a tick: Home names them, and never calls them ready o
   )
   await page.goto('/#/')
   await expect(page.locator('main.home')).toBeVisible()
-  const standing = page.locator('.home-standing')
-  await expect(standing).toContainText(/\b4\b[^.]*\b(tick|waits?|waiting)\b/i)
-  await expect(standing).not.toContainText(/send 4|\bclear\b/i)
-  await expect(page.locator('a.home-stage[href="#/pricing"]')).not.toContainText('ready')
+}
+
+for (const [kept, what] of [
+  [null, 'every copy waits for a tick'],
+  [false, 'the kept tick is off'],
+] as const) {
+  test(`${what}: Home names them, and never calls them ready or the store clear`, async ({ page }) => {
+    await openOneWaiting(page, kept)
+    const standing = page.locator('.home-standing')
+    await expect(standing).toContainText(/\b4\b[^.]*\b(tick|waits?|waiting)\b/i)
+    await expect(standing).not.toContainText(/send 4|\bclear\b/i)
+    await expect(page.locator('a.home-stage[href="#/pricing"]')).not.toContainText('ready')
+  })
+}
+
+/* A TICK THE SERVER KEEPS ON THE LISTING'S SUGGESTION IS THE TICK PRICING SHOWS, so its copies go with the next send. */
+test('a kept tick on a Needs You card: Home counts its copies as ready, and none as waiting', async ({ page }) => {
+  await openOneWaiting(page, true)
+  await expect(page.locator('.home-standing .home-standing-say')).toContainText('send 4 copies to TCGplayer')
+  await expect(page.locator('.home-standing'), 'no copy waits').not.toContainText(/waits? for a tick/i)
+  await expect(page.locator('a.home-stage[href="#/pricing"]')).toContainText('4 ready')
 })
 
 /* THE OWNER'S RULING ("Screen shows $5.16"): a typed price on the `price` channel is
