@@ -484,6 +484,7 @@ def _edited_mid_read(checks: Checks, label: str, claims: dict, *, accepted: bool
     with isolated_home():
         a, b = _shoot(ARTICUNO), _shoot(ARTICUNO)
         _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)  # an edit of the game can be joined
         box, index = map(int, a.split("/"))
         asked = []  # what the reader was told of card `a`, one entry per read of it
 
@@ -496,13 +497,18 @@ def _edited_mid_read(checks: Checks, label: str, claims: dict, *, accepted: bool
             taken = {b: ARTICUNO, **({a: ARTICUNO} if first and accepted else {})}
             return _results((a, b), taken)(requests)
 
-        _sweep(read)
+        try:
+            _sweep(read)
+            stopped = None
+        except AssertionError as exc:  # `_sweep` asserts the worker's exit code
+            stopped = str(exc)
+        checks.equal(stopped, None, f"{label}: the reader carries on after the edit")
         card = Store().read().inventory.cards[a]
         now = (card.set_hint, card.rarity_claim, card.game)
         checks.equal(card.state, master.CAPTURED, f"{label}: the answer read under the old claims is not put on the card")
         checks.ok(len(asked) > 1 and asked[-1] == now, f"{label}: the card is read again, under the claims as they now stand",
                   f"reads of the card: {asked!r}, its claims now: {now!r}")
-        checks.equal(_card(b)[0], master.IDENTIFIED, f"control, {label}: the card nobody edited is identified")
+        checks.equal(_card(b)[0], master.IDENTIFIED, f"{label}: the card nobody edited, read beside it, is identified")
 
 
 def check_edited_during_read(checks: Checks) -> None:

@@ -1154,11 +1154,14 @@ def check_retired_empty_slot_owes_no_review_answer_until_undone(checks: Checks) 
         checks.equal((_state("7/1"), len(_retired("7/1"))), (master.CAPTURED, 1), "the next read leaves the card that was put back")
         _press(None, keys=["7/2"], reader=weak)
         checks.equal(_state("7/2"), master.RETIRED, "control: a card put back after another kind of retirement is still retired as an empty slot")
+        if _state("7/1") == master.RETIRED:  # a retired card cannot be re-shot
+            capture_server.do_retire(7, 1, {"cid": cid_at(7, 1), "undo": True})
+        before = len(_retired("7/1"))
         capture_server.do_reshoot(7, 1, {"capture_id": "put-back-reshot", "cid": cid_at(7, 1),
                                          "image": capture_payload(7)["image"]})
         _dress_stored(7, 1, DARK)
         _press(None, keys=["7/1"], reader=weak)
-        checks.equal((_state("7/1"), len(_retired("7/1"))), (master.RETIRED, 2), "control: a new photograph that is dark is retired again")
+        checks.equal((_state("7/1"), len(_retired("7/1"))), (master.RETIRED, before + 1), "control: a new photograph that is dark is retired again")
 
 
 def check_p99_histogram_matches_numpy(checks: Checks) -> None:
