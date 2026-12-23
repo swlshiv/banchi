@@ -119,6 +119,14 @@ Agent tool's `isolation: 'worktree'`, or through `EnterWorktree`. Either way `ma
 worktree-setup` covers it. It covers it even on the days SessionStart does not fire for
 it — measured in this entry's own proof run.
 
+**A CLOUD SESSION'S CLONE IS SET UP TOO.** The owner ruled it. That clone starts as bare as a
+worktree, but its `.git` is a directory, so the worktree steps never reached it.
+`CLAUDE_CODE_REMOTE=true` marks it. There, `scripts/worktree-guard.sh` runs `make hooks`, then this
+script with `--app-only`, then `make venv` when `.venv` is absent. `--app-only` runs the slow path
+alone. It has no main tree to clone from, and it skips the copy steps and the `rm -rf` that
+SELF-INVOCATION guards. The owner's main checkout has no mark, so it installs and arms nothing
+there. `scripts/cloud-setup-selftest.sh` proves both halves.
+
 **WHAT THIS DOES NOT CHANGE.** `.venv/` and the harness cache and mirror steps above this
 one in `scripts/worktree-provision.sh` stay untouched. `scripts/serve.py` is read, never
 edited. Its receipt format and its `npm_install_owed` predicate are the primitive this

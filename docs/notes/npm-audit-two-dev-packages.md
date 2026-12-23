@@ -1,0 +1,1 @@
+- npm-audit-two-dev-packages: `npm audit --prefix app` names `zod` (high) and `semver` (moderate), both pulled in by development packages. With `--omit=dev` it finds none, so the shipped app holds neither. A fix is available for both. Seen: 2026-12-22 x1
