@@ -1082,10 +1082,10 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
      * the remedy, is never delivered to the page.
      *
      * `GET /status` settles it, and it is the one probe that can: no custom headers, so it
-     * is a SIMPLE request and exempt from preflight, and reads are ungated and answered
-     * `Access-Control-Allow-Origin: *` (D43). It therefore answers whenever the server is up
-     * AT ALL — including from an origin that may not write. An answer here means the server
-     * is alive and it is this ADDRESS that is being refused.
+     * is a SIMPLE request and exempt from preflight, and it is the one read answered
+     * `Access-Control-Allow-Origin: *` to every origin (D43). It therefore answers whenever the
+     * server is up AT ALL — including from an origin that may not write. An answer here means the
+     * server is alive and it is this ADDRESS that is being refused.
      *
      * The distinction is worth a round trip on a path that has already failed, because the
      * two remedies point at different places. `unreachable` sends the operator to start a

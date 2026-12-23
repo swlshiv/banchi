@@ -152,6 +152,39 @@ def own_addresses() -> Tuple[str, ...]:
     return tuple(found)
 
 
+def _is_own(address) -> bool:
+    """Is this parsed address one of the Mac's own on a network?"""
+    return address in {_plain(one) for one in own_addresses()}
+
+
+def from_this_mac(peer: str) -> bool:
+    """Is the other end of this connection this Mac: a loopback address, or one of the Mac's own?
+
+    It reads the connection's address alone, which a caller cannot choose as it can a header."""
+    caller = _plain(peer)
+    return caller is not None and (caller.is_loopback or _is_own(caller))
+
+
+def names_this_mac(host: Optional[str], origins: Sequence[str] = ()) -> bool:
+    """Is the `Host` a request was addressed to one of this Mac's names? A page that points its own
+    domain at this Mac sends that domain, and it is same-origin, so no CORS rule holds it.
+
+    A loopback name, one of the Mac's addresses, the host of an entry in `origins`, or a name that ends
+    in `.local` or `.lan`, which no public domain can. A request with no `Host` passes: a browser
+    always sends one."""
+    if host is None:
+        return True
+    name = _name_of("//" + host)
+    if name is None:
+        return False
+    if name in _LOOPBACK_NAMES or name.endswith((".local", ".lan")):
+        return True
+    if name in {_name_of(one) for one in origins}:
+        return True
+    address = _plain(name)
+    return address is not None and (address.is_loopback or _is_own(address))
+
+
 def on_mac(peer: str, headers, origins: Sequence[str] = ()) -> bool:
     """Is this request from the Mac itself? Nothing forwarded it, and either:
 
@@ -172,7 +205,7 @@ def on_mac(peer: str, headers, origins: Sequence[str] = ()) -> bool:
         return False
     # Last, and only for a request that passed every other check: the one that reads the interfaces.
     caller = _plain(peer)
-    return caller is not None and caller in {_plain(one) for one in own_addresses()}
+    return caller is not None and _is_own(caller)
 
 
 def _require_mac(peer: str, headers, origins: Sequence[str]) -> None:
