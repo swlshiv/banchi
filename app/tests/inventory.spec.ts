@@ -6481,21 +6481,30 @@ async function strandedAmongMany(page: Page) {
   return show
 }
 
+/** The walk goes to another card, so the list Show Card lands in is drawn fresh. */
+async function walkAway(page: Page) {
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 1')
+}
+
 const landed = (page: Page) => currentIdentity(page)
 const landedRow = (page: Page) => page.locator('.card-locations-row.is-current')
 const THE_CARD = 'Box 7, Section 1, Card 41'
 
 test('UN-14 back — Show Card brings the card’s row into view', async ({ page }) => {
   const show = await strandedAmongMany(page)
-  await expect(copyRow(page, THE_CARD), 'the row is in view before the press, so the press proves nothing').not.toBeInViewport()
+  await walkAway(page)
   await show.click()
   await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+  const list = page.locator('.inventory-detail .card-locations-rows')
+  expect(await list.evaluate((el) => el.scrollHeight > 2 * el.clientHeight), 'the list is short, so its row is in view anyway').toBe(true)
   await expect(landedRow(page), 'Show Card left the card’s row out of view').toBeInViewport({ ratio: 0.5 })
 })
 
 test('UN-14 back — Show Card does not scroll the page', async ({ page }) => {
   const show = await strandedAmongMany(page)
   expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight), 'the page cannot scroll, so this proves nothing').toBe(true)
+  await walkAway(page)
   const at = await page.evaluate(() => window.scrollY)
   await show.click()
   await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
@@ -6508,11 +6517,14 @@ for (const from of [
   { where: 'that same card', walkThere: true },
 ]) {
   test(`UN-14 back — Show Card from By Set opens the walk on the card, when the walk last stood on ${from.where}`, async ({ page }) => {
+    await page.route(/\/pipeline\/sets$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [], no_set: [] }) }),
+    )
     const show = await strandedAmongMany(page)
     if (from.walkThere) {
       await page.getByRole('button', { name: `Walk to ${THE_CARD}` }).click()
       await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
-    }
+    } else await walkAway(page)
     const sets = page.getByRole('button', { name: 'Sets', exact: true })
     await sets.click()
     await expect(page.locator('.browse')).toHaveCount(0)
