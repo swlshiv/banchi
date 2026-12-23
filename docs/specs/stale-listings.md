@@ -559,7 +559,7 @@ button asks for that, and for everything else.
 - **Route.** New: `POST /pipeline/prices/refresh` starts the work and answers 202.
   `GET /pipeline/prices/refresh` answers `{state, step, done, total, note}`. The work runs in a
   worker thread, as the match setup does. Steps 2 and 3 can outlast the 120 s that a request slot
-  may hold (DEBT11, a long write keeps its slot). `server/capture_server.py`
+  may hold (DEBT11, a slow reply or a long write keeps its slot). `server/capture_server.py`
   dispatches both. `app/src/server.ts` is the only client.
 - **Guard (D104).** The press is free. It fetches the owner's listings and the catalog and writes
   nothing at TCGplayer. It reads the stored session secret, so the route follows
