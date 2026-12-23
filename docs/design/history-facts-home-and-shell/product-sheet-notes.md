@@ -22,7 +22,7 @@ States: `facts-unread`, `facts-failed`, `facts-none`, `history-failed`, `history
    person to Pricing. The server must say that the card's sales history was read (today `through` is empty both ways).
    Gain: true, and no useless errand. Loss: one new field. Pick: this.
 5. **History failed: "Price history could not be read."** with Try Again. No match: "Banchi could not match this card to
-   a price listing.", no Try Again. A card with no catalogue: "This card has no price history.", no Try Again (not
+   a price listing.", no Try Again. A card with no catalog: "This card has no price history.", no Try Again (not
    drawn). The server's words sit behind "What the server said". For `history_unresolved` the server must send plain
    words: today it sends the reader's own (`tcgcsv`, "committed exports"). The "What You Got" block takes the same
    notice when its own read fails.
