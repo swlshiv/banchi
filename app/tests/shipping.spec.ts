@@ -2,7 +2,7 @@
 // Governs: D16, D61, D63, D117, D196, D218
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { batchOf, order as orderRow, payloadOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
+import { batchOf, order as orderRow, payloadOf, progressOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
 
 import type { OrderRow, ShippingBatch } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -773,4 +773,202 @@ test('a read whose names were saved before says Ship To already saved, and no co
   await expect(meta, 'the file card names no count for a read that saved nothing new').not.toContainText(
     'Ship To saved on',
   )
+})
+
+/* ------------------------------------------------------ what the ledger says about a row */
+
+/** A ledger line of `wanted` copies with `recorded` pulled, stood down when `closed`. */
+function ledgerLine(sku: string, wanted: number, recorded: number, closed = false) {
+  const [line] = progressOf({ wanted, recorded })
+  return {
+    ...line,
+    sku,
+    ...(closed ? { closed_at: '2026-08-30T12:00:00+00:00', closed_reason: 'not_shipping' } : {}),
+  }
+}
+
+/** The row of `VALUE_ORDER`, over a ledger order in the state given. Every one of these is closed. */
+async function ledgerRow(page: Page, over: Partial<OrderRow>) {
+  const held = orderRow({ key: `TCGplayer:${VALUE_ORDER}`, number: VALUE_ORDER, open: false, ...over })
+  await open(page, { batch: threeKinds(), orders: [held] })
+  await readExport(page)
+  return page.locator('.shipping-row').filter({ hasText: VALUE_ORDER })
+}
+
+const SHORT_ROWS: { name: string; over: Partial<OrderRow>; count: string | null; says: RegExp }[] = [
+  {
+    name: 'a canceled order with nothing pulled',
+    over: { status: 'Canceled', terminal: true },
+    count: '0 of 1',
+    says: /cancell?ed/i,
+  },
+  {
+    name: 'a shipped order one copy short',
+    over: {
+      status: 'Shipped - In Transit',
+      terminal: true,
+      wanted: 2,
+      recorded: 1,
+      progress: [ledgerLine('9191486', 2, 1)],
+    },
+    count: '1 of 2',
+    says: /shipped/i,
+  },
+  {
+    name: 'a stood-down order with nothing pulled',
+    over: { status: 'Completed - Paid', progress: [ledgerLine('9191486', 1, 0, true)] },
+    count: '0 of 1',
+    says: /closed/i,
+  },
+  {
+    name: 'an over-filled line beside a short one',
+    over: {
+      status: 'Completed - Paid',
+      wanted: 2,
+      recorded: 2,
+      progress: [ledgerLine('9191486', 1, 2), ledgerLine('9191487', 1, 0, true)],
+    },
+    count: null,
+    says: /closed/i,
+  },
+]
+
+for (const shape of SHORT_ROWS) {
+  test(`${shape.name} says so, and never that every copy is pulled`, async ({ page }) => {
+    const line = await ledgerRow(page, shape.over)
+    await expect(line).toHaveCount(1)
+    await expect(line).not.toContainText(/every copy pulled/i)
+    await expect(line).toContainText(shape.says)
+    if (shape.count !== null) await expect(line).toContainText(shape.count)
+  })
+}
+
+test('a shipped order says it already shipped, even with every copy pulled', async ({ page }) => {
+  const line = await ledgerRow(page, {
+    status: 'Shipped - In Transit',
+    terminal: true,
+    recorded: 1,
+    progress: [ledgerLine('9191486', 1, 1)],
+  })
+  await expect(line).toContainText(/shipped/i)
+})
+
+test('an order with every line pulled still says every copy pulled', async ({ page }) => {
+  const line = await ledgerRow(page, {
+    status: 'Completed - Paid',
+    recorded: 1,
+    progress: [ledgerLine('9191486', 1, 1)],
+  })
+  await expect(line).toContainText(/every copy pulled/i)
+})
+
+/* ----------------------------------------------------------------- an export that is gone */
+
+/* `server/shipping_routes.py`'s own refusal for a batch it no longer holds. */
+const GONE = {
+  code: 'no_such_batch',
+  message:
+    'That export is no longer being held. The server restarts on every Python edit and only keeps four ' +
+    'at a time — read the file again on the Shipping screen.',
+}
+
+async function expectLetGo(page: Page) {
+  await expect(page.locator('a.shipping-download')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Locations|Refill)$/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Forget This File' })).toHaveCount(0)
+  await expect(page.getByLabel('Read an export')).toBeAttached()
+  await expect(page.locator('.shipping-note')).toBeVisible()
+}
+
+test('an export that runs out of time is let go, with a sentence that says why', async ({ page }) => {
+  await page.clock.install()
+  await open(page, { batch: { ...threeKinds(), expires_in: 90 } })
+  await readExport(page)
+  await expect(page.locator('a.shipping-download'), 'held while it has time left').toBeVisible()
+
+  await page.clock.runFor(120_000)
+
+  await expectLetGo(page)
+  const note = page.locator('.shipping-note')
+  await expect(note).toContainText(/expired|ran out|minutes|no longer/i)
+  await expect(note).not.toContainText(/restart/i)
+})
+
+test('a replacement read before the old deadline outlives it', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  let reads = 0
+  await page.route(/\/shipping\/batches$/, async (route) => {
+    reads += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...threeKinds(), expires_in: reads === 1 ? 90 : 1800 }),
+    })
+  })
+  await readExport(page)
+  await expect(page.locator('a.shipping-download')).toBeVisible()
+  await page.clock.runFor(60_000)
+  await page.locator('.shipping-file-actions input[type="file"]').setInputFiles({
+    name: 'second.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(CSV),
+  })
+  await expect.poll(() => reads).toBe(2)
+  await page.clock.runFor(60_000)
+
+  await expect(page.locator('a.shipping-download')).toBeVisible()
+})
+
+for (const press of [
+  { button: 'Forget This File', path: /\/shipping\/batches\/[^/]+$/ },
+  { button: 'Locations', path: /\/shipping\/batches\/[^/]+\/stamps$/ },
+]) {
+  test(`${press.button} on an export the server dropped lets it go`, async ({ page }) => {
+    await open(page, { batch: threeKinds() })
+    await page.route(press.path, async (route) => {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: GONE }),
+      })
+    })
+    await readExport(page)
+    await page.getByRole('button', { name: press.button, exact: true }).click()
+
+    await expectLetGo(page)
+  })
+}
+
+test('a wrong replacement file leaves the held export in place and says why', async ({ page }) => {
+  await open(page)
+  let reads = 0
+  await page.route(/\/shipping\/batches$/, async (route) => {
+    reads += 1
+    await route.fulfill(
+      reads === 1
+        ? { status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) }
+        : {
+            status: 400,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              error: {
+                code: 'export_not_shipping',
+                message: 'That file is not the Export Shipping file this screen reads.',
+              },
+            }),
+          },
+    )
+  })
+  await readExport(page)
+  await expect(page.locator('.shipping-row')).toHaveCount(3)
+  await page.locator('.shipping-file-actions input[type="file"]').setInputFiles({
+    name: 'wrong.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(CSV),
+  })
+
+  await expect(page.locator('.shipping-note')).toContainText('not the Export Shipping file')
+  await expect(page.locator('.shipping-row')).toHaveCount(3)
+  await expect(page.locator('a.shipping-download')).toBeVisible()
 })
