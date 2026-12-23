@@ -1601,7 +1601,7 @@ for (const stayed of [
     await expect.poll(() => outsideList(page), { message: 'the card that stayed is named with why' }).toMatch(named('Dunsparce', stayed.why))
     const said = await outsideList(page)
     expect(said, 'two prices were not sent').not.toMatch(/\b2 prices (are )?(now )?live/i)
-    expect(said, 'the one that went is counted').toMatch(/\b1\b[^.]{0,60}\b(live|sent)\b/i)
+    expect(said, 'the one that went is counted').toMatch(/\b(took|sent) 1\b|\b1\b[^.]{0,60}\b(live|sent)\b/i)
   })
 }
 
@@ -1618,7 +1618,7 @@ test('a send TCGplayer takes in part never counts the rows it did not take', asy
   await page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }).click()
   await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
   await expect(pressLine(page)).toHaveText('')
-  await expect.poll(() => outsideList(page), { message: 'the count is what TCGplayer took' }).toMatch(/\b1\b[^.]{0,60}\b(live|took|taken)\b/i)
+  await expect.poll(() => outsideList(page), { message: 'the count is what TCGplayer took' }).toMatch(/\btook 1\b|\b1\b[^.]{0,60}\b(live|took|taken)\b/i)
   expect(await outsideList(page), 'two prices are not claimed').not.toMatch(/\b2 prices (are )?(now )?live/i)
 })
 
@@ -1675,7 +1675,7 @@ for (const staged of [true, false]) {
       sends: () => ({
         ...SENDS_CLEAN,
         markdowns: { [STAMP]: 'not_live' },
-        markdown_outcomes: [{ stamp: STAMP, state: 'not_live', unchanged: [{ sku: '999999', name: 'Zapdos ex - 202/165' }], staged }],
+        markdown_outcomes: [{ stamp: STAMP, state: 'not_live', unchanged: [{ sku: '999999', name: 'Zapdos ex - 202/165', live: '11.60' }], staged }],
       }),
     })
     await expect.poll(() => outsideList(page), { message: 'the card whose price did not change is named' }).toMatch(named('Zapdos', /did not change|not changed|unchanged|not live|did not go live/))
