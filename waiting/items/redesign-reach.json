@@ -1,6 +1,6 @@
 {
   "added": "2026-12-22T23:23:58-06:00",
-  "context": "Goal: your screens are redesigned in one planned pass.\nProblem (goal): the plan needs your word on how far the redesign may go, because that sets which of your earlier rulings are reopened.\nBased on (notes): a design session's screenshots of the demo show notices above the Pricing list and item names cut off on a narrow screen.\nBased on (read): docs/DESIGN.md:707 records that the chosen direction is tech-forward.\nDeparts from: the screen layouts and shared page frame on main \u2014 every screen is reworked, as far as your pick says.\nWaiting on: the direction brief and the first mockups; the design session acts next.",
+  "context": "Goal: your screens are redesigned in one planned pass.\nProblem (goal): the plan needs your word on how far the redesign may go, because that sets which of your earlier rulings are reopened.\nBased on (notes): a design session's screenshots of the demo show notices above the Pricing list and item names cut off on a narrow screen.\nBased on (read): docs/DESIGN.md:707 records that the chosen direction is tech-forward.\nDeparts from: the screen layouts and shared page frame on main \u2014 every screen is reworked, as far as your pick says.\nWaiting on: a deep design review that you asked for, so do not answer yet; the design session acts next.",
   "home": "step design-pass",
   "kind": "decision",
   "n": 297,
@@ -32,8 +32,8 @@
   ],
   "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
   "port": false,
-  "rank": 18,
-  "rankWhy": "A design session waits on it.",
+  "rank": 90,
+  "rankWhy": "Parked until the design review reports.",
   "recommended": "b",
   "repo": "swlshiv/banchi",
   "short": "Redesign reach",
