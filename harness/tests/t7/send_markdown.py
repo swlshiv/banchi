@@ -1792,9 +1792,9 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         return (answer.get("send") or {}).get("taken_off")
 
     def owed_held():
-        """The held cards' take-offs the server names for the send card, as (sku, copies)."""
+        """The held cards' take-offs the server names for the send card, as (sku, name, copies)."""
         rows = send_routes.do_owed_take_offs().get("held_take_offs") or []
-        return [(row.get("sku"), row.get("copies")) for row in rows]
+        return [(row.get("sku"), row.get("name"), row.get("copies")) for row in rows]
 
     # ------------------------------------------------ the take, and the store waiting
     with send_portal() as portal, synced_home():
@@ -1940,7 +1940,12 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         for row in tcgcsv.read_export(RIFTBOUND_EXPORT).rows
         if row.get(tcgcsv.MARKET_PRICE_COLUMN)
     )
-    for label, two_runs in (("one run", False), ("two runs", True)):
+    split = {"download": True, "split_threshold": True}
+    for label, two_runs, extra in (
+        ("one run", False, {}),
+        ("two runs", True, {}),
+        ("one run, split download", False, split),
+    ):
         with _case(checks, f"another game's hold, {label}"), send_portal() as portal, synced_home():
             run_dir = _settled_live(checks, portal)
             names = [run_dir.name]
@@ -1951,17 +1956,18 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             hold(ARTICUNO_SKU, "keeping")
             hold(other_sku, "keeping")
             portal["rows"].clear()
-            answer = send(names)
-            checks.equal(
-                _portal_rows(portal).get(ARTICUNO_SKU),
-                "-3",
-                f"{label}: the held card of the run's own game comes off. Press: {answer.get('refused', 'sent')}",
-            )
-            checks.equal(
-                _portal_rows(portal).get(other_sku),
-                "-2",
-                f"{label}: THE HELD CARD OF ANOTHER GAME COMES OFF IN THE SAME PRESS",
-            )
+            answer = send(names, **extra)
+            if not extra:
+                checks.equal(
+                    _portal_rows(portal).get(ARTICUNO_SKU),
+                    "-3",
+                    f"{label}: the held card of the run's own game comes off. Press: {answer.get('refused', 'sent')}",
+                )
+                checks.equal(
+                    _portal_rows(portal).get(other_sku),
+                    "-2",
+                    f"{label}: THE HELD CARD OF ANOTHER GAME COMES OFF IN THE SAME PRESS",
+                )
             checks.equal(taken(answer), 5, f"{label}: and the receipt counts both take-offs")
 
     # ------------------------------------------------ no run at all, and a held card is live
@@ -1979,7 +1985,7 @@ def check_send_hold_takes_off(checks: Checks) -> None:
     with _case(checks, "no run, Send"), send_portal() as portal, synced_home():
         _settled_live(checks, portal)
         hold(ARTICUNO_SKU, "keeping")
-        checks.equal(owed_held(), [(ARTICUNO_SKU, 3)], "THE SERVER NAMES THE HELD CARD'S OWED TAKE-OFF")
+        checks.equal(owed_held(), [(ARTICUNO_SKU, "Articuno", 3)], "THE SERVER NAMES THE HELD CARD'S OWED TAKE-OFF")
         portal["rows"].clear()
         answer = send([])
         checks.equal(
@@ -6123,11 +6129,26 @@ def check_send_review_r5(checks: Checks) -> None:
             run_dir, _ = seam_run(checks, cards)
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
             portal[mode] = {endpoint}
-            said = _refusal_text_route(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+            said = _refusal_text_route(
+                lambda run_dir=run_dir: send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            )
             checks.ok(
                 bool(said) and bool(copy_words.search(said[1])),
                 f"a send that holds copies with {label} still speaks of its copies. Said: {said}",
             )
+
+    with _case(checks, "a price change beside a take-off"), send_portal() as portal, synced_home():
+        run_dir = all_live(portal)
+        book = corpus.Corpus.read()
+        book.answers[DUNSPARCE_SKU] = corpus.Answer(value={"withheld": "keeping"})
+        book.write()
+        portal["refuse"] = {"uploadexportcsv"}
+        refused, _ = reprice_press(run_dir, "25.00", "22.03")
+        said = refused[1] if refused else ""
+        checks.ok(
+            bool(refused) and bool(re.search(r"\bcop(y|ies)\b|\bc[ao]me off\b|\bheld\b", said, re.IGNORECASE)),
+            f"a refused send that also takes a card off is not worded as a price change alone. Said: {said}",
+        )
 
     with _case(checks, "price-only words, a download"), send_portal() as portal, synced_home():
         run_dir = all_live(portal)
