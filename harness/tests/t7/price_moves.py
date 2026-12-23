@@ -978,7 +978,7 @@ def check_price_trends_preload(checks: Checks) -> None:
     listed = ("CAPPED", "LIVEONLY")
     asked = []
     live_asked = []
-    mode = {"raise_on": None, "worklist_fails": False}
+    mode = {"raise_on": None, "worklist_fails": False, "refuse_all": False}
     sales = [{"range": "month", "points": ["1"]}]
 
     def worklist(_wanted):
@@ -988,6 +988,8 @@ def check_price_trends_preload(checks: Checks) -> None:
 
     def live_walk(entries, wanted, _source, *, missing, skip_at_cap):
         live_asked.extend(wanted)
+        if mode["refuse_all"]:
+            return {"skus": {}, "refused": {one: "the mirror refused the request" for one in wanted}}
         return {"skus": {one: {"ranges": sales} for one in wanted}, "refused": {}}
 
     def export_path():
@@ -1021,6 +1023,8 @@ def check_price_trends_preload(checks: Checks) -> None:
         asked.append((door, list(skus)))
         if mode["raise_on"] == len(asked):
             raise RuntimeError("connection reset")
+        if mode["refuse_all"]:
+            return {"skus": {}, "refused": {one: "the mirror refused the request" for one in skus}}
         out, refused = {}, {}
         for s_ in skus:
             if s_ == "S03":
@@ -1081,6 +1085,11 @@ def check_price_trends_preload(checks: Checks) -> None:
                 and len(pipeline_routes.do_pipeline_saved_trends()["skus"]) == len(after["skus"]),
                 "a worklist that cannot be read fails the note and prunes nothing", str(hard),
             )
+            told = pipeline_routes.do_pipeline_saved_trends()["note"]
+            checks.equal(
+                (told.get("read_at"), told["at"]), (3000, 2000),
+                "a read that raises is dated with its own time, and strip age stays at the last read that saved one",
+            )
             pricerefresh.run(lambda: {"live_rows": 1}, now=4000)
             checks.equal(
                 (pricerefresh.read_status() or {}).get("trends", {}).get("ok"), False,
@@ -1106,6 +1115,29 @@ def check_price_trends_preload(checks: Checks) -> None:
             none = refresh_now(["NOBODY"], now=6000)
             checks.ok("LIVEONLY" in none["skus"], "a read that asks about nothing keeps a listed card's strip", str(sorted(none["skus"])))
             checks.equal(none["note"]["at"], 4000, "a read that asks about nothing does not move the time a strip's age is judged by")
+
+            write_export()
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=10_000)
+            mode["refuse_all"] = True
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=260_000)
+            told = pipeline_routes.do_pipeline_saved_trends()["note"]
+            checks.equal(
+                (told.get("read_at"), told["at"], told["read"], told["unreadable"] == told["asked"]),
+                (260_000, 10_000, 0, True),
+                "a full read that saves nothing is dated with its own time, and keeps the strip age",
+            )
+            mode["refuse_all"] = False
+            told = refresh_now(["S00"], now=270_000)["note"]
+            checks.equal(
+                (told.get("read_at"), told["at"], told["asked"], told["read"], told["unreadable"]),
+                (270_000, 10_000, 1, 1, 0),
+                "a good partial read replaces the failed read's words under its own time",
+            )
+            told = refresh_now(["NOBODY"], now=280_000)["note"]
+            checks.equal(
+                (told.get("read_at"), told["asked"]), (270_000, 1),
+                "a partial read that asked about nothing leaves the saved note as it was",
+            )
 
             for label, body in (("a missing", None), ("an unreadable", b"not,an,export\r\n1,2,3\r\n")):
                 write_export()

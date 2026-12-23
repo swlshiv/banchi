@@ -376,7 +376,7 @@ test('a mixed run: Home sends the priced copies and names the unpriced card apar
   const say = page.locator('.home-standing .home-standing-say')
   await expect(say).toContainText('send 2 copies to TCGplayer')
   /* THE 4 COPIES THAT WAIT FOR A TICK ARE NOT READY, AND THEY ARE NAMED APART. */
-  await expect(page.locator('.home-standing'), 'the waiting copies are named').toContainText(/\b4\b[^.]*\b(tick|waits?|waiting)\b/i)
+  await expect(page.locator('.home-standing-behind-lab').filter({ hasText: 'tick' }), 'the waiting copies are named').toHaveText('4 copies wait for a tick')
   await expect(page.locator('.home-standing')).toContainText('1 card needs a price')
   await expect(page.locator('.home-standing')).not.toContainText('before it can be sent')
   await expect(page.locator('.home-standing')).not.toContainText('before they can be sent')

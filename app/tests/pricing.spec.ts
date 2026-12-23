@@ -3682,6 +3682,17 @@ test('a partial overnight read says how many could not be read, and which had no
   await expect(line).toContainText('1 step failed')
 })
 
+/* THE NOTE HOLDS TWO TIMES: `at` is what a strip's age is judged against, `read_at` is the read the words describe. */
+test('a failed overnight read is dated by its own time, not by the strips it kept', async ({ page }) => {
+  const now = NOW_S()
+  await open(page, {
+    skus: SAVED_ROWS(),
+    saved: savedTrends(now - 8 * 86400, { read_at: now - 2 * 3600, read: 0, unreadable: 2 }),
+  })
+  const line = page.locator('.pricemovers-read-text').last()
+  await expect(line).toContainText('Trends were read 2 hours ago for 0 of 2 cards')
+})
+
 test('a failed refresh keeps the saved strip and says so beside it', async ({ page }) => {
   await open(page, {
     skus: SAVED_ROWS(),
@@ -8563,9 +8574,9 @@ test('one list: 300 listed cards with nothing to add each carry their suggestion
   const ids = MANY_IDS
   const wire = await openManyListed(page)
   const press = page.getByRole('button', { name: /^Send .*to TCGplayer$/i })
-  await expect(press, 'the button counts the 200 ticked changes and none that waits').toHaveText(/\b200\b/)
+  await expect(press, 'the button counts the 200 ticked changes, as price changes and never as copies').toHaveText(/^Send 200 Price Changes to TCGplayer$/)
   await page.getByRole('checkbox', { name: 'Send the new price for Card 250', exact: true }).check()
-  await expect(press, 'a tick adds that one change').toHaveText(/\b201\b/)
+  await expect(press, 'a tick adds that one change').toHaveText(/^Send 201 Price Changes to TCGplayer$/)
   await press.click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   const prices = sentPrices(wire)
@@ -8617,7 +8628,15 @@ for (const [when, held] of [
     await press.click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     const before = wire.slice(0, wire.findIndex((r) => r.path === '/pipeline/send'))
-    expect(sentAnswers(before)['9000006'], 'the store holds the suggestion before the send, so the new copies carry it').toBe(held.next)
+    /* THE SERVER CHECKS IT AS A SUGGESTION, and saves it only once it is live, so the screen saves nothing. */
+    expect(sentPrices(wire), 'the kept suggestion goes named as one, with the new copies').toEqual([
+      { sku: '9000006', price: held.next, was: held.now, source: 'suggested', ...(held.group === 'needs_you' ? { ticked: true } : {}) },
+    ])
+    expect(before.filter((r) => r.method === 'PUT' && r.path === '/pricing'), 'no price is saved before the send').toEqual([])
+    if (held.group === 'needs_you')
+      expect(ticksPosts(before).map((r) => r.body), 'the tick is kept on the server before the send').toMatchObject([
+        { ticks: { '9000006': { price: held.next, on: true, group: 'needs_you' } } },
+      ])
     expect((sendPosts(wire)[0]?.body as { moves?: unknown[] }).moves, 'and the live copies move to it').toMatchObject([{ sku: '9000006', price: held.next, copies: 2 }])
   })
 }
@@ -8632,6 +8651,53 @@ test('one list: a listed card with copies to add keeps the typed price it alread
   })
   await expect(rowNamed(page, 'Ahri').getByRole('textbox', { name: 'Price for Ahri' })).toHaveValue('3.90')
   await expect(page.getByRole('button', { name: /Live Cop/ })).toContainText('2 Live Copies Move to $3.90')
+})
+
+/* A PRESS THAT DID NOT PUBLISH LEAVES NO PRICE BEHIND: nothing is saved, so the row still reads as Banchi's suggestion
+ * and never as a price the owner typed. */
+for (const how of ['the send is refused', 'the file is downloaded'] as const) {
+  test(`one list: a kept suggestion is not saved as a typed price when ${how}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri', ...liveAt('3.40', 2) })],
+      live: [listing('9000006', 'Ahri', 'suggested', '3.40', '4.01')],
+      /* The saved price is the one TCGplayer holds, so nothing else moves it and the suggestion is offered. */
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '3.40' } },
+      send: () =>
+        how === 'the send is refused'
+          ? { status: 409, code: 'suggestion_changed' }
+          : { status: 200, body: { send: sendSummary({ kind: 'download', state: 'written', published_at: null, files: ['import.csv'] }), console: '' } },
+    })
+    const row = rowNamed(page, 'Ahri')
+    await expect(row.getByRole('textbox', { name: 'Price for Ahri' }), 'precondition: the kept suggestion is on the row').toHaveValue('4.01')
+    if (how === 'the send is refused') await page.getByRole('button', { name: /^Send .*Live Cop/i }).click()
+    else {
+      await page.getByRole('button', { name: 'Download' }).click()
+      await page.getByRole('button', { name: 'Write the file' }).click()
+    }
+    await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
+    await expect(row.getByText('Suggested', { exact: true }), 'the price still reads as a suggestion').toBeVisible()
+    await expect(row.getByText('You', { exact: true }), 'and not as one the owner typed').toHaveCount(0)
+    expect(wire.filter((r) => r.method === 'PUT' && r.path === '/pricing'), 'no price was saved').toEqual([])
+  })
+}
+
+/* A TICK THE SERVER DID NOT KEEP SENDS NOTHING: the server lets a suggestion past the limit go only on its own kept
+ * tick, so the row goes back to unticked and the press carries no suggestion for it. */
+test('one list: a tick whose save fails on a card with copies to add is taken back, and no suggestion goes', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, {
+    skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
+    live: [listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41')],
+    ticks: () => ({ status: 503, code: 'store_unavailable' }),
+  })
+  const tick = rowNamed(page, 'Ahri').getByRole('checkbox', { name: 'Send the new price for Ahri' }).first()
+  await tick.click()
+  await expect.poll(() => ticksPosts(wire).length, 'the tick was sent to the server').toBe(1)
+  await expect(tick, 'the row goes back to what the server holds').not.toBeChecked()
+  await sendPress(page).or(page.getByRole('button', { name: /^Send .*to TCGplayer$/i })).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  expect(sentPrices(wire).filter((one) => one.sku === '9000006'), 'no suggestion goes for that card').toEqual([])
 })
 
 /* AN EMPTY GROUP STILL DRAWS, as the mockup's own `paint` draws it: the title, a count of 0 and the group's
@@ -8725,7 +8791,8 @@ test('one list: each row says where its price comes from, and the send bar count
   await expect(bar).toContainText('1 rise, up $0.61 in all')
   await expect(bar).toContainText('0 falls, down')
   await expect(bar).toContainText('0 typed by you, listing for')
-  await expect(page.getByRole('button', { name: 'Send 4 copies to TCGplayer' })).toBeVisible()
+  /* A PRICE CHANGE IS NO COPY, so the button counts the two apart. */
+  await expect(page.getByRole('button', { name: 'Send 1 SKU and 1 Price Change to TCGplayer' })).toBeVisible()
   /* A TICK CHANGES THE FIGURES AT ONCE: Iono's rise ($8.80 to $12.41) joins. */
   await listGroup(page, 'Needs You').getByRole('checkbox', { name: 'Send the new price for Iono' }).check()
   await expect(bar).toContainText('5 copies ready to send.')
@@ -8737,7 +8804,7 @@ test('one list: each row says where its price comes from, and the send bar count
   await expect(pill('Going at the Rule', 'Pecharunt ex').getByText('You', { exact: true })).toBeVisible()
   await expect(bar).toContainText('6 copies ready to send.')
   await expect(bar).toContainText('1 typed by you, listing for $3.10')
-  await expect(page.getByRole('button', { name: 'Send 6 copies to TCGplayer' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send 1 SKU and 3 Price Changes to TCGplayer' })).toBeVisible()
 })
 
 /* THE OWNER REOPENED MARK-DOWNS (pricing-suggest spec, section 5, step 4): THEY ARE SUGGESTION ROWS OF THE ONE LIST, and no sheet or tab holds them. An old link,
