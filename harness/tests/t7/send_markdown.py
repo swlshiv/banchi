@@ -4859,6 +4859,42 @@ def check_send_review_r3(checks: Checks) -> None:
         send_routes.do_live_check({})
         checks.equal(Store().read().send_claims.live(), [], "F2: and the check past the wait releases it")
 
+    # ------------------- the claim's release fails AFTER TCGplayer published: never a plain 5xx
+    for which in ("mark-down", "listing"):
+        label = f"a {which} publish whose release fails"
+        with _case(checks, label), send_portal() as portal, synced_home() as home:
+            if which == "mark-down":
+                directory = _markdown_dir(home, "20260924-141500")
+                portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+                path, payload = f"/pipeline/markdowns/{directory.name}/send", {"confirm": True}
+            else:
+                run_dir, _ = seam_run(checks, cards)
+                portal["live"] = _live_export_bytes(empty)
+                path, payload = "/pipeline/send", {"runs": [run_dir.name], "confirm": True}
+            release = send_routes._release
+
+            def cannot_release(stamp, by):
+                if by == "published":
+                    raise files.StoreError("the store could not be written")
+                release(stamp, by)
+
+            with _patched(send_routes, "_release", cannot_release):
+                status, body = _send_over_wire(payload, path)
+            checks.equal(len(portal["moved"]), 1, f"{label}: TCGplayer did publish")
+            checks.equal(
+                (status, (body.get("error") or {}).get("code")),
+                (409, "send_unknown"),
+                f"{label}: ONCE PRICES MAY BE LIVE the press answers send_unknown, never a plain 5xx",
+            )
+            checks.equal(len(Store().read().send_claims.live()), 1, f"{label}: and the claim is left")
+            if which == "listing":
+                for stamp, _record in send_routes._receipts():
+                    _age_receipt(stamp)
+            real_now = clock.now
+            with _patched(clock, "now", lambda: real_now() + timedelta(days=1)):
+                send_routes.do_live_check({})
+            checks.equal(Store().read().send_claims.live(), [], f"{label}: and the live check past the wait settles it")
+
     # ------------------- F4: the server dies after emit counted, before the baseline
     with _case(checks, "F4: a death before the baseline"), send_portal() as portal, \
             synced_home():
@@ -5750,13 +5786,13 @@ def _listed_prices(portal) -> dict:
     return {row["ProductConditionId"]: (row["AddToQuantity"], row["MyPrice"]) for row in portal["rows"]}
 
 
-def _send_over_wire(payload: dict) -> Tuple[int, dict]:
-    """`POST /pipeline/send` on a loopback capture server: `(status, body)`, as the screen gets it."""
+def _send_over_wire(payload: dict, path: str = "/pipeline/send") -> Tuple[int, dict]:
+    """A send route (`POST /pipeline/send` unless named) on a loopback capture server: `(status, body)`, as the screen gets it."""
     httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
     port = httpd.server_address[1]
     thread = _spawn_server(httpd)
     try:
-        status, body, _ = request(port, "POST", "/pipeline/send", payload=payload)
+        status, body, _ = request(port, "POST", path, payload=payload)
     finally:
         httpd.shutdown()
         thread.join(timeout=5)
