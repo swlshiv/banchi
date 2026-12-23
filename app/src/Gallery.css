@@ -263,6 +263,8 @@
   .kit-index-group { flex-direction: row; gap: var(--bn-0-5); }
   .kit-index-label { display: none; }
   .kit-index-link { height: 32px; white-space: nowrap; }
+  /* In a row, a heavier current link is a wider one and pushes the links after it (D313). The tint marks it. */
+  .kit-index-link[aria-current='true'] { font-weight: 500; }
   .kit-index-link[aria-current='true']::before { display: none; }
   .kit-section { scroll-margin-top: calc(var(--bn-2) + 56px); }
   .kit-motions { grid-template-columns: repeat(2, minmax(0, 1fr)); }

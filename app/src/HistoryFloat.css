@@ -19,7 +19,7 @@
   .hfloat { width: 560px; }
 }
 /* The heading line keeps one height, so a failed read said on it moves nothing under it. */
-.hfloat-headline { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-3); min-height: 16px; margin-bottom: calc(var(--bn-3) * -1); }
+.hfloat-headline { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-2); min-height: 16px; margin-bottom: calc(var(--bn-3) * -1); }
 .hfloat-headline .bn-unread { line-height: 16px; text-align: right; }
 .hfloat-headline .bn-unread { display: flex; min-width: 0; gap: var(--bn-1-5); white-space: nowrap; }
 .hfloat-headline .bn-unread-words { overflow: hidden; text-overflow: ellipsis; }
@@ -64,7 +64,7 @@
 /* A capped card takes its height from the chart alone, down to a chart still worth reading. Every other part keeps its
    own, or a part with a `min-height` shrinks under its content and draws over the next. */
 .hfloat > * { flex-shrink: 0; }
-.hfloat > .hfloat-chart:not([data-read='failed']) { flex-shrink: 1; min-height: 64px; }
+.hfloat > .hfloat-chart:not([data-read='failed']) { flex-shrink: 1; min-height: 48px; }
 /* The server's words open under the notice, so the failed box does not clip them. */
 .hfloat-chart[data-read='failed'] { display: flex; flex-direction: column; justify-content: center; overflow: visible; }
 .hfloat-none { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }

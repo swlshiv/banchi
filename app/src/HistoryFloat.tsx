@@ -167,7 +167,7 @@ export function HistoryFloat({
     !read ? '—' : v ? <Money value={Number(v)} /> : pricesFailed ? '—' : <span className="hfloat-quiet">{prices === null ? 'not read yet' : 'not carried'}</span>
   /* One line beside the heading, so the words for both are the shorter ones that fit it. */
   const unread = pricesFailed && salesFailed
-    ? 'Prices and sales could not be read'
+    ? 'Couldn’t read prices and sales'
     : pricesFailed
       ? 'Listing prices could not be read'
       : salesFailed
