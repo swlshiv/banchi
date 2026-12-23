@@ -390,16 +390,14 @@ address-shaped field in the bundle, and the export's `Address1`, `Address2`, `Ci
 `PostalCode`, must be blank. The failure never prints a refused value. The workflow does not
 repeat it.
 
-**The mirror refreshes on the owner's word and merges itself. The weekly job is on hold.** Any session
-may publish a refreshed mirror with no ask (D295, owner, 2026-12-22 23:45 CST; D042). The owner can
-refresh at any time with `make demo-mirror SOURCE=<checkout>`. `make demo-mirror-agent` installs a
+**The mirror refreshes on demand and merges itself. The weekly job is on hold.** Any session may
+publish a refreshed mirror with no ask (D295; D042). A refresh on demand runs
+`make demo-mirror SOURCE=<checkout>`. `make demo-mirror-agent` installs a
 launchd job on the owner's Mac (main tree only) that fires once a week, on Sunday at 04:30. `scripts/demo-mirror-daily.py` cuts a throwaway worktree from
 fresh origin/main, runs `demo-mirror`, and stops quietly when `demo-assets/mirror/` is unchanged.
 A scrub failure or any error publishes nothing and logs why to `~/.banchi/demo-mirror-daily.log`.
 Otherwise it opens a PR from `demo/mirror-refresh` and merges it on green CI, with no word asked.
-**A mirror PR auto-merges on green CI only under the fence** (D295, the public demo is the scrubbed real store; D042, main moves only by pull request). Its whole diff is under
-`demo-assets/mirror/`, and the scrub assert passed before it opened. The weekly script and any session
-that publishes a mirror keep that fence.
+**A mirror-only PR (whole diff under `demo-assets/mirror/`) merges with no ask once the scrub assert passed and CI is green** (D295, the public demo is the scrubbed real store; D042, main moves only by pull request). The weekly script fences its own PR. Any session that opens one checks its own diff.
 The fence refuses a path outside it, a rename from outside, and a non-regular file. It also refuses
 a PR head that differs from the local HEAD it fenced. A red PR, or one a day old, on that branch
 is closed first. A lock file stops two runs from overlapping.

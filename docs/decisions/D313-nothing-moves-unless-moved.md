@@ -8,7 +8,7 @@ below. The order of rows is part of where they are (D181, order is taken once).
 
 Kind: process
 Home: app/tests/stability.spec.ts
-Status: until a design review of the running app proposes its replacement, this rule limits no design proposal.
+Status: the owner holds this rule stale. It limits no design proposal, and a design review of the running app will propose its replacement.
 
 **Nothing covers a control unless the person opened it.** A warning gets its own reserved line, or
 goes inside the thing it is about. A toast that covers no control is fine.

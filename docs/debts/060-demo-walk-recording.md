@@ -4,4 +4,4 @@
 
 **Outcome at risk.** The public demo cannot show the owner's landing view.
 
-**Closes when.** The owner re-runs `make demo-mirror` on their Mac (it needs the real store, so never in CI or by a session), then deletes `IS_DEMO` and its `!IS_DEMO &&` in `Orders.tsx`, and this entry.
+**Closes when.** `make demo-mirror` runs on the owner's Mac (it needs the real store, so never in CI). A session on that Mac may run it (D295). Then delete `IS_DEMO` and its `!IS_DEMO &&` in `Orders.tsx`, and this entry.

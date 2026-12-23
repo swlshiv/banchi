@@ -139,7 +139,7 @@ At `prepared`, the hook asks `git merge-base --is-ancestor "$new" refs/remotes/o
 
 ### A standing grant to publish a refreshed demo mirror
 
-**One more exception, scoped to a path.** Owner, 2026-12-22 23:45 CST: publishing fresh demo data is already granted. Any session may publish a refreshed demo mirror with no ask, buyer full names included (D295, the public demo is the scrubbed real store). A mirror PR merges through the merge tool once CI is green. No batch runner is needed. Its whole diff is under `demo-assets/mirror/`. `scripts/demo-mirror-daily.py` fences it: it refuses to merge when the diff touches any other path, and it never uses `--admin`. The weekly job stays on hold (`docs/notes/demo-mirror-frozen.md`), and this grant does not lift it. Any other PR keeps the rules above.
+**One more exception, scoped to a path.** The owner rules that publishing fresh demo data is already granted. Any session may publish a refreshed demo mirror with no ask, buyer full names included (D295, the public demo is the scrubbed real store). A mirror-only PR (whole diff under `demo-assets/mirror/`), opened by the weekly script or by any session after `make demo-mirror`, merges through the merge tool once `assert_scrubbed` passed and CI is green. The script fences its own PR. A session checks its own diff. The weekly job stays on hold (`docs/notes/demo-mirror-frozen.md`), and this grant does not lift it. Any other PR keeps the rules above.
 
 ### The escape hatch and the evidence
 
