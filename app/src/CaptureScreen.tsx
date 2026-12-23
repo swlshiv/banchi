@@ -162,7 +162,7 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: 
   origin_not_allowed: {
     headline: 'Captures stopped — this page is not the one the server trusts to write.',
     resume: 'Reload the page from the address the server expects, then resume.',
-    stuck: 'Open the page from the address the server expects, which drops it, then capture the same card again.',
+    stuck: 'Open the page at the address the server expects. That drops the photo, so capture the same card again.',
   },
   store_busy: {
     headline: 'Captures stopped — the store is busy.',
@@ -709,11 +709,11 @@ type Aim = { div: string | null; token: string | undefined }
 
 /** A save refused to send because an earlier save failed: that card is held, in order, for Retry saving. */
 class SaveHeld extends Error {}
-/** `aim` is read at each send, so the section stop's answer can re-aim a held photo. */
 /** The box and section a card was aimed at when it was pressed: what a later refusal is about, whatever
  *  is on screen by then. */
 type AimedAt = { box: number; bid: number | null; section: SectionDetail | null }
 
+/** `aim` is read at each send, so the section stop's answer can re-aim a held photo. */
 type HeldSave = { id: string; label: string; aim: Aim; about: AimedAt; run: () => Promise<void> }
 
 function describe(err: unknown): Note {
@@ -3492,7 +3492,7 @@ export function CaptureScreen() {
       const ordinal = about.section?.section ?? null
       // The stop goes up before the re-read, so no press lands in a silent gap. PINNED NOW (finding 6):
       // it is about THIS box and THIS bid, and its two actions check the live ones again at press time.
-      const raised: Halt = {
+      const raised: Extract<Halt, { where: 'section' }> = {
         where: 'section',
         code,
         text,
