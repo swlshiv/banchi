@@ -642,6 +642,52 @@ test('a write with no restores_to still gets a receipt, with no Undo on it', asy
   await expect(page.locator('.review-session-row').getByRole('button', { name: 'Undo' })).toHaveCount(0)
 })
 
+/* A CARD THAT HAS LEFT TAKES NO ANSWER AND NO UNDO. The server refuses both with `card_departed`, and its sentence is what the
+ * screen says. Neither refusal is one a second press can change, so the card is not offered again and the Undo comes down. */
+const DEPARTED = {
+  status: 409,
+  contentType: 'application/json',
+  body: JSON.stringify({
+    error: { code: 'card_departed', message: 'Box 2, Section 1, Card 14 has left the inventory (sold), so nothing was written.' },
+  }),
+}
+
+test('an answer refused because the card has left says so, and the card is not offered again', async ({ page }) => {
+  const sent = await open(page)
+  await page.route(/\/review\/2\/14\/answer$/, async (route) => {
+    const request = route.request()
+    sent.push({ method: request.method(), url: request.url(), body: request.postDataJSON() })
+    await route.fulfill(DEPARTED)
+  })
+  const writes = () => sent.filter((s) => s.method === 'POST')
+
+  await page.locator('.review-candidate').first().click()
+  await expect(page.locator('.review-refusal')).toContainText('has left the inventory')
+
+  await page.locator('.review-candidate').first().click()
+  await expect.poll(() => writes().length).toBe(2)
+  expect(writes()[1]?.url, 'the next answer is for the next card, never the one that left').toContain('/review/2/2/answer')
+})
+
+test('an Undo refused because the card has left says so, and the Undo comes down', async ({ page }) => {
+  const sent = await open(page)
+  await page.route(/\/answer$/, async (route) => {
+    const request = route.request()
+    const body = request.postDataJSON() as { undo?: boolean }
+    if (body.undo !== true) return route.fallback()
+    sent.push({ method: request.method(), url: request.url(), body })
+    await route.fulfill(DEPARTED)
+  })
+
+  await page.locator('.review-candidate').first().click()
+  const undo = page.locator('.review-note[role="status"]').getByRole('button', { name: 'Undo' })
+  await expect(undo).toHaveCount(1)
+  await undo.click()
+
+  await expect(page.locator('.review-refusal')).toContainText('has left the inventory')
+  await expect(undo).toHaveCount(0)
+})
+
 test('only the newest answer keeps a tray, and the rest are a rail three deep', async ({
   page,
 }) => {
