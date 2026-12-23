@@ -902,9 +902,14 @@ async function openGrouped(page: Page, plan: WalkPlan, missing = 3): Promise<Wir
 const walkLine = (page: Page, at: number) => page.locator('.orders-walk-press').nth(at)
 
 async function sellInPane(page: Page, name: GroupCopy): Promise<void> {
-  const card = GROUP_PLACES[name][1]
-  await page.locator(CURRENT_PICK).getByRole('button', { name: new RegExp(`^Mark Sold: .*Card ${card}$`) }).click()
-  await expect(page.locator(CURRENT_PICK).getByRole('button', { name: new RegExp(`^Undo sale: .*Card ${card}$`) })).toBeVisible()
+  const [box, index] = GROUP_PLACES[name]
+  /* Found by the copy's own row: the card number in a press's name moves as earlier copies are sold. */
+  const row = page.locator(`${CURRENT_PICK} [data-copy-key="${box}/${index}"]`)
+  await row.getByRole('button', { name: /^Mark Sold: / }).click()
+  await expect(
+    row.getByRole('button', { name: `Undo sale: Box ${box}, Section 2`, exact: true }),
+    'a sold copy\'s Undo names no card number',
+  ).toBeVisible()
 }
 
 const ONE_AND_ONE = { first: { wanted: 1, here: ['a'] as GroupCopy[] }, last: { wanted: 1, here: ['e'] as GroupCopy[] } }
