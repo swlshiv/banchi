@@ -339,6 +339,53 @@
       "title": "Capture undo: how far should it reach once cards are matched?",
       "why": "It undoes a whole bad run in one press with a bound you already ruled for the mid-box delete."
     },
+    "ci-job-time-caps": {
+      "added": "2026-12-23T02:10:52-06:00",
+      "context": "Goal: Banchi follows your rule against time limits on checks.\nProblem (rule): your removal ruling may cover only claude-settings, so should Banchi drop its CI job time caps?\nBased on (read): .github/workflows/checks.yml:161 still sets a time cap on a job.\nBased on (notes): the Coordinator reports that on Dec 13 you removed every cap in claude-settings, and that whether this covers Banchi is not stated.\nDeparts from: CI jobs on main have time caps \u2014 removes them and runs each step under hang detection.\nWaiting on: nothing stopped; the Coordinator acts next.",
+      "home": "step ci-job-time-caps",
+      "kind": "decision",
+      "n": 302,
+      "options": [
+        {
+          "gain": "Banchi matches claude-settings.",
+          "how": "The time caps go, and each step runs under hang detection.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Hang detection takes work to add, and a job that hangs unseen runs to GitHub's own limit."
+        },
+        {
+          "gain": "A hung job still stops early.",
+          "how": "The time caps stay as they are.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "Banchi keeps differing from claude-settings."
+        }
+      ],
+      "owner": "local_aa543156-6626-430c-add1-a10731503461",
+      "port": false,
+      "rank": 22,
+      "rankWhy": "It blocks nothing.",
+      "recommended": "a",
+      "repo": "swlshiv/banchi",
+      "short": "CI job time caps",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should Banchi drop the time caps on its CI jobs?",
+      "why": "Your ruling was against time limits on checks."
+    },
     "cp-speed-enough": {
       "added": "2026-12-05T23:20:45-06:00",
       "context": "Goal: A dry-run quote you do not wait on.\nProblem (goal): the empty-slot check went from about 2 minutes to about 18 seconds on test photos, the known gap asks for a few seconds, and more speed needs more threads, which loads the machine beside the capture server, or skipping the check in a dry run.\nBased on (measured): the Coordinator's measurement in the draft pull request https://github.com/swlshiv/banchi/pull/1198, on 2,500 synthetic photos, one run per step: 119 seconds, then 63, then 18; decoding one photo costs about 13 ms at any size.\nBased on (read): docs/debts/099-empty-slot-check-decodes-all.md:7 says the gap closes when a measured dry run over 2,500 uncached photos takes a few seconds.\nBased on (notes): photos from your real rig were not read, so the real time is unmeasured.\nDeparts from: main takes about 2 minutes for the check \u2014 the check takes about 18 seconds, and the known gap is closed or left open by your answer\nWaiting on: nothing stopped; the Banchi Coordinator applies your answer to the draft pull request.",
@@ -8784,7 +8831,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-23T01:15:00-06:00",
+    "lastSend": "2026-12-06T05:19:23.890Z",
     "page": {
       "checked": "Moved back to this account's page DCs2UMoFfYKWR4rxKLqv9N on 2026-12-19, merged with origin/roadmap ce8c02712 and items 277 and 278.",
       "identity": {
