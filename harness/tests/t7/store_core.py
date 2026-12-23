@@ -336,7 +336,7 @@ def check_set_and_rarity(checks: Checks) -> None:
     Then the replacement, over its own code path: `skus adopt`'s fill, then
     `./banchi cards identity --write`. A SKU the table holds gets a real set and rarity
     through `bind_sku`. A SKU the table lacks keeps a null set and its own record — never
-    guessed, never dropped.
+    guessed, never dropped — and the press ends failing on it (spec §4.3).
     """
     checks.note("")
     checks.note("SET + RARITY — store/db.py schema 8, cli/cmd_cards.py `identity`")
@@ -475,7 +475,16 @@ def check_set_and_rarity(checks: Checks) -> None:
             sku_pipeline.fill(snapshot.skus, snapshot.inventory.events)
         say_lines = []
         code = cmd_cards.run(Args("identity", write=True), say_lines.append)
-        checks.equal(code, 0, "`cards identity --write` runs over the same store")
+        checks.equal(
+            code, 1,
+            "`cards identity --write` over a store holding an absent SKU ends failing "
+            "(identity-follows-sku.md §4.3)",
+        )
+        checks.equal(
+            say_lines[-1],
+            "VERDICT: fail — 1 SKU(s) absent from the table. Each is named above.",
+            "and its last line gives the absent SKU as the one failure",
+        )
         del open_reader
 
         after_inv = Store().read().inventory
