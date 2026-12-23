@@ -8815,7 +8815,7 @@ def _refused_or_followed(checks: Checks, act, held: list, label: str) -> None:
         _as_http(act)()
     except capture_server.BadRequest as caught:
         checks.equal(caught.code, "card_being_read", f"{label}: refused as a card being read")
-        checks.ok("being read by a paid run" in str(caught.message), f"{label}: in the move's words", caught.message)
+        checks.ok("being read by a paid run" in str(caught), f"{label}: in the move's words", str(caught))
         checks.equal(cards(), before, f"{label}: and nothing changed")
         checks.equal(_claimed_keys(), sorted(held), f"{label}: and the claim still holds its cards")
         return
@@ -8862,7 +8862,7 @@ def check_paid_claim_guards_a_reshoot(checks: Checks) -> None:
             _as_http(lambda: reshoot(1))()
         except capture_server.BadRequest as caught:
             checks.equal(caught.code, "card_being_read", "re-shooting a held card: refused as a card being read")
-            checks.ok("being read by a paid run" in str(caught.message), "in the move's words", caught.message)
+            checks.ok("being read by a paid run" in str(caught), "in the move's words", str(caught))
             checks.equal(
                 (_held_card("3/1").capture_id, photo_of(3, 1).read_bytes()), before, "and the photograph stays"
             )
