@@ -9,7 +9,6 @@ import { readingAgo } from '../../src/cardState'
 
 /* THE FOUR HOMES, pinned. BUILDER CONTRACT (names the tests import):
  *   dates.ts          relativeDate (exists), localDay(at: Date = new Date()): 'YYYY-MM-DD' in the runtime zone
- *                     utcDay(at: Date = new Date()): 'YYYY-MM-DD' in UTC (the wire's and the server's day)
  *                     relativeDateShort(at, now = new Date()): 'just now' | '5m ago' | '5h ago' | '2d ago'
  *   cardState.ts      readingBound(at): 'Recent' | 'Recent, 3 days' | null (moved here from BoxOps.tsx, which imports it)
  *   kit/dataRules.ts  count(n, one, many = `${one}s`): '1,234 cards'   byteSize(bytes): 1024 units labelled MB, 1 dp
@@ -109,25 +108,12 @@ test('no screen builds its own day key', () => {
   expect(src('Revenue.tsx')).not.toMatch(/function isoDate/)
 })
 
-/* 4b. UTC DAY KEY: `placed_at` and the server's `_reconcile_cutoff` are keyed in UTC, so the backlog
- *     panel's default cutoff is the UTC day. At 2026-10-05T20:00Z Auckland (UTC+13) is already 10-06. */
-test('utcDay is the UTC date at 20:00Z in Auckland, where localDay is already the next day', () => {
-  const was = process.env.TZ
-  process.env.TZ = 'Pacific/Auckland'
-  try {
-    const at = new Date('2026-10-05T20:00:00Z')
-    expect(fn(dates, 'localDay')(at)).toBe('2026-10-06')
-    expect(fn(dates, 'utcDay')(at)).toBe('2026-10-05')
-  } finally {
-    if (was === undefined) delete process.env.TZ
-    else process.env.TZ = was
-  }
-})
-
-test('the reconcile backlog panel keys its day in UTC, not the local zone', () => {
+/* 4b. THE BACKLOG PANEL'S DAY is the day the order's row shows, a local day, so the panel keys no day
+ *     in UTC. `tests/orders.spec.ts` judges what it draws at 8 PM and at 12:01 AM Central. */
+test('the reconcile backlog panel keys no day in UTC', () => {
   const orders = src('Orders.tsx')
-  expect(orders).toMatch(/\butcDay\(/)
-  expect(orders).not.toMatch(/\blocalDay\(/)
+  expect(orders, 'Orders.tsx asks for the UTC day').not.toMatch(/\butcDay\(/)
+  expect(orders, 'Orders.tsx cuts the day out of the UTC stamp').not.toMatch(/placed_at[^\n]*\.slice\(0, 10\)/)
 })
 
 /* 6. SHORT AGE: the hero's age chip sits in a 128px nowrap cell. */

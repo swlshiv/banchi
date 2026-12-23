@@ -5727,17 +5727,13 @@ test('a buyer whose copies all sold reads "All N Sold", with N the copies sold',
 
 /* ------------------------------------------------------------ the stand-down's own guard (UX-165, review) */
 
-/** Today and tomorrow as the browser's `<input type="date">` reads them: the UTC day, as the
- *  panel and the server compare it. */
-function utcDay(offsetDays: number): string {
-  return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10)
-}
-
+/* THE DAY IS THE US CENTRAL ONE, also at 8 PM when UTC is already on the next. */
 test('a cutoff after today refuses the press, so an order placed today is never closed unnamed', async ({ page }) => {
   /* THE HOLE THE REVIEW FOUND: the preview dropped orders placed today, while a date typed past
      the field's max was still sent. The server takes any cutoff, so a same-day Ready to Ship
      order would have closed with no name drawn. */
-  const today = `${utcDay(0)}T01:00:00+00:00`
+  await page.clock.setFixedTime(new Date('2026-12-22T20:00:00-06:00'))
+  const today = '2026-12-23T01:00:00+00:00' // Dec 22, 7 PM Central
   const both = payloadOf(
     [
       order({ key: 'TCGplayer:A-1', number: 'A-1', buyer: 'Old Buyer', status: 'Completed - Paid', recorded: 0, placed_at: '2020-01-01T00:00:00+00:00' }),
@@ -5751,7 +5747,7 @@ test('a cutoff after today refuses the press, so an order placed today is never 
   const wire = await open(page, { orders: both })
   await openStore(page)
   const panel = page.locator('.orders-reconcile')
-  await panel.getByLabel('Placed before').fill(utcDay(1))
+  await panel.getByLabel('Placed before').fill('2026-12-23')
 
   /* The preview counts from the cutoff alone, so the order placed today is named. */
   await expect(panel.locator('.orders-reconcile-live')).toContainText('Today Buyer')
@@ -5761,6 +5757,54 @@ test('a cutoff after today refuses the press, so an order placed today is never 
   await press.click({ force: true })
   expect(wire.filter((one) => one.path === '/orders/reconcile-backlog')).toEqual([])
 })
+
+/* AN ORDER'S ROW SHOWS ITS LOCAL DAY, so the panel dates it and cuts by that same day. */
+for (const [when, at, today, tomorrow, placed, shown, nextDay, cutoff] of [
+  ['8 PM, winter', '2026-12-22T20:00:00-06:00', '2026-12-22', '2026-12-23', '2025-12-23T02:00:00+00:00', 'Dec 22, 2025', 'Dec 23, 2025', '2025-12-23'],
+  ['8 PM, summer', '2026-06-23T20:00:00-05:00', '2026-06-23', '2026-06-24', '2025-09-12T02:00:00+00:00', 'Sep 11, 2025', 'Sep 12, 2025', '2025-09-12'],
+  ['12:01 AM, winter', '2026-12-23T00:01:00-06:00', '2026-12-23', '2026-12-24', '2025-12-23T06:01:00+00:00', 'Dec 23, 2025', 'Dec 22, 2025', '2025-12-24'],
+  ['12:01 AM, summer', '2026-06-24T00:01:00-05:00', '2026-06-24', '2026-06-25', '2025-09-12T05:01:00+00:00', 'Sep 12, 2025', 'Sep 11, 2025', '2025-09-13'],
+] as const) {
+  test(`at ${when} the backlog panel dates and cuts an order by the day its row shows`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(at))
+    await open(page, {
+      orders: payloadOf(
+        [order({ key: 'TCGplayer:A-1', number: 'A-1', buyer: 'Old Buyer', status: 'Completed - Paid', recorded: 0, placed_at: placed })],
+        [{ key: 'TCGplayer:A-1', number: 'A-1', complete: false, outstanding: 1, lines: [line()] }],
+      ),
+    })
+    await openStore(page)
+    const panel = page.locator('.orders-reconcile')
+    const field = panel.getByLabel('Placed before')
+    await expect.soft(field, 'the cutoff nobody picked is today').toHaveValue(today)
+    await expect.soft(field, `the field lets a person pick ${tomorrow}`).toHaveAttribute('max', today)
+    await field.fill(cutoff)
+    await expect(panel, `an order shown as ${shown} is before ${cutoff}`).toContainText(`placed ${shown}`)
+    await expect(panel).not.toContainText(nextDay)
+    await expect(panel.getByRole('button', { name: 'Stand down 1 order' })).toBeEnabled()
+  })
+}
+
+/* "TODAY" AND "YESTERDAY" ARE CALENDAR DAYS on the sign-in line too. The answer is the server's (`GET /session`):
+   `saved_days_ago` is whole 24-hour blocks, so it is 0 for a sign-in saved late last evening. */
+for (const [when, at, savedAt, says, never] of [
+  ['10 PM, saved 11 PM the night before, winter', '2026-12-22T22:00:00-06:00', '2026-12-22T05:00:00Z', /Saved (yesterday|1 day ago)/i, /Saved today/i],
+  ['12:01 AM, saved 11 PM, summer', '2026-06-24T00:01:00-05:00', '2026-06-24T04:00:00Z', /Saved (yesterday|1 day ago)/i, /Saved today/i],
+  ['10 PM, saved after midnight that day, winter', '2026-12-22T22:00:00-06:00', '2026-12-22T06:01:00Z', /Saved today/i, /yesterday|day ago|days ago/i],
+] as const) {
+  test(`the sign-in line counts calendar days at ${when}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(at))
+    await open(page, {})
+    const days = Math.floor((Date.parse(at) - Date.parse(savedAt)) / 86_400_000)
+    await page.route(/\/session(\?.*)?$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on_mac: true, saved_at: savedAt, saved_days_ago: days }) }),
+    )
+    await openStore(page)
+    const sheet = page.getByRole('dialog')
+    await expect(sheet, `saved ${savedAt}, read at ${at}`).toContainText(says)
+    await expect(sheet, `saved ${savedAt}, read at ${at}`).not.toContainText(never)
+  })
+}
 
 test('an empty cutoff refuses the press', async ({ page }) => {
   const old = payloadOf(

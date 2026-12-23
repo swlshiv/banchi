@@ -19,10 +19,10 @@ import urllib.parse
 import urllib.request
 import envfile
 
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Tuple
 from harness.tests import Checks
+from harness.tests.home import central_clock
 from cli import resolve, runs
 from pipeline import join, orders, pricehistory, stockimages, tcgcsv
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
@@ -2857,33 +2857,54 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
                 "and the refusal names itself so a client can tell it apart from "
                 "cutoff_invalid's plain formatting complaint",
             )
-        checks.equal(
-            capture_server.do_order_reconcile({"preview": True, "cutoff": order_store.today()})["cutoff"],
-            order_store.today(),
-            "today itself is still a valid cutoff — the refusal is strictly AFTER today, "
-            "never on it",
-        )
 
-        # S4, THE OPUS REVIEW, 2026-09-25: THE BOUNDARY ITSELF, NOT A YEAR PAST IT. The
-        # `future` case above jumps a whole year ahead, which a looser mutant (a cutoff
-        # refused only past, say, 30 days out) would still pass — it never asks the one
-        # question the guard's own docstring answers ("NEVER AFTER TODAY... strictly AFTER
-        # today, never on it"): where exactly the line falls. `tomorrow`, one real UTC day
-        # past `order_store.today()`, is that line.
-        tomorrow = (
-            datetime.now(timezone.utc) + timedelta(days=1)
-        ).strftime("%Y-%m-%d")
-        caught = checks.raises(
-            capture_server.BadRequest,
-            lambda: capture_server.do_order_reconcile({"preview": True, "cutoff": tomorrow}),
-            "exactly tomorrow refuses too — the boundary is today, not 'today plus some "
-            "slack'",
+    # THE DAY IS THE ONE THE ORDER'S ROW SHOWS, a US Central day, also in the evening when UTC is
+    # already on the next one. The default cutoff and the line "today is allowed, after today is
+    # not" are pinned on a held clock, so no run depends on the hour it starts.
+    def preview(**body):
+        return capture_server.do_order_reconcile({"preview": True, **body})
+
+    with isolated_home():
+        for wall, today, tomorrow in (
+            ("2026-12-22T20:00", "2026-12-22", "2026-12-23"),
+            ("2026-12-23T00:01", "2026-12-23", "2026-12-24"),
+            ("2026-06-23T20:00", "2026-06-23", "2026-06-24"),
+            ("2026-06-24T00:01", "2026-06-24", "2026-06-25"),
+        ):
+            with central_clock(wall, order_store, capture_server):
+                checks.equal(
+                    preview()["cutoff"], today,
+                    f"at {wall} Central, the cutoff nobody gave is {today}",
+                )
+                try:
+                    taken = preview(cutoff=today)["cutoff"]
+                except capture_server.BadRequest as refused:
+                    taken = refused.code
+                checks.equal(taken, today, f"at {wall} Central, {today} is taken as a cutoff")
+                refusal(
+                    checks, lambda: preview(cutoff=tomorrow), "cutoff_in_future",
+                    f"at {wall} Central, {tomorrow} is after today and refuses",
+                )
+
+    with isolated_home():
+        # The status tells the two apart in the preview's breakdown: evening orders are
+        # "Completed - Paid", orders placed just after midnight are "Ready to Ship".
+        for number, placed, status in (
+            ("W-EVE", "2025-12-23T02:00:00.000+00:00", "Completed - Paid"),  # Dec 22, 8 PM
+            ("W-NEXT", "2025-12-23T06:01:00.000+00:00", "Ready to Ship"),  # Dec 23, 12:01 AM
+            ("S-EVE", "2026-06-24T01:00:00.000+00:00", "Completed - Paid"),  # Jun 23, 8 PM
+            ("S-NEXT", "2026-06-24T05:01:00.000+00:00", "Ready to Ship"),  # Jun 24, 12:01 AM
+        ):
+            capture_server.do_order_ingest(paste(number, line(f"sku-{number}"), placed_at=placed, status=status))
+        checks.equal(
+            preview(cutoff="2025-12-23")["breakdown"], [{"status": "Completed - Paid", "count": 1}],
+            "before Dec 23: the order placed Dec 22 at 8 PM Central, not the one placed Dec 23 at 12:01 AM",
         )
-        if caught is not None:
-            checks.equal(
-                caught.code, "cutoff_in_future",
-                "with the same refusal code as a cutoff a year out",
-            )
+        checks.equal(
+            sorted((row["status"], row["count"]) for row in preview(cutoff="2026-06-24")["breakdown"]),
+            [("Completed - Paid", 2), ("Ready to Ship", 1)],
+            "before Jun 24: the order placed Jun 23 at 8 PM Central, not the one placed Jun 24 at 12:01 AM",
+        )
 
 
 def check_order_line_sealed_from_title(checks: Checks) -> None:
