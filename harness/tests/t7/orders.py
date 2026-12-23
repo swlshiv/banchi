@@ -2920,6 +2920,7 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
             dated("Z-FRACTION", "2026-12-22T15:04:05.100Z"),
             dated("Z-PLAIN", "2026-12-22T15:04:05Z"),
             dated("BARE", "2026-12-22"),
+            dated("CUTOFF-DAY", cutoff),  # bare, on the day the stand-down below names
             dated("LOCAL-WINTER", "2026-12-22T00:30:00"),
             dated("LOCAL-SUMMER", "2026-06-22T00:30:00"),
             dated("OFFSET", "2026-12-22T00:30:00-06:00"),
@@ -2976,7 +2977,7 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
         )
         checks.equal(
             capture_server.do_order_reconcile({"cutoff": cutoff})["moved"], 0,
-            "so standing down old orders closes none of the orders just pasted",
+            "so standing down orders before a day closes none of the pasted orders, one dated that day included",
         )
 
     with isolated_home():
