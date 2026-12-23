@@ -14,7 +14,8 @@ EIGHT SUBCOMMANDS AND SIX OF THEM WRITE NOTHING EVER.
                         signals, never repairs, never a catalogue call.
   cards identity         `docs/specs/identity-follows-sku.md` §5.5, §7 (lane 2): the
                         migration's own classifier AND the merged D242 report — every
-                        card's class (settled, T1-T6, `sku_unknown`), the §4.3 audit, and
+                        card's class (settled, T1-T6, `sku_unknown`,
+                        `game_mismatch`), the §4.3 audit, and
                         the name/number contradiction halves, each card named, ending in
                         pass, fail or not known. Previews by default; `--write`
                         performs the one-time migration. `cards contradictions` and `cards
@@ -487,6 +488,8 @@ def _print_plan(plan: "ib.MigrationPlan", findings: "ib.AuditFindings", say) -> 
     say(f"  T2   {counts[ib.T2]:>5}  derive — name a near miss, not disputed")
     say(f"  T6   {counts[ib.T6]:>5}  no SKU — nothing to derive")
     say(f"  {ib.SKU_UNKNOWN:<4} {counts[ib.SKU_UNKNOWN]:>5}  SKU not yet in the table")
+    say(f"  {ib.GAME_MISMATCH:<4} {counts[ib.GAME_MISMATCH]:>5}  left as it is — the card's "
+        "game and its SKU disagree")
     say("")
     say(f"  {derive_total} derive, {held_total} held "
         f"({identified_held} identified, {sold_held} sold"
@@ -533,6 +536,10 @@ def _print_findings(findings: "ib.AuditFindings", say) -> None:
     say(f"  product rarity disagreement: {len(findings.rarity_disagreement)}")
     for (line, set_name, name, number), rarities in findings.rarity_disagreement:
         say(f"    {line} / {set_name} / {name} / {number}: {', '.join(rarities)}")
+    say("  card's game disagrees with its SKU, left as it is — correct the card's game: "
+        f"{len(findings.game_mismatches)}")
+    for key, why in findings.game_mismatches:
+        say(f"    {key}  {why}")
     say(f"  bound cards held on their read (identity_source=read): {len(findings.held_on_read)}")
     for key, sku in findings.held_on_read:
         say(f"    {key}  SKU {sku}")
@@ -558,6 +565,7 @@ def _identity_verdict(plan: "ib.MigrationPlan", findings: "ib.AuditFindings", sa
             (findings.identity_drift, "card(s) disagree with their SKU row"),
             (findings.sku_not_in_table, "SKU(s) absent from the table"),
             (findings.rarity_disagreement, "product(s) with two rarities"),
+            (findings.game_mismatches, "card(s) whose game disagrees with their SKU"),
         ) if found
     ]
     say("")
@@ -601,15 +609,15 @@ def _identity(args, say) -> int:
         "skipped_moved": 0,
     }
     refreshed: List[str] = []
-    refused: List[Tuple[str, str]] = []
     blocked_entries: List[Tuple[str, str, str]] = []
     with Store().write() as snapshot:
         for p in plan.plans:
             card = snapshot.inventory.cards.get(p.key)
-            planned = (p.cid, p.sku, p.identity_source, p.bound_by)
+            planned = (p.cid, p.sku, p.identity_source, p.bound_by, p.game)
             if (
                 card is None
-                or (card.cid, card.sku, card.identity_source, card.bound_by) != planned
+                or (card.cid, card.sku, card.identity_source, card.bound_by,
+                    card.game or games_module.DEFAULT_GAME) != planned
                 or (ib.has_stored_read(card) and ib.stored_read(card)
                     != (p.read_name, p.read_number, p.read_printed_total))
             ):
@@ -617,6 +625,9 @@ def _identity(args, say) -> int:
                 # card that was bound, confirmed or re-read between the preview above and
                 # this write is a card this pass no longer has authority to describe.
                 census["skipped_moved"] += 1
+                continue
+            if p.cls == ib.GAME_MISMATCH:
+                # Left as it is, the stored read included. The report names it and fails.
                 continue
             if not ib.has_stored_read(card):
                 card.read_name = p.read_name
@@ -633,17 +644,12 @@ def _identity(args, say) -> int:
                 disputed = ib.name_disputes(p.read_name, [ib._row_dict(row)])
                 # A card already bound keeps who bound it and when. Only the SKU's facts
                 # moved.
-                try:
-                    snapshot.inventory.bind_sku(
-                        p.key, p.sku, bound_by=card.bound_by if bound else "migration",
-                        skus=snapshot.skus, number_strategy=strategy,
-                        expected_product_line=product_line, read_disputes=disputed,
-                        at=card.bound_at if bound else None,
-                    )
-                except master.GameMismatch as exc:
-                    # `bind_sku` wrote nothing. This card is named, and the others go through.
-                    refused.append((p.key, str(exc)))
-                    continue
+                snapshot.inventory.bind_sku(
+                    p.key, p.sku, bound_by=card.bound_by if bound else "migration",
+                    skus=snapshot.skus, number_strategy=strategy,
+                    expected_product_line=product_line, read_disputes=disputed,
+                    at=card.bound_at if bound else None,
+                )
                 if bound:
                     refreshed.append(p.key)
                     continue
@@ -714,11 +720,6 @@ def _identity(args, say) -> int:
     say(f"  bound cards given their SKU's new facts: {len(refreshed)}")
     for key in refreshed:
         say(f"    {key}")
-    if refused:
-        say(f"  REFUSED, the card's game and its SKU disagree — left as it is: {len(refused)}. "
-            "Correct the card's game, then run `--write` again.")
-        for key, why in refused:
-            say(f"    {key}  {why}")
     say(f"  held (identity_source=read): {census['held']}")
     say(f"  review entries opened (listing_disputed): {census['review_opened']}")
     if census["review_already_open"]:

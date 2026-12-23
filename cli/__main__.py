@@ -414,8 +414,8 @@ def build_parser() -> argparse.ArgumentParser:
         "identity",
         help="docs/specs/identity-follows-sku.md §5.5/§7 (lane 2): the migration's own "
         "classifier and the merged `contradictions`/`sku-names` report — every card's "
-        "class (settled, T1-T6, sku_unknown), the store's own audit, and the name/number "
-        "contradiction halves, ending in pass, fail or not known. Previews by default; `--write` performs the one-time "
+        "class (settled, T1-T6, sku_unknown, game_mismatch), the store's own audit, and the "
+        "name/number contradiction halves, ending in pass, fail or not known. Previews by default; `--write` performs the one-time "
         "migration — held cards never change identity.",
     )
     cards_identity.add_argument(

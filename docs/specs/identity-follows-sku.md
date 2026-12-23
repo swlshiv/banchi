@@ -213,6 +213,7 @@ D173 (a rule that can be enforced is enforced) needs a mechanism, not a sentence
    - a card bound `sku` whose identity differs from its row.
    - a card or `listings` row whose SKU is absent from the table.
    - a product whose SKUs disagree on `rarity`.
+   - a card whose game claim differs from its row's product line.
 
    It is read-only and never on the commit path, because no commit check reads the owner's store. It names what
    it counts, and its verdict is its exit status (0 pass, 1 fail, 2 not known). Not known means no card bound `sku`
@@ -341,6 +342,7 @@ It fills the SKU table. It writes `read_*`, the binding bookkeeping and the iden
 
 | class | test | ruling |
 |---|---|---|
+| game_mismatch | the card's game claim differs from its row's product line | named, and left as it is |
 | settled | bound `sku`, and `bound_by` is in `APPROVED_BOUND_BY` | kept. It wins over every class below |
 | T3 human | the newest human act on THIS card (answer or correction, after its own capture) chose this SKU | derive. The press previews the names the read disputes once |
 | T5 held | the read name disputes the SKU, or is blank, and there is no human act | held |
@@ -398,10 +400,11 @@ It runs the classifier and its would-be writes in memory. It prints the class ta
 3. Every card bound `sku` has identity fields equal to its SKU row.
 4. Every T3 card's SKU equals the newest human act ON THAT CARD, scoped by the card's own capture time. A moved card with no
    settled binding falls to a later class, which errs toward holding.
-5. Every card whose drawn identity moves is in T3 or T4u.
+5. Every card whose drawn identity moves is in T3 or T4u, or is bound `sku` and follows its row's changed facts (4.3).
+   The replay names each card of the second group.
 6. Every SKU on a card or in `listings` is in the SKU table.
 
-**The bar: zero identity moves outside T3 and T4u.** The store moves under a measurement. Run the replay on the day of the write.
+**The bar: zero identity moves outside T3, T4u and a bound card that follows its row.** The store moves under a measurement. Run the replay on the day of the write.
 
 ## 8. The right SKU, the wrong name
 

@@ -14,6 +14,8 @@ press calls.
 
 THE CLASSES, §7.2's OWN TABLE, TESTED IN THIS ORDER:
 
+    game_mismatch  the card's game claims another product line than its SKU's row.
+          `bind_sku` would refuse it, so it is named and left as it is.
     settled  bound by SKU, and `bound_by` says a person or an earlier press chose it
           (`APPROVED_BOUND_BY`). Stays. Never held, and never read from the history lines,
           which name a position that the card may have left.
@@ -32,6 +34,7 @@ THE CLASSES, §7.2's OWN TABLE, TESTED IN THIS ORDER:
 
 A CARD WHOSE SKU IS NOT IN THE TABLE (§3.2's escape hatch) is `SKU_UNKNOWN`, reported and
 left exactly as it is — `bind_sku` would refuse it, so this module never proposes it.
+`SKU_UNKNOWN` is tested before `game_mismatch`, because the mismatch test reads the row.
 
 `derives(cls)` and `held(cls)` are the two predicates every caller needs; a class is never
 both. `drifted(card, row)` is the third: a card bound by SKU whose identity no longer equals
@@ -75,8 +78,9 @@ T1 = "T1"
 T2 = "T2"
 T6 = "T6"
 SKU_UNKNOWN = "sku_unknown"
+GAME_MISMATCH = "game_mismatch"
 
-CLASSES = (SETTLED, T3, T5, T4S, T4U, T1, T2, T6, SKU_UNKNOWN)
+CLASSES = (SETTLED, T3, T5, T4S, T4U, T1, T2, T6, SKU_UNKNOWN, GAME_MISMATCH)
 DERIVING_CLASSES = (T1, T2, T3, T4U)
 HELD_CLASSES = (T4S, T5)
 
@@ -94,6 +98,15 @@ def derives(cls: str) -> bool:
 
 def held(cls: str) -> bool:
     return cls in HELD_CLASSES
+
+
+def game_mismatch(game: str, row: SkuRow) -> Optional[str]:
+    """Why `bind_sku` would refuse a card of `game` on `row` for its product line, or `None`.
+    A game with no product line makes no claim."""
+    expected = games_module.get(game).get("product_line")
+    if not expected or row.product_line == expected:
+        return None
+    return f"a {row.product_line!r} SKU, and this card's game claims {expected!r}"
 
 
 # --------------------------------------------------------------------- number agreement (§6)
@@ -339,6 +352,8 @@ def classify_card(
         return Classification(cls=T6, row=None)
     if row is None:
         return Classification(cls=SKU_UNKNOWN, row=None)
+    if game_mismatch(game, row):
+        return Classification(cls=GAME_MISMATCH, row=row)
 
     strategy = games_module.get(game)["join_key"]
 
@@ -489,8 +504,11 @@ class CardPlan:
         number moves entirely — §7.2's own table says 177 of 612 T3 cards move (30 name, 139
         number, 8 both), which combined with T4u's 70 gives 247, not this property's old
         217.
+
+        A card already bound moves only when the press changes what it draws: its row's facts
+        changed since the bind. That holds in every class the press rewrites, `settled` too.
         """
-        if not derives(self.cls):
+        if not (derives(self.cls) or self.cls == SETTLED):
             return False
         row = self.classification.row
         if row is None:
@@ -500,6 +518,12 @@ class CardPlan:
         number_moves = not number_agrees(
             strategy, self.read_number, self.read_printed_total, row.number,
         )
+        if self.identity_source == IDENTITY_SKU:
+            new = self.classification
+            name_moves = name_moves and self.old_name != new.new_name
+            number_moves = number_moves and (self.old_number, self.old_printed_total) != (
+                new.new_number, new.new_printed_total,
+            )
         return name_moves or number_moves
 
 
@@ -687,8 +711,8 @@ APPROVED_BOUND_BY = ("answer", "group_answer", "correction", "confirm", "migrati
 class AuditFindings:
     """§4.3 point 2 and §5.5, the merged report's own two halves.
 
-    `identity_drift`/`sku_not_in_table`/`rarity_disagreement` are §4.3's three audit
-    failures. `name_half`/`number_half` are D242's replacement (§5.5): every
+    `identity_drift`/`sku_not_in_table`/`rarity_disagreement`/`game_mismatches` are §4.3's
+    audit failures. `name_half`/`number_half` are D242's replacement (§5.5): every
     SKU-bound card, `bound_by` not in `APPROVED_BOUND_BY`, whose READ still disputes the row it is bound to — a
     property that can change after the bind, when a newer export changes the row's own
     facts (§3.2's `sku_facts_changed`)."""
@@ -698,6 +722,7 @@ class AuditFindings:
     rarity_disagreement: List[Tuple[Tuple[str, str, str, str], List[str]]] = field(
         default_factory=list
     )
+    game_mismatches: List[Tuple[str, str]] = field(default_factory=list)  # (key, why)
     compared: int = 0  # cards whose identity was checked against their SKU row
     name_half: List[str] = field(default_factory=list)
     number_half: List[str] = field(default_factory=list)
@@ -720,13 +745,14 @@ def drifted(card: Card, row: SkuRow) -> bool:
 
 
 def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str]) -> AuditFindings:
-    """§4.3's three checks, over the CURRENT store (whatever bindings already exist —
+    """§4.3's checks, over the CURRENT store (whatever bindings already exist —
     zero, on a store lane 2 has not yet written to)."""
     identity_drift: List[Tuple[str, str]] = []
     sku_not_in_table: List[Tuple[str, str]] = []
     name_half: List[str] = []
     number_half: List[str] = []
     held_on_read: List[Tuple[str, str]] = []
+    mismatched: List[Tuple[str, str]] = []
     compared = 0
     for card in cards:
         if not card.sku:
@@ -738,6 +764,9 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
         if row is None:
             sku_not_in_table.append((card.key, str(card.sku)))
             continue
+        why = game_mismatch(card.game or games_module.DEFAULT_GAME, row)
+        if why:
+            mismatched.append((card.key, f"SKU {card.sku} is {why}"))
         if getattr(card, "identity_source", None) != IDENTITY_SKU:
             continue
         strategy = games_module.get(card.game or games_module.DEFAULT_GAME)["join_key"]
@@ -766,6 +795,7 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
         name_half=name_half,
         number_half=number_half,
         held_on_read=held_on_read,
+        game_mismatches=mismatched,
         compared=compared,
     )
 
