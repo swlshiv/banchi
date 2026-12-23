@@ -770,10 +770,12 @@ def check_sweep_bad_session_card_spares_the_chunk(checks: Checks) -> None:
     checks.note("")
     checks.note("SWEEP BAD SESSION CARD — a card already in the run goes bad: a good chunk of one is not set aside")
     with isolated_home():
-        earlier = fa._shoot(fa.ARTICUNO)
+        # A card in Review has no SKU, so every later join of its run walks its claim again.
+        earlier = fa._shoot(fa.DUNSPARCE)
         fa._seed_export()
-        _worker_until_done({earlier: fa.ARTICUNO}, runs=1)
-        checks.equal(Store().read().inventory.cards[earlier].state, master.IDENTIFIED, "(precondition) the run holds a card")
+        _worker_until_done({earlier: fa.DUNSPARCE}, runs=1)
+        held = Store().read().inventory.cards[earlier]
+        checks.equal((held.state, held.sku), (master.IDENTIFIED, None), "(precondition) the run holds a card with no SKU")
         _bad_claim(earlier)
         good = fa._shoot(fa.ARTICUNO)
         _worker_until_done({good: fa.ARTICUNO}, runs=1)
