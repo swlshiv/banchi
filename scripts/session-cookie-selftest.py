@@ -11,11 +11,11 @@ The S cases (the Session button's route) send real HTTP requests to the capture 
 loopback port. They import no route module, so a route that is not there fails an assert, never an import.
   a1  two signed-in Chrome profiles stop the command until --profile names one
   a2  the list of profiles names only the signed-in ones
-  a3  --profile takes a display name in any case and writes that profile's own ticket
+  a3  --profile takes a display name in any case and writes that profile's own ticket; a space at the end of a value Chrome gives is removed
   a4  a Chrome folder this terminal cannot read is chrome_unreadable, not no_chrome; a missing folder still says no_chrome
-  a5  a profile folder or its Network folder at mode 0, or a Chrome folder that lists but cannot be searched, is chrome_unreadable
+  a5  a profile folder or its Network folder at mode 0, or a Chrome folder that lists but cannot be searched, is chrome_unreadable, on Python 3.14 too
   a6  a Cookies file at mode 0 in a listed profile is chrome_unreadable; a readable file that is not a database stays chrome_db_unreadable
-  b1  the write replaces the one line in place and keeps every other byte (CRLF, comments, no final newline)
+  b1  the write replaces the one line in place and keeps every other byte (CRLF, comments, no final newline); a temporary copy of .env that cannot be removed is named by its path, never its content
   b2  the key is never written twice
   b3  the file keeps its mode
   b4  a second run changes no byte
@@ -43,12 +43,12 @@ loopback port. They import no route module, so a route that is not there fails a
   F5  with two cookie lines, the last one is the one written, and the parser returns its value
   F6  a host that only starts with tcgplayer.com (tcgplayer.com.evil.example) is left out
   F7  _Quiet replaces every cookie value and the header in what it prints
-  F8a --clipboard writes the clipboard's header and never reads Chrome first
+  F8a --clipboard writes the clipboard's header and never reads Chrome first; with --profile it is refused
   F8b a real environment variable of the same name is warned about
   F8c a second cookie line in .env is noted, by count
   F8d a symlinked .env is written through, and the link is kept
   F8e a cookie name set twice in Chrome keeps the one set for the whole domain
-  F9  a Latin-1 byte in .env does not stop the write, holders or is_shadowed
+  F9  a Latin-1 byte in .env does not stop the write, holders, is_shadowed or the app's read of the new value
   F12 two profiles with one display name refuse with exit 2 and list both
   F14 Ctrl-C during session prints "interrupted." and no batch-ids line
   H1  a 200 HTML page from the order host is unclear: the cookie is written and the line says not verified live
@@ -328,7 +328,10 @@ def session(ctx: Ctx, *args: str) -> Tuple[int, str]:
     """`banchi session ARGS` with its output captured: (exit code, output)."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-        code = ctx.entry.main(["session", *args])
+        try:
+            code = ctx.entry.main(["session", *args])
+        except SystemExit as stopped:  # argparse's own refusal of a flag
+            code = stopped.code
     return code, out.getvalue()
 
 
@@ -350,7 +353,7 @@ def raised_code(call: Callable[[], object]) -> Tuple[str, str]:
 
 def written_header(ctx: Ctx) -> str:
     """The value on the `TCGPLAYER_STORE_COOKIE=` line of `.env`, read here without the product's parser."""
-    for line in ctx.env.read_text("utf-8").splitlines():
+    for line in ctx.env.read_bytes().decode("utf-8", "surrogateescape").splitlines():
         if line.startswith(COOKIE + "="):
             return line[len(COOKIE) + 1:]
     return ""
@@ -458,6 +461,23 @@ def profile_flag_picks_by_name() -> None:
             "--profile writes that profile's own ticket, not another profile's",
             "",
         )
+    spaced = (
+        "Profile 8",
+        "Spaced",
+        [
+            (".tcgplayer.com", TICKET, TICKET_VALUE + " ", "hashed", 365),
+            (".tcgplayer.com", "SessB", SESS_B + " ", None, 365),
+        ],
+    )
+    with fixture(profiles=(spaced,)) as ctx:
+        code, text = from_chrome(ctx)
+        ok(code == 0, "a sign-in with a space at the end of a value is written", f"exit {code}")
+        ok(
+            written_header(ctx) == f"{TICKET}={TICKET_VALUE}; SessB={SESS_B}",
+            "neither the decrypted value nor the clear one keeps its end space",
+            "",
+        )
+        ok(not leaks(text), "the run prints no cookie value", f"{len(leaks(text))} leaked")
 
 
 @case("a4")
@@ -521,14 +541,34 @@ def unreadable_profile_or_network_folder_is_chrome_unreadable() -> None:
         ("a profile's Network folder at mode 0", "Default/Network", 0, "Default/Network/Cookies"),
         ("the Chrome folder listed but not searched", "", 0o444, "Default"),
     )
-    for label, target, mode, probe in scenarios:
+    # Python 3.14's `Path.is_dir` and `Path.is_file` answer False for a path the Mac refuses to
+    # open, where 3.12 (the pinned one) raises. Each scenario runs under both.
+    @contextlib.contextmanager
+    def python(version: str):
+        if version == "3.12":
+            yield
+            return
+        with mock.patch.object(Path, "is_dir", lambda path: os.path.isdir(path)), \
+                mock.patch.object(Path, "is_file", lambda path: os.path.isfile(path)):
+            yield
+
+    with fixture() as ctx, python("3.14"):
+        code, _message = raised_code(lambda: ctx.tcg_session.choose_profile(ctx.chrome, "person 1"))
+        ok(code == "returned", "on 3.14 a readable Chrome folder still gives the named profile", f"got {code}")
+    with fixture(profiles=()) as ctx, python("3.14"):
+        code, _message = raised_code(lambda: ctx.tcg_session.choose_profile(ctx.chrome))
+        ok(code == "no_chrome", "on 3.14 a Chrome folder that is missing still says no_chrome", f"got {code}")
+
+    for (label, target, mode, probe), version in ((s, v) for s in scenarios for v in ("3.12", "3.14")):
+        label = f"{label} (Python {version})"
         with fixture() as ctx:
             folder = ctx.chrome / target if target else ctx.chrome
             saved = stat.S_IMODE(os.stat(folder).st_mode)
             os.chmod(folder, mode)
             try:
                 ok(cannot_stat(ctx.chrome / probe), f"{label}: the probe path is out of reach for this run", "it could be stat'ed, so the case proves nothing")
-                code, _message = raised_code(lambda: ctx.tcg_session.choose_profile(ctx.chrome))
+                with python(version):
+                    code, _message = raised_code(lambda: ctx.tcg_session.choose_profile(ctx.chrome))
                 ok(code == "chrome_unreadable", f"{label} is chrome_unreadable", f"got {code}")
             finally:
                 os.chmod(folder, saved)
@@ -581,6 +621,38 @@ def replace_keeps_other_bytes() -> None:
             "every other line keeps its bytes (CRLF, comments, stray line, no final newline)",
             "",
         )
+    os_replace = os.replace
+    for removable in (False, True):
+        with fixture() as ctx:
+            before = ctx.env.read_bytes()
+            target = os.path.realpath(ctx.env)
+            saved = stat.S_IMODE(os.stat(ctx.run).st_mode)
+            def failing_replace(source, destination, *args, target=target, removable=removable, **kwargs):
+                if os.path.realpath(destination) != target:
+                    return os_replace(source, destination, *args, **kwargs)
+                if not removable:
+                    os.chmod(ctx.run, 0o500)  # the folder now refuses the removal of the temporary copy
+                raise OSError("synthetic: the rename failed")
+
+            try:
+                with mock.patch.object(envfile.os, "replace", failing_replace):
+                    code, text = from_chrome(ctx, "--profile", "person 1")
+            finally:
+                os.chmod(ctx.run, saved)
+            left = list(ctx.run.glob(".env-*"))
+            ok(code != 0, "a write whose rename fails does not exit 0", f"exit {code}")
+            ok(ctx.env.read_bytes() == before, "the failed write leaves .env as it was", "")
+            if removable:
+                ok(not left and ".env-" not in text, "a temporary copy that was removed is not warned about (guard)", "")
+                continue
+            ok(len(left) == 1, "the temporary copy could not be removed and is still there", f"{len(left)} left")
+            ok(
+                bool(left) and os.path.realpath(left[0]) in text,
+                "the output names the leftover temporary copy by its full path",
+                "",
+            )
+            content = [part for part in ("bar baz", "# top comment", "STRAY") if part in text]
+            ok(not content and not leaks(text), "the output shows nothing the copy holds", f"{len(content) + len(leaks(text))} found")
 
 
 @case("b2")
@@ -967,6 +1039,14 @@ def clipboard_flag_writes_the_clipboard_header() -> None:
             "the written header is the clipboard's, not Chrome's",
             "",
         )
+    with fixture() as ctx:
+        ctx.clipboard = f"{TICKET}={WORK_VALUE}; SessB={SESS_B}"
+        before = ctx.env.read_bytes()
+        code, text = from_chrome(ctx, "--clipboard", "--profile", "shop")
+        ok(code == 2, "--clipboard with --profile is refused with exit 2", f"exit {code}")
+        ok("--clipboard" in text and "--profile" in text, "the refusal names both flags", "")
+        ok(ctx.clipboard_reads == 0 and not ctx.seen, "the refused pair reads no clipboard and asks no host", f"{ctx.clipboard_reads} read(s), {len(ctx.seen)} call(s)")
+        ok(ctx.env.read_bytes() == before, "the refused pair writes nothing", "")
 
 
 @case("F8b")
@@ -1036,6 +1116,17 @@ def latin1_byte_in_env_does_not_stop_the_reads() -> None:
             ok(False, "holders and is_shadowed answer without raising", type(caught).__name__)
         else:
             ok(count == 1 and shadowed is False, "holders counts one line and is_shadowed is False", f"{count}, {shadowed}")
+        header = written_header(ctx)
+        envfile._loaded = False  # a new process, which reads the file that holds the byte
+        envfile._from_file.clear()
+        os.environ.pop(COOKIE, None)
+        os.environ.pop(envfile.FROM_FILE_ENV, None)
+        try:
+            read = (envfile.get_live(COOKIE), envfile.get_live("LAST"))
+        except Exception as caught:
+            ok(False, "the app reads .env past a Latin-1 byte", type(caught).__name__)
+        else:
+            ok(read == (header, "1") and header.startswith(TICKET), "the app reads .env past a Latin-1 byte", "")
 
 
 @case("F12")

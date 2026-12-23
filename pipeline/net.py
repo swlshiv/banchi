@@ -25,7 +25,8 @@ counts toward a degraded host nor is limited by it: a degraded host must never w
 or a recovery write.
 
 A LOGIN NEVER FOLLOWS A REDIRECT. With `follow_redirects=True`, a call that carries a Cookie or an
-Authorization header refuses a redirect to another host, and never sends the header on.
+Authorization header refuses a redirect to another host or to plain http (this machine excepted), and
+never sends the header on. `login_may_go` is the one answer to which URL a login may go to.
 
 Stdlib only. `pipeline/` imports nothing outside itself.
 """
@@ -60,6 +61,9 @@ OFFLINE_WAIT_SECONDS = 12.0
 # Lost calls in a row to one host before it is degraded to one attempt per call.
 PAUSE_AFTER_FAILURES = 3
 
+# The names of this machine: the only hosts a login header may reach over plain http.
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+
 # Each host's lost calls in a row, keyed by `urlsplit(url).netloc`: `(count, answered, until)`.
 # `answered` is True once a lost call in the run got an HTTP answer. `until` is the `_monotonic()`
 # time a `Retry-After` on the last lost call asks a caller to wait for, or None. One lock guards it
@@ -87,13 +91,22 @@ class Dropped(NetError):
     ends here may have been done."""
 
 
+def login_may_go(url: str) -> bool:
+    """Whether a Cookie or an Authorization header may be sent to `url`: over https, or over http to
+    this machine."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS)
+
+
 class _NoLoginRedirect(urllib.request.HTTPRedirectHandler):
     """Follow a redirect, but refuse one that would carry a Cookie or Authorization header to
-    another host: urllib copies every request header to the redirected request."""
+    another host or in clear text: urllib copies every request header to the redirected request."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
         if urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
             raise NetError("A login header would follow a redirect to another host.")
+        if not login_may_go(newurl):
+            raise NetError("A login header would follow a redirect to plain http.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -204,8 +217,8 @@ def open(  # noqa: A001 - the module's one verb; callers say `net.open`
     module header for a degraded host and for a write).
 
     `follow_redirects=False` hands a 3xx back with its `Location`, and never re-sends a Cookie to a
-    redirect. `follow_redirects=True` refuses a redirect to another host when the call carries a
-    Cookie or Authorization header. `max_bytes` reads at most that many bytes plus one, so a caller can tell a body was cut.
+    redirect. `follow_redirects=True` refuses a redirect to another host, or to plain http, when the
+    call carries a Cookie or Authorization header. `max_bytes` reads at most that many bytes plus one, so a caller can tell a body was cut.
     `on_chunk(block, headers)` receives a 2xx body in 1 MiB blocks instead of returning it, for a file
     too large to hold; a retry happens only before the first block.
 
