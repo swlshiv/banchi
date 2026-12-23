@@ -209,12 +209,14 @@ included.
   `./banchi` and the harness all omit it, so requiring it would break every command-line path.
 - An unknown origin is told `GET, HEAD, OPTIONS` only. Its preflight for a write fails in the
   browser, and the request never leaves. `fetch` then rejects with a bare `TypeError`.
-  `app/src/server.ts` probes `GET /status` on that path and raises `origin_blocked`, which
-  names the address as the thing refused. It never reports `unreachable` for a running server.
+  `app/src/server.ts` probes `GET /status` on that path and raises `origin_blocked`. It never
+  reports `unreachable` for a running server. A dropped connection looks the same to the page,
+  so the sentence for a write names both causes and asks for a check before another try.
 - The defaults are this checkout's own dev origin, `http://localhost:<dev port>` and
   `http://127.0.0.1:<dev port>` (D43). `BANCHI_ALLOWED_ORIGINS` extends them and never
   replaces them. Entries are comma- or whitespace-separated, lowercased, without a trailing
-  slash. A port is never defaulted in. Comparison is by exact string, so `*` refuses
+  slash. A dot at the end of the host is dropped, from an entry and from a request's `Origin`
+  alike. A port is never defaulted in. Comparison is by exact string, so `*` refuses
   everything and does not open the gate. T7 asserts this.
 - `BANCHI_LAN_NAME` (D138) names the owner's DNS name for this Mac. `scripts/serve.py` reads
   it through `envfile`, so it belongs in `.env` and not in a shell profile. It composes

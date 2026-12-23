@@ -40,8 +40,10 @@ import {
   undoRetire,
   undoStandDown,
   failureTone,
+  noAnswerFailure,
   refusalToast,
   cardAim,
+  unconfirmedWrite,
 } from './server'
 import {
   Button,
@@ -3067,7 +3069,14 @@ function QueueRefresh({
           onWrote()
         }
       } catch (err) {
-        setFailure(describeFailure(err))
+        /* A preview writes nothing. A re-check that got no answer may have written. */
+        setFailure(
+          write
+            ? noAnswerFailure(err, () =>
+                unconfirmedWrite('re-check', 'Reload the page to see which cards left the queue before you press it again.'),
+              )
+            : describeFailure(err),
+        )
       } finally {
         setBusy(false)
       }
@@ -3171,10 +3180,9 @@ function QueueRefresh({
         ) : null}
 
         {failure === null ? null : (
-          /* The TITLE carries the reassurance, not the body. `describeFailure`'s own
-             messages already end with one — `origin_blocked`'s says "Nothing was saved" —
-             and appending a second read as two different claims about one refusal. */
-          <Notice tone={failureTone(failure)} title="The re-check did not run, and nothing was written" code={failure.code}>
+          /* The TITLE says whether anything was written, and the body does not say it again. A
+             re-check that got no answer brings its own title (`noAnswerFailure`). */
+          <Notice tone={failureTone(failure)} title={failure.title ?? 'The re-check did not run, and nothing was written'} code={failure.code}>
             {failure.message}
           </Notice>
         )}

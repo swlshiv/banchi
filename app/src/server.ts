@@ -272,10 +272,10 @@ export class ServerError extends Error {
    *  on; messages are worth showing.
    *
    *  `origin_blocked` is the newest and the only one that is a CLAIM ABOUT THE SERVER rather
-   *  than about this client: it is raised when a request was refused by the browser before it
-   *  was sent, AND a plain read still answers — so the server is up and this page's address
-   *  is what it will not accept. It was `unreachable` until 2026-09-06, which sent the
-   *  operator to restart a server that was running. */
+   *  than about this client: it is raised when a request got no answer AND a plain read still
+   *  answers, so the server is up. Either the browser refused to send it because of this page's
+   *  address, or its connection dropped, and the page cannot tell which. It was `unreachable`
+   *  until 2026-09-06, which sent the operator to restart a server that was running. */
   readonly code: string
 
   /** The HTTP status, or 0 when no response arrived at all. Zero rather than a plausible
@@ -1002,7 +1002,7 @@ export function writeMark(): number | null {
 function request(path: string, init?: RequestInit, reads = false): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
-  if (method !== 'GET' && reads) return send(path, init)
+  if (method !== 'GET' && reads) return send(path, init, true)
   if (method !== 'GET') {
     const ended = () => {
       writeGen += 1
@@ -1035,7 +1035,7 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
   return open.promise
 }
 
-async function send(path: string, init?: RequestInit): Promise<unknown> {
+async function send(path: string, init?: RequestInit, reads = false): Promise<unknown> {
   /* THE ONE SEAM. Every client function in this module funnels through here, so this branch
    * is the whole of what makes a published demo possible — no screen, no hook and no kit
    * component knows which of the two it is talking to. Folded away entirely when DEMO is
@@ -1085,8 +1085,9 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
      * is a SIMPLE request and exempt from preflight, and it is the one read answered
      * `Access-Control-Allow-Origin: *` to every origin (D43). It therefore answers whenever the
      * server is up AT ALL — including from an origin that may not write. An answer here means the
-     * server is alive and it is this ADDRESS that is being refused. A read can also land here
-     * when its connection dropped, so a read's sentence does not say the address is refused.
+     * server is alive, and no more: the request was refused for this address, or its connection
+     * dropped. So a read's sentence does not say the address is refused, and a write's sentence
+     * never says that nothing was saved, since a dropped write may have committed.
      *
      * The distinction is worth a round trip on a path that has already failed, because the
      * two remedies point at different places. `unreachable` sends the operator to start a
@@ -1096,14 +1097,15 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
     const answering = await serverAnswersReads()
     if (answering) {
       noteReachable(true)
-      const read = (init?.method ?? 'GET') === 'GET'
+      const read = reads || (init?.method ?? 'GET') === 'GET'
       throw new ServerError(
         'origin_blocked',
         read
           ? 'The server is running, but this page could not read from it. Try again. ' +
               'If it happens again, open the app at the address the Mac shows.'
-          : 'The server is running, but it will not accept changes from this address. Nothing was saved. ' +
-              'Open the app at the address the Mac shows.',
+          : 'The server is running, but either it will not accept changes from this address or the connection ' +
+              'dropped. If it dropped, the change may be saved, so check before you try again. ' +
+              'If it keeps happening, open the app at the address the Mac shows.',
         0,
       )
     }

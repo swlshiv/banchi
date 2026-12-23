@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { describeFailure, rescueRun, type Failure, failureTone } from './server'
+import { describeFailure, noAnswerFailure, rescueRun, type Failure, failureTone, unconfirmedWrite } from './server'
 import type { RescueResult } from './types'
 import { Button, Notice, Sheet, Stat } from './kit'
 import { boxTitle } from './kit/data'
@@ -68,7 +68,14 @@ export function RunRescue({
           })
         }
       } catch (err) {
-        setFailure(describeFailure(err))
+        /* A preview writes nothing. A rebind that got no answer may have written. */
+        setFailure(
+          write
+            ? noAnswerFailure(err, () =>
+                unconfirmedWrite('rebind', 'Close this and open it again to see whether these cards were rebound.'),
+              )
+            : describeFailure(err),
+        )
       } finally {
         setBusy(false)
       }
@@ -126,7 +133,7 @@ export function RunRescue({
           )}
 
           {failure === null ? null : (
-            <Notice tone={failureTone(failure)} title="The rebind did not run, and nothing was written" code={failure.code}>
+            <Notice tone={failureTone(failure)} title={failure.title ?? 'The rebind did not run, and nothing was written'} code={failure.code}>
               {failure.message}
             </Notice>
           )}
