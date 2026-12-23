@@ -27,6 +27,7 @@ import {
   getGames,
   getMatchSweep,
   getStatus,
+  gotNoAnswer,
   newCaptureId,
   setMatchSweep,
   noAnswerToast,
@@ -247,7 +248,7 @@ function wayOut(way: WayOut, held: number): string {
   const one = held === 1
   return (
     `Retry saving cannot send ${one ? 'this photo' : 'these photos'}. ${way.check ?? ''}${way.open ?? 'Reload the page'}. ` +
-    `That drops ${one ? 'the photo' : `all ${held} photos`}. Then ${way.fix ?? ''}capture the same ` +
+    `That drops ${one ? 'the photo' : held === 2 ? 'both photos' : `all ${held} photos`}. Then ${way.fix ?? ''}capture the same ` +
     `${one ? 'card' : `${held} cards`} again${one ? '' : ', in the order they were taken'}.`
   )
 }
@@ -722,7 +723,7 @@ type Aim = { div: string | null; token: string | undefined }
 
 /** A save refused to send because an earlier save failed: that card is held, in order, for Retry saving. */
 class SaveHeld extends Error {}
-/** A card pressed behind an S that then wrote nothing: sent, it would file in front of the divider. */
+/** A card pressed behind an S that did not confirm its divider: sent, it could file in front of it. */
 class SectionDropped extends Error {}
 /** The box and section a card was aimed at when it was pressed: what a later refusal is about, whatever
  *  is on screen by then. */
@@ -1684,6 +1685,10 @@ export function CaptureScreen() {
       /** The empty last section a box change took out, and the box it was in (D10).
        *  `back` is true only where `S` there would put it back. */
       removed?: { section: number; box: string; back: boolean }
+      /** No section was started, for a card ahead of it: `held` unsaved, `lost` not recorded, `retaken`
+       *  photographed again by a section stop's answer. Its sentence is written at render, from what is
+       *  true then. */
+      cardAhead?: 'held' | 'lost' | 'retaken'
     }) | null
   >(null)
   const [sectionBusy, setSectionBusy] = useState(false)
@@ -1860,7 +1865,8 @@ export function CaptureScreen() {
   const refuseWhileSaving = useCallback(
     (writes = true) => {
       const refuse = (text: string) => {
-        setUndoNote({ done: false, text, code: null, position: null, did: 0, want: 1 })
+        // `want: 0` draws no "Undid 0 of 1": nothing was tried.
+        setUndoNote({ done: false, text, code: null, position: null, did: 0, want: 0 })
         return true
       }
       if (photoHeld())
@@ -2258,6 +2264,30 @@ export function CaptureScreen() {
    *  which would put a manual pick back to whatever this box's stored entry says the moment a
    *  divider or an on-hand patch touches `boxRecords`. `resolvedFor` is the box this effect has
    *  already answered for, `null` counting as its own box needing no resolution. */
+  /* A pick the server's last answer named, while the box list on screen is older than that answer. Judged
+   * against the older list it would read as gone, and the older token would be refused. `behind` is the
+   * token the list held when the answer came. */
+  const aheadRef = useRef<{ box: number; div: string; token: string; behind: string | undefined } | null>(null)
+  const recordsRef = useRef(boxRecords)
+  recordsRef.current = boxRecords
+  const notePickAhead = useCallback((forBox: number, div: string, token: string) => {
+    const behind = recordsRef.current.find((record) => record.box === forBox)?.layout_token
+    aheadRef.current = { box: forBox, div, token, behind }
+  }, [])
+  /** That pick, for the box on screen, until the list shows it under its own token. A list under any
+   *  other token is a later layout, and the pick is judged against it as usual. */
+  const pickAhead = useCallback(() => {
+    const ahead = aheadRef.current
+    if (ahead === null || ahead.box !== box) return null
+    if (layoutToken === ahead.token && sectionsDetail.some((span) => span.div === ahead.div)) return null
+    return layoutToken === ahead.behind || layoutToken === ahead.token ? ahead : null
+  }, [box, layoutToken, sectionsDetail])
+  useLayoutEffect(() => {
+    const ahead = aheadRef.current
+    if (ahead !== null && ahead.box === box && layoutToken === ahead.token && sectionsDetail.some((span) => span.div === ahead.div))
+      aheadRef.current = null
+  }, [box, layoutToken, sectionsDetail])
+
   /** A STORED PICK'S OWN VERDICT — fresh-and-known, expired, or gone — shared by the restore
    *  effect below and by `doCapture`'s live check (the Opus review's finding 5: "check
    *  expiry on a live page too, not only on restore"). A `token` on the stored entry must
@@ -2323,7 +2353,7 @@ export function CaptureScreen() {
   /** A pick that went away under a live screen takes no photo: the pick falls back to the last section and
    *  the Section row says so (D300, a gone pick keeps its note). True when this press or fire found one. */
   const dropGonePick = useCallback((): boolean => {
-    if (box === null || selectedDiv === null) return false
+    if (box === null || selectedDiv === null || pickAhead() !== null) return false
     const key = sectionPickKey(box, boxBid)
     const stored = storedSectionPicks()[key]
     if (stored !== undefined && pickVerdict(stored, sectionsDetail, layoutToken) === 'fresh') return false
@@ -2331,19 +2361,21 @@ export function CaptureScreen() {
     setSelectedDiv(null)
     setSectionPickNote(STALE_PICK_NOTE.gone)
     return true
-  }, [box, boxBid, layoutToken, pickVerdict, sectionPickKey, sectionsDetail, selectedDiv])
+  }, [box, boxBid, layoutToken, pickAhead, pickVerdict, sectionPickKey, sectionsDetail, selectedDiv])
 
   /** Where a card or divider pressed now is aimed. Before the box list answers, no pick is on screen
    *  yet, so the stored one is sent and the server judges it (an expired one stopped above). Once it has
    *  answered, the screen's pick is the only one sent. */
   const aimNow = useCallback((): Aim => {
+    const ahead = pickAhead()
+    if (ahead !== null) return { div: ahead.div, token: ahead.token }
     if (box !== null && selectedDiv === null && restoredFor !== box) {
       const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
       // The pick's own token where it has one: a box re-spaced since then refuses it.
       if (stored !== undefined) return { div: stored.div, token: stored.token ?? layoutToken }
     }
     return { div: selectedDiv, token: layoutToken }
-  }, [box, boxBid, layoutToken, restoredFor, sectionPickKey, selectedDiv])
+  }, [box, boxBid, layoutToken, pickAhead, restoredFor, sectionPickKey, selectedDiv])
 
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
   useEffect(() => {
@@ -2368,7 +2400,7 @@ export function CaptureScreen() {
       return
     }
     const verdict = pickVerdict(stored, sectionsDetail, layoutToken)
-    if (verdict === 'fresh') {
+    if (verdict === 'fresh' || (verdict === 'gone' && pickAhead()?.div === stored.div)) {
       setSelectedDiv(stored.div)
       return
     }
@@ -2382,7 +2414,7 @@ export function CaptureScreen() {
     forgetSectionPick(key)
     setSelectedDiv(null)
     setSectionPickNote(STALE_PICK_NOTE[verdict])
-  }, [box, boxBid, boxesSeen, haltOnExpiredPick, layoutToken, pickVerdict, sectionPickKey, sectionsDetail])
+  }, [box, boxBid, boxesSeen, haltOnExpiredPick, layoutToken, pickAhead, pickVerdict, sectionPickKey, sectionsDetail])
 
   /** WHICH SECTION THE PICK NAMES, RIGHT NOW — `null` (the default) resolves to the last
    *  section for every read below, so a screen that has never picked anything still draws a
@@ -2424,6 +2456,7 @@ export function CaptureScreen() {
     (div: string | null, token?: string | null, answering = false) => {
       // The section stop's answer is allowed while a photo is held: it re-aims that photo.
       if (!answering && refuseWhileSaving(false)) return
+      aheadRef.current = null
       setSelectedDiv(div)
       setSectionPickNote(null)
       if (box === null) return
@@ -2701,6 +2734,7 @@ export function CaptureScreen() {
       else if (stored !== undefined && stored.token === (left.layout_token ?? null))
         rememberSectionPick(key, { ...stored, token: record.layout_token ?? null })
       // Back on that box before the answer: the pick on screen may still name what went.
+      if (aheadRef.current?.box === left.box) aheadRef.current = null
       if (boxNowRef.current === left.box) setSelectedDiv((pick) => (pick === div ? null : pick))
       // A later box change took the operator elsewhere: this note is not about that box.
       if (boxChangesRef.current !== change) return
@@ -3509,6 +3543,7 @@ export function CaptureScreen() {
       // THE STORED PICK REVERTS NOW — whatever the operator answers, a stale localStorage
       // entry must not survive to mislead the NEXT restore.
       forgetSectionPick(sectionPickKey(about.box, about.bid))
+      if (aheadRef.current?.box === about.box) aheadRef.current = null
       // The pick on screen is that box's only while that box is on screen.
       if (boxNowRef.current === about.box) {
         setSelectedDiv(null)
@@ -3559,6 +3594,8 @@ export function CaptureScreen() {
   /* The dispenser's `photoTaken`, set once `useDealer` runs below `doCapture`. It runs the save
    * at once and, while dealing, retries it once from the same bytes. */
   const photoTakenRef = useRef<(save: () => Promise<unknown>) => Promise<unknown>>((save) => save())
+  /* The dispenser's `photosSaved`, for `retrySaving`, which is built above `useDealer`. */
+  const photosSavedRef = useRef<() => void>(() => {})
   /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
   const mayPhotographRef = useRef<() => boolean>(() => true)
@@ -3767,18 +3804,24 @@ export function CaptureScreen() {
         // whole record rather than patching one field of a now-untrustworthy one.
         if (card.layout_token !== undefined && card.layout_token !== null && card.layout_token !== aim.token) {
           rekeyRef.current = { box: card.box, div: card.section_div ?? null, token: card.layout_token }
-          if (onScreen) setSelectedDiv(card.section_div ?? null)
-          if (card.section_div != null) {
-            // A new key for an expired pick does not make it fresh (D300): the next press still stops.
-            const held = storedSectionPicks()[sectionPickKey(card.box, boxBid)]
-            const expired = held !== undefined && Date.now() - held.at > GAP_MINUTES * 60_000
-            rememberSectionPick(sectionPickKey(card.box, boxBid), {
-              div: card.section_div,
-              at: expired ? held.at : Date.now(),
-              token: card.layout_token,
-            })
-          } else {
-            forgetSectionPick(sectionPickKey(card.box, boxBid))
+          // With no section and no token sent, the token was only learned: no pick was made, so none is stored.
+          const learned = aim.div === null && aim.token === undefined
+          if (!learned) {
+            if (onScreen) setSelectedDiv(card.section_div ?? null)
+            if (card.section_div != null) {
+              // A new key for an expired pick does not make it fresh (D300): the next press still stops.
+              const held = storedSectionPicks()[sectionPickKey(card.box, boxBid)]
+              const expired = held !== undefined && Date.now() - held.at > GAP_MINUTES * 60_000
+              rememberSectionPick(sectionPickKey(card.box, boxBid), {
+                div: card.section_div,
+                at: expired ? held.at : Date.now(),
+                token: card.layout_token,
+              })
+              notePickAhead(card.box, card.section_div, card.layout_token)
+            } else {
+              forgetSectionPick(sectionPickKey(card.box, boxBid))
+              aheadRef.current = null
+            }
           }
           void getBoxes()
             .then((answer) => {
@@ -3908,6 +3951,7 @@ export function CaptureScreen() {
     pickedSection,
     haltIfPickExpired,
     dropGonePick,
+    notePickAhead,
     cardNotRecorded,
     product,
     rarityClaim,
@@ -3951,7 +3995,10 @@ export function CaptureScreen() {
     savesOut.current -= 1
     retryingRef.current = false
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
-    if (ok) setHalt((prev) => (prev?.where === 'server' ? null : prev))
+    if (ok) {
+      setHalt((prev) => (prev?.where === 'server' ? null : prev))
+      photosSavedRef.current()
+    }
   }, [haltOnFailure, showHeld])
 
   const undoBack = useCallback(
@@ -4133,6 +4180,7 @@ export function CaptureScreen() {
           const spans = record.sections_detail ?? []
           const stillThere = target.priorDiv === null || spans.some((span) => span.div === target.priorDiv)
           const restored = stillThere ? target.priorDiv : null
+          aheadRef.current = null
           setSelectedDiv(restored)
           setSectionPickNote(null)
           if (restored === null) forgetSectionPick(sectionPickKey(target.box, boxBid))
@@ -4297,15 +4345,7 @@ export function CaptureScreen() {
         // the divider already, so the screen says that no section was started.
         if (photoHeld() || waiting.failed) {
           waiting.dropped = true
-          setSectionNote({
-            done: false,
-            place: null,
-            renumbered: null,
-            code: null,
-            text: photoHeld()
-              ? 'No section was started: a card before it is not saved. Press Retry saving, then press S again.'
-              : 'No section was started: a card before it was not recorded. Capture that card, then press S again.',
-          })
+          setSectionNote({ done: false, place: null, renumbered: null, code: null, text: '', cardAhead: photoHeld() ? 'held' : 'lost' })
           return null
         }
         // A card ahead can re-key the box; its answer says where the pick is now.
@@ -4387,6 +4427,8 @@ export function CaptureScreen() {
           if (boxNowRef.current === box) pickSection(newDiv, record.layout_token)
           else if (newDiv !== null)
             rememberSectionPick(sectionPickKey(box, boxBid), { div: newDiv, at: Date.now(), token: record.layout_token ?? null })
+          // The next press can run before this answer is drawn.
+          if (newDiv !== null && record.layout_token != null) notePickAhead(box, newDiv, record.layout_token)
         }
         // UN-15: which divider `U` takes back out, and when it went in — its OWN key, never
         // the box's last one: an S in the middle puts its divider somewhere past the front,
@@ -4408,6 +4450,12 @@ export function CaptureScreen() {
         // sentence naming the section. The server stays the judge, so a stale client count
         // can never block a good press. Every other refusal keeps the server's own words.
         const empty = err instanceof ServerError && err.code === 'section_empty'
+        /* No divider is confirmed, so a card pressed behind this S is not sent: it would file in front of the
+         * divider the hand has placed. An empty section takes the card anyway, and a refused section refuses
+         * the card too, which raises its stop. */
+        if (!empty && !isSectionRefusal(err)) waiting.dropped = true
+        const dropsCard = waiting.dropped && pressRef.current > waiting.upTo
+        const unconfirmed = dropsCard && gotNoAnswer(err)
         setSectionNote({
           done: false,
           place: null,
@@ -4418,7 +4466,14 @@ export function CaptureScreen() {
                 text: `${priorPicked === null && priorLast === null ? 'This section' : `Section ${(priorPicked ?? priorLast)!.section}`} is still empty. Capture a card first.`,
                 code: null,
               }
-            : describe(err)),
+            : unconfirmed
+              ? {
+                  text: 'The store did not confirm the new section, so the next card was not saved. Reload the page to check the sections, then capture that card.',
+                  code: null,
+                }
+              : dropsCard
+                ? { ...describe(err), text: `${describe(err).text} The next card was not saved. Press S, then capture that card.` }
+                : describe(err)),
         })
         return null
       } finally {
@@ -4430,7 +4485,7 @@ export function CaptureScreen() {
     })()
     sectionInFlightRef.current = run
     await run
-  }, [aimNow, box, boxBid, haltIfPickExpired, lastSection, photoHeld, pickSection, pickedSection, refreshShotLabels, sectionPickKey, setPendingDivider])
+  }, [aimNow, box, boxBid, haltIfPickExpired, lastSection, notePickAhead, photoHeld, pickSection, pickedSection, refreshShotLabels, sectionPickKey, setPendingDivider])
 
   /* The seam, with both implementations behind it now. The key trigger is Gate B's; the
    * motion trigger is Gate C's, and the screen still does not know which one is armed —
@@ -4611,7 +4666,17 @@ export function CaptureScreen() {
         .forEach((held) => Object.assign(held.aim, { div, token }))
     }
     // The pick on screen checks the LIVE box: a switch while the stop is up must not take another box's answer.
+    // That box's answer is stored for it, and shows when it is on screen again.
     if (box === halt.box && boxBid === halt.bid) pickSection(div, undefined, true)
+    else {
+      const key = sectionPickKey(halt.box, halt.bid)
+      const token = boxRecords.find((record) => record.box === halt.box)?.layout_token ?? null
+      if (aheadRef.current?.box === halt.box) aheadRef.current = null
+      if (div === null) forgetSectionPick(key)
+      else rememberSectionPick(key, { div, at: Date.now(), token })
+    }
+    // A card the stop takes again needs no second capture, so the S note stops asking for one.
+    if (again) setSectionNote((note) => (note?.cardAhead === 'lost' ? { ...note, cardAhead: 'retaken' } : note))
     setHalt(null)
     setSwallowed((prev) => ({ ...prev, halted: 0 }))
     void loadStatus()
@@ -4631,6 +4696,9 @@ export function CaptureScreen() {
       haltRef.current?.querySelector<HTMLButtonElement>('.capture-resume-go')?.focus({ preventScroll: true })
   }, [lostHalt, camera.ready])
 
+  /* Why the oldest held photo cannot be sent, where it cannot. Read off the photo, so it outlasts Resume. */
+  const way = haltCodeInfoOf(heldView[0]?.code)?.stuck ?? null
+
   /* An S still out leaves too: `U` learns of its divider only from the answer. */
   useLeaveWarning(
     photoOut || heldView.length > 0 || sectionBusy,
@@ -4639,8 +4707,12 @@ export function CaptureScreen() {
         ? 'A photo is still saving. Stay a moment until it is saved.'
         : 'A new section is still saving. Stay a moment until it is saved.'
       : heldView.length === 1
-        ? 'A photo is not confirmed saved. Stay and press Retry saving, or capture that same card again when you come back.'
-        : `${heldView.length} photos are not confirmed saved. Stay and press Retry saving, or capture the same ${heldView.length} cards again when you come back, in the order they were taken.`,
+        ? way === null
+          ? 'A photo is not confirmed saved. Stay and press Retry saving, or capture that same card again when you come back.'
+          : 'A photo cannot be sent, and leaving drops it. Capture that same card again when you come back.'
+        : way === null
+          ? `${heldView.length} photos are not confirmed saved. Stay and press Retry saving, or capture the same ${heldView.length} cards again when you come back, in the order they were taken.`
+          : `${heldView.length} photos cannot be sent, and leaving drops them. Capture the same ${heldView.length} cards again when you come back, in the order they were taken.`,
   )
 
   const lastKey = shots.length === 0 ? null : shots[shots.length - 1]?.card.key
@@ -4878,12 +4950,11 @@ export function CaptureScreen() {
     armed: motionArmed,
   })
   photoTakenRef.current = dealer.photoTaken
+  photosSavedRef.current = dealer.photosSaved
   mayPhotographRef.current = dealer.mayPhotograph
   dealingRef.current = dealer.state === 'dealing'
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
-  /* Why the oldest held photo cannot be sent, where it cannot. Read off the photo, so it outlasts Resume. */
-  const way = haltCodeInfoOf(heldView[0]?.code)?.stuck ?? null
   const stuckLine = way === null ? null : wayOut(way, heldView.length)
   useEffect(() => {
     setCaptureTick(0)
@@ -4933,7 +5004,7 @@ export function CaptureScreen() {
           : null
   /* One reason per blocker the Capture button already answers to: the same `blockers` list, never a copy. */
   const blockerWord: Record<string, string> = {
-    unsaved: 'Retry saving first',
+    unsaved: way === null ? 'Retry saving first' : 'A photo cannot be sent',
     halt: 'Resume captures first',
     camera: 'Open the camera first',
     'camera-fault': 'The camera is sending no frames',
@@ -4950,9 +5021,7 @@ export function CaptureScreen() {
         : blockers.length > 0
           ? // A failed save with no Resume button on screen: Retry saving is the way out.
             halt?.where === 'server' && photoHeld()
-            ? stuckLine === null
-              ? blockerWord.unsaved
-              : 'A photo cannot be sent'
+            ? blockerWord.unsaved
             : halt?.where === 'section' && blockers[0]?.key === 'halt'
               ? 'Choose a section first'
               : (blockerWord[blockers[0]?.key ?? ''] ?? 'Capture is blocked')
@@ -4989,6 +5058,25 @@ export function CaptureScreen() {
   const stopRetake = halt !== null && halt.where === 'section' && halt.retake === true
   const retakes = willRetake()
   const passed = swallowed.halted + (stopRetake && !retakes ? 1 : 0)
+  /* Which box a stop is about, named only when another box is on screen. */
+  const stopBox =
+    halt !== null && halt.where === 'section' && (halt.box !== box || halt.bid !== boxBid)
+      ? captureBoxLabel(halt.box, boxNameOf(halt.box))
+      : null
+  const cardAheadSaid =
+    sectionNote?.cardAhead === undefined
+      ? null
+      : sectionNote.cardAhead === 'retaken'
+        ? 'a card before it was not recorded at first. Press S again.'
+        : sectionNote.cardAhead === 'lost'
+          ? retakes
+            ? 'a card before it was not recorded. It is photographed again after you choose a section. Then press S.'
+            : 'a card before it was not recorded. Capture that card, then press S again.'
+          : heldView.length === 0
+            ? 'a card before it was not saved then. Press S again.'
+            : way === null
+              ? 'a card before it is not saved. Press Retry saving, then press S again.'
+              : 'a card before it cannot be sent. Read the notice above, then press S after that card.'
   const passedLine =
     passed > 0 ? (
       <p className="capture-halt-message capture-halt-count">
@@ -5394,10 +5482,10 @@ export function CaptureScreen() {
             <div className="capture-halt-text">
               <h2 className="capture-halt-title">
                 {halt.expired === true
-                  ? 'Captures stopped — your section pick expired.'
+                  ? `Captures stopped — your section pick${stopBox === null ? '' : ` for ${stopBox}`} expired.`
                   : halt.ordinal === null
-                  ? 'Captures stopped — that section is gone.'
-                  : `Captures stopped — section ${halt.ordinal}${halt.name === null ? '' : ` (${halt.name})`} changed after a re-space.`}
+                  ? `Captures stopped — that section${stopBox === null ? '' : ` of ${stopBox}`} is gone.`
+                  : `Captures stopped — section ${halt.ordinal}${halt.name === null ? '' : ` (${halt.name})`}${stopBox === null ? '' : ` of ${stopBox}`} changed after a re-space.`}
               </h2>
               <p className="capture-halt-message">
                 {halt.expired === true
@@ -6436,7 +6524,7 @@ export function CaptureScreen() {
               {sectionNote === null ? null : (
                 <p className={sectionNote.done ? 'capture-quiet capture-note-ok' : sectionNote.quiet ? 'capture-quiet' : 'capture-refused'}>
                   {sectionNote.done ? <Icon name="check" size={13} /> : sectionNote.quiet ? null : <Icon name="alert" size={13} />}
-                  {sectionNote.text}
+                  {cardAheadSaid === null ? sectionNote.text : `No section was started: ${cardAheadSaid}`}
                   {sectionNote.place === null ? null : (
                     <>
                       {' '}

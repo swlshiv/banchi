@@ -813,33 +813,8 @@ export function useCamera(): Camera {
      * main thread, a visible stall in the live preview at the moment the next card is
      * being placed. ImageCapture.takePhoto remains rejected too: not implemented across
      * browsers, and against a UVC capture card it returns the same video frame anyway. */
-    let blob: Blob | null
-    if (typeof OffscreenCanvas !== 'undefined' && typeof Worker !== 'undefined') {
-      const worker =
-        encodeWorkerRef.current ??
-        new Worker(new URL('./encode-worker.ts', import.meta.url), { type: 'module' })
-      encodeWorkerRef.current = worker
-      /* The element holds a decoded frame — the readyState guard above proved it — so
-       * createImageBitmap resolves against exactly that frame, and the transfer list
-       * hands it across without a copy. One job in flight at a time is CaptureScreen's
-       * busyRef guarantee, which is what makes reassigning onmessage per call safe. */
-      const bitmap = await createImageBitmap(video)
-      blob = await new Promise<Blob>((resolve, reject) => {
-        worker.onmessage = (
-          event: MessageEvent<{ ok: true; blob: Blob } | { ok: false; message: string }>,
-        ) => {
-          if (event.data.ok) resolve(event.data.blob)
-          else reject(new Error(event.data.message))
-        }
-        worker.onerror = () => {
-          reject(new Error('The frame could not be encoded. Reload the page, then capture again.'))
-        }
-        worker.postMessage(
-          { bitmap, quality: JPEG_QUALITY, rotation: rotationRef.current },
-          [bitmap],
-        )
-      })
-    } else {
+    /* The same JPEG off a canvas on the page, for where the worker cannot run. */
+    const encodeOnPage = (): Promise<Blob | null> => {
       /* See captureCanvasRef above for why this is one canvas and never a fresh one per
        * press. Dimensions are assigned only when they differ: assigning a canvas
        * dimension clears the bitmap and resets context state even to an equal value, and
@@ -867,9 +842,45 @@ export function useCamera(): Camera {
       context.translate(outWidth / 2, outHeight / 2)
       context.rotate((turn * Math.PI) / 180)
       context.drawImage(video, -width / 2, -height / 2, width, height)
-      blob = await new Promise<Blob | null>((resolve) => {
+      return new Promise<Blob | null>((resolve) => {
         canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY)
       })
+    }
+
+    let blob: Blob | null
+    if (typeof OffscreenCanvas !== 'undefined' && typeof Worker !== 'undefined') {
+      const worker =
+        encodeWorkerRef.current ??
+        new Worker(new URL('./encode-worker.ts', import.meta.url), { type: 'module' })
+      encodeWorkerRef.current = worker
+      /* The element holds a decoded frame — the readyState guard above proved it — so
+       * createImageBitmap resolves against exactly that frame, and the transfer list
+       * hands it across without a copy. One job in flight at a time is CaptureScreen's
+       * busyRef guarantee, which is what makes reassigning onmessage per call safe. */
+      const bitmap = await createImageBitmap(video)
+      blob = await new Promise<Blob | null>((resolve, reject) => {
+        worker.onmessage = (
+          event: MessageEvent<{ ok: true; blob: Blob } | { ok: false; message: string }>,
+        ) => {
+          if (event.data.ok) resolve(event.data.blob)
+          else reject(new Error(event.data.message))
+        }
+        /* The worker's script is fetched at the first capture, so with the server down it never loads. The
+         * frame is encoded on the page, and the save then says what is wrong. A worker that failed is
+         * dropped: it answers no later job. */
+        worker.onerror = () => {
+          worker.terminate()
+          encodeWorkerRef.current = null
+          resolve(null)
+        }
+        worker.postMessage(
+          { bitmap, quality: JPEG_QUALITY, rotation: rotationRef.current },
+          [bitmap],
+        )
+      })
+      blob ??= await encodeOnPage()
+    } else {
+      blob = await encodeOnPage()
     }
     if (blob === null) throw new Error('The frame did not encode as JPEG.')
 

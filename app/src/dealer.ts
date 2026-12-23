@@ -340,6 +340,13 @@ export function createDealer({
     publish()
     deal()
   }
+  /** Every held photo was sent after all, so the line that says one was not saved is no longer true. */
+  function photosSaved(): void {
+    if (note !== SAID_NOT_SAVED) return
+    note = null
+    publish()
+  }
+
   /** A Start while a START is still awaiting its COMPLETE waits for it, or for the settle timer. */
   async function start(): Promise<void> {
     if (command === null || (state !== 'connected' && state !== 'stopped')) return
@@ -374,6 +381,7 @@ export function createDealer({
     connect,
     start,
     stop,
+    photosSaved,
     getSnapshot: () => snap,
     log: log.read,
     subscribe(fn: () => void) {
@@ -492,5 +500,5 @@ export function useDealer({
     if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED, 'dropped')
   }, [dealer, dropped])
 
-  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, mayPhotograph: dealer.mayPhotograph, start, stop: () => dealer.stop(), log: dealer.log }
+  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, photosSaved: dealer.photosSaved, mayPhotograph: dealer.mayPhotograph, start, stop: () => dealer.stop(), log: dealer.log }
 }

@@ -199,7 +199,9 @@ A card that passes is recorded, or the screen says why not:
   sending video, or with the section pick gone, says so under the dispenser button. A held
   photo, a halt and a missing box or game already stand on screen in their own words.
 - A motion fire that takes no photo leaves a warning on the viewfinder until `Set aside`. A
-  fire under a halt is counted on the halt instead.
+  fire under a halt is counted on the halt instead. A fire the dispenser refuses is neither:
+  before a card's COMPLETE, or after its photo, the fire sees a card that is not yet down or is
+  already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
   asks first.
 - A held photo that `Retry saving` cannot send says so, and that a reload drops every held
@@ -222,6 +224,9 @@ it shares their trigger primitive.
   a control prints a reason code (D196, no user-visible string may name a decision). Only a
   halt's "What the server said" does.
 - `S` and a capture wait for each other, so the divider goes where it was pressed.
+- A card pressed behind an `S` that the server did not confirm is not sent, and the viewfinder
+  says to feed it again. An empty section and a section refusal are the exceptions: the server
+  judges that card itself.
 - `U` takes the divider back out while it is the last one and no card is behind it (UN-15,
   `DELETE /boxes/<box>/sections?div=<key>`). The tab keeps that undo across a reload. After that, the remedy is the dividers editor on
   `#/inventory`. A `resectioned` history line carries the layout it moved from.
