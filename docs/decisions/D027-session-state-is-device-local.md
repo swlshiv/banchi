@@ -11,10 +11,10 @@ Box number, set hint, finish claim, rarity claim and the in-flight `capture_id` 
 The whole set, as the app spells it:
 
 ```
-banchi.session.captureId  banchi.run-scope  banchi.session.homeDeck
+banchi.session.captureId  banchi.run-scope  banchi.session.homeDeck  banchi.session.fulfiller
 ```
 
-`app/src/CaptureScreen.tsx`'s `SESSION_KEYS` declares the first. `app/src/runHandoff.ts` declares the second. `app/src/Home.tsx` declares the third. `make docs-audit`'s `storage keys` row holds this fence against the keys the app writes, in both directions. `check_storage_keys` reconciles the fence against every `sessionStorage` key under `app/src`. It reads the fence only. The argument for keeping `captureId` session-scoped is in the comment above `SESSION_KEYS`. Prose around it is not checked.
+`app/src/CaptureScreen.tsx`'s `SESSION_KEYS` declares the first. `app/src/runHandoff.ts` declares the second. `app/src/Home.tsx` declares the third. `app/src/Fulfillment.tsx` declares the fourth. `make docs-audit`'s `storage keys` row holds this fence against the keys the app writes, in both directions. `check_storage_keys` reconciles the fence against every `sessionStorage` key under `app/src`. It reads the fence only. The argument for keeping `captureId` session-scoped is in the comment above `SESSION_KEYS`. Prose around it is not checked.
 
 ### Settings that left this carve-out
 
@@ -35,6 +35,10 @@ It differs from the other keys in what a reload means. Those exist so a reload d
 ### The Home deck
 
 `banchi.session.homeDeck` records that the deck's full entry already played in this sitting, so a reload inside the sitting does not replay it (`docs/specs/motion.md`, P3). It names no card, box or position. A new sitting should play the deck again, which is why it is session scope and not device scope.
+
+### The Fulfiller's sitting
+
+`banchi.session.fulfiller` holds the Fulfiller's undo list and the card in hand, so a reload loses neither. The card in hand is a copy's key, its photo name, and what drew it. It is read against the next inventory read, so a copy sold elsewhere or a slot that holds another card is not in hand. The stored sales keep the order number and no buyer name. It qualifies on this entry's test: device-local, meaningless elsewhere, and never where a card is. A new tab starts empty.
 
 `useCamera.ts` argues this carve-out informally for the device id and the rotation chip. This entry generalizes that and makes it checkable.
 

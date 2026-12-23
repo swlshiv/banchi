@@ -300,3 +300,20 @@ export function orderBuyerLabel(order: { readonly buyer: string | null; readonly
 export function buyerLabel(group: BuyerGroup): string {
   return group.name ?? unnamedBuyerLabel(group)
 }
+
+/** The plan with `owed` set on every ref of `orderKey` under `sku`: the same object when nothing changes. */
+export function withOwed(held: WalkPlan, sku: string, orderKey: string, owed: number): WalkPlan {
+  let changed = false
+  const stops = held.stops.map((stop) => {
+    let stopChanged = false
+    const takes = stop.takes.map((take) => {
+      if (take.sku !== sku || !take.for.some((ref) => ref.key === orderKey && ref.owed !== owed)) return take
+      stopChanged = true
+      return { ...take, for: take.for.map((ref) => (ref.key === orderKey ? { ...ref, owed } : ref)) }
+    })
+    if (!stopChanged) return stop
+    changed = true
+    return { ...stop, takes }
+  })
+  return changed ? { ...held, stops } : held
+}
