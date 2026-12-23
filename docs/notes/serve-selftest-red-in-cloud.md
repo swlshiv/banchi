@@ -1,0 +1,1 @@
+- serve-selftest-red-in-cloud: `scripts/serve-selftest.py` has 5 failures in a cloud container, on main as well: 4 in the case of two processes on one port (the IPv4 and IPv6 halves), and 1 where an activity file that cannot be read counts as idle. Cause unmeasured. A container that runs as root can read any file, which would explain the last. Seen: 2026-12-22 x1
