@@ -528,6 +528,9 @@ NOT_A_CHANGE_POSTS = (
     "/orders/walk-plan",
     "/inventory/copies",
 )
+# Those of the above that write the store, so they take a write slot. They still mark no activity: the
+# app starts a live check on a timer, as well as on the "Check what is live" press.
+WRITING_NOT_A_CHANGE_POSTS = ("/pipeline/live-check",)
 ALL_METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS")
 
 # The Vite dev server (`make dev`), on both spellings of this machine. Two entries and not
@@ -16537,8 +16540,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # sorter (`CaptureServer._sort`) only picks which pool runs this; a photo it sent to the
         # slot pool (a slow client) still takes a photo slot here, so the bound holds either way.
         #
-        # A WRITE HAS SLOTS OF ITS OWN, chosen by method, so it never waits for a read and a writer
-        # parked on the store lock never holds a read's slot.
+        # A WRITE HAS SLOTS OF ITS OWN, so it never waits for a read and a writer parked on the store
+        # lock never holds a read's slot. A write is a method outside `SAFE_METHODS`, save a POST that
+        # only reads. It is not the same set as the owner's changes: see `WRITING_NOT_A_CHANGE_POSTS`.
         #
         # THE WAIT IS COUNTED FROM WHEN THE REQUEST REACHED THE POOL (`_IN_LINE`): its time in line for
         # a worker, then for a slot, is one limit, and what it spends comes off the store lock's.
@@ -16547,10 +16551,13 @@ class CaptureHandler(BaseHTTPRequestHandler):
         waited = queued
         busy_before = _supervisor_busy()
         photo = self.command == "GET" and photo_lane_path(self.path)
-        changes = self.command not in SAFE_METHODS and _route_of(self.path) not in NOT_A_CHANGE_POSTS
+        route = _route_of(self.path)
+        unsafe = self.command not in SAFE_METHODS
+        changes = unsafe and route not in NOT_A_CHANGE_POSTS
+        writes = changes or (unsafe and route in WRITING_NOT_A_CHANGE_POSTS)
         if photo:
             slots, pool, held = _photo_slots, "photo", f"{PHOTO_SLOTS} photo, file and status requests"
-        elif changes:
+        elif writes:
             slots, pool, held = _write_slots, "write", f"{WRITE_SLOTS} changes"
         else:
             slots, pool, held = _slots, "read", f"{REQUEST_SLOTS} requests"
@@ -17999,8 +18006,9 @@ _inflight = 0
 REQUEST_SLOTS = 4
 _slots = threading.BoundedSemaphore(REQUEST_SLOTS)
 
-# THE WRITES' OWN BOUND (DEBT11): every POST, PUT and DELETE that is not in `NOT_A_CHANGE_POSTS`. A
-# press does not queue behind reads, and writers parked on the store lock hold no read's slot.
+# THE WRITES' OWN BOUND (DEBT11): every POST, PUT and DELETE, save a POST that only reads
+# (`NOT_A_CHANGE_POSTS` less `WRITING_NOT_A_CHANGE_POSTS`). A press does not queue behind reads, and
+# writers parked on the store lock hold no read's slot.
 WRITE_SLOTS = 4
 _write_slots = threading.BoundedSemaphore(WRITE_SLOTS)
 

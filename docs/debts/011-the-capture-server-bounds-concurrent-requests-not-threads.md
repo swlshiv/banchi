@@ -7,8 +7,10 @@ with `request_queue_size = 128`. A `ThreadPoolExecutor` of `POOL_WORKERS = 32` r
 worker. Every response sends `Connection: close` from `end_headers`, 304 included. A worker therefore
 lives for one request and never for one keep-alive connection. `CaptureHandler.timeout = 15` bounds
 each read and each send of one piece of a reply (`SEND_PIECE_BYTES`, 64 KB). `REQUEST_SLOTS = 4`
-bounds executing reads and the read-only POSTs (`NOT_A_CHANGE_POSTS`). `WRITE_SLOTS = 4` bounds every
-other write, chosen by method, so a write never waits for a read. A slot is taken after the request
+bounds executing reads and the read-only POSTs. `WRITE_SLOTS = 4` bounds every other write, so a
+write never waits for a read. A POST is read-only when it is in `NOT_A_CHANGE_POSTS` and not in
+`WRITING_NOT_A_CHANGE_POSTS`. The second list holds the live check, which writes the store and is
+not the owner's change. A slot is taken after the request
 head is read, and after the body of a POST, PUT or DELETE. It is taken before the request counts as in
 flight, so the supervisor's drain never waits on a queued request.
 
@@ -37,7 +39,8 @@ collapsed at 16.
   read outside the lane wait. The heavy reads stay out of the lane on purpose: they are GIL-bound, and
   six looping `/orders` readers once took photo p50 from 5 ms to 136 ms.
 - A write that waits on the network or the store lock keeps its write slot. Four such writes make
-  every other write wait.
+  every other write wait. A live check keeps its write slot through its fetch, and a second check
+  that waits for the first keeps one too.
 - `POOL_WORKERS` requests that wait for a slot, or that stopped part way through their head or body,
   fill the pool. The next request waits for a worker, a write included.
 - Four clients that send a whole photo request line and no end of headers fill the photo pool for
