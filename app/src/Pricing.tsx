@@ -1748,7 +1748,7 @@ export function Pricing() {
   /** What a row goes at where that is not the rule's figure: the kept suggestion, else its own answer. */
   const priceAnswer = useCallback((row: PricingSku): unknown => offerPrice(row) ?? answerFor(row), [offerPrice, answerFor])
   /** What a row's field shows: what it goes at, else the saved price drawn on it. */
-  const shownOn = useCallback((row: PricingSku): unknown => priceAnswer(row) ?? savedOn(row) ?? undefined, [priceAnswer, savedOn])
+  const shownOn = useCallback((row: PricingSku): unknown => savedOn(row) ?? priceAnswer(row), [priceAnswer, savedOn])
   const oneList = listed.size > 0 || offeredAtLoad.size > 0
   /** THE SEND COLUMN is drawn where any row can carry a tick: a live listing's suggestion, or a new copy that can wait for one. */
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
@@ -2264,7 +2264,7 @@ export function Pricing() {
     const by = new Map<string, number | null>()
     if (sort.key !== 'asking') return by
     for (const row of rows) {
-      const standing = answerFor(row) ?? savedOn(row) ?? undefined
+      const standing = savedOn(row) ?? answerFor(row)
       by.set(
         row.sku,
         source.locked(row.sku) !== null || isWithheld(standing)
