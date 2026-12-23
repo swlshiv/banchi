@@ -786,6 +786,9 @@ export function ShipStage({
                   href={shippingFileUrl(batch.batch, batch.file.name)}
                   download={batch.file.name}
                   onClick={onDownload}
+                  /* `onDownload` drops a press while another action runs, so the link looks off too. */
+                  aria-disabled={busy !== null ? 'true' : undefined}
+                  data-busy={busy === 'download' ? 'true' : undefined}
                 >
                   <Icon name="download" size={16} />
                   {downloadFace}
