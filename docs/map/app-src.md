@@ -282,7 +282,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D5`
 - `app/src/kit/match.ts` — ONE FORGIVING MATCHER for every search the browser runs: every word in any order; case, accents and punctuation folded; a card number with or without its leading zeros, split by a space, a hyphen or a slash; a box by its name only, never by its number; a SKU by its start.
   - Decisions: `D271`, `D5`
-- `app/src/kit/overlay.tsx` — The kit's overlays: `Sheet`, `Modal`, `Popover` and `ConfirmSheet`, each with one header and one Close, focus kept inside and given back, Escape for the top one only, portalled to <body>.
+- `app/src/kit/overlay.tsx` — The kit's overlays: `Sheet`, `Modal`, `Popover` and `ConfirmSheet`, each with one header and one Close, focus kept inside and given back, Escape for the top one only, portalled to <body>. Holds the one door for a screen's own keys (`useScreenKeys`), silent under a layer.
   - Decisions: `D291`, `D128`, `D288`, `D94`, `D95`, `D313`
 - `app/src/kit/rarityMarks.ts` — The one (game, rarity, palette) table the neighbor row's mark reads: Riftbound's gem colors, a plainest-to-richest ladder for Pokemon and One Piece in pipeline/games.py's stack order, bluesteel for anything unlisted.
   - Decisions: `D315`, `D94`, `D102`, `D22`
@@ -312,7 +312,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`).
   - Decisions: `D193`, `D69`, `D13`, `D63`
 - `app/src/orderReasons.ts` — The order-line vocabulary on this side of the wire — the six reasons pipeline/orders.py:LINE_REASONS enumerates, their human labels and their remedies.
-  - Decisions: `D9`, `D16`, `D22`, `D63`, `D69`
+  - Decisions: `D9`, `D16`, `D22`, `D63`, `D69`, `D113`
 - `app/src/orderView.ts` — HOW THE BUYER LIST IS SORTED AND FILTERED (`D296`): a buyer whose every owed copy is in the boxes leads, oldest order first at rest, everything else stays reachable behind a status select rather than dropped — an ORDERING and never a hiding, D103's shape carried over.
   - Decisions: `D296`, `D103`, `D91`, `D181`, `D313`, `D193`, `D221`, `D24`, `D220`, `D218`
 - `app/src/position.ts` — The position ARITHMETIC with no component in it — `spansOf`, `sentenceOf`, `sectionDepthOf`, their types and the shared `clamp`.

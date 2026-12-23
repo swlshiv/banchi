@@ -51,10 +51,9 @@ import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { PositionBar } from './PositionBar'
 import { placePartsOf, placeWordsOf, sayPlace } from './position'
-import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useUndoHotkey } from './kit'
+import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useScreenKeys, useUndoHotkey } from './kit'
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
 import { UNNAMED_BOX } from './kit/data'
-import { isEditableTarget } from './keys'
 import { useSearch } from './useSearch'
 import './Fulfillment.css'
 
@@ -234,8 +233,8 @@ type Sale = {
   note: string | null
   /** He closed its receipt. The sale stays in this list, so it stands in "Pulled today" and `U` still reaches it. */
   closed?: boolean
-  /** Not a sale of his: somebody else sold the card, or his press came to nothing. Only ever a receipt, never a
-   *  "Pulled today" row. */
+  /** Only ever a receipt, never a "Pulled today" row: somebody else sold the card, the card is back, or his press came
+   *  to nothing he can be sure of. */
   receiptOnly?: boolean
 }
 
@@ -1066,20 +1065,15 @@ export function Fulfillment() {
    * only control is itself (closing it, on click or Escape), so nothing needs to cycle by Tab. */
   useOverlayLayer(zoomOverlay, { active: zoom, onEscape: () => setZoom(false), trap: false })
 
-  /* THE ONE BINDING THIS SCREEN ANSWERS TO ON ITS OWN, no shell to carry it (D5). `?` opens
-   * the small reference below; `isEditableTarget` yields to typing, `App.tsx`'s own rule for
-   * the same key. Escape closing the sheet itself is the kit Modal's own job now (its capture
-   * listener stops the key reaching here at all while the sheet is the top layer), which is
-   * also why this no longer needs `showKeys` in its own deps. */
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === '?' && !event.repeat && !isEditableTarget(event.target)) {
-        setShowKeys((held) => !held)
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  /* THE ONE BINDING THIS SCREEN ANSWERS TO ON ITS OWN, no shell to carry it (D5). `?` opens and
+   * closes the small reference below. A screen key (`useScreenKeys`); the zoomed photo and the
+   * reference are this screen's own layers, so `?` is heard under them. */
+  useScreenKeys(
+    (event) => {
+      if (event.key === '?') setShowKeys((held) => !held)
+    },
+    { ownLayer: '.ff-zoom, .ff-keys' },
+  )
 
   const soldSet = useMemo(() => new Set(soldHere), [soldHere])
 
@@ -1333,7 +1327,16 @@ export function Fulfillment() {
           prev === null ? prev : inWalkOrder([...prev.filter((row) => row.key !== card.key), card]),
         )
         setSoldHere((held) => held.filter((key) => key !== card.key))
-        setSales((held) => held.filter((standing) => standing.card.key !== card.key))
+        setSales((held) => {
+          const rest = held.filter((standing) => standing.card.key !== card.key)
+          /* `U` never takes back a sale without the screen saying which. The open receipt names one sale; a `U` that
+             took back any other puts up a receipt for it. */
+          if (!fromKey || held.find((standing) => standing.closed !== true)?.card.key === card.key) return rest
+          return [
+            { card, said: 'Sale undone. This card is back on your list.', canUndo: false, note: null, receiptOnly: true },
+            ...rest.map((standing) => ({ ...standing, closed: true })),
+          ]
+        })
       } catch (err) {
         /* A final "no" answers the same way every time, so the Undo goes. */
         const dead = isFinalUndoRefusal(describeFailure(err))
@@ -2296,7 +2299,7 @@ export function Fulfillment() {
         </li>
         <li>
           <kbd className="ff-keys-key">U</kbd>
-          <span className="fulfillment-say">Undo the newest sale</span>
+          <span className="fulfillment-say">Undo the sale</span>
         </li>
       </ul>
     </Modal>

@@ -200,7 +200,7 @@ None.
 | File | Protects | Governs |
 | --- | --- | --- |
 | `scripts/browser-scope-shard-selftest.py` | A narrowed browser run is never slower or wider than whole-file packing, and a spec that runs no test is never scheduled. | D136 |
-| `scripts/hand-search-selftest.py` | The lint rule against hand-rolled search goes red on each hand-rolled shape and stays green elsewhere. The card-path rule (`CARD_PATH_RULES`) goes red on a hand-spelled card write or review path, and stays green on `cardPath` and on other paths. | D247, D271 |
+| `scripts/hand-search-selftest.py` | The lint rule against hand-rolled search goes red on each hand-rolled shape and stays green elsewhere. The card-path rule (`CARD_PATH_RULES`) goes red on a hand-spelled card write or review path, and stays green on `cardPath` and on other paths. The screen-key rule (`SCREEN_KEY_RULES`) goes red on a screen's own `keydown` listener on `window` or `document`, and stays green in the kit, in a named layer-owned file and for other events. | D247, D271 |
 | `scripts/map-check-selftest.py` | the map check never passes without checking. No plain-english-map skill found exits | D18 |
 | `scripts/ports-machine-selftest.py` | The move to the new machine dir loses no port claim or file, and an old launchd job file is deleted only after its job is stopped. | none |
 | `scripts/serve-selftest.py` | The supervisor rebuilds a stale bundle, keeps the old one when a build fails, and keeps Python and screen edits on separate tracks. | D18, D138, D261 |
