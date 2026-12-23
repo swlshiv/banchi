@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type {
   ButtonHTMLAttributes, CSSProperties, ReactNode, Ref,
   FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent,
@@ -12,6 +12,7 @@ import {
 } from './markGeometry'
 import { DEFAULT_VARIANT, MARKS, SHEEN, type LogoVariant } from './markPalettes'
 import { UNDO_KEY_LABEL } from './undo'
+import { useScreenKeys } from './overlay'
 
 export { Icon }
 export type { IconName }
@@ -351,6 +352,23 @@ export function IconButton({
     if (timer.current !== null) window.clearTimeout(timer.current)
     timer.current = null
   }
+  /* A BUTTON THAT STOPS BEING DRAWN TAKES ITS TIP WITH IT. The tip sits on `<body>`, and a button hidden under a still
+     pointer (the X of Review's queue drawer, closed by Escape) hears no mouseleave. `display: none` on the button or on a
+     box around it takes its size to nothing, which the observer reports. */
+  const held = hovering || focusVisible || longPress
+  useLayoutEffect(() => {
+    const button = btnRef.current
+    if (!held || button === null) return
+    const observer = new ResizeObserver(() => {
+      if (button.getClientRects().length > 0) return
+      setHovering(false)
+      setFocusVisible(false)
+      setLongPress(false)
+      setDismissed(false)
+    })
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [held])
   const classes = ['bn-btn', 'bn-icon-btn', className ?? ''].filter(Boolean).join(' ')
   /* Shared with both the `<button>` and `<a>` forms — the face and the badge never differ by
      tag. No `style` override on `<Icon>` (round 3's own bug): `Icon.tsx` spreads `rest` onto
@@ -992,21 +1010,15 @@ export function ReloadButton({
   useEffect(() => {
     latest.current = { onReload, busy }
   })
-  useEffect(() => {
-    if (!hotkey) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'r' && event.key !== 'R') return
-      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return
-      const target = event.target
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select') !== null)) return
-      if (document.querySelector('[aria-modal="true"]') !== null) return
+  useScreenKeys(
+    (event) => {
+      if (!hotkey || (event.key !== 'r' && event.key !== 'R') || event.defaultPrevented) return
       if (latest.current.busy) return
       event.preventDefault()
       latest.current.onReload()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [hotkey])
+    },
+    { repeats: true },
+  )
   return (
     <IconButton
       icon="refresh"
@@ -1563,7 +1575,7 @@ export function applyTheme(theme: Theme): void {
    is how a new screen inherits every other screen's frame (D272). */
 export { Page, PageRouteContext, usePageRoute, Verdict, Toolbar, StatusSlot, Loading, Skeleton, SkeletonText, Section } from './Page'
 export type { PageProps, PageRoute } from './Page'
-export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, useInOverlay } from './overlay'
+export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, useInOverlay, listenScreenKeys, useScreenKeys, type OwnLayer, type ScreenKeyRules } from './overlay'
 export type { OverlayLayerOptions } from './overlay'
 
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------

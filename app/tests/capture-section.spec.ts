@@ -1900,13 +1900,14 @@ test.describe('Background Match', () => {
     const wire = await open(page, { boxes: [], holdSweep: true, bare: true })
     await expect(row(page)).toBeVisible()
     await expect(row(page)).toBeDisabled()
-    const before = (await row(page).boundingBox())!
+    await settleMotion(page) // the Rig panel rises as it mounts, and a box read on a moving row is off by a float step
+    const before = await boxOf(row(page))
     wire.releaseSweep()
     await expect(row(page)).toBeEnabled()
     await expect(row(page)).toContainText('Off')
     await expect(row(page)).toHaveAttribute('aria-checked', 'false')
-    // Whole pixels: the box reads sub-pixel floats (31.99994 vs 32.00012), so an exact toBe flakes.
-    expect((await row(page).boundingBox())!.height, 'the row changed height when the state arrived').toBeCloseTo(before.height, 0)
+    await settleMotion(page)
+    expect((await boxOf(row(page))).height, 'the row changed height when the state arrived').toBe(before.height)
   })
 
   test('a press calls PUT with the flipped state and shows it', async ({ page }) => {
@@ -2006,3 +2007,37 @@ test('Background Match: a failed first read shows Unavailable, a press re-reads,
   expect(sweep.on).toBe(true)
   await expect(page.locator('.capture-odo .bn-stat').filter({ hasText: 'matched' }).locator('.bn-stat-value')).toHaveText('3')
 })
+
+/* S UNDER A CAPTURE DIALOG STARTS NO SECTION: the person is answering a question about something else. */
+for (const dialog of ['Remove', 'Clear'] as const) {
+  async function dialogUp(page: Page) {
+    if (dialog === 'Remove') {
+      await page.getByRole('button', { name: 'Capture', exact: true }).click()
+      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
+    } else {
+      await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    }
+    const up = page.getByRole('heading', { name: dialog === 'Remove' ? 'Remove just this card?' : 'Clear the setup?' })
+    await expect(up).toBeVisible()
+    return up
+  }
+
+  test(`with the ${dialog} dialog open, S starts no new section`, async ({ page }) => {
+    const wire = await open(page)
+    const up = await dialogUp(page)
+    await page.keyboard.press('s')
+    await afterPaint(page)
+    await page.keyboard.press('Escape')
+    await expect(up).toBeHidden()
+    expect(wire.opens, `s started a new section behind the ${dialog} dialog`).toEqual([])
+  })
+
+  test(`control: once the ${dialog} dialog closes, S starts a section again`, async ({ page }) => {
+    const wire = await open(page)
+    const up = await dialogUp(page)
+    await page.keyboard.press('Escape')
+    await expect(up).toBeHidden()
+    await page.keyboard.press('s')
+    await expect.poll(() => wire.opens.length).toBe(1)
+  })
+}
