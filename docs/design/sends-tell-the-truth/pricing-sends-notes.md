@@ -83,7 +83,8 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
     `FailureNotice` does not pass it on today.
 
 11. **A check that settles the send answers with a toast.** Live: "The prices in that send are
-    live" with "Banchi checks TCGplayer again after the wait.", then today's success path. It names no
+    live", then today's success path. No toast promises a later check of a published mark-down: none
+    is scheduled. It names no
     count, because the server can leave rows out and the status names none. Not live: "These prices
     did not go live" with "Send is on again." Both leave the line to the says text. Gain: the press
     gets an answer. Loss: the toast leaves by itself. Pick: the toast. It does not point at the list,
@@ -94,6 +95,13 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
 13. **After a send that worked, the line says what was sent and Send is off.** "Sent 2 prices to
     TCGplayer", or "The prices in that send are live" where only the status said so. Send comes on
     when a price differs from the one sent.
+14. **A press the server refuses as `send_held` holds Send and has "Check What Is Live".** A reload
+    loses the hold, and this press brings it back. It keeps the `send_held` sentence, and it carried
+    no price. `price_change_held` waits on another read's send, so it holds nothing here.
+15. **A send of a published read that gets no answer says `already_published`.** The file's write
+    answers when the read was published. The server refuses such a send before anything goes.
+16. **At 1023 and narrower the line holds three lines.** The longest title beside its two controls
+    is three lines, so Send does not move when a check starts or ends. The mockup draws two.
 
 ## For the builder
 
@@ -109,6 +117,8 @@ route answers typed 502s after it released the claim, and nothing was sent.
 | Send | send | `send_rolled_back` | the card's words | none | on |
 | Send | send | `already_published` | "This read was already sent, so nothing was sent now. Read what is live again to send a new price." | none | on |
 | Send | send | `price_change_held` | the card's words | none | on |
+| Send | send | `send_held` | "These prices wait on a send TCGplayer has not confirmed, so nothing was sent." | Check What Is Live | off |
+| Send | send | no answer, on a published read | the `already_published` sentence | none | on |
 | Send | send | `live_check_failed`, `tcg_*`, any other 4xx | today's title for that code | Try Again, if retry kind | on |
 | Send | send | `unreachable`, `bad_response`, `origin_blocked`, any other 5xx | "TCGplayer may have taken these prices. ..." | Check What Is Live | off |
 

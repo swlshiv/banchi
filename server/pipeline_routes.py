@@ -5935,16 +5935,22 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
     if payload.get("write"):
         argv.append("--write")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
+    # ANSWERED BY THE FILE BEING THERE RATHER THAN BY A FLAG, which is the rule
+    # `_markdown_summary` already states one function up. `_apply` exits 0 with nothing
+    # written when every row was refused — a single unreadable price does it — and this
+    # used to answer `wrote: true` over an `import.csv` that does not exist.
+    wrote = bool(payload.get("write")) and code == 0 and (directory / cmd_reprice.IMPORT).is_file()
+    published_at = (_read_push(directory) or {}).get("published_at")
     return {
         "ok": code == 0,
         "exit_code": code,
-        # ANSWERED BY THE FILE BEING THERE RATHER THAN BY A FLAG, which is the rule
-        # `_markdown_summary` already states one function up. `_apply` exits 0 with nothing
-        # written when every row was refused — a single unreadable price does it — and this
-        # used to answer `wrote: true` over an `import.csv` that does not exist.
-        "wrote": bool(payload.get("write"))
-        and code == 0
-        and (directory / cmd_reprice.IMPORT).is_file(),
+        "wrote": wrote,
+        # WHAT THE FILE CARRIES, since a refused price is left out of it: the screen counts
+        # these, never the prices it asked for.
+        **({"skus": cmd_reprice._skus_in(directory / cmd_reprice.IMPORT)} if wrote else {}),
+        # A PUBLISHED MARK-DOWN IS NEVER SENT AGAIN, so a screen whose send got no answer
+        # knows nothing went.
+        **({"published_at": published_at} if published_at else {}),
         "console": console,
         "stamp": stamp,
         # THE NEW DIGEST, SO THE SCREEN CAN ADOPT IT. `apply --write` moves the corpus behind

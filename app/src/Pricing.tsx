@@ -835,7 +835,8 @@ function PricingThumb({
 type ShipTrouble = Failure & { readonly press?: 'sending' | 'writing'; readonly step?: 'write' | 'send' }
 
 /** A send that may have reached TCGplayer: it holds Send until a live check has answered and the status read after it settles
- *  this mark-down. `checks` is how many checks had answered when it failed, `checkFailure` the failed check that stood then. */
+ *  this mark-down. `checks` is how many checks had answered when it failed, `checkFailure` the failed check that stood then.
+ *  A press the server refused as `send_held` holds too, for the earlier send, with no price: it carried none. */
 type SendHold = { readonly stamp: string; readonly prices: SentPrices; readonly failure: Failure; readonly checks: number; readonly checkFailure: LiveCheckState['failure'] }
 
 /** Each price a send carried, by SKU. */
@@ -1734,9 +1735,12 @@ export function Pricing() {
     if (dirty || saving || inFlight.current) return
     const sending = push === 'sending'
     pressing.current = true
-    const prices: SentPrices = new Map(pushable.map((edit) => [edit.sku, edit.price]))
     void (async () => {
       let step: 'write' | 'send' = 'write'
+      /* WHAT THE PRESS CARRIES: the prices the file took. The apply drops a price it refuses (under the floor), so never the prices asked for. */
+      let prices: SentPrices = new Map()
+      /* A READ ALREADY PUBLISHED IS REFUSED BEFORE ANYTHING GOES, so a send of it that got no answer sent nothing. */
+      let published = false
       try {
         /* THE SAVED PRICES ARE READ AGAIN WHATEVER THE WRITE CAME TO (`afterWrite`, D73): the file's write is a corpus write. THE RECEIPT IS TAKEN INSIDE IT, so the re-read follows the receipt (`refreshCorpus`). */
         let filed = false
@@ -1755,6 +1759,9 @@ export function Pricing() {
           if (filed && wrote.revision) takeRevision(wrote.revision)
           return wrote
         }, (failed) => corpusKind(failed || !filed))
+        const filedSkus = new Set(result.skus ?? pushable.map((edit) => edit.sku))
+        prices = new Map(pushable.filter((edit) => filedSkus.has(edit.sku)).map((edit) => [edit.sku, edit.price]))
+        published = result.published_at !== undefined
         setApplied(result)
         setWroteUpload(result.wrote)
         setShipTrouble(null)
@@ -1763,25 +1770,24 @@ export function Pricing() {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by `load` below. */
           step = 'send'
           const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
-          const count = pushable.length - (answer.left?.length ?? 0)
+          const count = prices.size - (answer.left?.length ?? 0)
           setSentOuts((all) => new Map(all).set(stamp, { count, prices }))
           setTypedHere(new Set())
           void load(picked, hashStamp)
-          toast({
-            kind: 'ok',
-            title: `${count} ${count === 1 ? 'price is' : 'prices are'} live`,
-            body: 'Banchi checks TCGplayer again after the wait.',
-          })
+          toast({ kind: 'ok', title: `${count} ${count === 1 ? 'price is' : 'prices are'} live` })
         } else if (result.wrote) {
           toast({ kind: 'ok', title: 'The file is written', body: 'Download it from the bar.' })
         }
       } catch (err) {
         const failed = describeFailure(err)
-        if (step === 'send' && (failed.code === 'send_unknown' || sendGotNoAnswer(failed))) {
-          /* TCGPLAYER MAY HAVE THESE PRICES. The status is read before the notice is drawn, as the Send card reads it. */
+        const lost = step === 'send' && (failed.code === 'send_unknown' || sendGotNoAnswer(failed))
+        if (lost && published) {
+          say({ ...failed, code: 'already_published', kind: 'refusal', press: push, step })
+        } else if (lost || (step === 'send' && failed.code === 'send_held')) {
+          /* TCGPLAYER MAY HAVE THESE PRICES, or an earlier send's. The status is read before the notice is drawn, as the Send card reads it. */
           const { checks, failure: checkFailure } = liveState()
           await refreshLive()
-          setHolds((all) => new Map(all).set(stamp, { stamp, prices, failure: failed, checks, checkFailure }))
+          setHolds((all) => new Map(all).set(stamp, { stamp, prices: lost ? prices : new Map(), failure: failed, checks, checkFailure }))
         } else say({ ...failed, press: push, step })
       } finally {
         pressing.current = false
@@ -1810,11 +1816,11 @@ export function Pricing() {
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
       if (outcome === 'not_live') toast({ kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 })
       /* NO COUNT: the server may have left rows out of the file, and the status names none. */
-      else toast({ kind: 'ok', title: 'The prices in that send are live', body: 'Banchi checks TCGplayer again after the wait.' })
+      else toast({ kind: 'ok', title: 'The prices in that send are live' })
     }
     const live = ended.filter(({ outcome }) => outcome === 'live')
-    /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only its own send clears them. */
-    if (live.some(({ hold }) => hold.stamp === stamp)) setTypedHere(new Set())
+    /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only a send of its own prices clears them. */
+    if (live.some(({ hold }) => hold.stamp === stamp && hold.prices.size > 0)) setTypedHere(new Set())
     if (live.length > 0) void load(picked, hashStamp)
   }, [holds, sends, stamp, load, picked, hashStamp])
 
@@ -3375,7 +3381,9 @@ export function Pricing() {
         className="pricing-send-trouble"
         title={
           <span id={troubleId}>
-            {sendHold.failure.code !== 'send_unknown'
+            {sendHold.failure.code === 'send_held'
+              ? shipTroubleTitle('send_held')
+              : sendHold.failure.code !== 'send_unknown'
               ? 'TCGplayer may have taken these prices. Check what is live before you send again.'
               : sends.checking
                 ? 'TCGplayer did not confirm these prices. Do not send them again.'

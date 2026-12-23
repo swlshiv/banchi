@@ -4431,6 +4431,10 @@ export type MarkdownAnswer = {
    *  subprocess, which `emit` never does, so a screen that did not adopt this would have its
    *  operator's next keystroke refused `corpus_moved` for a write it just made itself. */
   revision?: string
+  /** The SKUs `import.csv` carries, when it was written. A refused price is not in it. */
+  skus?: string[]
+  /** When this mark-down was published. Set, a send of it is refused before anything goes. */
+  published_at?: string
 }
 
 /** What a push into TCGplayer's STAGED inventory reported back.

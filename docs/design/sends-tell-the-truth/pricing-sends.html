@@ -3277,7 +3277,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       rest: function () { return barNew({ link: true }) },
       now: function () { return '<div class="mk-toastwrap">' + barNew({ link: true }) +
         '<div class="mk-lane"><div class="bn-toast bn-toast-ok mk-new" role="status">' + icon('check').replace('class="bn-icon"', 'class="bn-icon bn-toast-icon"') +
-        '<div class="bn-toast-text"><div class="bn-toast-title">The prices in that send are live</div><div class="bn-toast-body">Banchi checks TCGplayer again after the wait.</div></div></div></div></div>' } },
+        '<div class="bn-toast-text"><div class="bn-toast-title">The prices in that send are live</div></div></div></div></div>' } },
     { id: 'unconfirmed', tab: 'Read view: unconfirmed', head: 'Read view: TCGplayer did not confirm these prices',
       why: 'The server answered send_unknown, or the check found the send still unconfirmed. These are today\u2019s words. Send is now held, and the one control checks.',
       todayText: 'The words are right. Send stays on.', todayTags: ['Send stays on'],
