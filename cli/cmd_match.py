@@ -564,21 +564,47 @@ def sweep_worker(say) -> int:
     return 0
 
 
+def _row_is_read(card, payload, row) -> bool:
+    """This SKU row is the card `payload` names: its number, and a name the row stands for."""
+    from pipeline import games, identity_binding, tcgcsv
+
+    strategy = games.get(str(card.game or games.DEFAULT_GAME))["join_key"]
+    return (identity_binding.number_agrees(strategy, payload.get("number"), payload.get("printed_total"), row.number)
+            and not join.name_disputes(payload.get("name"), [{tcgcsv.NAME_COLUMN: row.product_name}]))
+
+
 def _disagrees(card, payload, skus=None) -> bool:
     """The free pick names another card than the filed one: a different number, or a name that
     matches nothing the filed name stands for (`join.name_disputes`, the join's own test).
     The filed card is the SKU's catalog row when `skus` has one, else the paid reader's words."""
-    from pipeline import games, identity_binding, tcgcsv
+    from pipeline import tcgcsv
 
     row = (skus or {}).get(card.sku) if card.sku else None
-    if row:  # the filed card is the SKU's row; `number_agrees` is the one test of a read against a row's number
-        strategy = games.get(str(card.game or games.DEFAULT_GAME))["join_key"]
-        if not identity_binding.number_agrees(strategy, payload.get("number"), payload.get("printed_total"), row.number):
-            return True
-        return join.name_disputes(payload.get("name"), [{tcgcsv.NAME_COLUMN: row.product_name}])
+    if row:  # the filed card is the SKU's row
+        return not _row_is_read(card, payload, row)
     if join.number_index_key(payload.get("number")) != join.number_index_key(card.read_number):
         return True
     return join.name_disputes(payload.get("name"), [{tcgcsv.NAME_COLUMN: card.read_name}])
+
+
+def _audit_candidates(card, payload, skus) -> list:
+    """What a person can choose for an audit warning: the listings of the free pick, then the filed
+    listing. They come off the `skus` table, the only table an answer binds from. Where the table
+    holds no listing of the pick, its bare name and number stand in its place: evidence, not a choice."""
+    from cli import resolve
+    from pipeline import games, setnames
+
+    game = str(card.game or games.DEFAULT_GAME)
+    line = games.get(game).get("product_line")
+    picked = [row for row in skus.values() if row.raw and row.product_line == line and _row_is_read(card, payload, row)]
+    named = setnames.resolve(str(payload.get("set") or ""), sorted({row.set_name for row in picked}))
+    if named:
+        picked = [row for row in picked if row.set_name == named]
+    bare = [] if picked else [{"name": payload.get("name"), "number": payload.get("number"),
+                               "printed_total": payload.get("printed_total"), "found_by": "free_reader"}]
+    filed = skus.get(card.sku) if card.sku else None
+    rows = [row.raw for row in picked] + ([filed.raw] if filed is not None and filed.raw else [])
+    return bare + resolve._candidate_rows(rows, game=game)
 
 
 def audit(say, *, write: bool = False) -> int:
@@ -645,6 +671,7 @@ def _audit_locked(say, write: bool) -> int:
                 found.append((result, card, path))
     queued = 0
     if write and found:
+        offered = {result.key: _audit_candidates(card, result.payload, snapshot.skus.entries) for result, card, _ in found}
         with Store().write() as writable:  # the only lock, held for the write alone
             for result, card, path in found:
                 try:
@@ -663,8 +690,7 @@ def _audit_locked(say, write: bool) -> int:
                     read={"name": payload.get("name"), "number": payload.get("number"),
                           "printed_total": payload.get("printed_total"), "set_hint": now.set_hint},
                     confidence=now.confidence, reason=FREE_READER_DISAGREES, market=None,
-                    candidates=[{"name": payload.get("name"), "number": payload.get("number"),
-                                 "printed_total": payload.get("printed_total"), "found_by": "free_reader"}],
+                    candidates=offered[result.key],
                 ))
     why = ", ".join(f"{code} {n}" for code, n in sorted(unchecked.items()))
     say(f"match audit    {len(requests)} read, {sum(unchecked.values())} not checked" + (f" ({why})" if why else "")

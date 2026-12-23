@@ -7291,6 +7291,9 @@ def _queue_row(
     load one, and `GET /photo/<box>/<index>` is D6's route and the only way to show it.
     """
     row = asdict(entry)
+    # A ROW WITH NO SKU IS EVIDENCE AND NOT A CHOICE: no answer can name it. With none left the
+    # screen opens the catalog search, which `do_review_answer` accepts.
+    row["candidates"] = [c for c in row["candidates"] if c.get("sku")]
     row["age_days"] = entry.age_days
     # BOX 0 MEANS "NO POSITION" (`cli/resolve.py:failure_entry` — D10 starts at 1), and
     # such an entry keeps the label the join gave it. There is no box to count and nothing

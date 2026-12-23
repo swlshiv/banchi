@@ -287,6 +287,14 @@ function sentence(entry: QueueEntryWire): Segment[] {
       ]
     }
 
+    case 'free_reader_disagrees':
+      return [
+        say('The free reader sees '),
+        ...(name === null ? [say('a card it could not name')] : [cardName(name)]),
+        ...(number === null ? [] : [say(' '), value(number)]),
+        say(' in this photograph, which is not the card it is filed as.'),
+      ]
+
     case 'second_look_unsure':
       return [say('The free reader could not settle this card, and the paid read is '), claim(text(entry.confidence) ?? 'low', humanize(text(entry.confidence) ?? 'low')), say(' confidence, so it is held for you.')]
 
@@ -1045,7 +1053,8 @@ export function ReviewQueue() {
   const groupOffer = useMemo((): { rows: Row[]; reason: string; left: number } | null => {
     const anchor = worklist[0]
     if (anchor === undefined) return null
-    if (anchor.entry.reason === 'name_disputed') return null
+    /* Each of these questions a filed or matched card one photograph at a time, so it never groups. */
+    if (anchor.entry.reason === 'name_disputed' || anchor.entry.reason === 'free_reader_disagrees') return null
     const only = anchor.entry.candidates[0]
     if (only === undefined || anchor.entry.candidates.length !== 1) return null
     const reason = anchor.entry.reason
