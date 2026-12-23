@@ -96,7 +96,7 @@ export type PricingSource = {
   history: ((sku: string) => Promise<PriceHistoryPayload>) | null
   trends: ((skus: string[]) => Promise<TrendsPayload>) | null
 
-  /** When the figures on a row were read, as epoch millis, or null. */
+  /** When the figures on a row were read, as epoch seconds, or null. */
   readAtOf: (sku: MergedSku) => number | null
 }
 
@@ -281,7 +281,7 @@ export function markdownSource(
     // unlike a run merge, where each leg has its own write time.
     readAtOf: () => {
       const at = table?.at ? Date.parse(table.at) : NaN
-      return Number.isNaN(at) ? null : at
+      return Number.isNaN(at) ? null : Math.floor(at / 1000)
     },
   }
 }
