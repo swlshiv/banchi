@@ -3533,6 +3533,8 @@ test(`finding #1 (the delta review round, low item 7) — the sheet holds exactl
 
   const closed = view(page).locator('.ff-done-row', { hasText: 'Iono' })
   await expect(closed.getByRole('button', { name: 'Undo' }), 'the closed sale is not in Pulled today with its own Undo').toBeVisible()
+  // The row rises in, and a box read during the rise carries the transform's rounding.
+  await settleAnimations(page)
   const rowUndo = await boxOf(closed.getByRole('button', { name: 'Undo' }))
   expect.soft(rowUndo.height, `the Pulled today Undo is under the press floor at ${size.width}`).toBeGreaterThanOrEqual(TARGET_FLOOR)
   await expect(view(page).locator('.ff-receipt'), 'the X closes the receipt panel, and no older receipt takes its place').toHaveCount(0)

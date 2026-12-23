@@ -669,6 +669,9 @@ test('a capture behind the divider is built on it, and U reaches the capture ins
   const wire = await open(page)
   await shoot(page, 2)
   await page.getByRole('button', { name: 'Section', exact: true }).click()
+  await expect(page.locator('.capture-refused, .capture-note-ok').last()).toContainText(
+    'Section',
+  )
   // The third card, into the same box the divider was opened in — the fixture's own
   // allocator is already at 3, and `shoot`'s helper assumes a fresh box starting at 1.
   await shootInto(page, 3, 3, 1)
