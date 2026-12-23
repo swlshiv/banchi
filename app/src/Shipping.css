@@ -138,7 +138,7 @@
 .shipping-file-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); line-height: 1.45; }
 /* A refused file says nothing about the export that is held, so its sentence is marked and toned. */
 .shipping-file-meta.shipping-note-warn,
-.shipping-file-meta.shipping-note-danger { color: var(--bn-ink); font-weight: 600; }
+.shipping-file-meta.shipping-note-danger { color: var(--bn-ink); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .shipping-note-warn > .bn-icon,
 .shipping-note-danger > .bn-icon { margin-right: var(--bn-1-5); vertical-align: -2px; }
 .shipping-note-warn > .bn-icon { color: var(--bn-warn); }

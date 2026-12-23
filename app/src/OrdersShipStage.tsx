@@ -5,7 +5,7 @@ import { readUpload } from './csvUpload'
 import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, Pill, ShipTo, Slot, type IconName, type PillTone } from './kit'
 import { toast } from './kit/toast'
 import { SHIP_LANES, hubState, loseBatch, setHub, useHub, type HubState } from './OrdersHubStore'
-import { describeFailure, fetchShippingFile, fillShippingStamps, forgetShippingExport, readShippingExport, shippingFileUrl, failureTone } from './server'
+import { describeFailure, failureGotNoAnswer, fetchShippingFile, fillShippingStamps, forgetShippingExport, readShippingExport, shippingFileUrl, failureTone } from './server'
 import type { Failure } from './server'
 import { pulledOf, shipToOf } from './orderBuyers'
 import { isCanceled } from './revenueMath'
@@ -456,12 +456,15 @@ export function ShipStage({
   )
 
   const refusal = refused !== null && refused.lost === lost ? refused : null
-  /* Both files are named, so a refusal never reads as a fact about the export still held. */
+  /* Both files are named, so a refusal never reads as a fact about the export still held. With
+     no answer from the server, the screen cannot say what was read or what is still held. */
   const refusedSays =
     refusal === null
       ? null
-      : `${refusal.name} did not load. ${refusal.failure.message}` +
-        (lost === null && batch !== null ? ` ${batch.name} is still loaded.` : '')
+      : refusal.failure.status !== undefined && failureGotNoAnswer(refusal.failure)
+        ? `No answer came back for ${refusal.name}. ${refusal.failure.message}`
+        : `${refusal.name} did not load. ${refusal.failure.message}` +
+          (lost === null && batch !== null ? ` ${batch.name} is still loaded.` : '')
 
   /* THE KIT'S NOTICE, NOT THIS SCREEN'S. Tone, title and the reason code in its own slot: a
      refusal here is drawn exactly as a refusal on Runs or Pricing is.

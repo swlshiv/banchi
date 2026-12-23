@@ -4350,7 +4350,8 @@ export type ShippingRow = {
    *  city and postcode are not on this wire. `null` where both cells are blank. */
   ship_to?: string | null
   /** The ledger held this order as canceled when the file was rendered, so a parcel row is not in
-   *  it. The demo's recorded answer has neither this key nor the next. */
+   *  it. The download also leaves out a cancel learned later. The demo's recorded answer has
+   *  neither this key nor the next. */
   canceled?: boolean
   /** The file's `Shipping Method` where it is not Standard, else null. */
   shipping_method?: string | null
