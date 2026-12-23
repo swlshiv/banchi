@@ -237,7 +237,7 @@ async function open(
   options: {
     /** The rows, or a function of the wire so far, so a case can answer as the server would after a write. */
     skus?: unknown[] | ((wire: Wire[]) => unknown[])
-    decisions?: Record<string, unknown> | null
+    decisions?: Record<string, unknown> | null | ((wire: Wire[]) => Record<string, unknown> | null)
     /** Whether the run already carries an emit record — the double-press guard's input. */
     emitted?: boolean
     /** The run LIST, for cases about the picker rather than about a table. Each entry is the
@@ -709,10 +709,8 @@ async function open(
         body: JSON.stringify({ ok: true, written: '/tmp/prices.json', answers: 1, revision: 'rev-2' }),
       })
     }
-    const answers =
-      options.decisions === undefined
-        ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} }
-        : options.decisions
+    const given = typeof options.decisions === 'function' ? options.decisions(wire) : options.decisions
+    const answers = given === undefined ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} } : given
     const skus: Record<string, unknown> = {}
     for (const [sku, value] of Object.entries(
       (answers?.overrides ?? {}) as Record<string, unknown>,
@@ -8831,6 +8829,16 @@ const savedSmite = (saved: unknown, group: LiveListing['group'] = 'suggested', t
 const smiteField = (page: Page) => rowNamed(page, 'Smite').getByRole('textbox', { name: 'Price for Smite' })
 const smiteBox = (page: Page) => rowNamed(page, 'Smite').getByRole('checkbox', { name: KEEP_BOX })
 const smiteSent = (wire: Wire[]) => sentPrices(wire).filter((one) => one.sku === '9000004')
+/** Releases the held Smite, holds the toast to `says`, and puts the kept-off rows away again. */
+async function releaseSmite(page: Page, says: string): Promise<void> {
+  await page.getByRole('button', { name: 'Release Smite', exact: true }).click()
+  await expect(page.locator('.bn-toast', { hasText: 'Released Smite' }), 'the toast says what the next send does').toContainText(says)
+  await anyKeptOffPress(page).click()
+}
+async function pressSend(page: Page, wire: Wire[]): Promise<void> {
+  await page.getByRole('button', { name: /^Send .*to TCGplayer$/i }).click()
+  await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
+}
 
 for (const [group, then] of [
   ['suggested', 'leaves it unticked'],
@@ -8900,13 +8908,103 @@ test('one list: Escape, Undo and clear each come back to the price saved on a ro
 
 test('one list: releasing a hold draws the price the hold replaced, unticked', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  await open(page, savedSmite({ withheld: 'bullish', before: { value: '9.00', channel: 'price' } }))
+  const wire = await open(page, savedSmite({ withheld: 'bullish', before: { value: '9.00', channel: 'price' } }))
   await showKeptOff(page, 1)
-  await page.getByRole('button', { name: 'Release Smite', exact: true }).click()
-  await expect(page.locator('.bn-toast', { hasText: 'Released Smite' })).toBeVisible()
-  await anyKeptOffPress(page).click()
+  await releaseSmite(page, 'It goes out with the next send.')
   await expect(smiteField(page), 'the released row draws the price the hold replaced').toHaveValue('9.00')
   await expect(smiteBox(page), 'and its suggestion is unticked').not.toBeChecked()
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'the released price goes with the send, and not as a suggestion').toEqual([{ sku: '9000004', price: '9.00', was: '3.40' }])
+})
+
+/* A RELEASE PUTS ITS PRICE ON THE CARD NOW (D273), whether the hold was stored or taken this visit, and over a kept tick. */
+test('one list: a release over a tick the server kept forgets the tick and sends the released price', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, savedSmite({ withheld: 'bullish', before: { value: '9.00', channel: 'price' } }, 'needs_you', true))
+  await showKeptOff(page, 1)
+  await releaseSmite(page, 'It goes out with the next send.')
+  await expect(smiteField(page), 'the released price is drawn, not the suggestion').toHaveValue('9.00')
+  await expect.poll(() => ticksPosts(wire).map((r) => r.body), 'the server is told to forget the tick').toContainEqual({ ticks: {}, drop: ['9000004'] })
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'the released price goes').toEqual([{ sku: '9000004', price: '9.00', was: '3.40' }])
+})
+
+test('one list: a price typed this visit, held and released, is the price shown and sent', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, savedSmite(null))
+  await smiteField(page).fill('9.00')
+  await smiteField(page).press('Tab')
+  await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
+  await keepOff(page, 'Smite')
+  await showKeptOff(page, 1)
+  await releaseSmite(page, 'It goes out with the next send.')
+  await expect(smiteField(page), 'the released price is drawn').toHaveValue('9.00')
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'and it is the price sent').toEqual([{ sku: '9000004', price: '9.00', was: '3.40' }])
+})
+
+/* THE RELEASE TOAST SAYS WHAT THE NEXT SEND DOES WITH THE CARD: it is true only where a price or a ticked suggestion goes. */
+for (const [when, group, before, says, goes] of [
+  ['its suggestion is ticked', 'suggested', null, 'It goes out with the next send.', [{ sku: '9000004', price: '12.41', was: '3.40', source: 'suggested' }]],
+  ['its suggestion waits for a tick', 'needs_you', null, 'Nothing goes out for it until you tick it or type a price.', []],
+  ['it has no suggestion', 'at_rule', null, 'Nothing goes out for it until you type a price.', []],
+  ['the released price is the one TCGplayer shows', 'suggested', '3.40', 'TCGplayer already shows its price.', []],
+] as const) {
+  test(`one list: the release toast of a listed card a run holds says what goes when ${when}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const held = before === null ? { withheld: 'bullish' } : { withheld: 'bullish', before: { value: before, channel: 'price' } }
+    const wire = await open(page, savedSmite(held, group))
+    await showKeptOff(page, 1)
+    await releaseSmite(page, says)
+    await pressSend(page, wire)
+    expect(smiteSent(wire), 'the send does what the toast said').toEqual(goes)
+  })
+}
+
+/* A MASS CLEAR AND A RESTORE CHANGE THE STORE, AND A LISTED CARD A RUN HOLDS SHOWS WHAT IT GOES AT. */
+test('one list: a mass clear drops a price typed this visit on a listed card, and its Undo brings it back', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, {
+    ...savedSmite(null),
+    /* After the Undo the store holds the price again. */
+    decisions: (seen) =>
+      seen.some((r) => r.path === '/pricing/restore') ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000004': '9.00' } } : null,
+    clearable: { days: { '9000004': 5 }, holds: 0, unknown: 0 },
+    clear: () => ({ ok: true, cleared: { '9000004': { value: '9.00' } }, count: 1, holds: 0, unknown: 0, undated: 0, answers: 0, revision: 'rev-cleared' }),
+  })
+  await smiteField(page).fill('9.00')
+  await smiteField(page).press('Tab')
+  await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true }).getByRole('button', { name: /^Clear 1 / }).click()
+  const toast = page.locator('.bn-toast', { has: page.getByRole('button', { name: 'Undo' }) }).last()
+  await expect(smiteField(page), 'the field shows what the card now goes at').toHaveValue('12.41')
+  await expect(rowNamed(page, 'Smite').getByText('Suggested', { exact: true }), 'the price reads as a suggestion').toBeVisible()
+  await expect(rowNamed(page, 'Smite').getByText('You', { exact: true }), 'and not as one the owner typed').toHaveCount(0)
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'the send carries the suggestion, never the cleared price').toEqual([{ sku: '9000004', price: '12.41', was: '3.40', source: 'suggested' }])
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await expect(smiteField(page), 'the Undo draws the price again').toHaveValue('9.00')
+})
+
+test('one list: Restore of an earlier clear draws the price on a listed card and sends nothing for it', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, {
+    ...savedSmite(null),
+    decisions: (seen) =>
+      seen.some((r) => r.path === '/pricing/restore') ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000004': '9.00' } } : null,
+    lastClear: { count: 1, at: 1_790_000_000 },
+  })
+  await page.route(/\/pricing\/restore$/, async (route) => {
+    wire.push({ method: 'POST', path: '/pricing/restore', body: route.request().postDataJSON() })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, restored: ['9000004'], skipped: [], revision: 'rev-restored' }) })
+  })
+  await expect(smiteBox(page), 'precondition: the suggestion starts ticked').toBeChecked()
+  await page.getByRole('button', { name: 'Restore 1 cleared' }).click()
+  await expect(smiteField(page), 'the restored price is drawn').toHaveValue('9.00')
+  await expect(smiteBox(page), 'as a saved price: its suggestion is unticked').not.toBeChecked()
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'nothing goes for the card').toEqual([])
 })
 
 /* A PRICE TYPED OVER A TICKED BOX FORGETS THE TICK: a kept tick would draw the suggestion over that price on the next visit. */
@@ -8935,6 +9033,24 @@ test('one list: a price typed over an unticked box posts no tick change', async 
   await smiteField(page).press('Tab')
   await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
   expect(ticksPosts(wire), 'no tick is posted').toEqual([])
+  /* A TICK PRESSED OVER THE TYPED PRICE TAKES THE SUGGESTION: the field shows it before it can be sent. */
+  await smiteBox(page).check()
+  await expect(smiteField(page), 'the tick puts the suggestion in the field').toHaveValue('12.41')
+  await smiteBox(page).uncheck()
+  await expect(smiteField(page), 'an untick shows the typed price again').toHaveValue('9.00')
+  await smiteBox(page).check()
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'the send carries the figure the field shows').toEqual([{ sku: '9000004', price: '12.41', was: '3.40', source: 'suggested', ticked: true }])
+})
+
+/* THE SAME CARD ON A LATER VISIT: the server keeps both the typed price and the tick, and the tick's figure is shown. */
+test('one list: a saved price under a kept tick opens on the suggestion and sends it', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, savedSmite('9.00', 'needs_you', true))
+  await expect(smiteField(page), 'the field shows the ticked suggestion').toHaveValue('12.41')
+  await expect(smiteBox(page), 'the box is ticked').toBeChecked()
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'the suggestion goes').toEqual([{ sku: '9000004', price: '12.41', was: '3.40', source: 'suggested', ticked: true }])
 })
 
 /* AN EMPTY GROUP STILL DRAWS, as the mockup's own `paint` draws it: the title, a count of 0 and the group's
