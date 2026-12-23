@@ -937,8 +937,8 @@ test('the strip draws one thumbnail per SKU with the summed count, and two condi
   await expect(thumbs, 'one thumbnail for each SKU, not one for each take').toHaveCount(2)
   await expect(thumbs.locator('.orders-strip-count'), 'the badge sums the takes, in the walk\'s first-met order').toHaveText(['2', '1'])
   const rows = page.locator('.orders-walk-press')
-  await expect.soft(rows.filter({ hasText: /Near Mint|NM(?![a-z])/ }), 'the two Near Mint rows say their condition').toHaveCount(2)
-  await expect.soft(rows.filter({ hasText: /Lightly Played|LP(?![a-z])/ }), 'the Lightly Played row says its condition').toHaveCount(1)
+  await expect.soft(rows.filter({ hasText: /Near Mint|NM(?![a-z])/ }), 'the two Near Mint rows say their condition').toHaveCount(2, { timeout: 2000 })
+  await expect.soft(rows.filter({ hasText: /Lightly Played|LP(?![a-z])/ }), 'the Lightly Played row says its condition').toHaveCount(1, { timeout: 2000 })
 })
 
 test('one card at two stops with nothing missing draws no strip', async ({ page }) => {
@@ -1280,7 +1280,7 @@ test('a shipped order that still owes copies is never added to "to pick": its pa
   await expect(figures.locator('.bn-stat-label'), 'no "to pick" and no "not in boxes" figure').toHaveText(['sold'])
   const rows = page.locator('.orders-walk-press')
   await expect(rows, 'control: a row at each stop').toHaveCount(2)
-  for (const at of [0, 1]) await expect.soft(rows.nth(at), `row ${at + 1} says its pick is on a shipped order`).toContainText(/shipped/i)
+  for (const at of [0, 1]) await expect.soft(rows.nth(at), `row ${at + 1} says its pick is on a shipped order`).toContainText(/shipped/i, { timeout: 2000 })
 })
 
 /* The walk's tools, Fold among them, are drawn only where the page is wide: narrower, an absent Fold proves nothing. */
@@ -3038,9 +3038,9 @@ test('one copy that two buyers want is one to pick and one not in boxes, everywh
   await startWalking(page)
   await expect(page.locator('.orders-walk-title'), 'control: the walk holds both buyers').toHaveText('2 buyers')
 
-  await expect.soft(headline(page), 'headline: owed, buyers, to pick, not in boxes').toHaveText(['2', '2', '1', '1'])
-  await expect.soft(page.locator('.orders-walk-sub'), 'the walk head counts the one copy once').toContainText('1 card to pick')
-  await expect.soft(page.locator('.orders-buyerchip-text'), 'the buyer chip says the same').toContainText('1 card to pick')
+  await expect.soft(headline(page), 'headline: owed, buyers, to pick, not in boxes').toHaveText(['2', '2', '1', '1'], { timeout: 2000 })
+  await expect.soft(page.locator('.orders-walk-sub'), 'the walk head counts the one copy once').toContainText('1 card to pick', { timeout: 2000 })
+  await expect.soft(page.locator('.orders-buyerchip-text'), 'the buyer chip says the same').toContainText('1 card to pick', { timeout: 2000 })
   await expect.soft(stripShort(page), 'the strip names the copy no box holds').toContainText('1 not in boxes', { timeout: 2000 })
   const missing = missingRegion(page).getByRole('listitem')
   await expect.soft(missing, 'one missing row for the printing, not one for each order').toHaveCount(1, { timeout: 2000 })
@@ -3053,9 +3053,9 @@ test('one copy that two orders of one buyer want is one to pick on the headline 
   await open(page, wanting([ADA, ADA_AGAIN], 1))
   await expect(page.locator('.orders-walk-press').first(), 'control: the walk is drawn').toBeVisible()
 
-  await expect.soft(headline(page), 'headline: owed, buyers, to pick, not in boxes').toHaveText(['2', '1', '1', '1'])
-  await expect.soft(panelFigure(page, 'to pick'), 'the panel: to pick').toHaveText('1')
-  await expect.soft(panelFigure(page, 'not in boxes'), 'the panel: not in boxes').toHaveText('1')
+  await expect.soft(headline(page), 'headline: owed, buyers, to pick, not in boxes').toHaveText(['2', '1', '1', '1'], { timeout: 2000 })
+  await expect.soft(panelFigure(page, 'to pick'), 'the panel: to pick').toHaveText('1', { timeout: 2000 })
+  await expect.soft(panelFigure(page, 'not in boxes'), 'the panel: not in boxes').toHaveText('1', { timeout: 2000 })
   await expect.soft(missingRegion(page).getByRole('listitem'), 'the missing printing is listed once').toHaveCount(1, { timeout: 2000 })
 })
 

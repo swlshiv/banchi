@@ -5947,8 +5947,8 @@ for (const pulled of [0, 1]) {
     await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
     await expect.soft(page.locator('.orders-panel .bn-pill'), 'the head pill says Canceled').toHaveText('Canceled')
     const chip = page.locator('.orders-buyerchip-text')
-    await expect.soft(chip, 'the buyer chip counts no card to pick on a finished buyer').not.toContainText('to pick')
-    await expect.soft(chip, 'the buyer chip says the order was canceled').toContainText('Canceled')
+    await expect.soft(chip, 'the buyer chip counts no card to pick on a finished buyer').not.toContainText('to pick', { timeout: 2000 })
+    await expect.soft(chip, 'the buyer chip says the order was canceled').toContainText('Canceled', { timeout: 2000 })
 
     await openManage(page, 'overview')
     const row = page.locator('.orders-manage-sheet .bn-set-op').first()
