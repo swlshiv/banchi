@@ -649,14 +649,14 @@ and is `Card 1` of section 3 — the very front — at section scale. Both are t
 walking to a box needs the first to get near it and the second to land on it.
 
 **THE SECTION IS THE RULER AND THE BOX IS THE MARGIN NOTE** (D155, D260, D310). The box's
-numbered section strip sits above the card ruler, which marks the card with a filled cell, a centred
-pin, one number chip and ticks. The ruler's own bounds are written inside its two ends. The argument
+numbered section strip sits above the card ruler. The ruler marks the card with a filled cell, a
+centred pin, one number chip and ticks. The ruler's own bounds are written inside its two ends. The argument
 is resolution: across a whole box a card is a sliver, and across one section it can be landed on.
 The Fulfiller's bar draws the box strip alone.
 
 Two cues separate the two scales, and neither is a new color. The ruler is taller than the strip
 (`app/src/PositionBar.css` holds the sizes). The ruler has graduations and one number chip at the
-pin; the strip has section chips. So the scales cannot be confused at
+pin. The strip has section chips. So the scales cannot be confused at
 any width. With the ruler, neither strip has a caption, and there is no caret. Without the ruler, the strip marks the server's
 `fraction`. With it, the strip's bar stands in the card's own section chip, and the ruler marks the
 center of the card's cell.
@@ -665,12 +665,12 @@ center of the card's cell.
 
 **In an UNDECLARED box the two scales say the same thing, and that is the truth rather than a
 redundancy to design away** (D10). Such a box has one section, the box, so both scales run over
-the same count. Two scales agreeing is a box nobody has divided yet; the second one earns its
+the same count. Two scales agreeing is a box nobody has divided yet. The second one earns its
 height the moment somebody presses `S`. The ruler is drawn for a single section too (D155), so
 such a box says one fact twice.
 
 **`pipeline/join.py:Position.label` is the record; HOW A SCREEN DRAWS IT IS A VIEW (D41).**
-Place labels draw no dots; a pooled line draws them in CSS (D218). The box and section are a tracked muted stack, and the card number a figure beside them. `aria-label` speaks the server label as a sentence (`sayPlace` in `app/src/position.ts`), in the past tense once departed.
+Place labels draw no dots. A pooled line draws them in CSS (D218). The box and section are a tracked muted stack, and the card number a figure beside them. `aria-label` speaks the server label as a sentence (`sayPlace` in `app/src/position.ts`), in the past tense once departed.
 
 - **A tracked key is a word.** `--bn-tracking-caps` goes on `BOX` / `SECTION` / `CARD`. The box
   and section values keep `letter-spacing: 0`. The card number on a position label is tracked
