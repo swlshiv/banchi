@@ -717,6 +717,8 @@ def check_adoption_export_gate(checks: Checks) -> None:
         counted = pipeline_routes.do_pipeline_match_sweep(a)
         checks.equal(_card(a)[0], master.CAPTURED, "5. (precondition) with no covering export the card stays captured")
         checks.equal((counted["matched_here"], counted["matched_keys"]), (0, []), "5. a card that is not identified is not counted as matched free")
+        checks.ok(any(v for k, v in counted.items() if k not in ("on", "running", "worker", "blocked")),
+                  "5. guard: the card is still counted somewhere, so it is not lost from the screen", repr(counted))
         checks.equal((chunks, _sweep(answer) <= 1), (1, True), "5. with still no export the worker ends: it does not take the card again and again")
         _seed_export()
         _sweep(answer)

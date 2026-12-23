@@ -630,8 +630,11 @@ def check_sweep_crash(checks: Checks) -> None:
             if code != 0:
                 sweep.settle_inflight(crashed=True)
 
-        def poll() -> dict:
-            return pipeline_routes.do_pipeline_match_sweep(",".join(keys))
+        counts = {"aside", "unread", "paid", "paid_keys", "matched_here", "matched_keys", "unhinted"}
+
+        def poll() -> dict:  # everything the poll says but where each card is counted
+            answer = pipeline_routes.do_pipeline_match_sweep(",".join(keys))
+            return {k: v for k, v in answer.items() if k not in counts}
 
         with Store().write() as snap:
             for key in keys[1:]:
