@@ -1,14 +1,13 @@
 ---
 id: DEBT133
-title: The live export follows a same-host redirect to plain http with the cookie
+title: The export redirect gap is closed, and its record waits on one test comment
 ---
-## DEBT133 — The live export follows a same-host redirect to plain http with the cookie
+## DEBT133 — The export redirect gap is closed, and its record waits on one test comment
 
-**What.** `server/tcg_export.py` `fetch_live` follows one redirect and compares only the host (`netloc`) of the new URL with the old one, so a redirect from https to `http://` on the same host is followed and sends the session cookie in plain text.
+**What.** Both export downloads now refuse a redirect to plain http, and this entry stays only because a test comment still cites its number.
 
-- **Seen.** In `fetch_live`, `same_host` is `urlparse(following).netloc == urlparse(url).netloc`, and the scheme check accepts `https` and `http`. `endpoint()` refuses a plain-http override that is not loopback, but a redirect from the real host is not held to it. Found in review of the `banchi session` branch; the code is older than that branch and is not in its diff. A search of the decisions, debts and notes (`bin/item-search`) found no record of this gap.
-- **Not fixed because** it is outside the session command's lane and was not in its diff.
-- **The fix.** Follow a redirect with the cookie only when the new URL is https, or loopback in a test, as `endpoint()` does; send none otherwise.
-- **Closes when** a test shows a same-host `http://` redirect is refused or sent without the cookie.
+- **Fixed in** `server/tcg_export.py` `_follow_once`, which both downloads use, and `pipeline/net.py` `login_may_go`, the one answer to which URL a login may go to.
+- **Not deleted because** `make docs-audit` fails a cite of a debt that has no entry, and the comment in `harness/tests/t7/pipeline_fetch.py` `_export_redirect_cases` is a test edit.
+- **Closes when** that comment no longer cites DEBT133. Delete the entry then.
 
-**Outcome at risk.** The owner's TCGplayer session could cross the network unencrypted if the host ever redirects the live export to http.
+**Outcome at risk.** None. The sign-in goes to a redirect only over https, or to this machine in a test.

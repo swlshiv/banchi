@@ -118,8 +118,7 @@ DEBT128 the waiting route's store read creates an empty store file when none exi
 DEBT129 the compliance scorecard rewrite drops its STALE003 marks, so tree-cites reds every PR
 DEBT130 an ste-disable-line STALE003 mark silences its whole line, and nothing limits marks to gitignored cites
 DEBT131 Nothing refuses a fixed millisecond bar in the capture-freeze cases
-DEBT132 One byte that is not UTF-8 in .env stops every read of the file
-DEBT133 The live export follows a same-host redirect to plain http with the cookie
+DEBT133 The export redirect gap is closed, and its record waits on one test comment
 DEBT134 No TCGplayer login-page sample tells a login page from a maintenance page
 DEBT135 The sign-in press has had no live run
 DEBT136 No check fails when a warning covers a control
