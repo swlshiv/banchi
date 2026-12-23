@@ -595,6 +595,17 @@
 .capture-section { display: flex; flex-direction: column; gap: var(--bn-1-5); padding-top: var(--bn-1-5); }
 /* The Section button's note: two lines are always kept, so a late note moves nothing (D313).
    A refusal still grows, so the server's words are never clipped. */
+.capture-section-cell { display: grid; }
+.capture-section-cell > * { grid-area: 1 / 1; min-width: 0; }
+.capture-section-cell.is-asking .capture-section-note { visibility: hidden; }
+/* The ask layer keeps its box while unseen, so the cell is always the taller layer (D313). */
+.capture-section-ask { visibility: hidden; display: flex; flex-direction: column; gap: var(--bn-1-5); align-self: start; font-size: var(--bn-fs-sm); line-height: 1.45; }
+.capture-section-cell.is-asking .capture-section-ask { visibility: visible; }
+.capture-section-say { margin: 0; block-size: 1lh; color: var(--bn-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.capture-section-say strong { font-weight: 600; color: var(--bn-ink); }
+.capture-section-answers { display: flex; gap: var(--bn-2); }
+.capture-section-answers > :first-child { flex: 1 1 auto; }
+.capture-section-answers > :last-child { flex: 0 0 auto; }
 .capture-section-note { block-size: 2lh; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--bn-fs-sm); line-height: 1.45; }
 .capture-section-note:has(.capture-refused) { display: block; block-size: auto; min-block-size: 2lh; }
 .capture-section-note > p { margin: 0; }

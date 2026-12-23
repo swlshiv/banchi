@@ -386,7 +386,7 @@ opening any sheet (section 18, "The missing cards").
 2. **A list of orders needs the controls the order list already has.** Search, status filter, sort and
    tick-all belong to the one list the operator reads (section 12).
 3. **Verify a screen against volume.** A small fixture hides defects that show at hundreds of orders.
-4. **`make check` does not run the browser suite.** `make design-check` is outside it (DEBT16). Check the
+4. **`make check` does not run the browser suite.** `make design-check` is outside it. Check the
    verdict's own `counts.total`. A `PW_ARGS` `--grep` with spaces silently becomes a file filter.
 5. **D97's "N orders complete in this pass" head figure is gone.** The walk holds no pass. D97's argument
    is unanswered, not repealed. The owner ruled the figure is not needed now. A rebuild could count it off

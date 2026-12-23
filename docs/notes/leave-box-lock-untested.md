@@ -1,1 +1,0 @@
-- leave-box-lock-untested: no test fails if `do_close_section` in `server/capture_server.py` reads the history before it takes the store lock.
