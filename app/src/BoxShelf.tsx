@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { Button, FailureNotice, Icon, IconButton, Retry, Segmented, useUndoHotkey } from './kit'
+import { Button, FailureNotice, Icon, IconButton, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { Page } from './kit/Page'
 import { cardAim, describeFailure, getBoxes, getInventoryBox, moveSectionsBatch, undoSectionMove } from './server'
 import type { Failure } from './server'
-import { isEditableTarget } from './keys'
 import type {
   BoxRecord,
   InventoryCard,
@@ -438,22 +437,18 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     setDragging(null)
   }, [])
   const grab = useRef<{ id: number; x: number; y: number; box: number; section: number; started: boolean } | null>(null)
-  const keys = useRef({ putDown, lifted })
-  keys.current = { putDown, lifted }
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isEditableTarget(event.target)) return
+  useScreenKeys(
+    (event) => {
       if (event.key === 'Escape' && grab.current !== null) {
         event.preventDefault()
         endDrag()
-      } else if (event.key === 'Escape' && keys.current.lifted !== null) {
+      } else if (event.key === 'Escape' && lifted !== null) {
         event.preventDefault()
-        keys.current.putDown()
+        putDown()
       }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [endDrag])
+    },
+    { repeats: true },
+  )
 
   /* A drag cannot outlive what it was started on: saving, leaving Layout, or a re-read that
      removes the grip ends it with nothing queued. */

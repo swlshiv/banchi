@@ -69,6 +69,7 @@ import {
   boxesMostRecentFirst,
   useHeld,
   useUndoHotkey,
+  useScreenKeys,
 } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { markFor } from './kit/rarityMarks'
@@ -530,14 +531,12 @@ function InventoryWalk({
   }, [reloads])
 
   /* Escape closes the retire panel. */
-  useEffect(() => {
-    if (retiring === null) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setRetiring(null)
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [retiring])
+  useScreenKeys(
+    (event) => {
+      if (retiring !== null && event.key === 'Escape') setRetiring(null)
+    },
+    { repeats: true, inFields: true },
+  )
 
   const doUndoRef = useRef<(receipt: Receipt, again?: boolean) => void>(() => {})
 

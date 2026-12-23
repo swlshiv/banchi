@@ -80,7 +80,6 @@ import type {
   WithheldRecord,
 } from './types'
 import { WITHHOLD_KEYS, WITHHOLD_LABELS, WITHHOLD_REASONS, type WithholdReason } from './holds'
-import { isEditableTarget } from './keys'
 import { FLAT_KEY, subThresholdSkus } from './readiness'
 import { isWithheld, rowShare, runChip } from './standing'
 import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
@@ -138,6 +137,7 @@ import {
   useFacetParams,
   useSortParam,
   useUndoHotkey,
+  useScreenKeys,
   useViewParam,
 } from './kit'
 import type { FilterFacet, SortOption, SortValue } from './kit'
@@ -328,6 +328,15 @@ function runOverride(book: PricingCorpus | null, run: string | null): SubAnswer 
   if (typeof value === 'string') return value
   if (typeof value === 'object' && value !== null && FLAT_KEY in value) return value as { flat: string }
   return undefined
+}
+
+/** Every floor a corpus writes, the store's and each run's own, as one comparable string. */
+function floorsOf(book: PricingCorpus | null): string {
+  const own = Object.entries(book?.policy?.per_run ?? {})
+    .map(([name, policy]) => [name, writtenCut(policy)] as const)
+    .filter(([, figure]) => figure !== null)
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify([writtenCut(book?.policy), own])
 }
 
 function runCut(book: PricingCorpus | null, run: string | null): string | undefined {
@@ -640,9 +649,9 @@ function byValue(a: PricingSku, b: PricingSku): number {
 
 /** THE ORDER IS TAKEN ONCE, ON ARRIVAL (D313, D181). A price typed on a row may give it a flag,
  *  and the chip appears on the row; the row does not move under the hand. The next load re-ranks. */
-type Arrival = { key: object; needs: ReadonlySet<string>; order: ReadonlyMap<string, number> }
+type Arrival = { key: string; needs: ReadonlySet<string>; order: ReadonlyMap<string, number> }
 
-function takeArrival(key: object, rows: readonly PricingSku[]): Arrival {
+function takeArrival(key: string, rows: readonly PricingSku[]): Arrival {
   const needs = new Set<string>()
   const flagged: PricingSku[] = []
   const rest: PricingSku[] = []
@@ -883,6 +892,10 @@ export function Pricing() {
   /** Which runs the worklist is over; EMPTY means "whatever still has work in it" (D86, D156). */
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(runsInHash()))
   const [work, setWork] = useState<PricingWorklist | null>(null)
+  /** WHICH LOAD THE ROWS ARE FROM. Only `load` moves it, never a write's re-read, so what is taken once per load keys on it. */
+  const [landed, setLanded] = useState(0)
+  /** SKU -> presets read again since `work` was loaded (`rereadTicks`): the server's figures at the floor in force. */
+  const [repriced, setRepriced] = useState<ReadonlyMap<string, PricingSku['presets']> | null>(null)
   /** THE MARKDOWN STAMP ON THE HASH, and the table it names (D103). Null is the one list, which reads no
    *  mark-down table: every live row draws from the worklist itself. */
   const [hashStamp, setStamp] = useState<string | null>(() => markdownInHash())
@@ -1100,6 +1113,8 @@ export function Pricing() {
       const table = markdown === null ? newestTable : readTable
       if (reads !== null) setMarkdowns(reads.markdowns)
       setWork(answer)
+      setLanded(mine)
+      setRepriced(null)
       setSheet(table)
       setBook(held.corpus)
       setClearable(held.clearable ?? null)
@@ -1135,18 +1150,25 @@ export function Pricing() {
   const reload = useCallback(() => void load(picked, hashStamp), [load, picked, hashStamp])
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
-   *  tick and each row's held copies (an Unhold or its Undo that failed may still have committed), laid on the rows held. It adds,
+   *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed) and each row's presets (the server
+   *  floors them, so a floor saved here moves them), laid on the rows held. It adds,
    *  drops and reorders nothing (D313), and it leaves the answers, the undo stack and a failed save to `load`, which a Reload or a
    *  send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
     /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
     if ((readView && kind !== 'other') || (kind !== 'tick' && kind !== 'other')) return
+    const walk = loadWalk.current
     const fresh = await getPricingWorklist([...picked].sort())
+    /* THE FRESH PRESETS LIE OVER THE ROWS. Nothing is laid where no figure differs, or over a newer load. */
+    const drawnNow = new Map(latestRows.current.map((one) => [one.sku, one.presets]))
+    const presetsMoved = fresh.skus.some((one) => drawnNow.has(one.sku) && JSON.stringify(drawnNow.get(one.sku)) !== JSON.stringify(one.presets))
+    if (presetsMoved && walk === loadWalk.current) setRepriced(new Map(fresh.skus.map((one) => [one.sku, one.presets])))
     const ticked = new Map((fresh.live ?? []).map((one) => [one.sku, one.ticked]))
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
     const tickMoved = (one: LiveListing) => ticked.has(one.sku) && ticked.get(one.sku) !== one.ticked
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
-    /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS: a new object would re-run what is read once per load (the stored holds, D313). */
+    /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival order nor the stored holds, which key
+       on the load (`loadKey`), so no row moves (D313). */
     setWork((held) => {
       if (held === null) return held
       const ticks = held.live !== undefined && held.live.some(tickMoved)
@@ -1304,6 +1326,8 @@ export function Pricing() {
     const sent = book
     inFlight.current = true
     setSaving(true)
+    /* A SAVE THAT MOVES A FLOOR MOVES THE PRESETS TOO, which the server floors: that one reads the rows as well (`other`). */
+    const floorMoved = floorsOf(sent) !== floorsOf(savedBook.current)
     void (async () => {
       try {
         /* THE PRICES ARE READ AGAIN WHATEVER THE SAVE CAME TO (`afterWrite`, D73): a save the server failed may still have been written. */
@@ -1312,7 +1336,7 @@ export function Pricing() {
           const answer = await putPricingCorpus(sent, revision.current)
           takeRevision(answer.revision)
           return answer
-        }, corpusKind)
+        }, floorMoved ? 'other' : corpusKind)
         savedBook.current = sent
         failedBook.current = null
         setFailure(null)
@@ -1480,9 +1504,10 @@ export function Pricing() {
     () =>
       (table ?? []).map((sku) => {
         const bucket = source.repartition ? bucketAt(sku, cut) : sku.bucket
-        return bucket === sku.bucket ? sku : { ...sku, bucket }
+        const presets = (source.proposes ? repriced?.get(sku.sku) : undefined) ?? sku.presets
+        return bucket === sku.bucket && presets === sku.presets ? sku : { ...sku, bucket, presets }
       }),
-    [table, cut, source.repartition],
+    [table, cut, source.repartition, source.proposes, repriced],
   )
   const sealedOf = useMemo(() => {
     const by = new Map<string, boolean>()
@@ -1614,14 +1639,17 @@ export function Pricing() {
     [readView, answerFor, listed],
   )
 
+  /* The load, and the read opened by its stamp: a stamp on the hash swaps the rows before its own load lands. */
+  const loadKey = `${landed}:${stamp ?? ''}`
+
   /* THE ARRIVAL ORDER, TAKEN ONCE PER LOAD. It orders the new copies; a live listing sits in the
      group the server put it in. */
   const [arrival, setArrival] = useState<Arrival | null>(null)
   useEffect(() => {
     if (table === null || book === null) return
-    if (arrival !== null && arrival.key === table) return
-    setArrival(takeArrival(table, partitioned.filter((row) => !listed.has(row.sku))))
-  }, [table, book, arrival, partitioned, listed])
+    if (arrival !== null && arrival.key === loadKey) return
+    setArrival(takeArrival(loadKey, partitioned.filter((row) => !listed.has(row.sku))))
+  }, [table, loadKey, book, arrival, partitioned, listed])
 
   /** THE PAIRS THE LIVE TAB WOULD SEND, and nothing else. A price written ON THIS VISIT (typed,
    *  a preset, or "Mark down") that is not the price the read showed. And a price stored on an
@@ -1732,7 +1760,7 @@ export function Pricing() {
   const storedHolds = useMemo(
     () => new Set(book === null ? [] : partitioned.filter((row) => isWithheld(answerFor(row))).map((row) => row.sku)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load: a later write is not a stored hold
-    [table, book === null],
+    [loadKey, book === null],
   )
   /* A RELEASE DROPS ITS ROW FROM THEM, so a hold taken again this visit keeps the row where it is. */
   const [released, setReleased] = useState<{ of: ReadonlySet<string>; skus: ReadonlySet<string> }>({ of: new Set(), skus: new Set() })
@@ -2487,20 +2515,26 @@ export function Pricing() {
   const undoByIdRef = useRef(undoById)
   undoByIdRef.current = undoById
 
-  /* THE CHEAP ROWS FOLLOW THE FLOOR on a run: the field shows what the send will write. */
+  /* AN UNANSWERED FIELD FOLLOWS THE FLOOR on a run: the field shows what the send will write. A cheap row shows the floor.
+     Another row under a ready-made rule follows only when its figure moves, so a field the owner cleared stays clear. */
+  const figureSeen = useRef(new Map<string, string>())
   useEffect(() => {
     if (!source.proposes) return
+    const readyMade = PRESETS.some((p) => p.rule === doc?.rule && p.basis === doc?.basis)
     for (const row of copyRows) {
-      if (row.bucket !== 'sub_threshold') continue
+      const figure = suggestionFor(row)
+      const was = figureSeen.current.get(row.sku)
+      figureSeen.current.set(row.sku, figure)
+      if (row.bucket !== 'sub_threshold' && (!readyMade || was === undefined || was === figure)) continue
       if (touched.current.has(row.sku)) continue
       const standing = answerFor(row)
       if (typeof standing === 'string' || isWithheld(standing)) continue
       const input = inputs.current.get(row.sku)
-      if (!input || input.value === cut) continue
-      input.value = cut
+      if (!input || input.value === figure) continue
+      input.value = figure
       flash(input)
     }
-  }, [cut, copyRows, answerFor, source])
+  }, [copyRows, answerFor, source, doc, suggestionFor])
 
   const openHold = useCallback((sku: PricingSku) => {
     holdAnchor.current = holdButtons.current.get(sku.sku) ?? null
@@ -2652,34 +2686,20 @@ export function Pricing() {
 
   /* `T` OPENS THE PRODUCT VIEW for the row under the pointer or the focused one, from anywhere
      that is not a field (UX-075). An open overlay owns the keyboard. */
-  useEffect(() => {
-    const down = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.defaultPrevented) return
-      if (holdFor !== null || ruleOpen || runsOpen || photoFor !== null) return
-      if (document.querySelector('[aria-modal="true"]') !== null) return
-      if (isEditableTarget(event.target)) return
-      if (event.key.toLowerCase() !== 't') return
-      const aim = hovered.current ?? focusedSku()
-      const row = aim === null ? undefined : rows.find((one) => one.sku === aim)
-      if (row === undefined) return
-      event.preventDefault()
-      openProduct(row)
-    }
-    window.addEventListener('keydown', down)
-    return () => window.removeEventListener('keydown', down)
-  }, [focusedSku, holdFor, ruleOpen, runsOpen, photoFor, rows, openProduct])
+  useScreenKeys((event) => {
+    if (event.defaultPrevented || event.key.toLowerCase() !== 't') return
+    const aim = hovered.current ?? focusedSku()
+    const row = aim === null ? undefined : rows.find((one) => one.sku === aim)
+    if (row === undefined) return
+    event.preventDefault()
+    openProduct(row)
+  })
 
   /* FINDING #11 (the Opus review round): `U` used to be a second, hand-rolled copy of the
    * shared hotkey (`kit/undo.ts`'s own comment: "a screen that still binds `U` itself is
-   * what `make kit-adoption` fails"). `useUndoHotkey` is the one `U` primitive now — it
-   * already yields to a repeat, a modifier and an editable target on its own; the panels
-   * this screen owns (`holdFor`/`ruleOpen`/`runsOpen`/`photoFor`, any open dialog) are what
-   * only this screen knows about, so they gate the callback it is given. */
-  useUndoHotkey(() => {
-    if (holdFor !== null || ruleOpen || runsOpen || photoFor !== null) return null
-    if (document.querySelector('[aria-modal="true"]') !== null) return null
-    return undo.length === 0 ? null : () => undoLast()
-  })
+   * what `make kit-adoption` fails"). `useUndoHotkey` is the one `U` primitive now, and it
+   * yields to a repeat, a modifier, a field and an open layer on its own. */
+  useUndoHotkey(() => (undo.length === 0 ? null : () => undoLast()))
 
   const onKey = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>, sku: PricingSku) => {

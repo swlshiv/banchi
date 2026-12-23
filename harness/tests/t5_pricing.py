@@ -1246,6 +1246,13 @@ def run() -> Result:
         "the run's rule reaches the emitted price through join_batch",
     )
 
+    # --- a preset price is never floored at a figure the caller did not name -----------------
+    c.raises(
+        TypeError,
+        lambda: pricing.preset_prices(by_sku[ARTICUNO]),
+        "`preset_prices` refuses a call that leaves the floor out, so no caller can price at D9's constant",
+    )
+
     _suggest_policy_checks(c)
     _suggest_checks(c)
 
