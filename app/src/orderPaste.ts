@@ -66,7 +66,7 @@ export type PasteReading =
 
 /** An order in the paste that is left out, beside the ones that are sent. `number` is '' where the
  *  order has none to name it by, and `reason` then says which one it was. */
-export type RefusedOrder = { number: string; reason: string }
+export type RefusedOrder = { source: string; number: string; reason: string }
 
 /** The source stamped on an order that does not name one.
  *
@@ -303,7 +303,14 @@ export function readPaste(text: string): PasteReading {
   for (const [position, entry] of entries.entries()) {
     const reading = readOrder(entry, position, dropped)
     if (reading.ok) orders.push(reading.order)
-    else refused.push({ number: (isRecord(entry) ? requiredText(entry['number']) : null) ?? '', reason: reading.problem })
+    else {
+      const named: Record<string, unknown> = isRecord(entry) ? entry : {}
+      refused.push({
+        source: requiredText(named['source']) ?? DEFAULT_ORDER_SOURCE,
+        number: requiredText(named['number']) ?? '',
+        reason: reading.problem,
+      })
+    }
   }
   const first = refused[0]
   if (orders.length === 0 && first !== undefined) return { ok: false, problem: first.reason }

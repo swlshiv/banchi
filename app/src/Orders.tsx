@@ -338,9 +338,19 @@ function Fig({ n, of }: { readonly n: number; readonly of: string }) {
   )
 }
 
+/** `held` for an order the server was never sent, read off the ledger on screen: the source and the
+ *  number, compared as `store/orders.py` `order_key` compares them. Unset where no ledger is read. */
+function heldAsOnScreen(orders: readonly UnreadOrder[], ledger: readonly OrderRow[] | undefined): readonly UnreadOrder[] {
+  if (ledger === undefined) return orders
+  const keyOf = (one: { readonly source: string; readonly number: string }) =>
+    `${one.source.trim().toLowerCase()}:${one.number.trim().toLowerCase()}`
+  const known = new Set(ledger.map(keyOf))
+  return orders.map((one) => (one.held === undefined ? { ...one, held: known.has(keyOf(one)) } : one))
+}
+
 /** Each order a fetch or a paste could not take, by number, with why. One the store already holds
  *  is still there as it was, so it was not updated. An order with no number is named by `reason`. */
-function UnreadOrders({ orders }: { readonly orders: readonly Omit<UnreadOrder, 'source'>[] }) {
+function UnreadOrders({ orders }: { readonly orders: readonly UnreadOrder[] }) {
   if (orders.length === 0) return null
   return (
     <div className="orders-paste-dropped orders-unread" role="status">
@@ -350,7 +360,8 @@ function UnreadOrders({ orders }: { readonly orders: readonly Omit<UnreadOrder, 
           <li key={`${one.number} ${at}`}>
             {one.number === '' ? null : (
               <>
-                Order <span className="bn-mono">{one.number}</span> was not {one.held === true ? 'updated' : 'stored'}.{' '}
+                Order <span className="bn-mono">{one.number}</span>{' '}
+                {one.held === undefined ? 'was left out' : one.held ? 'was not updated' : 'was not stored'}.{' '}
               </>
             )}
             {one.reason}
@@ -454,11 +465,11 @@ function FetchReceipt({
   }
 
   /* THE NEXT BATCH IS THE SAME ONE PRESS. The size named is what this call managed, capped by
-     what is actually left; where the wire named no batch size the button says "the rest" rather
-     than inventing one. */
+     what is actually left; where the wire named no batch size, or an order could not be read so
+     what it managed is no batch size, the button says "the rest" rather than inventing one. */
   const next =
     receipt.remaining !== null && receipt.remaining > 0
-      ? receipt.detailed !== null && receipt.detailed > 0
+      ? receipt.unread.length === 0 && receipt.detailed !== null && receipt.detailed > 0
         ? Math.min(receipt.detailed, receipt.remaining)
         : null
       : null
@@ -925,6 +936,15 @@ const STATUS_PILL: Record<Status, { label: string; tone: PillTone; icon: IconNam
   look: { label: 'Check', tone: 'warn', icon: 'eye' },
   unresolved: { label: 'Unresolved', tone: 'default', icon: 'clock' },
   done: { label: 'Done', tone: 'default', icon: 'check' },
+}
+
+/** A shipped order that still owes copies is short of nothing (D63): its one word is the feed's. */
+const SHIPPED_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Shipped', tone: 'default', icon: 'truck' }
+
+/** One order's status pill, for the Manage rows and the opened order. */
+function orderPill(order: OrderRow, answer: ResolvedOrder | null): { label: string; tone: PillTone; icon: IconName } {
+  const status = statusOf(order, answer)
+  return !order.open && status !== 'done' ? SHIPPED_PILL : STATUS_PILL[status]
 }
 
 /** The six sorts (`D296`, the owner's pick, 2026-09-25): when the buyer's newest
@@ -1481,7 +1501,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      the hub (`hub.busy`). Either one disables every Pull and both wells. */
   const busy = hub.busy ?? localBusy
   const [pasteNote, setPasteNote] = useState<string | null>(null)
-  const [pasteUnread, setPasteUnread] = useState<readonly Omit<UnreadOrder, 'source'>[]>([])
+  const [pasteUnread, setPasteUnread] = useState<readonly UnreadOrder[]>([])
   const [dropped, setDropped] = useState<string[]>([])
   /** The last fetch's receipt. It outlives the well it was pressed from, because the remainder
    *  it names is the reason to press again. */
@@ -1709,30 +1729,35 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       /* Read the previous check BEFORE this one is written, and hold it: it is what "new since"
          is measured against. */
       const previous = readLastCheck()
+      /* True only while a second or later batch is being asked: that refusal is the batch's alone. */
+      let askingNext = false
       try {
         if (using.statuses === null) {
           /* ---- the all-statuses, skip-known backfill: no preview, and it loops ---- */
           let batches = 0
           let detailedTotal = 0
-          let skippedKnownTotal = 0
+          /* The first batch's figure alone: a later batch also counts the orders this press just stored. */
+          let skippedKnown = 0
           let ingestTotal = 0
           let namedTotal = 0
           let remaining: number | null = null
           let at = Date.now()
           const unread = new Map<string, UnreadOrder>()
           for (;;) {
+            askingNext = batches > 0
             const found = await fetchOrders({
               all_statuses: true,
               skip_known: true,
               ...(range === undefined ? {} : { range }),
             })
+            askingNext = false
             if (!live.current) return
             batches += 1
             at = Date.now()
             const counted = found as OrdersFetched & FetchCounts
             const detailed = wireCount(counted.detailed) ?? found.orders.length
             detailedTotal += detailed
-            skippedKnownTotal += wireCount(counted.skipped_known) ?? 0
+            if (batches === 1) skippedKnown = wireCount(counted.skipped_known) ?? 0
             const written = found.orders.length === 0 ? null : await ingestOrders(found.orders)
             if (!live.current) return
             if (written !== null) ingestTotal += written.added + written.changed
@@ -1757,7 +1782,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
               absent: [],
               newSince: null,
               detailed: detailedTotal,
-              skippedKnown: skippedKnownTotal > 0 ? skippedKnownTotal : null,
+              skippedKnown: skippedKnown > 0 ? skippedKnown : null,
               remaining,
               fetched: detailedTotal,
               ingest:
@@ -1882,7 +1907,13 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         /* A fetch that failed part way may have ingested batches already. */
         rereadNow()
         if (!live.current) return
-        setFailure(noAnswerFailure(err, () => unconfirmedListRead('fetch')))
+        const trouble = noAnswerFailure(err, () => unconfirmedListRead('fetch'))
+        /* The server's refusal ends "Nothing was read", which is untrue under a receipt of orders read. */
+        setFailure(
+          askingNext && trouble.title === undefined && !isSignInExpired(trouble.code)
+            ? { ...trouble, title: 'The next orders could not be read', message: 'The receipt lists what was read before. Fetch again later.' }
+            : trouble,
+        )
       } finally {
         if (live.current) {
           setBusy(null)
@@ -1901,7 +1932,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   /** Only the two-years control names a `range`. "Fetch the next batch" passes its receipt's, so it
    *  goes on in the same window. */
   const onFetch = (range?: string) => runFetch(range)
-  const expiredTitle = 'The TCGplayer sign-in has expired, so no orders were read.'
+  /* A receipt beside it means an earlier batch of this press was read. */
+  const expiredTitle = `The TCGplayer sign-in has expired, so no ${receipt === null ? '' : 'more '}orders were read.`
   const fetchTrouble =
     expired === null ? (
       <SettingsTrouble failure={failure} />
@@ -2473,7 +2505,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           {pasteNote}
         </p>
       )}
-      <UnreadOrders orders={pasteUnread} />
+      <UnreadOrders orders={heldAsOnScreen(pasteUnread, payload?.orders)} />
       {dropped.length === 0 ? null : (
         <p className="orders-paste-dropped" role="status">
           <Icon name="lock" size={14} />
@@ -3527,7 +3559,9 @@ function PullStage({
   /* PINNED ONLY GROWS WITHIN ONE VIEW: a buyer seen pullable is pinned at once (the first read
      may land after the view was taken), and a sale can only remove pull, never a pin. */
   const pinsNow = pinSig === basisSig ? pinned : new Set<string>()
-  const toPin = allGroups.filter((group) => groupPullable(group) && !pinsNow.has(group.key))
+  /* Only a buyer with open work: one with none passes without a pin, and a pin taken then would
+     keep it in the list when an Undo reopens it with nothing on hand. */
+  const toPin = allGroups.filter((group) => group.open.length > 0 && groupPullable(group) && !pinsNow.has(group.key))
   if (pinSig !== basisSig || toPin.length > 0) {
     setPinSig(basisSig)
     setPinned(new Set([...pinsNow, ...toPin.map((group) => group.key)]))
@@ -4212,13 +4246,15 @@ function PullStage({
       ) : (
         <>
           <div className="orders-walk-tools">
-            <Button
-              size="sm"
-              icon={anyFolded ? 'unfold' : 'fold'}
-              onClick={() => setFoldedSections(anyFolded ? new Set() : new Set(walk.sections.map((section) => section.key)))}
-            >
-              {anyFolded ? 'Open' : 'Fold'} {countOf(walk.sections.length, 'Section', 'Sections')}
-            </Button>
+            {walk.plan !== null && walk.sections.length === 0 ? null : (
+              <Button
+                size="sm"
+                icon={anyFolded ? 'unfold' : 'fold'}
+                onClick={() => setFoldedSections(anyFolded ? new Set() : new Set(walk.sections.map((section) => section.key)))}
+              >
+                {anyFolded ? 'Open' : 'Fold'} {countOf(walk.sections.length, 'Section', 'Sections')}
+              </Button>
+            )}
             <span className="bn-spacer" />
             <HideToggle checked={hideSold} onChange={setHideSold} count={walk.soldKeys.size}>
               Picked
@@ -4233,13 +4269,8 @@ function PullStage({
             onPick={openCardSheet}
             folded={foldedSections}
             onToggleSection={toggleSection}
+            emptySays={saysToPick ? undefined : 'No unmarked card on these shipped orders is in a box.'}
           />
-          {!saysToPick && walk.plan !== null && walk.rows.length === 0 ? (
-            <p className="orders-walk-note">
-              <Icon name="info" size={14} />
-              No unmarked card on these shipped orders is in a box.
-            </p>
-          ) : null}
           {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
         </>
       )}
@@ -4506,7 +4537,7 @@ function ManagePanel({
       </div>
       <SettingsGroup title="Orders" note="Open one to see its lines">
         {group.orders.map((one) => {
-          const word = STATUS_PILL[statusOf(one, answers.get(one.key) ?? null)].label
+          const word = orderPill(one, answers.get(one.key) ?? null).label
           const owes = copiesOwedOf(one)
           return (
             <SettingsOp
@@ -4642,7 +4673,7 @@ function statusWords(status: Status, group: BuyerGroup, answers: ReadonlyMap<str
 /** The one status a buyer shows, as pill props: words, tone and icon. */
 function statusPill(status: Status, group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>) {
   /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. */
-  if (isShippedOnly(group)) return { label: 'Shipped', tone: 'default' as const, icon: 'truck' as const }
+  if (isShippedOnly(group)) return SHIPPED_PILL
   const label = statusWords(status, group, answers)
   const flagged = statusOrdersOf(group).flatMap((order) => (answers.get(order.key)?.lines ?? []).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
   const sealedOnly = flagged.some((reason) => reason === 'not_a_single') && !flagged.some((reason) => reason === 'sku_unseen' || reason === 'sku_unknown')
@@ -4804,7 +4835,7 @@ function OrderDetail({
   readonly hidePicks?: boolean
 }) {
   const status = statusOf(order, answer)
-  const pill = STATUS_PILL[status]
+  const pill = orderPill(order, answer)
   const placed = whenLabel(order.placed_at)
   const shipTo = shipToOf(order)
 
@@ -5183,7 +5214,7 @@ function OrderLineRow({
             ))}
           </span>
         </div>
-        <LineFigureView figure={figure} />
+        <LineFigureView figure={figure} open={order.open} />
         <code className="orders-tag orders-line-sku" title={head.raw === null ? 'SKU' : `SKU: ${head.raw}`}>
           {line.sku}
         </code>
@@ -5226,7 +5257,7 @@ function OrderLineRow({
       )}
 
       {hidePicks || single || map.stops.length === 0 ? null : (
-        <CopyMapView map={map} whole={whole} onHand={line.on_hand} figure={figure} lit={lit} onLight={setLit} />
+        <CopyMapView map={map} whole={whole} onHand={line.on_hand} figure={figure} open={order.open} lit={lit} onLight={setLit} />
       )}
 
       {copies.length === 0 ? null : (
@@ -5310,8 +5341,9 @@ function OrderLineRow({
 /* ---------------------------------------------------------------- the figure on a line */
 
 /** `2 remaining`, with `1 already pulled` kept quiet beside it. Never `1 of 3 found`, and the
- *  buyer's quantity is never a denominator here (the owner's ruling, 2026-09-03). */
-function LineFigureView({ figure }: { readonly figure: LineFigure }) {
+ *  buyer's quantity is never a denominator here (the owner's ruling, 2026-09-03). A shipped order
+ *  says `2 not marked sold`, the order head's own words. */
+function LineFigureView({ figure, open }: { readonly figure: LineFigure; readonly open: boolean }) {
   if (figure.remaining === 0) {
     return (
       <span className="orders-line-figure orders-line-figure-done">
@@ -5324,7 +5356,7 @@ function LineFigureView({ figure }: { readonly figure: LineFigure }) {
   return (
     <span className="orders-line-figure">
       <span className="orders-line-remaining">
-        <b>{figure.remaining}</b> remaining
+        <b>{figure.remaining}</b> {open ? 'remaining' : 'not marked sold'}
       </span>
       {figure.pulled === 0 ? null : <span className="orders-line-pulled">{figure.pulled} already sold</span>}
     </span>
@@ -5351,12 +5383,12 @@ function LineFigureView({ figure }: { readonly figure: LineFigure }) {
  *  owed or already satisfied — dropping it the instant the last copy is pulled is exactly the
  *  press that would move every box row beneath it up the page. A satisfied line says so, plainly,
  *  rather than "Pull 0". */
-function pullLedeOf(figure: LineFigure, map: CopyMap, whole: boolean, onHand: number): string {
+function pullLedeOf(figure: LineFigure, open: boolean, map: CopyMap, whole: boolean, onHand: number): string {
   const total = whole ? onHand : map.total
   const drawers = map.stops.length
   const held = `${total} on hand`
   if (figure.remaining === 0) return `All ${figure.wanted} sold — ${held}.`
-  const toSell = `${figure.remaining} to sell`
+  const toSell = `${figure.remaining} ${open ? 'to sell' : 'not marked sold'}`
   if (drawers === 1) {
     const only = map.stops[0]
     if (only?.pooled) return `${toSell} — ${held}, pooled.`
@@ -5370,6 +5402,7 @@ function CopyMapView({
   whole,
   onHand,
   figure,
+  open,
   lit,
   onLight,
 }: {
@@ -5379,10 +5412,11 @@ function CopyMapView({
   readonly whole: boolean
   readonly onHand: number
   readonly figure: LineFigure
+  readonly open: boolean
   readonly lit: string | null
   readonly onLight: (key: string | null) => void
 }) {
-  const lede = pullLedeOf(figure, map, whole, onHand)
+  const lede = pullLedeOf(figure, open, map, whole, onHand)
   const runnerUp = map.stops[1] ?? null
 
   return (

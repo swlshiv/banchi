@@ -326,7 +326,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
    `.orders-panel-who`, one step looser than the rest of the column. */
 .orders-panel-who { display: flex; flex-direction: column; gap: var(--bn-1); min-width: 0; }
 .orders-panel-facts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--bn-3) var(--bn-5); }
-.orders-panel-figures { display: flex; gap: var(--bn-5); }
+.orders-panel-figures { display: flex; flex-wrap: wrap; gap: var(--bn-3) var(--bn-5); }
+/* A figure's words stay on one line: the row of figures wraps, never a label. */
+.orders-panel-figures .bn-stat-label { white-space: nowrap; }
 .orders-walk-note {
   display: flex;
   align-items: flex-start;

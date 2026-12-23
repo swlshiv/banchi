@@ -1021,8 +1021,9 @@ def fetch_open_orders(
 
     ONE BAD ORDER NEVER TAKES THE OTHERS WITH IT. A refusal about one order names it in `unread`.
     So does one that may clear by itself, and the calls go on. A rate limit, or `_TRANSIENT_LIMIT`
-    such failures in a row, ends them and keeps what was read. With nothing read it is raised, as a
-    session or seller-key refusal always is. An order that failed that way is asked last next time.
+    such failures in a row, ends them and keeps what was read. With nothing read it still answers,
+    so each order asked is named: a later batch of one press is such a call. A session or seller-key
+    refusal is raised. An order that failed that way is asked last next time.
 
     IT NEVER SLEEPS. Fifteen pages plus a hundred details is 115 requests against the 120 a
     minute the bridge extension holds itself to. A route that slept its way through 370 would
@@ -1094,7 +1095,6 @@ def fetch_open_orders(
     unread: List[Dict[str, Any]] = []
     settled = set()  # read, or never readable: neither is still to come
     failures = 0  # in a row
-    stopped: Optional[FetchRefusal] = None
     for entry in queue:
         number = entry["orderNumber"]
         folded = str(number).casefold()
@@ -1111,15 +1111,12 @@ def fetch_open_orders(
                 if exc.code != "order_rate_limited":
                     _UNANSWERED.add(folded)
                 if exc.code == "order_rate_limited" or failures >= _TRANSIENT_LIMIT:
-                    stopped = exc
                     break
                 continue
             unread.append({"orderNumber": number, "reason": reason})
         failures = 0
         _UNANSWERED.discard(folded)
         settled.add(number)
-    if stopped is not None and not orders:
-        raise stopped
 
     # THE BACKFILL, AND IT IS THE HELD ORDERS THIS PRESS DID NOT DETAIL. An entry that is fresh
     # but past the detail ceiling belongs to `remaining` and NOT to `names` — its status changed,

@@ -1439,8 +1439,11 @@ export function WalkList({
   onPick,
   folded,
   onToggleSection,
+  emptySays,
 }: {
   readonly walk: OrderWalk
+  /** The one sentence for a walk with no section, where the caller has a truer one. */
+  readonly emptySays?: string | undefined
   /** Section keys folded to their header (the owner's fold press, held by `Orders.tsx`). */
   readonly folded: ReadonlySet<string>
   readonly onToggleSection: (key: string) => void
@@ -1494,7 +1497,7 @@ export function WalkList({
     )
   }
   if (walk.sections.length === 0) {
-    return <p className="orders-walk-empty bn-muted">No copy of these cards is on hand.</p>
+    return <p className="orders-walk-empty bn-muted">{emptySays ?? 'No copy of these cards is on hand.'}</p>
   }
   return (
     <ul className="orders-walk-list" aria-label="The cards to pick, in the order the boxes are walked">
