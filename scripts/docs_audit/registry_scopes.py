@@ -64,8 +64,19 @@ CHECK_ENTRY_KEYS = (
     "commit_path", "why_off_commit_path", "gates", "governed_by", "shard",
 )
 
-# The one entry no shard runs: its own required CI job does. Any other None is a silent CI gap.
-SHARDLESS = ("revert-guard",)
+# Each entry no shard runs, and the job of `checks.yml` whose step runs it instead. Any other None
+# is a silent CI gap. The seven in `checks` are there because the merge tool reads only the named
+# steps of a job (`merge.readyChecks` in .github/stamp.json), so a shard would run them again.
+SHARDLESS: Dict[str, str] = {
+    "unit": "checks",
+    "docs-audit": "checks",
+    "revert-guard": "revert-guard",
+    "screen-freshness": "checks",
+    "screen-freshness-selftest": "checks",
+    "css-var-check": "checks",
+    "token-literal-check": "checks",
+    "typecheck": "checks",
+}
 
 # The parallel shards `.github/workflows/checks.yml` runs in place of one `make ci-check`.
 # A registry entry's `shard` names one of these (without the `ci-check-` prefix), or is None.
@@ -294,6 +305,38 @@ def workflow_shards(workflow: str) -> Set[str]:
     return listed | _scan_shard_steps(workflow)[0]
 
 
+# What would let a registry command with arguments after it end a red step green.
+_SHELL_OPERATOR_RE = re.compile(r"[|;&<>`]")
+
+
+def shardless_step_problems(workflow: str, job: str, target: str, runs: str) -> List[str]:
+    """Why job `job` of `checks.yml` does not stand in for a shard for `target`. It is [] when a
+    step of the job runs exactly `make <target>`, or the entry's own `runs` command with plain
+    arguments after it (the revert guard names its base that way), and nothing in the step or the
+    job can skip it or end it green. The job's `if:` is its own form in JOB_IFS, which must be
+    LINT_IF: it runs on every head that a shard runs on."""
+    block = _yaml_job_block(workflow, job)
+    if block is None:
+        return ["`checks.yml` has no job `{0}`, which is to run `{1}`.".format(job, target)]
+    found: List[str] = []
+    if JOB_IFS.get(job) != LINT_IF:
+        found.append("job `{0}` is not pinned to run on every head, so it cannot stand in for a "
+                     "shard for `{1}`.".format(job, target))
+    lines = block.split("\n")
+    for i, line in enumerate(_blank_block_scalars(block)):
+        col, key, _ = _key_of(line)
+        if key != "run" or line.lstrip().startswith("#"):
+            continue
+        body = _run_body(lines, i, col, _key_of(lines[i])[2])
+        if len(body) != 1:
+            continue
+        args = body[0][len(runs):] if body[0].startswith(runs + " ") else None
+        if body[0] not in ("make " + target, runs) and (args is None or _SHELL_OPERATOR_RE.search(args)):
+            continue
+        return found + _context_problems(lines, i, col, "the `{0}` step of job `{1}`".format(target, job))
+    return found + ["job `{0}` has no step that runs `make {1}`, and no shard runs it.".format(job, target)]
+
+
 def _check_registry() -> Row:
     """scripts/checks.py, the one list `make check`, `make ci-check` and the CI shards run.
 
@@ -306,6 +349,8 @@ def _check_registry() -> Row:
         `make` error on the runner;
       - every `shard` is None or one of CI_SHARD_RULES, every shard has an entry (a shard
         with none fails its job), and `checks.yml`'s matrix lists exactly those shards;
+      - an entry with no shard is in SHARDLESS, and the job it names there runs it on every
+        head (`shardless_step_problems`);
       - a slot that cannot fail (`gates: False`) says so in its recipe, in both directions.
     """
     loaded = _checks_registry()
@@ -322,6 +367,7 @@ def _check_registry() -> Row:
     makefile_text = read(ROOT / "Makefile") if exists(ROOT / "Makefile") else ""
     rules = set(re.findall(r"^([a-z][a-z0-9-]*):", makefile_text, flags=re.M))
     shard_names = {rule[len("ci-check-"):] for rule in CI_SHARD_RULES}
+    workflow = read(CHECK_WORKFLOW) if exists(CHECK_WORKFLOW) else ""
 
     for entry in entries:
         name = str(entry.get("target", "<unnamed>"))
@@ -344,6 +390,9 @@ def _check_registry() -> Row:
             findings.append(Finding(where, (
                 "`shard` is None, and no CI job runs it. Only {0} may have no shard."
             ).format(", ".join(SHARDLESS))))
+        elif entry["shard"] is None:
+            findings += [Finding(where, problem) for problem in
+                         shardless_step_problems(workflow, SHARDLESS[name], name, str(entry["runs"]))]
         if entry["shard"] is not None and entry["shard"] not in shard_names:
             findings.append(Finding(where, (
                 "`shard` is `{0}`. It is None or one of: {1}."
@@ -378,7 +427,6 @@ def _check_registry() -> Row:
             findings.append(Finding("Makefile - {0}".format(name), (
                 "does not pass `PART={0}`, so T7 slice {0} runs in no shard."
             ).format(name.rsplit("-", 1)[1])))
-    workflow = read(CHECK_WORKFLOW) if exists(CHECK_WORKFLOW) else ""
     listed = workflow_shards(workflow)
     if listed != set(CI_SHARD_RULES):
         findings.append(Finding(rel(CHECK_WORKFLOW), (
@@ -1272,7 +1320,8 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
         out.append((where, (
             "the `on:` block carries a `paths` filter. That gates EVERY job — `ci-check`,\n"
             "  `revert-guard` and `already-passed` included — and D141 scopes the browser\n"
-            "  matrix alone. The filter is `browser-scope`'s output, read by one job's `if:`.")))
+            "  matrix alone. The filter is `browser-scope`'s output, which `design-check`'s matrix and\n"
+            "  gate step and the pass recorder read.")))
 
     design = _yaml_job_block(text, "design-check")
     if design is None:
