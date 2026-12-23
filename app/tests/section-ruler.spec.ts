@@ -532,39 +532,3 @@ for (const [width, scheme] of CENTER_CASES) {
     expect(crossedOtherNumbers(geo), "the place bar crosses no other chip's number").toEqual([])
   })
 }
-
-/* TEMPORARY PROOF CASES. */
-const plantStyle = (page: import('@playwright/test').Page, css: string) =>
-  page.addInitScript((text) => {
-    document.addEventListener('DOMContentLoaded', () => {
-      const s = document.createElement('style')
-      s.textContent = text
-      document.head.appendChild(s)
-    })
-  }, css)
-
-for (const [name, body, defect] of [['OLD', 'old', false], ['NEW', 'new', false], ['DEFECT', 'new', true]] as const) {
-  test(`PLANT ruler ${name}`, async ({ page }) => {
-    const { settleMotion } = await import('./motionSettled')
-    await setViewport(page, { width: 1440, height: 900 })
-    await plantStyle(page, '.browse-card { animation-duration: 4s !important }')
-    await open(page, 1, 79, 60)
-    const ruler = page.locator('.card-locations-row.is-current .position-bar-sectiontrack')
-    await expect(ruler.locator('.position-bar-chip')).toHaveText('60')
-    if (defect) await ruler.locator('.position-bar-chip').evaluate((el) => (el.style.marginTop = '2px'))
-    if (body === 'old') {
-      const track = (await ruler.boundingBox())!
-      await page.waitForTimeout(800) // keep: temporary, widens the gap between the two reads
-      const chip = (await ruler.locator('.position-bar-chip').boundingBox())!
-      expect(Math.abs(chip.y + chip.height / 2 - (track.y + track.height / 2)), 'chip centred on the track').toBeLessThan(1.5)
-      return
-    }
-    await settleMotion(page)
-    const off = await ruler.evaluate((el) => {
-      const track = el.getBoundingClientRect()
-      const chip = el.querySelector('.position-bar-chip')!.getBoundingClientRect()
-      return Math.abs(chip.y + chip.height / 2 - (track.y + track.height / 2))
-    })
-    expect(off, 'chip centred on the track').toBeLessThan(1.5)
-  })
-}

@@ -672,18 +672,15 @@ test('a stale draft on the card path is refused whole, the same way a section dr
 })
 
 /* TEMPORARY PROOF CASES. */
-const plantStyle = (page: import('@playwright/test').Page, css: string) =>
-  page.addInitScript((text) => {
-    document.addEventListener('DOMContentLoaded', () => {
-      const s = document.createElement('style')
-      s.textContent = text
-      document.head.appendChild(s)
-    })
-  }, css)
-
-for (const [name, body, defect] of [['OLD', 'old', false], ['NEW', 'new', false], ['DEFECT', 'new', true]] as const) {
+/* The autoscroll runs at a third of its speed, so the slot read always lands while the page still has far to go. */
+for (const [name, body] of [['OLD', 'old'], ['NEW', 'new'], ['WRONGDROP', 'wrong']] as const) {
   test(`PLANT boxmap ${name}`, async ({ page }) => {
-    if (defect) await page.addInitScript(() => { Element.prototype.scrollBy = () => {} })
+    await page.addInitScript(() => {
+      const real = Element.prototype.scrollBy as (this: Element, x: number, y: number) => void
+      Element.prototype.scrollBy = function (this: Element, x?: unknown, y?: unknown) {
+        real.call(this, x as number, (y as number) * 0.3)
+      } as Element['scrollBy']
+    })
     await setViewport(page, { width: 820, height: 600 })
     const many = Array.from({ length: 8 }, (_, i) => box(i + 1, `Box ${i + 1}`, [section(1, `Sec ${i + 1}`, 6), section(2, `Part ${i + 1}`, 6)]))
     await openShelf(page, RESULT, many)
@@ -696,7 +693,7 @@ for (const [name, body, defect] of [['OLD', 'old', false], ['NEW', 'new', false]
     await page.mouse.down()
     await page.mouse.move(from.x + from.width / 2, 590, { steps: 8 })
     await expect.poll(async () => (await last.boundingBox())!.y, { timeout: 8000 }).toBeLessThan(560)
-    if (body === 'new') {
+    if (body !== 'old') {
       const leftToScroll = () => page.evaluate(() => {
         const d = document.scrollingElement!
         return d.scrollHeight - d.clientHeight - d.scrollTop
@@ -706,8 +703,9 @@ for (const [name, body, defect] of [['OLD', 'old', false], ['NEW', 'new', false]
     const slot = last.locator('[data-shelf-slot="2"]')
     const to = (await slot.boundingBox())!
     await page.waitForTimeout(800) // keep: temporary, widens the gap between the slot read and the move
+    if (body === 'wrong') await page.evaluate(() => { document.elementFromPoint = () => null })
     await page.mouse.move(to.x + to.width * 0.75, to.y + to.height / 2, { steps: 8 })
-    if (body === 'new') await expect(last.locator('.shelf-drop-mark'), 'Box 8 is not the drop target under the held pointer').toHaveCount(1)
+    if (body !== 'old') await expect(last.locator('.shelf-drop-mark'), 'Box 8 is not the drop target under the held pointer').toHaveCount(1)
     await page.mouse.up()
     await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
   })
