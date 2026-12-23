@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { phoneOff, setViewport } from './phoneSwitch'
 import { afterPaint } from './motionSettled'
+import { installCanvasCamera } from './canvasCamera'
 
 /* THE CAPTURE SCREEN'S CLAIM CONTROLS, IN A BROWSER — the screen the owner spends the most
  * hours in, and the one whose controls nothing ran until this file existed.
@@ -2022,6 +2023,8 @@ test('a set list the app did not answer is not blamed on TCGplayer, and is asked
 })
 
 test('a camera error the app does not know reads as a sentence with a next step', async ({ page }) => {
+  // The canvas camera lists one device, then its stream refuses with an error name the app has no sentence for.
+  await installCanvasCamera(page)
   await page.addInitScript(() => {
     const media = navigator.mediaDevices as unknown as { getUserMedia: () => Promise<MediaStream> }
     media.getUserMedia = async () => {
@@ -2031,7 +2034,8 @@ test('a camera error the app does not know reads as a sentence with a next step'
   await open(page)
   await page.keyboard.press('v')
   await page.getByLabel('Rig').getByRole('button', { name: 'Connect' }).click()
-  const said = page.locator('.capture-refused').filter({ hasText: /camera did not open/i }).first()
+  await page.locator('.capture-opt').filter({ hasText: /Canvas Cam Link/ }).click()
+  const said = page.locator('.capture-frame-body, .capture-refused').filter({ hasText: /camera did not open/i }).first()
   await expect(said).toBeVisible()
   await expect(said, "the browser's raw words are on screen").not.toContainText('Could not start video source')
   await expect(said).toContainText(/reopen|unplug/i)

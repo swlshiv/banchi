@@ -2128,7 +2128,7 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   await expect(warning, "box 5's saved card cleared box 6's warning").toBeVisible()
 })
 
-/* A HELD PHOTO IS NAMED BY THE BOX'S NAME AND THE CARD NUMBER THE SCREEN SHOWED (D259). */
+/* A HELD PHOTO IS NAMED BY THE BOX'S NAME AND THE CARD NUMBER THE SCREEN SHOWED. */
 test('a photo that is not saved names the box by name and the picked section\'s next card', async ({ page }) => {
   await open(page, { spans: sectionsHolding([3, 5, 2]) })
   await page.keyboard.press('[')

@@ -1918,14 +1918,11 @@ test('a tile woken while a removal is out has its remove button disabled', async
   await page.getByRole('button', { name: 'Remove this card' }).click()
   await sent
   await expect(rows(page).first()).toBeDisabled()
-  const drawn = await drops(page).count()
-  expect(drawn, 'every tile is awake already, so this proves nothing').toBeLessThan(40)
-  await rows(page).last().scrollIntoViewIfNeeded()
-  await expect.poll(() => drops(page).count(), { message: 'no far tile woke' }).toBeGreaterThan(drawn)
-  await expect
-    .poll(() => drops(page).evaluateAll((nodes) => nodes.filter((node) => !(node as HTMLButtonElement).disabled).length), {
-      message: 'a remove button is live during a write',
-    })
-    .toBe(0)
+  // The oldest tile is far from the view: it has no remove button yet.
+  const tail = page.locator('.capture-undo-list > li:has(.capture-undo-row)').last()
+  await expect(tail.locator('.capture-undo-drop'), 'the oldest tile is awake already, so this proves nothing').toHaveCount(0)
+  await tail.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+  await expect(tail.locator('.capture-undo-drop'), 'the far tile did not wake').toHaveCount(1)
+  await expect(tail.locator('.capture-undo-drop'), 'a remove button is live during a write').toBeDisabled()
   release()
 })
