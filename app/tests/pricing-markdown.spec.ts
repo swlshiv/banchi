@@ -94,6 +94,8 @@ async function open(
     /** What the apply route answers. A function so a case can differ between the check and
      *  the write, which is the pair this screen's two presses are about. */
     apply?: (body: Record<string, unknown>) => Record<string, unknown>
+    /** When this mark-down was published, asked anew on each apply that writes the default answer. Default: it was not. */
+    publishedAt?: () => string | undefined
     /** Answers `POST /pipeline/markdowns/<stamp>/apply` with a refusal or a 5xx instead of the file. The POST is recorded first. */
     applyFailure?: { status: number; code: string }
     /** Only the first this many applies answer `applyFailure`; a later one writes the file. Default: all of them. */
@@ -198,6 +200,7 @@ async function open(
       console: body.write === true ? 'wrote import.csv' : 'DRY RUN — nothing written.',
       stamp: STAMP,
       revision: 'rev-after',
+      published_at: options.publishedAt?.(),
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
   })
@@ -806,7 +809,8 @@ const toastSaying = (page: Page, title: string | RegExp) => page.locator('.bn-to
 const STAYS_OFF = /stays off|has not confirmed these prices|could not check what is live/i
 const count = (wire: Wire[], end: string) => wire.filter((row) => row.path.endsWith(end)).length
 
-/* THE HOLD ENDS on a check that answered and a status read that settles this mark-down, and Send then sends. */
+/* THE HOLD ENDS on a check that answered and a status read that settles this mark-down, and Send is on again. A read found
+   live is published, so the server refuses its next send; one found not live goes. */
 for (const settled of [
   { word: 'live', said: 'The prices in that send are live' },
   { word: 'not_live', said: 'These prices did not go live' },
@@ -815,12 +819,15 @@ for (const settled of [
     let word = 'unknown'
     let sends = 0
     let pressed = false
+    let publishedAt: string | undefined
     const wire = await open(page, {
       send: () => {
         pressed = true
         sends += 1
-        return sends === 1 ? { status: 0, drop: true } : { status: 200 }
+        if (sends === 1) return { status: 0, drop: true }
+        return publishedAt === undefined ? { status: 200 } : { status: 409, code: 'already_published' }
       },
+      publishedAt: () => publishedAt,
       sends: () => (pressed ? sendsSaying(word) : SENDS_CLEAN),
       liveCheck: () => ({ status: 200 }),
     })
@@ -831,6 +838,7 @@ for (const settled of [
     await expect(send, 'while the mark-down is unconfirmed').toBeDisabled()
 
     word = settled.word
+    if (settled.word === 'live') publishedAt = '2026-09-24T12:00:05+00:00'
     await checkButton(page).click()
     await expect(toastSaying(page, settled.said), `the release says the mark-down is ${settled.word}`).toBeVisible()
     await expect(toastSaying(page, STAYS_OFF), 'no toast still says the send stays off').toHaveCount(0)
