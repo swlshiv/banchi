@@ -6469,8 +6469,8 @@ test('UN-14 back — the row of a record that moved offers no Mark Sold, Retire 
 
 /** A move back the server cannot place, on a card with thirty copies ahead of the one that moved, so its row is far
  *  down the list. The toast it leaves carries Show Card. The window is short, so the page itself can scroll. */
-async function strandedAmongMany(page: Page) {
-  await setViewport(page, { width: 1440, height: 600 })
+async function strandedAmongMany(page: Page, size = { width: 1440, height: 600 }) {
+  await setViewport(page, size)
   const { cards } = await openAimed(page)
   for (let index = 1; index <= 30; index += 1) {
     cards[`7/${index}`] = inteleon({ index, box: 7, boxName: 'ME01 spares', boxTotal: 41, section: 1, sectionStart: 1, sectionEnd: 41 })
@@ -6536,6 +6536,29 @@ for (const from of [
     await expect(sets, 'Show Card stayed on By Set').toHaveAttribute('aria-pressed', 'false')
     await expect(landed(page), 'the walk did not open on the card').toHaveAttribute('aria-label', THE_CARD)
     await expect(landedRow(page), 'the card’s row is out of view').toBeInViewport({ ratio: 0.5 })
+  })
+}
+
+/* At 820 wide the panel stands in the page and its list of copies has no scroll of its own, so only the page can bring the row in. */
+for (const from of ['the list', 'By Set'] as const) {
+  test(`UN-14 back — at 820 wide Show Card from ${from} brings the card’s row into view`, async ({ page }) => {
+    await page.route(/\/pipeline\/sets$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [], no_set: [] }) }),
+    )
+    const show = await strandedAmongMany(page, { width: 820, height: 1180 })
+    await walkAway(page)
+    if (from === 'By Set') {
+      await page.getByRole('button', { name: 'Sets', exact: true }).click()
+      await expect(page.locator('.browse')).toHaveCount(0)
+    }
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await settled(page)
+    await show.click()
+    await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+    await settled(page)
+    const list = page.locator('.inventory-detail .card-locations-rows')
+    expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), 'the list scrolls by itself, so this proves nothing about the page').toBeLessThanOrEqual(1)
+    await expect(landedRow(page), 'the card’s row is out of view').toBeInViewport({ ratio: 1 })
   })
 }
 

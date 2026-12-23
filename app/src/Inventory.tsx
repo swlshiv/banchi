@@ -860,8 +860,11 @@ function InventoryWalk({
       const row = document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')
       if (!(row instanceof HTMLElement)) return
       showRow.current = null
-      /* Only the panel's own lists scroll. The page stays where it is. */
+      /* The panel's own list scrolls, and then the page stays where it is. Where that list has no scroll of its own, as at
+         820 wide, the page holds the rows: it moves, and only when the row is out of view (one pixel is rounding). */
       scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'nearest')
+      const at = row.getBoundingClientRect()
+      if (at.top < -1 || at.bottom > window.innerHeight + 1) row.scrollIntoView({ block: 'center' })
     } else if (asked.standing === null) {
       asked.standing = currentCopy.key
     } else if (currentCopy.key !== asked.standing && currentCopy.key === selected?.key) {
