@@ -4,7 +4,7 @@
 
 The owner reported that the cursor did not change correctly. The owner then granted hover darkening, edits to the fixed palette, and a guard for interactive feedback.
 
-**The palette is locked. This is the first token added against the lock.** `docs/DESIGN.md` records that the owner chose every value from rendered alternatives. `--field-hover` was measured, and the owner granted it against the lock. Read it as a grant with a reason, not as drift.
+**The palette is locked.** `docs/DESIGN.md` records that the owner chose every value from rendered alternatives.
 
 **The defect was not mainly about color. The premise had to be corrected first.** The first count found 39 interactive elements with no reachable `cursor` rule. That is true of the CSS, but most of those elements are `<a href>` and `<input type="text">`. The user agent already answers those correctly. The real concentration was the disabled state. No per-file rule covered it. Of 65 control shapes, 41 had a wrong cursor. 30 clickable controls showed `pointer` while they refused the click. 7 text fields showed `text` while they refused input. 2 `<select>` controls showed `default`. 2 buttons showed `default` while disabled, where 18 siblings showed `not-allowed`. Missing `:focus-visible` was **zero**. `base.css` already had a global ring.
 
@@ -14,19 +14,7 @@ The owner reported that the cursor did not change correctly. The owner then gran
 
 **The disabled state outranks a rest-state class on purpose.** `button:disabled` at (0,1,1) beats a bare `.foo { cursor: pointer }` at (0,1,0). A screen that needs a different disabled cursor adds its own class.
 
-**The token is `--field-hover`, #6B6E73. `--muted` was refused on contrast.** `--field` is 3.36:1, the faintest edge WCAG 1.4.11 permits, so a text field had no hover response. `--muted` needs no grant, but it fails. **The test is contrast against `--ink`, not against the ground.** Every focus treatment on these controls is an ink `outline`. A hover border must differ from focus.
-
-```
---field   #8C8C8C   5.93:1 against ink   rest, and no hover response at all
-this      #6B6E73   3.89:1 against ink   1.52x the rest edge, still clearly not focus
---muted   #4E5157   2.50:1 against ink   2.37x the rest edge, and reads as focus
-```
-
-On surface, bg and hover, the token measures 5.12, 4.99 and 4.69:1. That clears WCAG 1.4.11's 3:1 on all three grounds. **It works with focus.** Hover darkens the border. Focus draws an outline outside it. A control that is both shows both.
-
-**The token has one job.** `--field-hover` cannot grow into a button border the way `--edge` or `--control` would have within a session. It reaches the seven typed-into controls only. Buttons already lift to `--hover`. The token adds no second hover ground. It carries no text and is never a background, so `docs/DESIGN.md`'s rule that every text token clears 7:1 still holds.
-
-**One rest-state change came with it. The owner can overrule it.** `CaptureScreen.css`'s `.capture-entrybox` used `--line` (1.24:1). Every other typed-into box used `--field`. The token missed this control. The box now uses `--field`, which applies the existing `docs/DESIGN.md` rule. The border is darker at rest, on the screen the owner uses most.
+**A field's edge is `--bn-field-edge`, and on hover `--bn-ink-3`** (`app/src/kit.css`). A hover edge must read apart from focus, which is a 2px accent `outline` (`app/src/base.css`). Hover changes the border, and focus draws an outline outside it. A control that is both shows both. The field hover edge is for typed-into controls. A button answers with its own hover ground.
 
 **The guard is a spec.** Nothing in `app/tests/` checked cursors, so `make design-check` stayed green through the whole defect. `app/tests/cursor.spec.ts` checks the classes across every route. A clickable reads `pointer`. A disabled control reads `not-allowed`. A text field reads `text`. The spec does not pin a selector list, so a new button without a cursor fails it.
 
