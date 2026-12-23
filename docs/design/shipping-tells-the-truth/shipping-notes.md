@@ -1,0 +1,46 @@
+# Shipping tells the truth: the new states
+
+Mockup: `shipping.html` in this folder. Designer kind: informed. Deep links take `#s=<state>&t=<light|dark|abyssal-bloom|carnival-midway>`, with `v=today|new|both` and `m=off` to hide the "New" marks.
+States: `loaded`, `canceled`, `shipped`, `partial`, `allcanceled`, `expired`, `gone`, `notmac`. `#check=1` compares the box of every card, lane head, row and file button against `loaded` at the window's width.
+Sizes: 1440 and 820 by the window's width, and 390 for `notmac`. The phone's top and tab bars are not drawn. Every name, order number and figure is a sample.
+The `PROPOSED` block in the mockup's CSS is the only new CSS. Everything above it is the repo's own, inlined.
+
+1. **A row's state is a pill on its top line.** "Canceled" (warn), "Already Shipped" (warn) or "Closed" (neutral), with the kit's small `Pill`, beside the certain/inferred mark. Order of precedence: canceled, shipped, closed.
+   Gain: it is read first when scanning a lane, and it adds no line. Loss: the top line is tight at 820. Pick: this.
+2. **A canceled row is recessed.** Sunken ground and a hairline, full-strength text, no certain/inferred mark (a green check there reads as "go").
+   Gain: it reads as not going. Loss: it is quieter than its neighbors, so the pill carries the alarm. Pick: this.
+3. **The foot says what to do with a canceled order.** Where the pick location sits: "Not in the file" in the parcel lane, "Do not pack" in the other two. A canceled order has no pick location.
+   Gain: one line, no added height. Loss: two wordings to learn. Pick: this.
+4. **The file card counts what it left out.** "1 canceled order left out" beside the file size. The lane head still counts every row listed, so 3 listed is 2 on Download plus 1 left out.
+   Gain: the figures add up on screen. Loss: one more figure in the card. Pick: this.
+5. **Every parcel order canceled.** The card is today's "Nothing to download" one, with "All 3 parcel orders are canceled." or "The only parcel order is canceled." Today's "No orders in the parcel lane." would be false.
+   Gain: true. Loss: none. Pick: this.
+6. **A count, never a false "every copy pulled".** Say it only when every `progress` row has `recorded >= wanted` (the order totals only when there are no rows). Otherwise "1 of 3 pulled". `app/src/orderBuyers.ts` `copiesOwedOf` is not enough, because it skips stood-down lines.
+   The count is gray on any row with a pill. It stays accent on an open order and green only on a packable one.
+   Gain: green means ready to pack. Loss: a shipped, fully pulled order loses its green. Pick: this.
+7. **An expired or dropped export stays on screen.** The lanes and rows stay. The file card changes in place: warn edge, warn icon, "Export expired" or "Export not held", one sentence, and "Read an Export" in the Replace button's place. The import card says "Nothing to download". Locations and Download are gone but keep their room.
+   Sentences: "It was held for 30 minutes. Read it again to download." and "Banchi no longer holds this file. Read it again to download."
+   Gain: nothing moves (D313), the person keeps their place mid-packing, and no control is left that cannot work. Loss: the import card is mostly blank, and the names stay on screen until they are cleared or read again. Pick: this.
+   Departs from: `app/src/OrdersHubStore.ts` `BATCH_GONE_NOTICE`, where a restart clears the batch and shows a notice over an empty drop zone. A restart now takes this same in-place state.
+8. **The trash button clears the list.** On a gone export it is "Clear This List", not "Forget This File": there is no file left to forget, and the press sends nothing.
+   Gain: the person can clear the names. Loss: one button has two names. Pick: this.
+9. **Not the Mac: the reason sits under the button.** "This file holds buyers’ addresses, so only the Mac downloads it. There, read the export, press Locations, then Download." It is the button's `aria-describedby`.
+   Gain: the reason is next to the press, and the Locations step is named. Loss: the import card ends on three lines of text on a phone. Pick: this.
+   This state comes from pull request 1272, which is not merged. Bring main in after it lands.
+
+## For the builder
+
+The mockup agrees with the red cases already on this branch in `app/tests/shipping.spec.ts`.
+
+- The pill and the count come from the ledger join the row already uses. "Closed" is: not open, not canceled or shipped, and a line short.
+- "Not in the file" must say what the server did. Send that fact on `app/src/types.ts` `ShippingRow`, so a cancel that arrives after the read cannot make the row and the file disagree. The left-out count is the parcel lane's count less `parcel_count`.
+- Start a timer at each reply from `expires_in`, and check the deadline again when the page becomes visible, because a sleeping device delays timers. The timer gives "Export expired". `no_such_batch` on Locations, or a server restart, gives "Export not held". After expiry, keep "Export expired".
+- A press on "Forget This File" that answers `no_such_batch` clears to the drop zone, with "Banchi was no longer holding this file." The person asked for it to go.
+- Hold room by construction: the `.shipping-swap` cell for the meta line, the file row and the button label, and the kit's `Slot` with a `ghost` for the hidden buttons and the stamp note. The ghost is spans: it holds no link and no `shipping-download` class.
+- The gone sentence carries `shipping-note` and `role="status"`.
+- A gone export with no orders keeps the empty panel, with "Read an Export" for Replace.
+
+## Not drawn
+
+- The refused replacement file (lane item 7). Put its sentence in the file card's meta cell with `.shipping-swap` and `shipping-note`. A notice above the cards, as today, pushes the whole screen down.
+- A shipped count on the file card. The lane brief asks for the row only. On a phone the lanes start folded, so a shipped row is unseen until its lane is opened.
