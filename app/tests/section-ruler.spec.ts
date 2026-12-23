@@ -4,6 +4,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
+import { settleMotion } from './motionSettled'
 
 /* THE SECTION RULER NEVER PASSES ITS CONTAINER — the owner's report, 2026-09-25, box WB1 R2:
  * "sections can pass the width of their container (wb1 R2 has 12 sections but only 11 show on
@@ -345,9 +346,14 @@ test('the tick number under or next to the pin is hidden, and the chip sits mid-
   const ruler = page.locator('.card-locations-row.is-current .position-bar-sectiontrack')
   await expect(ruler.locator('.position-bar-chip')).toHaveText('60')
   await expect(ruler.locator('.position-bar-tick-num')).toHaveText(['10', '20', '30', '40', '50', '70'])
-  const track = (await ruler.boundingBox())!
-  const chip = (await ruler.locator('.position-bar-chip').boundingBox())!
-  expect(Math.abs(chip.y + chip.height / 2 - (track.y + track.height / 2)), 'chip centred on the track').toBeLessThan(1.5)
+  await settleMotion(page) // the card pane rises as it mounts
+  /* One read for both rects, so the two are measured at the same moment. */
+  const off = await ruler.evaluate((el) => {
+    const track = el.getBoundingClientRect()
+    const chip = el.querySelector('.position-bar-chip')!.getBoundingClientRect()
+    return Math.abs(chip.y + chip.height / 2 - (track.y + track.height / 2))
+  })
+  expect(off, 'chip centred on the track').toBeLessThan(1.5)
 })
 
 /* THE PLACE BAR (the owner's screenshot, dark theme, about 820px: WB1 R3, "Section 12 · Card 18

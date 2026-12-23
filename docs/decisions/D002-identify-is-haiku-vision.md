@@ -12,7 +12,7 @@ One press runs the matcher over every selected card. A card is accepted only whe
 
 Haiku's answer is never saved on its own. It goes to the review queue with the photo, Haiku's answer and the matcher's top pick. The press states the free count, the second-look count and the cost before any spend. It needs the paid confirm (D180).
 
-**What stays true of Haiku.** OCR was researched and rejected at about 85-90% accuracy. Haiku costs about a tenth of a cent a card through the Batch API. That is negligible, so cost is not the reason the matcher exists. The set hint is an optional accelerator that the capture app records. Identification works without it, and better with it.
+**What stays true of Haiku.** OCR was researched and rejected at about 85-90% accuracy. Haiku costs about a tenth of a cent a card through the Batch API. That is negligible, so cost is not the reason the matcher exists. The set hint is an optional accelerator that the capture app records. Identification works without it. What it adds is unmeasured. A T1 run with `BANCHI_T1_SET_HINT=1` measures it.
 
 **The free read may also run in the background.** It reads captured cards that have no answer. It writes one identification row and never changes card state. It never spends. A card it cannot accept waits for a press. A paid press over cards it matched asks every time, and the default answer is skip. The design is `docs/specs/identify-engine-pick.md`, section 8.
 
@@ -22,6 +22,6 @@ Haiku's answer is never saved on its own. It goes to the review queue with the p
 
 **It is also not a precondition for anything.** A sub-floor T1 is worked directly. Comparing T1 with Scan & Identify is DEBT63 (T1 never compared with Scan & Identify), an optional reference point. It answers one question: is the task hard, or is our prompt weak?
 
-**Perceptual hashing stays rejected as an engine.** Measured on 500 real photographs, a 256-bit perceptual hash ranks the right card first for 51% of them. The matcher does so for 99%. Nothing here adds a hash layer (DEBT66, no perceptual-hash cross-check).
+**Perceptual hashing stays rejected as an engine.** Measured on 500 real photographs, a 256-bit perceptual hash ranks the right card first for 51% of them. The matcher does so for 99%. No hash layer, not even as a cross-check, is added without a decision that argues it.
 
 Evaluate any future third-party integration on five questions. Is it an API or a UI? Does it return the data the core depends on? Does the cost it replaces matter? Does it add a manual step? Does it couple us to one platform?

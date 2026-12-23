@@ -10792,9 +10792,10 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
 
     AN ORDER THAT WAS ALREADY SHIPPED when Banchi first fetched it did not move after the
     sale, so its sale is still undoable. `record.changed_at` is the time the feed's content
-    last moved, stamped by `Ledger.ingest`, so a terminal order whose `changed_at` is not
-    later than the sale's `sold` event shipped before it. Any other content change also
-    restamps `changed_at`, which can only make this refuse more, never less.
+    last moved, stamped by `Ledger.ingest`, so a terminal order whose `changed_at` is
+    earlier than the sale's `sold` event shipped before it. A tie cannot be ordered, so it
+    refuses. Any other content change also restamps `changed_at`, which can only make this
+    refuse more, never less.
 
     A CANCELED ORDER IS NOT BUILT ON BY ITS CANCEL ALONE (`docs/specs/undo.md` section 11.1
     and UN-7): a cancel is not a shipment, so the sale undoes only when the store knows the
@@ -10816,7 +10817,7 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
         return None
     sold = _instant(_sold_at(snapshot, position_key)) if position_key else None
     changed = _instant(record.changed_at)
-    if sold is not None and changed is not None and changed <= sold:
+    if sold is not None and changed is not None and changed < sold:
         return None
     return (
         f"Its order now reads {record.status!r}, so the sale can no longer be undone. "

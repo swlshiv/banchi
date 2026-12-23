@@ -1,1 +1,1 @@
-- no-browser-case-checks-real-cid: no browser case checks that sale, retire, review, correct, confirm or move sends the real `cid` of the card on screen.
+- no-browser-case-checks-real-cid: Inventory sale cases still send an empty `cid` (`NO_CID` in `app/tests/inventory.spec.ts`), so they do not check that a sale sends the real `cid` of the card on screen. Retire, review, correct and confirm are not all checked.

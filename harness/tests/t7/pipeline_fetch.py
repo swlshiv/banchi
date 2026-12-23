@@ -2593,10 +2593,11 @@ def _socket_wire(*steps):
     `BrokenPipeError` from that stub is not what urllib raises. Each step is one connection, in order,
     the last repeating: an exception (raised at connect, nothing sent), `("body", exc)` (raised on the
     body send, after the headers went out), bytes (the raw reply), or a function of the bytes sent that
-    returns the reply. Use `http://` URLs: no TLS is wrapped. Pauses, host state and real sockets are
-    `scripted_wire`'s."""
+    returns the reply. No TLS is wrapped: an `https://` connection is scripted the same way, and its
+    socket carries `tls=True`. Pauses, host state and real sockets are `scripted_wire`'s."""
     real_open = urllib.request.OpenerDirector.open
     real_connect = http.client.HTTPConnection.connect
+    real_tls_connect = http.client.HTTPSConnection.connect
     owner = threading.get_ident()
     queue = list(steps)
     with scripted_wire() as wire:
@@ -2610,10 +2611,17 @@ def _socket_wire(*steps):
             if isinstance(step, BaseException):
                 raise step
             conn.sock = _Socket(step)
+            conn.sock.tls = isinstance(conn, http.client.HTTPSConnection)
             log.sockets.append(conn.sock)
 
+        def tls_connect(conn):
+            if threading.get_ident() != owner:
+                return real_tls_connect(conn)
+            return connect(conn)
+
         with mock.patch.object(urllib.request.OpenerDirector, "open", real_open), \
-                mock.patch.object(http.client.HTTPConnection, "connect", connect):
+                mock.patch.object(http.client.HTTPConnection, "connect", connect), \
+                mock.patch.object(http.client.HTTPSConnection, "connect", tls_connect):
             yield log
 
 
@@ -2672,6 +2680,131 @@ def _redirect_without_a_login_header_is_followed(net):
     )
 
 
+# Not one of the loopback names the app lets plain http reach, and still a name the run's network
+# refusal lets through to urllib. `no_proxy` keeps urllib off the run's refusal proxy, and
+# `_socket_wire` scripts every connection, so nothing leaves the machine.
+_AWAY = "portal.localhost"
+
+
+def _login_redirect_on_one_host(net, scheme):
+    """One https request with a Cookie, answered by a redirect to `scheme://` on the same host."""
+    def reply(sent: bytes) -> bytes:
+        return _raw(302, Location=f"{scheme}://{_AWAY}/y") if sent.startswith(b"GET /x ") else _raw(200, b"page")
+
+    with mock.patch.dict(os.environ, {"no_proxy": "*"}), _socket_wire(reply) as wire:
+        got, caught = attempt(
+            lambda: net.open(f"https://{_AWAY}/x", headers={"Cookie": "session=s3cret"}, follow_redirects=True)
+        )
+    carried = [sock.tls for sock in wire.sockets if b"session=s3cret" in b"".join(sock.sent)]
+    return wire, got, caught, carried
+
+
+def _same_host_redirect_to_plain_http_is_refused(net):
+    wire, got, caught, carried = _login_redirect_on_one_host(net, "http")
+    return (
+        caught is not None and carried == [True] and not wire.leaks,
+        f"{'raised ' + repr(caught) if caught else 'returned ' + repr(got)}; "
+        f"the Cookie went over TLS={carried}",
+    )
+
+
+def _same_host_redirect_to_https_keeps_the_login(net):
+    wire, got, caught, carried = _login_redirect_on_one_host(net, "https")
+    return (
+        caught is None and got[0] == 200 and carried == [True, True] and not wire.leaks,
+        f"{caught or got!r}; the Cookie went over TLS={carried}",
+    )
+
+
+def _export_redirected(checks: Checks, call, start: Optional[str], following: str):
+    """`call(tcg_export)` against a scripted host: a 302 to `following`, then a CSV.
+
+    `start` is the URL override, or None for TCGplayer's own https URLs. The stub sits below
+    `tcg_export._open`, so `requests` is every request that would have left, with its headers.
+    Returns `(requests, answer, caught)`. No `.env` is read: `ENV_FILE` points at no file."""
+    env = {"TCGPLAYER_STORE_COOKIE": _EXPORT_COOKIE, "no_proxy": "*"}
+    if start:
+        env["BANCHI_TCG_EXPORT_URL"] = start
+    with mock.patch.dict(os.environ, env), \
+            mock.patch.object(envfile, "ENV_FILE", Path(tempfile.gettempdir()) / "t7-redirect-no-such.env"), \
+            mock.patch.object(envfile, "_from_file", set()), \
+            mock.patch.object(envfile, "_loaded", False):
+        os.environ.pop(envfile.FROM_FILE_ENV, None)
+        if not start:
+            os.environ.pop("BANCHI_TCG_EXPORT_URL", None)
+        with scripted_wire((302, b"", {"Location": following}), (200, _EXPORT_CSV)) as wire:
+            got, caught = attempt(lambda: call(tcg_export))
+    checks.ok(
+        bool(wire.requests) and wire.requests[0]["headers"].get("cookie") == _EXPORT_COOKIE and not wire.leaks,
+        f"the request that met the redirect to {following} carried this case's own cookie",
+        f"{len(wire.requests)} requests, {caught!r}",
+    )
+    return wire.requests, got, caught
+
+
+_EXPORT_COOKIE = "TCGAuthTicket_Production=t7-not-a-real-session"
+_EXPORT_CSV = b"TCGplayer Id,Product Name\n1,Synthetic\n"
+
+# (label, the call, the host and path its default URL has)
+_EXPORT_SENDERS = (
+    ("the live download", lambda export: export.fetch_live(), "/Admin/Pricing/DownloadMyExportCSV"),
+    ("the scoped export", lambda export: export.fetch(export.Scope(category_id=3)), "/admin/pricing/downloadexportcsv"),
+)
+
+
+def _export_redirect_cases(checks: Checks) -> None:
+    """The seller session goes to a redirect only over https, or to loopback in a test.
+
+    Both senders of the session are driven at TCGplayer's own https URL and answered with a
+    redirect. A plain-http target is refused: no request reaches it, and the refusal never quotes
+    the session. The https and loopback controls beside it still follow."""
+    checks.note("")
+    checks.note("EXPORT REDIRECT — the session never follows a redirect to plain http (scripted wire)")
+    refused = [
+        (label, call, f"http://store.tcgplayer.com{path}?again=1") for label, call, path in _EXPORT_SENDERS
+    ]
+    refused.append(("the live download, to another host", _EXPORT_SENDERS[0][1], "http://cdn.example.test/export.csv"))
+    for label, call, following in refused:
+        requests, _got, caught = _export_redirected(checks, call, None, following)
+        plain = [r for r in requests if r["url"].startswith("http://")]
+        checks.ok(
+            not plain,
+            f"{label}: a redirect to {following} sends no request over plain http",
+            f"{len(plain)} plain request(s), with the cookie on "
+            f"{sum(1 for r in plain if 'cookie' in r['headers'])}",
+        )
+        checks.ok(
+            isinstance(caught, tcg_export.FetchRefusal)
+            and bool(str(caught).strip())
+            and "t7-not-a-real-session" not in str(caught),
+            f"{label}: that redirect is refused with a sentence that does not quote the session",
+            f"{type(caught).__name__ if caught else 'no refusal'}",
+        )
+
+    for label, call, path in _EXPORT_SENDERS:
+        for following, keeps in (
+            (f"https://store.tcgplayer.com{path}?again=1", True),
+            ("https://cdn.example.test/export.csv", False),
+        ):
+            requests, got, caught = _export_redirected(checks, call, None, following)
+            checks.ok(
+                got == _EXPORT_CSV and len(requests) == 2 and requests[1]["url"] == following
+                and (requests[1]["headers"].get("cookie") == _EXPORT_COOKIE) is keeps,
+                f"{label}: a redirect to {following} is followed, {'with' if keeps else 'without'} the session (guard)",
+                f"{len(requests)} requests, {caught!r}",
+            )
+
+    local = "http://127.0.0.1:9/admin/pricing/downloadexportcsv"
+    for label, call, path in _EXPORT_SENDERS:
+        following = f"http://127.0.0.1:9{path}?again=1"
+        requests, got, caught = _export_redirected(checks, call, local, following)
+        checks.ok(
+            got == _EXPORT_CSV and len(requests) == 2 and requests[1]["headers"].get("cookie") == _EXPORT_COOKIE,
+            f"{label}: a loopback test redirect over http keeps the session (guard)",
+            f"{len(requests)} requests, {caught!r}",
+        )
+
+
 def check_net_write_is_not_resent_after_a_partial_send(checks: Checks) -> None:
     """D319 (one retry home), owner ruling: a TCGplayer write retries only when the request was never sent.
 
@@ -2716,7 +2849,12 @@ def check_net_redirect_never_carries_a_login_header(checks: Checks) -> None:
          lambda net: _redirect_with_a_login_header_is_refused(net, "Authorization", "Bearer s3cret")),
         ("`follow_redirects=True`: with no login header the redirect to another host is still followed (guard)",
          _redirect_without_a_login_header_is_followed),
+        ("`follow_redirects=True`: a `Cookie` header and a redirect from https to http on the same host raise, and the Cookie never goes in clear",
+         _same_host_redirect_to_plain_http_is_refused),
+        ("`follow_redirects=True`: a redirect from https to https on the same host keeps the `Cookie` header (guard)",
+         _same_host_redirect_to_https_keeps_the_login),
     ))
+    _export_redirect_cases(checks)
 
 
 # ------------------------------------------ D319, a degraded host gets one attempt, never none
