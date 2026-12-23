@@ -1289,7 +1289,7 @@ UNDOABLE_STATES = (master.CAPTURED, master.IDENTIFIED)
 # line at a position and lifts the pair the card carried BEFORE that answer out of it, which is
 # how a request arriving twenty seconds later knows what to put back — the card itself no longer
 # holds it. The scan stops at an `unanswered` line, so a withdrawn answer is never restored twice.
-CORRECTED = "corrected"
+CORRECTED = master.CORRECTED
 REMOVED = "removed"
 ANSWERED = "answered"
 # D37. Outside `master.STATES` like every other event name here — T7 asserts that, and a

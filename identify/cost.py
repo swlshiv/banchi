@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Optional
+from typing import Dict, Optional, Tuple
 
 from identify import prompt
 
@@ -48,7 +48,7 @@ OUTPUT_PER_MTOK = Decimal("0.25")
 
 # What an older model that still has runs on disk cost, in and out, per MTok, on the Batch API.
 # A model named here nowhere and not in use has no rate, so no figure is computed for it.
-OLDER_PER_MTOK = {"claude-haiku-4-5": (Decimal("0.50"), Decimal("2.50"))}
+OLDER_PER_MTOK: Dict[str, Tuple[Decimal, Decimal]] = {"claude-haiku-4-5": (Decimal("0.50"), Decimal("2.50"))}
 
 MILLION = Decimal(1_000_000)
 
@@ -70,7 +70,7 @@ def is_current(model: Optional[str]) -> bool:
     return model is None or _family(str(model)) == _family(prompt.MODEL)
 
 
-def rates(model: Optional[str]) -> Optional[tuple]:
+def rates(model: Optional[str]) -> Optional[Tuple[Decimal, Decimal]]:
     """(input, output) per MTok for `model`, or None where this file holds no rate for it."""
     if is_current(model):
         return INPUT_PER_MTOK, OUTPUT_PER_MTOK

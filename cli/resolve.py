@@ -1126,29 +1126,57 @@ def _needed_games(
 GAME_CHANGED = "game_changed"
 
 
+# The claims a join takes from the card as it stands.
+_JOIN_CLAIMS = ("metadata_finish", "set_hint", "rarity_claim")
+
+
+def _corrected_claims() -> set:
+    """`(position, claim)` for every claim a person corrected (`master.CORRECTED`). It tells a claim they
+    emptied from one the card never held: both read as no claim."""
+    return {
+        (line.get("position"), name)
+        for line in Store().named_events(master.CORRECTED)
+        for name in line.get("changed") or {}
+    }
+
+
 def current_claims(payload: Dict[str, Any], inventory: master.Inventory, *, by_key: bool = True) -> Dict[str, Any]:
     """The run's payload with each card's claims as the card makes them NOW: finish, set hint and rarity.
 
     A card is followed by the `cid` its record holds, or read at the record's key where it holds none.
     `by_key=False` reads no key, for a caller that did not realign the payload first. A card the store
-    no longer has keeps the record. A card whose GAME changed after it was read loses its answer, so it
-    goes to Review and is never joined as the old game.
+    no longer has keeps the record. So does a claim the card never held (a `--variant` fill, or a card
+    first made by an earlier read), while a claim a person emptied is emptied here too. A card whose GAME
+    was changed to another one after it was read loses its answer, so it goes to Review and is never
+    joined as the old game. A card that claims no game has not changed it.
     """
-    cards: Dict[str, Any] = {}
+    followed = []  # (key, record, the card it is for, or None)
     for key, record in (payload.get("cards") or {}).items():
         if record.get("cid"):
             found = inventory.cards.where(cid=record["cid"])
             held = found[0] if found else None
         else:
             held = inventory.cards.get(key) if by_key else None
+        followed.append((key, record, held))
+    # The log is read only where some record has a claim its card does not.
+    lacking = any(
+        held is not None and record.get(name) and not getattr(held, name)
+        for _, record, held in followed for name in _JOIN_CLAIMS
+    )
+    corrected = _corrected_claims() if lacking else set()
+    cards: Dict[str, Any] = {}
+    for key, record, held in followed:
         if held is None:
             cards[key] = record
             continue
-        finish = held.metadata_finish
-        if finish is None and record.get("variant_from_flag"):
-            finish = record.get("metadata_finish")  # `--variant` filled it, and no card holds it
-        now = {**record, "metadata_finish": finish, "set_hint": held.set_hint, "rarity_claim": held.rarity_claim}
-        changed = "game" in record and (record["game"] or games.DEFAULT_GAME) != (held.game or games.DEFAULT_GAME)
+        places = (key, master.position_key(held.box, held.index))
+        claims = {}
+        for name in _JOIN_CLAIMS:
+            value = getattr(held, name)
+            emptied = any((place, name) in corrected for place in places)
+            claims[name] = value if value or emptied or not record.get(name) else record[name]
+        now = {**record, **claims}
+        changed = bool(held.game) and "game" in record and (record["game"] or games.DEFAULT_GAME) != held.game
         if changed and record.get("identification"):
             now.update(
                 game=held.game,

@@ -262,6 +262,10 @@ IDENTITY_READ = "read"
 # `retire_reason`.
 BOUND_BY_ACTS = ("join", "answer", "group_answer", "correction", "confirm", "migration")
 
+# The history event of a corrected capture claim. The claim routes write it, and `cli/resolve.py`
+# reads it to tell a claim a person emptied from one the card never held.
+CORRECTED = "corrected"
+
 # docs/specs/identity-follows-sku.md §4.3 (lane 7): THE ALLOW LIST `make docs-audit`'s
 # `identity writers` row reads — a CONSTANT THIS MODULE EXPORTS, never a copy of it typed
 # into the checker (CLAUDE.md, "a gate's allow list must point at the constant the code
