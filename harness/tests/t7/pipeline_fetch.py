@@ -2679,9 +2679,10 @@ def _redirect_without_a_login_header_is_followed(net):
     )
 
 
-# A name that is not loopback. `no_proxy` keeps urllib off the run's refusal proxy, and `_socket_wire`
-# scripts every connection, so nothing leaves the machine.
-_AWAY = "portal.example.test"
+# Not one of the loopback names the app lets plain http reach, and still a name the run's network
+# refusal lets through to urllib. `no_proxy` keeps urllib off the run's refusal proxy, and
+# `_socket_wire` scripts every connection, so nothing leaves the machine.
+_AWAY = "portal.localhost"
 
 
 def _login_redirect_on_one_host(net, scheme):

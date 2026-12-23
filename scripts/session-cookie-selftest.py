@@ -621,16 +621,15 @@ def replace_keeps_other_bytes() -> None:
             "every other line keeps its bytes (CRLF, comments, stray line, no final newline)",
             "",
         )
+    os_replace = os.replace
     for removable in (False, True):
         with fixture() as ctx:
             before = ctx.env.read_bytes()
             target = os.path.realpath(ctx.env)
             saved = stat.S_IMODE(os.stat(ctx.run).st_mode)
-            real_replace = os.replace
-
-            def failing_replace(source, destination, *args, **kwargs):
+            def failing_replace(source, destination, *args, target=target, removable=removable, **kwargs):
                 if os.path.realpath(destination) != target:
-                    return real_replace(source, destination, *args, **kwargs)
+                    return os_replace(source, destination, *args, **kwargs)
                 if not removable:
                     os.chmod(ctx.run, 0o500)  # the folder now refuses the removal of the temporary copy
                 raise OSError("synthetic: the rename failed")
