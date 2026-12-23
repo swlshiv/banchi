@@ -326,6 +326,12 @@ fake_venv
 echo '# one more' >> "$tree/requirements.txt"
 falls_back "another requirements.txt"
 
+echo "the venv step, and a requirements.txt in main newer than its install"
+fresh_worktree outdated
+fake_venv
+touch -t 202001030000 "$main/requirements.txt"
+falls_back "an outdated .venv in main"
+
 echo "the venv step, and no .venv in main"
 fresh_worktree novenv
 falls_back "no .venv in main"
