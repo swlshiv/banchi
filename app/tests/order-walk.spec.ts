@@ -1364,7 +1364,7 @@ test('a return read after a sale does not refuse the next sale of the same order
   const landed = page.waitForResponse(/\/orders\/walk-plan$/)
   await returnToWindow(page)
   await landed
-  await expect(page.locator('.orders-walk-slot'), 'after the return read the walk lists the held card at the number it has now').toContainText('#13')
+  await expect(page.locator('.orders-walk-slot'), 'after the return read the walk lists the held card at the number it has now, and no sold card’s').toHaveText('#13')
   await expect(walkHeads(page), 'the walk keeps its one stop').toHaveCount(1)
   await expect(walkHeads(page), 'the return read does not send the walk to another section').not.toContainText('Section 15')
   await expect(rows, 'the walk keeps both held copies, the sold one too').toHaveCount(2)
@@ -1439,10 +1439,14 @@ test('a copy sold elsewhere keeps its row on the walk, marked, and offers no sal
 test('a return read plans again when the held copies no longer cover what is owed', async ({ page }) => {
   // Two copies held, two owed. Another screen sells A, so only a copy in section 15 can make up the second one.
   let elsewhere = false
+  const nowB = (here: boolean) => walkPlanCopy({ box: 3, index: 22, capture_id: CID_B, key: '3/22', here, place: cardPlace(14, 33, 22) })
   await open(page, {
     plan: () =>
       elsewhere
-        ? walkPlanOf([reachedStop(1, [['b', 22, 14]], 33), otherSectionStop(1, [otherSectionCopy(true)])])
+        ? walkPlanOf([
+            walkPlanStop({ takes: [walkPlanTake({ wanted: 1, copies: [nowB(true), otherSectionCopy(false)] })] }),
+            otherSectionStop(1, [otherSectionCopy(true), nowB(false)]),
+          ])
         : sectionWithSparePlan(),
   })
   await expect(walkHeads(page), 'the first plan has one stop').toHaveCount(1)
@@ -1457,7 +1461,15 @@ test('a return read plans again when the held copies no longer cover what is owe
  * press starts over, both when it changes the walked set and when every other buyer was ticked already. */
 for (const ticked of [false, true]) {
   test(`Start Walk stands on the first stop, ${ticked ? 'when the walked set does not change' : 'when the walked set grows'}`, async ({ page }) => {
-    await open(page, { plan: twoStopTwoSkuPlan(), orders: twoBuyersOpen(twoSkuOrders()) })
+    // One copy of each card is on hand, so with both buyers walked each take still wants one and names both orders.
+    const both = (): WalkPlan =>
+      walkPlanOf(
+        twoStopTwoSkuPlan().stops.map((stop) => ({
+          ...stop,
+          takes: stop.takes.map((take) => ({ ...take, for: [...take.for, { key: 'TCGplayer:ORD-B1', number: 'ORD-B1', buyer: 'Ben Franklin', owed: 1 }] })),
+        })),
+      )
+    await open(page, { plan: (keys) => (keys.length > 1 ? both() : twoStopTwoSkuPlan()), orders: twoBuyersOpen(twoSkuOrders()) })
     const current = page.locator('.orders-walk-press[aria-current="true"]')
     await page.locator('.orders-walk-press', { hasText: 'Tricksy Tentacles' }).click()
     await expect(current, 'he stands on the second stop').toContainText('Tricksy Tentacles')
@@ -1522,7 +1534,8 @@ test('a return read that lands after a newer sale keeps that sale’s owed figur
 
   const landed = page.waitForResponse(/\/orders\/walk-plan$/)
   late.release()
-  await landed
+  await (await landed).finished()
+  await afterPaint(page)
   await expect(sellOf('3/23'), 'the copy still owed is in the pane once the late read lands').toBeEnabled()
   await expect.soft(page.locator(`${CURRENT_PICK} [data-copy-key="3/23"]`), 'the late read does not wipe the newer number in the pane').toContainText('Card 14')
   await expect.soft(page.locator('.orders-walk-slot'), 'the list prints the newer number of the card left, and no sold card’s').toHaveText('#14')
@@ -1671,6 +1684,32 @@ test('after a return read, the list, the title, the pane and the button say the 
   await expect(walkHeads(page), 'the section title counts the cards there now').toContainText('32 cards')
   await expect(next, 'the pane says the number the card has now, not the sale’s older one').toContainText('Card 13')
   await expect(next.getByRole('button', { name: /^Mark Sold: .*Card 13/ }), 'the button names the number the card has now').toBeVisible()
+})
+
+test('a return read that answers the plan already held still replaces the older numbers', async ({ page }) => {
+  /* The walk sells A and undoes it. Another screen has sold a card ahead of B meanwhile, so the Undo's answer says B is
+     card 14 of 33. That sale is then reversed: the return read answers the very plan the walk holds, B at 15 of 34. */
+  const wire = await open(page, {
+    plan: renumberPlan(),
+    // The sale and its Undo both answer B at 14 of 33.
+    refreshed: (refresh) => renumbered(refresh, false),
+  })
+  const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  const next = page.locator(`${CURRENT_PICK} [data-copy-key="3/22"]`)
+  await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => pullsOf(wire).length).toBe(1)
+  await rows.nth(0).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => pullsOf(wire).length).toBe(2)
+  await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ }), 'the Undo has landed').toBeVisible()
+  await expect(next, 'the Undo’s answer moves the next card up').toContainText('Card 14')
+
+  const landed = page.waitForResponse(/\/orders\/walk-plan$/)
+  await returnToWindow(page)
+  await (await landed).finished()
+  await expect(next, 'the pane says the number the card has now, not the Undo’s older one').toContainText('Card 15')
+  await expect(next.getByRole('button', { name: /^Mark Sold: .*Card 15/ }), 'the button names the number the card has now').toBeVisible()
+  await expect(page.locator('.orders-walk-slot'), 'the list says both numbers as they are now').toHaveText('#14, #15')
+  await expect(walkHeads(page), 'the section title counts the cards there now').toContainText('34 cards')
 })
 
 test('U puts the next copy back at its own place, as the row’s own Undo does', async ({ page }) => {
