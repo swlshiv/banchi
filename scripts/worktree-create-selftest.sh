@@ -21,7 +21,8 @@
 #
 # THE FALLBACK IS WHAT IS UNDER TEST. The hook hands a creation to the shared `session-setup`
 # command where `$HOME/.claude/bin/session-setup` is there, and claude-settings tests that
-# command. HOME is an empty folder here, so no arm reaches it on a machine that has it.
+# command. HOME is an empty folder here, so no arm reaches it on a machine that has it. One arm
+# has its own HOME with a stub of the command, and proves the hand-off to `session-setup create`.
 #
 # ARMS. A deterministic arm holds .git/config.lock by hand and makes ONE tree, so a hook without
 # --no-track fails every time, with no race needed. A payload with a `cwd`, sent from outside any
@@ -135,18 +136,44 @@ rm -f "$MAIN/.git/config.lock"
 mkdir -p "$tmp/elsewhere"
 bash "$tmp/run_one.sh" cwd "$tmp/elsewhere" "$MAIN"
 
+# THE HAND-OFF. Where the shared command is there, the hook hands it the creation whole: the
+# arguments, the payload on stdin, the stdout and the exit code. The stub exits 7, which the
+# fallback never does.
+mkdir -p "$tmp/shared-home/.claude/bin"
+cat > "$tmp/shared-home/.claude/bin/session-setup" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" > "$RUN_OUT/handoff.args"
+cat > "$RUN_OUT/handoff.stdin"
+echo /the/shared/command/path
+exit 7
+STUB
+chmod +x "$tmp/shared-home/.claude/bin/session-setup"
+HOME="$tmp/shared-home" bash "$tmp/run_one.sh" handoff
+got() { cat "$RUN_OUT/handoff.$1" 2>/dev/null || echo none; }
+if [ "$(got args)" = "create --tree $MAIN" ] && [ "$(got stdin)" = '{"name": "handoff"}' ] \
+   && [ "$(got out)" = /the/shared/command/path ] && [ "$(got rc)" = 7 ] \
+   && [ ! -e "$MAIN/.claude/worktrees/handoff" ]; then
+  ok "hand-off: session-setup create gets the creation, and its stdout and exit code are the hook's"
+else
+  bad "hand-off: args=$(got args) stdin=$(got stdin) stdout=$(got out) rc=$(got rc)"
+fi
+
 # THE FALLBACK'S OWN LOCK. A holder takes the flock, and a creation starts. A python startup file,
-# loaded by that creation alone, marks the moment the creation asks for a file lock. So the wait is
-# read from that mark and never from a fixed time. A creation that asks for no lock makes no mark
-# and finishes while the lock is held. Each poll is bounded at 300 checks 0.1 s apart.
+# loaded by that creation alone, tries the creation's own lock call without waiting, and marks only a
+# refusal. So the mark says the lock asked for is one the holder shuts out, and the wait is never
+# read from a fixed time. A creation that asks for no such lock makes no mark and finishes while the
+# lock is held. Each poll is bounded at 300 checks 0.1 s apart.
 FLOCK="$(git -C "$MAIN" rev-parse --path-format=absolute --git-common-dir)/banchi-worktree-add.flock"
 mkdir -p "$tmp/seam"
 cat > "$tmp/seam/sitecustomize.py" <<'SEAM'
 import fcntl, os
 _real = fcntl.flock
 def _marked(fd, op):
-    open(os.environ["SELFTEST_ASKED"], "w").close()
-    return _real(fd, op)
+    try:
+        return _real(fd, op | fcntl.LOCK_NB)
+    except BlockingIOError:
+        open(os.environ["SELFTEST_ASKED"], "w").close()
+        return _real(fd, op)
 fcntl.flock = _marked
 SEAM
 python3 - "$FLOCK" "$tmp/held" "$tmp/release" <<'HOLD' &

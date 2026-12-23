@@ -12,6 +12,12 @@
 # `scripts/harness-files.sh`, the worktree step that copies the harness cache, is run here too: a
 # missing source is said and ends with 0, and a failed copy ends with 1 and leaves no cache.
 #
+# A WORKTREE SESSION, WITH A STUB OF `session-setup`. The stub holds the harness step's `done`
+# rule and keeps the step's text in a log, as the shared command does.
+#
+# `scripts/venv-files.py`, the `.venv` step, runs against a tiny real `.venv` in the fixture's main
+# checkout. A stub `cp` stands for the copy-on-write copy and keeps the times, as a clone does.
+#
 # NOT in the git hook (D18): it writes a temp repo.
 
 set -uo pipefail          # NOT -e: every case must run and be scored
@@ -55,7 +61,8 @@ fresh_clone() {
   cp "$ROOT/Makefile" "$ROOT/envfile.py" "$ROOT/requirements.txt" "$clone/"
   cp "$ROOT"/scripts/{worktree-guard.sh,worktree-provision.sh,launch-config.py,port-slots.py,primary_sync.py,serve.py,reap.py,reap_mark.py} "$clone/scripts/"
   cp -R "$ROOT/scripts/githooks" "$clone/scripts/githooks"
-  cp "$ROOT/scripts/harness-files.sh" "$clone/scripts/"
+  cp "$ROOT/scripts/harness-files.sh" "$ROOT/scripts/venv-files.py" "$clone/scripts/"
+  cp "$ROOT/.session-setup.json" "$clone/"
   cp "$ROOT/server/ports.py" "$clone/server/"
   cp "$ROOT/store/files.py" "$clone/store/"
   : > "$clone/store/__init__.py"
@@ -69,7 +76,7 @@ start_session() { # start_session <cloud|mac|not-true> — runs the hook, sets $
   local mark=()
   [ "$1" = cloud ] && mark=(CLAUDE_CODE_REMOTE=true)
   [ "$1" = not-true ] && mark=(CLAUDE_CODE_REMOTE=false)
-  said="$(cd "$clone" && env HOME="$tmp/home" PATH="$tmp/bin:$PATH" ${mark[@]+"${mark[@]}"} \
+  said="$(cd "$clone" && env HOME="${session_home:-$tmp/home}" PATH="$tmp/bin:$PATH" ${mark[@]+"${mark[@]}"} \
     bash scripts/worktree-guard.sh </dev/null 2>&1)"
   status=$?
 }
@@ -199,6 +206,138 @@ for run in first second; do
 done
 harness_step "$tmp/badcopy-tree"
 check "and with a working copy the next run makes the cache" test -f "$tmp/badcopy-tree/harness/.cache/run"
+
+mkdir -p "$tmp/shared-home/.claude/bin"
+cat > "$tmp/shared-home/.claude/bin/session-setup" <<'STUB'
+#!/usr/bin/env python3
+# `start --tree <tree>`, the harness step alone: it runs while its `done` file is not there, and its
+# text goes to a log.
+import json, os, subprocess, sys
+assert sys.argv[1:3] == ["start", "--tree"]
+tree = sys.argv[3]
+with open(os.path.join(tree, ".session-setup.json")) as handle:
+    step = next(s for s in json.load(handle)["steps"] if s["name"] == "harness files")
+if "done" not in step or not os.path.isfile(os.path.join(tree, step["done"])):
+    with open(tree + ".steps.log", "a") as log:
+        subprocess.run(step["run"], cwd=tree, stdout=log, stderr=log)
+    print("session-setup: harness files: ran")
+STUB
+chmod +x "$tmp/shared-home/.claude/bin/session-setup"
+
+# fresh_worktree <name> — a main checkout at $main and a linked worktree of it at $tree.
+fresh_worktree() {
+  fresh_clone "$1"
+  main="$clone"; tree="$tmp/$1-tree"
+  git -C "$main" -c core.hooksPath="$tmp/none" worktree add -q "$tree" -b "$1-tree"
+}
+silent_on() { ! says "$1"; }
+
+echo "a second start of a worktree session, with both harness sources in main"
+fresh_worktree quiet
+mkdir -p "$main/harness/.cache" "$main/harness/images" && echo run > "$main/harness/.cache/run"
+clone="$tree"; session_home="$tmp/shared-home"
+start_session mac
+check "the first start runs the harness step" says "session-setup: harness files"
+check "and the tree has the cache" test -f "$tree/harness/.cache/run"
+start_session mac
+check "the second start says nothing about the harness files" silent_on harness
+
+echo "a worktree session whose main checkout has no harness cache yet"
+fresh_worktree later
+mkdir -p "$main/harness/images"
+clone="$tree"
+start_session mac
+check "the session is told the cache is missing" says "has no harness/.cache"
+mkdir -p "$main/harness/.cache" && echo run > "$main/harness/.cache/run"
+start_session mac
+check "the next start tries the missing source again" test -f "$tree/harness/.cache/run"
+unset session_home
+
+# fake_venv — a tiny real .venv in $main, current for its requirements.txt: one script of its own,
+# one whose interpreter is under a folder that moved, and one file only main's copy holds.
+fake_venv() {
+  python3 -m venv --without-pip "$main/.venv"
+  printf '#!%s/.venv/bin/python\nimport sys\nprint(sys.prefix)\n' "$main" > "$main/.venv/bin/where"
+  printf '#!/elsewhere/old/.venv/bin/python\nimport sys\nprint(sys.prefix)\n' > "$main/.venv/bin/stale"
+  chmod +x "$main/.venv/bin/where" "$main/.venv/bin/stale"
+  echo main > "$main/.venv/main-only"
+  : > "$main/.venv/.deps-stamp"
+  touch -t 202001010000 "$main/requirements.txt"
+  touch -t 202001020000 "$main/.venv/.deps-stamp"
+}
+# The step runs by the path of the tree's own copy, as `.session-setup.json` runs it.
+venv_step() { # venv_step [a PATH entry to put first] — sets $status and $said
+  said="$(env HOME="$tmp/home" PATH="${1:+$1:}$tmp/bin:$PATH" python3 "$tree/scripts/venv-files.py" 2>&1)"
+  status=$?
+}
+snapshot() { # snapshot <folder> — each entry's name, time, and content or link target, sorted
+  python3 - "$1" <<'PY'
+import hashlib, os, sys
+lines = []
+for top, dirs, files in os.walk(sys.argv[1]):
+    for name in dirs + files:
+        path = os.path.join(top, name)
+        if os.path.islink(path):
+            held = os.readlink(path)
+        elif os.path.isdir(path):
+            held = "dir"
+        else:
+            with open(path, "rb") as handle:
+                held = hashlib.sha256(handle.read()).hexdigest()
+        lines.append("%s %d %s" % (os.path.relpath(path, sys.argv[1]), os.lstat(path).st_mtime_ns, held))
+print("\n".join(sorted(lines)))
+PY
+}
+listing() { (cd "$1" && find . | sort); }
+names_main() { grep -rqF -e "$main/.venv" "$1/bin" "$1/pyvenv.cfg"; }
+not_names_main() { [ -d "$1/bin" ] && ! names_main "$1"; }
+
+mkdir -p "$tmp/clonecp" "$tmp/partcp"
+printf '#!/bin/sh\nexec /bin/cp -pR "$3" "$4"\n' > "$tmp/clonecp/cp"
+printf '#!/bin/sh\nmkdir -p "$4" && echo part > "$4/part"\nexit 1\n' > "$tmp/partcp/cp"
+printf '#!/bin/sh\necho "make $*" >> "$STUB_LOG"\n' > "$tmp/partcp/make"
+chmod +x "$tmp/clonecp/cp" "$tmp/partcp/cp" "$tmp/partcp/make"
+
+echo "the venv step, and a current .venv in main"
+fresh_worktree copied
+fake_venv
+check "main's .venv names its own folder" names_main "$main/.venv"
+before="$(snapshot "$main/.venv")"
+venv_step "$tmp/clonecp"
+check "the step ends with 0" is "$status" 0
+check "nothing is installed" is "$(cat "$STUB_LOG")" ""
+check "the copy is whole" is "$(listing "$tree/.venv" 2>/dev/null)" "$(listing "$main/.venv")"
+check "a script of the copy runs with the tree's own prefix" is "$("$tree/.venv/bin/where" 2>&1)" "$tree/.venv"
+check "so does one whose interpreter was under a moved folder" is "$("$tree/.venv/bin/stale" 2>&1)" "$tree/.venv"
+check "activate names the tree" grep -qF -e "$tree/.venv" "$tree/.venv/bin/activate"
+check "no script in the copy names main's folder" not_names_main "$tree/.venv"
+check "the copy's stamp is not older than requirements.txt" test ! "$tree/requirements.txt" -nt "$tree/.venv/.deps-stamp"
+check "main's .venv is untouched" is "$(snapshot "$main/.venv")" "$before"
+
+# falls_back <what> — the step installs, and takes nothing of main's.
+falls_back() {
+  venv_step "$tmp/clonecp"
+  check "$1: \`make venv\` runs" called venv 1
+  check "$1: nothing of main's .venv is taken" test ! -e "$tree/.venv/main-only"
+}
+echo "the venv step, and another requirements.txt in the tree"
+fresh_worktree differs
+fake_venv
+echo '# one more' >> "$tree/requirements.txt"
+falls_back "another requirements.txt"
+
+echo "the venv step, and no .venv in main"
+fresh_worktree novenv
+falls_back "no .venv in main"
+
+echo "the venv step, and a copy that fails part way"
+fresh_worktree partway
+fake_venv
+venv_step "$tmp/partcp"
+check "the failed copy is said" says "could not copy .venv"
+check "no half .venv is left" test ! -e "$tree/.venv"
+check "no copy set aside is left" is "$(find "$(git -C "$tree" rev-parse --absolute-git-dir)" -name 'banchi-venv.*')" ""
+check "the step goes on to \`make venv\`" called "make venv" 1
 
 echo "the owner's main checkout"
 fresh_clone mac
