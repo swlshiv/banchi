@@ -7,8 +7,8 @@
 # 133 MB image mirror before anybody noticed the mechanism.
 #
 # D47 FIXED TWO OF THE FOUR AND THE OTHER TWO CAME BACK THE SAME WAY (2026-08-30).
-# `scripts/worktree-guard.sh` COPIES `harness/.cache` and BUILDS `.venv`, so a directory-only
-# pattern is correct for what that script does — and it is correct only for as long as nobody
+# The worktree setup COPIES `harness/.cache` and BUILDS `.venv`, so a directory-only
+# pattern is correct for what that setup does — and it is correct only for as long as nobody
 # provisions them any other way. A session that linked both by hand got exactly D47's state
 # back: untracked rather than ignored, one `git add -A` from committing an absolute path into
 # one Mac, and `scripts/docs-audit.py` reporting every doc reference to `harness/.cache/` as a

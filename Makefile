@@ -159,7 +159,7 @@ worktree-setup:
 		echo "  Fix: make venv"; \
 		exit 1; \
 	fi
-	@$(MAKE) --no-print-directory launch-config
+	@$(MAKE) --no-print-directory venv
 	@"$$HOME/.claude/bin/session-setup" run --wait --tree "$(CURDIR)"
 	@echo "worktree ready. \`make harness\` should now be green without spending anything."
 
