@@ -41,6 +41,7 @@ from server import capture_server, pipeline_routes, send_routes, tcg_export, tcg
 from store import clock, db, files, master, sendclaims
 from store import orders as order_store
 from store.session import Store
+from harness.tests.t7.orders import order_portal, portal_window
 from harness.tests.t7.common import (
     cid_at,
     ARTICUNO_SKU,
@@ -2968,15 +2969,25 @@ def _press_and_age(checks: Checks, portal, cards, live: Dict[str, int]) -> str:
     return stamp
 
 
-def _open_order(sku: str, quantity: int, number: str, placed_at: str = "2026-10-06T23:00:00+00:00") -> None:
-    """An open order for `sku`, written through the ledger's own `ingest`, as a sync writes it."""
+def _from_press(stamp: str, seconds: int) -> str:
+    """A stamp `seconds` after the receipt's own press (before it when negative), so an order's
+    `placed_at` is set against the press and never against the real date."""
+    pressed = clock.parse(send_routes._read(send_routes.sends_dir() / stamp)["at"])
+    return clock.iso(pressed + timedelta(seconds=seconds))
+
+
+def _open_order(
+    sku: str, quantity: int, number: str, placed_at: str = "2026-10-06T23:00:00+00:00", status: str = "Pending"
+) -> None:
+    """An order for `sku`, open unless `status` says otherwise, written through the ledger's own
+    `ingest`, as a sync writes it."""
     with Store().write() as snapshot:
         snapshot.ledger.ingest(
             [
                 order_store.OrderRecord(
                     source="TCGplayer",
                     number=number,
-                    status="Pending",
+                    status=status,
                     placed_at=placed_at,
                     lines=[order_store.OrderLine(sku=sku, quantity=quantity)],
                 )
@@ -3033,6 +3044,67 @@ def check_send_snapshot_open_order(checks: Checks) -> None:
             ("checked", 0),
             "AN OPEN ORDER HAS TAKEN THE COPY: it is sold, so nothing is missing and nothing "
             "goes back",
+        )
+    _check_snapshot_shipped_order(checks)
+
+
+def _check_snapshot_shipped_order(checks: Checks) -> None:
+    """A copy that sold and was shipped, with no pull recorded here, is sold too.
+
+    Four copies are sent and one shows live. Each row says what order stands for the other three,
+    and what the check may then offer back. Only an order that is shipped, not canceled, not stood
+    down and placed since the press takes a copy off.
+    """
+    checks.note("")
+    checks.note("SEND SNAPSHOT 2 — shipped orders with no pull recorded here")
+    cards = _articuno_cards(range(1, 5))
+    shipped = "Shipped - In Transit"
+    #        label, status, copies ordered, seconds from the press, stood down, takeable, sold unpulled
+    rows = (
+        ("three shipped and never pulled here", shipped, 3, 1, False, 0, 3),
+        ("one shipped, two never landed", shipped, 1, 1, False, 2, 1),
+        ("control: a canceled order", "Canceled", 3, 1, False, 3, 0),
+        ("control: a line stood down", shipped, 3, 1, True, 3, 0),
+        ("control: an order placed before the oldest press", shipped, 3, -86400, False, 3, 0),
+    )
+    for label, status, ordered, offset, stood_down, takeable, sold in rows:
+        with _case(checks, f"shipped orders: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            _open_order(ARTICUNO_SKU, ordered, "O-SHIPPED", _from_press(stamp, offset), status)
+            if stood_down:
+                with Store().write() as snapshot:
+                    snapshot.ledger.close_line(
+                        order_store.order_key("TCGplayer", "O-SHIPPED"), ARTICUNO_SKU, order_store.CLOSE_NOT_SHIPPING
+                    )
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            send_routes.do_live_check({})
+            summary = _banner_send(stamp)
+            checks.equal(summary["takeable"], takeable, f"SOLD COPIES NEVER GO BACK ({label}): copies offered back")
+            checks.equal(summary.get("sold_unpulled") or 0, sold, f"({label}) copies the send names as sold and not pulled")
+            if takeable:
+                continue
+            checks.equal(summary["state"], "checked", f"({label}) the send is all accounted for, never short")
+            before = _listing_counts()
+            _, refused = attempt(lambda: send_routes.do_take_back(stamp, {"confirm": True}))
+            checks.ok(refused is not None, f"({label}) THE TAKE BACK PRESS ITSELF is refused")
+            checks.equal(_listing_counts(), before, f"({label}) and no copy goes back on the list")
+
+    with _case(checks, "shipped orders: a pulled copy is taken off once"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+        _open_order(ARTICUNO_SKU, 1, "O-PULLED", _from_press(stamp, 1), shipped)
+        capture_server.do_order_pull(
+            {
+                "source": "TCGplayer", "number": "O-PULLED", "sku": ARTICUNO_SKU,
+                "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+            }
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["takeable"], summary.get("sold_unpulled") or 0),
+            (2, 0),
+            "control: A PULLED COPY IS COUNTED SOLD ONCE: two of four are missing, and none is named as unpulled",
         )
 
 
@@ -3138,14 +3210,19 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
 
     The last order sync ran before the reading. TCGplayer may have sold the copy on an order
     the store has not yet synced, so the copy is not offered back until a sync is newer than
-    the reading. The sync here is an order for another SKU, dated before the reading.
+    the reading, and the send says that orders must be read. A sync that brings nothing new is
+    such a sync.
+
+    The hold stands too while an order could not be read: the good orders are stored, so the
+    newest order is newer than the reading, and the sale may be on the one that is missing.
     """
     checks.note("")
     checks.note("SEND SNAPSHOT 6 — the order sync is older than the live reading")
     with send_portal() as portal, isolated_home():
         stamp = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
-        with _patched(order_store, "now", lambda: "2026-10-06T23:00:00.000+00:00"):
+        with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
             _open_order("9999999", 1, "O-SNAPSHOT-6-OTHER")
+            _complete_sync()
         send_routes.do_live_check({})
         summary = _banner_send(stamp)
         checks.equal(
@@ -3153,6 +3230,47 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
             0,
             "ORDER SYNC OLDER THAN THE READING: the check holds, and no Take Back is offered",
         )
+        checks.ok(
+            summary.get("awaiting_order_read") is True,
+            "A HELD SHORTFALL SAYS WHY: the send tells the screen that orders must be read",
+        )
+        _, refused = attempt(lambda: send_routes.do_take_back(stamp, {"confirm": True}))
+        checks.equal(getattr(refused, "code", None), "take_back_held", "control: the press says held and moves nothing")
+        with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+            _complete_sync()
+        summary = _banner_send(stamp)
+        checks.equal(summary["takeable"], 1, "A SYNC THAT BROUGHT NOTHING NEW RELEASES THE HOLD")
+        checks.ok(not summary.get("awaiting_order_read"), "and the send no longer asks for an order read")
+
+    checks.note("SEND SNAPSHOT 6 — one order unread, the good ones stored after the reading")
+    pending = {"source": "TCGplayer", "status": "Ready to Ship", "placed_at": "2026-10-06T23:00:00.000+00:00"}
+    good = dict(pending, number="O-GOOD", lines=[{"sku": DUNSPARCE_SKU, "quantity": 1}])
+    twice = {"sku": DUNSPARCE_REVERSE_SKU, "quantity": 1}
+    bad = dict(pending, number="O-BAD", lines=[twice, dict(twice)])
+    with send_portal() as portal, isolated_home():
+        stamp = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
+        with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
+            _complete_sync()
+        send_routes.do_live_check({})
+        with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+            answer = capture_server.do_order_ingest({"orders": [good, bad]})
+        checks.equal(
+            ([row["number"] for row in answer["unread"]], len(answer["keys"])),
+            (["O-BAD"], 1),
+            "PRECONDITION: the good order is stored and the other is unread",
+        )
+        summary = _banner_send(stamp)
+        checks.equal(summary["takeable"], 0, "AN UNREAD ORDER HOLDS THE COPY: its sale may be the missing one")
+        checks.ok(
+            summary.get("awaiting_order_read") is True,
+            "and the send says that orders must be read, so the hold is never silent",
+        )
+        with _patched(order_store, "now", lambda: "2099-01-02T00:00:00.000+00:00"):
+            capture_server.do_order_ingest({"orders": [dict(bad, lines=[dict(twice, quantity=2)])]})
+            with order_portal(portal_window(["Ready to Ship"])):
+                found = capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
+                capture_server.do_order_ingest({"orders": found["orders"]})
+        checks.equal(_banner_send(stamp)["takeable"], 1, "control: once every order is read, the copy is offered back")
 
 
 def check_send_snapshot_short_rechecked(checks: Checks) -> None:
@@ -3228,6 +3346,13 @@ def _seed_sync() -> None:
     """
     with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
         _open_order("9999999", 1, "O-SEED-SYNC")
+        _complete_sync()
+
+
+def _complete_sync() -> None:
+    """A complete order sync on record, at whatever `order_store.now` reads."""
+    with Store().write() as snapshot:
+        snapshot.ledger.record_sync()
 
 
 @contextmanager
@@ -3759,6 +3884,22 @@ def check_send_auto_hold_open_order_covers(checks: Checks) -> None:
                 f"(f) THE DROP {label.upper()} IS HELD: {'nothing' if with_order else 'one copy'}",
             )
             checks.equal(summary["takeable"], 0, f"(f) NOTHING OFFERED BACK {label.upper()}")
+
+    # THE SAME DROP ON A SHIPPED ORDER WITH NO PULL: copies a check saw live, then sold and shipped.
+    with _case(checks, "(f) auto-hold: a drop a shipped order covers"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 6)), {ARTICUNO_SKU: 0})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5})
+        send_routes.do_live_check({})
+        _open_order(ARTICUNO_SKU, 3, "O-AUTOHOLD-F-SHIPPED", _from_press(stamp, 1), "Shipped - Delivered")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        send_routes.do_live_check({"force": True})
+        summary = _banner_send(stamp)
+        checks.equal(_held(ARTICUNO_SKU), 0, "(f) SOLD AND SHIPPED IS NOT A HAND REMOVAL: nothing is held")
+        checks.equal(
+            (summary["takeable"], summary.get("sold_unpulled") or 0),
+            (0, 3),
+            "(f) nothing is offered back, and three are named as sold and not pulled",
+        )
 
 
 def check_send_auto_hold_unhold(checks: Checks) -> None:

@@ -2508,6 +2508,83 @@ test('send card, short: names the last send', async ({ page }) => {
   await expect(card).toContainText(/0 of 3 found at TCGplayer at \d{1,2}:\d{2} [AP]M\./)
 })
 
+/* COPIES SOLD AND SHIPPED WITH NO PULL HERE are counted as sold by the check, so the send offers
+   none of them back. The card says how many there are and gives a way to the orders. `sold_unpulled`
+   is that count on `GET /pipeline/sends`. */
+for (const [state, takeable, found] of [
+  ['checked', 0, 4],
+  ['short', 2, 2],
+] as const) {
+  test(`send card, ${state}: names the copies sold and shipped but not pulled, with a way to the orders`, async ({ page }) => {
+    const send = sendSummary({
+      state,
+      takeable,
+      sold_unpulled: 3,
+      checked_at: new Date().toISOString(),
+      check: {
+        export: 'live.csv',
+        found,
+        expected: 4,
+        missing: found === 4 ? [] : [{ sku: '8608459', name: 'Dunsparce', sent: 4, found }],
+      },
+    })
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [send] }) })
+    const card = page.locator('.send-standing')
+    await expect(card, 'the card says how many copies were sold').toContainText(/\b3\b[^.]*\bsold\b/i)
+    await expect(card, 'and that they are not marked pulled').toContainText(/\bpulled\b/i)
+    await expect(card.getByRole('button', { name: /^Take .* back$/i }), 'only the missing copies can come back').toHaveCount(
+      takeable === 0 ? 0 : 1,
+    )
+    const way = card.getByRole('link', { name: /orders?/i }).or(card.getByRole('button', { name: /orders?/i }))
+    await way.click()
+    await expect(page).toHaveURL(/#\/orders/)
+  })
+}
+
+/* A SHORTFALL HELD UNTIL THE ORDERS ARE READ (`awaiting_order_read`) offers no Take Back, so the
+   card says why and offers that step. An older send keeps its card for it, behind a newer one. */
+for (const older of [false, true]) {
+  test(`send card, held for an order read: says so and offers the step, ${older ? 'on an older send' : 'on the last send'}`, async ({
+    page,
+  }) => {
+    const held = sendSummary({
+      stamp: '20260924-110000',
+      state: 'short',
+      takeable: 0,
+      awaiting_order_read: true,
+      checked_at: new Date().toISOString(),
+      check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+    })
+    const newer = sendSummary({
+      state: 'checked',
+      checked_at: new Date().toISOString(),
+      check: { export: 'live.csv', found: 3, expected: 3, missing: [] },
+    })
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: older ? [newer, held] : [held] }) })
+    const card = page.locator('.send-short-check')
+    await expect(card, 'the held send is drawn').toBeVisible()
+    await expect(card, 'the card says the hold is about the orders').toContainText(/\borders?\b/i)
+    await expect(
+      card.getByRole('link', { name: /orders?/i }).or(card.getByRole('button', { name: /orders?/i })),
+      'and offers the step that settles it',
+    ).toBeVisible()
+    await expect(card.getByRole('button', { name: /^Take .* back$/i })).toHaveCount(0)
+  })
+}
+
+test('send card, short with nothing held for an order read: asks for no order step', async ({ page }) => {
+  const short = sendSummary({
+    state: 'short',
+    takeable: 3,
+    checked_at: new Date().toISOString(),
+    check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+  })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [short] }) })
+  const card = page.locator('.send-short-check')
+  await expect(card.getByRole('button', { name: /^Take 3 copies back$/i })).toBeVisible()
+  await expect(card.getByRole('link', { name: /orders?/i }).or(card.getByRole('button', { name: /orders?/i }))).toHaveCount(0)
+})
+
 test('an unconfirmed send the check found whole still names the upload that may wait in Staged', async ({ page }) => {
   /* NOTHING HERE CAN SAY THE UPLOAD LEFT STAGED: the copies found live may be that upload, or a
      hand upload of the same file. The warning outlives the check (F3). Checked moments ago, so
