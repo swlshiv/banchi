@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from pathlib import Path
 from typing import Dict, List, Optional
+from unittest import mock
 from harness.tests import Checks
 from harness.tests.home import run_folder
 from cli import cmd_cards, resolve
@@ -31,16 +32,20 @@ from pipeline import join
 # refuses a SKU the `skus` table does not already hold, so fixtures that answer a
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
-from server import capture_server
+from server import capture_server, pipeline_routes
 from store import db, files, master, photos, rows
 from store.session import Store
 from scripts import serve
 from harness.tests.t7.common import (
     _SERVE_ROOT,
     REPO_ROOT,
+    QuietHandler,
+    _spawn_server,
     answers,
     capture_payload,
     entry,
+    error_message,
+    request,
     events_for,
     fake_cid,
     isolated_home,
@@ -1575,6 +1580,79 @@ def asdict_entry(entry) -> dict:
 # ------------------------------------------------------------------- the server, in-process
 
 
+def check_full_or_damaged_store_says_which(checks: Checks) -> None:
+    """A read over a full disk or a damaged store names that cause. "Restart the app" helps neither, and copying
+    the store file back over the live one damages it again, so neither is said."""
+    import shutil
+    from collections import namedtuple
+    from types import SimpleNamespace
+
+    checks.note("")
+    checks.note("BAD STORE — the answer names a full disk or a damaged store")
+    usage = namedtuple("usage", "total used free")
+
+    def answer(error):
+        def broken():
+            raise error
+
+        with isolated_home(), mock.patch.object(capture_server, "do_status", broken):
+            httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+            thread = _spawn_server(httpd)
+            try:
+                status, body, _ = request(httpd.server_address[1], "GET", "/status")
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                thread.join(timeout=5)
+        return int(status), error_message(body).lower()
+
+    none_free = SimpleNamespace(f_bavail=0, f_bfree=0, f_frsize=4096, f_bsize=4096, f_blocks=1000)
+    with mock.patch.object(shutil, "disk_usage", lambda _path: usage(10**9, 10**9, 0)), \
+            mock.patch.object(os, "statvfs", lambda _path: none_free):
+        status, said = answer(sqlite3.OperationalError("unable to open database file"))
+    checks.ok(
+        status >= 500 and "disk" in said and ("full" in said or "space" in said),
+        "a full disk is named", f"{status}: {said}")
+    checks.ok("restart the app" not in said, "and a restart is not offered as the cure", said)
+
+    for error in ("database disk image is malformed", "file is not a database"):
+        status, said = answer(sqlite3.DatabaseError(error))
+        checks.ok(status >= 500 and "damaged" in said and "backup" in said,
+                  f"`{error}`: the store is called damaged, and the backup is what to restore",
+                  f"{status}: {said}")
+        checks.ok("restart the app" not in said and "copy" not in said,
+                  f"`{error}`: neither a restart nor a copy over the live file is offered", said)
+
+    status, said = answer(sqlite3.OperationalError("database is locked"))
+    checks.ok("damaged" not in said and "full" not in said,
+              "control: a locked store is called neither damaged nor full", f"{status}: {said}")
+
+
+def check_wrong_typed_body_is_refused(checks: Checks) -> None:
+    """A field of the wrong type is a refusal that names it, not a server error, and writes nothing."""
+    checks.note("")
+    checks.note("WRONG TYPE — the price document and a box number are refused in words")
+    with isolated_home():
+        for document, field in (({"skus": "x"}, "skus"), ({"skus": [1]}, "skus"), ({"policy": "x"}, "policy")):
+            try:
+                pipeline_routes.do_pricing_corpus_write({"corpus": document})
+            except capture_server.BadRequest as said:
+                got = (said.code, field in str(said))
+            except pipeline_routes.PipelineRefusal as said:
+                got = (said.code, field in str(said))
+            except Exception as exc:  # noqa: BLE001 - this is what answers 500
+                got = (f"raised {type(exc).__name__}", False)
+            else:
+                got = ("accepted", False)
+            checks.equal(got, ("corpus_invalid", True), f"a price document with {document} is refused and names {field}")
+        checks.ok(not (files.inventory_dir() / "prices.json").exists(), "and no price file is written")
+        for box in (10**20, 1e20):
+            refusal(
+                checks, lambda box=box: capture_server.do_create_box({"box": box, "name": "far"}),
+                "box_invalid", f"box number {box!r} is refused as a bad box",
+            )
+
+
 def check_server_routes(checks: Checks) -> None:
     """The route surface and every refusal, called directly rather than over a socket.
 
@@ -2463,6 +2541,8 @@ CHECKS = (
     check_photo_reclaim,
     check_skus_photos_limit,
     check_server_routes,
+    check_full_or_damaged_store_says_which,
+    check_wrong_typed_body_is_refused,
     check_drain,
     check_supervisor_recovery,
 )
