@@ -145,4 +145,4 @@ Only the Section row's warning is checked, by a hit-test of the Capture button. 
 every screen state drawn and each control hit-tested in it. The gap is `DEBT136`.
 
 **NOT MECHANIZED:** that the next button of a repeated task stays still when a press opens content.
-`docs/notes/next-press-still-unchecked.md` holds the gap.
+Section 5 of `docs/specs/stability.md` designs the check. It is not built.
