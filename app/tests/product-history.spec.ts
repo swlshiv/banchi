@@ -281,7 +281,7 @@ test.describe('#/product — the per-product view', () => {
     }, hash('gallery?again=1'))
     await expect(page).toHaveURL(/#\/gallery\?again=1$/)
     release()
-    await expect(page.locator('[role="dialog"]').getByText('This product has never been recorded to sell', { exact: false }), 'the sheet did not draw the new SKU').toBeVisible()
+    await expect(page.locator('[role="dialog"]').getByText('No sales are on record for this card.'), 'the sheet did not draw the new SKU').toBeVisible()
     /* The fixture's own sentence draws in an info Notice, so the check is for a FAILURE notice: not danger or warn tone,
        no "Reload the page", and no empty Notice (code `aborted`). */
     const sheet = page.locator('[role="dialog"]')
@@ -382,7 +382,7 @@ test.describe('#/product — the per-product view', () => {
     // ONE PRESS SWITCHES — never a second chart drawn on top of the first.
     await chips.filter({ hasText: 'Holo' }).click()
     await expect(page).toHaveURL(/#\/product\?sku=555999/)
-    await expect(view.getByText('This product has never been recorded to sell', { exact: false })).toBeVisible()
+    await expect(view.getByText('No sales are on record for this card.')).toBeVisible()
   })
 
   /* A FAILED READ SAYS SO AND OFFERS THE READ AGAIN. Every reply below is one the route really sends: `do_product_history`
