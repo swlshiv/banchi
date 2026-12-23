@@ -518,7 +518,7 @@ def a_mismatched_card_is_left_as_it_is() -> None:
             if renamed:
                 snapshot.skus.fold("CR-1", sku_row("Renamed Card", "R01", "Vendetta", stamp=2))
 
-        def held_now():
+        def held_now(key=key):
             store = Store().read()
             return asdict(store.inventory.cards[key]), store.review.entries.get(key)
 
