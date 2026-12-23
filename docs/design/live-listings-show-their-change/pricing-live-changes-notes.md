@@ -48,7 +48,9 @@ The sizes are 1440 and 820. The repo's device list answered unknown.
    Move to New Prices". With no live copy moving: "Send All 96 SKUs and 312 Price Changes to
    TCGplayer". With no price change: today's "Send 131 copies to TCGplayer". These are today's words
    (`app/src/SendCard.tsx` `pressCarries`, `MovesPhrase`), counting `listedChanges` and
-   `priceChanges` together.
+   `priceChanges` together. When every live copy moves to one price, the button keeps today's
+   "Move to $x". The mockup draws only "New Prices". The sibling lane counts copies on this button
+   too (see "Another lane owns"), so build the count once.
    Departs from: the same file, which today leaves `listed` out of the count when a live copy moves,
    and calls a price change a copy on the one list when none does.
    Gain: the button names what it sends. Loss: with both counts it runs to two lines. Pick: this.
@@ -65,7 +67,7 @@ The sizes are 1440 and 820. The repo's device list answered unknown.
    58px at 820. Pick: always there.
 8. **The open list holds every moved price under two headings.** "Price changes" holds each listed
    suggestion and typed price as "name, set, old to new". The set tells two printings of one name
-   apart, as the take-off list does. "Live copies that move" holds each card whose
+   apart, as the take-off list does. The set comes from the row, for both headings. "Live copies that move" holds each card whose
    new copies move its live ones, with its live copy count, as today. The two heading counts are the
    button's two counts. A listing on the wire carries no copy count, so a price change shows none.
    The list floats over the rows in today's scroll box.
@@ -94,10 +96,13 @@ today's screen:
 - `flagOf` answers nothing for a row at cap. A typed price on this row should flag as a live
   listing's does.
 - A SKU in `listed` leaves `priceChanges`, so a typed price goes once, in `listedChanges`.
-- `priceChanges` and `listedChanges` carry no name. Take each name from its row.
+- `priceChanges` and `listedChanges` carry no name. Take each name and set from its row.
+- `data-listed` is new. `PricingRow` sets it on a row with a suggestion, and the rule that stops the
+  fade reads it.
 - Draw the list's lines only while it is open. A closed list of 340 lines still redraws on each tick.
 - The new CSS is the block marked PROPOSED in the mockup. Its `send-press-wide` class goes on the
-  `SendCard` press and on the loading bar's press.
+  `SendCard` press and on the loading bar's press. Its `send-prices` class goes on the new line, so
+  no other notice takes those rules.
 - `app/tests/pricing.spec.ts` presses "Send ... to TCGplayer" on the one list. Re-read each case that
   has a price change and no live copy move.
 - Rows that can still add copies are not drawn. They take the same suggested price, reason and tick.
@@ -108,5 +113,6 @@ today's screen:
 `pricing-shows-what-it-sends` changes two things that this mockup touches.
 
 - The headline "443 copies ready to send." counts price changes as copies. It is drawn as today.
+  The same lane's fix also changes the button's "Send N copies" words.
 - The server ends a past-limit reason with "capped at your 25%", though nothing is capped. The mockup
   draws that lane's words, "past your 25% limit".
