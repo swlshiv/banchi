@@ -352,7 +352,7 @@ from pipeline import walkplan  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as cli_runs  # noqa: E402
 from server import match  # noqa: E402
-from store import Store, db, files, master, numbers, photos, queues  # noqa: E402
+from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
@@ -5752,15 +5752,20 @@ def _cross(
     return block, pairs
 
 
+def _open_order_keys(owing: Iterable[order_store.OrderRecord]) -> Set[str]:
+    """Which of `Ledger.unfulfilled`'s orders the screen draws as open: not in a terminal status (D63)."""
+    return {record.key for record in owing if not order_store.is_terminal_status(record.status)}
+
+
 def _owed_line(snapshot, moved: Dict[str, str]) -> Optional[str]:
     """How many of the moved cards open orders want, as one sentence, or None for none.
 
     `moved` is `{cid: sku}` of the cards that moved. `walkplan.demand` is the one reading of
     what open orders still owe per SKU, and a copy is fungible (D212), so the count is, per
-    SKU, the lesser of the copies moved and the copies owed. An open order is one the Orders
-    screen draws as open: owing copies and not in a terminal status."""
+    SKU, the lesser of the copies moved and the copies owed. An open order is
+    `_open_order_keys`'s."""
     ledger = snapshot.ledger
-    keys = [r.key for r in ledger.unfulfilled() if not order_store.is_terminal_status(r.status)]
+    keys = sorted(_open_order_keys(ledger.unfulfilled()))
     wanted = {w.sku: w.wanted for w in walkplan.demand(ledger, keys)}
     held: Dict[str, int] = {}
     for sku in moved.values():
@@ -14148,11 +14153,7 @@ def do_orders(images: Optional["stockimages.StockImages"] = None) -> dict:
     # An unrecognised status changes nothing: `is_terminal_status` answers `False` for it,
     # so the order stays exactly as open as `unfulfilled` alone would have made it.
     unfulfilled = ledger.unfulfilled()  # once per request (D88: one snapshot, reused)
-    open_keys = {
-        record.key
-        for record in unfulfilled
-        if not order_store.is_terminal_status(record.status)
-    }
+    open_keys = _open_order_keys(unfulfilled)
     # WHAT IS RESOLVED IS A DIFFERENT, WIDER SET AS OF 2026-09-16, AND THE OLD TERMINAL
     # EXCLUSION FROM RESOLUTION IS GONE. It existed only to stop a Canceled or
     # already-Shipped order from competing for a physical copy a live order needed — D113's
@@ -14598,14 +14599,16 @@ def do_order_walk_plan(payload: dict) -> dict:
     }
 
 
-def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
-    """One line of a pasted order. `_reject_unknown` FIRST, before a value is read."""
-    where = f"line {line_at} of order {order_at}"
+def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.OrderLine:
+    """One line of a pasted order. `_reject_unknown` FIRST, before a value is read.
+
+    `order` names the order inside a sentence. `unwritten` closes a refusal of the whole post."""
+    where = f"Line {line_at} of {order}"
     if not isinstance(raw, dict):
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} is not an object. A line is "
+            f"{where} is not an object. A line is "
             f"{{\"sku\": …, \"quantity\": …}} plus whatever else the feed said.",
         )
     _reject_unknown(raw, ORDER_INGEST_LINE_FIELDS)
@@ -14619,7 +14622,7 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} carries {sku!r} as its sku; send the TCGplayer Id as a "
+            f"{where} carries {sku!r} as its sku; send the TCGplayer Id as a "
             f"string or a number.",
         )
     sku = str(sku).strip()
@@ -14627,8 +14630,8 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} carries a blank sku, so there is no way to find the card "
-            f"it wants. Nothing was written.",
+            f"{where} carries a blank sku, so there is no way to find the card "
+            f"it wants.{unwritten}",
         )
 
     quantity = raw.get("quantity")
@@ -14636,7 +14639,7 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} wants {quantity!r} copies; send a whole number of at "
+            f"{where} wants {quantity!r} copies; send a whole number of at "
             f"least 1. A float refuses rather than being rounded — half a card is a paste "
             f"that went wrong upstream.",
         )
@@ -14653,13 +14656,13 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_kind_invalid",
-            f"{where.capitalize()} declares kind {kind!r}. The kinds this repo resolves are "
+            f"{where} declares kind {kind!r}. The kinds this repo resolves are "
             f"{', '.join(order_engine.LINE_KINDS)}, and a line may omit it — omitted means "
             f"the feed said nothing, which resolves as "
-            f"{order_engine.LINE_KIND_SINGLE}. Nothing was written.",
+            f"{order_engine.LINE_KIND_SINGLE}.{unwritten}",
         )
 
-    said = f"{where.capitalize()} carries a value this route cannot store verbatim."
+    said = f"{where} carries a value this route cannot store verbatim."
     return order_store.OrderLine(
         sku=sku,
         quantity=quantity,
@@ -14673,13 +14676,22 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
     )
 
 
-def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
-    """One pasted order. `_reject_unknown` FIRST — that call is the PII backstop."""
+def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.OrderRecord:
+    """One pasted order. `_reject_unknown` FIRST — that call is the PII backstop.
+
+    A refusal names the order by its place in the post. `alone` words it for one order left out
+    of a post that stores others: by its number where it has one, with nothing about the rest."""
+    name, unwritten = f"order {order_at}", " Nothing was written."
+    if alone:
+        number = raw.get("number") if isinstance(raw, dict) else None
+        named = isinstance(number, str) and number.strip()
+        name, unwritten = f"order {number.strip()}" if named else "this order", ""
+    opens = name[0].upper() + name[1:]  # never `capitalize()`: it lowers the number
     if not isinstance(raw, dict):
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "order_invalid",
-            f"Order {order_at} is not an object. Send "
+            f"{opens} is not an object. Send "
             f"{{\"source\": …, \"number\": …, \"lines\": [...]}}.",
         )
     _reject_unknown(raw, ORDER_INGEST_ORDER_FIELDS)
@@ -14688,17 +14700,17 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         raw,
         "source",
         "source_required",
-        f"Order {order_at} names no `source` — the marketplace it came from, e.g. "
+        f"{opens} names no `source` — the marketplace it came from, e.g. "
         f"TCGplayer. It is half of the key this order is stored under.",
     )
     number = _order_text(
         raw,
         "number",
         "number_required",
-        f"Order {order_at} names no `number` — the order's own identifier at that "
+        f"{opens} names no `number` — the order's own identifier at that "
         f"marketplace. It is the other half of the key.",
     )
-    said = f"Order {order_at} carries a value this route cannot store verbatim."
+    said = f"{opens} carries a value this route cannot store verbatim."
     placed_at = _order_optional_text(raw, "placed_at", "order_invalid", said)
     status = _order_optional_text(raw, "status", "order_invalid", said)
     # THE TWO FACTS ABOUT A PERSON THIS ROUTE WILL STORE (D193): the buyer's name and the
@@ -14714,7 +14726,8 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "lines_required",
-            f"Order {order_at} has no lines, so nobody could pick it. It was refused rather than stored empty.",
+            f"{opens} has no lines, so nobody could pick it. It was refused rather than stored "
+            f"empty.",
         )
 
     # THE KEY IS COMPOSED BEFORE ANYTHING IS WRITTEN so a bad one refuses by name rather
@@ -14724,9 +14737,8 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
     try:
         order_store.order_key(source, number)
     except order_store.BadOrderKey as exc:
-        raise BadRequest(
-            HTTPStatus.BAD_REQUEST, "order_key_invalid", str(exc)
-        ) from None
+        why = f"{opens} has a source that cannot be used. {exc}" if alone else str(exc)
+        raise BadRequest(HTTPStatus.BAD_REQUEST, "order_key_invalid", why) from None
 
     return order_store.OrderRecord(
         source=source,
@@ -14735,7 +14747,9 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         status=status,
         buyer=buyer,
         ship_to=ship_to,
-        lines=[_ingest_line(order_at, at, line) for at, line in enumerate(lines, start=1)],
+        lines=[
+            _ingest_line(name, at, line, unwritten) for at, line in enumerate(lines, start=1)
+        ],
     )
 
 
@@ -14752,8 +14766,12 @@ def do_order_ingest(payload: dict) -> dict:
     A SECOND IDENTICAL PASTE IS A NO-OP DOWN TO THE BYTE. `ingest` compares the feed-owned
     content, carries `first_seen` across, and stamps `changed_at` only where something
     actually moved — so `orders.json`, `inventory.json` and `history.jsonl` are all
-    unchanged and the report says `unchanged`. There is deliberately no `last_synced_at`:
-    one would move on every press and make the second press write.
+    unchanged and the report says `unchanged`. A paste records no sync time either: only the
+    store of a complete fetch does (`_note_order_sync`).
+
+    EACH ORDER IS STORED ON ITS OWN. One that cannot be read or held is named in `unread`
+    (`{source, number, reason, held}`, `held` when the ledger already has that order) and the rest
+    are stored; `keys` names the stored ones. With none readable the post is refused.
 
     EVERY LEVEL IS ALLOWLISTED BEFORE IT IS READ. The three tuples are the PII backstop and
     their comment has the argument: an unprojected paste carrying `shippingAddress` or
@@ -14783,17 +14801,64 @@ def do_order_ingest(payload: dict) -> dict:
             f"Paste what is open.",
         )
 
-    records = [_ingest_record(at, entry) for at, entry in enumerate(raw, start=1)]
-
-    with Store().write() as snapshot:
+    records: List[order_store.OrderRecord] = []
+    bad: List[Tuple[int, object, BadRequest]] = []
+    for at, entry in enumerate(raw, start=1):
         try:
-            report = snapshot.ledger.ingest(records)
-        except order_store.DuplicateOrderLine as exc:
-            # A 409 rather than a 400 on this file's standing rule: the request was
-            # well-formed and lost to something the STORE knows — fulfilment is keyed by
-            # SKU, so two lines sharing one would make "how many have we pulled" a question
-            # with two answers. Its own message says that, so it is answered with its text.
-            raise BadRequest(HTTPStatus.CONFLICT, "duplicate_line", str(exc)) from None
+            records.append(_ingest_record(at, entry))
+        except BadRequest as exc:
+            # The PII allowlist refuses the whole post; anything else is that order's own.
+            if exc.code == "field_not_settable":
+                raise
+            bad.append((at, entry, exc))
+    if not records:
+        raise bad[0][2]
+
+    global _orders_awaiting_store
+    report = order_store.IngestReport()
+    stored: List[str] = []
+    unread: List[dict] = []
+    unstored = "Nothing from this order was stored."
+    with Store().write() as snapshot:
+        for at, raw_order, refused in bad:
+            try:  # read again, for the words that are true beside stored orders
+                _ingest_record(at, raw_order, alone=True)
+            except BadRequest as exc:
+                refused = exc
+            entry = raw_order if isinstance(raw_order, dict) else {}
+            source, number = str(entry.get("source") or ""), str(entry.get("number") or "")
+            unread.append(
+                {
+                    "source": source,
+                    "number": number,
+                    "reason": f"{refused} {unstored}",
+                    "held": snapshot.ledger.find(source, number) is not None,
+                }
+            )
+        for record in records:
+            held = record.key in snapshot.ledger.orders
+            try:
+                one = snapshot.ledger.ingest([record])
+            except order_store.DuplicateOrderLine:
+                # Fulfilment is keyed by SKU, so two lines sharing one would make "how many
+                # have we pulled" a question with two answers. It raises before it writes.
+                unread.append(
+                    {
+                        "source": record.source,
+                        "number": record.number,
+                        "reason": f"Order {record.number} lists the same card on two lines. "
+                        f"{unstored}",
+                        "held": held,
+                    }
+                )
+                continue
+            report.added += one.added
+            report.changed += one.changed
+            report.unchanged += one.unchanged
+            stored.append(record.key)
+        if _orders_awaiting_store is not None and _orders_awaiting_store <= set(stored):
+            snapshot.ledger.record_sync()
+            _orders_awaiting_store = None
 
     return {
         "added": report.added,
@@ -14802,8 +14867,31 @@ def do_order_ingest(payload: dict) -> dict:
         "total": report.total,
         "wrote_nothing": report.wrote_nothing,
         "summary": report.summary,
-        "keys": [record.key for record in records],
+        "keys": stored,
+        "unread": unread,
     }
+
+
+#: The order keys a complete fetch answered and nothing has stored yet, or None. In the process
+#: and not the store: losing it on a restart only leaves the last sync reading older.
+_orders_awaiting_store: Optional[FrozenSet[str]] = None
+
+
+def _note_order_sync(result: "order_transport.FetchResult", every_status: bool) -> None:
+    """Record a successful order sync (`Ledger.record_sync`), now or once its orders are stored.
+
+    Successful is every status, nothing left past the cap and nothing unread: a sale this press
+    did not bring in must not read as synced. A fetch with no new orders is recorded at once.
+    """
+    global _orders_awaiting_store
+    complete = every_status and result.remaining == 0 and not result.unread
+    keys = frozenset(
+        order_store.order_key(ORDER_FETCH_SOURCE, order["orderNumber"]) for order in result.orders
+    )
+    _orders_awaiting_store = keys if complete and keys else None
+    if complete and not keys:
+        with Store().write() as snapshot:
+            snapshot.ledger.record_sync()
 
 
 def _known_orders(ledger: order_store.Ledger) -> Dict[str, str]:
@@ -14850,7 +14938,8 @@ def do_order_fetch(payload: dict) -> dict:
     cause a charge is still `POST /pipeline/identify`, and it is still named for it. This is
     a READ against `order-management-api.tcgplayer.com` with the session cookie already in
     `.env` — the same account session `server/tcg_export.py` uses one host over — and it
-    writes nothing: no card state, no listing count, no run directory, not even the ledger.
+    writes no card state, no listing count, no run directory and no order. The one thing it
+    may write is the time of a successful sync that brought no order (`_note_order_sync`).
 
     TWO PRESSES SINCE D91, BECAUSE ONE PRESS NEVER WORKED HERE. Measured 2026-09-02 on the
     owner's account: `LastThreeMonths` holds 370 orders against a detail cap of 100, and every
@@ -14860,13 +14949,16 @@ def do_order_fetch(payload: dict) -> dict:
         {"preview": true, "range"?}
             -> {range, total, by_status: [{status, count, known}], writes_nothing: true}
         {"statuses": [...] | "all_statuses": true, "skip_known"?, "range"?}
-            -> {orders: [...], matched, skipped_known, detailed, remaining, names: [...]}
+            -> {orders: [...], matched, skipped_known, detailed, remaining, names: [...],
+                unread: [{source, number, reason, held, remedy?}]}
 
     The preview walks the search pages — one request per 25 orders, NO detail call — and
     counts the window by the status STRING the wire returned, verbatim; `known` beside each is
-    how many of those the ledger already holds at that status. The fetch details only the
-    statuses the operator ticked, skips what the ledger holds unchanged when `skip_known` is
-    set, details at most the transport's cap, and reports `remaining` for the next press. No
+    how many of those the ledger already holds at that status. The fetch details new orders at
+    the statuses the operator ticked and every held order whose status moved, skips what the
+    ledger holds unchanged when `skip_known` is set (else reads it after those), details at most
+    the transport's cap, reports `remaining` for the next press, and names in `unread` each
+    order it could not read. No
     vocabulary is coded here: the strings on the wire are the strings on the screen, and which
     of them mean "needs picking" is the operator's to say.
 
@@ -14887,7 +14979,7 @@ def do_order_fetch(payload: dict) -> dict:
     on `orders[]` and an ordinary `POST /orders/ingest` writes it, the same as `status` or
     `placed_at`. The steady-state press — nothing changed, everything already named —
     answers `names: []`, which is what makes looping this body safe to repeat: a press that
-    changed nothing costs one round of search pages and writes nothing anywhere.
+    changed nothing costs one round of search pages and writes at most the time of the sync.
 
     `orders` IS STILL EXACTLY WHAT `POST /orders/ingest` ACCEPTS. The client forwards that
     array and nothing else — `ingestOrders(found.orders)` — so the counts beside it reach no
@@ -14967,12 +15059,9 @@ def do_order_fetch(payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.BAD_REQUEST,
                 "statuses_required",
-                "Send statuses: [...] — the strings the preview answered, ticked — or "
-                "all_statuses: true for every order in the window, or preview: true to see "
-                "them first. Since D91 a fetch details only the statuses you asked for: this "
-                "account's window alone holds hundreds of orders, and one press taking all "
-                "of them is what never worked without a cap on the DETAIL calls, which "
-                "all_statuses still respects.",
+                "Send the statuses to fetch, or the flag for every status, or the preview flag "
+                "to see them first. A fetch brings new orders only at the statuses sent, and "
+                "every held order whose status moved.",
             )
         if len(statuses) > ORDER_FETCH_STATUS_LIMIT:
             raise BadRequest(
@@ -14984,13 +15073,14 @@ def do_order_fetch(payload: dict) -> dict:
         wanted_statuses = statuses
 
     ledger = Store().read().ledger
-    known = _known_orders(ledger) if skip_known else None
+    known = _known_orders(ledger)
     try:
         result = order_transport.fetch_open_orders(
-            wanted, statuses=wanted_statuses, known=known
+            wanted, statuses=wanted_statuses, known=known, skip_known=skip_known
         )
     except order_transport.FetchRefusal as exc:
         raise BadRequest(HTTPStatus.BAD_REQUEST, exc.code, exc.message) from None
+    _note_order_sync(result, every_status=wanted_statuses is None)
 
     # THE SECOND, NARROWER FILTER (see `_known_buyers`'s docstring). The transport already
     # excludes an order it is about to detail — that one's `buyer` rides on `orders[]`
@@ -15042,6 +15132,16 @@ def do_order_fetch(payload: dict) -> dict:
             }
             for entry in names
         ],
+        "unread": [
+            {
+                "source": ORDER_FETCH_SOURCE,
+                "number": entry["orderNumber"],
+                "reason": entry["reason"],
+                "held": str(entry["orderNumber"]).strip().casefold() in known,
+                **({"remedy": entry["remedy"]} if "remedy" in entry else {}),
+            }
+            for entry in result.unread
+        ],
     }
 
 
@@ -15050,9 +15150,8 @@ def do_order_names(payload: dict) -> dict:
     holds. FREE, and it creates nothing (D193).
 
     THIS IS NOT `/orders/ingest` WIDENED, AND THE CHOICE IS NAMED RATHER THAN DEFAULTED TO.
-    `POST /orders/fetch`'s own docstring calls itself `writes_nothing` in three places this
-    file's own audit reads, and widening it to write would make that claim false for the one
-    caller that happened to send `names`. `/orders/ingest` was the other candidate and its
+    `POST /orders/fetch` stores no order and no name (the one thing it may write is the time of
+    a sync), and writing names there would change that. `/orders/ingest` was the other candidate and its
     `lines_required` refusal is load-bearing — an order with no lines is refused as nothing
     a picker can act on — so a names-only payload would either have to fabricate lines or
     carry a body shape `_ingest_record` was never asked to read. A third, narrow route
@@ -15743,6 +15842,10 @@ def do_order_close(payload: dict) -> dict:
     ONE `Store.write()` FOR THE WHOLE PRESS, and every order is validated before any is
     written — `do_order_pull`'s phase rule. A backlog press that stood 40 orders down and
     then refused would leave the operator unable to tell which 40.
+
+    AN ORDER-SHAPED CLOSE LEAVES A CLOSED LINE AS IT WAS, and every close answers `closed`, the
+    `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
+    ceiling of its own, because it must take back whatever one press closed.
     """
     undo = _optional_flag(payload, "undo", "undo_invalid")
 
@@ -15777,7 +15880,7 @@ def do_order_close(payload: dict) -> dict:
             )
             + "A close of nothing is refused rather than recorded as a close of nothing.",
         )
-    if len(raw) > ORDER_CLOSE_LIMIT:
+    if not undo and len(raw) > ORDER_CLOSE_LIMIT:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "too_many_orders",
@@ -15876,6 +15979,7 @@ def do_order_close(payload: dict) -> dict:
 
         moved = 0
         lines = 0
+        closed: List[dict] = []
         for key, sku in aimed:
             record = ledger.orders.get(key)
             # `None` is every line of the order; a SKU is exactly that one. The two scopes are
@@ -15886,7 +15990,12 @@ def do_order_close(payload: dict) -> dict:
                 if undo:
                     changed = ledger.reopen_line(key, line.sku)
                 else:
+                    # A named line may be re-stamped as a correction; a whole order picks none.
+                    if sku is None and ledger.recorded(key, line.sku).closed:
+                        continue
                     changed = ledger.close_line(key, line.sku, reason)
+                    if changed:
+                        closed.append(_closed_line(record, line.sku))
                 if changed:
                     lines += 1
                     touched = True
@@ -15899,20 +16008,26 @@ def do_order_close(payload: dict) -> dict:
             "orders": len(aimed),
             "moved": int(moved),
             "lines": int(lines),
+            "closed": closed,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.
-            "still_open": len(ledger.unfulfilled()),
+            "still_open": len(_open_order_keys(ledger.unfulfilled())),
         }
+
+
+def _closed_line(record: order_store.OrderRecord, sku: str) -> dict:
+    """One line a close moved, as the Undo sends it back."""
+    return {"source": record.source, "number": record.number, "sku": sku}
 
 
 _CUTOFF_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _reconcile_cutoff(payload: dict) -> str:
-    """A plain date, `YYYY-MM-DD`, or the refusal saying so. Defaults to today's UTC date.
+    """A plain date, `YYYY-MM-DD`, or the refusal saying so. Defaults to today, the US Central day.
 
-    A DATE ALONE, NEVER A TIMESTAMP — compared against the first ten characters of
-    `placed_at`, which is `store/orders.py:now`'s own format and always starts with one.
+    A DATE ALONE, NEVER A TIMESTAMP — compared against the US Central day of `placed_at`, the
+    day the order's row shows.
 
     NEVER AFTER TODAY (the search-server lane, 2026-09-24, from the Orders review). A
     future cutoff would stand down every order placed before a day that has not happened
@@ -15958,25 +16073,21 @@ def _reconcile_candidates(
                       carrying so much as one recorded copy — pulled or hand-filled — takes the
                       whole order out of the candidate set: a part-pulled order is live work,
                       never backlog.
-      BEFORE THE CUTOFF  `placed_at`'s first ten characters compared against `cutoff` as plain
-                      strings, which is exactly right for two ISO-8601 dates. An order with no
-                      `placed_at` is never a candidate — there is no date to test, and the safe
-                      answer to an unknown one is no.
+      BEFORE THE CUTOFF  the US Central day of `placed_at` compared against `cutoff` as two
+                      ISO-8601 dates. An order with no readable `placed_at` is never a
+                      candidate — there is no date to test, and the safe answer to an unknown
+                      one is no.
 
     SORTED, so two callers computing the same predicate over the same ledger see candidates in
     the same order — the same discipline `do_orders`'s own `sequence` keeps.
     """
-    open_keys = {
-        record.key
-        for record in ledger.unfulfilled()
-        if not order_store.is_terminal_status(record.status)
-    }
+    open_keys = _open_order_keys(ledger.unfulfilled())
     out: List[order_store.OrderRecord] = []
     for key, record in sorted(ledger.orders.items()):
         if key not in open_keys:
             continue
-        placed = record.placed_at
-        if not placed or placed[:10] >= cutoff:
+        placed = clock.parse(record.placed_at)
+        if placed is None or clock.central_day(placed).isoformat() >= cutoff:
             continue
         recorded_total = sum(ledger.fulfilled(key, line.sku) for line in record.lines)
         if recorded_total != 0:
@@ -16023,7 +16134,7 @@ def do_order_reconcile(payload: dict) -> dict:
         {"preview": true, "cutoff"?}
             -> {cutoff, total, breakdown: [{status, count}], writes_nothing: true}
         {"cutoff"?}
-            -> {cutoff, orders, lines, moved, closed: [{source, number}], reason, still_open}
+            -> {cutoff, orders, lines, moved, closed: [{source, number, sku}], reason, still_open}
 
     NOT `record_fill`, AND NOT `record_pull`. `Ledger.close_line` with
     `order_store.CLOSE_SHIPPED_ELSEWHERE` and nothing else: this store never tracked which
@@ -16074,12 +16185,14 @@ def do_order_reconcile(payload: dict) -> dict:
         for record in candidates:
             touched = False
             for line in record.lines:
+                if ledger.recorded(record.key, line.sku).closed:
+                    continue
                 if ledger.close_line(record.key, line.sku, order_store.CLOSE_SHIPPED_ELSEWHERE):
+                    closed.append(_closed_line(record, line.sku))
                     lines += 1
                     touched = True
             if touched:
                 moved += 1
-                closed.append({"source": record.source, "number": record.number})
 
         return {
             "cutoff": cutoff,
@@ -16088,7 +16201,7 @@ def do_order_reconcile(payload: dict) -> dict:
             "lines": lines,
             "closed": closed,
             "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
-            "still_open": len(ledger.unfulfilled()),
+            "still_open": len(_open_order_keys(ledger.unfulfilled())),
         }
 
 
