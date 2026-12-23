@@ -635,7 +635,7 @@ const FOCUS = { preventScroll: true } as const
 
 type Bring = 'start' | 'nearest'
 
-function scrollWithin(target: HTMLElement, boundary: HTMLElement | null, mode: Bring): void {
+export function scrollWithin(target: HTMLElement, boundary: HTMLElement | null, mode: Bring): void {
   let node: HTMLElement | null = target.parentElement
   let next: Bring = mode
   while (node !== null) {

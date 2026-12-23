@@ -41,7 +41,7 @@ import {
   type Unconfirmed,
   cardAim,
 } from './server'
-import { BoxBrowse, type Row, type WalkTo } from './BoxBrowse'
+import { BoxBrowse, scrollWithin, type Row, type WalkTo } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
 import { useViewParam } from './kit/viewState'
 import { CardLocations, hiddenCopies, layoutsOf, MarkSoldButton, UndoSaleButton, askFocusBack, clearFreshSale, markFreshSale, undoShownFor } from './CardLocations'
@@ -834,20 +834,36 @@ function InventoryWalk({
      the list, and the Move buttons in view belong to other copies. */
   const standingCopy = useRef<string | null>(null)
   standingCopy.current = currentCopy?.key ?? null
-  const showRow = useRef<{ readonly key: string; readonly standing: string | null } | null>(null)
+  /* A toast keeps the press it was posted with, so the view it is pressed on is read from here. */
+  const standingView = useRef(view)
+  standingView.current = view
+  /* `standing` is the card the walk stood on at the press. It is null for a press on By Set, where there is no walk
+     yet: the card the new walk lands on first then takes that place. */
+  const showRow = useRef<{ readonly key: string; standing: string | null } | null>(null)
   const showCard = useCallback(
     (key: string, box: number) => {
-      showRow.current = { key, standing: standingCopy.current }
+      const fromSets = standingView.current === 'sets'
+      showRow.current = { key, standing: fromSets ? null : standingCopy.current }
+      if (fromSets) {
+        /* The last walk's copy is not on screen, so it is no sign of where the new walk stands. */
+        setCurrentCopy(null)
+        onView('walk')
+      }
       goToCard(key, box)
     },
-    [goToCard],
+    [goToCard, onView],
   )
   useEffect(() => {
     const asked = showRow.current
     if (asked === null || currentCopy === null) return
     if (currentCopy.key === asked.key) {
+      const row = document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')
+      if (!(row instanceof HTMLElement)) return
       showRow.current = null
-      document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+      /* Only the panel's own lists scroll. The page stays where it is. */
+      scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'nearest')
+    } else if (asked.standing === null) {
+      asked.standing = currentCopy.key
     } else if (currentCopy.key !== asked.standing && currentCopy.key === selected?.key) {
       /* The person went to another card. A new box's landing row, reported for one render on the way, is not the walk's. */
       showRow.current = null
@@ -988,7 +1004,8 @@ function InventoryWalk({
      behind that write and says so at once: on the receipt's own Undo while that is drawn, else in a toast. An Undo already
      out or waiting takes a second press for nothing (`docs/specs/undo.md` section 10). The receipt is read again when its
      turn comes, and a press whose receipt is gone sends nothing. `again` is the Try Again of a move's Undo: it names one
-     move and its toast goes with the press, so it waits behind another Undo, and only its own covers it. */
+     move and its toast goes with the press, so it waits behind another Undo, and only its own covers it. It undoes that
+     move only while the move is the newest thing done to the card, and says so when it is not. */
   const doUndo = useCallback(
     (receipt: Receipt, again = false) => {
       const ahead = writeOut(LINE)
@@ -1004,8 +1021,17 @@ function InventoryWalk({
         setQueued((held) => (held?.key === receipt.key ? null : held))
         undoOut.current = receipt.key
         try {
-          const standing = receiptsRef.current.find((held) => held.key === receipt.key && held.canUndo)
-          if (standing !== undefined) await undoNow(standing)
+          if (again) {
+            /* The key alone is not the act: a later write on the card takes the same key. */
+            const newest = receiptsRef.current.find((held) => held.cid === receipt.cid)
+            if (newest === receipt) await undoNow(receipt)
+            else if (newest !== undefined) {
+              toast({ kind: 'refusal', tone: 'warn', title: 'This press undid nothing.', body: `${receipt.move?.name ?? 'This card'} has changed since that move.` })
+            }
+          } else {
+            const standing = receiptsRef.current.find((held) => held.key === receipt.key && held.canUndo)
+            if (standing !== undefined) await undoNow(standing)
+          }
         } finally {
           undoOut.current = null
         }

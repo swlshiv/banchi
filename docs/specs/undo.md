@@ -55,8 +55,9 @@ Inventory follows the same receipt rule: a newer receipt with an Undo, whether a
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
 way, as the walk does (§10). One exception: the Try Again on a move's Undo that did not go through reaches its own
-move, whatever was written since (`keepUndo` in `app/src/Inventory.tsx`). It waits behind another Undo too, where a
-second `U` sends nothing (`doUndo`).
+move, whatever was written since to other cards (`keepUndo` in `app/src/Inventory.tsx`). Once something newer is done
+to the same card, it undoes nothing and says so. It waits behind another Undo too, where a second `U` sends nothing
+(`doUndo`).
 
 The walk is short, and a wrong pull is noticed at once. So the fast path undoes the newest pull. Anything
 older belongs to the slow path.
