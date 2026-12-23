@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { PositionLabel } from './PositionLabel'
 import { isEditableTarget } from './keys'
 import type {
@@ -22,6 +22,7 @@ import {
   answerReview,
   answerReviewGroup,
   describeFailure,
+  failureGotNoAnswer,
   getQueues,
   getRuns,
   getRecentStatus,
@@ -751,7 +752,8 @@ type Receipt = {
   undoable: boolean
 }
 
-type Refusal = { failure: Failure; at: string | null }
+/* `stale` is set where one notice carries several refusals, so no single code says whether the queue has moved on. */
+type Refusal = { failure: Failure; at: string | null; stale?: boolean }
 
 type Tally = { answered: number; closed: number; skipped: number }
 
@@ -1260,9 +1262,12 @@ export function ReviewQueue() {
             setRefusal({
               failure: {
                 code: 'group_undo_incomplete',
-                message: `${lead}${failures.map(({ label, failure }) => `${label}: ${said(failure.message)}`).join(' ')}`,
+                /* The server's refusal names the card's place as it is now, so the row's own label goes only on a
+                   member that got no answer. */
+                message: `${lead}${failures.map(({ label, failure }) => (failureGotNoAnswer(failure) ? `${label}: ${failure.message}` : said(failure.message))).join(' ')}`,
               },
               at: null,
+              stale: failures.some(({ failure }) => STALE_CODES.has(failure.code)),
             })
           }
         })
@@ -1347,7 +1352,7 @@ export function ReviewQueue() {
               position: member.position,
               label: labels.get(member.position) ?? member.position,
             })),
-            label: `${result.count} cards ${result.reason}`,
+            label: `${result.count} cards: ${reasonLabel(result.reason)}`,
             dropped,
             at,
             said: `Answered all ${result.count} together`,
@@ -1620,8 +1625,17 @@ export function ReviewQueue() {
   const disabled = busy || loading
   const activity = busy ? 'Writing…' : loading ? 'Reading the queues…' : null
 
+  /* A REFUSAL IS SEEN WHERE THE PRESS WAS MADE. Below 900 the tray sits under every candidate row, so a new refusal is
+     scrolled into view. Nothing lies over the controls. The phone's tray is already stuck in view and stays as it is. */
+  const trayRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const slot = trayRef.current
+    if (refusal !== null && slot !== null && getComputedStyle(slot).position !== 'sticky') slot.scrollIntoView({ block: 'nearest' })
+  }, [refusal])
+
   const tray = (
     <Tray
+      slot={trayRef}
       receipt={trayReceipt}
       refusal={refusal}
       onUndo={undo}
@@ -1830,6 +1844,7 @@ export function ReviewQueue() {
 /* What just happened, drawn in a reserved slot under the actions so nothing above it moves:
  * the newest receipt with its undo, a refusal with its remedy, the end of the skip loop. */
 function Tray({
+  slot,
   receipt,
   refusal,
   onUndo,
@@ -1840,6 +1855,7 @@ function Tray({
   onClearSkips,
   disabled,
 }: {
+  slot: RefObject<HTMLDivElement | null>
   receipt: Receipt | null
   refusal: Refusal | null
   onUndo: (receipt: Receipt) => void
@@ -1852,7 +1868,7 @@ function Tray({
   disabled: boolean
 }) {
   return (
-    <div className="review-tray">
+    <div className="review-tray" ref={slot}>
       {refusal === null ? null : <RefusalNotice refusal={refusal} onReload={onReload} onDismiss={onDismiss} disabled={disabled} />}
       {!allSkipped ? null : (
         <Notice tone="info" title="Every waiting card has been skipped" className="review-tray-notice">
@@ -1897,7 +1913,7 @@ function Tray({
 }
 
 function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss: () => void; disabled: boolean }) {
-  const stale = STALE_CODES.has(refusal.failure.code)
+  const stale = refusal.stale ?? STALE_CODES.has(refusal.failure.code)
   return (
     <Notice tone={failureTone(refusal.failure)} title={refusal.failure.message} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
       <span className="review-refusal-actions">

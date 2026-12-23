@@ -4425,19 +4425,48 @@ def _listing_hold(snapshot, card: master.Card) -> List[Tuple[str, int]]:
 
 def _would_go_short(snapshot, leaving: Iterable[master.Card]) -> Dict[str, List[Tuple[str, int]]]:
     """SKU -> its non-zero stages, for each SKU whose `leaving` cards, summed over one act, do not
-    fit in its unsent count: taking them would leave fewer copies on hand than are out. It is counted
-    twice: over the cards on the shelf, and over the copies that can back a listing, which a
-    stood-down card is not (D37)."""
-    cards = [card for card in leaving if card.sku]
-    down = snapshot.stood_down()
-    every = Counter(card.sku for card in cards)
-    backing = Counter(card.sku for card in cards if card.key not in down)
-    shelf = _unsent_of_held(snapshot.inventory, list(every))
-    backed = _unsent_of_held(snapshot.inventory, list(backing), down=down) if down else shelf
+    fit (`_goes_short`)."""
+    by_sku: Dict[str, List[str]] = {}
+    for card in leaving:
+        if card.sku:
+            by_sku.setdefault(card.sku, []).append(card.key)
+    down, shelf, backed = _shelf_and_backing(snapshot, list(by_sku))
     return {
         sku: _stages_held(snapshot.inventory.listings.get(sku))
-        for sku, count in shelf.items()
-        if every[sku] > count or backing[sku] > backed.get(sku, count)
+        for sku in _goes_short(by_sku, down, shelf, backed)
+    }
+
+
+def _shelf_and_backing(
+    snapshot,
+    skus: Optional[Iterable[str]],
+    *,
+    by_sku: Optional[Mapping[str, Sequence[object]]] = None,
+) -> Tuple[Set[str], Dict[str, int], Dict[str, int]]:
+    """The stood-down positions, and two unsent counts per held SKU (`_unsent_of_held`): over the
+    copies on the shelf, and over the copies that can back a listing, which a stood-down card is
+    not (D37)."""
+    shelf = _unsent_of_held(snapshot.inventory, skus, by_sku=by_sku)
+    down = snapshot.stood_down() if shelf else set()
+    if not down:
+        return down, shelf, shelf
+    return down, shelf, _unsent_of_held(snapshot.inventory, list(shelf), by_sku=by_sku, down=down)
+
+
+def _goes_short(
+    leaving: Mapping[str, Sequence[str]],
+    down: Set[str],
+    shelf: Mapping[str, int],
+    backed: Mapping[str, int],
+) -> Set[str]:
+    """The SKUs whose `leaving` copies (SKU -> positions) do not fit: taking them would leave fewer
+    copies on the shelf, or fewer that can back the listing, than are out. The one rule for a delete
+    and for a box's `listed` count."""
+    return {
+        sku
+        for sku, keys in leaving.items()
+        if sku in shelf
+        and (len(keys) > shelf[sku] or sum(key not in down for key in keys) > backed.get(sku, shelf[sku]))
     }
 
 
@@ -5816,7 +5845,7 @@ def _next_capture_line(inventory: master.Inventory, box: int) -> Optional[str]:
 
 
 def _record_move(
-    inventory: master.Inventory,
+    snapshot,
     *,
     kind: str,
     box: int,
@@ -5827,6 +5856,7 @@ def _record_move(
     receipt: dict,
     landed: List[int],
 ) -> dict:
+    inventory = snapshot.inventory
     move_id = uuid.uuid4().hex[:12]
     after = {str(int(box)): _box_digest(inventory, box)}
     if int(to_box) != int(box):
@@ -5835,9 +5865,9 @@ def _record_move(
         SECTIONS_MOVED, None, move=move_id, kind=kind, box=int(box), to_box=int(to_box),
         created=created, moved=moved, undo=undo, after=after,
     )
-    rows = [_box_row(inventory, box)]
+    rows = [_box_row(snapshot, box)]
     if int(to_box) != int(box):
-        rows.append(_box_row(inventory, to_box))
+        rows.append(_box_row(snapshot, to_box))
     return {
         "move": move_id,
         "box": int(box),
@@ -6021,7 +6051,7 @@ def do_move_sections(box: int, payload: dict) -> dict:
         inventory = snapshot.inventory
         step = _move_sections_core(snapshot, inventory, box, payload, check_freshness=True)
         return _record_move(
-            inventory, kind="sections", box=step["box"], to_box=step["to_box"],
+            snapshot, kind="sections", box=step["box"], to_box=step["to_box"],
             created=step["created"], moved=step["moved"], undo=step["undo"],
             receipt=step["receipt"], landed=step["landed"],
         )
@@ -6149,7 +6179,7 @@ def do_move_sections_batch(payload: dict) -> dict:
         heading = (
             "1 change to make." if len(moves) == 1 else f"{len(moves)} changes to make."
         )
-        rows = [_box_row(inventory, n) for n in sorted(touched) if inventory.box(n) is not None]
+        rows = [_box_row(snapshot, n) for n in sorted(touched) if inventory.box(n) is not None]
         return {
             "move": move_id, "box": None, "to_box": None,
             "created": created_boxes[0] if len(created_boxes) == 1 else (created_boxes or None),
@@ -6330,7 +6360,7 @@ def do_move_range(box: int, payload: dict) -> dict:
         inventory = snapshot.inventory
         step = _move_range_core(snapshot, inventory, box, payload, check_freshness=True)
         return _record_move(
-            inventory, kind="cards", box=step["box"], to_box=step["to_box"], created=None,
+            snapshot, kind="cards", box=step["box"], to_box=step["to_box"], created=None,
             moved=step["moved"], undo=step["undo"], receipt=step["receipt"], landed=[],
         )
 
@@ -6449,11 +6479,11 @@ def do_undo_section_move(payload: dict) -> dict:
                 del inventory.boxes[str(int(created))]
         touched_boxes = sorted({int(n) for n in restores} | ({box} if box is not None else set()) | ({to_box} if to_box is not None else set()))
         inventory._log(SECTIONS_MOVE_UNDONE, None, move=move_id, box=box, to_box=to_box, touched=touched_boxes)
-        rows = [_box_row(inventory, n) for n in touched_boxes if inventory.box(n) is not None]
+        rows = [_box_row(snapshot, n) for n in touched_boxes if inventory.box(n) is not None]
     return {"move": move_id, "undone": True, "boxes": rows}
 
 
-def _release_plan(inventory: master.Inventory, box: int) -> Tuple[List[dict], dict]:
+def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
     """What a release from this box WOULD do, per SKU. Read-only; the one source for both.
 
     ONE FUNCTION BECAUSE TWO ROUTES NEED THE SAME ANSWER, and D33 already learned this the
@@ -6471,7 +6501,9 @@ def _release_plan(inventory: master.Inventory, box: int) -> Tuple[List[dict], di
     THE BUDGET IS THE SHORTFALL (D34, D147): the fewest copies that bring the copies out down
     to the copies on hand in other boxes, and never more than this box's own unsold copies.
     Copies of one SKU are one pool, so a copy elsewhere backs a listing as well as this one.
-    `TERMINAL_STATES` are excluded because a sold or retired copy has already left.
+    `TERMINAL_STATES` are excluded because a sold or retired copy has already left. A stood-down
+    copy elsewhere backs nothing where this box takes a copy that does (D37, the delete's own
+    rule, `_goes_short`).
 
     TWO INDEXED PASSES, NEVER A FULL-TABLE WALK: the first reads only
     this box's own SKUs (`select(("sku", "state"), box=box)`), and the second reads, per
@@ -6482,16 +6514,22 @@ def _release_plan(inventory: master.Inventory, box: int) -> Tuple[List[dict], di
     never a scoped-looking full scan.
     """
     box = int(box)
+    inventory = snapshot.inventory
+    down = snapshot.stood_down()
     copies_here: Dict[str, int] = {}
-    for _key, (sku_raw, state) in inventory.cards.select(("sku", "state"), box=box):
+    backing_here: Set[str] = set()  # the SKUs with a copy here that can back a listing
+    for key, (sku_raw, state) in inventory.cards.select(("sku", "state"), box=box):
         if not sku_raw or state in master.TERMINAL_STATES:
             continue
         sku = str(sku_raw)
         copies_here[sku] = copies_here.get(sku, 0) + 1
+        if key not in down:
+            backing_here.add(sku)
 
     elsewhere: Dict[str, Dict[int, int]] = {}
+    stood_elsewhere: Dict[str, int] = {}
     for sku in copies_here:
-        for _key, (at_box_raw, state) in inventory.cards.select(("box", "state"), sku=sku):
+        for key, (at_box_raw, state) in inventory.cards.select(("box", "state"), sku=sku):
             if state in master.TERMINAL_STATES:
                 continue
             at_box = _position_int(at_box_raw, f"box of a copy of {sku}")
@@ -6499,6 +6537,8 @@ def _release_plan(inventory: master.Inventory, box: int) -> Tuple[List[dict], di
                 continue  # this box's copies are already in `copies_here`
             elsewhere.setdefault(sku, {})
             elsewhere[sku][at_box] = elsewhere[sku].get(at_box, 0) + 1
+            if key in down:
+                stood_elsewhere[sku] = stood_elsewhere.get(sku, 0) + 1
 
     rows: List[dict] = []
     for sku in sorted(copies_here):
@@ -6507,6 +6547,8 @@ def _release_plan(inventory: master.Inventory, box: int) -> Tuple[List[dict], di
             continue
         before = {stage: max(0, int(getattr(entry, stage) or 0)) for stage in master.LISTING_STAGES}
         spare = sum(elsewhere.get(sku, {}).values())
+        if sku in backing_here:
+            spare -= stood_elsewhere.get(sku, 0)
         cards = run_resolve._rows_for(inventory, [sku])[sku]
         trial = replace(entry)
         gave: Dict[str, int] = {}
@@ -6575,14 +6617,15 @@ def do_box_listings(box: int) -> dict:
     """
     # LOCK-FREE, like `do_boxes` above and for its reason: this is a read, and the plan it
     # builds is re-computed under the lock by the release itself before anything is written.
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
     if inventory.box(box) is None and not _box_holds_cards(inventory, box):
         raise BadRequest(
             HTTPStatus.NOT_FOUND,
             "box_not_found",
             f"No box {box} — nothing registered under that number and no card names it.",
         )
-    rows, summary = _release_plan(inventory, box)
+    rows, summary = _release_plan(snapshot, box)
     return {**summary, "listings": rows}
 
 
@@ -6658,7 +6701,7 @@ def do_release_box_listings(box: int, payload: dict) -> dict:
                 f"it. There is nothing here to release.",
             )
 
-        rows, summary = _release_plan(inventory, box)
+        rows, summary = _release_plan(snapshot, box)
         if not rows:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -9241,7 +9284,15 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
                 f"here would drop a real identification through the wrong control.",
             )
 
-        reopened = [q.name for q, _ in cleared if q.reopen(key)]
+        # ONLY WHAT THE STAND-DOWN CLOSED. The other queue may hold a question closed by an earlier
+        # act, and reopening both would ask about one card twice. An unmarked stand-down names its
+        # queue on the log.
+        closed_by_it = (
+            [(q, e) for q, e in cleared if e.stood_down]
+            or [(q, e) for q, e in cleared if q.name == event.get("queue")]
+            or cleared
+        )
+        reopened = [q.name for q, _ in closed_by_it if q.reopen(key)]
 
         _history(
             snapshot.inventory,
@@ -10408,8 +10459,9 @@ def do_review_group_answer(payload: dict) -> dict:
                 if index not in (view.occupied or ()) and index not in (view.departed or ()):
                     absent[box] = absent.get(box, 0) + 1
                     continue
-                where = join.place_within_box(view, box, index)
-                named_parts.append(f"{where}: {exc}")
+                # A refusal that already names the card's place is said once, as it stands.
+                placed = join.said_place(snapshot.inventory, box, index) in str(exc)
+                named_parts.append(str(exc) if placed else f"{join.place_within_box(view, box, index)}: {exc}")
             for box, count in sorted(absent.items()):
                 named_parts.append(
                     f"{count} of the cards you named {'is' if count == 1 else 'are'} not in "
@@ -12956,12 +13008,12 @@ def _facet_cells(inventory: master.Inventory) -> List[dict]:
 
 
 def _box_row(
-    inventory: master.Inventory,
+    snapshot,
     box: int,
     places: "Optional[_Places]" = None,
     filters: Optional[Dict[str, Optional[str]]] = None,
     hide_sold: bool = False,
-    held: Optional[Mapping[str, int]] = None,
+    held: Optional[Tuple[Set[str], Dict[str, int], Dict[str, int]]] = None,
 ) -> dict:
     """One box, as `GET /boxes` renders it and as both write routes answer with it.
 
@@ -13014,6 +13066,7 @@ def _box_row(
     this, the rail's "N matches" and the walk's own row count disagreed by exactly the sold
     cards under the current filter — measured by the owner: 9 against 7.
     """
+    inventory = snapshot.inventory
     entry = inventory.box(box)
     places = places or _Places(inventory)
     view = places.view(box)
@@ -13024,8 +13077,8 @@ def _box_row(
     matches = 0
     retired = 0
     moved = 0
-    # On-hand copies of each SKU in this box, for `listed` below.
-    here: Counter = Counter()
+    # SKU -> the positions of its copies on hand in this box, for `listed` below.
+    here: Dict[str, List[str]] = {}
     # `(cid, name)` by index, for the box map's landmarks and aim (D264).
     about: Dict[int, Tuple[Optional[str], Optional[str]]] = {}
     # COLUMNS, NOT CARDS (D88): the eight values below are indexed columns of `cards`, so no
@@ -13046,7 +13099,7 @@ def _box_row(
             # panel must say a merged-away box holds only tombstones before any press.
             moved += 1
         if sku and master.state_is_on_hand(state):
-            here[sku] += 1
+            here.setdefault(sku, []).append(_key)
         if (
             filters is not None
             # D132: Hide sold drops every DEPARTED card off the walk, so `matches` follows
@@ -13056,10 +13109,9 @@ def _box_row(
         ):
             matches += 1
 
-    # THE CARDS A BOX DELETE WOULD BE REFUSED FOR: the on-hand copies of a SKU that do not fit in
-    # its unsent count, summed per SKU (D147).
-    unsent = _unsent_of_held(inventory, here) if held is None else held
-    listed = sum(count for sku, count in here.items() if sku in unsent and count > unsent[sku])
+    # THE CARDS A BOX DELETE WOULD BE REFUSED FOR, by the delete's own rule (`_goes_short`).
+    down, shelf, backed = _shelf_and_backing(snapshot, list(here)) if held is None else held
+    listed = sum(len(here[sku]) for sku in _goes_short(here, down, shelf, backed))
 
     try:
         layout: Optional[Tuple[int, ...]] = inventory.sections_for(box)
@@ -13209,7 +13261,8 @@ def do_boxes(
     dropdowns are populated from, and it costs one indexed-column scan regardless of
     whether a filter is active this call (`_card_facets`'s own docstring has the measurement).
     """
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
 
     numbers: Set[int] = set()
     for key in inventory.boxes:
@@ -13234,9 +13287,10 @@ def do_boxes(
 
     places = _Places(inventory)
     cells = _facet_cells(inventory)
-    held = _unsent_of_held(inventory, by_sku=run_resolve._cards_by_sku(inventory))
+    by_sku = run_resolve._cards_by_sku(inventory)
+    held = _shelf_and_backing(snapshot, None, by_sku=by_sku)
     rows = [
-        _box_row(inventory, box, places, filters=filters, hide_sold=hide_sold, held=held)
+        _box_row(snapshot, box, places, filters=filters, hide_sold=hide_sold, held=held)
         for box in sorted(numbers)
     ]
     if with_digest:
@@ -13313,7 +13367,7 @@ def do_create_box(payload: dict) -> Tuple[HTTPStatus, dict]:
             # with both layouts on it. On a new box that reads `[] -> [1, 31]`, which is the
             # honest description of what happened.
             inventory.set_sections(box, sections)
-        body = _box_row(inventory, box)
+        body = _box_row(snapshot, box)
 
     return HTTPStatus.CREATED, body
 
@@ -13396,7 +13450,7 @@ def do_put_box(box: int, payload: dict) -> dict:
             # the save was refused. A start the operator did not touch is the divider that is
             # already there; only an edited start is mapped through the cards.
             stored = list(inventory.sections_for(box))
-            seeded = [int(d["start"]) for d in _box_row(inventory, box)["sections_detail"]]
+            seeded = [int(d["start"]) for d in _box_row(snapshot, box)["sections_detail"]]
             keep = stored if len(stored) == len(seeded) else []
             occupied = _Places(inventory).occupied(box)
             if occupied is not None:
@@ -13421,7 +13475,7 @@ def do_put_box(box: int, payload: dict) -> dict:
             except master.BadSections as exc:
                 raise BadRequest(HTTPStatus.BAD_REQUEST, "section_unknown", str(exc)) from None
 
-        body = _box_row(inventory, box)
+        body = _box_row(snapshot, box)
 
     return body
 
@@ -13491,7 +13545,7 @@ def do_open_section(box: int, payload: dict) -> dict:
                 f"registers itself the first time a card lands in it.",
             )
         inventory.open_section(box, after=after, layout_token=layout_token)
-        body = _box_row(inventory, box)
+        body = _box_row(snapshot, box)
 
     return body
 
@@ -13541,7 +13595,7 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
             inventory.close_section(box, key, made, leaving)
         except master.DividerBuiltOn as exc:
             raise BadRequest(HTTPStatus.CONFLICT, "divider_built_on", str(exc)) from None
-        return _box_row(inventory, box)
+        return _box_row(snapshot, box)
 
 
 # --------------------------------------------------------------------------- the orders

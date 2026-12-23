@@ -633,6 +633,7 @@ export function CardHeroHead({
               rule, moved with the rest of the head. The dead copy of this component always
               drew the pill; that was the divergence this move fixes. */}
           {card.state === IDENTIFIED ? null : <Pill tone={stateTone(card.state)}>{stateLabel(card.state)}</Pill>}
+          {card.stood_down === true ? <Pill tone="warn">Stood Down</Pill> : null}
           {postChips}
         </p>
         {/* THE SIDE FACTS: history, quieter than the lead figures and equal to each other. Hidden
