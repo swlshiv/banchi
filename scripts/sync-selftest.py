@@ -180,8 +180,29 @@ def rev(tree: Path, ref: str) -> str:
     return git(tree, "rev-parse", "--verify", "--quiet", ref).stdout.strip()
 
 
+def run_guard(clone: Path, cloud: bool) -> subprocess.CompletedProcess:
+    """The real SessionStart hook, run in `clone` the way Claude Code runs it.
+
+    Its three scripts are copied in as untracked files, which do not block a sync.
+    """
+    for name in ("scripts/worktree-guard.sh", "scripts/primary_sync.py", "server/ports.py"):
+        (clone / name).parent.mkdir(exist_ok=True)
+        shutil.copy2(ROOT / name, clone / name)
+    env = {key: value for key, value in os.environ.items() if key != "CLAUDE_CODE_REMOTE"}
+    if cloud:
+        env["CLAUDE_CODE_REMOTE"] = "true"
+    return subprocess.run(  # noqa: S603, S607
+        ["bash", str(clone / "scripts" / "worktree-guard.sh")], cwd=str(clone), env=env,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+    )
+
+
 def main() -> int:  # noqa: C901 — one arm per state, flat on purpose
     print("primary-sync self-test — the two parts, proved by violating them")
+
+    # Every arm but the cloud one is the owner's Mac, so a cloud session running this must not
+    # lend its own marker to them.
+    os.environ.pop("CLAUDE_CODE_REMOTE", None)
 
     # ------------------------------------------------- 1. primary on a feature branch
     #
@@ -606,6 +627,48 @@ def main() -> int:  # noqa: C901 — one arm per state, flat on purpose
         check(
             any("git switch main" in line and "--ff-only" in line for line in preview.lines),
             "and prints both commands it would run",
+        )
+
+    # ------------------------------------------------- 11a. a cloud session's clone
+    #
+    # A cloud session's clone is a primary checkout by every other test, and it stands on the
+    # branch the session was told to use. The same clone is tried with and without the marker,
+    # so the Mac half fails if the gate ever widens.
+    print("\n  a cloud session's clone is left alone, and the Mac's is not")
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp)
+        clone = build_clone(where, ahead=2)
+        module = load_module(clone)
+        git(clone, "switch", "-q", "-c", "claude/cloud")
+        before = rev(clone, "refs/heads/main")
+
+        os.environ["CLAUDE_CODE_REMOTE"] = "true"
+        try:
+            cloud = module.sync(clone, confirm=True)
+        finally:
+            os.environ.pop("CLAUDE_CODE_REMOTE", None)
+        check(
+            cloud.action == "not-subject" and cloud.lines == []
+            and head_branch(clone) == "claude/cloud" and rev(clone, "refs/heads/main") == before,
+            "in a cloud session nothing moves and nothing is said",
+        )
+
+        started = run_guard(clone, cloud=True)
+        check(
+            started.returncode == 0 and head_branch(clone) == "claude/cloud"
+            and rev(clone, "refs/heads/main") == before,
+            "the SessionStart hook leaves a cloud clone on its branch",
+        )
+        check(
+            "MAIN checkout" not in started.stdout,
+            "and does not call a cloud clone the live rig",
+        )
+
+        started = run_guard(clone, cloud=False)
+        check(
+            started.returncode == 0 and head_branch(clone) == "main"
+            and rev(clone, "refs/heads/main") == rev(clone, "refs/remotes/origin/main"),
+            "the same hook on the Mac still puts that clone on main, at origin/main",
         )
 
     # A repository with no `origin/main`, and one whose trunk is called something else. Both

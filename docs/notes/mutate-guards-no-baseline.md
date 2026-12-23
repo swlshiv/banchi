@@ -1,0 +1,1 @@
+- mutate-guards-no-baseline: `scripts/mutate-guards.py` `run_guard` counts any nonzero exit as KILLED and never runs the unmutated suite first. A runner that forgets a file crashes every arm and reports every one killed. `_sync_suite_runner` did that until it copied `scripts/githooks/`. The other four runners are unmeasured. Seen: 2026-12-22 x1

@@ -143,8 +143,9 @@ def _sync_suite_runner():
     """`sync-selftest.py`'s own `load_module()` copies `ROOT/scripts/primary_sync.py` and
     `ROOT/server/ports.py` into a nested fixture, where `ROOT` is derived from wherever
     `sync-selftest.py` itself sits. So this mirrors the real tree just enough for that
-    derivation to land on the mutated copy: `<tmp>/scripts/{sync-selftest.py, primary_sync.py}`
-    and `<tmp>/server/ports.py`.
+    derivation to land on the mutated copy: `<tmp>/scripts/{sync-selftest.py, primary_sync.py,
+    worktree-guard.sh, githooks/}` and `<tmp>/server/ports.py`. A file the suite reads and this
+    does not copy crashes every arm, and a crash counts as a kill.
     """
 
     def run(work: Path, mutated_source: str) -> SuiteResult:
@@ -153,6 +154,8 @@ def _sync_suite_runner():
         shutil.copy2(SCRIPTS / "sync-selftest.py", work / "scripts" / "sync-selftest.py")
         _write_mutated(work / "scripts" / "primary_sync.py", mutated_source)
         shutil.copy2(ROOT / "server" / "ports.py", work / "server" / "ports.py")
+        shutil.copy2(SCRIPTS / "worktree-guard.sh", work / "scripts" / "worktree-guard.sh")
+        shutil.copytree(SCRIPTS / "githooks", work / "scripts" / "githooks")
         return _run([sys.executable, str(work / "scripts" / "sync-selftest.py")],
                     cwd=work, timeout=600.0)
 
@@ -300,6 +303,16 @@ REAP_MUTATIONS: Tuple[Mutation, ...] = (
 PRIMARY_SYNC = SCRIPTS / "primary_sync.py"
 
 PRIMARY_SYNC_MUTATIONS: Tuple[Mutation, ...] = (
+    Mutation(
+        "a cloud session's clone is no longer left alone",
+        '    if os.environ.get(CLOUD_ENV) == "true":',
+        '    if False:',
+    ),
+    Mutation(
+        "every clone is treated as a cloud one, so the Mac's rig never syncs",
+        '    if os.environ.get(CLOUD_ENV) == "true":',
+        '    if True:',
+    ),
     Mutation(
         "D158: a linked worktree is no longer exempt from being synced",
         '    if ports.is_linked_worktree(subject):\n        return _quiet("subject-is-linked")',

@@ -1192,6 +1192,8 @@ def check_real_build() -> None:
 
 
 def main() -> int:
+    # These arms are the owner's Mac. `primary_sync` leaves a cloud session's clone alone.
+    os.environ.pop("CLAUDE_CODE_REMOTE", None)
     # macOS keeps `lsof` in /usr/sbin, and `port_split` asks for it by name. A PATH without
     # that directory reads every port as "unknown", so the system sbin dirs go on the end of
     # this run's PATH, and each server it starts inherits them.

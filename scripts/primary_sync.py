@@ -77,6 +77,10 @@ from server import ports  # noqa: E402
 # how to stop being asked.
 SYNC_ENV = "BANCHI_SYNC"
 
+# Claude Code sets this to "true" in a cloud session. Its clone is a primary checkout by every
+# other test here, but it is no rig: it stands on the branch the session was told to use.
+CLOUD_ENV = "CLAUDE_CODE_REMOTE"
+
 # What git leaves in the git dir while an operation is half-done. Any one of these means a
 # person or a script is mid-something, and moving the branch under it is how a rebase becomes
 # an afternoon.
@@ -336,6 +340,8 @@ def sync(root: Path = REPO_ROOT, confirm: bool = False, fetch: bool = False) -> 
 def _sync(root: Path, confirm: bool, fetch: bool) -> Verdict:
     if os.environ.get(SYNC_ENV) == "off":
         return _quiet("hatch")
+    if os.environ.get(CLOUD_ENV) == "true":
+        return _quiet("cloud-session")
 
     subject = primary_checkout(root)
     if subject is None:
