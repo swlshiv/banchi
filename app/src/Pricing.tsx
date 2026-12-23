@@ -1764,7 +1764,7 @@ export function Pricing() {
           return wrote
         }, (failed) => corpusKind(failed || !filed))
         /* THE COUNT IS OF THE PRICES THE FILE TOOK: the apply drops a price it refuses (under the floor). */
-        const filed = new Set(result.skus ?? pushable.map((edit) => edit.sku)).size
+        const taken = new Set(result.skus ?? pushable.map((edit) => edit.sku)).size
         prices = new Map(pushable.map((edit) => [edit.sku, edit.price]))
         published = result.published_at !== undefined
         unconfirmed = result.unconfirmed === true
@@ -1776,7 +1776,7 @@ export function Pricing() {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by `load` below. */
           step = 'send'
           const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
-          const count = filed - (answer.left?.length ?? 0)
+          const count = taken - (answer.left?.length ?? 0)
           setSentOuts((all) => new Map(all).set(stamp, { count, prices }))
           setTypedHere(new Set())
           void load(picked, hashStamp)
