@@ -5172,11 +5172,12 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     const ht = c ? c.h : (!focus && size ? size.h : 200);
     const bw = box ? Math.max(box.w, 1) : DW;
     let sc = Math.min(maxScale || 1, ww / bw, maxH ? Math.max(maxH / Math.max(box ? box.h : ht, 1), MIN_PIC / bw) : Infinity);
-    // On a phone, a card picture drawn wider than a phone keeps reading size and slides, where its width alone would take it under. Height never decides this.
-    // The full-screen view of a shot the card says to open does the same, unless it shows the Whole screen.
+    // On a phone, a picture drawn wider than a phone keeps reading size and slides, on its card and in the view, where its width alone would take it under. Height never decides this.
+    // A card that says to open its shot does not slide, and Whole screen fits the picture. wrap.wide holds whether it slides with Whole screen off, for the viewer's button.
     // The design check sets __noSlide, which turns off this slide and the fold rule above, so its floor judges each part
     // fitted to the card width, as a wide screen draws it. No reader's page sets it.
-    const slide = (maxH ? !window.__noSlide && !folded && DW > FIT_W && onPhone() : crosses && !wrap.whole) && ww / bw < READING;
+    wrap.wide = !window.__noSlide && !folded && DW > FIT_W && onPhone() && ww / bw < READING;
+    const slide = wrap.wide && !wrap.whole;
     if (slide) sc = READING;
     // A box more than 4 times as tall as it is wide would pass maxH. It keeps its scale and scrolls in a maxH box. A pass of 1px or less counts as fitting.
     const scroll = !!maxH && Math.ceil(Math.max(box ? box.h : ht, 1) * sc) > maxH + 1;
@@ -5292,20 +5293,22 @@ function showDesign(i) {
   const other = wideView.matches ? wipeOther(d) : null, wiping = dWipe && !!other;
   Object.values(STAGE).forEach((f) => { f.classList.add("off"); f.classList.remove("dover"); f.pair = null; });
   const a = stageFrame(d), b = wiping ? stageFrame(other) : null;
-  [a, b].forEach((f) => { if (f) { f.classList.remove("off"); f.whole = dWhole; if (b) f.pair = [a.fitKey, b.fitKey]; } });
+  [a, b].forEach((f) => { if (f) { f.classList.remove("off"); f.scrollLeft = 0; f.whole = dWhole; if (b) f.pair = [a.fitKey, b.fitKey]; } });
   if (b) b.classList.add("dover");
   $("dStage").classList.toggle("wiping", wiping); $("dLine").hidden = !wiping;
   $("dTagA").textContent = wiping ? d.label : ""; $("dTagB").textContent = wiping ? other.label : "";
   $("dHint").textContent = wiping ? "Drag the line to wipe between two options." : "";
   $("dWipe").hidden = !other; $("dWipe").textContent = wiping ? "End wipe" : "Wipe";
-  $("dWhole").hidden = !d.part; $("dWhole").textContent = dWhole ? "Back to the part" : "Whole screen";
-  $("dFoot").hidden = !other && !d.part;
   setWipe(wipeAt);
   FITS.forEach((x) => x.fit()); // a frame fitted while hidden has no width; fit now, not at a later resize callback
+  // Whole screen shows where there is a part to drop or a slide to fit. Only a fitted frame knows whether it slides.
+  $("dWhole").hidden = !d.part && !a.wide; $("dWhole").textContent = !dWhole ? "Whole screen" : d.part ? "Back to the part" : "Reading size";
+  $("dFoot").hidden = !other && $("dWhole").hidden;
 }
 $("dWhole").onclick = () => { dWhole = !dWhole; showDesign(dAt); };
 $("dWipe").onclick = () => { dWipe = !dWipe; showDesign(dAt); };
-wideView.addEventListener("change", () => { if (!$("dsheet").hidden) showDesign(dAt); });
+// Each width that changes what the foot offers draws the view again, so a turned phone keeps no stale button.
+[wideView, window.matchMedia("(max-width: 520px)")].forEach((q) => q.addEventListener("change", () => { if (!$("dsheet").hidden) showDesign(dAt); }));
 $("dSep").addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
