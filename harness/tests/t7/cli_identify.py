@@ -17,6 +17,9 @@ import os
 import re
 import shutil
 import signal
+import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -58,6 +61,7 @@ from harness.tests.t7.common import (
     _spawn_server,
     answers,
     append_history,
+    back_of,
     capture_payload,
     command,
     corrupt_history,
@@ -8143,7 +8147,7 @@ def _identify_stubbed(
         where = []
     elif box is None:
         caps = Path(home) / "captures" / "cards" / "box3"
-        caps.mkdir(parents=True)
+        caps.mkdir(parents=True, exist_ok=True)  # `indexes=()` presses again over the same folder
         for index in indexes:
             # `card_photo`, not a flat frame: a flat dark frame is an empty slot and `identify` never sends it.
             card_photo((120 + index, 40, 40)).save(caps / f"{index:04d}.jpg", "JPEG")
@@ -8721,6 +8725,92 @@ def _resume(client):
     return _press_box(client, extra=("--run-dir", str(runs.latest().directory)))
 
 
+def _said_text(said: list) -> str:
+    return "\n".join(map(str, said))
+
+
+def _lines_with(said: list, text: str) -> list:
+    return [str(line) for line in said if text in str(line)]
+
+
+def _saved_rows(key: str = "cards") -> dict:
+    """The newest run's saved answers, by place. `no_card` is the answers whose card is gone."""
+    return (files.read_json(runs.latest().path(runs.IDENTIFICATIONS)) or {}).get(key) or {}
+
+
+def _one_errored_then(card: str, *, name: str = "Pikachu"):
+    """`card` errors in the first round and reads in its retry. Every other card reads at once."""
+    from cli import cmd_identify
+
+    flaky = cmd_identify._custom_id(card)
+
+    def answer(cid, _params, round_no):
+        if cid != flaky:
+            return _named(name)
+        return _errored() if round_no == 1 else _named("Charizard")
+
+    return answer
+
+
+def _places_of(sent: list) -> list:
+    """The places of the box 3 cards in one sent batch. The send order follows the photographs, not the places."""
+    from cli import cmd_identify
+
+    names = {cmd_identify._custom_id(f"3/{i}"): f"3/{i}" for i in range(1, len(PAID_NAMES) + 1)}
+    return [names[request["custom_id"]] for request in sent]
+
+
+def _hold_as(pid: int) -> None:
+    """Every live claim now names process `pid` as its holder, as if that process had written it."""
+    started = submissions.proc_start(pid)
+    with Store().write() as snapshot:
+        for claim in snapshot.submissions.live():
+            claim.pid, claim.proc_start = pid, started
+            snapshot.submissions.entries[claim.receipt] = claim
+
+
+@contextmanager
+def _other_process():
+    """A process that runs until this block ends."""
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    )
+    try:
+        yield child
+    finally:
+        child.stdin.close()
+        child.stdout.close()
+        child.wait(timeout=60)
+
+
+def _end_uncollected(child) -> str:
+    """End `child` and leave it uncollected. -> the state `ps` then gives it."""
+    child.stdin.close()
+    child.stdout.read()
+    deadline = time.monotonic() + 60  # a hang guard, far above the time a process takes to end
+    while True:
+        state = subprocess.run(
+            ["ps", "-o", "state=", "-p", str(child.pid)], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        if state.startswith("Z") or time.monotonic() > deadline:
+            return state
+        time.sleep(0.01)
+
+
+def _after_the_scan(act):
+    """Run `act` once, after the press chose its cards and before it hashes their photographs."""
+    from pipeline import selection
+
+    real = selection.resolve
+
+    def resolve_then(*args, **kwargs):
+        got = real(*args, **kwargs)
+        act()
+        return got
+
+    return mock.patch.object(selection, "resolve", resolve_then)
+
+
 def check_paid_answer_skips_an_undone_card(checks: Checks) -> None:
     """The newest card is undone while its batch is out. Its answer makes no card and the run finishes."""
     with isolated_home():
@@ -8790,6 +8880,23 @@ def check_paid_answer_skips_a_reshot_card(checks: Checks) -> None:
         checks.equal(outcome, 0, "a paid run with a re-shot card exits 0")
         checks.equal(_name_at("3/2"), "Charizard", "the card that was not re-shot is named (control)")
         checks.equal(_name_at("3/1"), None, "the new photograph does not take the old photograph's answer")
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_one_errored_then("3/2"))
+        client.messages.batches.during[2] = _drop_the_line
+        _press_box(client)
+        checks.ok("3/1" in _saved_rows(), "the first press saved the card it then re-shoots (control)")
+        capture_server.do_reshoot(
+            3, 1, {"image": _jpeg_b64(99), "capture_id": "t7-paid-reshot", "cid": cid_at(3, 1)}
+        )
+        outcome = _resume(client)
+        checks.equal(outcome, 0, "the resume after a re-shoot exits 0")
+        checks.ok("3/2" in _saved_rows(), "it saves the retried card (control)")
+        checks.ok(
+            "3/1" not in _saved_rows(),
+            "a resume does not put the old photograph's answer back for the re-shot card",
+            repr(_saved_rows().get("3/1")),
+        )
 
 
 def check_paid_resume_never_lands_on_a_new_card_in_the_place(checks: Checks) -> None:
@@ -8925,6 +9032,12 @@ def check_paid_landing_keeps_corrections(checks: Checks) -> None:
         checks.equal(outcome, 0, "the paid run exits 0")
         checks.equal(_name_at("3/1"), "Pikachu", "and its answers land (control)")
         checks.equal(len(corrected), 3, "all three corrections were made while the batch was out (control)")
+        rows = _saved_rows()
+        checks.equal(
+            (rows.get("3/1", {}).get("set_hint"), rows.get("3/2", {}).get("set_hint", "no row")),
+            ("SV10", None),
+            "the join reads the run's record, which holds the set hint as corrected or cleared during the read",
+        )
         for index, what in enumerate(
             ("a corrected finish and set hint", "a cleared finish and set hint", "a corrected game"), 1
         ):
@@ -8968,6 +9081,19 @@ def check_paid_resume_sends_what_was_never_sent(checks: Checks) -> None:
         checks.equal(_name_at("3/1"), "Pikachu", "the sent card is collected (control)")
         checks.equal(_name_at("3/2"), "Charizard", "and the card that was never sent is read")
         checks.equal(len(client.messages.batches.sent), 2, "with one more batch, for that card alone")
+    lost, refused = _create_errors()
+    for label, failure in (("a refused create", refused), ("a lost reply", lost["a timeout"])):
+        with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.during[1] = _drop_the_line
+            _press_box(client)
+            client.messages.batches.create_raises[2] = failure
+            _resume(client)
+            checks.equal(len(client.messages.batches.sent), 2, f"{label} on a resume: the second card was tried (control)")
+            checks.equal(_name_at("3/1"), "Pikachu", f"{label} on a resume keeps and saves what was collected")
+            checks.equal(_claimed_keys(), ["3/2"], f"{label} on a resume holds only the card with no answer")
+            checks.ok(not runs.latest().collected, f"{label} on a resume leaves the run open")
 
 
 def check_paid_refused_resume_changes_nothing(checks: Checks) -> None:
@@ -8984,6 +9110,31 @@ def check_paid_refused_resume_changes_nothing(checks: Checks) -> None:
         checks.equal(outcome, 1, "the resume is refused (control)")
         checks.equal(_claimed_keys(), ["3/1", "3/2", "3/3"], "and the refused resume leaves its own claim live")
         checks.equal(len(client.messages.batches.sent), 1, "and buys nothing")
+    with isolated_home(), _other_process() as other:
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.during[1] = _drop_the_line
+        _press_box(client)
+        _hold_as(other.pid)
+        outcome = _resume(client)
+        checks.equal(outcome, 1, "a resume beside a live process that holds its run is refused")
+        checks.equal(_claimed_keys(), ["3/1", "3/2"], "and that process keeps its claim")
+        checks.equal(_name_at("3/1"), None, "and the resume collects nothing")
+
+
+def check_paid_resume_is_not_held_by_an_ended_process(checks: Checks) -> None:
+    """A holder that ended and that its parent did not collect still answers signal 0. It holds nothing."""
+    with isolated_home(), _other_process() as other:
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.during[1] = _drop_the_line
+        _press_box(client)
+        _hold_as(other.pid)
+        state = _end_uncollected(other)
+        checks.ok(state.startswith("Z"), "the holder has ended and is not collected (control)", repr(state))
+        outcome = _resume(client)
+        checks.equal(outcome, 0, "a resume is not refused by an ended process")
+        checks.equal((_name_at("3/1"), _name_at("3/2")), ("Pikachu", "Charizard"), "and it saves the paid answers")
 
 
 def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> None:
@@ -9019,6 +9170,13 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
             checks.equal(_name_at("3/1"), "Pikachu", f"{label}: the first round's answer is saved")
             checks.ok(not run_dir.collected, f"{label}: the run stays open", repr(run_dir.manifest.get("collected")))
             checks.equal(_claimed_keys(), ["3/2"], f"{label}: and holds only the card being retried")
+            client.messages.batches.during[2] = fail
+            _resume(client)
+            checks.equal(
+                (len(client.messages.batches.sent), _claimed_keys(), runs.latest().collected),
+                (2, ["3/2"], False),
+                f"{label}: a resume that cannot collect the retry sends nothing again and stays open",
+            )
             outcome = _resume(client)
             checks.equal(outcome, 0, f"{label}: the resume exits 0")
             checks.equal(len(client.messages.batches.sent), 2, f"{label}: and collects the retry, buying nothing")
@@ -9058,6 +9216,11 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
                 text,
             )
             checks.ok("confirm" in text, f"{label}: it says the send is not confirmed", text)
+            checks.equal(
+                pipeline_routes._summary(Path(runs.latest().directory)).get("unconfirmed"),
+                2,
+                f"{label}: the run's summary counts the cards of the unconfirmed send",
+            )
             again = _StubClient(_by_place())
             _press_box(again)
             checks.equal(len(again.messages.batches.sent), 0, f"{label}: a second press buys nothing")
@@ -9067,6 +9230,54 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
         client.messages.batches.create_raises[1] = refused
         _press_box(client)
         checks.equal(_claimed_keys(), [], "a definite refusal (401) releases the claim (control)")
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(3)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        said = []
+        _press_box(client, said=said)
+        maybe_bought = sorted(key for sent in client.messages.batches.sent for key in _places_of(sent))
+        checks.equal(len(maybe_bought), 2, "two chunks were tried and the third card was never sent (control)")
+        checks.equal(
+            _claimed_keys(), maybe_bought, "a lost reply part way holds what may be bought and lets the unsent card go"
+        )
+        checks.ok(
+            "Resume first" in _said_text(said),
+            "and says to resume first, where a paid answer is not saved yet",
+            _said_text(said),
+        )
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_one_errored_then("3/2"))
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        _press_box(client)
+        checks.equal(_name_at("3/1"), "Pikachu", "a lost reply on a retry saves the answered card (control)")
+        checks.equal(_claimed_keys(), ["3/2"], "and holds only the card with no answer")
+        checks.ok(not runs.latest().collected, "and that card keeps its run open")
+        _resume(client)
+        checks.equal(len(client.messages.batches.sent), 2, "a resume under the claim sends nothing again")
+        _release_claims()
+        outcome = _resume(client)
+        checks.equal(
+            (outcome, len(client.messages.batches.sent), _name_at("3/2")),
+            (0, 3, "Charizard"),
+            "after the operator releases the claim, a resume sends that card and reads it",
+        )
+    from cli import cmd_identify
+
+    weak = cmd_identify._custom_id("3/1")
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(
+            lambda cid, *_a: _named("Pikachu", confidence="low") if cid == weak else _errored()
+        )
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        _press_box(client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")])
+        checks.equal(
+            sorted(_places_of(client.messages.batches.sent[1])), ["3/1", "3/2"], "both cards were retried (control)"
+        )
+        checks.equal(_name_at("3/1"), "Pikachu", "a weak answer whose retry got no reply is saved")
+        checks.equal(_claimed_keys(), ["3/2"], "and a card with a saved answer is not held")
 
 
 def check_paid_retry_without_a_crop_is_not_sent(checks: Checks) -> None:
@@ -9532,6 +9743,274 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         checks.ok("join again" not in text.lower(), "and the join does not ask to be pressed again for it", text)
 
 
+def check_paid_claim_refusal_names_release_only_when_runs_draws_it(checks: Checks) -> None:
+    """Runs draws no Release control while the holder runs, so the refusal does not name one then."""
+
+    def refusal_words() -> str:
+        try:
+            _as_http(lambda: capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)}))()
+        except capture_server.BadRequest as caught:
+            return str(caught)
+        return "no refusal"
+
+    with isolated_home(), _other_process() as other:
+        _capture_cards(2)
+        _claim("3/1")
+        _hold_as(other.pid)
+        words = refusal_words()
+        checks.ok("being read by a paid run" in words, "a card a running send holds is refused (control)", words)
+        checks.ok("release" not in words.lower(), "and the words name no release while the send runs", words)
+        _end_uncollected(other)
+        words = refusal_words()
+        checks.ok("release the claim on Runs" in words, "once the send has ended, they name the release", words)
+
+
+def check_paid_resume_collects_what_it_can(checks: Checks) -> None:
+    """Two batches are out and the second cannot be collected. The third card was never sent."""
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(3)
+        client = _StubClient(_by_place())
+        client.messages.batches.during[2] = _drop_the_line
+        _press_box(client)
+        checks.equal(len(client.messages.batches.sent), 2, "two batches were sent (control)")
+        first, second = (_places_of(sent)[0] for sent in client.messages.batches.sent)
+        third = next(key for key in ("3/1", "3/2", "3/3") if key not in (first, second))
+        client.messages.batches.during[2] = _drop_the_line
+        _resume(client)
+        checks.equal(_name_at(first), PAID_NAMES[int(first[-1]) - 1], "the first batch's answer is saved")
+        checks.equal(_claimed_keys(), sorted([second, third]), "only the cards with no answer stay held")
+        checks.equal(len(client.messages.batches.sent), 2, "and nothing is sent")
+        checks.ok(not runs.latest().collected, "and the run stays open")
+        outcome = _resume(client)
+        checks.equal(outcome, 0, "a later resume exits 0")
+        checks.equal(
+            [len(sent) for sent in client.rounds()], [1, 1, 1], "it buys no card twice: one request for each card"
+        )
+        checks.equal(
+            [_name_at(f"3/{i}") for i in (1, 2, 3)], list(PAID_NAMES), "and every card has its own answer"
+        )
+
+
+def check_paid_resume_keeps_what_an_earlier_save_wrote(checks: Checks) -> None:
+    """A resume by state no longer selects a card the run already saved. That card is still the run's."""
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_one_errored_then("3/2"))
+        client.messages.batches.during[2] = _drop_the_line
+        by_state = ("--state", "captured")
+        _press_box(client, extra=by_state)
+        checks.ok(_held_card("3/1").state != master.CAPTURED, "the saved card left the selection (control)")
+        said: list = []
+        outcome = _press_box(client, said=said, extra=(*by_state, "--run-dir", str(runs.latest().directory)))
+        checks.equal(outcome, 0, "the resume exits 0")
+        checks.equal(sorted(_saved_rows()), ["3/1", "3/2"], "the run's record keeps the card saved before")
+        checks.equal(_lines_with(said, "no card"), [], "and the report does not call that card removed")
+    with isolated_home():
+        _capture_cards(1)
+        client = _StubClient(_one_errored_then("3/2"))
+        _press_box(client)
+        capture_server.do_capture(capture_payload(3, image=_jpeg_b64(98), game="pokemon"))  # 3/2, not read yet
+        client = _StubClient(_one_errored_then("3/2"))
+        client.messages.batches.during[2] = _drop_the_line
+        _press_box(client)  # 3/1 is answered from the store, so this run saves it and never sends it
+        checks.ok("3/1" not in runs.latest().manifest["sent_cards"], "the answered card was not sent (control)")
+        _press_box(client, extra=("--state", "captured", "--run-dir", str(runs.latest().directory)))
+        checks.ok(
+            "3/1" in _saved_rows(),
+            "the run's record keeps the card an earlier save wrote without sending it",
+            repr(sorted(_saved_rows())),
+        )
+
+
+def check_paid_move_undone_during_the_scan(checks: Checks) -> None:
+    """A card's move is undone after the press chose its cards and before it read the store."""
+
+    def moved_card(*, answered: bool = False) -> str:
+        """Two cards in box 3 and one in box 4, then 3/2 moved to box 4. -> the moved card's `cid`. Nothing
+        is added to either box after the move, or its undo is refused."""
+        _capture_cards(2)
+        _capture_cards(1, box=4)
+        if answered:
+            _press_box(_StubClient(_by_place()))
+        cid = cid_at(3, 2)
+        capture_server.do_move_card(3, 2, {"cid": cid, "to_box": 4, **back_of(4)})
+        return cid
+
+    def undo(cid: str):
+        return lambda: capture_server.do_move_card(3, 2, {"undo": True, "cid": cid})
+
+    def places(cid: str) -> list:
+        return sorted(
+            key for key, card in Store().read().inventory.cards.items() if card.cid == cid and card.state != master.MOVED
+        )
+
+    for label, cached in (("a card to be bought", False), ("a card with a saved answer", True)):
+        with isolated_home():
+            cid = moved_card(answered=cached)
+            client = _StubClient(lambda *_a: _named("Mew"))
+            said: list = []
+            with _after_the_scan(undo(cid)):
+                outcome, _ = _identify_stubbed(None, None, [], box=4, client=client, said=said)
+            checks.equal(outcome, 0, f"{label}: the run does not fail")
+            checks.equal([len(sent) for sent in client.rounds()], [1], f"{label}: only the card that stayed is sent")
+            checks.equal(places(cid), ["3/2"], f"{label}: the moved card stands once, where the undo put it")
+            checks.equal(len(_lines_with(said, "left out")), 1, f"{label}: and it is named as left out")
+    with isolated_home():
+        cid = moved_card()
+        client = _StubClient(lambda *_a: _named("Mew"))
+        client.messages.batches.during[1] = _drop_the_line
+        _identify_stubbed(None, None, [], box=4, client=client)
+        _release_claims()
+        with _after_the_scan(undo(cid)):
+            outcome, _ = _identify_stubbed(
+                None, None, [], box=4, client=client, extra=("--run-dir", str(runs.latest().directory))
+            )
+        checks.equal(outcome, 0, "a resume over a move undone during its scan exits 0")
+        checks.equal(
+            (places(cid), _name_at("3/2")), (["3/2"], "Mew"), "and the paid answer lands on the card in its new place"
+        )
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        with _after_the_scan(lambda: _undo_capture(2)):
+            outcome = _press_box(client)
+        checks.equal(outcome, 0, "a capture undone before its photograph is hashed does not fail the run")
+        checks.equal(_name_at("3/1"), "Pikachu", "and the other card is saved")
+
+
+def check_paid_folder_resume_follows_the_recorded_card(checks: Checks) -> None:
+    """A photograph sent with no card is recorded at another place before the resume."""
+    with isolated_home() as home:
+        client = _StubClient(_by_place())
+        client.messages.batches.during[1] = _drop_the_line
+        _identify_stubbed(home, None, [1], client=client)
+        record = runs.latest().manifest["sent_cards"]["3/1"]
+        checks.ok("cid" not in record, "the send recorded a photograph and no card (control)", repr(record))
+        with Store().write() as snapshot:
+            snapshot.inventory.record_capture(master.Card(box=3, index=5, cid=record["digest"], game="pokemon"))
+        outcome, _ = _identify_stubbed(
+            home, None, [], client=client, extra=("--run-dir", str(runs.latest().directory))
+        )
+        checks.equal(outcome, 0, "the resume exits 0")
+        checks.equal(_name_at("3/5"), "Pikachu", "the answer lands on the card recorded from that photograph")
+        checks.ok(_held_card("3/1") is None, "and no second card of it is made", repr(_held_card("3/1")))
+
+
+def check_paid_resume_of_a_run_with_no_card_record_names_a_gone_card(checks: Checks) -> None:
+    """A run that recorded no card identities names its cards in `submitted` alone."""
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.during[1] = _drop_the_line
+        _press_box(client)
+        runs.latest().set(sent_cards=None)
+        _release_claims()
+        _undo_capture(2)
+        said: list = []
+        outcome = _press_box(client, said=said, extra=("--run-dir", str(runs.latest().directory)))
+        checks.equal(outcome, 0, "the resume exits 0")
+        checks.equal(_name_at("3/1"), "Pikachu", "the card that stayed is named (control)")
+        checks.equal(len(_lines_with(said, "sent as 3/2")), 1, "and the gone card is named")
+        checks.equal(sorted(_saved_rows("no_card")), ["3/2"], "and the run keeps its paid answer")
+
+
+def check_paid_gone_card_line_says_what_happened(checks: Checks) -> None:
+    """The report's line for a card that is gone says what became of the money paid for it."""
+
+    def line(said) -> str:
+        return " | ".join(_lines_with(said, "sent as 3/2 "))
+
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.during[1] = lambda: _undo_capture(2)
+        said: list = []
+        _press_box(client, said=said)
+        checks.ok("its answer is written to no card" in line(said), "answered: written to no card", line(said))
+    with isolated_home():
+        from cli import cmd_identify
+
+        _capture_cards(2)
+        gone = cmd_identify._custom_id("3/2")
+        client = _StubClient(lambda cid, *_a: _errored() if cid == gone else _named("Pikachu"))
+        client.messages.batches.during[1] = lambda: _undo_capture(2)
+        said = []
+        _press_box(client, said=said)
+        checks.ok("nothing was written for it" in line(said), "no answer: nothing was written", line(said))
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[1] = _create_errors()[0]["a timeout"]
+        _press_box(client)
+        _release_claims()
+        _undo_capture(2)
+        said = []
+        _press_box(client, said=said, extra=("--run-dir", str(runs.latest().directory)))
+        checks.ok("Its answer has not arrived" in line(said), "send not confirmed: not arrived", line(said))
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_one_errored_then("3/1"))
+        client.messages.batches.during[2] = _drop_the_line
+        _press_box(client)
+        _undo_capture(2)
+        for which in ("first", "second"):
+            if which == "first":
+                client.messages.batches.during[2] = _drop_the_line
+            said = []
+            _press_box(client, said=said, extra=("--run-dir", str(runs.latest().directory)))
+            checks.ok(
+                "after an earlier save of this run wrote its answer" in line(said),
+                f"saved before, on the {which} resume: the line says an earlier save wrote it",
+                line(said),
+            )
+
+
+def check_paid_changed_card_is_named_once(checks: Checks) -> None:
+    """A card undone after the press read it and before it claimed it is left out, and named once."""
+    from identify import images
+
+    real = images.prepare_located
+    undone: list = []
+
+    with isolated_home():
+        _capture_cards(2)
+        second = photo_of(3, 2)
+
+        def prepare_then_undo(path, *args, **kwargs):
+            got = real(path, *args, **kwargs)
+            if Path(path) == second and not undone:
+                undone.append("3/2")
+                _undo_capture(2)
+            return got
+
+        client = _StubClient(_by_place())
+        said: list = []
+        with mock.patch.object(images, "prepare_located", prepare_then_undo):
+            outcome = _press_box(client, said=said)
+        checks.equal((outcome, undone), (0, ["3/2"]), "the card is undone during the press, which exits 0 (control)")
+        checks.equal([len(sent) for sent in client.rounds()], [1], "and the undone card is not bought")
+        named = _lines_with(said, "3/2")
+        checks.ok(len(named) == 1, "the report names it once", _said_text(named))
+
+
+def check_paid_press_against_a_locked_store_says_so(checks: Checks) -> None:
+    """Another program holds the store's database. The press ends with a sentence, not a traceback."""
+    with isolated_home():
+        _capture_cards(2)
+        other = sqlite3.connect(str(db.path(Store().directory)), isolation_level=None)
+        try:
+            other.execute("BEGIN IMMEDIATE")
+            client = _StubClient(_by_place())
+            said: list = []
+            with mock.patch.object(files, "LOCK_TIMEOUT_SECONDS", 0.2):
+                outcome = _press_box(client, said=said)
+        finally:
+            other.close()
+        checks.equal(outcome, 1, "the press ends with an exit code")
+        checks.ok("the store is busy" in _said_text(said), "and says that the store is busy", _said_text(said))
+        checks.equal(len(client.messages.batches.sent), 0, "and nothing was sent")
+
+
 CHECKS = (
     check_cli_seams,
     check_code_ledger,
@@ -9620,4 +10099,14 @@ CHECKS = (
     check_free_reader_keeps_the_stored_set_code,
     check_paid_run_already_joined_is_not_told_to_wait,
     check_join_uses_the_claims_the_card_makes_now,
+    check_paid_resume_is_not_held_by_an_ended_process,
+    check_paid_claim_refusal_names_release_only_when_runs_draws_it,
+    check_paid_resume_collects_what_it_can,
+    check_paid_resume_keeps_what_an_earlier_save_wrote,
+    check_paid_move_undone_during_the_scan,
+    check_paid_folder_resume_follows_the_recorded_card,
+    check_paid_resume_of_a_run_with_no_card_record_names_a_gone_card,
+    check_paid_gone_card_line_says_what_happened,
+    check_paid_changed_card_is_named_once,
+    check_paid_press_against_a_locked_store_says_so,
 )

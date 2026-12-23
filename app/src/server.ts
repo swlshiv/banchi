@@ -1082,10 +1082,11 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
      * the remedy, is never delivered to the page.
      *
      * `GET /status` settles it, and it is the one probe that can: no custom headers, so it
-     * is a SIMPLE request and exempt from preflight, and reads are ungated and answered
-     * `Access-Control-Allow-Origin: *` (D43). It therefore answers whenever the server is up
-     * AT ALL — including from an origin that may not write. An answer here means the server
-     * is alive and it is this ADDRESS that is being refused.
+     * is a SIMPLE request and exempt from preflight, and it is the one read answered
+     * `Access-Control-Allow-Origin: *` to every origin (D43). It therefore answers whenever the
+     * server is up AT ALL — including from an origin that may not write. An answer here means the
+     * server is alive and it is this ADDRESS that is being refused. A read can also land here
+     * when its connection dropped, so a read's sentence does not say the address is refused.
      *
      * The distinction is worth a round trip on a path that has already failed, because the
      * two remedies point at different places. `unreachable` sends the operator to start a
@@ -1095,10 +1096,14 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
     const answering = await serverAnswersReads()
     if (answering) {
       noteReachable(true)
+      const read = (init?.method ?? 'GET') === 'GET'
       throw new ServerError(
         'origin_blocked',
-        'The server is running, but it will not accept changes from this address. Nothing was saved. ' +
-          'Open the app at the address the Mac shows.',
+        read
+          ? 'The server is running, but this page could not read from it. Try again. ' +
+              'If it happens again, open the app at the address the Mac shows.'
+          : 'The server is running, but it will not accept changes from this address. Nothing was saved. ' +
+              'Open the app at the address the Mac shows.',
         0,
       )
     }
@@ -4748,8 +4753,8 @@ export async function undoPull(
  * PII passes through and is not persisted, so what comes back is a handle with a half-hour
  * TTL — not a run artefact, not a cache entry, not a log line. A server restart drops it,
  * and `make up` reloads on any Python edit under `server/`, so an edit during a session IS a
- * restart. Two devices do not share a batch either: the phone that read the export cannot
- * download the import file from the laptop.
+ * restart. Two devices do not share a batch either, and only the Mac downloads an import file
+ * (`file.downloads_here`).
  *
  * WHAT COMES BACK CARRIES NO BUYER. No name, no address, no city, no postcode — see
  * `ShippingRow` in types.ts, where the absence is the design. Those details cross this wire
@@ -4778,8 +4783,8 @@ export async function readShippingExport(upload: CsvUpload): Promise<ShippingBat
  * The same idiom as `runFileUrl` above and for the same argument: a CSV in a text area is
  * not a file anybody can import.
  *
- * It is a GET, so it is not behind the origin gate every write on this server sits behind —
- * which is why the batch id is 128 random bits rather than a counter.
+ * The server answers it to the Mac only. A browser shows nothing for a refused download, so a
+ * screen offers this link only where `file.downloads_here` is not false.
  */
 export function shippingFileUrl(batch: string, file: string): string {
   return `${base}/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`

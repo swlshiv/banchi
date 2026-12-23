@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import errno
+import io
 import json
 import os
 import socket
@@ -36,6 +37,10 @@ from harness.tests.t7.common import (
     photo_of,
     request,
     sent_image,
+    MAC_ADDRESSES,
+    OTHER_DEVICE,
+    from_device,
+    error_message,
 )
 
 
@@ -197,15 +202,13 @@ def check_origin_gate(checks: Checks) -> None:
       a refusal must change    the existing undo cases assert this about `undo_too_late` and
       NOTHING                  it matters more here, because the request that is refused is
                                the one a hostile page sent on purpose.
-      an ABSENT `Origin`       `curl`, `./banchi` and this test send none, and a browser
-      must still write         page cannot omit one. Tightening this to require the header
-                               kills every command-line path in the project at once, and it
-                               is exactly the change that looks like hardening.
-      `GET` must stay open     `GET /photo` is D6's route and both the review queue and the
-                               pull preview load it as an `<img>`, which sends no `Origin`
-                               at all. Narrowing the read side breaks the two screens the
-                               photo service exists for and protects nothing: a read of a
-                               photo of a card is not a write.
+      an ABSENT `Origin`       `curl` and `./banchi` send none, and a browser page cannot
+      writes from this Mac     omit one. From this Mac such a write is served; from another
+      only                     device on the home network it is refused.
+      `GET /photo` must stay   the review queue and the pull preview load it as an `<img>`,
+      served                   which sends no `Origin` and needs no CORS header.
+      a foreign `Host`         a page that points its own domain at this Mac is same-origin,
+                               so CORS never applies to it. The request is refused.
     """
     checks.note("")
     checks.note("ORIGIN GATE — CSRF allowlist on POST, PUT and DELETE")
@@ -358,11 +361,9 @@ def check_origin_gate(checks: Checks) -> None:
             checks.equal(
                 status,
                 201,
-                "A REQUEST WITH NO `Origin` STILL WRITES. `curl`, `./banchi` and this "
-                "test send none, and a browser page cannot omit one — so requiring the "
-                "header would kill every command-line path in this project at once while "
-                "stopping nothing a page could do. Anything holding a shell here can open "
-                "inventory.json with an editor anyway",
+                "A REQUEST WITH NO `Origin` FROM THIS MAC STILL WRITES. `curl`, `./banchi` and "
+                "this test send none, so requiring the header would kill every command-line "
+                "path in this project at once",
             )
             # `.get`, so a refused write is REPORTED by the line above rather than raising a
             # KeyError here that would hide every check behind it. Same rule as the label
@@ -396,9 +397,9 @@ def check_origin_gate(checks: Checks) -> None:
             )
             checks.equal(
                 headers.get("Access-Control-Allow-Origin"),
-                "*",
-                "and it stays embeddable: an unknown origin is still answered `*` on the "
-                "read side",
+                None,
+                "and a page of an unknown site is given no leave to READ it: an `<img>` embeds a "
+                "photograph without that header",
             )
 
             # --- the preflight ----------------------------------------------------------
@@ -510,6 +511,181 @@ def check_origin_gate(checks: Checks) -> None:
             httpd.shutdown()
             httpd.server_close()
             thread.join(timeout=10)
+
+    _check_who_may_ask(checks, unknown, allowed)
+    _check_printed_address(checks)
+
+
+def _check_who_may_ask(checks: Checks, unknown: str, allowed: str) -> None:
+    """The rest of `check_origin_gate`: what another device, another site's page and a foreign
+    `Host` get. Its own store, so a write that wrongly lands cannot move the positions above."""
+    acao = "Access-Control-Allow-Origin"
+    with isolated_home(), allowed_origins_env("http://mac.example.net:8000 http://the-mac.local:8000"):
+        capture_server.captures_root().mkdir(parents=True, exist_ok=True)
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(3))
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+        at_mac = {"Host": f"{MAC_ADDRESSES[0]}:{port}"}
+
+        def cards():
+            return sorted(Store().read().inventory.cards)
+
+        try:
+            # --- no `Origin`, sent by another device on the home network -----------------
+            for peer in (OTHER_DEVICE, f"::ffff:{OTHER_DEVICE}", "2001:db8::50"):
+                before = cards()
+                with from_device(peer):
+                    status, body, _ = request(
+                        port, "POST", "/capture", payload=capture_payload(3), extra_headers=at_mac
+                    )
+                checks.equal(
+                    (status, cards()),
+                    (403, before),
+                    f"a write with no Origin from the device {peer} is refused and adds no card",
+                )
+                sentence = error_message(body)
+                checks.ok(
+                    bool(sentence) and "None" not in sentence,
+                    f"and the refusal to {peer} is a sentence that never says `None`",
+                    repr(sentence),
+                )
+            with from_device(OTHER_DEVICE):
+                status, _, _ = request(
+                    port, "PUT", "/inventory/3/1", payload={"set_hint": "sv9"}, extra_headers=at_mac
+                )
+                checks.equal(
+                    (status, Store().read().inventory.get("3/1").set_hint),
+                    (403, None),
+                    "a PUT with no Origin from another device is refused and the claim is untouched",
+                )
+                status, _, _ = request(
+                    port, "DELETE", f"/inventory/3/3?cid={cid_at(3, 3)}", extra_headers=at_mac
+                )
+                checks.equal(
+                    (status, Store().read().inventory.get("3/3") is not None),
+                    (403, True),
+                    "a DELETE with no Origin from another device is refused and the card is still there",
+                )
+                status, _, _ = request(
+                    port, "POST", "/capture", origin=allowed, payload=capture_payload(3), extra_headers=at_mac
+                )
+                checks.equal(status, 201, "the phone, which sends the app's Origin, writes as before")
+                status, _, _ = request(
+                    port,
+                    "POST",
+                    "/capture",
+                    origin="http://the-mac.local:8000",
+                    payload=capture_payload(3),
+                    extra_headers={"Host": "the-mac.local:8000"},
+                )
+                checks.equal(status, 201, "and writes as before when it opened the app by the Mac's name")
+                status, _, _ = request(port, "GET", "/inventory", extra_headers=at_mac)
+                checks.equal(status, 200, "and reads the inventory as before")
+
+            for peer in ("127.0.0.1", "::1", "::ffff:127.0.0.1", f"::ffff:{MAC_ADDRESSES[0]}", MAC_ADDRESSES[1]):
+                with from_device(peer):
+                    status, body, _ = request(port, "POST", "/capture", payload=capture_payload(3))
+                checks.equal(status, 201, f"a write with no Origin from this Mac ({peer}) is served")
+
+            # --- another site's page reads nothing but the health route ------------------
+            for origin in (unknown, "null"):
+                for method, path in (
+                    ("GET", "/inventory"),
+                    ("HEAD", "/inventory"),
+                    ("GET", "/boxes"),
+                    ("GET", "/orders"),
+                    ("GET", "/codes"),
+                    ("GET", "/photo/3/1"),
+                ):
+                    status, _, headers = request(port, method, path, origin=origin)
+                    checks.equal(
+                        (status, headers.get(acao)),
+                        (200, None),
+                        f"{method} {path} gives a page from {origin} no leave to read it",
+                    )
+                status, _, headers = request(port, "GET", "/status", origin=origin)
+                checks.equal(
+                    (status, headers.get(acao)),
+                    (200, "*"),
+                    f"GET /status still answers a page from {origin}: the app probes it to name a blocked address",
+                )
+            _, _, headers = request(port, "GET", "/inventory", origin=allowed)
+            checks.equal(headers.get(acao), allowed, "an allowed origin still reads the inventory")
+
+            # --- the `Host` the request was addressed to ----------------------------------
+            foreign = (
+                f"rebind.attacker.example:{port}",
+                "the-mac.local.attacker.example",
+                "banchi.lan.attacker.example:8000",
+                "localhost.attacker.example",
+                "127.0.0.1.attacker.example",
+                "203.0.113.7:8000",
+                "[::]:8000",
+                "0.0.0.0:8000",
+            )
+            with from_device("127.0.0.1"):
+                for host in foreign:
+                    status, body, _ = request(port, "GET", "/inventory", extra_headers={"Host": host})
+                    checks.ok(
+                        400 <= status < 500 and b"3/1" not in body,
+                        f"a read addressed to {host} is refused and carries no card",
+                        f"status {status}",
+                    )
+                host = {"Host": foreign[0]}
+                status, _, _ = request(port, "GET", "/status", extra_headers=host)
+                checks.ok(400 <= status < 500, "GET /status addressed to a foreign name is refused too", f"{status}")
+                before = cards()
+                status, _, _ = request(port, "POST", "/capture", payload=capture_payload(3), extra_headers=host)
+                checks.ok(
+                    400 <= status < 500 and cards() == before,
+                    "a write addressed to a foreign name is refused and adds no card",
+                    f"status {status}",
+                )
+                for name in (
+                    f"127.0.0.1:{port}",
+                    f"localhost:{port}",
+                    "LocalHost",
+                    f"[::1]:{port}",
+                    f"{MAC_ADDRESSES[0]}:8000",
+                    f"[{MAC_ADDRESSES[1]}]:8000",
+                    "the-mac.local:8000",
+                    "THE-MAC.LOCAL",
+                    "banchi.lan:8000",
+                    "mac.example.net:8000",
+                    "my-mac.local.:8000",
+                ):
+                    status, _, _ = request(port, "GET", "/inventory", extra_headers={"Host": name})
+                    checks.equal(status, 200, f"a read addressed to {name}, one of this Mac's names, is served")
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+                sock.sendall(b"GET /status HTTP/1.1\r\nConnection: close\r\n\r\n")
+                answer = sock.makefile("rb").readline()
+            checks.ok(b" 200 " in answer, "a request with no Host is served: a browser always sends one", repr(answer))
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=10)
+
+
+def _check_printed_address(checks: Checks) -> None:
+    """The address `serve()` prints is one the `Host` gate takes. Nothing listens and nothing starts:
+    the server, the signal handler and the background work are all replaced."""
+    for bound, shown in (("::", "localhost"), ("0.0.0.0", "localhost"), ("127.0.0.1", "127.0.0.1"), ("::1", "[::1]")):
+        printed = io.StringIO()
+        with isolated_home(), \
+                mock.patch.object(capture_server, "_capture_server", return_value=(mock.Mock(), bound)), \
+                mock.patch.object(capture_server, "signal"), \
+                mock.patch.object(capture_server, "threading"), \
+                mock.patch.object(capture_server, "pipeline_routes"), \
+                contextlib.redirect_stdout(printed):
+            capture_server.serve(bound, 8000)
+        first = next(iter(printed.getvalue().splitlines()), "")
+        checks.equal(
+            first,
+            f"banchi capture server on http://{shown}:8000",
+            f"bound to {bound}, the startup line prints an address that opens",
+        )
 
 # ------------------------------------------------------------------------- command seams
 

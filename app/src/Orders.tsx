@@ -8,7 +8,6 @@ import {
   HideToggle,
   Icon,
   IconButton,
-  Kbd,
   Loading,
   matchQuery,
   didYouMean,
@@ -30,6 +29,7 @@ import {
   useHeld,
   useSortParam,
   useUndoHotkey,
+  useScreenKeys,
   useViewFlag,
   useViewQuery,
   useViewParam,
@@ -47,7 +47,7 @@ import { CardPane, gameWord, photoSrc, type HeroFigures, type Row } from './Card
 import { CardLocations, layoutsOf } from './CardLocations'
 import { Dialog as Overlay } from './kit/overlay'
 import { readPaste, DEFAULT_ORDER_SOURCE } from './orderPaste'
-import { orderReasonLabel, orderReasonRemedy } from './orderReasons'
+import { ORDER_FILL_RECEIPT, orderReasonLabel, orderReasonRemedy } from './orderReasons'
 import { rememberHideSold, rememberOrderFilter, storedHideSold, storedOrderFilter, type OrderFetchFilter } from './deviceMemory'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { hubState, setHub, useHub, type PullNote, type Stage } from './OrdersHubStore'
@@ -117,7 +117,7 @@ import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
-import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, stepPickAndReveal, takeBuyers, useOrderWalk, useWalkKeys, inWalkLine, newestWalkSale, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
   IngestResult,
@@ -1504,7 +1504,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     const pull = newestUndoablePull()
     if (pull === null) return null
     return () => void undoFromToast(pull.target, pull.place, pull.name)
-  })
+  }, WALK_SHEET)
 
   /* ONE CALL FOR BOTH HALVES. Every write ends by calling this again, because a pull changes the
      resolution of every OTHER line that wanted the same SKU. */
@@ -2098,7 +2098,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'hand',
           title: receipt,
-          body: `by hand: ${reason === 'sealed' ? 'not a single' : 'not photographed here'}, order ${order.number}`,
+          body: `by hand: ${ORDER_FILL_RECEIPT[reason]}, order ${order.number}`,
           ttlMs: UNDO_WINDOW_MS,
           /* The reversal names a COUNT and not a copy, because the fill never held one. It
              reverses exactly what this press recorded — `done.moved` — rather than the line's
@@ -2864,6 +2864,10 @@ function OrderPickPane({
     peak.current = reachablePickPeak(takes, owedBySku, walk.homedKeys, peak.current)
   }, [walk.rows, owedBySku, walk.homedKeys])
   const reach = peak.current
+  /* The arrows' row keeps its place on a failed read only where a card stood before. */
+  const stood = useRef(false)
+  if (walk.failure === null) stood.current = currentRow !== null && currentGroup !== null && currentWhere !== null
+  if (walk.failure !== null) return <WalkReadFailed walk={walk} arrows={stood.current} />
   if (currentRow === null || currentGroup === null || currentWhere === null) return null
   const where = currentWhere
   const spareOpen = walk.openSpares.has(currentRow.takeKey)
@@ -3009,15 +3013,7 @@ function OrderPickPane({
           boxes,
         }}
       />
-      {/* THE TWO ARROWS PAGE THROUGH THE PICKS (the keys ← and → do the same). */}
-      <div className="orders-pick-nav">
-        <IconButton icon="chevronLeft" label="Previous Pick" onClick={() => stepPickAndReveal(walk, -1)} />
-        <span className="orders-pick-keys" aria-hidden="true">
-          <Kbd>←</Kbd>
-          <Kbd>→</Kbd>
-        </span>
-        <IconButton icon="chevronRight" label="Next Pick" onClick={() => stepPickAndReveal(walk, 1)} />
-      </div>
+      <PickNav walk={walk} />
       {!zoomed ? null : (
         <Overlay kind="lightbox" label="The photograph, full size" onClose={() => setZoomed(false)}>
           <img src={photoSrc(row, null) ?? undefined} alt={`The card photographed at ${place === null ? row.key : sayPlace(place)}`} />
@@ -3109,7 +3105,9 @@ function PullStage({
    *  copy rows). A sticky column holds its top edge, so its lower copies (spares open, many copies) could never be
    *  reached; `data-tall` hands it back to the page's own scroll. A callback ref, for the reason above. */
   const tallWatch = useRef<(() => void) | null>(null)
+  const cardcolNode = useRef<HTMLDivElement | null>(null)
   const cardcolRef = useCallback((node: HTMLDivElement | null) => {
+    cardcolNode.current = node
     tallWatch.current?.()
     tallWatch.current = null
     if (node === null) return
@@ -3768,12 +3766,9 @@ function PullStage({
    *  always showing beside the buyer list once one is selected, and the two lists cannot both
    *  answer to the same bare letters. `↑`/`↓` keep doing what `J`/`K` used to for buyers; the
    *  reference sheet (`App.tsx`'s `SHORTCUTS`) says so. */
-  useEffect(() => {
-    if (shownGroups.length === 0) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+  useScreenKeys(
+    (event) => {
+      if (shownGroups.length === 0) return
       const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
       if (step === 0) return
       const at = shownGroups.findIndex((one) => one.key === selectedKey)
@@ -3781,31 +3776,29 @@ function PullStage({
       if (next === undefined) return
       event.preventDefault()
       patchViewQuery({ [BUYER_PARAM]: next.key, [ORDER_PARAM]: null })
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [shownGroups, selectedKey])
+    },
+    { repeats: true },
+  )
 
   /* `1`..`9` MARK A COPY OF THE CURRENT PICK, `←`/`→` PAGE THROUGH THE PICKS. */
   useWalkKeys(walk)
 
-  /* `J`/`K` STEP THE WALK LIST (§13). Same guard rules as the buyer list's own arrows. */
-  useEffect(() => {
-    if (walk.rows.length === 0) return
-    const onKey = (event: KeyboardEvent) => {
-      if (walk.held || event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+  /* `J`/`K` STEP THE WALK LIST (§13). Same rules as the walk's other keys. */
+  useScreenKeys(
+    (event) => {
+      if (walk.rows.length === 0 || walk.held) return
       const step = event.key === 'j' || event.key === 'J' ? 1 : event.key === 'k' || event.key === 'K' ? -1 : 0
       if (step === 0) return
       event.preventDefault()
       walk.step(step)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [walk])
+    },
+    { repeats: true, ownLayer: WALK_SHEET },
+  )
 
   const select = (key: string) => {
+    /* "Pick a buyer again" after a failed read: a buyer already walked can leave the key set as it is, so ask again.
+       Where the set does change, this extra answer is for the old set and is dropped. */
+    if (walk.failure !== null && (key === selectedKey || walkTicked.has(key))) walk.retry()
     walkTo(key)
     setBuyersOpen(false)
     /* THE WALK COLUMN HAS NO SCROLL OF ITS OWN (UX-201: one scroll, the page's) — so a
@@ -4080,9 +4073,9 @@ function PullStage({
 
   /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
      moves nothing. No sections: large in the card pane (in the walk column where the pane is hidden).
-     Sections: the walk list's last group. Neither until the plan has answered. */
+     Sections: the walk list's last group. Neither until the plan has answered. A failed read keeps them in the list. */
   const missingPlaced = missing.length > 0 && (walk.plan !== null || walk.failure !== null)
-  const missingInPane = missingPlaced && walk.sections.length === 0
+  const missingInPane = missingPlaced && walk.failure === null && walk.sections.length === 0
 
   /* The buyers the shown walk still picks for, off the held keys so the count swaps with the rows. */
   const openBuyers = walkedGroups.filter((group) => group.orders.some((one) => shownKeys.has(one.key))).length
@@ -4109,6 +4102,9 @@ function PullStage({
     <section className="bn-panel orders-walk" aria-label="The walk" ref={walkRef} tabIndex={-1} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
       <HoldWalkHeight
         column={walkRef}
+        beside={cardcolNode}
+        failed={walk.failure !== null}
+        drawn={walk.plan !== null}
         cards={missing}
         sold={walk.soldKeys.size > 0}
         scope={[String(shownKey), ...shownTicked, '', ...foldedSections, String(hideSold)].join(' ')}
@@ -4133,9 +4129,11 @@ function PullStage({
       ) : (
         <>
           <div className="orders-walk-tools">
+            {/* With no plan there is no section to fold: the press keeps its place and is not drawn. */}
             <Button
               size="sm"
               icon={anyFolded ? 'unfold' : 'fold'}
+              style={walk.failure !== null ? { visibility: 'hidden' } : undefined}
               onClick={() => setFoldedSections(anyFolded ? new Set() : new Set(walk.sections.map((section) => section.key)))}
             >
               {anyFolded ? 'Open' : 'Fold'} {countOf(walk.sections.length, 'Section', 'Sections')}

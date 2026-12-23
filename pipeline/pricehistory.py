@@ -310,6 +310,13 @@ def status_message(reason: str) -> str:
     return f"{STATUS_MESSAGE_PREFIX}{reason.lower()}'. Try again in a moment."
 
 
+# The whole texts of a call `net` counts as lost (`net.worth_retrying`): no answer, or a status a
+# second ask can change. A plain 500 is not one. `cli/cmd_pricearchive.py:_sweep` reads an outage off these.
+LOST_CALL_MESSAGES = (
+    UNREACHABLE_MESSAGE, *(status_message(http.client.responses[status]) for status in net.RETRY_STATUSES),
+)
+
+
 class PriceHistoryError(RuntimeError):
     """The reader could not answer. Every refusal below is one of these."""
 

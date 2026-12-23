@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { PositionLabel } from './PositionLabel'
-import { isEditableTarget } from './keys'
 import type {
   AnswerResult,
   CandidateRow,
@@ -65,7 +64,10 @@ import {
   Skeleton,
   Slot,
   UNDO_KEY_LABEL,
+  useOverlayLayer,
+  useReturnFocus,
   useUndoHotkey,
+  useScreenKeys,
 } from './kit'
 import { toast } from './kit/toast'
 import { isQueued, queueWrite, sayQueued, writeOut, type LineJob } from './writeLine'
@@ -809,6 +811,7 @@ export function ReviewQueue() {
   const [tally, setTally] = useState<Tally>({ answered: 0, closed: 0, skipped: 0 })
   const startedAt = useRef(Date.now())
   const [queueOpen, setQueueOpen] = useState(false)
+  const queueScrim = useRef<HTMLDivElement | null>(null)
   /** The store-wide re-check sheet. Closed on arrival: opening it takes a reading. */
   const [recheckOpen, setRecheckOpen] = useState(false)
 
@@ -1450,7 +1453,8 @@ export function ReviewQueue() {
   }, [nextPhoto])
 
   /* The key map. R and U are armed with no card on screen; the group state and the close
-   * panel own the keyboard while they are up; the digits read whichever list is drawn. */
+   * panel own the keyboard while they are up; the digits read whichever list is drawn. A screen
+   * key, so it is silent under the Runs and re-check sheets and the queue drawer. */
   /* THE KEYBOARD, BUILT EVERY RENDER AND REGISTERED ONCE.
    *
    * It used to be built INSIDE an effect keyed on sixteen values, so every one of them
@@ -1463,22 +1467,28 @@ export function ReviewQueue() {
    * component has.
    *
    * So the handler is an ordinary function created during render — it closes over this
-   * render's values by construction — and a ref carries the newest one to a listener that is
-   * registered exactly once. `handlerRef.current` is assigned during render rather than in an
-   * effect on purpose: an effect runs AFTER paint, which is the very window this bug lived in. */
+   * render's values by construction — and `useScreenKeys` carries the newest one to a listener
+   * that is registered exactly once. */
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.repeat) return
-    if (event.metaKey || event.ctrlKey || event.altKey) return
-    if (isEditableTarget(event.target)) return
     if (busyRef.current || loadingRef.current) return
 
-    /* THE RE-CHECK SHEET OWNS THE KEYBOARD WHILE IT IS UP, which is the rule the close panel
-     * and the group state already follow. Every key below answers, closes, skips or reloads
-     * the card behind the scrim — a digit pressed at this sheet would list a card the
-     * operator cannot see. Escape is the kit `Sheet`'s own, through `useOverlayLayer`. */
-    if (recheckOpen) return
-
     const key = event.key.toLowerCase()
+
+    /* The close panel is a layer of this screen's own, so only its own keys are heard under it. */
+    if (closing && current !== null) {
+      if (key === 'escape') {
+        event.preventDefault()
+        setClosing(false)
+        return
+      }
+      const pick = Number(key)
+      const chosen = CLOSE_CHOICES[pick - 1]
+      if (Number.isInteger(pick) && chosen !== undefined) {
+        event.preventDefault()
+        closeCard(current, chosen.choice)
+      }
+      return
+    }
 
     if (key === RELOAD_KEY) {
       event.preventDefault()
@@ -1507,21 +1517,6 @@ export function ReviewQueue() {
     }
 
     if (current === null) return
-
-    if (closing) {
-      if (key === 'escape') {
-        event.preventDefault()
-        setClosing(false)
-        return
-      }
-      const pick = Number(key)
-      const chosen = CLOSE_CHOICES[pick - 1]
-      if (Number.isInteger(pick) && chosen !== undefined) {
-        event.preventDefault()
-        closeCard(current, chosen.choice)
-      }
-      return
-    }
 
     if (key === CLOSE_KEY) {
       event.preventDefault()
@@ -1562,36 +1557,17 @@ export function ReviewQueue() {
   }
 
 
-  const handlerRef = useRef(onKeyDown)
-  handlerRef.current = onKeyDown
-  useEffect(() => {
-    const fire = (event: KeyboardEvent) => handlerRef.current(event)
-    window.addEventListener('keydown', fire)
-    return () => window.removeEventListener('keydown', fire)
-  }, [])
+  useScreenKeys(onKeyDown, { ownLayer: '.review-close' })
 
   /* THE SHARED HOOK (`docs/specs/undo.md` §11.3, UN-10) — the newest receipt that IS undoable,
    * never merely the newest receipt (`receipts[0]` alone once let `U` try to reverse a receipt
    * whose own row draws no `Undo`, which is the "why did U do nothing" gap `#/inventory` and
-   * `#/orders` already closed). Yields the same ground `onKeyDown` yields: the re-check sheet
-   * owns the keyboard while it is up, and a write in flight or a queue still loading takes `U`
-   * with it. */
+   * `#/orders` already closed). A queue still loading takes `U` with it. */
   useUndoHotkey(() => {
-    if (recheckOpen || loadingRef.current) return null
+    if (loadingRef.current) return null
     const newest = receiptsRef.current.find((receipt) => receipt.undoable)
     return newest === undefined ? null : () => undo(newest)
-  })
-
-  /* The queue drawer closes on Escape. Its own listener: it is chrome, not a state that
-   * owns the keyboard, so every other Escape still does what it did. */
-  useEffect(() => {
-    if (!queueOpen) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setQueueOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [queueOpen])
+  }, '.review-rail') // The queue drawer is this screen's own layer for `U`: it draws the receipt `U` takes back.
 
   const counts = useMemo(() => {
     if (rows === null) return null
@@ -1805,8 +1781,10 @@ export function ReviewQueue() {
 
         {everyone.length === 0 ? null : (
           <>
-            {queueOpen ? <div className="bn-scrim review-rail-scrim" onClick={() => setQueueOpen(false)} aria-hidden="true" /> : null}
+            {queueOpen ? <div ref={queueScrim} className="bn-scrim review-rail-scrim" onClick={() => setQueueOpen(false)} aria-hidden="true" /> : null}
             <Waiting
+              open={queueOpen}
+              scrim={queueScrim}
               rows={everyone}
               currentKey={current?.key ?? null}
               deferred={deferred}
@@ -2913,6 +2891,8 @@ function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): Loup
 /* The worklist, in the server's order: priced first and descending, unpriced last, parked
  * below. Display only — the way past a card is to answer it or skip it. */
 function Waiting({
+  open,
+  scrim,
   rows,
   currentKey,
   deferred,
@@ -2923,6 +2903,9 @@ function Waiting({
   onClose,
   disabled,
 }: {
+  /** Open as a drawer, over `scrim`. */
+  open: boolean
+  scrim: RefObject<HTMLDivElement | null>
   rows: Row[]
   currentKey: string | null
   deferred: readonly string[]
@@ -2939,11 +2922,31 @@ function Waiting({
     el?.scrollIntoView({ block: 'nearest' })
   }, [currentKey])
 
+  /* THE OPEN DRAWER IS A LAYER ON THE KIT'S ONE STACK, so no key of the screen acts behind its scrim, and the layer takes its
+     Escape. It joins here so that a rail that unmounts leaves the stack. */
+  const rail = useRef<HTMLElement | null>(null)
+  useReturnFocus(open)
+  useOverlayLayer(rail, { active: open, onEscape: onClose, scrim })
+  /* The marker `useReturnFocus` reads: focus left inside a closing drawer goes back to the Queue button. */
+  const wasDrawer = useRef(false)
+  if (open) wasDrawer.current = true
+  /* A window widened past the drawer's breakpoint draws the queue as a column and hides the scrim. The drawer is closed
+     then, or a layer nobody sees would keep every key. */
+  useLayoutEffect(() => {
+    const el = scrim.current
+    if (el === null) return
+    const observer = new ResizeObserver(() => {
+      if (el.getClientRects().length === 0) onClose()
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [open, scrim, onClose])
+
   const done = tally.answered + tally.closed
   let parkedRuled = false
 
   return (
-    <aside className="review-rail" aria-label="The queue">
+    <aside ref={rail} className="review-rail" aria-label="The queue" data-bn-overlay={wasDrawer.current ? 'drawer' : undefined}>
       <div className="review-rail-head">
         <span className="bn-section-title">
           <Icon name="list" size={16} />
