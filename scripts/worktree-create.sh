@@ -18,16 +18,23 @@
 
 set -uo pipefail
 
-# Stdin is not read before this: the command reads the payload itself. --tree counts only when
-# the payload has no `cwd`.
+# The clone is the one that holds the payload's `cwd`, else this process's folder, in both paths.
+# Never the folder of this file: a test runs this copy against a throwaway clone.
+# Stdin is not read before this: the command reads the payload itself.
 shared="$HOME/.claude/bin/session-setup"
-[ -x "$shared" ] && exec "$shared" create --tree "$(cd "$(dirname "$0")/.." && pwd)"
+[ -x "$shared" ] && exec "$shared" create --tree "$PWD"
 
 exec 3>&1 1>&2
-name="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("name") or "")' 2>/dev/null)"
+payload="$(cat)"
+field() {
+  printf '%s' "$payload" | python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1]) or "")' "$1" 2>/dev/null
+}
+name="$(field name)"
 case "$name" in
   ""|*..*|/*|*[!A-Za-z0-9._/-]*) echo "worktree-create: bad name '$name'"; exit 1 ;;
 esac
+cwd="$(field cwd)"
+if [ -n "$cwd" ]; then cd "$cwd" || exit 1; fi
 
 common="$(git rev-parse --path-format=absolute --git-common-dir)" || exit 1
 main="$(dirname "$common")"
