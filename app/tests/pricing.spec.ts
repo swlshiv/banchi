@@ -2528,6 +2528,82 @@ test('send card, short: names the last send', async ({ page }) => {
   await expect(card).toContainText(/0 of 3 found at TCGplayer at \d{1,2}:\d{2} [AP]M\./)
 })
 
+/* A RECEIPT THAT ONLY TAKES COPIES OFF, as `_summary` shapes it: no copy and no price, `taken_off` the size.
+   `take_lapsed` is the copies of a take-off that did not land. */
+const takeOffSummary = (over: Record<string, unknown>) =>
+  sendSummary({ copies: 0, rows: 1, accepted: 1, taken_off: 3, take_lapsed: 0, ...over })
+const NOTHING_EXPECTED = { export: 'live.csv', found: 0, expected: 0, missing: [] }
+const STILL_FOR_SALE = /still (for sale|on sale|listed|lists|on TCGplayer)/i
+
+for (const [state, over] of [
+  ['sending', () => ({ state: 'sending', published_at: null, accepted: null })],
+  ['live and waiting on the check', () => ({ state: 'waiting' })],
+  [
+    'not confirmed',
+    () => ({
+      state: 'unknown',
+      published_at: null,
+      accepted: null,
+      take_back_after: '2026-09-24T12:17:00+00:00',
+      unknown: { stage: 'publish', upload_id: 'u-1', staged: false, file: 'import.csv', at: '2026-09-24T12:00:05+00:00' },
+    }),
+  ],
+  ['a downloaded file', () => ({ kind: 'download', state: 'written', published_at: null, accepted: null })],
+  ['checked', () => ({ state: 'checked', checked_at: new Date().toISOString(), check: NOTHING_EXPECTED })],
+] as const) {
+  test(`a take-off is named as one, never as a send of no copies: ${state}`, async ({ page }) => {
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [takeOffSummary(over())] }) })
+    const card = page.locator('.send-standing')
+    await expect(card, 'the card says how many copies come off').toContainText('3 copies')
+    await expect(card, 'the card names a take-off').toContainText(/take-?off|\boff\b/i)
+    await expect(card, 'a take-off is never a send of no copies').not.toContainText(/\b0 (copies|of 0)\b/)
+    await expect(card, 'a take-off puts nothing live').not.toContainText(/went live|send is live|can come back/i)
+  })
+}
+
+for (const [when, over] of [
+  ['just checked', () => ({ state: 'checked', checked_at: new Date().toISOString(), check: NOTHING_EXPECTED })],
+  ['checked more than a day ago', () => ({ state: 'checked', checked_at: '2026-09-20T12:00:00+00:00', check: NOTHING_EXPECTED })],
+  [
+    'downloaded and checked twice',
+    () => ({ kind: 'download', state: 'short', published_at: null, accepted: null, checked_at: new Date().toISOString(), check: NOTHING_EXPECTED }),
+  ],
+] as const) {
+  test(`a take-off that did not land says the copies are still for sale: ${when}`, async ({ page }) => {
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [takeOffSummary({ ...over(), take_lapsed: 3 })] }) })
+    const body = page.locator('body')
+    await expect(body, 'the screen says the copies are still for sale').toContainText(STILL_FOR_SALE)
+    await expect(body, 'and never that the take-off is a live or a short send').not.toContainText(/send is live|not all there|\b0 of 0\b/i)
+  })
+}
+
+test('a send that is live and took no copy off says nothing is still for sale', async ({ page }) => {
+  const done = sendSummary({
+    state: 'checked',
+    checked_at: new Date().toISOString(),
+    check: { export: 'live.csv', found: 3, expected: 3, missing: [] },
+    taken_off: 3,
+    take_lapsed: 0,
+  })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [done] }) })
+  await expect(page.locator('.send-standing')).toContainText('Your last send is live.')
+  await expect(page.locator('body')).not.toContainText(STILL_FOR_SALE)
+})
+
+/* A PUBLISH THAT WAS RECORDED WHILE ITS CLAIM'S RELEASE FAILED reads `waiting` with `held` true (`_held_stamps`). */
+for (const held of [true, false]) {
+  test(`a send live and waiting ${held ? 'with its claim still held says the cards stay held' : 'with no claim says no card is held'}`, async ({
+    page,
+  }) => {
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ held })] }) })
+    const card = page.locator('.send-standing')
+    await expect(card).toContainText('3 copies went live')
+    const said = /\bheld\b|stay out of every send/i
+    if (held) await expect(card, 'the cards are held until the check, and the card says so').toContainText(said)
+    else await expect(card, 'no claim, so nothing is said to be held').not.toContainText(said)
+  })
+}
+
 test('an unconfirmed send the check found whole still names the upload that may wait in Staged', async ({ page }) => {
   /* NOTHING HERE CAN SAY THE UPLOAD LEFT STAGED: the copies found live may be that upload, or a
      hand upload of the same file. The warning outlives the check (F3). Checked moments ago, so
@@ -8471,6 +8547,26 @@ for (const theme of ['light', 'dark'] as const) {
       await settleMotion(page)
       expect((await page.locator('.send-owed').boundingBox())?.height, 'the owed line keeps its height through the press').toBeCloseTo(failedHeight, 0)
       expect(wire.filter((call) => call.method === 'POST' && call.path === '/inventory/2/1/take-off')).toHaveLength(1)
+    })
+
+    test(`a take-off TCGplayer did not confirm never reads as nothing gone live, at ${width} in ${theme}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      await page.emulateMedia({ colorScheme: theme })
+      const message = 'Banchi could not finish recording this send, so it may be live. Do not send it again.'
+      await open(page, {
+        takeOffsOwed: [THIEVUL],
+        takeOff: () => ({ status: 409, body: { error: { code: 'send_unknown', message } } }),
+      })
+      const shown = page.locator(OWED_SHOWN).first()
+      await expect(shown).toContainText('TCGplayer still lists 2 copies of Thievul')
+      /* THE OWED READ AFTER THE PRESS FAILS, so the entry stays and its answer stays on screen. */
+      await page.route(/\/pipeline\/sends\/owed(\?.*)?$/, (route) =>
+        route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) }),
+      )
+      await page.locator('.send-owed').getByRole('button', { name: 'Take It Off TCGplayer' }).click()
+      await expect(shown, 'the line says the take-off is not confirmed').toContainText(/\bmay\b|not confirm|did not (say|confirm)/i)
+      await expect(shown, 'the copy may have come off').not.toContainText(/nothing went live|did not take/i)
+      await expect(page.locator('.send-owed').getByRole('button', { name: 'Try again' }), 'no second press is offered').toHaveCount(0)
     })
 
     test(`no sign-in offers no press on the owed line, at ${width} in ${theme}`, async ({ page }) => {

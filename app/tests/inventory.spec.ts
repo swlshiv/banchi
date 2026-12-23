@@ -2977,6 +2977,23 @@ for (const theme of ['light', 'dark'] as const) {
       })
     }
 
+    test(`a take-off TCGplayer did not confirm never reads on the receipt as nothing gone live, at ${width} in ${theme}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      await page.emulateMedia({ colorScheme: theme })
+      const message = 'Banchi could not finish recording this send, so it may be live. Do not send it again.'
+      await open(page, BOXES, STORE, () => PRICING, SALE, {
+        retire: () => masterPull(TAKE('offered')),
+        takeOff: async () => ({ status: 409, body: { error: { code: 'send_unknown', message } } }),
+      })
+      await pullForMasterSet(page)
+      const toast = receiptToast(page)
+      await toast.getByRole('button', { name: /take it off tcgplayer/i }).click()
+      const shown = toast.locator('.bn-toast-line-state:not([data-off])')
+      await expect(shown, 'the receipt says the take-off is not confirmed').toContainText(/\bmay\b|not confirm|did not (say|confirm)/i)
+      await expect(shown, 'the copy may have come off').not.toContainText(/nothing went live|did not take/i)
+      await expect(toast.getByRole('button', { name: 'Try again' }), 'no second press is offered').toHaveCount(0)
+    })
+
     test(`the toast outlives its 20 seconds while the take-off press runs, and the answer then stands for a full window, at ${width} in ${theme}`, async ({
       page,
     }) => {

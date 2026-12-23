@@ -1816,6 +1816,55 @@ def check_send_hold_takes_off(checks: Checks) -> None:
                 (0, 0),
                 "THE LIVE CHECK THAT FINDS THEM GONE is what lowers `pushed` and `live`",
             )
+            checks.ok(
+                not _banner_send(sent).get("take_lapsed"),
+                "A TAKE-OFF THAT LANDED names no copy still for sale",
+            )
+
+    # ------------------------------------------------ a take-off that never landed is said
+    with _case(checks, "lapsed take-off"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        hold(ARTICUNO_SKU, "bullish")
+        stamp = press(run_dir)["send"]["stamp"]
+        _age_receipt(stamp)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(summary["state"], "checked", "PRECONDITION: the state the send card's mock reads")
+        checks.equal(
+            summary.get("take_lapsed"),
+            3,
+            "A TAKE-OFF THAT NEVER LANDED: the receipt's summary says 3 copies are still for sale",
+        )
+
+    # ------------------------------------------------ a downloaded take-off, judged
+    for label, shown, lapsed in (("landed", 0, False), ("did not land", 3, True)):
+        with _case(checks, f"downloaded take-off that {label}"), send_portal() as portal, synced_home():
+            run_dir = _settled_live(checks, portal)
+            hold(ARTICUNO_SKU, "next_batch")
+            stamp = press(run_dir, download=True)["send"]["stamp"]
+            _age_receipt(stamp)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: shown})
+            send_routes.do_live_check({})
+            directory = send_routes.sends_dir() / stamp
+            record = send_routes._read(directory)
+            record["checked_at"] = record["first_checked_at"] = "2000-01-01T00:00:00+00:00"
+            send_routes._write(directory, record)
+            send_routes.do_live_check({})
+            summary = _banner_send(stamp)
+            if lapsed:
+                checks.equal(
+                    summary.get("take_lapsed"),
+                    3,
+                    "A DOWNLOADED TAKE-OFF THAT DID NOT LAND says 3 copies are still for sale",
+                )
+                checks.ok(summary["state"] != "checked", "and it does not read as done", f"Got: {summary['state']}")
+            else:
+                checks.equal(
+                    summary["state"],
+                    "checked",
+                    "A DOWNLOADED TAKE-OFF THAT LANDED reads as done, not as a send that is not all there",
+                )
 
     # ------------------------------------------------ a failed take-off leaves the store alone
     with send_portal() as portal, synced_home():
@@ -2243,6 +2292,144 @@ def check_master_take_off(checks: Checks) -> None:
             "TWO SINGLE PRESSES RACE ON ONE SKU: only the first press's one row reached TCGplayer",
         )
 
+    # ------------------------------------------------ no take-off under a price change TCGplayer may not show yet
+    def refused_untouched(label):
+        portal["rows"].clear()
+        receipts = len(send_routes._receipts())
+        try:
+            send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+            code, said = None, ""
+        except pipeline_routes.PipelineRefusal as caught:
+            code, said = caught.code, str(caught)
+        checks.ok(code is not None, f"{label}: the take-off is refused", f"Got: rows {_portal_rows(portal)}")
+        checks.equal(
+            (len(send_routes._receipts()) - receipts, _take_off_postings(), _portal_rows(portal)),
+            (0, [], {}),
+            f"{label}: REFUSED BEFORE ITS RECEIPT: no receipt, no posting, no row at TCGplayer",
+        )
+        checks.ok("nothing was sent" in said.lower(), f"{label}: and it says nothing was sent. Got: {said!r}")
+        checks.equal(state(3).get("state"), "offered", f"{label}: and the card is still owed, with its press")
+
+    with _case(checks, "take-off under a claimed price change"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        with Store().write() as writable:
+            writable.send_claims.claim("md-20260924-130000", "markdown", {ARTICUNO_SKU: 0}, pid=_dead_pid())
+        refused_untouched("A PRICE CHANGE OF THE CARD IS CLAIMED")
+
+    with _case(checks, "take-off under a fresh price change"), send_portal() as portal, synced_home() as home:
+        _settled_live(checks, portal)
+        retire(3)
+        directory = _markdown_dir(home, "20260924-141500")
+        send_routes.do_markdown_send(directory.name, {"confirm": True})
+        checks.ok(
+            bool((pipeline_routes._read_push(directory) or {}).get("published_at"))
+            and not Store().read().send_claims.live(),
+            "PRECONDITION: the price change is published and holds no claim",
+        )
+        refused_untouched("A PRICE CHANGE PUBLISHED INSIDE THE EXPORT LAG")
+        push = pipeline_routes._read_push(directory)
+        push["published_at"] = "2000-01-01T00:00:00+00:00"
+        pipeline_routes._write_push(directory, push)
+        portal["rows"].clear()
+        press(3)
+        checks.equal(
+            _portal_rows(portal), {ARTICUNO_SKU: "-1"},
+            "A PRICE CHANGE OLDER THAN THE LAG stops no take-off",
+        )
+
+    # ------------------------------------------------ the check counts what happened since the press
+    def took_off(portal):
+        """Three live, one pulled for the master set and its take-off pressed. Returns the stamp."""
+        _settled_live(checks, portal)
+        retire(3)
+        return (press(3).get("take_off") or {}).get("stamp")
+
+    def judged(stamp):
+        """(settled, lapsed) for the take-off `stamp` pressed."""
+        record = send_routes._read(send_routes.sends_dir() / stamp)
+        return (
+            ARTICUNO_SKU in (record.get("take_settled") or []),
+            ARTICUNO_SKU in (record.get("take_lapsed") or []),
+        )
+
+    def check_at_live(portal, stamp, live):
+        _age_receipt(stamp)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+        send_routes.do_live_check({})
+
+    def send_two_more(portal, live):
+        run_dir, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in (4, 5)])
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+        portal["rows"].clear()
+        sent = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]
+        checks.equal(_portal_rows(portal), {ARTICUNO_SKU: "1"}, "PRECONDITION: the later send lists one copy")
+        return sent["stamp"]
+
+    for label, at_send, shown, settled, pushed in (
+        ("landed", 2, 3, True, 3),
+        ("did not land", 3, 4, False, 4),
+    ):
+        with _case(checks, f"a later send, the take-off {label}"), send_portal() as portal, synced_home():
+            stamp = took_off(portal)
+            _age_receipt(stamp)
+            _age_receipt(send_two_more(portal, at_send))
+            check_at_live(portal, stamp, shown)
+            checks.equal(
+                judged(stamp), (settled, not settled),
+                f"A LATER SEND IS COUNTED: the take-off that {label} is judged so (settled, lapsed)",
+            )
+            listing = Store().read().inventory.listings[ARTICUNO_SKU]
+            checks.equal(
+                (listing.pushed, listing.held_copies), (pushed, 0),
+                f"a later send, take-off {label}: `pushed` is right and no copy reads as removed by hand",
+            )
+
+    with _case(checks, "a later send still inside its wait"), send_portal() as portal, synced_home():
+        stamp = took_off(portal)
+        _age_receipt(stamp)
+        send_two_more(portal, 2)
+        check_at_live(portal, stamp, 3)
+        checks.ok(
+            not judged(stamp)[1],
+            "A LATER SEND STILL INSIDE ITS WAIT: the take-off that landed is not filed as not landed",
+        )
+
+    for label, live, settled in (("landed", 1, True), ("did not land", 2, False)):
+        with _case(checks, f"a sale, the take-off {label}"), send_portal() as portal, synced_home():
+            stamp = took_off(portal)
+            capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+            check_at_live(portal, stamp, live)
+            checks.equal(
+                judged(stamp)[0], settled,
+                f"A SALE SINCE THE PRESS IS COUNTED: the take-off that {label} is settled only if it landed",
+            )
+
+    with _case(checks, "an open order not yet pulled"), send_portal() as portal, synced_home():
+        stamp = took_off(portal)
+        _open_order(ARTICUNO_SKU, 1, "O-TAKE-OFF-OPEN")
+        check_at_live(portal, stamp, 2)
+        checks.equal(
+            judged(stamp)[0], False,
+            "AN OPEN ORDER IS COUNTED: the figure it lowered does not file the take-off as landed",
+        )
+
+    with _case(checks, "orders not read since"), send_portal() as portal, isolated_home():
+        with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
+            _open_order("9999999", 1, "O-TAKE-OFF-STALE")
+        stamp = took_off(portal)
+        check_at_live(portal, stamp, 2)
+        checks.equal(
+            judged(stamp), (False, False),
+            "THE ORDERS ARE OLDER THAN THE READING: the take-off waits, neither landed nor not",
+        )
+        _seed_sync()
+        send_routes.do_live_check({"force": True})
+        checks.equal(
+            judged(stamp), (True, False),
+            "and once the orders are read, the next check judges it",
+        )
+
     # ------------------------------------------------ the route
     with _case(checks, "route"):
         checks.ok(
@@ -2558,6 +2745,16 @@ def check_take_off_failure_words(checks: Checks) -> None:
                 and "Nothing came off TCGplayer" in message,
                 f"{label.upper()}: the message says nothing came off and the retirement stands. Got: {message}",
             )
+    with _case(checks, "an unknown take-off's words"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        portal["published_then_5xx"] = True
+        message = failure_message(portal)
+        checks.ok(
+            "went live" not in message
+            and "send them again" not in message
+            and re.search(r"take-?off|\boff\b", message, re.I) is not None,
+            f"AN UNKNOWN TAKE-OFF IS NAMED AS ONE, never as copies that may have gone live. Got: {message}",
+        )
 
 
 def check_send_take_outstanding(checks: Checks) -> None:
@@ -5188,6 +5385,9 @@ def check_send_review_r3(checks: Checks) -> None:
         record.pop("check_after", None)
         send_routes._write(directory, record)
         checks.equal(receipt(stamp)["state"], "unknown", "F4: a press that died after the count is unknown")
+        counted = sum(Store().read().send_claims.get(stamp).skus.values())
+        checks.ok(counted > 0, "PRECONDITION: the claim holds the counted copies")
+        checks.equal(receipt(stamp)["copies"], counted, "F4: and it names the copies counted, never 0")
         # NOTHING WAS PUSHED. TCGplayer still holds the two it held before.
         _age_receipt(stamp)
         send_routes.do_live_check({})
