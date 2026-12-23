@@ -9337,6 +9337,26 @@ def _held_exports(game: str) -> List[Path]:
     )
 
 
+def game_exports(game: str) -> List[Path]:
+    """Every export on this Mac that carries this game's product line, newest reading first: the
+    held ones and the ones a run recorded. The export belongs to the game, not to the run (D166),
+    so a lookup reads these whichever run a card came from."""
+    category = game_registry.get(game).get("tcgplayer_category_id")
+    shared = [
+        other for other in game_registry.keys()  # noqa: SIM118 — pipeline.games MODULE
+        if category is not None and game_registry.get(other).get("tcgplayer_category_id") == category
+    ] or [game]
+    found = [path for other in shared for path in _held_exports(other)]
+    for manifest in files.runs_dir().glob("*/manifest.json"):
+        try:
+            recorded = run_files.open_run(manifest.parent).exports_by_game.get(game)
+        except (KeyError, TypeError, ValueError, OSError, run_files.RunError):
+            continue
+        if recorded and Path(recorded).is_file():
+            found.append(Path(recorded))
+    return sorted(dict.fromkeys(found), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def _reusable(game: str, scope: "tcg_export.Scope") -> Optional[Tuple[Path, float]]:
     """The export that answers this scope without a request, with its age in seconds: one
     downloaded on today's US Central day (D166, `store/clock.before_today`).

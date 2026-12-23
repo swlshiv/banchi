@@ -32,6 +32,8 @@ So the export moves to `inventory/.exports/<game>/`. That is the shape `inventor
 
 **A wider file serves a narrower need, never the reverse.** A file fetched for the whole category covers every set in it. A file fetched for `{A}` does not cover `{A, B}`. The missing set would queue every card in it as `no_catalog_row`. That is D76's defect arriving through a different door.
 
+**Catalog search and Correct read the newest export of the card's game,** never the export of the card's run (`server/capture_server.py:_catalog_for_card`, over `server/pipeline_routes.py:game_exports`). One exception: a Pokemon export is scoped to the sets one match asked for, so where the newest one lacks the card's set, the export the card's own run recorded answers.
+
 **A reuse does NOT touch the mtime.** A re-fetch of identical bytes is a fresh observation, so it is touched. A reuse observed nothing. Dating a reading nobody took would let a stale export outrank a newer sale through `Listing.live_reading`.
 
 ### An outcome assertion cannot see a saving, so the check counts requests

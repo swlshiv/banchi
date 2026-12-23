@@ -7592,7 +7592,7 @@ def _answer_origin(store: Store, key: str) -> Tuple[Optional[dict], Optional[str
 
 
 def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
-    """The catalog row `sku` names, in this card's own export, or a refusal (D77) — BOTH
+    """The catalog row `sku` names, in the export of this card's game, or a refusal (D77) — BOTH
     shapes at once: the normalized `chosen` dict the screen has always drawn (`_catalog_row`,
     `sku`/`name`/`set`/`number`/`condition`/`market`/optional `rarity`) and the RAW row
     (`tcgcsv.Row`, real TCGplayer column names — `Product Line`, `Set Name`, ...) plus the
@@ -7609,9 +7609,8 @@ def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
     is why the condition on the request is discarded rather than validated: a client that
     sends the wrong one gets the right one, not an error.
 
-    THE SAME EXPORT THE CARD WAS JOINED AGAINST, via `_catalog_for_card`, not "some export".
-    A SKU is only meaningful inside the file that defines it, and answering out of a
-    different export would write a row this run never saw.
+    THE SAME EXPORT THE SEARCH READ, via `_catalog_for_card`: the newest one of the card's game
+    (D166). So a row the screen drew is the row read back here.
 
     `sku_not_in_catalog` is its own code rather than reusing `sku_not_a_candidate`: that one
     means "not one of the rows offered" and prints the ones that were, which for a card with
@@ -7623,7 +7622,7 @@ def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_not_in_catalog",
-            f"{sku} is not in the export run {card.run!r} was joined against, so it cannot "
+            f"{sku} is not in the newest export of this card's game, so it cannot "
             f"be what this card is. Search the catalog on the review screen and choose a "
             f"row from it.",
         )
@@ -7898,97 +7897,48 @@ def _near_mint_conditions(game: str) -> Set[str]:
     return games.near_mint_conditions(game)
 
 
-def _catalog_for_card(card) -> Tuple[object, str]:
-    """The export THIS card was joined against, and the game it was read as.
+def _run_export(card, game: str) -> Optional[Path]:
+    """The export the card's own run recorded for this game, where the file is still there.
 
-    THE EDGE IS ON THE CARD, NOT ON THE QUEUE ENTRY, and that distinction is the whole reason
-    this function is short. `store/queues.py:QueueEntry` records no run, no game and no export,
-    and `Queue.parse` drops any key it does not declare — so nothing about a run can be written
-    into `review.json` without a schema change. `master.Card` has carried `run` since
-    identification wrote it (`Inventory.record_identification`) and `game` since D21, and
-    `_answer_target` already loads the card before it looks at any queue. So the lookup is
-    exact: card -> run -> that run's manifest -> the export for that card's game.
-
-    Guessing the run by scanning `runs/` for one whose scope covers this box was the
-    alternative and it is unsound: three runs exist on this machine, two of them touch box 1,
-    `first_seen` is date-only so it cannot separate two runs on one day, and `Queue.upsert`
-    preserves `first_seen` across re-joins anyway. An exact edge that is sometimes absent beats
-    an inferred one that is always present and sometimes wrong.
-
-    Every way this can fail is a named refusal rather than a traceback, because most of them
-    are ordinary history rather than corruption:
-
-      no_run_recorded   a card identified before `run` was written, or never identified.
-      run_not_found     the run directory has been deleted. Runs are disposable; the store is
-                        not, so this is expected rather than alarming.
-      no_export_for_game  the run was never joined, or was joined for another game.
-      export_missing    THE LEGACY CASE, and the one worth naming. A join driven from a
-                        terminal records the `--export` path it was given, which is typically
-                        `~/Downloads/...` and may be long gone; a join driven from the app
-                        uploads the file INTO the run (`pipeline_routes._store_upload`) so the
-                        run holds the exact bytes. Both are legal and only the second survives.
+    The name is checked as a NAME before it is joined onto a path: it comes off a stored record,
+    and a `..` that reached `runs_dir() / run_name` would read outside the store.
     """
     run_name = str(getattr(card, "run", "") or "")
-    if not run_name:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "no_run_recorded",
-            f"Card {card.box}/{card.index} records no run, so there is no export to look "
-            f"the catalog up in. Identify it first.",
-        )
-    # The name is validated as a NAME before it is joined onto a path, the same posture
-    # `pipeline_routes._open_run` takes. It comes off a stored record rather than off a
-    # request, so this is defence in depth rather than the front line — but a record is a
-    # file, and a `..` that reached `runs_dir() / run_name` would read outside the store.
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", run_name):
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "run_not_found",
-            f"Card {card.box}/{card.index} records {run_name!r} as its run, which is not a "
-            f"run name. The record is malformed; re-identify the box.",
-        )
-    directory = files.runs_dir() / run_name
-    if not directory.is_dir():
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "run_not_found",
-            f"Run {run_name!r} is not on disk any more, so the export it was joined "
-            f"against cannot be read. Re-join the box to rebuild the queue.",
-        )
-    game = str(getattr(card, "game", "") or games.DEFAULT_GAME)
-    # `exports_by_game`, never the `export_path` property — that one answers the DEFAULT
-    # game's file only, which for a riftbound card is silently the wrong question. It also
-    # carries the scalar-era backfill for manifests written before per-game exports existed.
-    #
-    # NARROW EXCEPT, DELIBERATELY. This was `except Exception` for one draft and it turned a
-    # real coding error — calling the property with an argument — into a confident
-    # `no_export_for_game` refusal about a manifest that named the export perfectly well. A
-    # catch wide enough to hide a TypeError is a catch that makes its own bugs unreportable.
-    # `open_run`, not `Run(directory)` — `Run` is a dataclass whose `manifest` field defaults
-    # to an EMPTY DICT and never reads disk, so constructing one directly answers "this run
-    # records no export" for every run that ever existed. Cost one debugging pass.
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", run_name) or not (files.runs_dir() / run_name).is_dir():
+        return None
+    # `open_run`, not `Run(directory)`: a `Run` built directly never reads its manifest.
     try:
-        path = cli_runs.open_run(directory).exports_by_game.get(game)
+        path = cli_runs.open_run(files.runs_dir() / run_name).exports_by_game.get(game)
     except (KeyError, TypeError, ValueError, OSError, cli_runs.RunError):
-        path = None
-    if not path:
+        return None
+    return Path(path) if path and Path(path).is_file() else None
+
+
+def _catalog_for_card(card) -> Tuple[object, str]:
+    """The newest export of this card's game, and the game it was read as.
+
+    THE EXPORT BELONGS TO THE GAME, NOT TO THE RUN (D166). A card whose run was never joined, was
+    deleted, or recorded a path that has since moved is searched all the same.
+
+    ONE EXCEPTION. A Pokemon export is scoped to the sets one match asked for (D65), so the newest
+    file can lack this card's set entirely. Then the export its own run recorded answers.
+    """
+    game = str(getattr(card, "game", "") or games.DEFAULT_GAME)
+    held = pipeline_routes.game_exports(game)
+    if not held:
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "no_export_for_game",
-            f"Run {run_name!r} records no export for game {game!r}, so there is no catalog "
-            f"to search. Join the run against an export for that game first.",
+            "No export for this card's game is saved on this Mac, so there is no catalog to search. "
+            "Match a run of this game, then search again.",
         )
-    source = Path(str(path))
-    if not source.is_file():
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "export_missing",
-            f"Run {run_name!r} names its {game!r} export as {source}, and that file is not "
-            f"there. A join driven from a terminal records the path it was handed; a join "
-            f"driven from the app keeps the bytes inside the run. Re-join from the app, or "
-            f"put the file back.",
-        )
-    export = tcgcsv.read_export(source)
+    export = tcgcsv.read_export(held[0])
+    named = str(getattr(card, "set_name", None) or getattr(card, "set_hint", None) or "")
+    own = _run_export(card, game)
+    if named and own is not None and own != held[0]:
+        names = sorted({str(row.get(tcgcsv.SET_COLUMN) or "") for row in export.rows})
+        if not setnames.resolve(named, names):
+            export = tcgcsv.read_export(own)
     return join.Catalog.from_export(export, game), game
 
 
