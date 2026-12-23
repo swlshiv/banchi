@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -343,7 +343,7 @@ function UnreadOrders({ orders }: { readonly orders: readonly UnreadOrder[] }) {
       <ul>
         {orders.map((one) => (
           <li key={one.number}>
-            Order <span className="bn-mono">{one.number}</span> was not read. {one.reason}
+            Order <span className="bn-mono">{one.number}</span> was not stored. {one.reason}
           </li>
         ))}
       </ul>
@@ -1765,7 +1765,11 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
                plus per-order detail cost; the pause is sized off what THIS batch actually cost, so
                a small batch does not wait as long as a big one and neither ever waits past a
                minute. */
-            const pace = Math.min(60, Math.ceil((Math.ceil((wireCount(counted.matched) ?? 0) / 25) + detailed) / 2))
+            /* A batch that could not read an order may have met the rate limit, so it waits the whole minute. */
+            const pace =
+              (found.unread?.length ?? 0) > 0
+                ? 60
+                : Math.min(60, Math.ceil((Math.ceil((wireCount(counted.matched) ?? 0) / 25) + detailed) / 2))
             await paceWait(Math.max(0, pace))
             if (stopLoop.current || !live.current) break
           }
@@ -3396,7 +3400,8 @@ function PullStage({
   /* READY FIRST (D296): every owed copy is in the boxes. A buyer who BECOMES ready mid-view does
      not jump: `take` below holds every row where it stood until the next sort, filter or search
      press retakes the order. */
-  const readyOf = (group: BuyerGroup) => finished.has(group.key) || statusByGroup.get(group.key) === 'ready'
+  const readyOf = (group: BuyerGroup) =>
+    finished.has(group.key) || (group.open.length > 0 && statusByGroup.get(group.key) === 'ready')
 
   const feedStatuses = useMemo(() => statusVocabulary(payload?.orders ?? []), [payload])
   const facetShape: readonly FilterFacet[] = useMemo(
@@ -3416,7 +3421,7 @@ function PullStage({
   const shows = (picked.show ?? NO_SHOWS) as readonly ShowValue[]
   const statuses = picked.status ?? []
 
-  /* Open and Done read the ledger's own `open` (D063): a buyer whose only owing orders shipped is
+  /* Open and Done read the ledger's own `open` (D63): a buyer whose only owing orders shipped is
      under Done, and walkable from there. */
   const inOpenBase = (group: BuyerGroup) => group.open.length > 0 || finished.has(group.key)
   const inDoneBase = (group: BuyerGroup) => group.open.length === 0
@@ -4109,7 +4114,7 @@ function PullStage({
   /* ---------------------------------------------------------------------- the walk */
 
   /* WHAT THE WALK STILL WANTS. `owedBySku` is the "of N" on every walk row. The count in the head
-     is over the open orders only (D063): a shipped order is walked and never added to it. */
+     is over the open orders only (D63): a shipped order is walked and never added to it. */
   const cardsToPull = [...shownKeys].reduce(
     (sum, key) =>
       ordersByKey.get(key)?.open !== true ? sum : sum + (answers.get(key)?.lines ?? []).reduce((s, line) => s + pickOf(line), 0),
@@ -4130,6 +4135,8 @@ function PullStage({
   const openBuyers = walkedGroups.filter((group) => group.orders.some((one) => shownKeys.has(one.key))).length
   const walkDone = walkedGroups.length > 0 && walkedGroups.every((group) => walkableOf(group).length === 0)
   const doneSay = walkDone ? buyerDoneSay(walkedGroups.flatMap((group) => group.orders)) : null
+  /* A walk over shipped orders alone says no to-pick count: "0 to pick" over rows to pick is untrue. */
+  const saysToPick = !(walkedGroups.length > 0 && walkedGroups.every(isShippedOnly))
 
   /* A finished walk of several buyers has no one buyer to head it, and no count worth saying. */
   const walkHead =
@@ -4137,9 +4144,11 @@ function PullStage({
       walkDone ? null : (
         <div className="orders-walk-crowd">
           <h2 className="orders-walk-title">{countOf(openBuyers, 'buyer')}</h2>
-          <p className="orders-walk-sub">
-            {countOf(cardsToPull, 'card')} to pick
-          </p>
+          {saysToPick ? (
+            <p className="orders-walk-sub">
+              {countOf(cardsToPull, 'card')} to pick
+            </p>
+          ) : null}
         </div>
       )
     ) : shownGroup === null ? null : (
@@ -4212,7 +4221,7 @@ function PullStage({
       ? [doneSay]
       : [
           walkedGroups.length > 1 ? countOf(openBuyers, 'buyer') : shownGroup === null ? 'Choose a buyer' : buyerLabel(shownGroup),
-          `${countOf(cardsToPull, 'card')} to pick`,
+          ...(saysToPick ? [`${countOf(cardsToPull, 'card')} to pick`] : []),
           ...(nextRow === null || nextRow.copy.place.label === null ? [] : [`next: ${sayPlace(nextRow.copy.place.label)}`]),
         ]
 
@@ -4688,8 +4697,12 @@ function OrderPanel({
           {/* WHAT THE ROW CANNOT SAY (the owner's ruling): the row already gives the copies owed,
               so the pane splits them into the ones in the boxes and the ones that are not, the
               same two words the headline uses. Then what was already sold to this buyer. */}
-          <Stat size="sm" value={figures.owed - figures.short} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
-          <Stat size="sm" value={figures.short} label="not in boxes" valueClassName="bn-live-count bn-live-count-start" />
+          {isShippedOnly(group) ? null : (
+            <>
+              <Stat size="sm" value={figures.owed - figures.short} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
+              <Stat size="sm" value={figures.short} label="not in boxes" valueClassName="bn-live-count bn-live-count-start" />
+            </>
+          )}
           <Stat size="sm" value={figures.sold} label="sold" valueClassName="bn-live-count bn-live-count-start" />
         </div>
       </div>

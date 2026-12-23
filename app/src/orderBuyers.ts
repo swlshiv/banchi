@@ -232,8 +232,9 @@ export function lineReason(order: OrderRow, line: ResolvedLine): OrderLineReason
  *  pulled already (`!open`, not `terminal`, nothing owed) has nothing left to walk. An order the
  *  marketplace calls done for its OWN reasons while copies are still owed (`terminal` and
  *  `wanted > recorded`) is the one the owner wants opened back up — `terminal` is `types.ts`'s
- *  own field, off `server/capture_server.py:_order_row`. THE ONE DISCRIMINATOR: the walk, and
- *  every figure and done state of a buyer's panel, read it, never `order.open` alone. */
+ *  own field, off `server/capture_server.py:_order_row`. THE ONE DISCRIMINATOR FOR THE WALK: the
+ *  walk, its picks and its done state read it, never `order.open` alone. What is OWED is counted
+ *  over the open orders only (`openCopiesOwed`). */
 export function ownsAWalkableBody(order: OrderRow): boolean {
   if (order.open) return true
   /* A canceled order owes nothing, whatever its lines still say: the buyer's done line reads "Canceled", never a walk. */
@@ -255,7 +256,7 @@ export function copiesOwedOf(order: OrderRow): number {
   return order.progress.reduce((sum, line) => (line.closed_at == null ? sum + Math.max(0, line.wanted - line.recorded) : sum), 0)
 }
 
-/** THE ONE RULE FOR WHAT IS OWED (D063): the copies the OPEN orders still owe. A shipped order with
+/** THE ONE RULE FOR WHAT IS OWED (D63): the copies the OPEN orders still owe. A shipped order with
  *  unrecorded copies stays walkable and is never counted. The headline, a buyer's figures and Home
  *  all read this. */
 export function openCopiesOwed(orders: readonly OrderRow[]): number {
@@ -271,6 +272,11 @@ export function walkableOf(group: BuyerGroup): OrderRow[] {
  *  ones, so a shipped order never changes what an open buyer is said to need. */
 export function statusOrdersOf(group: BuyerGroup): OrderRow[] {
   return group.open.length > 0 ? group.open : walkableOf(group)
+}
+
+/** A buyer walked only for orders that already shipped: there is no to-pick figure to say (D63). */
+export function isShippedOnly(group: BuyerGroup): boolean {
+  return group.open.length === 0 && walkableOf(group).length > 0
 }
 
 export function statusOf(order: OrderRow, answer: ResolvedOrder | null): Status {
