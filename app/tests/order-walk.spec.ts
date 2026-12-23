@@ -996,7 +996,7 @@ test('a strip press goes to the first unsold copy of the first unpicked take, el
    The feed closes the order (`open: false`), but `ownsAWalkableBody` still walks it while copies
    are owed (`terminal && wanted > recorded`). `recorded` is how many of the four are already sold.
 
-   The pick chip, the order panel and the head each read one of these figures. The walk is drawn
+   The pick chip, the order panel and the head each read one of these figures.
    The chip cases hold a second, open order for the same buyer (another SKU, no copies on hand), so
    the buyer is under Open. A lone shipped buyer is under Done (D063) and stays walkable from there,
    which the panel cases below read. */
@@ -1222,7 +1222,7 @@ async function openLoneShipped(page: Page): Promise<void> {
   await open(page, { plan: shippedPlan(gone, 2, 1), orders: payloadOf([shippedOrder(1)], [shippedResolved(1)]), cards: shippedCards(gone) })
   const row = page.locator('.orders-index-row', { hasText: 'Ada Lovelace' })
   /* The empty title is drawn only once the ledger is read, so the absence below is a loaded view's. */
-  await expect(page.getByText('No buyer in this view'), 'Open, the default filter, shows no buyer').toBeVisible()
+  await expect(page.getByText('Nothing is owed'), 'Open, the default filter, shows no buyer').toBeVisible()
   await expect(row, 'the shipped buyer is not under Open').toHaveCount(0)
   await showDoneOnly(page)
   await expect(row, 'the shipped buyer lists under Done').toHaveCount(1)
