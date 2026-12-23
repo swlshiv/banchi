@@ -3267,7 +3267,7 @@ def _answer_refuses_a_departed_card(checks: Checks) -> None:
         for index in (1, 2, 4):
             answers(
                 checks,
-                lambda: capture_server.do_mark_sold(8, index, {"cid": cid_at(8, index)}),
+                lambda at=index: capture_server.do_mark_sold(8, at, {"cid": cid_at(8, at)}),
                 f"setup: card {index} is sold",
             )
 

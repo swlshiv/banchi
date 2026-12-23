@@ -968,7 +968,7 @@ def _search_uses_the_newest_export(checks: Checks) -> None:
         for index, _run, why in cards:
             found = answers(
                 checks,
-                lambda: capture_server.do_review_catalog(1, index, "Newly Printed"),
+                lambda at=index: capture_server.do_review_catalog(1, at, "Newly Printed"),
                 f"{why} is searched",
             )
             if found is not None:

@@ -34,7 +34,6 @@ from harness.tests import Checks
 from harness.tests.t7 import engine_sweep
 from harness.tests.t7.common import (
     ARTICUNO_SKU,
-    RIFTBOUND_EXPORT,
     identifications_for,
     FIXTURE_EXPORT,
     capture_payload,
