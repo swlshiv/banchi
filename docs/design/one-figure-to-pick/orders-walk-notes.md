@@ -7,7 +7,7 @@ States: `a` (one buyer, part shipped), `a2` (two buyers, one card in two section
 walk list), `cpane` (missing cards with nothing to pick).
 Each state draws today beside new, or today above new. It draws the walk column, and for the missing cards the strip too.
 The column is 300px at 1440 and 268px at 820. The content column is 1140px at 1440 and 724px at 820.
-Every buyer, card and figure is made up. The CSS is the repo's own, inlined. The `PROPOSED` block at its foot is one rule.
+Every buyer, card and figure is made up. The CSS is the repo's own, inlined. The `PROPOSED` block at its foot is two rules.
 A line under the controls reports the row heights, anything clipped, and whether the missing rows add up.
 
 No item here needs an owner grant. The lane brief orders both changes and the correction to the spec.
@@ -37,7 +37,10 @@ No item here needs an owner grant. The lane brief orders both changes and the co
    The head's "on shipped orders" is what is left, so it falls as sales are recorded.
    One case has no held room: an order that ships while a walk is up. Its row takes the line at the next walk the person
    chooses. The head says the new count at once.
-   Gain: no row moves. Loss: a card in two sections has one row that is 18px taller and says nothing. Pick: this.
+   Gain: the share line moves no row. Loss: a card in two sections has one row that is 18px taller and says nothing. Pick: this.
+   One movement is today's and stays: a row with three slot numbers in a narrow column grows from 55px to 69px when it turns
+   "Picked", in the Today column too (`b` at 1440 with `p=1`). The likely cause is that the wider word wraps the slot numbers.
+   The share line does not cause it, and this lane does not fix it.
 4. **Weight.** The pick figure's size and weight, in the second ink. No pill and no icon: a warn pill means a fault
    (`N short`), and nothing here is at fault. Gain: quiet, and it reads as part of the pick. Loss: it does not shout.
 5. **The all-shipped walk.** Rows say the share. The head does not change. At 820 while walking the head is hidden
@@ -69,12 +72,12 @@ No item here needs an owner grant. The lane brief orders both changes and the co
   cards' shares. Then `shippedToPick` cannot count a copy that "to pick" counts.
 - **Read the figure once per plan, and hold the room per walk.** `owedBySku` follows the orders' re-reads and a sale's
   answer replaces `ref.owed`. So take each row's share when the plan is drawn, in the same paint as the rows. Keep the set of
-  SKUs that had a share since the person last changed the walk (the same scope `HoldWalkHeight` reads), and draw the line on
-  their rows, unseen where the share is 0.
-- **A sale must go to an open order first.** `app/src/OrdersWalkPane.tsx` `pickOrderFor` picks the order with the fewest
-  copies left, then the oldest, so it often picks the shipped one. Then he takes the unmarked copy for the parcel, the store
-  records it on the shipped order, the share clears, and he can pack a card too many. Rank open orders before shipped ones,
-  and keep today's order inside each group. Then the rows and the record agree.
+  SKUs that a shipped order has wanted since the person last changed the walk (the same scope `HoldWalkHeight` reads), and
+  draw the line on all their rows, unseen where the share is 0, a short card included.
+- **Found, and not changed by this lane: which order a sale goes to.** `app/src/OrdersWalkPane.tsx` `pickOrderFor` records
+  a sale on the order with the fewest copies left, then the oldest. That is often the shipped one. He can take the copy he
+  means for the parcel, have it recorded on the shipped order, and get a new plan with no share. The copy still to pick then
+  reads as a second one for the parcel. This mockup draws today's rule (`p=2`).
 - **The rules to copy** are `.orders-walk-shipped` and its `.is-held`, a span after `.orders-walk-pick` and `.orders-walk-for`. It spans the row's
   grid without a new named area, so a row with no share keeps today's height.
 - **`plan.shortfall` counts shipped orders.** `pipeline/walkplan.py` `demand` sums every walked key. D63 says a shipped copy is
