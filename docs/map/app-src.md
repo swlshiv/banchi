@@ -84,8 +84,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D301`, `D313`
 - `app/src/OrdersShipStage.tsx` — The SHIP stage of that hub: TCGplayer's Orders -> Export Shipping read into D61's three lanes, with the Pirate Ship import CSV as a download and a way to forget the batch.
   - Decisions: `D61`, `D73`, `D221`, `D218`, `D5`, `D69`, `D94`
-- `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy).
-  - Decisions: `D212`, `D279`, `D304`, `D93`, `D97`, `D218`, `D58`, `D164`, `D313`, `D171`, `D57`, `D263`, `D195`, `D24`, `D301`, `D132`, `D181`, `D193`, `D220`, `D252`, `D260`, `D277`, `D278`, `D296`, `D329`, `D63`
+- `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy). While the same buyers are walked, a re-read keeps the stops and copies and takes only their places and figures (`holdWalk`).
+  - Decisions: `D212`, `D279`, `D304`, `D93`, `D97`, `D218`, `D58`, `D164`, `D313`, `D171`, `D57`, `D263`, `D195`, `D24`, `D301`, `D132`, `D181`, `D193`, `D220`, `D252`, `D260`, `D277`, `D278`, `D296`, `D329`, `D63`, `D172`, `D259`
 - `app/src/PlaceNeighbors.css` — The one-line shape: a flex row that wraps rather than truncates, an arrow between the two names, no key column and no mono — undoing the borrow of `.card-locations-boxname`, whose `10px` uppercase tracked mono once made the only running English in the product a rectangle.
   - Decisions: `D58`, `D260`, `D218`, `D313`, `D31`, `D41`
 - `app/src/PlaceNeighbors.tsx` — D58's neighbors, RANKED rather than joined, as ONE LINE.
@@ -363,5 +363,5 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D207`, `D16`
 - `app/src/useSearch.ts` — GET /search behind a debounce, with an out-of-order guard so a slow early answer cannot overwrite a fast later one; and `useQueryFilter`, a list the browser holds narrowed by the one matcher in `kit/match.ts`.
   - Decisions: `D13`, `D5`
-- `app/src/writeLine.ts` — The page's write line: one line per screen, at module level, that sends a screen's writes in the order they were pressed and one at a time. `queueWrite` takes a write and returns a job; `isQueued` and `cancel` act on a write still waiting; `writeOut` names the write now out; `writesInLine` counts the unanswered; `sayQueued` is the words beside a press that waits. The Orders walk, Inventory and Review each hold a line.
+- `app/src/writeLine.ts` — The page's write line: one line per screen, at module level, that sends a screen's writes in the order they were pressed and one at a time. `queueWrite` takes a write and returns a job; `isQueued` and `cancel` act on a write still waiting; `writeOut` names the write now out; `writesInLine` counts the unanswered; `writesAnswered` counts the answered; `lineDrained` settles when a line is empty; `sayQueued` is the words beside a press that waits. The Orders walk, Inventory and Review each hold a line.
   - Decisions: `D329`

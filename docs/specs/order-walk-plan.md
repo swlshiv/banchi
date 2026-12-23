@@ -284,15 +284,24 @@ below hold for the walk in that screen.
 `app/src/OrdersWalkPane.tsx:useOrderWalk` fetches `POST /orders/walk-plan` again when the key set
 changes. A press that leaves the key set unchanged fetches it only after a failed read: Try Again,
 or a buyer already walked pressed again. On a return (window focus, or the tab becoming visible) it fetches
-once more, after a 300 ms debounce and silently. That read keeps any figure a write answered since
-the read was issued (`keepNewerOwed`). A write's answer sets its own order's `owed` (`applyOwed`),
-and nothing else on the plan moves. A plan is drawn and sold from only for the key set it was read
-for. While a read is out, the old plan stands dimmed. A read that fails for a new key set leaves no
+once more, after a 300 ms debounce and silently. A write's answer sets its own order's `owed`
+(`applyOwed`) and the refreshed places, and nothing else on the plan moves. A plan is drawn and sold
+from only for the key set it was read for. While a read is out, the old plan stands dimmed. A read that fails for a new key set leaves no
 plan: the card panel says so and offers Try Again. A failed read for the same key set keeps its plan.
 The screen's re-reads after a write (`useRereadOnWrite` in
 `app/src/Orders.tsx`, whatever the write's outcome) re-read the orders and the store, not the plan. An
 answer for any other key set is dropped, whenever it lands. There is no `Re-plan` control. A new order that arrives is not in the walked set, so it does not touch the
-walk. A copy that goes while the walk is open marks its own row and moves nothing around it (D313).
+walk.
+
+**A read for the same key set does not choose again** (`holdWalk`). The walk keeps its stops, its
+copies and their order. It takes each card's place from the answer, matched by card id (D172), and
+the `owed` and listing figures. A sold copy lowers what its take still wants. A sale taken back on
+another screen raises it, and that copy is offered again. A card the walk never listed joins its
+take as a spare. The walk takes the answer as a new plan only when the held copies cannot cover what
+is owed, or a card is owed that it does not hold. A read that a write overtook changes nothing here,
+and is asked once more when the write line is empty.
+
+A copy that goes while the walk is open marks its own row and moves nothing around it (D313).
 The stop stays in the list even when every row in it has gone, because removing it would move the
 rest. A toast is the ceiling of the interruption. `CopyAlreadyPulled` has the same shape: the row
 that lost marks itself.
@@ -300,8 +309,9 @@ that lost marks itself.
 **The freeze is about RANKING, never about where a card sits.**
 
 - **Held while the walked set stays the same:** which places the walk visits and which cards it
-  asks for. Also the order of the stops, the rows and the copies. A pull re-solves nothing. This is
-  D181 and D313 applied to the walk.
+  asks for. Also the order of the stops, the rows and the copies. Neither a pull nor a return
+  re-solves anything, while the held copies cover what is owed. This is D181 and D313 applied to the
+  walk.
 - **Refreshed on every pull, for the rows still ahead in the box that changed:** the card's
   neighbors, its own number and its position bar. These are not the plan. They describe a card that
   is still the same card at the same place in the list, said correctly, not stale.
@@ -315,8 +325,17 @@ one query.
 `POST /orders/pull` takes `refresh` and answers `refreshed`, in both directions. `refresh` is a list
 of `{box, index}` that the caller still draws and is not pulling. It carries no `capture_id`, because
 nothing is aimed at. `refreshed` is one post-write `Place` per position whose box the press touched.
-`refresh` has no length limit, so it never refuses a sale or its undo. A position in any other box is skipped. `places` stays the pre-write receipt. `useOrderWalk` keeps a
-`facts` map and folds `refreshed` into it. A row that has gone blanks its own neighbor line.
+`refresh` has no length limit, so it never refuses a sale or its undo. A position in any other box is skipped. `places` stays the pre-write receipt. `useOrderWalk` puts
+`refreshed` onto the held plan's own copies, so each copy has one place, and the list, the section
+title, the pane and the buttons all read it. An undo also asks about the card that is coming back. A
+row that has gone blanks its own neighbor line.
+
+**A copy that is no longer there prints no card number**, because that number is now the next card's.
+Its row reads `Card —` and names no number on its button. The list prints the numbers of the copies
+still there, or `—`. The list's slot keeps the room of what it first drew. The section title counts
+from a copy still there, and says no count where the section has none. A copy sold on another screen
+keeps its row, reads Sold, and offers no press. Start Walk stands on the first stop. A tick and a
+re-read keep the place.
 
 Nothing here may move anything on screen (D313). A refreshed fact changes the text inside a row that
 is already there, at a height already reserved. A row that grows or shrinks on another row's press is
@@ -399,8 +418,9 @@ opening any sheet (section 18, "The missing cards").
   that cost does not fit this formulation.
 - **Fewer sections is not always less work.** A section with 70 cards costs the same as one with 33. That
   is the price of the flat-cost ruling. A second cost function would address it first.
-- **The plan does not refresh mid-set.** Ranking is held while the walked set stays the same. The remedy
-  for a drifted plan is to change the walked set, which re-solves it. Every pull is already banked.
+- **The plan does not refresh mid-set.** Ranking is held while the walked set stays the same, and the
+  held copies cover what is owed. The remedy for a drifted plan is to change the walked set, which
+  re-solves it. Every pull is already banked.
 - **A second operator is worse off than today.** D212 named this. Two hands that pull at once learn of a
   conflict only at `CopyAlreadyPulled`. This design does not address two hands.
 - **The minimization is invisible when it does nothing.** At full walkable scale it selects every candidate
@@ -419,7 +439,8 @@ opening any sheet (section 18, "The missing cards").
   the same one.
 - **A copy going mid-walk turns out to be common.** The absence of a `Re-plan` control rests on the owner's
   estimate that it does not happen. A count of `gone, skip` rows over real walks would settle it. If it is
-  not near zero, the control comes back as a press. An automatic recompute stays refused.
+  not near zero, the control comes back as a press. An automatic recompute stays refused while the held
+  copies cover what is owed.
 - **Sections stop fragmenting.** The objective assumes sections are finer than boxes. A store that stops
   sectioning makes the cost function equal to counting boxes.
 
@@ -645,8 +666,8 @@ Inventory never has to: what does this buyer get.
   `.orders-walk-tools` reads "Fold N sections", or "Open N sections" while any section is folded. It sets every section at
   once. A press on a section header toggles that one. Folded, every header shows at once.
 - **The walk re-reads once on return.** When the window regains focus or the tab becomes visible, `useOrderWalk` asks
-  `walkPlan` again. Both events make one debounced read. It is silent, keeps the held plan when the answer is the same,
-  and never polls.
+  `walkPlan` again. Both events make one debounced read. It is silent, keeps the held stops and copies and takes their
+  places from the answer (section 8), and never polls.
 - **The pane** is `CardPane`. `CardLocations` is its `detail`, so the photograph sits beside the copies. Mark sold stays the
   small per-copy icon press, with the tick on a picked card. No large primary press is added.
 - **The spares fold again.** The pane draws the copies at the stop. A quiet "N more elsewhere" press under them opens the

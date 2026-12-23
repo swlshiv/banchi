@@ -942,7 +942,7 @@ function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string
 }
 
 /** Would the screen draw these two differently? */
-const heldSig = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.gone], [...held.waived]])
+const drawnAs = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.gone], [...held.waived]])
 
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
@@ -1059,7 +1059,7 @@ export function useOrderWalk({
       }
       if (back.length > 0) commitReceipts(standing)
       /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
-      if (!same || heldSig(next) !== heldSig(held)) {
+      if (!same || drawnAs(next) !== drawnAs(held)) {
         planNow.current = { sig, ...next }
         setRead(planNow.current)
       }
