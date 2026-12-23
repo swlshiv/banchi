@@ -1125,8 +1125,8 @@ def case_a_reshoot_is_excused_by_a_recorded_digest_and_never_by_the_fact() -> No
         "layout_token": Store().read().inventory.layout_token(2),
     })
     code, lines = audit()
-    check(code == 0 and any("excused 1" in line for line in lines)
-          and not any("MISMATCH (" in line for line in lines),
+    check(code == 0 and not any("MISMATCH (" in line for line in lines)
+          and any(line.split()[:1] == ["2/1"] and "re-shot" in line for line in lines),
           "a re-shot card that was then moved is still excused by its recorded digest"
           f" (exit {code}: {[line.strip() for line in lines if 'MISMATCH' in line or 'named ' in line]})")
 

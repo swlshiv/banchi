@@ -517,7 +517,7 @@ def main() -> int:
        "condition on the card says", got)
     got = offered(abra, claimed="holo")
     ok(got == ["803"], "a claimed finish offers that finish's listable row only", got)
-    got = offered(abra, condition=None)
+    got = offered(abra)
     ok(got == ["802", "803", "804"],
        "an unknown finish offers one listable row per finish, never a played one", got)
     by_number = [

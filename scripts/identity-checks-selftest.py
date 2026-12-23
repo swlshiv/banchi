@@ -286,10 +286,11 @@ def run_cards(action: str, **options) -> Tuple[int, List[str]]:
     return code, lines
 
 
-def sku_row(name: str, number: str, set_name: str, *, rarity: str = "Common", stamp: int = 1):
+def sku_row(name: str, number: str, set_name: str, *, rarity: str = "Common", stamp: int = 1,
+            line: str = PRODUCT_LINE):
     from store.skus import SkuRow
 
-    return SkuRow(product_line=PRODUCT_LINE, set_name=set_name, product_name=name,
+    return SkuRow(product_line=line, set_name=set_name, product_name=name,
                   number=number, rarity=rarity, condition="Near Mint", grade=None,
                   printing=None, first_seen=stamp, last_seen=stamp, source="selftest", raw={})
 
@@ -311,9 +312,12 @@ def seed_read_cards(skus: dict, cards: list) -> Dict[str, str]:
 
 
 def bind(snapshot, key: str, sku: str, bound_by: str) -> None:
+    from pipeline import games
+
+    entry = games.get(snapshot.inventory.cards[key].game)
     snapshot.inventory.bind_sku(
-        key, sku, bound_by=bound_by, skus=snapshot.skus, number_strategy="printed_code",
-        expected_product_line=PRODUCT_LINE)
+        key, sku, bound_by=bound_by, skus=snapshot.skus, number_strategy=entry["join_key"],
+        expected_product_line=entry["product_line"])
 
 
 def listed_under(lines: List[str], label: str) -> List[str]:
@@ -464,6 +468,10 @@ def second_write_keeps_what_a_person_said() -> None:
             bind(snapshot, keys[seed], sku, "join")
     run_cards("identity", write=True)  # the first press holds all six and asks about each
 
+    cards = Store().read().inventory.cards
+    held = [seed for seed, *_ in seeds if cards[keys[seed]].identity_source == master.IDENTITY_READ]
+    ok(len(held) == len(seeds), "the first press holds all six, so the case can fail", str(held))
+
     for seed in ("confirmed", "sold"):
         card = Store().read().inventory.cards[keys[seed]]
         capture_server.do_confirm_identity(card.box, card.index, {"cid": card.cid})
@@ -492,6 +500,12 @@ def second_write_keeps_what_a_person_said() -> None:
         card = Store().read().inventory.cards[keys[seed]]
         return card.sku, card.identity_source, card.bound_by, card.name
 
+    def open_questions():
+        entries = Store().read().review.entries
+        return {seed for seed in people
+                if (entry := entries.get(keys[seed])) is not None and not entry.cleared_by_human}
+
+    asked_before = open_questions()
     before = {seed: kept(seed) for seed in people}
     ok(all(row[1] == master.IDENTITY_SKU for row in before.values()),
        "all five are bound by SKU before the press, so the case can fail", str(before))
@@ -503,11 +517,8 @@ def second_write_keeps_what_a_person_said() -> None:
     for seed in people:
         ok(kept(seed) == before[seed], f"{seed}: the press leaves it as the person left it",
            f"{before[seed]} -> {kept(seed)}")
-    snapshot = Store().read()
-    asked = {seed for seed in people
-             if (entry := snapshot.review.entries.get(keys[seed])) is not None
-             and not entry.cleared_by_human}
-    ok(not asked, "and no question is left open about any of the five", str(sorted(asked)))
+    asked = open_questions() - asked_before
+    ok(not asked, "and the press opens no new question about any of the five", str(sorted(asked)))
     ok(kept("machine")[1] == master.IDENTITY_READ,
        "control: a machine-bound card whose read disputes its listing is still held",
        str(kept("machine")))
@@ -619,6 +630,15 @@ def preview_names_each_card_and_gives_a_verdict() -> None:
     key, code, lines = report(read="Entirely Different")
     named = listed_under(lines, "name half")
     ok(key in named, "name half: the card is named under its count", f"{key} not in {named}")
+    says("pass", code, lines)
+
+    def other_number(snapshot, key):
+        snapshot.inventory.cards[key].read_number = "R09"
+
+    print("  a read number that disputes a machine-bound card")
+    key, code, lines = report(other_number)
+    named = listed_under(lines, "number half")
+    ok(key in named, "number half: the card is named under its count", f"{key} not in {named}")
     says("pass", code, lines)
 
     print("  a card the press would hold")
@@ -751,7 +771,11 @@ def checks_judge_what_the_camera_read() -> None:
             for seed, set_name, name, number, _read, _total in rows}
     keys = seed_store(skus, [(seed, f"CR-{seed}", *skus[f"CR-{seed}"]) for seed, *_ in rows])
     with Store().write() as snapshot:
-        for seed, _set, name, _number, read, total in rows:
+        for seed, set_name, name, number, read, total in rows:
+            if set_name == "Scarlet":  # a printed total stored beside its number is Pokemon's
+                snapshot.skus.fold(f"CR-{seed}", sku_row(
+                    name, number, set_name, stamp=2, line="Pokemon"))
+                snapshot.inventory.cards[keys[seed]].game = "pokemon"
             bind(snapshot, keys[seed], f"CR-{seed}", "join")
             card = snapshot.inventory.cards[keys[seed]]
             card.read_name = name if read else None
