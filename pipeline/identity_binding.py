@@ -12,8 +12,13 @@ classifier out is what lets the replay prove the press's OWN logic rather than a
 of it — the replay imports this module and calls the identical `classify_card`/`plan` the
 press calls.
 
-THE SEVEN CLASSES, §7.2's OWN TABLE, TESTED IN THIS ORDER:
+THE CLASSES, §7.2's OWN TABLE, TESTED IN THIS ORDER:
 
+    game_mismatch  the card's game claims another product line than its SKU's row.
+          `bind_sku` would refuse it, so it is named and left as it is.
+    settled  bound by SKU, and `bound_by` says a person or an earlier press chose it
+          (`APPROVED_BOUND_BY`). Stays. Never held, and never read from the history lines,
+          which name a position that the card may have left.
     T3    a human act (an `answered` or `sku_corrected` event, after the card's own
           `captured_at`) chose the card's current SKU. Derives (owner's ruling 2, §12).
     T5    the read name disputes the SKU's row, or is blank, and no human act governs.
@@ -29,9 +34,11 @@ THE SEVEN CLASSES, §7.2's OWN TABLE, TESTED IN THIS ORDER:
 
 A CARD WHOSE SKU IS NOT IN THE TABLE (§3.2's escape hatch) is `SKU_UNKNOWN`, reported and
 left exactly as it is — `bind_sku` would refuse it, so this module never proposes it.
+`SKU_UNKNOWN` is tested before `game_mismatch`, because the mismatch test reads the row.
 
 `derives(cls)` and `held(cls)` are the two predicates every caller needs; a class is never
-both.
+both. `drifted(card, row)` is the third: a card bound by SKU whose identity no longer equals
+its row is derived again and keeps who bound it.
 """
 
 from __future__ import annotations
@@ -44,7 +51,7 @@ from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Sequence, Set, 
 from pipeline import games as games_module
 from pipeline import tcgcsv
 from pipeline.join import _name_compare_key, name_disputes, number_index_key
-from store.master import IDENTITY_SKU, Card
+from store.master import IDENTITY_READ, IDENTITY_SKU, Card
 
 if TYPE_CHECKING:
     # `held_review_entry`'s own return type only — its BODY imports `QueueEntry` locally
@@ -62,6 +69,7 @@ from store.skus import SkuRow, _parse_sku
 
 # ------------------------------------------------------------------------------ the classes
 
+SETTLED = "settled"
 T3 = "T3"
 T5 = "T5"
 T4S = "T4s"
@@ -70,8 +78,9 @@ T1 = "T1"
 T2 = "T2"
 T6 = "T6"
 SKU_UNKNOWN = "sku_unknown"
+GAME_MISMATCH = "game_mismatch"
 
-CLASSES = (T3, T5, T4S, T4U, T1, T2, T6, SKU_UNKNOWN)
+CLASSES = (SETTLED, T3, T5, T4S, T4U, T1, T2, T6, SKU_UNKNOWN, GAME_MISMATCH)
 DERIVING_CLASSES = (T1, T2, T3, T4U)
 HELD_CLASSES = (T4S, T5)
 
@@ -89,6 +98,15 @@ def derives(cls: str) -> bool:
 
 def held(cls: str) -> bool:
     return cls in HELD_CLASSES
+
+
+def game_mismatch(game: str, row: SkuRow) -> Optional[str]:
+    """Why `bind_sku` would refuse a card of `game` on `row` for its product line, or `None`.
+    A game with no product line makes no claim."""
+    expected = games_module.get(game).get("product_line")
+    if not expected or row.product_line == expected:
+        return None
+    return f"a {row.product_line!r} SKU, and this card's game claims {expected!r}"
 
 
 # --------------------------------------------------------------------- number agreement (§6)
@@ -166,6 +184,12 @@ def name_fold_matches(read_name: Optional[str], row_product_name: str) -> bool:
 # ------------------------------------------------------------- product ambiguity (D162, T4s/T4u)
 
 
+def _product(row: SkuRow) -> Tuple[str, str, str]:
+    """What makes two SKU rows one product inside a product line. The name is part of it: a
+    set and number can carry two products, such as a store-exclusive twin."""
+    return (row.set_name, row.product_name, row.number)
+
+
 def distinct_products_by_line(skus: Mapping[str, SkuRow]) -> Dict[str, List[SkuRow]]:
     """One representative `SkuRow` per (set, name, number) — a "product" in §3.2's own
     words, the `sku_products` view's grouping — bucketed by `product_line`. Built once per
@@ -174,12 +198,22 @@ def distinct_products_by_line(skus: Mapping[str, SkuRow]) -> Dict[str, List[SkuR
     seen: Dict[str, Set[Tuple[str, str, str]]] = {}
     out: Dict[str, List[SkuRow]] = {}
     for row in skus.values():
-        product = (row.set_name, row.product_name, row.number)
+        product = _product(row)
         line_seen = seen.setdefault(row.product_line, set())
         if product in line_seen:
             continue
         line_seen.add(product)
         out.setdefault(row.product_line, []).append(row)
+    return out
+
+
+def rows_by_product(skus: Mapping[str, SkuRow]) -> Dict[Tuple[str, str, str, str], List[SkuRow]]:
+    """Every SKU row of each product, keyed (line, set, name, number) — what a review choice
+    is picked from, and what the rarity audit compares. `distinct_products_by_line` stays one
+    row per product, because `matching_products` counts its rows."""
+    out: Dict[Tuple[str, str, str, str], List[SkuRow]] = {}
+    for row in skus.values():
+        out.setdefault((row.product_line, *_product(row)), []).append(row)
     return out
 
 
@@ -270,6 +304,15 @@ def backfill_read(
     return name, number, printed_total
 
 
+def stored_read(card: Card) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    return card.read_name, card.read_number, card.read_printed_total
+
+
+def has_stored_read(card: Card) -> bool:
+    """Whether the card carries any part of a reading. A blank name is a reading."""
+    return any(value is not None for value in stored_read(card))
+
+
 # ------------------------------------------------------------------------------ classification
 
 
@@ -277,7 +320,8 @@ def backfill_read(
 class Classification:
     """One card's class, and the identity it would carry after the migration.
 
-    `new_name`/`new_number`/`new_printed_total` are set only when `derives(cls)` — the
+    `new_name`/`new_number`/`new_printed_total` are set only when `derives(cls)` or
+    `cls == SETTLED` — the
     composed identity `bind_sku` would write, computed the SAME way `bind_sku` composes it
     (`store/numbers.strip_name_suffix`, `store/numbers.catalog_number_fields`) so a preview
     can never predict something the press would not actually write.
@@ -300,18 +344,27 @@ def classify_card(
     read_printed_total: Optional[str],
     human_sku: Optional[str],
     products_by_line: Mapping[str, Sequence[SkuRow]],
+    identity_source: Optional[str] = None,
+    bound_by: Optional[str] = None,
 ) -> Classification:
     """§7.2's ladder, tested in the table's own order."""
     if not sku:
         return Classification(cls=T6, row=None)
     if row is None:
         return Classification(cls=SKU_UNKNOWN, row=None)
+    if game_mismatch(game, row):
+        return Classification(cls=GAME_MISMATCH, row=row)
 
     strategy = games_module.get(game)["join_key"]
 
     def derived_identity() -> Tuple[str, Optional[str], Optional[str]]:
         number, printed_total = catalog_number_fields(strategy, row.number)
         return strip_name_suffix(row.product_name), number, printed_total
+
+    if identity_source == IDENTITY_SKU and bound_by in APPROVED_BOUND_BY:
+        name, number, printed_total = derived_identity()
+        return Classification(cls=SETTLED, row=row, new_name=name, new_number=number,
+                               new_printed_total=printed_total)
 
     if human_sku is not None and human_sku == sku:
         name, number, printed_total = derived_identity()
@@ -431,6 +484,8 @@ class CardPlan:
     old_name: Optional[str]
     old_number: Optional[str]
     old_printed_total: Optional[str]
+    identity_source: Optional[str] = None
+    bound_by: Optional[str] = None
 
     @property
     def cls(self) -> str:
@@ -449,8 +504,11 @@ class CardPlan:
         number moves entirely — §7.2's own table says 177 of 612 T3 cards move (30 name, 139
         number, 8 both), which combined with T4u's 70 gives 247, not this property's old
         217.
+
+        A card already bound moves only when the press changes what it draws: its row's facts
+        changed since the bind. That holds in every class the press rewrites, `settled` too.
         """
-        if not derives(self.cls):
+        if not (derives(self.cls) or self.cls == SETTLED):
             return False
         row = self.classification.row
         if row is None:
@@ -460,6 +518,12 @@ class CardPlan:
         number_moves = not number_agrees(
             strategy, self.read_number, self.read_printed_total, row.number,
         )
+        if self.identity_source == IDENTITY_SKU:
+            new = self.classification
+            name_moves = name_moves and self.old_name != new.new_name
+            number_moves = number_moves and (self.old_number, self.old_printed_total) != (
+                new.new_number, new.new_printed_total,
+            )
         return name_moves or number_moves
 
 
@@ -517,6 +581,22 @@ def _candidate_dict(row: SkuRow, found_by: Optional[str]) -> Dict[str, object]:
     return entry
 
 
+def _listable_rows(rows: Sequence[SkuRow], game: str, claimed, detected) -> List[SkuRow]:
+    """The rows of one product that an answer can take: the game's Near Mint finishes, or
+    `Unopened`. The claimed or camera-read finish narrows them, by `pipeline/variant.resolve`'s
+    own precedence. A product not stocked in that finish keeps every listable row. The card's
+    own `condition` is not read: on a held card it came from the disputed listing."""
+    by_finish = games_module.get(game)["condition_by_finish"]
+    listable = set(by_finish.values()) | {tcgcsv.SEALED_CONDITION}
+    open_rows = [r for r in rows if r.condition in listable]
+    claim = (claimed,) if isinstance(claimed, str) else tuple(claimed or ())
+    claim = tuple(f for f in claim if f in by_finish)
+    read_stands = detected in by_finish and (not claim or detected in claim)
+    finishes = (detected,) if read_stands else claim
+    wanted = {by_finish[f] for f in finishes}
+    return [r for r in open_rows if r.condition in wanted] or open_rows
+
+
 def held_review_candidates(
     row: SkuRow,
     game: str,
@@ -524,36 +604,49 @@ def held_review_candidates(
     read_number: Optional[str],
     read_printed_total: Optional[str],
     products_by_line: Mapping[str, Sequence[SkuRow]],
+    product_rows: Optional[Mapping[Tuple[str, str, str, str], Sequence[SkuRow]]] = None,
+    *,
+    claimed=None,
+    detected: Optional[str] = None,
 ) -> List[Dict[str, object]]:
     """§7.3's third thing a held-and-identified card's review entry carries: "the SKU's own
     row, and D253's two candidate sets — the rows the read name finds and the rows the read
     number finds". One list, `found_by` tagging which test found each product first —
-    `listing` for the card's own bound row (ahead of the other two, so it is never shown
+    `listing` for the card's own product (ahead of the other two, so it is never shown
     twice under a different tag), `name`, then `number`. A product already tagged keeps its
     first tag, `cli/resolve.py:_candidate_rows`'s own "found_by... only where that question
-    has two answers" restated over three rather than two.
+    has two answers" restated over three rather than two. Each product is offered as its
+    listable rows (`_listable_rows`), one per finish where the finish is unknown. The bound
+    row is always a choice when it is listable, whatever the finish, because choosing it says
+    the listing is right.
     """
     line = row.product_line
-    tagged: Dict[Tuple[str, str], str] = {(row.set_name, row.number): "listing"}
-    ordered: List[SkuRow] = [row]
+
+    def choices(product_row: SkuRow) -> List[SkuRow]:
+        rows = (product_rows or {}).get((line, *_product(product_row)), [product_row])
+        return _listable_rows(rows, game, claimed, detected)
+
+    tagged: Dict[Tuple[str, str, str], str] = {_product(row): "listing"}
+    ordered: List[SkuRow] = [row] if _listable_rows([row], game, None, None) else []
+    ordered += [r for r in choices(row) if r not in ordered]
     for candidate in products_by_line.get(line, ()):
-        product = (candidate.set_name, candidate.number)
+        product = _product(candidate)
         if product in tagged:
             continue
         if not name_disputes(read_name, [_row_dict(candidate)]):
             tagged[product] = "name"
-            ordered.append(candidate)
+            ordered.extend(choices(candidate))
     strategy = games_module.get(game)["join_key"]
     read_key = _read_number_key(strategy, read_number, read_printed_total)
     if read_key is not None:
         for candidate in products_by_line.get(line, ()):
-            product = (candidate.set_name, candidate.number)
+            product = _product(candidate)
             if product in tagged:
                 continue
             if number_index_key(candidate.number) == read_key:
                 tagged[product] = "number"
-                ordered.append(candidate)
-    return [_candidate_dict(r, tagged[(r.set_name, r.number)]) for r in ordered]
+                ordered.extend(choices(candidate))
+    return [_candidate_dict(r, tagged[_product(r)]) for r in ordered]
 
 
 def held_review_entry(card: Card, row: SkuRow, plan: "MigrationPlan") -> "QueueEntry":
@@ -575,7 +668,8 @@ def held_review_entry(card: Card, row: SkuRow, plan: "MigrationPlan") -> "QueueE
     position = Position(box=card.box, index=card.index)
     candidates = held_review_candidates(
         row, card.game or games_module.DEFAULT_GAME, card.read_name, card.read_number,
-        card.read_printed_total, plan.products_by_line,
+        card.read_printed_total, plan.products_by_line, plan.rows_by_product,
+        claimed=card.metadata_finish, detected=card.detected_finish,
     )
     return QueueEntry(
         position=card.key,
@@ -617,48 +711,67 @@ APPROVED_BOUND_BY = ("answer", "group_answer", "correction", "confirm", "migrati
 class AuditFindings:
     """§4.3 point 2 and §5.5, the merged report's own two halves.
 
-    `identity_drift`/`sku_not_in_table`/`rarity_disagreement` are §4.3's three audit
-    failures. `name_half`/`number_half` are D242's replacement (§5.5): every
+    `identity_drift`/`sku_not_in_table`/`rarity_disagreement`/`game_mismatches` are §4.3's
+    audit failures. `name_half`/`number_half` are D242's replacement (§5.5): every
     SKU-bound card, `bound_by` not in `APPROVED_BOUND_BY`, whose READ still disputes the row it is bound to — a
     property that can change after the bind, when a newer export changes the row's own
     facts (§3.2's `sku_facts_changed`)."""
 
     identity_drift: List[Tuple[str, str]] = field(default_factory=list)
     sku_not_in_table: List[Tuple[str, str]] = field(default_factory=list)
-    rarity_disagreement: List[Tuple[Tuple[str, str, str], List[str]]] = field(
+    rarity_disagreement: List[Tuple[Tuple[str, str, str, str], List[str]]] = field(
         default_factory=list
     )
+    game_mismatches: List[Tuple[str, str]] = field(default_factory=list)  # (key, why)
+    compared: int = 0  # cards whose identity was checked against their SKU row
     name_half: List[str] = field(default_factory=list)
     number_half: List[str] = field(default_factory=list)
+    held_on_read: List[Tuple[str, str]] = field(default_factory=list)
+
+
+def drifted(card: Card, row: SkuRow) -> bool:
+    """§4.3's first failure: the identity fields of a card bound to `row` do not equal it."""
+    strategy = games_module.get(card.game or games_module.DEFAULT_GAME)["join_key"]
+    number, printed_total = catalog_number_fields(strategy, row.number)
+    expected = (
+        strip_name_suffix(row.product_name), number, printed_total, row.rarity,
+        row.set_name, row.condition,
+    )
+    actual = (
+        card.name, card.number, card.printed_total, card.rarity, card.set_name,
+        card.condition,
+    )
+    return expected != actual
 
 
 def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str]) -> AuditFindings:
-    """§4.3's three checks, over the CURRENT store (whatever bindings already exist —
+    """§4.3's checks, over the CURRENT store (whatever bindings already exist —
     zero, on a store lane 2 has not yet written to)."""
     identity_drift: List[Tuple[str, str]] = []
     sku_not_in_table: List[Tuple[str, str]] = []
     name_half: List[str] = []
     number_half: List[str] = []
+    held_on_read: List[Tuple[str, str]] = []
+    mismatched: List[Tuple[str, str]] = []
+    compared = 0
     for card in cards:
         if not card.sku:
             continue
+        # §4.3 point 3, the residue: a card with a SKU that draws its read.
+        if card.identity_source == IDENTITY_READ:
+            held_on_read.append((card.key, str(card.sku)))
         row = skus.get(str(card.sku))
         if row is None:
             sku_not_in_table.append((card.key, str(card.sku)))
             continue
+        why = game_mismatch(card.game or games_module.DEFAULT_GAME, row)
+        if why:
+            mismatched.append((card.key, f"SKU {card.sku} is {why}"))
         if getattr(card, "identity_source", None) != IDENTITY_SKU:
             continue
         strategy = games_module.get(card.game or games_module.DEFAULT_GAME)["join_key"]
-        number, printed_total = catalog_number_fields(strategy, row.number)
-        expected = (
-            strip_name_suffix(row.product_name), number, printed_total, row.rarity,
-            row.set_name, row.condition,
-        )
-        actual = (
-            card.name, card.number, card.printed_total, card.rarity, card.set_name,
-            card.condition,
-        )
-        if expected != actual:
+        compared += 1
+        if drifted(card, row):
             identity_drift.append((card.key, str(card.sku)))
         if card.bound_by in APPROVED_BOUND_BY:
             continue
@@ -670,21 +783,20 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
         if sku not in skus:
             sku_not_in_table.append(("listings", sku))
 
-    products: Dict[Tuple[str, str, str], Set[str]] = {}
-    for row in skus.values():
-        product = (row.product_line, row.set_name, row.product_name)
-        products.setdefault(product, set()).add(row.rarity)
-    rarity_disagreement = [
-        (product, sorted(rarities))
-        for product, rarities in products.items()
-        if len(rarities) > 1
-    ]
+    rarity_disagreement = []
+    for product, rows in rows_by_product(skus).items():
+        rarities = sorted({row.rarity for row in rows})
+        if len(rarities) > 1:
+            rarity_disagreement.append((product, rarities))
     return AuditFindings(
         identity_drift=identity_drift,
         sku_not_in_table=sku_not_in_table,
         rarity_disagreement=rarity_disagreement,
         name_half=name_half,
         number_half=number_half,
+        held_on_read=held_on_read,
+        game_mismatches=mismatched,
+        compared=compared,
     )
 
 
@@ -703,6 +815,7 @@ class MigrationPlan:
 
     plans: List[CardPlan]
     products_by_line: Dict[str, List[SkuRow]]
+    rows_by_product: Dict[Tuple[str, str, str, str], List[SkuRow]]
 
     @property
     def counts(self) -> Dict[str, int]:
@@ -727,19 +840,29 @@ def plan_migration(
         key = card.key
         game = card.game or games_module.DEFAULT_GAME
         row = skus.get(str(card.sku)) if card.sku else None
-        read_name, read_number, read_printed_total = backfill_read(
-            card.cid, identifications_by_digest, card.name, card.number, card.printed_total,
-        )
+        # A STORED READING STAYS. The identification under the `cid` can be the first
+        # photograph's, and the identity fields of a bound card are the listing's.
+        if has_stored_read(card):
+            read_name, read_number, read_printed_total = stored_read(card)
+        else:
+            read_name, read_number, read_printed_total = backfill_read(
+                card.cid, identifications_by_digest, card.name, card.number,
+                card.printed_total,
+            )
         human_sku = newest_human_sku(events_by_key.get(key, ()), key, card.captured_at)
         classification = classify_card(
             sku=card.sku, game=game, row=row, read_name=read_name, read_number=read_number,
             read_printed_total=read_printed_total, human_sku=human_sku,
-            products_by_line=products_by_line,
+            products_by_line=products_by_line, identity_source=card.identity_source,
+            bound_by=card.bound_by,
         )
         plans.append(CardPlan(
             key=key, sku=card.sku, game=game, state=card.state, cid=card.cid,
             classification=classification, read_name=read_name, read_number=read_number,
             read_printed_total=read_printed_total, old_name=card.name, old_number=card.number,
-            old_printed_total=card.printed_total,
+            old_printed_total=card.printed_total, identity_source=card.identity_source,
+            bound_by=card.bound_by,
         ))
-    return MigrationPlan(plans=plans, products_by_line=products_by_line)
+    return MigrationPlan(
+        plans=plans, products_by_line=products_by_line, rows_by_product=rows_by_product(skus),
+    )
