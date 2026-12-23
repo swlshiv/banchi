@@ -24,12 +24,13 @@ import envfile
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, List, Tuple
 from unittest import mock
 from harness.tests import Checks
 from cli import cmd_emit, cmd_reconcile, runs
 from identify import cost
-from pipeline import corpus, join, merge, pricing, selection, tcgcsv
+from pipeline import corpus, join, livecheck, merge, pricing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import files, master
 # `readings` above is already `pipeline.readings` — the walk. This is the store-side
@@ -5377,6 +5378,118 @@ def check_prices_from_today_names_another_refresh(checks: Checks) -> None:
         )
 
 
+def check_live_reconcile_over_listed_is_never_agreed(checks: Checks) -> None:
+    """A CARD WITH MORE COPIES FOR SALE THAN ON HAND IS NEVER "agreed" (an oversell in waiting).
+
+    `pushed` is cumulative and already holds the sold copies, so `live > pushed + sold` misses a
+    SKU listed above its shelf. A SKU this pipeline never sent stays where it was.
+    """
+    checks.note("")
+    checks.note("LIVE RECONCILE — more for sale than on hand is named")
+    shapes = {
+        # sku: (live, pushed, sold, on hand, stored live)
+        "9000001": (14, 16, 16, 8, 0),
+        "9000002": (2, 2, 2, 0, 0),
+        "9000003": (2, 4, 2, 2, 2),  # as many for sale as on hand
+        "9000004": (5, 0, 0, 0, 5),  # never sent from here
+    }
+    report = livecheck.compare(
+        [{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: str(s[0])} for sku, s in shapes.items()],
+        {sku: SimpleNamespace(pushed=s[1], staged=0, live=s[4]) for sku, s in shapes.items()},
+        {sku: s[2] for sku, s in shapes.items()},
+        {sku: s[3] for sku, s in shapes.items()},
+    )
+    agreed = sorted(row.sku for row in report.agreed)
+    checks.equal(
+        [sku for sku in agreed if sku in ("9000001", "9000002")],
+        [],
+        "LISTED ABOVE THE SHELF IS NOT AGREED: 14 for sale with 8 on hand, and 2 with none",
+    )
+    checks.equal(
+        ("9000003" in agreed, [row.sku for row in report.beyond]),
+        (True, ["9000004"]),
+        "CONTROL: a SKU at its shelf agrees, and one never sent stays beyond",
+    )
+    checks.equal(report.corrected, 16, "and a write still counts the over-listed rows it corrects")
+
+
+def check_live_reconcile_names_every_card(checks: Checks) -> None:
+    """THE REPORT NAMES EVERY CARD IT CANNOT ACCOUNT FOR, not the first twenty.
+
+    Twenty-five SKUs are for sale with none on hand, and twenty-five were sent and are neither
+    live nor sold. The person acts on each by name, so none may hide behind a count.
+    """
+    checks.note("")
+    checks.note("LIVE RECONCILE — every unaccounted card is named")
+    over = [str(9100001 + i) for i in range(25)]
+    gone = [str(9200001 + i) for i in range(25)]
+    with isolated_home() as home:
+        with Store().write() as writable:
+            for sku in over + gone:
+                writable.inventory.listing(sku).bump(master.PUSHED, 1)
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        template = source.by_sku()[ARTICUNO_SKU]
+        rows = [
+            dict(template, **{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: quantity})
+            for skus, quantity in ((over, "1"), (gone, "0"))
+            for sku in skus
+        ]
+        path = Path(home) / "live.csv"
+        tcgcsv.write_csv(path, source.header, rows)
+        for label, extra in (("preview", ()), ("write", ("--write",))):
+            said = command(checks, "reconcile", "--live", str(path), *extra)
+            checks.equal(
+                [sku for sku in over if sku not in said],
+                [],
+                f"EVERY CARD FOR SALE ABOVE THE SHELF IS NAMED ({label})",
+            )
+            checks.equal(
+                [sku for sku in gone if sku not in said], [], f"EVERY UNEXPLAINED CARD IS NAMED ({label})"
+            )
+        listings = Store().read().inventory.listings
+        checks.equal(
+            [sku for sku in over if listings[sku].live != 1],
+            [],
+            "CONTROL: the write still records what TCGplayer holds for them",
+        )
+
+
+def check_live_reconcile_refuses_a_bad_export(checks: Checks) -> None:
+    """`reconcile --live --write` ON A FILE IT CANNOT READ WHOLE WRITES NOTHING."""
+    checks.note("")
+    checks.note("LIVE RECONCILE — a bad column or cell writes nothing")
+    column = tcgcsv.LIVE_QUANTITY_COLUMN
+    source = tcgcsv.read_export(FIXTURE_EXPORT)
+    for label, cell in (("no quantity column", None), ("a quantity of 3.0", "3.0")):
+        with isolated_home() as home:
+            with Store().write() as writable:
+                listing = writable.inventory.listing(ARTICUNO_SKU)
+                listing.bump(master.PUSHED, 3)
+                listing.set(master.LIVE, 3)
+            row = dict(source.by_sku()[ARTICUNO_SKU])
+            header = [name for name in source.header if cell is not None or name != column]
+            if cell is None:
+                row.pop(column, None)
+            else:
+                row[column] = cell
+            path = Path(home) / "live.csv"
+            tcgcsv.write_csv(path, header, [row])
+            # Dated after the stored figure, so nothing but the check itself can keep it.
+            later = time.time() + 3600
+            os.utime(path, (later, later))
+            said = command(checks, "reconcile", "--live", str(path), "--write", exits=1)
+            checks.equal(
+                Store().read().inventory.listings[ARTICUNO_SKU].live,
+                3,
+                f"THE STORED LIVE COUNT STAYS ({label})",
+            )
+            checks.ok(
+                column in said and "Traceback" not in said,
+                f"and the refusal names the column, with no traceback ({label})",
+                said,
+            )
+
+
 CHECKS = (
     check_prices_from_today_names_another_refresh,
     check_pipeline_routes,
@@ -5401,6 +5514,9 @@ CHECKS = (
     check_merged_cap_is_the_tightest,
     check_threshold_and_file_shape,
     check_live_reconcile,
+    check_live_reconcile_over_listed_is_never_agreed,
+    check_live_reconcile_names_every_card,
+    check_live_reconcile_refuses_a_bad_export,
     check_phantom_worklist,
     check_unsent_listing_sells_out,
     check_pricing_reach,
