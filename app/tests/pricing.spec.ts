@@ -8886,7 +8886,10 @@ test('one list: Escape, Undo and clear each come back to the price saved on a ro
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(typed, 'Undo of a price typed over it returns the saved price').toHaveValue('9.00')
 
-  await typed.fill('')
+  /* A FIELD IS CLEARED BY TYPING AND DELETING: only a typed character marks it as the owner's to commit. */
+  await typed.focus()
+  await page.keyboard.type('1')
+  await page.keyboard.press('Backspace')
   await typed.press('Tab')
   await expect(typed, 'a cleared field shows the suggestion').toHaveValue('12.41')
   await expect(smiteBox(page), 'and the suggestion is ticked').toBeChecked()
