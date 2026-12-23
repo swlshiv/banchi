@@ -751,10 +751,46 @@ test('a group Undo with two refusals puts the row label in front of the one that
 
   const refusal = page.locator('.review-refusal')
   const departed = departedSentence(2).replace('Nothing was written.', 'Nothing was written for that card.')
-  await expect(refusal.locator('.bn-notice-title')).toHaveText(
-    `1 answer was undone. ${departed} ${uniform(3).label}: ${NO_CARD_SENTENCE}`,
-  )
+  const noCard = NO_CARD_SENTENCE.replace('Nothing was changed.', 'Nothing was changed for that card.')
+  await expect(refusal.locator('.bn-notice-title')).toHaveText(`1 answer was undone. ${departed} ${uniform(3).label}: ${noCard}`)
   await expect(refusal.getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
+})
+
+test('a group Undo stopped by one changed card says that nothing was changed for that card alone', async ({ page }) => {
+  await open(page, [uniform(1), uniform(2), uniform(3), TWO_ROW_ODD_ONE])
+  await page.route(/\/group-answer$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        answered: ['2/1', '2/2', '2/3'],
+        count: 3,
+        reason: 'rarity_claim_mismatch',
+        results: [1, 2, 3].map((index) => ({
+          position: `2/${index}`,
+          box: 2,
+          index,
+          review_cleared: true,
+          parked_cleared: false,
+          restores_to: { sku: null, condition: null },
+        })),
+      }),
+    }),
+  )
+  /* The server's sentence for a place that holds another card. */
+  const message = 'Box 2, Section 1, Card 3 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
+  await page.route(/\/review\/2\/\d+\/answer$/, async (route) => {
+    if (!route.request().url().includes('/review/2/3/')) return route.fallback()
+    await route.fulfill({ ...DEPARTED, body: JSON.stringify({ error: { code: 'card_changed', message } }) })
+  })
+
+  await page.getByRole('button', { name: /Answer all 3 together/i }).click()
+  await page.locator('.review-group-confirm').click()
+  await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
+
+  await expect(page.locator('.review-refusal .bn-notice-title')).toHaveText(
+    `2 answers were undone. ${message.replace('Nothing was changed.', 'Nothing was changed for that card.')}`,
+  )
 })
 
 test('a refused answer is in view at 820 wide, where the card is one column', async ({ page }) => {

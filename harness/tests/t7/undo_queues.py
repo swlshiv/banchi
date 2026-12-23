@@ -583,6 +583,49 @@ def check_queue_supersede(checks: Checks) -> None:
 FROZEN_SEEN = "2026-08-24"
 
 
+def _refresh_names_the_held_card_first(checks: Checks) -> None:
+    """The Re-Check log: a card held for a person stands above the skipped cards and outside their
+    cap, by its place, on lines the console does not cut."""
+    checks.note("")
+    checks.note("QUEUE REFRESH LOG — the card held for a person")
+    with isolated_home() as home:
+        for _ in range(12):
+            capture_server.do_capture(capture_payload(1))
+        export = write_export(home / "held-export.csv")
+        with Store().write() as snapshot:
+            for index in range(1, 13):
+                key = master.position_key(1, index)
+                snapshot.inventory.record_identification(
+                    key, name="Articuno", number="161", printed_total="159", confidence="high",
+                )
+                snapshot.review.upsert(entry(1, index))
+                if index < 12:
+                    snapshot.inventory.set_state(key, master.SOLD)
+            # The reading settles on Articuno, and the card already holds another product.
+            _bind(snapshot, "1/12", DUNSPARCE_SKU)
+        place = join.said_place(Store().read().inventory, 1, 12)
+        said = command(checks, "queue", "refresh", "--export", str(export))
+        lines = said.splitlines()
+        start = next((at for at, line in enumerate(lines) if line.startswith("skipped ")), len(lines))
+        block = lines[start:]
+        departed = [at for at, line in enumerate(block) if requeue.SKIP_SENTENCES[requeue.DEPARTED] in line]
+        held = [at for at, line in enumerate(block) if line.strip() == place]
+        checks.ok(len(departed) > 0, "(scope) the log lists the cards that have left", said)
+        checks.ok(
+            len(held) == 1 and len(departed) > 0 and held[0] < departed[0],
+            "the card held for a person stands first, by its place",
+            said,
+        )
+        above = block[held[0] - 1].strip() if held and held[0] else ""
+        checks.ok(
+            above.endswith("answer it on Review") and all(len(line) < 73 for line in block[1:(held or [0])[0] + 1]),
+            "the line above it says what to do, and neither line is long enough to be cut",
+            said,
+        )
+        checks.ok("1/12" not in said, "and the held card is never named by its store key", said)
+        checks.ok("... and 3 more" in said, "(control) the departed cards are still capped", said)
+
+
 def check_queue_refresh(checks: Checks) -> None:
     """`cli/requeue.py` — every OPEN entry re-resolved against a current export, store-wide.
 
@@ -609,6 +652,8 @@ def check_queue_refresh(checks: Checks) -> None:
     the pass is not writing what it planned or it is planning off something that moves. Both
     are silent, and both are fatal to a command that is meant to be re-runnable and free.
     """
+    _refresh_names_the_held_card_first(checks)
+
     checks.note("")
     checks.note("QUEUE REFRESH — cli/requeue.py, store-wide")
 
