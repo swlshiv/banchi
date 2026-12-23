@@ -15,6 +15,7 @@ network seal of `labels.py`. Each check fails on the code without its fix:
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import subprocess
@@ -28,6 +29,7 @@ from harness.tests.t7.common import MAC_ADDRESSES, OTHER_DEVICE, from_device, re
 from harness.tests.t7.labels import (
     SENTINEL,
     SHIPPER,
+    SHIPPING_EXPORT,
     _client,
     _codes,
     _guarded,
@@ -119,6 +121,24 @@ def check_labels_private_read(checks: Checks) -> None:
                     status == 200 and len(body) > 0,
                     f"{name} still answers this Mac at its own network address ({host['Host'].split(':')[0]})",
                     f"status {status}",
+                )
+
+        # The batch answer says whether its import file downloads here, so no screen offers a refused link.
+        read = {"name": "orders-shipping.csv", "content": SHIPPING_EXPORT.read_text("utf-8")}
+        for peer, expected in ((OTHER_DEVICE, False), ("127.0.0.1", True), (f"::ffff:{MAC_ADDRESSES[0]}", True)):
+            for route, path, payload in (
+                ("the read", "/shipping/batches", read),
+                ("the Locations press", f"/shipping/batches/{rig.batch}/stamps", {}),
+            ):
+                with from_device(peer):
+                    status, body, _ = request(
+                        rig.port, "POST", path, origin=APP, payload=payload, extra_headers=at_mac
+                    )
+                told = (json.loads(body).get("file") or {}).get("downloads_here") if status == 200 else None
+                checks.ok(
+                    told is expected,
+                    f"{route} tells {peer} that file.downloads_here is {expected}",
+                    f"status {status}, downloads_here {told!r}",
                 )
 
 

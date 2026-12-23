@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import errno
+import io
 import json
 import os
 import socket
@@ -512,6 +513,7 @@ def check_origin_gate(checks: Checks) -> None:
             thread.join(timeout=10)
 
     _check_who_may_ask(checks, unknown, allowed)
+    _check_printed_address(checks)
 
 
 def _check_who_may_ask(checks: Checks, unknown: str, allowed: str) -> None:
@@ -620,6 +622,8 @@ def _check_who_may_ask(checks: Checks, unknown: str, allowed: str) -> None:
                 "localhost.attacker.example",
                 "127.0.0.1.attacker.example",
                 "203.0.113.7:8000",
+                "[::]:8000",
+                "0.0.0.0:8000",
             )
             with from_device("127.0.0.1"):
                 for host in foreign:
@@ -650,6 +654,7 @@ def _check_who_may_ask(checks: Checks, unknown: str, allowed: str) -> None:
                     "THE-MAC.LOCAL",
                     "banchi.lan:8000",
                     "mac.example.net:8000",
+                    "my-mac.local.:8000",
                 ):
                     status, _, _ = request(port, "GET", "/inventory", extra_headers={"Host": name})
                     checks.equal(status, 200, f"a read addressed to {name}, one of this Mac's names, is served")
@@ -661,6 +666,26 @@ def _check_who_may_ask(checks: Checks, unknown: str, allowed: str) -> None:
             httpd.shutdown()
             httpd.server_close()
             thread.join(timeout=10)
+
+
+def _check_printed_address(checks: Checks) -> None:
+    """The address `serve()` prints is one the `Host` gate takes. Nothing listens and nothing starts:
+    the server, the signal handler and the background work are all replaced."""
+    for bound, shown in (("::", "localhost"), ("0.0.0.0", "localhost"), ("127.0.0.1", "127.0.0.1"), ("::1", "[::1]")):
+        printed = io.StringIO()
+        with isolated_home(), \
+                mock.patch.object(capture_server, "_capture_server", return_value=(mock.Mock(), bound)), \
+                mock.patch.object(capture_server, "signal"), \
+                mock.patch.object(capture_server, "threading"), \
+                mock.patch.object(capture_server, "pipeline_routes"), \
+                contextlib.redirect_stdout(printed):
+            capture_server.serve(bound, 8000)
+        first = next(iter(printed.getvalue().splitlines()), "")
+        checks.equal(
+            first,
+            f"banchi capture server on http://{shown}:8000",
+            f"bound to {bound}, the startup line prints an address that opens",
+        )
 
 # ------------------------------------------------------------------------- command seams
 
