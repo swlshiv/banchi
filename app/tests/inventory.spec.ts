@@ -6449,7 +6449,7 @@ test('UN-14 back — a box picked by hand drops a pending link to a card', async
   const spares = page.locator('.browse-boxcell[aria-label^="ME01 spares"]')
   await spares.click()
   await expandAll(page)
-  await expect(page.locator('.browse-row', { hasText: 'Filler 2' }).first()).toBeVisible()
+  await expect(page.locator('.browse-row', { hasText: 'Filler 2' }).first(), 'the dead link took the walk back off the box picked by hand').toBeVisible()
   await afterPaint(page)
   await expect(spares, 'the dead link took the walk back off the box picked by hand').toHaveAttribute('aria-current', 'true')
 })
