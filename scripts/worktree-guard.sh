@@ -101,8 +101,10 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -d .git ]; then
   make hooks >/dev/null 2>&1 \
     || echo "worktree-guard: \`make hooks\` failed, so no git hook guards a commit here. Run it by hand to see why."
   bash scripts/worktree-provision.sh --prefix "worktree-guard: " --app-only "$(pwd)"
-  if [ ! -x .venv/bin/python ]; then
-    echo "worktree-guard: building .venv (once for this clone)…"
+  # The stamp, not the interpreter: `make venv` writes it last, so a download that failed or a
+  # changed requirements.txt is tried again on the next start.
+  if [ ! -e .venv/.deps-stamp ] || [ requirements.txt -nt .venv/.deps-stamp ]; then
+    echo "worktree-guard: installing Python packages into .venv…"
     if make venv >/dev/null 2>&1; then
       echo "worktree-guard: .venv ready."
     else

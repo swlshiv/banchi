@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # `make cloud-setup-selftest` — scripts/worktree-guard.sh sets up a cloud session's clone, proved
 # against a throwaway clone.
-# Protects: A cloud session starts with Python packages, app packages and armed git hooks, and the
-# same hook installs nothing in the owner's main checkout.
+# Protects: A cloud session's clone gets its packages and git hooks; the owner's main checkout is left alone.
 # Governs: D18, D257
 #
 # THE REAL HOOK, THE REAL MAKEFILE, STUBBED DOWNLOADS. `npm` and `python3.12` are stand-ins on a
 # fixture-only PATH that write a placeholder and log the call, so no case touches the network.
-# `make hooks` runs for real, inside the fixture's own `.git`. HOME is the fixture's too.
+# `make hooks` runs for real, inside the fixture's own `.git`. HOME is the fixture's too. A failed
+# download leaves a `.venv` with an interpreter and no packages, as a real one does.
 #
 # NOT in the git hook (D18): it writes a temp repo.
 
@@ -16,7 +16,7 @@ set -uo pipefail          # NOT -e: every case must run and be scored
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # A GIT_* variable a git hook exported would point every git call here at this checkout.
 for v in $(compgen -e GIT_); do unset "$v"; done
-unset CLAUDE_CODE_REMOTE
+unset CLAUDE_CODE_REMOTE VENV_PYTHON
 
 pass=0
 fail=0
@@ -39,8 +39,7 @@ STUB
 cat > "$tmp/bin/python3.12" <<'STUB'
 #!/usr/bin/env bash
 echo venv >> "$STUB_LOG"
-[ "${STUB_FAILS:-}" = 1 ] && exit 1
-mkdir -p .venv/bin && printf '#!/bin/sh\nexit 0\n' > .venv/bin/python && chmod +x .venv/bin/python
+mkdir -p .venv/bin && printf '#!/bin/sh\n[ "${STUB_FAILS:-}" != 1 ]\n' > .venv/bin/python && chmod +x .venv/bin/python
 STUB
 chmod +x "$tmp/bin/npm" "$tmp/bin/python3.12"
 
@@ -50,7 +49,7 @@ fresh_clone() {
   export STUB_LOG="$tmp/$1.calls"
   : > "$STUB_LOG"
   mkdir -p "$clone/scripts" "$clone/server" "$clone/store" "$clone/app"
-  cp "$ROOT/Makefile" "$ROOT/envfile.py" "$clone/"
+  cp "$ROOT/Makefile" "$ROOT/envfile.py" "$ROOT/requirements.txt" "$clone/"
   cp "$ROOT"/scripts/{worktree-guard.sh,worktree-provision.sh,launch-config.py,port-slots.py,primary_sync.py,serve.py,reap.py,reap_mark.py} "$clone/scripts/"
   cp -R "$ROOT/scripts/githooks" "$clone/scripts/githooks"
   cp "$ROOT/server/ports.py" "$clone/server/"
@@ -62,9 +61,10 @@ fresh_clone() {
   git -C "$clone" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm seed
 }
 
-start_session() { # start_session <cloud|mac> — runs the hook, sets $status and $said
+start_session() { # start_session <cloud|mac|not-true> — runs the hook, sets $status and $said
   local mark=()
   [ "$1" = cloud ] && mark=(CLAUDE_CODE_REMOTE=true)
+  [ "$1" = not-true ] && mark=(CLAUDE_CODE_REMOTE=false)
   said="$(cd "$clone" && env HOME="$tmp/home" PATH="$tmp/bin:$PATH" ${mark[@]+"${mark[@]}"} \
     bash scripts/worktree-guard.sh </dev/null 2>&1)"
   status=$?
@@ -101,7 +101,7 @@ fresh_clone cloud
 start_session cloud
 check "the app install finishes" npm_settled
 check "the hook exits 0" is "$status" 0
-check "Python packages are installed" test -x "$clone/.venv/bin/python"
+check "Python packages are installed" test -e "$clone/.venv/.deps-stamp"
 check "app packages are installed" test -f "$clone/app/node_modules/left-pad.js"
 check "and the install is recorded for this lockfile" receipt_matches
 check "git hooks are armed" armed
@@ -135,7 +135,7 @@ git -C "$clone" update-ref refs/remotes/origin/main older
 start_session cloud
 check "the app install finishes" npm_settled
 check "the clone stays on the session's branch" is "$(git -C "$clone" rev-parse --abbrev-ref HEAD)" claude/session
-check "Python packages are installed" test -x "$clone/.venv/bin/python"
+check "Python packages are installed" test -e "$clone/.venv/.deps-stamp"
 check "app packages are installed" test -f "$clone/app/node_modules/left-pad.js"
 check "git hooks are armed" armed
 
@@ -148,6 +148,22 @@ unset STUB_FAILS
 check "the hook still exits 0" is "$status" 0
 check "and says the Python install failed" says "make venv"
 check "git hooks are armed anyway" armed
+start_session cloud
+check "the app step settles on the next start" npm_settled
+check "the next start installs the Python packages" test -e "$clone/.venv/.deps-stamp"
+check "and the app packages" test -f "$clone/app/node_modules/left-pad.js"
+touch -t 203001010000 "$clone/requirements.txt"
+start_session cloud
+check "a changed requirements.txt is installed" called venv 3
+
+echo "a linked worktree in a cloud session"
+mkdir -p "$clone/harness/.cache" && echo run > "$clone/harness/.cache/run"
+git -C "$clone" -c core.hooksPath="$tmp/none" worktree add -q "$tmp/linked" -b linked
+main_clone="$clone"; clone="$tmp/linked"
+start_session cloud
+check "the app step settles" npm_settled
+check "it is set up as a worktree, harness cache included" test -f "$clone/harness/.cache/run"
+clone="$main_clone"
 
 echo "the owner's main checkout"
 fresh_clone mac
@@ -157,6 +173,8 @@ check "nothing is installed" is "$(cat "$STUB_LOG")" ""
 check "no Python environment appears" test ! -e "$clone/.venv"
 check "no app packages appear" test ! -e "$clone/app/node_modules"
 check "git hooks are left as they were" is "$(git -C "$clone" config --get core.hooksPath)" ""
+start_session not-true
+check "a mark that is not \"true\" installs nothing either" is "$(cat "$STUB_LOG")" ""
 
 echo
 echo "cloud-setup-selftest: $pass ok, $fail FAIL"

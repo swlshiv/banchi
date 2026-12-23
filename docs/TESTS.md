@@ -208,7 +208,7 @@ None.
 | `scripts/sync-selftest.py` | The primary checkout syncs to main only when safe and refuses on uncommitted work, proved on a throwaway clone. | D18, D42, D158 |
 | `scripts/tests-for-selftest.py` | The suite selector names exactly the suites that reach a product file, and `--root` wins over the cwd it runs in. | none |
 | `scripts/verdict-selftest.py` | The design-check reporter really writes its verdict file when Playwright runs it. | D18 |
-| `scripts/cloud-setup-selftest.sh` | A cloud session starts with Python packages, app packages and armed git hooks, and the | D18, D257 |
+| `scripts/cloud-setup-selftest.sh` | A cloud session's clone gets its packages and git hooks; the owner's main checkout is left alone. | D18, D257 |
 | `scripts/githooks-selftest.sh` | The main-branch guard hooks refuse a local move and a push of main, proved in a throwaway repository. | D18, D42 |
 | `scripts/guard-shell-selftest.sh` | The shell guard refuses each of its mistakes, proved by committing each mistake in a throwaway repository. | D18 |
 | `scripts/janitor-selftest.sh` | The janitor tears down only a leaving tree, and reads every unreadable liveness answer as live, proved with real processes. | none |

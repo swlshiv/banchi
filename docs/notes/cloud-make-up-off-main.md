@@ -1,1 +1,0 @@
-- cloud-make-up-off-main: `make up` in a cloud clone that stands on a branch refuses at `scripts/serve.py` `off_main`, because `scripts/primary_sync.py` no longer moves that clone to main (D176, the primary checkout syncs itself). Read from the code, not run. `make dev` and `make server` do not ask. Seen: 2026-12-22 x1

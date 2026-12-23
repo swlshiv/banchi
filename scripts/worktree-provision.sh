@@ -331,7 +331,10 @@ PY
           rm -rf "$npm_lock_dir"
         elif command -v npm >/dev/null 2>&1; then
           launch_npm_ci
-          say "app/ dependencies are missing or stale — running \`npm --prefix app ci\` in the BACKGROUND (~80 MB, network). Log: $npm_log. lint, typecheck and design-check will fail until it finishes."
+          why=" (no trustworthy install to clone from $main)"
+          next="; re-run \`make worktree-setup\` or check the log"
+          [ "$app_only" = 1 ] && { why=""; next=""; }
+          say "app/ dependencies are missing or stale$why — running \`npm --prefix app ci\` in the BACKGROUND (~80 MB, network). Log: $npm_log. lint, typecheck and design-check will fail until it finishes$next."
         else
           rmdir "$npm_lock_dir" 2>/dev/null
           say "app/ dependencies are absent and npm is not on PATH."
