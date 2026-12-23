@@ -10,7 +10,7 @@ import { matchQuery } from './kit/match'
 import { usePoll } from './usePoll'
 import { confirmLeave } from './useLeaveWarning'
 import { Button, Icon, IconButton, Kbd, Lockup, Modal, Page, PageRouteContext, Sheet, SheetHost,
-  appliedTheme, applyTheme, syncThemeColor, openSheet, overlayOpen, readTheme, stampTheme, type IconName, type Theme } from './kit'
+  appliedTheme, applyTheme, syncThemeColor, openSheet, closeSheet, overlayOpen, readTheme, stampTheme, type IconName, type Theme } from './kit'
 import { BLOCK, PARAMS, ROMAN_TRACK_SOLVED } from './kit/lockupGeometry'
 import { Toaster, toast } from './kit/toast'
 import { SearchField } from './SearchField'
@@ -1380,6 +1380,8 @@ export function App() {
     setDrawer(false)
     setPalette(false)
     setKeysOpen(false)
+    /* The product sheet belongs to the screen it was opened over, so it goes with that screen. */
+    closeSheet()
   }, [path])
 
   /* A ROUTE CHANGE LANDS AT THE TOP. `path` is query-stripped (`currentPath`, above), so a
