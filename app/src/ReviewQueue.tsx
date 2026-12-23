@@ -706,6 +706,7 @@ const STALE_CODES: ReadonlySet<string> = new Set([
   'group_entry_refused',
   'group_not_uniform',
   'card_changed',
+  'card_departed',
 ])
 
 function isStale(err: unknown): boolean {
@@ -719,7 +720,7 @@ function canTakeBack(result: AnswerResult): boolean {
 }
 
 /* Refusals after which the undo control comes down, because pressing again answers identically. */
-const FINAL_UNDO_CODES: ReadonlySet<string> = new Set(['not_answered', 'not_in_queue', 'undo_too_late', 'answer_origin_unknown'])
+const FINAL_UNDO_CODES: ReadonlySet<string> = new Set(['not_answered', 'not_in_queue', 'undo_too_late', 'answer_origin_unknown', 'card_departed'])
 
 function isFinalRefusal(err: unknown): boolean {
   return err instanceof ServerError && FINAL_UNDO_CODES.has(err.code)

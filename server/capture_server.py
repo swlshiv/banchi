@@ -7674,6 +7674,13 @@ def _answer_target(
     key = master.position_key(box, index)
 
     card = snapshot.inventory.cards[key]
+    if card.state in master.TERMINAL_STATES:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_departed",
+            f"{join.said_place(snapshot.inventory, box, index)} has left the inventory ({card.state}), so it "
+            "cannot be answered. Nothing was written. Reload the list.",
+        )
 
     holders: List[Tuple[queues.Queue, queues.QueueEntry]] = []
     already: List[str] = []
@@ -8583,6 +8590,18 @@ def _apply_correction(
     }
 
 
+def _close_questions(snapshot, key: str) -> Optional[List[str]]:
+    """Close the card's open questions: a person has just said what it is. The queues closed,
+    for the history line, so the undo of that act reopens only these."""
+    return [queue.name for queue in (snapshot.review, snapshot.parked) if queue.close(key)] or None
+
+
+def _reopen_questions(snapshot, key: str, event: dict) -> None:
+    """Put back the questions the act on this history line closed (`_close_questions`)."""
+    for name in event.get("queues_closed") or ():
+        snapshot.queue(name).reopen(key)
+
+
 def _answer_listing_disputed(
     snapshot,
     key: str,
@@ -8633,6 +8652,7 @@ def _answer_listing_disputed(
         _history(
             snapshot.inventory, IDENTITY_CONFIRMED, key, sku=sku,
             restores_to=full_snapshot,
+            queues_closed=[name for name, done in cleared.items() if done],
         )
         held = _listing_hold(snapshot.inventory, card)
         return {
@@ -8670,6 +8690,7 @@ def _answer_listing_disputed(
         released=result["released"] or None,
         old_sku=result["previous_sku"],
         stamps=result["stamps_before"],
+        queues_closed=[name for name, done in cleared.items() if done],
     )
     held = _listing_hold(snapshot.inventory, card)
     return {
@@ -9236,6 +9257,13 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
                 f"The history cannot say what closed {where}'s question, so nothing was guessed. "
                 "Answer the card instead, or reopen its question.",
             )
+        if event.get("event") == STOOD_DOWN and event.get("undone"):
+            raise BadRequest(
+                HTTPStatus.CONFLICT,
+                "not_stood_down",
+                f"{where} was already brought back, and another act has settled it since. Nothing was "
+                "written. Reload to see the queue as it stands.",
+            )
         if event.get("event") != STOOD_DOWN:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -9332,6 +9360,13 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
 
     with store.write() as snapshot:
         card = snapshot.inventory.aimed_card(box, index, cid)
+        if card.state in master.TERMINAL_STATES:
+            raise BadRequest(
+                HTTPStatus.CONFLICT,
+                "card_departed",
+                f"{join.said_place(snapshot.inventory, box, index)} has left the inventory ({card.state}), so its "
+                "answer stays as it is. Nothing was written.",
+            )
 
         present: List[queues.Queue] = []
         cleared: List[queues.Queue] = []
@@ -9390,6 +9425,21 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
                 f"is nothing to put back. Leave the answer as it is, or set the card's SKU by "
                 f"hand — a card restored to a SKU nobody recorded is a wrong listing rather "
                 f"than a missing one.",
+            )
+
+        # IT PUTS BACK ONLY ITS OWN ANSWER. A card that no longer holds what that answer wrote,
+        # or that another act has bound since, has something built on the answer: restoring the
+        # state from before it would take the newer act away with it.
+        if (
+            str(card.sku or "") != str(answered.get("sku") or "")
+            or str(card.condition or "") != str(answered.get("condition") or "")
+            or card.bound_by not in ("answer", "group_answer")
+        ):
+            raise BadRequest(
+                HTTPStatus.CONFLICT,
+                "not_answered",
+                f"{join.said_place(snapshot.inventory, box, index)} has changed since that answer, so there is "
+                "nothing to take back. Nothing was written. Correct the card on Inventory if it is wrong.",
             )
 
         # THE FULL SNAPSHOT, READ BEFORE `restore_identity` TOUCHES ANYTHING — the audit
@@ -9743,6 +9793,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
             released=result["released"] or None,
             old_sku=result["previous_sku"],
             stamps=result["stamps_before"],
+            queues_closed=_close_questions(snapshot, key),
         )
 
         # THE SAME QUESTION `do_review_answer` ASKS AFTER ITS OWN WRITE, ON THE NEW SKU: is
@@ -9870,6 +9921,7 @@ def _reverse_correction(box: int, index: int, cid) -> dict:
         # one. Its own generic `identity_restored` line logs first; the route's richer
         # `sku_correction_undone`, carrying `withdrew`/`restored`/`reclaimed`, lands after.
         snapshot.inventory.restore_identity(key, pair, event=IDENTITY_RESTORED)
+        _reopen_questions(snapshot, key, event)
 
         # AFTER THE RESTORE, so this card counts under its old SKU unless it has sold.
         reclaimed = None
@@ -9988,6 +10040,7 @@ def do_confirm_identity(box: int, index: int, payload: dict) -> dict:
         _history(
             snapshot.inventory, IDENTITY_CONFIRMED, key, sku=sku,
             restores_to=full_snapshot,
+            queues_closed=_close_questions(snapshot, key),
         )
 
         body = {
@@ -10082,6 +10135,7 @@ def _reverse_confirm(box: int, index: int, cid) -> dict:
         snapshot.inventory.restore_identity(
             key, restores_to, event=IDENTITY_CONFIRM_UNDONE,
         )
+        _reopen_questions(snapshot, key, event)
 
         body = {
             "position": key,

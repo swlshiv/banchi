@@ -1545,6 +1545,7 @@ export async function getQueues(): Promise<QueueSnapshot> {
  * The refusals worth branching on are `already_answered` and `not_in_queue` — the two-device
  * case (D5, D13) and a client asking about the wrong card. They are two codes rather than one
  * because the remedies differ, and the screen reads `ServerError.code` to tell them apart.
+ * `card_departed` refuses an answer, and its undo, for a card that has left.
  *
  * Answers one entry, never a batch. `Store.write()` takes the file lock per call, so a caller
  * that fires several at once stacks writes against a lock and gets their failures back out of
