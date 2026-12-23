@@ -16251,6 +16251,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
         raw = self.headers.get("Origin")
         return _normalize_origin(raw) if raw else None
 
+    def _shipping_batch(self, answer: dict) -> None:
+        """A batch answer, saying whether this caller may download its import file
+        (`_ADDRESS_READ_RES`), so the screen offers no Download that would be refused."""
+        here = session_routes.from_this_mac(self.client_address[0])
+        self._json(HTTPStatus.OK, {**answer, "file": {**answer["file"], "downloads_here": here}})
+
     def _origin_allowed(self) -> bool:
         """May this request WRITE? With an `Origin`, when it is on the list. With none, from this Mac.
 
@@ -16529,8 +16535,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.MISDIRECTED_REQUEST,
                     "unknown_host",
                     f"This server does not answer to the name in that address. Nothing was read or "
-                    f"written. Open Banchi on the Mac, or at the Mac's name that ends in .local. To use "
-                    f"another name, add its address to {ORIGINS_ENV}.",
+                    f"written. On the Mac, open Banchi at localhost with the same port. On another device, "
+                    f"use the Mac's name that ends in .local. To use another name, add its address to "
+                    f"{ORIGINS_ENV}.",
                 )
             # The router's own normalization, so no spelling of a path reaches a route past this.
             if self.command in ("GET", "HEAD"):
@@ -16542,7 +16549,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
                         HTTPStatus.FORBIDDEN,
                         "not_the_mac",
                         "Shipping labels and address files open on the Mac only. Nothing was read or "
-                        "written. Open Banchi on the Mac and open the file there.",
+                        "written. Open Banchi on the Mac. For an import file, read the export there "
+                        "again, then press Download.",
                     )
             # BEFORE THE BODY IS READ, let alone before the lock is taken. A page that is not
             # allowed to write should not get to make this process allocate a 24 MB buffer
@@ -17728,10 +17736,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # it costs is memory holding buyer addresses, which the DELETE below is the way
             # back from.
             if path == "/shipping/batches":
-                return self._json(
-                    HTTPStatus.OK,
-                    shipping_routes.do_shipping_batches(self._body(), _save_ship_to),
-                )
+                return self._shipping_batch(shipping_routes.do_shipping_batches(self._body(), _save_ship_to))
             # T2b — the Rubber Stamp fill. Free, re-runnable and idempotent: it re-asks the
             # ledger and re-renders the held import, spending nothing and writing nothing.
             # `_order_stamps` is passed IN rather than reached FOR, because the shipping
@@ -17740,11 +17745,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # crosses the seam is order numbers one way and position labels the other.
             match = _SHIPPING_STAMPS_RE.match(path)
             if match:
-                return self._json(
-                    HTTPStatus.OK,
-                    shipping_routes.do_shipping_stamps(
-                        match.group(1), self._body(), _order_stamps
-                    ),
+                return self._shipping_batch(
+                    shipping_routes.do_shipping_stamps(match.group(1), self._body(), _order_stamps)
                 )
             # D326: the preview is free, the confirm buys. One create at a time, each claimed in the
             # store first, so a double press buys once.
@@ -18355,8 +18357,12 @@ def serve(host: str = HOST, port: int = PORT) -> None:
     with contextlib.suppress(ValueError):
         signal.signal(signal.SIGTERM, _term)
 
-    # An IPv6 literal needs brackets in a URL (`http://[::]:8000`) — plain `0.0.0.0` does not.
-    display_host = f"[{host}]" if ":" in host else host
+    # The address to open, not the one bound: the `Host` gate refuses the wildcards `::` and
+    # `0.0.0.0`. An IPv6 literal needs brackets in a URL.
+    if host in ("::", "0.0.0.0"):
+        display_host = "localhost"
+    else:
+        display_host = f"[{host}]" if ":" in host else host
     print(f"banchi capture server on http://{display_host}:{port}")
     print(f"  photos    {root}")
     print(f"  store     {files.inventory_dir()}")

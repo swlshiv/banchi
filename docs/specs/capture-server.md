@@ -197,8 +197,10 @@ included.
   that ends in `.local` or `.lan`. A request with no `Host` is served.
 - The label list, a label's PDF, a batch's combined label PDF and a batch's import file hold
   street addresses. They answer this Mac only (`not_the_mac`), so no label prints and no
-  import file downloads on the phone or the iPad. This is a choice that the owner can change. The other way is a pairing
-  secret, and this section says to add no login screen.
+  import file downloads on the phone or the iPad. A batch answer says so
+  (`file.downloads_here`), and the Shipping screen then turns Download off and says why. This is
+  a choice that the owner can change. The other way is a pairing secret, and this section says to
+  add no login screen.
 - The mutating verbs are gated by an origin allowlist. `_dispatch` runs the gate ahead of
   every handler. Without it, any page open in the owner's browser could preflight and send
   `DELETE /inventory/3/17`, which hard-deletes the record, the sidecar and the photo.

@@ -1,5 +1,5 @@
 import { byteSize, count } from './kit/dataRules'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 
 import { readUpload } from './csvUpload'
 import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, ShipTo, type IconName } from './kit'
@@ -183,6 +183,7 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
   const [over, setOver] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
   const phone = usePhone()
+  const macOnlyId = useId()
 
   const readFile = async (chosen: File) => {
     setBusy('read')
@@ -469,6 +470,8 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
 
   const stamps = batch.stamps
   const saved = batch.ship_to_saved ?? null
+  /* A refused download shows nothing, so where the server would refuse it the press is off. */
+  const macOnly = batch.file.downloads_here === false
 
   return (
     <div className="shipping-stage">
@@ -539,6 +542,12 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
                   ? 'Blank'
                   : `${stamps.stamped} of ${batch.parcel_count} carry a pick location, ${stamps.unstamped} do not — all three corners or none.`}
               </p>
+              {macOnly ? (
+                <p className="shipping-ship-note" id={macOnlyId}>
+                  The file holds buyers’ addresses, so it downloads on the Mac only. Read this export
+                  again on the Mac to download it there.
+                </p>
+              ) : null}
               <details className="shipping-caveats">
                 <summary>
                   <Icon name="info" size={14} /> Limitations
@@ -559,17 +568,24 @@ export function ShipStage({ payload }: { readonly payload: OrdersPayload | null 
               >
                 {stamps === null ? 'Locations' : 'Refill'}
               </Button>
-              <a
-                className="bn-btn bn-btn-primary shipping-file shipping-download"
-                href={shippingFileUrl(batch.batch, batch.file.name)}
-                download={batch.file.name}
-              >
-                <Icon name="download" size={16} />
-                <span>Download</span>
-                <span className="shipping-download-count">
-                  {count(batch.parcel_count, 'order')}
-                </span>
-              </a>
+              {macOnly ? (
+                <Button variant="primary" icon="download" aria-disabled="true" aria-describedby={macOnlyId}>
+                  <span>Download</span>
+                  <span className="shipping-download-count">{count(batch.parcel_count, 'order')}</span>
+                </Button>
+              ) : (
+                <a
+                  className="bn-btn bn-btn-primary shipping-file shipping-download"
+                  href={shippingFileUrl(batch.batch, batch.file.name)}
+                  download={batch.file.name}
+                >
+                  <Icon name="download" size={16} />
+                  <span>Download</span>
+                  <span className="shipping-download-count">
+                    {count(batch.parcel_count, 'order')}
+                  </span>
+                </a>
+              )}
             </div>
           </section>
         )}

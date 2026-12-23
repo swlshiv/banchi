@@ -177,6 +177,8 @@ def names_this_mac(host: Optional[str], origins: Sequence[str] = ()) -> bool:
     name = _name_of("//" + host)
     if name is None:
         return False
+    # `my-mac.local.` is the fully written form of `my-mac.local`.
+    name = name.removesuffix(".")
     if name in _LOOPBACK_NAMES or name.endswith((".local", ".lan")):
         return True
     if name in {_name_of(one) for one in origins}:
