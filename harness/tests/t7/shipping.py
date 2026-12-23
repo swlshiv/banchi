@@ -831,31 +831,6 @@ def check_shipping_routes(checks: Checks) -> None:
             large,
         )
 
-        # ------------------------------------------- the seconds really left, on a set clock
-        clock = [1000.0]
-        with mock.patch.object(shipping_routes, "time", SimpleNamespace(monotonic=lambda: clock[0])):
-            timed = shipping_routes.do_shipping_batches({"name": "s.csv", "content": fixture})
-            checks.equal(timed["expires_in"], 1800, "the control: a fresh read has 1800 seconds left")
-            clock[0] += 1700
-            later = shipping_routes.do_shipping_stamps(timed["batch"], {}, lambda numbers: (0, {}))
-            checks.equal(
-                later["expires_in"],
-                100,
-                "A PRESS 1700 SECONDS LATER ANSWERS THE 100 SECONDS REALLY LEFT, not the whole term",
-            )
-            clock[0] += 101
-            try:
-                shipping_routes.do_shipping_file(timed["batch"], "pirateship-import.csv")
-                gone = ""
-            except shipping_routes.ShippingRefusal as caught:
-                gone = str(caught) if caught.code == "no_such_batch" else ""
-            checks.ok(
-                "minutes" in gone,
-                "AN EXPORT THAT RAN OUT OF TIME IS REFUSED IN A SENTENCE THAT SAYS SO: it names "
-                "the minutes it is held for",
-                gone,
-            )
-
         # ----------------------------------------------------------- the way back, and the bound
         checks.equal(
             answers(
@@ -905,6 +880,31 @@ def check_shipping_routes(checks: Checks) -> None:
         for spare in ids:
             with contextlib.suppress(shipping_routes.ShippingRefusal):
                 shipping_routes.do_shipping_forget(spare)
+
+        # ------------------------------------------- the seconds really left, on a set clock
+        clock = [1000.0]
+        with mock.patch.object(shipping_routes, "time", SimpleNamespace(monotonic=lambda: clock[0])):
+            timed = shipping_routes.do_shipping_batches({"name": "s.csv", "content": fixture})
+            checks.equal(timed["expires_in"], 1800, "the control: a fresh read has 1800 seconds left")
+            clock[0] += 1700
+            later = shipping_routes.do_shipping_stamps(timed["batch"], {}, lambda numbers: (0, {}))
+            checks.equal(
+                later["expires_in"],
+                100,
+                "A PRESS 1700 SECONDS LATER ANSWERS THE 100 SECONDS REALLY LEFT, not the whole term",
+            )
+            clock[0] += 101
+            try:
+                shipping_routes.do_shipping_file(timed["batch"], "pirateship-import.csv")
+                gone = ""
+            except shipping_routes.ShippingRefusal as caught:
+                gone = str(caught) if caught.code == "no_such_batch" else ""
+            checks.ok(
+                "minutes" in gone,
+                "AN EXPORT THAT RAN OUT OF TIME IS REFUSED IN A SENTENCE THAT SAYS SO: it names "
+                "the minutes it is held for",
+                gone,
+            )
 
         after = home_files(home)
         checks.equal(
