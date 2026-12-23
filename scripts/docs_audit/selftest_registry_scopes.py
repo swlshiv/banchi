@@ -767,6 +767,12 @@ jobs:
         "passes no `needs:`",
     )
     red(
+        "a rollup whose with block passes no workflow is a finding: the shared wiring rule would not run",
+        "          workflow: .github/workflows/checks.yml\n",
+        "",
+        ("`all-jobs-passed`", "workflow: .github/workflows/checks.yml"),
+    )
+    red(
         "a uses line inside a run body is not the rollup step (the body is blanked)",
         "      - uses: swlshiv/claude-settings/actions/all-jobs-passed@@PIN@\n        with:\n          needs: ${{ toJSON(needs) }}",
         "      - run: |\n          uses: swlshiv/claude-settings/actions/all-jobs-passed@@PIN@\n          needs: ${{ toJSON(needs) }}",
