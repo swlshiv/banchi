@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -120,6 +121,7 @@ import {
   Pill,
   Popover,
   ProductLink,
+  Refusal,
   ReloadButton,
   Retry,
   Segmented,
@@ -146,7 +148,8 @@ import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
-import { SendCard, useOwedTakeOffs } from './SendCard'
+import { refusalTitle, SendCard, useOwedTakeOffs } from './SendCard'
+import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
@@ -828,9 +831,17 @@ function PricingThumb({
   )
 }
 
-/** One sentence for a mark-down send that did not land. None of the three first answers is a
- *  retry (the server answers them 409), so no press here can send the prices twice. */
-function shipTroubleTitle(code: string): string {
+/** What a press on the mark-down's bar failed at: which press it was (its Try Again repeats it) and, once it ran, which step.
+ *  A failure with no `press` is a read, not a press. */
+type ShipTrouble = Failure & { readonly press?: 'sending' | 'writing'; readonly step?: 'write' | 'send' }
+
+/** A send that may have reached TCGplayer: it holds Send until a live check has answered and the status read after it settles
+ *  this mark-down. `checks` is how many checks had answered when it failed. */
+type SendHold = { readonly stamp: string; readonly failure: Failure; readonly checks: number; readonly prices: number }
+
+/** One sentence for a mark-down press that did not land. A failed file sent nothing. A send that may have reached TCGplayer
+ *  never comes here (`SendHold`). */
+function shipTroubleTitle(code: string, step?: 'write' | 'send'): string {
   switch (code) {
     case UNCONFIRMED_SAVE_CODE:
       return unconfirmedLine(unconfirmedPriceSaveAtSend())
@@ -840,8 +851,12 @@ function shipTroubleTitle(code: string): string {
       return 'A send to TCGplayer is already running, so nothing was sent again.'
     case 'send_held':
       return 'These prices wait on a send TCGplayer has not confirmed, so nothing was sent.'
+    case 'already_published':
+      return 'These prices are already live at TCGplayer, so nothing was sent again.'
+    case 'send_rolled_back':
+      return refusalTitle(code)
     default:
-      return 'Nothing was sent. The prices at TCGplayer did not change.'
+      return step === 'write' ? 'Nothing was sent. Banchi did not confirm the file.' : 'Nothing was sent. The prices at TCGplayer did not change.'
   }
 }
 
@@ -994,7 +1009,13 @@ export function Pricing() {
   const [ruleOpen, setRuleOpen] = useState(false)
 
   const [detail, setDetail] = useState<RunDetail | null>(null)
-  const [shipTrouble, setShipTrouble] = useState<Failure | null>(null)
+  const [shipTrouble, setShipTrouble] = useState<ShipTrouble | null>(null)
+  const [sendHold, setSendHold] = useState<SendHold | null>(null)
+  /* One press at a time: a re-read that lands while a press runs must not start it again. */
+  const pressing = useRef(false)
+  /* The send status, followed and never asked for here: a press of this bar asks. */
+  const sends = useSendState()
+  const troubleId = useId()
 
   const inputs = useRef(new Map<string, HTMLInputElement>())
   const loadWalk = useRef(0)
@@ -1658,23 +1679,26 @@ export function Pricing() {
      live. "Download the file instead" stops after the write. There is no press that puts the old
      prices back. */
   useEffect(() => {
-    if (push === 'idle' || stamp === null) return
+    if (push === 'idle' || stamp === null || pressing.current) return
     if (book !== null && failedBook.current === book) {
       setPush('idle')
       /* A SAVE THAT GOT NO ANSWER MAY HAVE COMMITTED, so the Send line does not say the answers could not be saved: it says what the save toast says (`shipTroubleTitle`). */
       setShipTrouble(
         failedUnconfirmed.current
-          ? { code: UNCONFIRMED_SAVE_CODE, message: 'Nothing was sent.' }
+          ? { code: UNCONFIRMED_SAVE_CODE, message: 'Nothing was sent.', press: push }
           : {
               code: 'answers_not_saved',
               message: 'Your answers could not be saved, so nothing was sent. The next keystroke tries the save again.',
+              press: push,
             },
       )
       return
     }
     if (dirty || saving || inFlight.current) return
     const sending = push === 'sending'
+    pressing.current = true
     void (async () => {
+      let step: 'write' | 'send' = 'write'
       try {
         /* THE SAVED PRICES ARE READ AGAIN WHATEVER THE WRITE CAME TO (`afterWrite`, D73): the file's write is a corpus write. THE RECEIPT IS TAKEN INSIDE IT, so the re-read follows the receipt (`refreshCorpus`). */
         let filed = false
@@ -1698,6 +1722,7 @@ export function Pricing() {
         setShipTrouble(null)
         if (sending && result.wrote) {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by `load` below. */
+          step = 'send'
           await afterWrite(() => sendMarkdown(stamp), sendKind)
           setTypedHere(new Set())
           void load(picked, hashStamp)
@@ -1710,12 +1735,49 @@ export function Pricing() {
           toast({ kind: 'ok', title: 'The file is written', body: 'Download it from the bar.' })
         }
       } catch (err) {
-        setShipTrouble(describeFailure(err))
+        const failed = describeFailure(err)
+        if (step === 'send' && (failed.code === 'send_unknown' || sendGotNoAnswer(failed))) {
+          /* TCGPLAYER MAY HAVE THESE PRICES. The status is read before the notice is drawn, as the Send card reads it. */
+          const checks = liveState().checks
+          await refreshLive()
+          setSendHold({ stamp, failure: failed, checks, prices: pushable.length })
+        } else setShipTrouble({ ...failed, press: push, step })
       } finally {
+        pressing.current = false
         setPush('idle')
       }
     })()
   }, [push, stamp, hashStamp, pushable, dirty, saving, book, load, picked, kind, typedHere, takeRevision])
+
+  /* THE HOLD ENDS WHEN A CHECK HAS ANSWERED AND THE STATUS READ AFTER IT SAYS THIS MARK-DOWN IS LIVE OR IS NOT. */
+  useEffect(() => {
+    if (sendHold === null || sends.checks <= sendHold.checks || sends.read <= sends.checkedAfter || sends.unread !== null) return
+    const outcome = markdownOutcome(sends.status, sendHold.stamp)
+    if (outcome === null) return
+    setSendHold(null)
+    if (outcome === 'not_live') {
+      toast({ kind: 'warn', title: 'These prices did not go live', body: 'Send is on again.' })
+      return
+    }
+    setTypedHere(new Set())
+    void load(picked, hashStamp)
+    toast({
+      kind: 'ok',
+      title: `${sendHold.prices} ${sendHold.prices === 1 ? 'price is' : 'prices are'} live`,
+      body: 'Banchi checks TCGplayer again after the wait.',
+    })
+  }, [sendHold, sends, load, picked, hashStamp])
+
+  const sendHeld = sendHold !== null && sendHold.stamp === stamp
+  /** Check What Is Live never sends. A check that settles the send is answered by the effect above; any other answer is said here. */
+  const checkHeld = async () => {
+    await runLiveCheck(true)
+    const now = liveState()
+    if (now.failure !== null) toast({ kind: 'warn', title: 'Banchi could not check what is live at TCGplayer.', body: 'Send stays off.' })
+    else if (now.unread !== null) toast({ kind: 'warn', title: 'Could not read your last sends, so Send stays off.' })
+    else if (sendHold !== null && markdownOutcome(now.status, sendHold.stamp) === null)
+      toast({ kind: 'warn', title: 'TCGplayer has not confirmed these prices yet.', body: 'Send stays off until it does.' })
+  }
 
   /* A NEW WRITE IS OWED THE MOMENT A PRICE MOVES. */
   useEffect(() => {
@@ -3240,6 +3302,55 @@ export function Pricing() {
   /* A READ OLDER THAN A DAY OFFERS READ AGAIN IN PLACE OF SEND: on a read opened by its stamp, and on the
      one list when no new copy waits to go and nothing is owed (a new copy can always be sent). */
   const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0))
+
+  /* THE READ VIEW'S ONE FAILURE LINE, newest first: the press that failed, a file that was not written, the send that is held,
+     and then a read that failed. A failed press's Try Again repeats that press; a send that may have gone offers only a check. */
+  const retryPress = shipTrouble?.press
+  const trouble =
+    shipTrouble !== null && retryPress !== undefined ? (
+      <FailureNotice
+        compact
+        className="pricing-send-trouble"
+        failure={shipTrouble}
+        title={shipTroubleTitle(shipTrouble.code, shipTrouble.step)}
+        retryLabel="Try Again"
+        onRetry={() => {
+          setLinkHeld(wroteUpload)
+          setPush(retryPress)
+        }}
+        busy={push !== 'idle'}
+      />
+    ) : applied !== null && !applied.ok ? (
+      <Notice
+        tone="warn"
+        className="pricing-send-trouble"
+        title="These prices could not be written, so nothing was sent."
+        detail={applied.console.trim().split('\n').slice(-1)[0]}
+        compact
+      />
+    ) : sendHeld && sendHold.failure.code === 'send_unknown' ? (
+      <Refusal
+        compact
+        className="pricing-send-trouble"
+        title={<span id={troubleId}>{shipTroubleTitle('send_unknown')}</span>}
+        code={sendHold.failure.code}
+        detail={sendHold.failure.message}
+      />
+    ) : sendHeld ? (
+      <Retry
+        compact
+        className="pricing-send-trouble"
+        title={<span id={troubleId}>TCGplayer may have taken these prices. Check what is live before you send again.</span>}
+        code={sendHold.failure.code}
+        detail={sendHold.failure.message}
+        retryLabel="Check What Is Live"
+        busy={sends.checking}
+        onRetry={() => void checkHeld()}
+      />
+    ) : shipTrouble !== null ? (
+      <FailureNotice compact className="pricing-send-trouble" failure={shipTrouble} title="Banchi could not read this batch." retryLabel="Try Again" onRetry={reload} />
+    ) : null
+
   const bar =
     !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || owedTakeOffs.owed.length > 0) ? (
       <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send to TCGplayer" aria-busy={barLoading ? 'true' : undefined}>
@@ -3318,9 +3429,13 @@ export function Pricing() {
       </aside>
     ) : readView ? (
       <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send these prices">
-        <p className="pricing-bar-says">
-          {pushable.length === 0 ? 'Type a price on a listing to change it.' : `${pushable.length} new ${pushable.length === 1 ? 'price' : 'prices'} ready`}
-        </p>
+        {/* THE SAYS LINE AND EVERY FAILURE SHARE ONE RESERVED LINE, so the press below never moves (D313). */}
+        <div className="pricing-says-slot">
+          <p className="pricing-bar-says" data-off={trouble === null ? undefined : 'true'} aria-hidden={trouble === null ? undefined : true}>
+            {pushable.length === 0 ? 'Type a price on a listing to change it.' : `${pushable.length} new ${pushable.length === 1 ? 'price' : 'prices'} ready`}
+          </p>
+          {trouble}
+        </div>
         {/* A PRICE THE BUTTON DID NOT NAME IS NEVER SENT (D273): the earlier prices that ride are
             named here, card by card, before the press. */}
         {earlierRides.length === 0 ? null : (
@@ -3345,7 +3460,8 @@ export function Pricing() {
               icon="send"
               className="pricing-emit send-press"
               busy={push === 'sending'}
-              disabled={push !== 'idle' || pushable.length === 0}
+              disabled={push !== 'idle' || pushable.length === 0 || sendHeld}
+              aria-describedby={sendHeld && trouble !== null ? troubleId : undefined}
               onClick={() => {
                 setLinkHeld(wroteUpload)
                 setPush('sending')
@@ -3375,17 +3491,6 @@ export function Pricing() {
               </a>
             )}
           </div>
-          {applied === null || applied.ok ? null : (
-            <Notice
-              tone="warn"
-              title="These prices could not be written, so nothing was sent."
-              detail={applied.console.trim().split('\n').slice(-1)[0]}
-              compact
-            />
-          )}
-          {shipTrouble === null ? null : (
-            <FailureNotice failure={shipTrouble} title={shipTroubleTitle(shipTrouble.code)} onRetry={() => setPush('sending')} busy={push !== 'idle'} />
-          )}
         </div>
       </aside>
     ) : null
