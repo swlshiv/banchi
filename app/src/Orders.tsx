@@ -2970,6 +2970,8 @@ function OrderPickPane({
   const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.homedKeys, shippedBySku, walk.pickedKeys, waived)
   /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and never a "short" off the server's lagging figure. */
   const picked = figure.done
+  /* The line wants nothing and nothing was picked for it: its order dropped it, or another stop took it on. */
+  const notNeeded = currentRow.take.wanted === 0
   const elsewhere = !picked && figure.here < figure.of
   const shortCopies = picked ? 0 : figure.short
   /* THE HEAD RESOLVES FROM `take` UNTIL `rawCards` DOES — `currentCard` is null only
@@ -3010,6 +3012,8 @@ function OrderPickPane({
                 aria-label={
                   picked
                     ? 'Picked'
+                    : notNeeded
+                    ? 'Not needed'
                     : [
                         `Pick ${figure.total}`,
                         ...(elsewhere ? [`${figure.here} here`] : []),
@@ -3017,7 +3021,7 @@ function OrderPickPane({
                       ].join(', ')
                 }
               >
-                {picked ? <Pill tone="ok" icon="check">Picked</Pill> : <Pill tone="accent">Pick {figure.total}</Pill>}
+                {picked ? <Pill tone="ok" icon="check">Picked</Pill> : notNeeded ? <Pill>Not needed</Pill> : <Pill tone="accent">Pick {figure.total}</Pill>}
                 {elsewhere ? (
                   <>
                     {' '}
@@ -3042,6 +3046,10 @@ function OrderPickPane({
                 <span className="bn-pill" data-text="Picked">
                   <Icon name="check" size={12} />
                 </span>
+              </span>
+              {/* A return to the window can turn a line "Not needed", so that width is held too. */}
+              <span className="orders-pick-reserve" aria-hidden="true">
+                <span className="bn-pill" data-text="Not needed" />
               </span>
               {reach.here ? (
                 <span className="orders-pick-reserve" aria-hidden="true">
@@ -4285,7 +4293,7 @@ function PullStage({
   /* ON A NARROW COLUMN THE BUYER LIST IS A SHEET, and the line that opens it says who, how many
      and what is next (UX-194). CSS decides which of the two is drawn (a container query), never
      a width read here. */
-  const nextRow = walk.rows.find((row) => !walk.soldKeys.has(row.copy.key)) ?? null
+  const nextRow = walk.rows.find((row) => row.take.wanted > 0 && !walk.soldKeys.has(row.copy.key)) ?? null
 
   const chipWords =
     walkedGroups.length > 1 && doneSay !== null

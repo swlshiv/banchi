@@ -295,16 +295,19 @@ walk.
 
 **A read for the same key set does not choose again** (`holdWalk`). The walk keeps its stops, its
 copies and their order. It takes each card's place from the answer, matched by card id (D172), and
-the `owed` and listing figures. A sold copy lowers what its take still wants. A copy taken elsewhere
-counts as picked only as far as the orders owe that much less. A sale taken back on
-another screen raises it, and that copy is offered again. A card the walk never listed joins its
-take as a spare. The walk takes the answer as a new plan only when the held copies cannot cover what
-is owed, or a card is owed that it does not hold. A read that a write overtook changes nothing here,
-and is asked once more when the write line is empty.
+the `owed` and listing figures. Once nothing owes a card the answer names no copy of it, and the
+places come from `POST /inventory/copies`. A sold copy lowers what its take still wants. A copy taken
+elsewhere counts as picked only as far as the orders owe that much less. A sale taken back on another
+screen raises it, and that copy is offered again. A card the walk never listed joins its take as a
+spare. A copy moved to another box or section no longer covers its stop, and becomes a spare at its
+new place. A renamed box or section renames its stop. The walk takes the answer as a new plan only
+when the held copies cannot cover what is owed, the answer's `shortfall` for a held card grew, or a
+card is owed that it does not hold. A read that a write overtook changes nothing here, and is asked
+once more when the write line is empty.
 
-A copy that goes while the walk is open marks its own row and moves nothing around it (D313).
-The stop stays in the list even when every row in it has gone, because removing it would move the
-rest. A toast is the ceiling of the interruption. `CopyAlreadyPulled` has the same shape: the row
+While the walk holds its stops, a copy that leaves the store marks its own row and moves nothing
+around it (D313). The stop stays in the list even when every copy in it has left the store, because
+removing it would move the rest. A toast is the ceiling of the interruption. `CopyAlreadyPulled` has the same shape: the row
 that lost marks itself.
 
 **The freeze is about RANKING, never about where a card sits.**
@@ -334,9 +337,10 @@ row that has gone blanks its own neighbor line.
 **A copy that is no longer there prints no card number**, because that number is now the next card's.
 Its row reads `Card —` and names no number on its button. The list prints the numbers of the copies
 still there, or `—`. The list's slot keeps the room of what it first drew. The section title counts
-from a copy still there, and says no count where the section has none. A copy sold on another screen
-keeps its row, reads Sold, and offers no press. Start Walk stands on the first stop. A tick and a
-re-read keep the place.
+from a copy still there, and says no count where the section has none. A copy that left on another
+screen keeps its row, reads Gone, and offers no press: the answer does not say whether it was sold,
+retired or removed. A line that wants nothing and has nothing picked reads Not needed, and is never
+folded as picked. Start Walk stands on the first stop. A tick and a re-read keep the place.
 
 Nothing here may move anything on screen (D313). A refreshed fact changes the text inside a row that
 is already there, at a height already reserved. A row that grows or shrinks on another row's press is
