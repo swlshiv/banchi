@@ -1719,8 +1719,9 @@ export function CaptureScreen() {
    * it starts again from zero. Not persisted and reset on arming, like every other counter
    * this screen keeps about a machine. */
   const [stallsSpent, setStallsSpent] = useState(0)
-  /* The declined fires already set aside, the same way. `swallowed` itself is not zeroed: the dealer reads it. */
-  const [swallowedSpent, setSwallowedSpent] = useState(0)
+  /* Cards the screen declined and nobody has set aside yet. Apart from `swallowed`, which a pause
+     zeroes: the word about a card with no photo stays until the person answers it. */
+  const [declined, setDeclined] = useState(0)
   /* Fires the SCREEN declined, by reason. The trigger's own suppressions (same card, empty
    * stand) live in the machine's counters; these are the seam's other half — the trigger
    * fired and the screen's guards ate it. Under a key that silence is fine, because the
@@ -1745,15 +1746,16 @@ export function CaptureScreen() {
 
       setTriggerMode(mode)
       setMotionDiag(null)
+      // The machine that counted the stalls goes with the mode, so the unanswered ones are carried.
+      setDeclined((n) => n + Math.max(0, (motionDiag?.stalled ?? 0) - stallsSpent))
       setStallsSpent(0)
-      setSwallowedSpent(0)
       setSwallowed({ busy: 0, halted: 0, noBox: 0, notReady: 0, held: 0 })
       // The trace belongs to one armed session, exactly like the machine's own counters:
       // arming starts a fresh recording, disarming keeps the old one around so it can
       // still be saved after the run stops. The file says which machine recorded it.
       if (mode === 'motion') traceRef.current = new MotionTrace(DEFAULT_PARAMS, 'motion')
     },
-    [triggerMode],
+    [motionDiag, stallsSpent, triggerMode],
   )
 
   /* D19's Tier-1 tuning instrument. A ref, not state: it takes ~30 writes a second and
@@ -4376,6 +4378,8 @@ export function CaptureScreen() {
                   : null
         if (reason !== null) {
           setSwallowed((prev) => ({ ...prev, [reason]: prev[reason] + 1 }))
+          // A halt says its own count.
+          if (reason !== 'halted') setDeclined((n) => n + 1)
           return
         }
         // The fire that trips the expired-pick stop is a card with no photo too.
@@ -4829,8 +4833,7 @@ export function CaptureScreen() {
     ((motionDiag?.noCardRun ?? 0) >= 3 ||
       ((motionDiag?.noCardRun ?? 0) >= 1 && noCardDealt && dealer.said === SAID_NO_PHOTO))
   const stalledNow = triggerMode === 'manual' ? 0 : Math.max(0, (motionDiag?.stalled ?? 0) - stallsSpent)
-  const declinedNow = triggerMode === 'manual' ? 0 : Math.max(0, swallowedTotal - swallowedSpent)
-  const missedNow = stalledNow + declinedNow
+  const missedNow = stalledNow + declined
   const them = missedNow === 1 ? 'it' : 'them'
 
   /* WHILE THE DISPENSER DEALS THE RECENT RAIL SHOWS ONLY THE NEWEST `DEALING_RAIL_TILES` (D316):
@@ -5596,10 +5599,10 @@ export function CaptureScreen() {
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
-                  {declinedNow === 0
+                  {declined === 0
                     ? `${count(stalledNow, 'card')} never settled at the lens and ${missedNow === 1 ? 'was' : 'were'} not photographed. Set ${them} aside and feed ${them} again.`
                     : stalledNow === 0
-                      ? `${count(declinedNow, 'card')} passed while no photo could be taken. Set ${them} aside and feed ${them} again.`
+                      ? `${count(declined, 'card')} passed while no photo could be taken. Set ${them} aside and feed ${them} again.`
                       : `${count(missedNow, 'card')} were not photographed. Set them aside and feed them again.`}
                 </p>
                 <Button
@@ -5607,7 +5610,7 @@ export function CaptureScreen() {
                   icon="check"
                   onClick={() => {
                     setStallsSpent(motionDiag?.stalled ?? 0)
-                    setSwallowedSpent(swallowedTotal)
+                    setDeclined(0)
                   }}
                 >
                   Set aside

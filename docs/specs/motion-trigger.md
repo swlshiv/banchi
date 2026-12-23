@@ -165,7 +165,9 @@ button stays live in both modes. A manual fire past a hesitant machine is an ove
 **The replay guard outranks the machine.** While a halted photograph's id is held (`captureIdRef`),
 the next capture goes out under that id. On a replay, the server ignores the image. A machine fire in that window would send the next card's frame under the halted card's id. The card would then pass the lens recorded in name only. Machine fires are swallowed as `held` until the id clears. The halt banner
 says to capture the held card with the button. The machine resumes once the human has resolved the
-ambiguity.
+ambiguity. A refused section (`section_gone`, `layout_token_required`) wrote nothing, so there is no
+ambiguity: the id is dropped, and `docs/specs/subbox-capture.md` section 5 says what happens to the
+card.
 
 ## 4. Rig-tuning protocol — the part that needs a person
 

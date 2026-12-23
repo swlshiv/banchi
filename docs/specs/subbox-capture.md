@@ -315,11 +315,18 @@ moves.
 the last divider. `undoDivider` restores the pick the operator had immediately BEFORE that S.
 It never restores the divider key U just removed. It never falls back blindly to the last
 section. `pendingDivider` carries that prior pick beside the divider's own key and open time.
+The tab keeps it in `sessionStorage` (D27). Restoring the prior pick does not refresh the clock
+of an expired one.
 
 **Every aim sends the box's `layout_token`** alongside a picked `section` or `after`. It is
 read off `BoxRecord.layout_token` at the moment of the press, never composed. It is omitted
 along with the section field for the default pick. Against a server that sends no token,
-`layoutToken` reads `undefined` and the aim goes with no token.
+`layoutToken` reads `undefined` and the aim goes with no token. A press before `GET /boxes`
+answers sends the stored pick and its token, and the server judges it.
+
+**S and a capture wait for each other.** S is written after every card pressed before it has
+answered. A card pressed while S is out is sent after S answers, aimed at the new section. If a
+card ahead of an S is not recorded, the S writes nothing.
 
 **A 409 `section_gone` or a 400 `layout_token_required` on a capture HALTS the run.** Nothing
 was written, and the halt's copy says that plainly. It never uses the generic server-halt
@@ -331,6 +338,12 @@ still stands at that ordinal. "Use the last section" always appears. Pressing ei
 only way past the halt. Both actions compare the box and bid on screen with the box and bid
 the halt was raised for. So a box switch while the halt sits on screen cannot apply its answer
 to the wrong box.
+
+The refused capture's id is dropped at once, because nothing was written. From the refusal
+until the answer, no capture and no S goes out, and the stop counts the fires it swallows. In
+motion mode the refused card is still at the lens, so the answer photographs it again. If
+other fires came in between, it is not photographed, and the stop counts it with them. A held
+photo that `Retry saving` sends into a refusal stays held. The answer re-aims it.
 
 **A re-space that lands DURING a capture that itself succeeds** is caught a different way. The
 response's own `layout_token` and `section_div` are read back. If the token moved, the pick is

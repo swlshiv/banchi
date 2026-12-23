@@ -1,1 +1,1 @@
-- floating-warning-covers-capture: `applyAnswer` in `app/src/CaptureScreen.tsx` clears the warning without checking which box is on screen, so a box switch while a save is out can clear the new box's warning. The halt title "Captures stopped — that section is gone." in the same file can read as the section shown near it.
+- floating-warning-covers-capture: the halt title "Captures stopped — that section is gone." in `app/src/CaptureScreen.tsx` can read as the section shown near it.

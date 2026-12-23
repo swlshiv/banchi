@@ -133,7 +133,8 @@ The box field is one free-text control. It searches number and name together. It
 `GET /boxes` on mount and on open. `POST /boxes` creates a box by name and allocates the
 lowest free number inside the lock (`next_box_number`), so no number can be mistyped. A
 duplicate name refuses `name_taken`. The creation row is drawn last, so Enter on the top row
-cannot make a junk box. A box has no seal and no capacity (D299). New-box entry has no
+cannot make a junk box. A typed number takes that box or makes it, and never a box whose number
+only holds those digits. A box has no seal and no capacity (D299). New-box entry has no
 confirmation.
 
 Box, set hint and finish are client state, resent on every capture. The server holds no notion
@@ -188,6 +189,17 @@ Every capture sends a `capture_id`. A response can be lost between commit and cl
 the same id then returns the original card with `created` false and burns no index. That is a
 retry of one request and not a queue.
 
+A card that passes is recorded, or the screen says why not:
+
+- In motion mode a camera track that ends or mutes raises a halt. It names the last card
+  recorded.
+- A press that takes no photo answers under the dispenser button. A motion fire that takes no
+  photo leaves a warning on the viewfinder until `Set aside`. A section stop counts the fires
+  it swallows.
+- While a photo is saving or held, leaving the screen or the page asks first.
+- A failed read of the box list, the set list, the sitting or the newest card says so and
+  offers `Ask again`.
+
 ### 5.6 — New section
 
 `S` puts one divider in front of the next card, as the physical divider goes into the box. It
@@ -202,8 +214,9 @@ it shares their trigger primitive.
   a quiet sentence and never a halt, because a refused divider changed nothing. No note beside
   a control prints a reason code (D196, no user-visible string may name a decision). Only a
   halt's "What the server said" does.
+- `S` and a capture wait for each other, so the divider goes where it was pressed.
 - `U` takes the divider back out while it is the last one and no card is behind it (UN-15,
-  `DELETE /boxes/<box>/sections?div=<key>`). After that, the remedy is the dividers editor on
+  `DELETE /boxes/<box>/sections?div=<key>`). The tab keeps that undo across a reload. After that, the remedy is the dividers editor on
   `#/inventory`. A `resectioned` history line carries the layout it moved from.
 - There is no dialog. A confirm on a screen shot at feeder pace is what `docs/DESIGN.md`
   refuses.
