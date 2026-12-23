@@ -215,7 +215,7 @@ function readOrder(entry: unknown, position: number, dropped: Set<string>): Orde
     return { ok: false, problem: `Order ${number} has no lines list. It should carry "lines": [ … ], one entry per thing bought.` }
   }
   if (rawLines.length === 0) {
-    return { ok: false, problem: `Order ${number} has an empty lines list. There is nothing to pull.` }
+    return { ok: false, problem: `Order ${number} has an empty lines list.` }
   }
 
   const lines: OrderIngestLine[] = []

@@ -233,8 +233,9 @@ MAX_PAGE_SIZE = 100
 # 2026-09-02, and on the owner's account that meant this module had never returned an order:
 # `LastThreeMonths` holds 370, every press was refused `order_too_many`, and the remedy printed
 # — "ask for a narrower range" — is one the range vocabulary below cannot express. The pages are
-# walked whole now; what is capped is what gets detailed, which is the statuses the operator
-# ticked and the ledger does not already hold. Past the cap the rest is COUNTED and reported as
+# walked whole now; what is capped is what gets detailed: new orders at the statuses the operator
+# ticked, every held order whose status moved, and, unless `skip_known`, the held ones at a ticked
+# status that did not move. Past the cap the rest is COUNTED and reported as
 # `remaining`, never silently left behind, and the next press picks it up.
 MAX_ORDERS = 100
 
@@ -294,10 +295,17 @@ _ORDER_REFUSALS = {
 # at once, the others at the third IN A ROW: an answer proves the service is up, so two bad orders
 # never end them, and an outage costs three waits and not a hundred.
 _TRANSIENT_REFUSALS = {
-    "order_rate_limited": "TCGplayer asked for a slower pace. Wait a minute, then fetch again.",
-    "order_unavailable": "TCGplayer answered with an error of its own. Fetch again later.",
-    "order_unreachable": "TCGplayer did not answer for it. Fetch again later.",
-    "order_unexpected_response": "TCGplayer answered in a way Banchi did not expect. Fetch again later.",
+    "order_rate_limited": "TCGplayer asked for a slower pace.",
+    "order_unavailable": "TCGplayer answered with an error of its own.",
+    "order_unreachable": "TCGplayer did not answer for it.",
+    "order_unexpected_response": "TCGplayer answered in a way Banchi did not expect.",
+}
+# What to do about each, apart from its cause: the screen leaves it out while it fetches again itself.
+_TRANSIENT_REMEDIES = {
+    "order_rate_limited": "Wait a minute, then fetch again.",
+    "order_unavailable": "Fetch again later.",
+    "order_unreachable": "Fetch again later.",
+    "order_unexpected_response": "Fetch again later.",
 }
 _TRANSIENT_LIMIT = 3
 # The orders whose last detail call failed that way. The next press asks each last in its group (new
@@ -1113,7 +1121,7 @@ def fetch_open_orders(
                 if reason is None:
                     raise
                 failures += 1
-                unread.append({"orderNumber": number, "reason": reason})
+                unread.append({"orderNumber": number, "reason": reason, "remedy": _TRANSIENT_REMEDIES[exc.code]})
                 if exc.code != "order_rate_limited":
                     _UNANSWERED.add(folded)
                 if exc.code == "order_rate_limited" or failures >= _TRANSIENT_LIMIT:

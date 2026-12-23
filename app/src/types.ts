@@ -4097,7 +4097,7 @@ export type ClosedLine = { source: string; number: string; sku: string }
 
 /** An order a fetch or an ingest could not take, and why, in a sentence for the screen. `held` is
  *  true when the store already has that order, so only its refresh failed. */
-export type UnreadOrder = { source: string; number: string; reason: string; held?: boolean }
+export type UnreadOrder = { source: string; number: string; reason: string; held?: boolean; remedy?: string }
 
 /** `POST /orders/reconcile-backlog` preview (`{preview: true}`) — `writes_nothing`, exactly as
  *  `POST /orders/fetch`'s own preview carries it. `breakdown` is grouped by the feed's own
@@ -4364,7 +4364,9 @@ export type ShippingRow = {
   ship_to?: string | null
 }
 
-export type ShippingFile = { name: string; bytes: number }
+/** `downloads_here` is false where this device is not the Mac, so the file route would refuse
+ *  it. The demo's recorded answer has no such key. */
+export type ShippingFile = { name: string; bytes: number; downloads_here?: boolean }
 
 /** The other half of that seam: null until `POST /shipping/batches/<batch>/stamps` is built,
  *  and typed now so the later route changes no type and no component. */
@@ -4375,9 +4377,9 @@ export type ShippingStamps = {
   unstamped: number
 }
 
-/** One uploaded export, routed. `batch` is 128 random bits because the file route is a GET
- *  and therefore not behind the origin gate; `expires_in` is seconds and is a TTL rather
- *  than a countdown the screen has to keep. */
+/** One uploaded export, routed. `batch` is 128 random bits, so no caller can walk the
+ *  batches; `expires_in` is seconds and is a TTL rather than a countdown the screen has to
+ *  keep. */
 export type ShippingBatch = {
   batch: string
   name: string

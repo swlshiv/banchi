@@ -104,7 +104,8 @@ depends on these rules:
 one decision, applied once.
 
 The base URL is derived per checkout. `vite.config.ts` injects this checkout's own capture port
-(D43, the port follows the store), and `VITE_CAPTURE_SERVER` outranks it. Reads allow any origin. Writes need an allowed origin
+(D43, the port follows the store), and `VITE_CAPTURE_SERVER` outranks it. A page on another
+origin needs an allowed origin to read or write, `GET /status` excepted
 (`docs/specs/capture-server.md` §6.4). There is no auth and no TLS. Do not add a login screen.
 
 The app shows the server's own message. That message says what happened and what to do next.

@@ -349,8 +349,9 @@ function heldAsOnScreen(orders: readonly UnreadOrder[], ledger: readonly OrderRo
 }
 
 /** Each order a fetch or a paste could not take, by number, with why. One the store already holds
- *  is still there as it was, so it was not updated. An order with no number is named by `reason`. */
-function UnreadOrders({ orders }: { readonly orders: readonly UnreadOrder[] }) {
+ *  is still there as it was, so it was not updated. An order with no number is named by `reason`.
+ *  `queued`: the app is fetching again itself, so no remedy asks him to. */
+function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrder[]; readonly queued?: boolean }) {
   if (orders.length === 0) return null
   return (
     <div className="orders-paste-dropped orders-unread" role="status">
@@ -365,6 +366,7 @@ function UnreadOrders({ orders }: { readonly orders: readonly UnreadOrder[] }) {
               </>
             )}
             {one.reason}
+            {queued === true || one.remedy === undefined ? null : ` ${one.remedy}`}
           </li>
         ))}
       </ul>
@@ -512,7 +514,7 @@ function FetchReceipt({
             : `Fetched ${countOf(receipt.detailed ?? receipt.fetched, 'order')}`}
         </p>
         {took.length === 0 ? null : <p className="orders-receipt-line">{took}</p>}
-        <UnreadOrders orders={receipt.unread} />
+        <UnreadOrders orders={receipt.unread} queued={busy || receipt.continuingInS !== null} />
         {/* THE LOOP PACES ITSELF, and a batch on its way says so rather than reading as
             finished mid-backfill: `continuingInS` is set only while another call is queued. */}
         {receipt.continuingInS !== null ? (
@@ -941,8 +943,11 @@ const STATUS_PILL: Record<Status, { label: string; tone: PillTone; icon: IconNam
 /** A shipped order that still owes copies is short of nothing (D63): its one word is the feed's. */
 const SHIPPED_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Shipped', tone: 'default', icon: 'truck' }
 
+const CANCELED_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Canceled', tone: 'default', icon: 'x' }
+
 /** One order's status pill, for the Manage rows and the opened order. */
 function orderPill(order: OrderRow, answer: ResolvedOrder | null): { label: string; tone: PillTone; icon: IconName } {
+  if (isCanceled(order.status)) return CANCELED_PILL
   const status = statusOf(order, answer)
   return !order.open && status !== 'done' ? SHIPPED_PILL : STATUS_PILL[status]
 }
@@ -1680,7 +1685,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       try {
         const done = await afterWrite(() => ingestOrders(reading.orders))
         if (!live.current) return
-        setHub({ paste: '' })
+        /* A refused or unread order's text stays in the box; sending the stored ones again changes nothing. */
+        if (reading.refused.length === 0 && (done.unread ?? []).length === 0) setHub({ paste: '' })
         /* `wrote_nothing` is the honest answer to "did that work" for a second identical paste. */
         setPasteNote(done.summary)
         setPasteUnread([...reading.refused, ...(done.unread ?? [])])
@@ -4282,7 +4288,7 @@ function PullStage({
             onPick={openCardSheet}
             folded={foldedSections}
             onToggleSection={toggleSection}
-            emptySays={saysToPick ? undefined : 'No unmarked card on these shipped orders is in a box.'}
+            emptySays={saysToPick ? undefined : `No unmarked card on ${shownKeys.size === 1 ? 'this shipped order' : 'these shipped orders'} is in a box.`}
           />
           {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
         </>
@@ -4887,6 +4893,8 @@ function OrderDetail({
           reasons.size === 1 ? (reasons.has('not_shipping') ? ', cancelled or refunded' : reasons.has('shipped_elsewhere') ? ', shipped elsewhere' : '') : ''
         }`
   const owedCopies = copiesOwedOf(order)
+  /* A canceled order owes nothing: its head names only what was already sold for it. */
+  const canceled = isCanceled(order.status)
   const stoodNote = stoodWord === null ? null : <p className="orders-order-stood"><Icon name="check" size={14} /> {stoodWord}</p>
 
   const body =
@@ -4962,11 +4970,14 @@ function OrderDetail({
           drew a capped grey line with no fill under it, which is a rule with a progressbar role
           rather than progress. The track appears when the first copy is pulled, so it arrives as
           a change rather than sitting there as furniture. */}
+      {canceled && order.recorded === 0 ? null : (
       <div className="orders-order-progress">
         <span className="orders-order-figure">
           {/* THE OWED COUNT IS `copiesOwedOf`'s, the one home every other owed figure reads: with a
               stood-down line, `wanted - recorded` counts copies that line no longer owes. */}
-          {order.recorded >= order.wanted ? (
+          {canceled ? (
+            <>{order.recorded} already sold</>
+          ) : order.recorded >= order.wanted ? (
             <>All {order.wanted} sold</>
           ) : owedCopies === 0 ? (
             <>
@@ -4993,6 +5004,7 @@ function OrderDetail({
           </span>
         )}
       </div>
+      )}
 
       {stoodNote}
       {body}

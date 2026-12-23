@@ -47,14 +47,15 @@ A CARD THIS MODULE CANNOT QUEUE IS NAMED, NEVER SILENTLY ABSENT (`queue_entries`
 produce: a SKU-bound card whose evidence (`read_name`/`read_number`/`read_printed_total`)
 was never recorded matches its own refusal exactly and still carries no reading to show a
 human beside its photograph. `cli/cmd_pricearchive.py:_sweep` prints every one of these BY
-POSITION, beside its "queued" and "already queued or answered" lines, so a reader of the
-sweep's own output never has to notice a card is missing to go and ask why.
+POSITION, beside its `review queue` count line, so a reader of the sweep's own output never
+has to notice a card is missing to go and ask why.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
-from typing import Iterable, List, Mapping
+from typing import Iterable, List, Mapping, Optional
 
 from cli import resolve as run_resolve
 from pipeline import games, join, pricearchive, pricehistory, tcgcsv, variant
@@ -282,8 +283,35 @@ def queue_entries(
     return QueueBuild(entries=entries, unavailable=unavailable)
 
 
-def apply(review: "queues.Queue", entries: Iterable["queues.QueueEntry"]) -> int:
-    """Upsert every entry, and only every entry — `Queue.upsert`'s own refusal to re-queue a
-    cleared position, and its own preservation of `first_seen`, are what make this
-    re-runnable without duplicating anything. Returns how many were NEWLY queued."""
-    return sum(1 for entry in entries if review.upsert(entry))
+def apply(
+    review: "queues.Queue",
+    entries: Iterable["queues.QueueEntry"],
+    parked: Optional["queues.Queue"] = None,
+    tally: Optional[Counter] = None,
+) -> int:
+    """Upsert the entries a sweep may write. Returns how many were NEWLY queued.
+
+    A CARD THAT ALREADY WAITS STAYS AS IT IS. An open entry for another reason keeps its reason
+    and its choices, which an upsert would replace whole, and a card in `parked` is not put in
+    Review too. The skip is here and not in `Queue.upsert`, whose refresh in place `join` and
+    `requeue` rely on. An answered card is never re-asked, and `first_seen` is preserved.
+
+    `tally`, when given, counts each entry once: `new`, `refreshed`, `other_reason`, `parked`
+    or `answered`.
+    """
+    new = 0
+    for entry in entries:
+        waiting = review.entries.get(entry.position)
+        held = parked.entries.get(entry.position) if parked is not None else None
+        if any(found is not None and found.cleared_by_human for found in (waiting, held)):
+            outcome = "answered"
+        elif held is not None:
+            outcome = "parked"
+        elif waiting is not None and waiting.reason != entry.reason:
+            outcome = "other_reason"
+        else:
+            outcome = "new" if review.upsert(entry) else "refreshed"
+        new += outcome == "new"
+        if tally is not None:
+            tally[outcome] += 1
+    return new

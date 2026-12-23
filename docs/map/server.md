@@ -25,7 +25,7 @@ Capture server: POST /capture, /status, GET /photo/<box>/<position>, GET and PUT
   - Decisions: `D261`, `D13`, `D43`
 - `server/refusal.py` — `BadRequest`, the refusal every route module can raise, and `require_box`, the one parser for a box number in a request body.
   - Decisions: `D20`
-- `server/session_routes.py` — The Session button's routes: saves the TCGplayer sign-in from Chrome or a copied header into `.env` after checking it at both hosts, undoes that save once from memory, and reports how long ago it was saved. Save and undo answer on the Mac only, and no answer carries a cookie value.
+- `server/session_routes.py` — The Session button's routes: saves the TCGplayer sign-in from Chrome or a copied header into `.env` after checking it at both hosts, undoes that save once from memory, and reports how long ago it was saved. Save and undo answer on the Mac only, and no answer carries a cookie value. Also says for the whole server whether a caller, or the `Host` a request names, is this Mac.
 - `server/send_routes.py` — THE ONE PRESS that sends listings to TCGplayer and makes them live, and the checks around it.
   - Decisions: `D273`, `D100`, `D269`, `D7`, `D59`, `D26`, `D33`, `D54`, `D86`, `D87`, `D99`, `D104`, `D105`, `D174`, `D243`
   - Tested by: `harness/tests/t7/cli_identify.py`, `harness/tests/t7/drift_homes_batch2.py`, `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/one_list_wire.py`, `harness/tests/t7/price_fresh.py`, `harness/tests/t7/send_markdown.py`
