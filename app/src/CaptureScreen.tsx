@@ -1840,9 +1840,9 @@ export function CaptureScreen() {
     },
     [syncCaptureIds],
   )
-  /** A failed save's halt never replaces the section stop: only the stop's two answers lift it, and
+  /** A failed grab's or save's halt never replaces the section stop: only the stop's two answers lift it, and
    *  it draws the held photo itself. */
-  const haltOnServer = useCallback((next: Halt) => setHalt((prev) => (prev?.where === 'section' ? prev : next)), [])
+  const haltOnFailure = useCallback((next: Halt) => setHalt((prev) => (prev?.where === 'section' ? prev : next)), [])
   /** A save that did not go out stays in memory, in capture order, until Retry saving. */
   const holdUnsaved = useCallback((held: HeldSave) => {
     if (heldSaves.current.some((entry) => entry.id === held.id)) return
@@ -3568,7 +3568,7 @@ export function CaptureScreen() {
         // A capture that produced no frame is a capture that produced no record. Same halt,
         // different remedy — the run stops either way.
         captureFailsRef.current += 1
-        setHalt({ where: 'camera', ...describe(err) })
+        haltOnFailure({ where: 'camera', ...describe(err) })
         return
       }
 
@@ -3757,7 +3757,7 @@ export function CaptureScreen() {
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
         // a position.
-        haltOnServer({ where: 'server', ...describe(err) })
+        haltOnFailure({ where: 'server', ...describe(err) })
       }
     } finally {
       if (saving) {
@@ -3811,7 +3811,7 @@ export function CaptureScreen() {
     syncCaptureIds,
     settleCaptureId,
     holdUnsaved,
-    haltOnServer,
+    haltOnFailure,
     sectionPickKey,
     sectionsDetail,
     selectedDiv,
@@ -3838,7 +3838,7 @@ export function CaptureScreen() {
         await held.run()
       } catch (err) {
         // The held photo stays; the section stop's answer re-aims it, and Retry saving sends it.
-        if (!isSectionRefusal(err)) haltOnServer({ where: 'server', ...describe(err) })
+        if (!isSectionRefusal(err)) haltOnFailure({ where: 'server', ...describe(err) })
         else if (!sectionStopRef.current) void sectionMismatchRef.current(err.code, describe(err).text, false)
         ok = false
         break
@@ -3849,7 +3849,7 @@ export function CaptureScreen() {
     retryingRef.current = false
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
     if (ok) setHalt((prev) => (prev?.where === 'server' ? null : prev))
-  }, [haltOnServer])
+  }, [haltOnFailure])
 
   const undoBack = useCallback(
     async (depth: number) => {
