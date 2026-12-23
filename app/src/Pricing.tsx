@@ -2778,10 +2778,12 @@ export function Pricing() {
    *  takes each restored SKU's answer off IT, the same "the response decides which rows come
    *  back" rule `withRestored` already follows for the toast's own path. */
   const restoring = useRef(false)
+  const [restoreBusy, setRestoreBusy] = useState(false)
   const doRestoreClear = useCallback(async (clear: KeptClear) => {
     /* One restore at a time: a second press would answer "Not undone" beside the first one's receipt. */
     if (restoring.current) return
     restoring.current = true
+    setRestoreBusy(true)
     try {
       /* THE PRICES ARE READ AGAIN WHATEVER THE RESTORE CAME TO (`afterWrite`, D73), and only an answered one takes the digest (D86). */
       const back = await afterWrite(
@@ -2817,6 +2819,7 @@ export function Pricing() {
       )
     } finally {
       restoring.current = false
+      setRestoreBusy(false)
     }
   }, [takeRevision])
 
@@ -3526,7 +3529,7 @@ export function Pricing() {
                 the rest fold behind "and N more". */}
             {(allClears ? kept : kept.slice(0, 3)).map((clear) => (
               <span key={clear.id ?? clear.at} className="pricing-restore-clear-row">
-                <Button size="sm" variant="quiet" icon="undo" onClick={() => void doRestoreClear(clear)} words="word-only-control">
+                <Button size="sm" variant="quiet" icon="undo" disabled={restoreBusy} onClick={() => void doRestoreClear(clear)} words="word-only-control">
                   Restore {clear.count} cleared, {clockTime(clear.at * 1000)}
                 </Button>
               </span>

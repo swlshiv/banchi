@@ -1453,6 +1453,7 @@ def run_prices_only(args, say) -> int:
     target = _out(None, runs.import_merged_name(None), args)
     tcgcsv.write_csv(target, tcgcsv.CANONICAL_HEADER, rows)
     say(f"import           {len(rows)} row(s), 0 card(s) -> {target}")
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with Store().write() as writable:
             _claim_or_refuse(writable, {}, {}, args, sorted(change.sku for change in changes))
@@ -1945,6 +1946,7 @@ def run(args, say) -> int:
     skipped: List[str] = []
     moved: List[str] = []
     ahead: List[str] = []
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with store.write() as writable:
             _claim_or_refuse(writable, going, basis, args, [c.sku for c in changes], list(takes))
@@ -2702,6 +2704,7 @@ def _run_merged(args, say) -> int:
     skipped: List[str] = []
     moved: List[str] = []
     ahead: List[str] = []
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with store.write() as writable:
             _claim_or_refuse(writable, going, basis, args, sorted(changed), list(takes))

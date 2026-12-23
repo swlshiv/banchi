@@ -61,9 +61,9 @@ def lost_prices() -> Optional[str]:
 def start_prices_file() -> None:
     """Write a `prices.json` of default settings where there is none, never over one.
 
-    A JOIN CALLS IT BEFORE ITS STORE WRITE, after `lost_prices` answered None. The store write is
-    what makes a new store one that has priced before, so a crash or a full disk after it must
-    find a file. It reads no corpus. It takes the corpus lock, so never call it inside a
+    A JOIN AND A SEND CALL IT BEFORE THEIR STORE WRITE, after `lost_prices` answered None. That
+    write is what makes a new store one that has priced before, so a crash or a full disk after it
+    must find a file. A send may join a run no join ran. It reads no corpus. It takes the corpus lock, so never call it inside a
     `Store.write`.
     """
     with files.exclusive(files.inventory_dir()):
