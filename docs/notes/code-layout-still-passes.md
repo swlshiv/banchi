@@ -1,0 +1,1 @@
+- code-layout-still-passes: the printed code-card pattern (`scripts/githooks/code_layout.py`) still passes some codes. About one in five written with spaces in lowercase or mixed case passes both hooks, and a code with no separator always passes, because ordinary text has the same shapes.

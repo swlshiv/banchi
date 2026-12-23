@@ -44,7 +44,8 @@
 # code and is SUPPOSED to block; the message names the placeholder convention that
 # passes. FALSE-NEGATIVE BUDGET: roughly 2% of real codes (letters-only, or carrying an
 # all-same group, under a uniform-alphabet estimate) pass this hook; the hyphen and dash
-# forms of those are caught at commit time by the pre-commit's broad form of this rule. The
+# forms of those are caught at commit time by the pre-commit's broad form of this rule. Joined
+# by spaces in lowercase or mixed case, about one code in five passes both hooks. The
 # pair is the design: PreToolUse narrow so it is never muted, commit-time broad.
 
 set -uo pipefail

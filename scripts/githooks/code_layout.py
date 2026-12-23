@@ -13,14 +13,15 @@ never spelled, so that this file cannot match its own rule.
     longer chain.
   - Joined by spaces, in capitals: a letter somewhere, and a digit in a group that is not a
     record id (one letter and two digits), so a sentence in capitals that cites one passes.
-  - Joined by spaces, in lowercase: at least three groups that mix letters and digits, because
-    sizes in a sentence about CSS give two.
+  - Joined by spaces, in lowercase or mixed case: at least two words that mix letters and
+    digits, one of them more than a single letter and a number. A number with its unit (a CSS
+    size) does not count, and a match whose letters are all SVG path commands passes.
 
 The `narrow` form is the write hook's: the match stands alone, mixes letters and digits, and
 has no group of one repeated character, so prose about the layout stays writable.
 
-LEFT OUT ON PURPOSE, because ordinary text in this repo has the same shape: no separator at
-all (identifiers), and mixed case joined by spaces (SVG path data).
+LEFT OUT ON PURPOSE, because ordinary text has the same shape: no separator at all
+(identifiers), and about one code in five joined by spaces in lowercase or mixed case.
 """
 
 import json
@@ -32,6 +33,14 @@ SIZES = (3, 4, 3, 3)
 DASHES = "\\-\u2013\u2014"
 DASH = "[%s]" % DASHES
 SPACE = "[ \t\u00a0]+"
+# A number with its unit or suffix, as CSS and prose write them.
+UNIT = re.compile(
+    "[0-9]+(?:px|em|rem|ex|ch|lh|vw|vh|dvh|dvw|svh|svw|lvh|lvw|pt|pc|cm|mm|fr|ms|deg"
+    "|st|nd|rd|th|xx|s|h|d|k|x|p)"
+)
+# A record id or a short name: one letter and a number.
+SHORT_ID = re.compile("[A-Za-z][0-9]+")
+SVG_COMMANDS = frozenset("MmZzLlHhVvCcSsQqTtAa")
 
 
 def _body(char, separator):
@@ -57,14 +66,19 @@ def _spaced_capitals(groups):
     )
 
 
-def _spaced_lowercase(groups):
-    return sum(_has_digit(g) and _has_letter(g) for g in groups) >= 3
+def _spaced_any_case(groups):
+    if all(c in SVG_COMMANDS for c in "".join(groups) if c.isalpha()):
+        return False
+    words = [
+        g for g in groups if _has_digit(g) and _has_letter(g) and not UNIT.fullmatch(g)
+    ]
+    return len(words) >= 2 and not all(SHORT_ID.fullmatch(g) for g in words)
 
 
 SHAPES = (
     ("[A-Za-z0-9]", DASH, _dashed),
     ("[A-Z0-9]", SPACE, _spaced_capitals),
-    ("[a-z0-9]", SPACE, _spaced_lowercase),
+    ("[A-Za-z0-9]", SPACE, _spaced_any_case),
 )
 
 CAPITALS = re.compile("(?=%s)" % _body("[A-Z0-9]", DASH))
