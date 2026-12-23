@@ -392,8 +392,9 @@ Three commands, three machines:
 `assert_scrubbed()` runs once, on the owner's Mac, before anything is committed. It is a plain
 `assert` over the finished recording and the shipping export. It checks no name. Every
 address-shaped field in the bundle, and the export's `Address1`, `Address2`, `City`, `State` and
-`PostalCode`, must be blank. The failure never prints a refused value. The workflow does not
-repeat it.
+`PostalCode`, must be blank. The bundle must also hold none of the snapshot's code-card codes and
+nothing in the printed code layout, and the build leaves out every code card's photograph and code
+(D295). The failure never prints a refused value. The workflow does not repeat it.
 
 **The mirror refreshes on demand. The weekly script merges its own PR, and a session merges a mirror PR with the merge tool. The weekly job is on hold.** Any session may
 publish a refreshed mirror with no ask (D295; D042). A refresh on demand runs
