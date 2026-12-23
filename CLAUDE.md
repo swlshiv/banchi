@@ -33,6 +33,9 @@ name. Fixtures are never modified.
 writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<target>` says what one row is worth.
 `./banchi <command> --help` does the same for the CLI. `make map ARGS=<file|area|folder/|--stale>` reads `docs/map/`.
 `make map-check` holds `docs/map/`, the plain-English map of the code, in step with the code (config in `map.config.json`).
+`gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub
+(`.github/workflows/try.yml` names its other inputs). The branch must hold `try.yml`, so merge main in first.
+The full run stays the proof before a merge.
 
 - **Ask the owner before `make up`, `make down`, `make up ARGS=--restart` or `make restart-now`, and name the reason.**
   The capture server is threaded and holds the owner's live store (`.claude/rules/server.md`).
@@ -61,7 +64,8 @@ whole repo:
   (`scripts/port-slots.py`). A test run refuses a reused dev server that does not name this checkout
   (`app/checkoutIdentity.ts`, D261, a checkout claims its port slot). `make port-agreement` keeps `app/devPort.ts` and `server/ports.py` in step.
 - **A burst of clients kills the capture server. Run the full suite once, at the end.**
-- **The pipeline is reachable from a screen** (D33, reachable from a screen). It lives in Review's runs sheet. A run's scope is a selection
+- **The pipeline is reachable from a screen** (D33, reachable from a screen). Identify is on Review. Send, price and the
+  live check after a send are on Pricing. A run's scope is a selection
   (D180, a press names the cards): `pipeline/selection.py` is one grammar for the screen, the route and the CLI.
 - **Real CSV libraries only.** PapaParse (JS), `csv` (Python). Never `split(",")`. `fixtures/` holds real TCGplayer exports,
   ground truth. Never modify them. Deeper schema facts live in the `tcgplayer-csv` skill.
@@ -115,7 +119,7 @@ whole repo:
   A method is "`folder/file.py` `Class`'s `method`". A CSS rule is its selector.
   The `line anchors` row of `make docs-audit` refuses `path:N`, `file.ext:N`, `~N` and a bare `:N` after a cited file.
   A record that must quote a line writes it in words.
-- **A screen answers to the system.** `--bn-*` tokens only, checked at 1440 and 820, light and dark.
+- **A screen answers to the system.** `--bn-*` tokens only, checked at 1440 and 820, in every theme (`app/src/deviceMemory.ts` `THEMES`).
   `docs/DESIGN.md` is the record. The `design tokens` row of `make docs-audit` locks every name and hex both ways.
 - **Main moves by pull request. A session never commits to main or pushes it** (D42, main moves by pull request; shared rule `git-main-only-by-pr`).
   Who merges: parent decisions `standing-merge-grant` and `session-tiers`. The relayed-yes merge form: parent decision `auto-mode-owner-acts`. Use `make merge ARGS="<n> --confirm"`, never `--admin`.
@@ -152,7 +156,7 @@ whole repo:
 - **State a fence by intent and name the exception.** Example: "Do not change which cards a walk holds. Rendering
   changes inside `WalkView` are in scope." **NOT MECHANIZED:** a machine cannot tell a fence around
   behavior from one around files.
-- **Show the screen before you say it looks right** (shared rule `verification-screens-verdict`). Banchi's sizes: 1440 and 820, both themes.
+- **Show the screen before you say it looks right** (shared rule `verification-screens-verdict`). Banchi's sizes: 1440 and 820, all four themes.
 
 ## Map
 

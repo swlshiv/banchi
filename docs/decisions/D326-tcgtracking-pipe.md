@@ -28,8 +28,11 @@ orders pulled from TCGplayer, and labels from TCGTracking while orders are fulfi
 - **The preview shows the label count and "fee per your TCGTracking account"** (item 109). The
   API exposes no fee, and no free-label count.
 - **Insurance is a switch on each order, off by default** (item 110).
-- **No canceled-order re-check** (item 111). The owner can void a label, so a label bought for a
-  canceled order is not lost. TCGTracking's API documents no void call, so a void happens in its dashboard.
+- **The label press refuses an order that the order ledger holds as canceled** (`server/shipping_routes.py`
+  `_verdict` and `_make_one`). It does not ask TCGplayer. So a cancel that the ledger does not hold yet
+  still gets a label. An order number that two records spell gets one too. The owner can void a label, so
+  that money is not lost (item 111). TCGTracking's API documents no void call, so a void happens in its
+  dashboard.
 - **One read-only lookup was granted** (item 104). It found `TCG_TRACKING_KEY` and no shipper
   number, so no call was made.
 - **pypdf is a dependency** so one press prints a batch's labels as one file; the stdlib cannot join PDFs.

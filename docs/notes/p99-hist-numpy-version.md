@@ -1,1 +1,0 @@
-- p99-hist-numpy-version: `identify/match.py` `_p99_from_histogram` is shown equal to `np.percentile(a, 99)` on numpy 2.5.5 only, while `requirements.txt` allows `numpy>=1.21`; the interpolation form is copied from that release.

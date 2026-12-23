@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 /* THE CANVAS CAMERA, ONE HOME for the Capture cases that need a ready camera. `capture-undo.spec.ts` keeps its own
  * inline copy of this init script; the new callers here share this one. A Capture press needs a box, a ready camera
@@ -27,4 +27,14 @@ export async function installCanvasCamera(page: Page): Promise<void> {
     ]
     media.getUserMedia = async () => stream
   })
+}
+
+/** Connects the canvas camera on the Rig. A case that loads Capture calls it once the page is up; a case that
+ *  reloads the page loses the live camera, so it calls this again before it presses Capture. */
+export async function connectCanvasCamera(page: Page): Promise<void> {
+  await page.keyboard.press('v')
+  await page.getByLabel('Rig').getByRole('button', { name: 'Connect' }).click()
+  await page.locator('.capture-opt').filter({ hasText: /Canvas Cam Link/ }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
 }
