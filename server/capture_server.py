@@ -8452,7 +8452,7 @@ def _sent_copy_listing(
         return None
     down = snapshot.stood_down()
     pool = run_resolve.unsent_counts(inventory, {}, skus=[card.sku], down=down)[card.sku]
-    if len(pool.keys) - pool.held >= leaving - (key in down):
+    if len(pool.keys) - pool.out >= leaving - (key in down):
         return None
     if entry.live >= 1:
         box, index = (int(part) for part in key.split("/"))
@@ -8473,7 +8473,6 @@ def _release_sent_copy(
     """Give up the sent copy `_sent_copy_listing` names (D34), before the card is rebound.
     Returns what went and the listing's stamps from before it: `_give_back_listing`'s two inputs.
     """
-    inventory = snapshot.inventory
     entry = _sent_copy_listing(snapshot, key, card, sku, then=then)
     if entry is None:
         return {}, None
