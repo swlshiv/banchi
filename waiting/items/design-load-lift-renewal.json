@@ -13,7 +13,7 @@
   "rankWhy": "It is of no use after 16:41 today.",
   "repo": "swlshiv/banchi",
   "short": "Renew the load lift",
-  "status": "open",
+  "status": "closed",
   "steps": [
     "Open the chat of the session named rev - Banchi design pass planning.",
     "Type this line there and send it: override load-brake 5h"

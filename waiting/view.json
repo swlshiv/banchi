@@ -1267,28 +1267,6 @@
       "title": "Sets view: mark each card In master set or Last copy, with a Hide my master set filter?",
       "why": "The notes already carry your word choices (\"Hide my master set\", copies)."
     },
-    "design-load-lift-renewal": {
-      "added": "2026-12-23T15:56:54-06:00",
-      "by": "2026-12-23T16:41:00-06:00",
-      "context": "About 24 Banchi helpers wait whenever this Mac's 5-minute load is 150 or more, and it read 144 at 15:57 CST. Nothing is lost if you skip this; the fixes only land later.\nWhat you give up: the lift lets helpers run while this Mac is already overloaded, about 10 units of load per processor at 15:57 CST, so it may stay slow for longer.\nThis task is of no use after 16:41 CST on Dec 23.\nWhy yours: only a line that you type lifts the load limit, and a helper's command is refused without it (measured 2026-12-23, the design session reports two refusals at 14:35 and 15:26 CST).",
-      "holds": "About 24 Banchi helpers wait to run while this Mac is very busy.",
-      "home": "step design-pass",
-      "kind": "task",
-      "minutes": 1,
-      "n": 303,
-      "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
-      "port": false,
-      "rank": 1,
-      "rankWhy": "It is of no use after 16:41 today.",
-      "repo": "swlshiv/banchi",
-      "short": "Renew the load lift",
-      "status": "open",
-      "steps": [
-        "Open the chat of the session named rev - Banchi design pass planning.",
-        "Type this line there and send it: override load-brake 5h"
-      ],
-      "title": "Renew the load lift for the Banchi helpers, before 16:41 today"
-    },
     "design-lot-tag": {
       "added": "2026-12-02T21:28:31-06:00",
       "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. An unknown cost would never show as zero.\nBased on (read): docs/design/ideas/lot-tag/notes.md:1 (branch design-mock/gallery).\nDeparts from: each purchase has one cost \u2014 gives each card a share of that cost\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
