@@ -349,7 +349,8 @@ BUDGET = {
     '/pipeline/price-now': {"status": 200, 'sql': 23, 'json_loads': 4, 'store_read': 2},
     '/pipeline/trends-saved': {"status": 200},
     '/pipeline/movers': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
-    '/pipeline/price-facts': {"status": 200, 'sql': 12, 'json_loads': 13, 'store_read': 1},
+    # sql 13: a SKU with no saved strip reads the price archive once for one (`_archive_strip`).
+    '/pipeline/price-facts': {"status": 200, 'sql': 13, 'json_loads': 13, 'store_read': 1},
     '/pipeline/prices/refresh': {"status": 200},
     '/pipeline/holdings-value': {"status": 200, 'sql': 25, 'json_loads': 150, 'store_read': 1},
     '/pipeline/submissions': {"status": 200, 'sql': 11, 'store_read': 1},
