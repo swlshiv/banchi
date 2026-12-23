@@ -29,6 +29,7 @@ import json
 import os
 import plistlib
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -1233,11 +1234,12 @@ def policy_rulings():
         held_by = sorted(p.name for p in (home / "runs").rglob("*") if p.is_file() and number in p.read_text("utf-8"))
         need(not held_by, "a copied run record carries a code card's code: %s" % ", ".join(held_by))
 
-    def mirror_end(label, number, read_number, served):
+    def mirror_end(label, number, read_number, served, made=None):
         """`main()` to its end, the recording replaced by one that puts `served` in the bundle.
+        `made` is a (run folder, snapshot) already built, in place of `code_snapshot`'s.
         Returns (refusal or None, whether the commit step ran, what was printed)."""
         demo_mirror = load("scripts/demo-mirror.py")
-        base, snapshot, _, _ = code_snapshot(label, number, read_number)
+        base, snapshot = made or code_snapshot(label, number, read_number)[:2]
         bundle, committed, printed, refusal = base / "bundle.json", [], io.StringIO(), None
         bundle.write_text('{"responses": {}}')
 
@@ -1275,6 +1277,66 @@ def policy_rulings():
         stray = fake_code()
         need_refused(mirror_end("leakshape", bare_code(), bare_code(), "see " + stray), stray)
 
+    # ---- codes whose only trace is history or the ledger, through the real `snapshot()`
+    def snapshotted(label, buried, listed):
+        """A source store whose box 2 was deleted with a sold code card (`buried`) and a sold single
+        in it, and whose code ledger alone holds `listed`. Copied by `snapshot()` itself."""
+        from server import capture_server
+        from store import master
+        from store.session import Store
+
+        demo_mirror = load("scripts/demo-mirror.py")
+        base = fresh(label)
+        real, snapshot = base / "real", base / "snapshot"
+        with env(BANCHI_HOME=str(real)):
+            with Store().write() as snap:
+                card, _ = snap.inventory.allocate_capture(
+                    2, capture_id="code", cid=hashlib.sha256(b"c" + label.encode()).hexdigest(),
+                    game="pokemon_code")
+                card.number, card.state = buried, master.SOLD
+                card, _ = snap.inventory.allocate_capture(
+                    2, capture_id="single", cid=hashlib.sha256(b"s" + label.encode()).hexdigest(),
+                    game="pokemon")
+                card.name, card.number, card.state = "Charizard ex", "199", master.SOLD
+            capture_server.do_delete_box(2)
+        (real / "inventory" / "codes.jsonl").write_text(json.dumps({"code": listed, "box": 9, "index": 1}) + "\n")
+        saved = demo_mirror.SNAPSHOT, demo_mirror.REPO_ROOT
+        demo_mirror.SNAPSHOT, demo_mirror.REPO_ROOT = snapshot, base
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                demo_mirror.snapshot(real)
+        finally:
+            demo_mirror.SNAPSHOT, demo_mirror.REPO_ROOT = saved
+        return base, snapshot
+
+    def codes_not_in_history():
+        demo_mirror = load("scripts/demo-mirror.py")
+        buried = bare_code()
+        base, snapshot = snapshotted("history", buried, bare_code())
+        home = base / "home"
+        with env(BANCHI_HOME=str(home)), mirror_without_decoder(demo_mirror, snapshot), \
+                contextlib.redirect_stdout(io.StringIO()):
+            demo_mirror.build(home, 1)
+        conn = sqlite3.connect(str(home / "inventory" / "store.sqlite"))
+        events = [row[0] for row in conn.execute("SELECT payload FROM events")]
+        conn.close()
+        need(any("Charizard ex" in line for line in events), "control: the deleted single's history line is gone")
+        need(not any(buried in line for line in events), "a history line in the mirror still holds the code")
+        need(not (home / "inventory" / "codes.jsonl").exists(), "the mirror holds the code ledger")
+
+    def codes_check_refuses_a_deleted_cards_code():
+        buried = bare_code()
+        made = snapshotted("buried", buried, bare_code())
+        need_refused(mirror_end("buried", None, None, "sold " + buried, made=made), buried)
+
+    def codes_check_refuses_a_ledger_code():
+        listed = bare_code()
+        made = snapshotted("listed", bare_code(), listed)
+        need_refused(mirror_end("listed", None, None, "lot " + listed, made=made), listed)
+
+    policy("codes: no history line in the mirror holds a deleted code card's code", codes_not_in_history)
+    policy("codes: a bundle holding a deleted box's code is refused", codes_check_refuses_a_deleted_cards_code)
+    policy("codes: a bundle holding a code only the ledger names is refused", codes_check_refuses_a_ledger_code)
     policy("codes: the mirror holds no photograph of a code card", codes_no_photo)
     policy("codes: the mirror holds no number or read number of a code card", codes_no_number)
     policy("codes: no copied run record carries a code card's code", codes_not_in_runs)
