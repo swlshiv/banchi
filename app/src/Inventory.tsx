@@ -1004,8 +1004,8 @@ function InventoryWalk({
      behind that write and says so at once: on the receipt's own Undo while that is drawn, else in a toast. An Undo already
      out or waiting takes a second press for nothing (`docs/specs/undo.md` section 10). The receipt is read again when its
      turn comes, and a press whose receipt is gone sends nothing. `again` is the Try Again of a move's Undo: it names one
-     move and its toast goes with the press, so it waits behind another Undo, and only its own covers it. It undoes that
-     move only while the move is the newest thing done to the card, and says so when it is not. */
+     move and its toast goes with the press, so it waits behind another Undo, and only its own covers it. When a newer
+     write has taken that move's receipt, it undoes nothing and says so. */
   const doUndo = useCallback(
     (receipt: Receipt, again = false) => {
       const ahead = writeOut(LINE)
@@ -1023,9 +1023,8 @@ function InventoryWalk({
         try {
           if (again) {
             /* The key alone is not the act: a later write on the card takes the same key. */
-            const newest = receiptsRef.current.find((held) => held.cid === receipt.cid)
-            if (newest === receipt) await undoNow(receipt)
-            else if (newest !== undefined) {
+            if (receiptsRef.current.includes(receipt)) await undoNow(receipt)
+            else if (receiptsRef.current.some((held) => held.key === receipt.key)) {
               toast({ kind: 'refusal', tone: 'warn', title: 'This press undid nothing.', body: `${receipt.move?.name ?? 'This card'} has changed since that move.` })
             }
           } else {
