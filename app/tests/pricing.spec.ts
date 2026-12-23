@@ -5557,7 +5557,19 @@ test('a hold taken now keeps its row where it is, and the next load files it beh
     sku({ sku: '2', name: 'Dunsparce', snap: { market: '2.00', direct_low: null, low: '1.80', low_with_shipping: '2.80', now: null } }),
     sku({ sku: '3', name: 'Wattrel', snap: { market: '1.00', direct_low: null, low: '0.80', low_with_shipping: '1.80', now: null } }),
   ]
-  await open(page, { skus })
+  /* EACH ROW HAS A LISTING. The read after a floor save finds a copy the server holds of the held row and of one other, and a higher
+     market for Wattrel. The screen lays the counts on the rows it has, which is no new load: the hold is still this visit's, and the
+     order is still the one taken on arrival. The next load takes both again. */
+  const listed = (seen: Wire[]) => {
+    const saved = sentPolicy(seen).threshold === '0.14'
+    return skus.map((row) => ({
+      ...row,
+      snap: saved && row.sku === '3' ? { ...row.snap, market: '9.00' } : row.snap,
+      listing: { pushed: 0, staged: 0, live: 0, held_copies: saved && row.sku !== '1' ? 1 : 0 },
+    }))
+  }
+  const wire = await open(page, { skus: listed })
+  await answerSavedCorpus(page, wire)
   await page.getByRole('button', { name: 'Keep Dunsparce off TCGplayer', exact: true }).click()
   await page.getByRole('button', { name: /Keep off TCGplayer/ }).click()
   await page.getByRole('button', { name: 'Keep it off' }).click()
@@ -5566,6 +5578,17 @@ test('a hold taken now keeps its row where it is, and the next load files it beh
   await expect(page.locator('.pricing-row').nth(1).locator('.pricing-held')).toContainText('Kept off TCGplayer')
   await expect(page.locator('.pricing-row').nth(1)).not.toContainText('Keep off TCGplayer')
   await expect(page.locator('.pricing-name')).toHaveText(['Articuno', 'Dunsparce', 'Wattrel'])
+  await expect.poll(() => sentAnswers(wire)).toEqual({ '2': { withheld: 'keeping' } })
+
+  await page.getByRole('button', { name: 'Change' }).click()
+  const cut = page.getByRole('dialog', { name: 'Pricing rule' }).getByLabel('Floor', { exact: true })
+  await cut.fill('0.14')
+  await cut.press('Enter')
+  await expect(rowNamed(page, 'Wattrel').locator('.pricing-removed'), 'the re-read after the floor save is laid on the rows').toBeVisible()
+  await expect(page.locator('.pricing-name'), 'the row held this visit stays in the list, and every row keeps its place').toHaveText(['Articuno', 'Dunsparce', 'Wattrel'])
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Reload', exact: true }).click()
+  await expect(page.locator('.pricing-name'), 'the Reload button takes the order again, and files the hold behind the press').toHaveText(['Wattrel', 'Articuno'])
   /* A ROW HELD THIS VISIT STAYS WHERE IT IS UNTIL THE NEXT LOAD. The next load reads the hold from the store, and a stored hold is in none
      of the three groups (`list-notes.md`, item 12): it is drawn behind the one press. */
   await page.route(/\/pricing$/, async (route) => {
@@ -5582,7 +5605,7 @@ test('a hold taken now keeps its row where it is, and the next load files it beh
   })
   await page.reload()
   await settleFonts(page)
-  await expect(page.locator('.pricing-name')).toHaveText(['Articuno', 'Wattrel'])
+  await expect(page.locator('.pricing-name')).toHaveText(['Wattrel', 'Articuno'])
   await showKeptOff(page, 1)
   await expect(page.locator('.pricing-name')).toHaveText(['Dunsparce'])
 })
