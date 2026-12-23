@@ -1,6 +1,6 @@
 // Protects: Every Inventory capability (walk, search, copies, box operations, claims, sold) is reachable from a screen and sends the right request.
 // Governs: D10
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry, ResolvedOrder } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest } from './shell'
@@ -1344,6 +1344,31 @@ function censusValue(page: Page, label: string) {
    it asserts the banner is absent and that no route boundary is showing its crash page. */
 sealEveryTest()
 
+/** The reads the screen fires with no shelf resolved, over a `GET /boxes` the case answers itself. */
+async function openBare(page: Page, boxes: (route: Route) => Promise<void>) {
+  await page.route(/\/graveyard(\?.*)?$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ departed: [] }) }),
+  )
+  await page.route(/\/boxes(\?.*)?$/, boxes)
+  await page.route(/\/queues$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ review: [], parked: [] }),
+    }),
+  )
+  await page.route(/\/orders$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ summary: 'no orders', orders: [], resolution: { orders: [], counts: {} } }),
+    }),
+  )
+  await page.goto(VIEW_ROUTE)
+  await settleFonts(page)
+  await expect(page.locator(VIEW)).toBeVisible()
+}
+
 /* THE ZERO-BOX STORE NEVER LEAVES "Reading the inventory…" (D192, this item). `shelf` is set
  * only by the effect that runs once `shelves.length > 0`; a store with no boxes at all makes
  * `shelves` empty forever, so that effect returns on its first line, `shelf` stays `null`, the
@@ -1359,30 +1384,9 @@ sealEveryTest()
  * screen fires with no shelf resolved — `/boxes`, `/queues`, `/orders`, `/graveyard` — and nothing else,
  * so an unstubbed read the fix accidentally starts would fail loudly through `sealCapture`. */
 test('a zero-box store renders "No boxes yet" instead of loading forever', async ({ page }) => {
-  await page.route(/\/graveyard(\?.*)?$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ departed: [] }) }),
-  )
-  await page.route(/\/boxes$/, (route) =>
+  await openBare(page, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }),
   )
-  await page.route(/\/queues$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ review: [], parked: [] }),
-    }),
-  )
-  await page.route(/\/orders$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ summary: 'no orders', orders: [], resolution: { orders: [], counts: {} } }),
-    }),
-  )
-
-  await page.goto(VIEW_ROUTE)
-  await settleFonts(page)
-  await expect(page.locator(VIEW)).toBeVisible()
 
   await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' })).toBeVisible({
     timeout: 4000,
@@ -1397,6 +1401,35 @@ test('a zero-box store renders "No boxes yet" instead of loading forever', async
   /* The loading skeleton is gone too — a stray `.browse-body-loading` here would mean the new
      branch is drawn ALONGSIDE the old one rather than instead of it. */
   await expect(page.locator('.browse-body-loading')).toHaveCount(0)
+})
+
+test('a failed first read of the boxes says so with Try again, and never says there are no boxes', async ({ page }) => {
+  /* A flag and not "the first call": a read can run twice on mount. */
+  let down = true
+  let reads = 0
+  await openBare(page, (route) => {
+    reads += 1
+    return route.fulfill(
+      down
+        ? { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+        : { status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) },
+    )
+  })
+  /* Either end state, so the checks below never pass on a screen still loading. */
+  await expect(page.locator('.bn-empty-title, .bn-notice').first()).toBeVisible()
+
+  await expect(page.getByText('No boxes yet'), 'a failed read says there are no boxes').toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Capture a card' }), 'a failed read offers the empty-store button').toHaveCount(0)
+  const notice = page.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+  await expect(notice, 'no failure notice with Try Again').toHaveCount(1)
+  await expect(notice).toContainText(/box/i)
+
+  down = false
+  const before = reads
+  await notice.getByRole('button', { name: /^try again$/i }).click()
+  await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
+  await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' })).toBeVisible()
+  await expect(notice).toHaveCount(0)
 })
 
 /* THE ORDINARY CASE, GUARDED BESIDE IT. `BOXES` (the fixture every other test in this file
@@ -6011,94 +6044,157 @@ test('UN-14 — a move gets an undo, the same fast path a sale gets, and it neve
   expect(sent[1]?.body).toEqual({ cid: NO_CID, undo: true })
 })
 
-test('UN-14 — a move built on is refused, and "Move back" is an ordinary move in the other direction', async ({
-  page,
-}) => {
-  /* `server.ts:moveCard`'s own doc comment: once either box has changed again since a move,
-   * `undoMove` refuses `move_built_on`, and the fix is an ORDINARY `moveCard` again, aimed at
-   * the transplant's CURRENT position, back to the box the receipt started from. No second
-   * route — unlike UN-7's `saleStillHere`, this reuses the same write the first move made. */
-  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
-  const sent: { path: string; body: unknown }[] = []
-  await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
-    const url = new URL(route.request().url())
-    const body = route.request().postDataJSON() as { undo?: boolean; to_box?: number } | null
-    sent.push({ path: url.pathname, body })
-    if (body?.undo === true) {
-      await route.fulfill({
-        status: 409,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          error: {
-            code: 'move_built_on',
-            message: 'This move can no longer be undone. Move the card back instead.',
+/** `TWO_BOXES` with what a move aimed back into box 2 needs: a layout token and divider keys. A key
+ *  differs from its section's number and from its first card's place. */
+function aimedBoxes(token: string, second: { start: number; end: number; count: number }) {
+  return {
+    boxes: TWO_BOXES.boxes.map((record) =>
+      record.box !== 2
+        ? record
+        : {
+            ...record,
+            sections: [1, 6],
+            layout_token: token,
+            sections_detail: [
+              { section: 1, start: 1, end: second.start - 1, count: second.start - 1, div: '1' },
+              { section: 2, ...second, div: '6' },
+            ],
           },
-        }),
-      })
-      return
-    }
-    if (url.pathname === '/inventory/7/41/move') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          moved: '7/41',
-          to: '2/9',
-          box: 7,
-          index: 41,
-          new_box: 2,
-          new_index: 9,
-          /* FINDING #5 (the Opus review round): the remedy lands at a FRESH index, never the
-             tombstoned one — `2/9` here, not `2/1` where the receipt's own `place` still
-             points. The toast must read this label, not the stale one. */
-          card: { capture_id: 'cap-14', label: 'ME01 commons, Section 4, Card 9' },
-        }),
-      })
-      return
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        moved: '2/1',
-        to: '7/41',
-        box: 2,
-        index: 1,
-        new_box: 7,
-        new_index: 41,
-        card: { capture_id: 'cap-14' },
-      }),
-    })
-  })
-  const row = page.locator('.card-locations-row.is-current')
-  await row.getByRole('button', { name: 'Move', exact: true }).click()
+    ),
+  }
+}
+const AIMED = aimedBoxes('tok-2-a', { start: 4, end: 5, count: 2 })
+
+/** Moves the card the walk stands on into `ME01 spares`, through the dialog. */
+async function moveToSpares(page: Page) {
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: 'Move', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: /^Move/ })
   await expect(dialog).toBeVisible()
   await dialog.locator('.bn-pick').click()
   await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
-  /* D300, no auto default: the section is the caller's own pick, never
-   * omitted, so Move stays disabled until this box's one section is checked too. This test
-   * predates that ruling and only ever picked the box. */
   await dialog.locator('.bn-section-pick-item').click()
   await dialog.getByRole('button', { name: 'Move', exact: true }).click()
+}
 
+/** Card 2/6 (box 2, section 2) moves to box 7, and the move's own undo is refused `move_built_on`. The
+ *  move back is answered in `do_move_card`'s own order: the section, the token, then whether the pair
+ *  still names a section. `gone` refuses every pair. */
+async function builtOnMoves(page: Page, gone: boolean) {
+  const sent: { path: string; body: Record<string, unknown> }[] = []
+  await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
+    const url = new URL(route.request().url())
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    sent.push({ path: url.pathname, body })
+    const answer = (status: number, json: unknown) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(json) })
+    const refuse = (status: number, code: string, message: string) => answer(status, { error: { code, message } })
+    if (body.undo === true) return refuse(409, 'move_built_on', 'This move can no longer be undone. Move the card back instead.')
+    if (url.pathname !== '/inventory/7/41/move') {
+      return answer(200, { moved: '2/6', to: '7/41', box: 2, index: 6, new_box: 7, new_index: 41, card: { capture_id: 'cap-6' } })
+    }
+    if (body.section === undefined) {
+      return refuse(400, 'section_required', 'Choose the section of the box the card goes into. A move has no default place. Send `section`, a section\'s `div` from GET /boxes.')
+    }
+    if (body.layout_token === undefined) return refuse(400, 'layout_token_required', 'Send `layout_token` from GET /boxes beside the section it names.')
+    if (gone || body.layout_token !== 'tok-2-a' || body.section !== '6') {
+      return refuse(409, 'section_gone', 'The sections of ME01 commons changed after the screen read them. Read the box again and choose a section.')
+    }
+    /* A fresh index, never the tombstoned one: the toast reads this label. */
+    return answer(200, { moved: '7/41', to: '2/9', box: 7, index: 41, new_box: 2, new_index: 9, card: { capture_id: 'cap-6', label: 'ME01 commons, Section 2, Card 3' } })
+  })
+  return sent
+}
+
+/** Walks to card 2/6, the first of section 2, and moves it. */
+async function moveFromSectionTwo(page: Page) {
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Inteleon' }).click()
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity')).toHaveAttribute('aria-label', 'Box 2, Section 2, Card 1')
+  await moveToSpares(page)
   const toast = page.locator('.bn-toast', { hasText: 'Moved to ME01 spares' })
-  const undo = toast.getByRole('button', { name: 'Undo' })
-  await expect(undo).toBeVisible()
-  await undo.click()
+  await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible()
+  return toast
+}
 
-  /* THE REMEDY, NEVER A SECOND ROUTE: the same POST, aimed at where the card reads now
-     (box 7, index 41), back to box 2 — the receipt's own origin. */
-  const backToast = page.locator('.bn-toast', { hasText: 'Move undone' })
-  await expect(backToast).toBeVisible()
-  /* FINDING #5: the toast names where the remedy actually put it — the fresh index the
-     server's own answer carries — never the receipt's stale pre-move place. */
-  await expect(backToast).toContainText('ME01 commons, Section 4, Card 9')
-  expect(sent).toHaveLength(3)
-  expect(sent[1]?.path).toBe('/inventory/2/1/move')
+test('UN-14 — a move built on is moved back into the section the card came from', async ({ page }) => {
+  /* `server.ts:moveCard`'s own doc comment: once either box has changed again since a move,
+   * `undoMove` refuses `move_built_on`, and the fix is an ORDINARY `moveCard` again, aimed at
+   * the transplant's CURRENT position, back to the box the receipt started from. The server takes
+   * no move without a section and its layout token. */
+  await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  const sent = await builtOnMoves(page, false)
+  const toast = await moveFromSectionTwo(page)
+  await toast.getByRole('button', { name: 'Undo' }).click()
+
+  await expect.poll(() => sent.length, { message: 'no move back went out' }).toBeGreaterThanOrEqual(3)
+  expect(sent[1]?.path).toBe('/inventory/2/6/move')
   expect(sent[1]?.body).toEqual({ cid: NO_CID, undo: true })
   expect(sent[2]?.path).toBe('/inventory/7/41/move')
-  expect(sent[2]?.body).toMatchObject({ to_box: 2 })
+  expect(sent[2]?.body, 'the move back does not name the section the card came from').toMatchObject({ to_box: 2, section: '6', layout_token: 'tok-2-a' })
+  const backToast = page.locator('.bn-toast', { hasText: 'Move undone' })
+  await expect(backToast).toBeVisible()
+  /* FINDING #5: the toast names where the remedy actually put it, never the receipt's stale place. */
+  await expect(backToast).toContainText('ME01 commons, Section 2, Card 3')
+  expect(sent).toHaveLength(3)
+})
+
+test('UN-14 — a move back the server cannot place says the card stays, to use Move, and drops the Undo', async ({ page }) => {
+  /* After the move, box 2 is re-spaced: the old place (the fourth card) is in section 1 now, and
+   * the key `6` names a later section. */
+  let changed = false
+  await open(page, () => (changed ? aimedBoxes('tok-2-b', { start: 6, end: 7, count: 2 }) : AIMED), ACROSS, () => PRICING, SALE, {
+    route: '/#/inventory?box=2',
+  })
+  const sent = await builtOnMoves(page, true)
+  const toast = await moveFromSectionTwo(page)
+  changed = true
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => sent.length, { message: 'the Undo sent nothing' }).toBeGreaterThanOrEqual(2)
+
+  const stays = /stays|still (in|at)|where it is|did not move|has not moved|was not moved/i
+  const choose = /choose (a|the) section/i
+  const told = page.locator('.bn-toast, .bn-notice')
+  await expect(told.filter({ hasText: new RegExp(`${stays.source}|${choose.source}`, 'i') }).first()).toBeVisible()
+  await expect(page.getByText(choose).filter({ visible: true }), 'the Undo asks for a section it cannot give').toHaveCount(0)
+  await expect(told.filter({ hasText: stays }).filter({ hasText: /\bMove\b/ }), 'nothing says the card stays and to use Move').not.toHaveCount(0)
+  await expect(page.getByText('Move undone')).toHaveCount(0)
+  expect(sent.filter((s) => s.body.section === '6' && s.body.layout_token === 'tok-2-b'), 'an old key went out under a new token').toEqual([])
+
+  await expect(page.getByRole('button', { name: 'Undo' }), 'the dead Undo is still offered').toHaveCount(0)
+  const out = sent.length
+  await page.keyboard.press('u')
+  await afterPaint(page)
+  expect(sent, 'U still reaches the dropped receipt').toHaveLength(out)
+})
+
+test('a later failed read of the boxes keeps the old list and says it is the old list', async ({ page }) => {
+  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
+  let down = false
+  let failed = 0
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    if (!down) return route.fallback()
+    failed += 1
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+  })
+  await page.route(/\/inventory\/\d+\/\d+\/move$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41, card: { capture_id: 'cap-1' } }) }),
+  )
+  down = true
+  await moveToSpares(page)
+  await expect.poll(() => failed, { message: 'the move did not read the boxes again' }).toBeGreaterThan(0)
+
+  const notice = page.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+  await expect(notice, 'the failed re-read says nothing').toHaveCount(1)
+  await expect(notice).toContainText(/box/i)
+  await expect(notice, 'the notice does not say the list is the old one').toContainText(/\bold\b|earlier|before|last read|out of date|behind|not current/i)
+  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
+  await expect(page.getByText('No boxes yet')).toHaveCount(0)
+
+  down = false
+  await notice.getByRole('button', { name: /^try again$/i }).click()
+  await expect(notice).toHaveCount(0)
+  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
 })
 
 test('the header holds one worded primary and the filter bar one line, at 390 and 720', async ({
