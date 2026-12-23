@@ -717,14 +717,16 @@ function failureWords(why: Why, at: SaleFace | 'sheet', onCard: boolean): string
   if (why === 'retired') return RETIRED_WORDS
   if (why === 'needless') return NOT_NEEDED_WORDS
   const what = WHAT_HAPPENED[why]
-  if (at === 'unread' || at === 'failed') return what
-  if (at === 'sheet') {
-    const gone = why === 'changed' ? ' If not, put it back where you found it.' : ''
-    return `${what} If the card is still listed, press Pull, then Mark it sold.${gone}`
+  /* A changed list: the order may want no copy now, so he is never told to sell it, only to look for it again. */
+  if (why === 'changed') {
+    if (onCard) return `${what} Go back to the cards and try again.`
+    return `${what} If the card is still on Cards to Pull, press Pull. If not, put it back where you found it.`
   }
+  if (at === 'unread' || at === 'failed') return what
+  /* The receipt stays while he presses on, so it names no button that the card may not show. */
+  if (at === 'sheet') return `${what} If the card is still listed, mark it sold again.`
   const press = why === 'unconfirmed' ? 'If the card is still here, press' : 'Press'
   if (at === 'pull') return `${what} ${press} Pull, then Mark it sold.`
-  if (why === 'changed' && onCard) return `${what} Go back to the cards and try again.`
   return `${what} ${press} Mark it sold again.`
 }
 
@@ -1223,6 +1225,8 @@ export function Fulfillment() {
       setTrouble(null)
       /* His last try at this card has nothing left to say. */
       setSales((held) => held.filter((standing) => standing.receiptOnly !== true || standing.card.key !== card.key))
+      /* His last press on this very card got no answer, so an "already sold" now may be that press. */
+      const again = outSale.current?.key === card.key && outSale.current.cid === card.cid
       /* Stored before the request leaves: a reload from here on still finds it. */
       outSale.current = card
       keepSitting({ ...readSitting(), out: card })
@@ -1249,13 +1253,17 @@ export function Fulfillment() {
         const code = refusalCode(err)
         if (code === ALREADY_SOLD || code === ALREADY_PULLED) {
           drop(card)
-          remember({
-            card,
-            said: 'Already sold.',
-            canUndo: false,
-            note: 'Somebody else sold this card, so it has come off your list.',
-            receiptOnly: true,
-          })
+          remember(
+            again
+              ? { card, said: 'Already sold.', canUndo: true, note: 'Your earlier press may have saved it.' }
+              : {
+                  card,
+                  said: 'Already sold.',
+                  canUndo: false,
+                  note: 'Somebody else sold this card, so it has come off your list.',
+                  receiptOnly: true,
+                },
+          )
           return
         }
         if (NO_LONGER_NEEDED.has(code) || code === CARD_RETIRED) {
@@ -1270,6 +1278,8 @@ export function Fulfillment() {
         }
         if (PULL_STALE.has(code)) {
           setTrouble({ card, why: 'changed' })
+          /* Back to Pull: what asked for this copy may have changed, so no sale is left under his finger. */
+          setPulledKey((held) => (held === card.key ? null : held))
           return
         }
         /* A 5xx or a lost connection may still have committed the sale, so it does not say nothing was saved: the
