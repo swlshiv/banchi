@@ -10405,29 +10405,30 @@ for (const width of [1440, 820]) {
 /* ---- A SAVED FLOOR CHANGES FIGURES AND MOVES NO ROW (D313) ---------------------------------------------------------------------------
  * The server floors each live suggestion, so a new floor can change a listing's price and the group the server files it in. The screen takes
  * the figure at once and keeps each row where the load put it, until the next load. */
-type Filed = [group: LiveListing['group'], price: string]
+type Filed = [group: LiveListing['group'], price: string, reason?: string]
 type FloorListing = { sku: string; name: string; was: Filed; now: Filed }
 
-/** The live listings as the server answers them: `was` until the screen has saved the $0.14 floor, `now` after. The reason is the same in
- *  both answers, so no row's height changes with the floor. */
+/** The live listings as the server answers them: `was`, and `now` while the saved floor is $0.14. A row at the rule has no suggestion, so
+ *  its price is the live one and its reason is empty, as the server sends it. */
 function floorLive(listings: FloorListing[]): (seen: Wire[]) => LiveStub[] {
   return (seen) =>
     listings.map(({ sku: id, name, was, now }) => {
-      const [group, price] = sentPolicy(seen).threshold === '0.14' ? now : was
+      const [group, price, reason = 'Market moved since listed.'] = sentPolicy(seen).threshold === '0.14' ? now : was
+      const atRule = group === 'at_rule'
       return {
         sku: id, name, set_name: 'Scarlet and Violet', image_url: null, market: '0.30', low: '0.30', asking: '0.60', last_sold_at: null,
-        group, price, source: group === 'at_rule' ? 'Live' : 'Suggested', reason: 'Market moved since listed.',
+        group, price, source: atRule ? 'Live' : 'Suggested', reason: atRule ? '' : reason,
       }
     })
 }
 
-/** The $0.14 floor, typed in the rule sheet and saved, and the sheet closed. */
-async function saveLowFloor(page: Page, wire: Wire[]): Promise<void> {
+/** A floor typed in the rule sheet and saved, and the sheet closed. */
+async function saveLowFloor(page: Page, wire: Wire[], floor = '0.14'): Promise<void> {
   await page.getByRole('button', { name: 'Change' }).click()
   const cut = page.getByRole('dialog', { name: 'Pricing rule' }).getByLabel('Floor', { exact: true })
-  await cut.fill('0.14')
+  await cut.fill(floor)
   await cut.press('Enter')
-  await expect.poll(() => sentPolicy(wire).threshold).toBe('0.14')
+  await expect.poll(() => sentPolicy(wire).threshold).toBe(floor)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Pricing rule' })).toHaveCount(0)
 }
@@ -10482,19 +10483,24 @@ test('floor save: sorted by asking price, no order changes until a reload, which
   await expect(names, 'the reload sorts by the new figures').toHaveText(['Bulbasaur', 'Aerodactyl'])
 })
 
-/* FIVE LISTINGS WHOSE GROUP THE NEW FLOOR CHANGES, one per thing the owner may have done to a row. The new figures rank in the reverse
-   of the old ones, so a re-taken price order would move every row. */
+/* LISTINGS WHOSE GROUP THE NEW FLOOR CHANGES, one per thing the owner may have done to a row, and one each way across the rule, where the
+   server's reason line comes or goes. A long reason becomes a short one where the server's would. The new figures rank in the reverse of
+   the old ones, so a re-taken price order would move every row. */
+const LONG_REASON = 'Market up 41% since listed, past your 25% limit.'
+const SHORT_REASON = 'Market up 18% since listed.'
 const MOVERS: FloorListing[] = [
-  { sku: '9000101', name: 'Mew', was: ['needs_you', '0.45'], now: ['suggested', '0.31'] }, // untouched
-  { sku: '9000102', name: 'Eevee', was: ['needs_you', '0.44'], now: ['suggested', '0.32'] }, // ticked
-  { sku: '9000103', name: 'Snorlax', was: ['suggested', '0.43'], now: ['needs_you', '0.33'] }, // held
-  { sku: '9000104', name: 'Ditto', was: ['needs_you', '0.42'], now: ['suggested', '0.34'] }, // typed
-  { sku: '9000105', name: 'Abra', was: ['suggested', '0.41'], now: ['needs_you', '0.35'] }, // unticked
+  { sku: '9000101', name: 'Mew', was: ['needs_you', '0.45', LONG_REASON], now: ['suggested', '0.31', SHORT_REASON] }, // untouched
+  { sku: '9000102', name: 'Eevee', was: ['needs_you', '0.44', LONG_REASON], now: ['suggested', '0.32', SHORT_REASON] }, // ticked
+  { sku: '9000103', name: 'Snorlax', was: ['suggested', '0.43', SHORT_REASON], now: ['needs_you', '0.33', LONG_REASON] }, // held
+  { sku: '9000104', name: 'Ditto', was: ['needs_you', '0.42', LONG_REASON], now: ['suggested', '0.34', SHORT_REASON] }, // typed
+  { sku: '9000105', name: 'Abra', was: ['suggested', '0.41', SHORT_REASON], now: ['needs_you', '0.35', LONG_REASON] }, // unticked
+  { sku: '9000106', name: 'Pidgey', was: ['suggested', '0.40', SHORT_REASON], now: ['at_rule', '0.60'] }, // its suggestion goes
+  { sku: '9000107', name: 'Rattata', was: ['at_rule', '0.60'], now: ['suggested', '0.36', SHORT_REASON] }, // gains one
 ]
 
-for (const sorted of [false, true]) {
-  test(`floor save: no live row moves, untouched, ticked, held, typed or unticked, ${sorted ? 'sorted by asking price' : 'in the default order'}`, async ({ page }) => {
-    await setViewport(page, { width: 1440, height: 900 })
+for (const { sorted, width } of [{ sorted: false, width: 1440 }, { sorted: true, width: 1440 }, { sorted: false, width: 820 }]) {
+  test(`floor save: no live row moves, untouched, ticked, held, typed or unticked, ${sorted ? 'sorted by asking price' : 'in the default order'}, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
     const wire = await open(page, { live: floorLive(MOVERS) })
     await answerSavedCorpus(page, wire)
     if (sorted) {
@@ -10527,6 +10533,11 @@ for (const sorted of [false, true]) {
 
     await reloadList(page)
     await expectFiled(page, 'Suggested Changes', 'Mew', 'the reload files the untouched row in its new group')
+    await expect(liveRow(page, 'Mew').locator('.pricing-reason'), 'after the reload, Mew has its new reason').toHaveText(SHORT_REASON)
+    await expectFiled(page, 'Going at the Rule', 'Pidgey', 'the reload files the row with no suggestion at the rule')
+    await expect(liveRow(page, 'Pidgey').locator('.pricing-reason'), 'after the reload, a row at the rule has no reason line').toHaveCount(0)
+    await expectFiled(page, 'Suggested Changes', 'Rattata', 'the reload files the newly suggested row under Suggested Changes')
+    await expect(liveRow(page, 'Rattata').locator('.pricing-reason'), 'after the reload, Rattata has its reason').toHaveText(SHORT_REASON)
   })
 }
 
@@ -10547,13 +10558,25 @@ test('floor save: a row held before the save and released after it stays where i
   await page.getByRole('button', { name: 'Release Mew', exact: true }).click()
   await expect(priceOf(page, 'Mew'), 'the released row has its field again').toHaveValue('0.30')
   await expectFiled(page, 'Suggested Changes', 'Mew', 'the released row stays in the group the load filed it in')
+  await expect(sendTick(page, 'Mew'), 'the new floor moved it to needs you, so it has no tick').not.toBeChecked()
+  await expect(page.locator('.bn-toast', { hasText: 'Released Mew' }), 'the release of an unticked listing asks for the tick').toContainText(
+    'It is no longer held. Tick it to send it.',
+  )
 
   await reloadList(page)
   await expectFiled(page, 'Needs You', 'Mew', 'the next load files it in its new group')
 })
 
-for (const tickIt of [false, true]) {
-  test(`floor save: a listing the server regroups stays in its group, unticked, and ${tickIt ? 'goes once he ticks it' : 'is not sent'}`, async ({ page }) => {
+/* WHAT THE SEND CARRIES AFTER A FLOOR SAVE, by what he does before the press. `body` is the listings' SKUs, in SKU order. */
+const AFTER_SAVE = [
+  { then: 'is not sent', body: ['9000104'] },
+  { then: 'goes once he ticks it', body: ['9000101', '9000104'] },
+  { then: 'a reload reads each row anew', body: ['9000101', '9000103', '9000104', '9000106'] },
+  { then: 'a second floor save gives the lost suggestion back', body: ['9000102', '9000104', '9000105'] },
+] as const
+
+for (const { then, body } of AFTER_SAVE) {
+  test(`floor save: a listing the server regroups stays in its group, and ${then}`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 900 })
     const wire = await open(page, {
       live: floorLive([
@@ -10561,21 +10584,83 @@ for (const tickIt of [false, true]) {
         { sku: '9000102', name: 'Eevee', was: ['suggested', '0.40'], now: ['needs_you', '0.30'] },
         { sku: '9000103', name: 'Snorlax', was: ['at_rule', '0.60'], now: ['suggested', '0.30'] },
         { sku: '9000104', name: 'Ditto', was: ['suggested', '0.40'], now: ['suggested', '0.30'] },
+        { sku: '9000105', name: 'Pidgey', was: ['suggested', '0.40'], now: ['at_rule', '0.60'] },
+        /* UNTICKED BY HIM, and the new price is past the drift from the one he unticked it at. */
+        { sku: '9000106', name: 'Abra', was: ['suggested', '0.40'], now: ['suggested', '0.30'] },
       ]),
     })
     await answerSavedCorpus(page, wire)
+    await sendTick(page, 'Abra').uncheck()
+    await expect.poll(() => ticksPosts(wire).length, { message: 'the untick is posted' }).toBe(1)
     await saveLowFloor(page, wire)
     await expect(priceOf(page, 'Ditto'), 'the read after the floor save is laid on the rows').toHaveValue('0.30')
 
     await expectFiled(page, 'Needs You', 'Mew', 'moved to suggested, it stays under Needs You')
     await expectFiled(page, 'Suggested Changes', 'Eevee', 'moved to needs you, it stays under Suggested Changes')
-    await expectFiled(page, 'Going at the Rule', 'Snorlax', 'moved to suggested, it stays under Going at the Rule')
-    for (const name of ['Mew', 'Eevee', 'Snorlax']) await expect(sendTick(page, name), `${name} is not ticked`).not.toBeChecked()
+    await expectFiled(page, 'Going at the Rule', 'Snorlax', 'filed at the rule at the load, it stays there')
+    for (const name of ['Mew', 'Eevee']) await expect(sendTick(page, name), `${name} is not ticked`).not.toBeChecked()
     await expect(sendTick(page, 'Ditto'), 'the row suggested before and after stays ticked').toBeChecked()
 
-    if (tickIt) await sendTick(page, 'Mew').check()
+    await expect.soft(priceOf(page, 'Snorlax'), 'a row at the rule at the load keeps its price').toHaveValue('0.60')
+    await expect.soft(sendTick(page, 'Snorlax'), 'a row at the rule at the load gains no tick box').toHaveCount(0)
+    await expect.soft(liveRow(page, 'Snorlax').locator('.pricing-reason'), 'a row at the rule at the load gains no reason line').toHaveCount(0)
+    await expect.soft(priceOf(page, 'Pidgey'), 'a row whose suggestion went shows the live price').toHaveValue('0.60')
+    await expect.soft(sendTick(page, 'Pidgey'), 'a row whose suggestion went has no tick box').toHaveCount(0)
+    await expect.soft(liveRow(page, 'Pidgey').locator('.pricing-reason'), 'a row whose suggestion went says so in its reason line').toHaveText(
+      'Nothing to change at the current floor.',
+    )
+    await expect.soft(priceOf(page, 'Abra'), 'the unticked row took the new price').toHaveValue('0.30')
+    await expect.soft(sendTick(page, 'Abra'), 'a price past the drift does not tick the row he unticked').not.toBeChecked()
+
+    if (then === 'goes once he ticks it') await sendTick(page, 'Mew').check()
+    if (then === 'a reload reads each row anew') {
+      await reloadList(page)
+      await expect(sendTick(page, 'Snorlax'), 'after a reload the new suggestion has its tick').toBeChecked()
+      await expect(sendTick(page, 'Abra'), 'after a reload, past the drift, the row starts as its group does').toBeChecked()
+    }
+    if (then === 'a second floor save gives the lost suggestion back') {
+      await saveLowFloor(page, wire, '0.40')
+      await expect(priceOf(page, 'Pidgey'), 'the second floor save gives the suggestion back').toHaveValue('0.40')
+      await expect(sendTick(page, 'Pidgey'), 'and its tick').toBeChecked()
+      await expect(sendTick(page, 'Abra'), 'the untick stands through two floor saves').not.toBeChecked()
+    }
     await oneListSend(page).click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
-    expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(tickIt ? ['9000101', '9000104'] : ['9000104'])
+    expect((sentBody(wire).prices ?? []).map((one) => one.sku).sort(), 'the listings the send carries').toEqual([...body])
   })
 }
+
+/* THE RELEASE TOAST SAYS WHAT THE NEXT SEND DOES. Only a row the send carries may read that it goes out. The listing whose tick a floor save
+ * dropped is in the release case above, and a row with no price in 'a hold with no earlier answer releases to no answer'. */
+test('release toast: it says a row goes out only when the send carries it', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const unmoved = (id: string, name: string, was: Filed): FloorListing => ({ sku: id, name, was, now: was })
+  const wire = await open(page, {
+    skus: [
+      inGroup(sku({ sku: '1', name: 'Oddish' }), 'needs_you'),
+      sku({ sku: '2', name: 'Paras' }),
+      sku({ sku: '3', name: 'Zubat', at_cap: true, add_to_quantity: 0 }),
+      sku({ sku: '4', name: 'Psyduck' }),
+    ],
+    live: floorLive([unmoved('9000101', 'Mew', ['suggested', '0.40']), unmoved('9000103', 'Ditto', ['at_rule', '0.60'])]),
+  })
+  await page.getByLabel('How many of the 3 copies of Paras go in this file').fill('0')
+
+  const releases = [
+    ['Mew', 'It goes out with the next send.'],
+    ['Ditto', 'It is no longer held. Its live price stays unless you type a new one.'],
+    ['Oddish', 'It is no longer held. Tick it to send it.'],
+    ['Paras', 'It is no longer held. It is not in the next send.'],
+    ['Zubat', 'It is no longer held. It is not in the next send.'],
+    ['Psyduck', 'It goes out with the next send.'],
+  ] as const
+  for (const [name, says] of releases) {
+    await keepOff(page, name)
+    await page.getByRole('button', { name: `Release ${name}`, exact: true }).click()
+    await expect.soft(page.locator('.bn-toast', { hasText: `Released ${name}` }), `the release of ${name}`).toContainText(says)
+  }
+
+  await oneListSend(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(['9000101'])
+})
