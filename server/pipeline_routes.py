@@ -332,7 +332,7 @@ CLAIM_KEYS_SHOWN = 8
 # `waitpid(pid, WNOHANG)`, so the zombie goes at the first read that looks at it.
 #
 # ONE LOCK, BECAUSE THIS SERVER IS THREADED. `CaptureServer.process_request` submits every
-# request to a `ThreadPoolExecutor(REQUEST_SLOTS)`, so `GET /pipeline/runs` and
+# request to a thread pool, so `GET /pipeline/runs` and
 # `POST /pipeline/identify` can be inside this table at the same instant.
 #
 # AND IT IS NOT STATE ABOUT THE RUN, which is the promise this module's header makes. Nothing
