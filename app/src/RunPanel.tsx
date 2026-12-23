@@ -220,9 +220,10 @@ function Spent({ usd }: { readonly usd: number }) {
   return roundsToNothing(usd) ? <>under a cent</> : <Money value={usd} />
 }
 
-/** Whether a send of this run got no usable reply, so the service may bill more than the run counted. */
+/** Whether the service may bill more than the run counted: a send got no usable reply, or the service took a batch
+ *  whose answers this run does not hold yet (the server calls that phase `identify`). */
 function maybeBilled(detail: RunDetail): boolean {
-  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0
+  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || detail.phase === 'identify'
 }
 
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
@@ -809,9 +810,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       case 'identify':
         if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
         {
-          /* A send that no card is held for any more may still be billed. */
+          /* A send that no card is held for any more may still be billed. A batch still out says so in its own words. */
           const more =
-            !detail.unconfirmed && maybeBilled(detail)
+            !detail.unconfirmed && (detail.may_be_billed ?? 0) > 0
               ? `. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`
               : ''
           if (detail.phase === 'ready' || detail.phase === 'identify') {
