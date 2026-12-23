@@ -5803,7 +5803,7 @@ function strip(f, o, hold) {
   }
   /* NO PLAN. No frame before (first read): today's rule, a strip only for the pill. After a frame with a strip: the same
      box, no picture and no press. The bar is painted only when it has the pill to carry. */
-  const blank = '<li><span class="orders-strip-card"><span class="bn-thumb bn-thumb-md"></span></span></li>'
+  const blank = '<li><span class="bn-thumb bn-thumb-md" style="display:block"></span></li>'
   if (!hold && !head.missing) return ''
   return `<div class="orders-strip" data-part="strip"${head.missing ? '' : ' style="visibility:hidden" aria-hidden="true"'}><ol class="orders-strip-row"${head.missing ? ' style="visibility:hidden" aria-hidden="true"' : ''}>${blank}</ol>${pillEnd}</div>`
 }
@@ -5912,7 +5912,7 @@ function draw() {
   const lines = []
   const newFrame = document.querySelector('.mk-side-by[data-o="next"] .mk-frame')
   if (newFrame) {
-    const sells = [...newFrame.querySelectorAll('.card-locations-sell, button.orders-strip-card, .orders-pick-nav button')].filter((el) => !el.closest('[inert]')).length
+    const sells = [...newFrame.querySelectorAll('.card-locations-sell, .orders-strip-card, .orders-pick-nav button')].filter((el) => !el.closest('[inert]')).length
     if (!st.next.plan) lines.push(`Presses that act on a card in the new frame: ${sells}.`)
     if (st.prev) {
       const before = measure(st.prev, 'next', v.w, {}).rects, after = rectsOf(newFrame)

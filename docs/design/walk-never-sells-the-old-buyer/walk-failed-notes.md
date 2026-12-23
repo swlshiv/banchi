@@ -23,7 +23,8 @@ There is one version of each state. No item needs a grant.
    `.orders-cardcol .browse-band`: `min(720px, max(520px, calc(100dvh - 280px)))`.
 3. **The strip keeps its box and draws no picture.** The bar is painted only when it has "N not in boxes" to say. That count comes from
    the order, not from the plan. Gain: the panel stays where it was, and nothing in the strip can be pressed. Loss: with no count, the
-   strip is a blank gap. Pick: this. The box holds one hidden `.orders-strip-card` with a `.bn-thumb-md`, so no height is typed. A first
+   strip is a blank gap. Pick: this. The box holds one hidden `.bn-thumb-md` drawn as a block, so no height is typed. It does not
+   take the class `.orders-strip-card`, which is a card to press. A first
    read that fails follows today's rule: a strip only for the count.
 4. **The walk column keeps its height too.** It takes a `min-height` from the frame before. Gain: the buyer list under it stays under the
    pointer. Loss: blank space under the list's notice. Pick: this. Use `min-height`, not `.orders-walk[data-held]`, which scrolls and
@@ -48,6 +49,7 @@ There is one version of each state. No item needs a grant.
 ## For the builder
 
 - After a failed read, `rows` and `sections` are empty for this selection. `useWalkKeys` then does nothing, so 1 to 9 and the arrows are dead.
+- A failed re-read for the same buyer keeps the cards, as today. Nothing new is drawn for it.
 - `onSell` refusing a plan read for another selection draws nothing new. No press on the screen can reach it.
 - The focus re-read in `useOrderWalk` only sets the plan. When it works after a failure, it must also clear `failure`.
 - Keep Undo working. `queueReversal` reads the card's name from the plan's takes. If the plan is emptied, check that U and the toast's
