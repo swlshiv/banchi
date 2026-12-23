@@ -1248,14 +1248,19 @@ export function ReviewQueue() {
             }),
           )
 
+          /* A REFUSAL'S "NOTHING WAS WRITTEN" IS ABOUT ITS OWN CARD. Where other answers in the group came back, the
+             sentence says so first, and says whose nothing it was. */
+          const undone = new Set(reversed).size
+          const said = (message: string) => (undone === 0 ? message : message.replace('Nothing was written.', 'Nothing was written for that card.'))
+          const lead = undone === 0 ? '' : `${undone} ${undone === 1 ? 'answer was' : 'answers were'} undone. `
           const [first] = failures
           if (first !== undefined && failures.length === 1) {
-            setRefusal({ failure: first.failure, at: first.label })
+            setRefusal({ failure: { ...first.failure, message: `${lead}${said(first.failure.message)}` }, at: first.label })
           } else if (failures.length > 1) {
             setRefusal({
               failure: {
                 code: 'group_undo_incomplete',
-                message: failures.map(({ label, failure }) => `${label}: ${failure.message}`).join(' '),
+                message: `${lead}${failures.map(({ label, failure }) => `${label}: ${said(failure.message)}`).join(' ')}`,
               },
               at: null,
             })
