@@ -328,6 +328,27 @@ def main() -> int:
     ok(unknown.cls == ib.SKU_UNKNOWN,
        "a SKU absent from the table — sku_unknown, bind_sku would refuse it too", unknown)
 
+    other_line = sku_row(
+        "404", "Pikachu", "025/202", line="Riftbound League of Legends Trading Card Game",
+    )
+
+    def on_other_line(*, game="pokemon", read_name="Pikachu", human_sku=None, bound_by=None):
+        return ib.classify_card(
+            sku="404", game=game, row=other_line, read_name=read_name, read_number="25",
+            read_printed_total="202", human_sku=human_sku, products_by_line=products,
+            identity_source=IDENTITY_SKU if bound_by else None, bound_by=bound_by,
+        ).cls
+
+    got = on_other_line(bound_by="confirm")
+    ok(got == ib.GAME_MISMATCH, "game_mismatch is tested before settled", got)
+    got = on_other_line(human_sku="404")
+    ok(got == ib.GAME_MISMATCH, "game_mismatch is tested before T3", got)
+    got = on_other_line(read_name="Something else entirely")
+    ok(got == ib.GAME_MISMATCH, "game_mismatch is tested before T5", got)
+    got = on_other_line(game="misc", bound_by="confirm")
+    ok(got == ib.SETTLED,
+       "control: a game with no product line (misc) is never a mismatch", got)
+
     ok(ib.derives(ib.T1) and ib.derives(ib.T2) and ib.derives(ib.T3) and ib.derives(ib.T4U),
        "derives() is exactly T1/T2/T3/T4u")
     ok(ib.held(ib.T4S) and ib.held(ib.T5) and not ib.held(ib.T1),
@@ -376,6 +397,15 @@ def main() -> int:
     ok(len(findings4.rarity_disagreement) == 1,
        "one product whose SKUs disagree on rarity — CAUGHT (§4.3's third bullet)",
        findings4.rarity_disagreement)
+
+    two_numbers = {
+        "505": sku_row("505", "Charmander", "004/202", rarity="Common"),
+        "506": sku_row("506", "Charmander", "005/202", rarity="Rare"),
+    }
+    findings_numbers = ib.audit([], two_numbers, set())
+    ok(not findings_numbers.rarity_disagreement,
+       "control: one name on two numbers is two products, so two rarities disagree with nothing",
+       findings_numbers.rarity_disagreement)
 
     # ----------------------------------------------- the approved-bound exclusion (§5.5)
     print("\nthe approved-bound exclusion (§5.5, D242's replacement)")
@@ -488,7 +518,7 @@ def main() -> int:
     # THE CHOICES ARE THE LISTABLE ROWS. Each product's table order starts with a played row.
     def offered(
         rows, *, detected=None, claimed=None, condition="Near Mint", read_name="Abra",
-        read_number=None, read_total=None, bound="800", game="pokemon",
+        read_number=None, read_total=None, bound="800", game="pokemon", keep_bound=False,
     ):
         table = {row.raw["TCGplayer Id"]: row for row in rows}
         held_card = card(
@@ -500,7 +530,7 @@ def main() -> int:
         held_card.condition = condition
         plan = ib.plan_migration([held_card], table, [], {})
         entry_ = ib.held_review_entry(held_card, table[bound], plan)
-        return sorted(c["sku"] for c in entry_.candidates if c["sku"] != bound)
+        return sorted(c["sku"] for c in entry_.candidates if keep_bound or c["sku"] != bound)
 
     listing = sku_row("800", "Wrong Card", "001/202")
     abra = [
@@ -538,6 +568,15 @@ def main() -> int:
     got = offered(twins, bound="830", read_name="Eevee")
     ok(got == ["831"],
        "a different product with the listing's own set and number is offered too", got)
+
+    own = [
+        sku_row("840", "Abra", "063/202", condition="Near Mint"),
+        sku_row("841", "Abra", "063/202", condition="Near Mint Holofoil"),
+    ]
+    got = offered(own, bound="840", detected="holo", keep_bound=True)
+    ok(got == ["840", "841"],
+       "a holo-read card held on a non-foil listing is offered the listing's row and the "
+       "Holofoil row of the same product", got)
 
     # One product in several finishes stays ONE product to D162's uniqueness question.
     finishes = {r.raw["TCGplayer Id"]: r for r in abra[1:]}
@@ -657,6 +696,36 @@ def main() -> int:
     ok(not t3_no_move.identity_moves,
        "T3: read name AND number both already agree — most of the 612 (435 of them, per "
        "§7.2) are exactly this, and none of them should count as a move", t3_no_move)
+
+    def bound_plan(row, *, bound_by, name, number, read_name, read_number):
+        held_card = card(
+            30, sku="710", identity_source=IDENTITY_SKU, bound_by=bound_by, name=name,
+            number=number, printed_total="202", read_name=read_name,
+            read_number=read_number, read_printed_total="202",
+        )
+        return ib.plan_migration([held_card], {"710": row}, [], {}).plans[0]
+
+    def settled_plan(row):
+        return bound_plan(row, bound_by="confirm", name="Old Name", number="004",
+                          read_name="Entirely Different", read_number="4")
+
+    got = settled_plan(sku_row("710", "New Name", "004/202"))
+    ok(got.cls == ib.SETTLED and got.identity_moves,
+       "a settled card that follows its row's changed name, against its read, is a move",
+       (got.cls, got.identity_moves))
+    got = settled_plan(sku_row("710", "Old Name", "009/202"))
+    ok(got.cls == ib.SETTLED and got.identity_moves,
+       "a settled card that follows its row's changed number, against its read, is a move",
+       (got.cls, got.identity_moves))
+    got = settled_plan(sku_row("710", "Old Name", "004/202", rarity="Rare"))
+    ok(got.cls == ib.SETTLED and not got.identity_moves,
+       "control: a settled card whose row changed only its rarity is no move",
+       (got.cls, got.identity_moves))
+    got = bound_plan(sku_row("710", "Old Name", "004/202"), bound_by="join", name="Old Name",
+                     number="004", read_name="Old Name", read_number="61")
+    ok(got.cls == ib.T4U and not got.identity_moves,
+       "control: an undrifted join-bound T4u card draws what it drew, so it is no move",
+       (got.cls, got.identity_moves))
 
     # -------------------------------------------------------------------- plan_migration
     print("\nplan_migration / class_counts — the whole pass, end to end")

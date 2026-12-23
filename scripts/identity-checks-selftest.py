@@ -37,11 +37,13 @@ from __future__ import annotations
 
 import hashlib
 import os
+import runpy
 import shutil
 import sqlite3
 import sys
 import tempfile
 import types
+from dataclasses import asdict
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -449,6 +451,89 @@ def case_second_identity_write_changes_nothing() -> None:
 
     second_write_keeps_what_a_person_said()
     second_write_brings_a_drifted_card_in_line()
+    a_game_mismatch_stops_only_its_own_card()
+    a_mismatched_card_is_left_as_it_is()
+
+
+def press(**options) -> Tuple[Optional[int], List[str], str]:
+    """`cards identity`, with a press that raises turned into something an assert can name."""
+    try:
+        code, lines = run_cards("identity", **options)
+    except Exception as exc:  # noqa: BLE001 — the raise is the failure under test
+        return None, [], repr(exc)
+    return code, lines, ""
+
+
+def a_game_mismatch_stops_only_its_own_card() -> None:
+    print("cards identity --write — a game mismatch stops its own card, and no other")
+    fresh_home()
+    from store import master
+    from store.session import Store
+
+    skus = {f"CR-{n}": (f"Listed Card {n}", f"R0{n}", "Vendetta") for n in range(1, 3)}
+    keys = seed_read_cards(skus, [("good", "CR-1", "Listed Card 1"),
+                                  ("mismatched", "CR-2", "Listed Card 2")])
+    with Store().write() as snapshot:
+        bind(snapshot, keys["mismatched"], "CR-2", "join")
+        snapshot.inventory.cards[keys["mismatched"]].game = "pokemon"
+        # The row's facts changed, so a press that binds this card has something to write.
+        snapshot.skus.fold("CR-2", sku_row(
+            "Listed Card 2", "R02", "Vendetta", rarity="Rare", stamp=2))
+
+    code, lines, raised = press(write=True)
+    ok(not raised, "one mismatched card does not abort the press", raised)
+    good = Store().read().inventory.cards[keys["good"]]
+    ok(good.identity_source == master.IDENTITY_SKU, "the good card beside it is bound",
+       str(good.identity_source))
+    named = listed_under(lines, "game disagrees with its SKU")
+    ok(keys["mismatched"] in named, "the mismatched card is named",
+       f"{keys['mismatched']} not in {named}")
+    ok(code == 1, "and the run fails", f"exit {code}")
+
+
+def a_mismatched_card_is_left_as_it_is() -> None:
+    print("cards identity --write — a mismatched card is left as it is, in every state")
+    from store.session import Store
+
+    skus = {"CR-1": ("Listed Card 1", "R01", "Vendetta")}
+    # (state, read name, bound_by, the row's facts change after the bind)
+    states = (
+        ("disputed unbound", "Entirely Different", None, False),
+        ("disputed join-bound", "Entirely Different", "join", False),
+        ("confirmed", "Entirely Different", "confirm", True),
+        ("no stored read", None, None, False),
+    )
+    for state, read, bound_by, renamed in states:
+        fresh_home()
+        if read:
+            key = seed_read_cards(skus, [("one", "CR-1", read)])["one"]
+        else:
+            key = seed_store(skus, [("one", "CR-1", *skus["CR-1"])])["one"]
+        with Store().write() as snapshot:
+            if not read:
+                snapshot.inventory.cards[key].name = "Entirely Different"
+            if bound_by:
+                bind(snapshot, key, "CR-1", bound_by)
+            snapshot.inventory.cards[key].game = "pokemon"
+            if renamed:
+                snapshot.skus.fold("CR-1", sku_row("Renamed Card", "R01", "Vendetta", stamp=2))
+
+        def held_now():
+            store = Store().read()
+            return asdict(store.inventory.cards[key]), store.review.entries.get(key)
+
+        before = held_now()
+        _code, preview, raised = press(write=False)
+        named = listed_under(preview, "game disagrees with its SKU")
+        ok(key in named, f"{state}: the preview names the card", f"{key} not in {named} {raised}")
+        _code, _lines, raised = press(write=True)
+        ok(not raised, f"{state}: the press completes", raised)
+        card_after, entry_after = held_now()
+        changed = {field: (value, card_after[field])
+                   for field, value in before[0].items() if card_after[field] != value}
+        ok(not changed, f"{state}: the card is unchanged, its read included", str(changed))
+        ok(entry_after is None, f"{state}: and no review entry is opened",
+           str(getattr(entry_after, "reason", entry_after)))
 
 
 def second_write_keeps_what_a_person_said() -> None:
@@ -558,6 +643,35 @@ def second_write_brings_a_drifted_card_in_line() -> None:
         ok(got == want, f"{seed}: the card takes the row's new facts and keeps who bound it",
            f"{got}, wanted {want}")
 
+    the_replay_names_a_bound_card_that_follows_its_row()
+
+
+def the_replay_names_a_bound_card_that_follows_its_row() -> None:
+    print("identity-replay — a bound card that follows its row is counted, named and passes")
+    home = fresh_home()
+    from store import db
+    from store.session import Store
+
+    replay = runpy.run_path(str(ROOT / "scripts" / "identity-replay.py"))["replay"]
+    skus = {"CR-1": ("Listed Card 1", "R01", "Vendetta")}
+    key = seed_read_cards(skus, [("one", "CR-1", "Entirely Different")])["one"]
+    with Store().write() as snapshot:
+        bind(snapshot, key, "CR-1", "confirm")
+        snapshot.skus.fold("CR-1", sku_row("Renamed Card", "R09", "Vendetta", stamp=2))
+
+    lines: List[str] = []
+    conn = sqlite3.connect(str(db.path(home / "inventory")))
+    try:
+        code = replay(conn, lines.append)
+    finally:
+        conn.close()
+    counted = [line for line in lines if "identity move(s)" in line]
+    ok(any(line.startswith("1 identity move(s)") for line in counted),
+       "the replay counts one move", str(counted))
+    named = listed_under(lines, "drawn identity follows their SKU row")
+    ok(key in named, "and names the card as one that follows its row", f"{key} not in {named}")
+    ok(code == 0, "and passes", f"exit {code}")
+
 
 def case_identity_preview_writes_nothing() -> None:
     print("cards identity, no --write — the preview writes nothing")
@@ -606,6 +720,15 @@ def preview_names_each_card_and_gives_a_verdict() -> None:
     _key, code, lines = report()
     print("  clean store")
     says("pass", code, lines)
+    ok("not compared" not in verdict_line(lines),
+       "control: every card was compared, so the pass line counts none as not compared",
+       verdict_line(lines))
+
+    print("  a card with a SKU that is not bound to it")
+    _key, code, lines = report(bound_by=None)
+    says("pass", code, lines)
+    ok("1 other card(s) with a SKU were not compared" in verdict_line(lines),
+       "the pass line counts the cards it did not compare", verdict_line(lines))
 
     def drift(snapshot, key):
         snapshot.skus.fold("CR-1", sku_row("Renamed Card", "R01", "Vendetta", stamp=2))
