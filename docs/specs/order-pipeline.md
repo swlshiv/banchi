@@ -313,7 +313,7 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   `TCGAuthTicket_Production`.
 - **Nothing prints a value.** The output is each cookie's name and the length of its value. A
   failure prints a fixed sentence or an exception's class name, and every printed line passes a
-  filter that replaces any cookie value.
+  filter that hides any cookie value of 8 characters or more.
 - **The session is checked before it is saved.** The new header is sent to the export host
   (`server/tcg_export.py` `filters`) and the order host (`server/order_transport.py` `search`, a
   page of one). Only a definite dead answer stops the write: a redirect to the logon page, or a
