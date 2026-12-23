@@ -3569,6 +3569,19 @@ test('a preset writes the rule and the basis, which is what the pipeline reads',
   expect(sentAnswers(wire)).toEqual({})
 })
 
+/** A read after a save answers the saved document, as `GET /pricing` does, so a screen that reads it all again keeps the floor. */
+async function answerSavedCorpus(page: Page, wire: Wire[]): Promise<void> {
+  await page.route(/(?<!pipeline)\/pricing$/, async (route) => {
+    const put = wire.filter((row) => row.method === 'PUT').pop()?.body as { corpus?: unknown } | undefined
+    if (route.request().method() !== 'GET' || put === undefined) return route.fallback()
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ corpus: put.corpus, path: '/tmp/prices.json', revision: 'rev-2' }),
+    })
+  })
+}
+
 for (const scope of ['store', 'run'] as const) test(`a rule pressed after a ${scope} floor change fills the figure for the new floor`, async ({ page }) => {
   /* THE SERVER FLOORS EACH PRESET AT THE STORE'S FLOOR AS IT STANDS WHEN IT ANSWERS, so the mock does too: $0.40 until
      the screen has saved $0.14, then the card's own figures. The row the person reads is the price that will be sent. */
@@ -3594,16 +3607,7 @@ for (const scope of ['store', 'run'] as const) test(`a rule pressed after a ${sc
     },
   })
 
-  /* A READ AFTER THE SAVE ANSWERS THE SAVED DOCUMENT, as `GET /pricing` does, so a screen that reads it all again keeps the floor. */
-  await page.route(/(?<!pipeline)\/pricing$/, async (route) => {
-    const put = wire.filter((row) => row.method === 'PUT').pop()?.body as { corpus?: unknown } | undefined
-    if (route.request().method() !== 'GET' || put === undefined) return route.fallback()
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ corpus: put.corpus, path: '/tmp/prices.json', revision: 'rev-2' }),
-    })
-  })
+  await answerSavedCorpus(page, wire)
 
   await page.getByRole('button', { name: 'Change' }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
@@ -3616,6 +3620,47 @@ for (const scope of ['store', 'run'] as const) test(`a rule pressed after a ${sc
   await expect.poll(() => sentPolicy(wire).rule).toBe('undercut:5')
 
   await expect(field(page), 'the row holds the figure for the new floor, not the one read before it').toHaveValue('0.19')
+})
+
+test('a saved floor moves an unanswered listable field with no rule press, and leaves a typed price', async ({ page }) => {
+  /* A READY-MADE RULE IS ALREADY STORED, AND THE CARD IS LISTABLE AT BOTH FLOORS: its market is $0.41, so only the figure the
+     rule gives moves, from the old floor's $0.40 to $0.39. */
+  const rows = (seen: Wire[]) => {
+    const low = sentPolicy(seen).threshold === '0.14'
+    const under = low ? '0.39' : '0.40'
+    const card = {
+      snap: { market: '0.41', direct_low: null, low: '0.30', low_with_shipping: '1.30', now: null },
+      presets: { market_match: '0.41', market_undercut_5: under, low_undercut_1: low ? '0.30' : '0.40' },
+      rule_price: under,
+    }
+    return [sku(card), sku({ ...card, sku: '8608459', name: 'Iono - 080/078' })]
+  }
+  const wire = await open(page, {
+    skus: rows,
+    decisions: {
+      rule: 'undercut:5',
+      basis: 'market',
+      threshold: '0.40',
+      sub_threshold: { flat: '0.40' },
+      overrides: { '8608459': '1.25' },
+    },
+  })
+  await answerSavedCorpus(page, wire)
+  const unanswered = page.getByRole('textbox', { name: /^Price for Articuno/ })
+  const typed = page.getByRole('textbox', { name: /^Price for Iono/ })
+  await expect(unanswered, 'before the save the field holds the rule figure at the old floor').toHaveValue('0.40')
+  await expect(typed, 'the control row holds the price typed by hand').toHaveValue('1.25')
+
+  await page.getByRole('button', { name: 'Change' }).click()
+  const cut = page.getByRole('dialog', { name: 'Pricing rule' }).getByLabel('Floor', { exact: true })
+  await cut.fill('0.14')
+  await cut.press('Enter')
+  await expect.poll(() => sentPolicy(wire).threshold).toBe('0.14')
+
+  await expect(unanswered, 'the unanswered field follows the figure for the saved floor').toHaveValue('0.39')
+  await expect(typed, 'the typed price stands').toHaveValue('1.25')
+  expect(sentPolicy(wire).rule, 'no rule was pressed').toBe('undercut:5')
+  expect(sentAnswers(wire), 'the row is still unanswered').toEqual({ '8608459': '1.25' })
 })
 
 test('the chip says which rule is live, and it is derived rather than remembered', async ({

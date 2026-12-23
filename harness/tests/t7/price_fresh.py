@@ -62,7 +62,7 @@ from harness.tests.t7.common import (
 from harness.tests.t7.send_markdown import _markdown_dir, send_portal, synced_home
 from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
-from store import clock, files
+from store import clock, files, master
 from store.readings import KIND_RUN, Reading, Source, _source_key
 from store.session import Store
 
@@ -1937,6 +1937,25 @@ def check_presets_use_the_store_floor(checks: Checks) -> None:
         checks.ok(
             table.read_bytes() == frozen,
             "and serving rewrites nothing: the run's table on disk is byte for byte the old one",
+        )
+
+        # A SKU NO TABLE CARRIES, as a review answer leaves one: the card on the shelf holds it and
+        # the worklist composes its row. That row takes the floor of the run that owns the card.
+        name = run.directory.name
+        with Store().write() as snapshot:
+            card = snapshot.inventory.cards[master.position_key(3, 1)]
+            card.sku, card.run = DUNSPARCE_SKU, name
+        answered = table_of(run)
+        answered["skus"] = [row for row in answered["skus"] if row["sku"] != DUNSPARCE_SKU]
+        table.write_text(json.dumps(answered))
+        composed = [row for row in pipeline_routes.do_pipeline_worklist([name])["skus"] if row["sku"] == DUNSPARCE_SKU]
+        checks.equal(
+            [(row["claimed_add"], [leg["run"] for leg in row["in"]]) for row in composed], [(0, [name])],
+            "a SKU no table carries gets a composed row, claimed by no table and owned by its run",
+        )
+        checks.equal(
+            _presets(composed, DUNSPARCE_SKU), _money3("0.30", "0.30", "0.30"),
+            "a composed row's presets use its owning run's floor, not the store's $0.18",
         )
 
 
