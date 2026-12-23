@@ -1031,7 +1031,7 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
 
 
 def _markdown_blocks(conflict: dict, step: str) -> PipelineRefusal:
-    """The listing send's refusal when a mark-down's claim holds some of its cards."""
+    """A send's refusal when a mark-down's claim holds some of its cards."""
     stamp = str(conflict.get("stamp") or "")
     count = len(conflict.get("skus") or [])
     started = store_clock.parse(conflict.get("started_at"))
@@ -2991,6 +2991,11 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
             )
     if conflicts:
         other, shared = conflicts[0]
+        # ANOTHER PRICE CHANGE HOLDS THESE CARDS: running or waiting on the check, in the listing send's own words.
+        if other.stamp.startswith(MARKDOWN_CLAIM):
+            raise _markdown_blocks(
+                {"stamp": other.stamp, "skus": shared, "started_at": other.started_at}, "sent"
+            )
         # A SEND THAT IS NOT RUNNING, WAITING ON THE CHECK, IS `send_held` (round 7, R6-4): the
         # card read "already running" over a send that had stopped and only waits to be read.
         waiting = _STAMP.match(other.stamp) and state_of(_read(sends_dir() / other.stamp)) == "unknown"
