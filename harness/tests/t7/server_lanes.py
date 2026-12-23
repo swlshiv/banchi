@@ -10,6 +10,7 @@ import base64
 import contextlib
 import io
 import re
+import select
 import socket
 import threading
 import time
@@ -345,7 +346,7 @@ def _check_long_replies(checks: Checks) -> None:
         started = time.monotonic()
         try:
             sock.connect(("127.0.0.1", port))
-            sock.sendall(b"GET /inventory HTTP/1.1\r\nHost: t7\r\n\r\n")
+            sock.sendall(b"GET /inventory HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
             if stall:
                 done.wait(timeout=10)  # reads nothing until the server has given the reply up
             while True:
@@ -419,7 +420,7 @@ def _check_long_replies(checks: Checks) -> None:
         with redirect_stderr(io.StringIO()):
             sock = socket.create_connection(("127.0.0.1", httpd.server_address[1]), timeout=10)
             try:
-                sock.sendall(b"GET /games HTTP/1.1\r\nHost: t7\r\n\r\n")
+                sock.sendall(b"GET /games HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
                 while True:
                     piece = sock.recv(65536)
                     if not piece:
@@ -869,13 +870,14 @@ def check_request_slots(checks: Checks) -> None:
         try:
             with redirect_stderr(io.StringIO()):
                 head = (
-                    "POST /boxes HTTP/1.1\r\nHost: t7\r\nContent-Type: application/json\r\n"
+                    "POST /boxes HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
                     f"Origin: {capture_server.DEFAULT_ALLOWED_ORIGINS[0]}\r\nContent-Length: 100\r\n\r\n{{"
                 ).encode("ascii")
                 held = _stalled(port, capture_server.REQUEST_SLOTS * 2, head)
                 _until(lambda: capture_server.slots_in_use() >= capture_server.REQUEST_SLOTS, 2.0)
                 wrote = _ask(port, "POST", "/boxes", 3.0, {"name": "beside stalled uploads"})[0]
                 read = _ask(port, "GET", "/inventory", 3.0)[0]
+                answered = len(select.select(held, [], [], 0)[0])
                 for sock in held:
                     sock.close()
                 _until(lambda: capture_server.slots_in_use() == 0)
@@ -885,6 +887,7 @@ def check_request_slots(checks: Checks) -> None:
             httpd.shutdown()
             httpd.server_close()
             thread.join(timeout=5)
+    checks.equal(answered, 0, "no stalled upload is answered — the server is still waiting for its body")
     checks.equal(wrote, 201, "a write is answered beside writes that sent only part of their body")
     checks.equal(read, 200, "and so is a read")
 
@@ -1530,7 +1533,7 @@ def check_photo_lane_threads_and_faults(checks: Checks) -> None:
         for label, sent in (
             ("nothing", b""),
             ("part of a request line", b"GET /in"),
-            ("a request line and no end of headers", b"GET /inventory HTTP/1.1\r\nHost: t7\r\n"),
+            ("a request line and no end of headers", b"GET /inventory HTTP/1.1\r\nHost: 127.0.0.1\r\n"),
         ):
             with isolated_home():
                 Store().read()
