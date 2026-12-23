@@ -9,6 +9,9 @@
 # `make hooks` runs for real, inside the fixture's own `.git`. HOME is the fixture's too. A failed
 # download leaves a `.venv` with an interpreter and no packages, as a real one does.
 #
+# `scripts/harness-files.sh`, the worktree step that copies the harness cache, is run here too: a
+# missing source is said and ends with 0, and a failed copy ends with 1 and leaves no cache.
+#
 # NOT in the git hook (D18): it writes a temp repo.
 
 set -uo pipefail          # NOT -e: every case must run and be scored
@@ -52,6 +55,7 @@ fresh_clone() {
   cp "$ROOT/Makefile" "$ROOT/envfile.py" "$ROOT/requirements.txt" "$clone/"
   cp "$ROOT"/scripts/{worktree-guard.sh,worktree-provision.sh,launch-config.py,port-slots.py,primary_sync.py,serve.py,reap.py,reap_mark.py} "$clone/scripts/"
   cp -R "$ROOT/scripts/githooks" "$clone/scripts/githooks"
+  cp "$ROOT/scripts/harness-files.sh" "$clone/scripts/"
   cp "$ROOT/server/ports.py" "$clone/server/"
   cp "$ROOT/store/files.py" "$clone/store/"
   : > "$clone/store/__init__.py"
@@ -164,6 +168,37 @@ start_session cloud
 check "the app step settles" npm_settled
 check "it is set up as a worktree, harness cache included" test -f "$clone/harness/.cache/run"
 clone="$main_clone"
+
+# The step runs by the path of the tree's own copy, as `.session-setup.json` runs it.
+harness_step() { # harness_step <tree> [a PATH entry to put first] — sets $status and $said
+  said="$(env HOME="$tmp/home" PATH="${2:+$2:}$PATH" bash "$1/scripts/harness-files.sh" 2>&1)"
+  status=$?
+}
+
+echo "the harness step, and a main checkout with no cache and no image mirror"
+fresh_clone nosource
+git -C "$clone" -c core.hooksPath="$tmp/none" worktree add -q "$tmp/nosource-tree" -b nosource-tree
+harness_step "$tmp/nosource-tree"
+check "the missing cache is said" says "has no harness/.cache"
+check "the missing mirror is said" says "no image mirror"
+check "and the step ends with 0" is "$status" 0
+
+echo "the harness step, and a copy that fails part way"
+fresh_clone badcopy
+mkdir -p "$clone/harness/.cache" && echo run > "$clone/harness/.cache/run"
+git -C "$clone" -c core.hooksPath="$tmp/none" worktree add -q "$tmp/badcopy-tree" -b badcopy-tree
+# A `cp` that writes a part of the copy and then fails, as a full disk does.
+mkdir -p "$tmp/badcp"
+printf '#!/bin/sh\nmkdir -p "$3" && echo part > "$3/part"\nexit 1\n' > "$tmp/badcp/cp"
+chmod +x "$tmp/badcp/cp"
+for run in first second; do
+  harness_step "$tmp/badcopy-tree" "$tmp/badcp"
+  check "the $run run says the copy failed" says "could not copy harness/.cache"
+  check "the $run run ends with 1" is "$status" 1
+  check "the $run run leaves no harness/.cache" test ! -e "$tmp/badcopy-tree/harness/.cache"
+done
+harness_step "$tmp/badcopy-tree"
+check "and with a working copy the next run makes the cache" test -f "$tmp/badcopy-tree/harness/.cache/run"
 
 echo "the owner's main checkout"
 fresh_clone mac
