@@ -157,11 +157,13 @@ purpose, for example after a prompt change.
 A resume finishes the run. It reads the run's own cards, whatever its selection holds now. It reads with
 the run's engine, applies the free matches, sends what no batch holds, and does not buy a retry twice.
 A run is `collected` only after its answers are in the store. A send that does not answer on a resume
-still saves what was collected: the cards with no answer stay held and the run stays open. A resume
+still saves what was collected: the cards with no answer stay held and the run stays open. A later batch
+that cannot be collected does the same, and that resume sends nothing. A resume
 typed at a terminal also writes into the run's `console.log`.
 
 An answer belongs to the card whose photograph was sent (`cid` and `capture_id`), not to its place.
 Where that card was removed or re-shot, nothing is written and the report names the place. A card that
+moved or was removed while a press was preparing is left out of it and named; a resume follows the card. A card that
 already exists keeps its claims, and a claim corrected during the read is the one the run records and
 joins with.
 

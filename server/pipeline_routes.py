@@ -839,10 +839,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
         return None
     if pid <= 0:
         return None
-    try:
-        # `ProcessLookupError` is an `OSError`; naming both was redundant.
-        os.kill(pid, 0)
-    except OSError:
+    if not claims.process_alive(pid):
         return None
     return None if _record_written(run_dir) else pid
 

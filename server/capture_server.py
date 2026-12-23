@@ -6412,14 +6412,7 @@ def do_undo_section_move(payload: dict) -> dict:
         # card off its new key and gives it back its old one. A claim on either key would see
         # its answer land on the wrong record, so the undo refuses, as the move itself does.
         touched_keys = [key for pair in undo.get("pairs") or [] for key in pair[:2]]
-        held = snapshot.submissions.overlap(touched_keys)
-        if held:
-            runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
-            raise BadRequest(
-                HTTPStatus.CONFLICT, "card_being_read",
-                f"A paid run ({runs_named}) is reading a card this undo would move back. "
-                f"Undo it after that reading lands. Nothing was put back.",
-            )
+        _refuse_being_read(snapshot, touched_keys, "A card this undo would move back", "Undo it", "put back")
         for tomb_key, new_key, state, state_at, photo in undo.get("pairs") or []:
             arrived = inventory.cards[new_key]
             tomb = inventory.cards[tomb_key]

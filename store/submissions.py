@@ -170,6 +170,27 @@ def by_position(key: str) -> Tuple[int, int, int, str]:
     return (1, 0, 0, str(key))
 
 
+def process_alive(pid: int) -> bool:
+    """Is a process with this pid still running? Signal 0 also succeeds on a zombie, a process that
+    ended and that its parent has not collected, so the state is asked too. A `ps` that will not
+    answer reads alive."""
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:
+        got = subprocess.run(  # noqa: S603 — argv list, no shell, one integer argument
+            ["ps", "-o", "state=", "-p", str(int(pid))],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return not (got.stdout or "").strip().startswith("Z")
+
+
 def holder_alive(submission: "Submission") -> bool:
     """Is the process that wrote this claim still running?
 
@@ -184,9 +205,7 @@ def holder_alive(submission: "Submission") -> bool:
     pid = submission.pid
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
-    try:
-        os.kill(pid, 0)
-    except OSError:
+    if not process_alive(pid):
         return False
     if not submission.proc_start:
         # No recorded start. Signal 0 is all there is, and it cannot tell this pid from a
