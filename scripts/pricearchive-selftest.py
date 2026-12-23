@@ -33,6 +33,7 @@ file's own imports, never hand-typed beside it).
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import io
 import json
@@ -296,14 +297,37 @@ def _sold_and_identified_arm() -> None:
            (code, market.asked, said))
 
 
+RIFTBOUND_LINE = "Riftbound League of Legends Trading Card Game"
+
+
+def _catalog_sku(sku: str, product_line: str, name: str, condition: str) -> SkuRow:
+    raw = {
+        tcgcsv_module.SKU_COLUMN: sku,
+        tcgcsv_module.PRODUCT_LINE_COLUMN: product_line,
+        tcgcsv_module.SET_COLUMN: "Origins",
+        tcgcsv_module.NAME_COLUMN: name,
+        tcgcsv_module.NUMBER_COLUMN: f"{sku}/298",
+        tcgcsv_module.RARITY_COLUMN: "Rare",
+        tcgcsv_module.CONDITION_COLUMN: condition,
+    }
+    grade, printing = split_condition(condition)
+    return SkuRow(
+        product_line=product_line, set_name="Origins", product_name=name,
+        number=raw[tcgcsv_module.NUMBER_COLUMN], rarity="Rare", condition=condition,
+        grade=grade, printing=printing, first_seen=1, last_seen=1,
+        source="export-tcgplayer-20260101-000000-cccccccc.csv", raw=raw,
+    )
+
+
 class _HistoryHost:
     """The history host, under the REAL `pricehistory.Market`: only `net.request` is stubbed, so
     the request count, the refusal texts and the retry rules are the reader's own. Product ids
     name the SKUs (`pid_of`). `offline` answers no connection for those SKUs, `broken` answers
-    500 for them, `blocked` is the request numbers answered 403. Every request advances the
-    synthetic clock by `latency`; `Market`'s own courtesy waits advance it too."""
+    500 for them, `blocked` is the request numbers answered 403, `drop` is `(sku, range, error)`,
+    raised for the first request of that one range only. Every request advances the synthetic
+    clock by `latency`; `Market`'s own courtesy waits advance it too."""
 
-    def __init__(self, skus, *, offline=(), broken=(), sales=(), blocked=range(0), latency=0.1):
+    def __init__(self, skus, *, offline=(), broken=(), sales=(), blocked=range(0), latency=0.1, drop=None):
         self.pid_of = {sku: 1000 + n for n, sku in enumerate(skus)}
         self.offline = {self.pid_of[s] for s in offline}
         self.broken = {self.pid_of[s] for s in broken}
@@ -313,12 +337,19 @@ class _HistoryHost:
         self.clock = 50_000.0
         self.count = 0
         self.asked = set()
+        self.order = []  # the SKUs, in the order first asked
+        self.drop = (self.pid_of[drop[0]], drop[1], drop[2]) if drop else None
 
     def request(self, url, **_kwargs):
         product = int(url.split("/price/history/")[1].split("/")[0])
         self.count += 1
         self.clock += self.latency
+        if product not in self.asked:
+            self.order += [sku for sku, pid in self.pid_of.items() if pid == product]
         self.asked.add(product)
+        if self.drop and self.drop[0] == product and url.endswith(f"range={self.drop[1]}"):
+            error, self.drop = self.drop[2], None
+            raise error
         if product in self.offline:
             raise net.Offline("no connection")
         if product in self.broken:
@@ -340,20 +371,39 @@ class _HistoryHost:
 
     @contextmanager
     def live(self):
+        # The catalog walk an order line's name needs: one Riftbound group, held in memory.
+        groups = {join_module.normalize_set("Origins"): {"name": "Origins", "groupId": 1}}
         with mock.patch.object(net, "request", self.request), \
+                mock.patch.object(pricehistory.Market, "category_id", lambda _self, _line: 89), \
+                mock.patch.object(pricehistory.Market, "groups", lambda _self, _id: groups), \
                 mock.patch.object(time, "sleep", self._sleep), \
                 mock.patch.object(time, "monotonic", lambda: self.clock), \
                 redirect_stderr(io.StringIO()):
             yield self
 
-    def seed(self, at: int = OLD_READ) -> None:
-        """One card per SKU, its productId already archived, read at `at` in every range."""
+    def seed(self, at: int = OLD_READ, *, catalog=False, sold=()) -> None:
+        """One card per SKU, its productId already archived, read at `at` in every range.
+        `catalog` seeds a `skus` row in place of the card, so the SKU is in the catalog tail.
+        `sold` also gives those SKUs an order line, so each has a ledger row to retry with."""
         with Store().write() as snapshot:
             for n, (sku, product) in enumerate(self.pid_of.items()):
-                snapshot.inventory.cards[f"1:{n + 1}"] = Card(
-                    box=1, index=n + 1, sku=sku, name=f"Card {sku}", number="1/100",
-                    set_name="Origins", game="riftbound", condition="Near Mint",
-                )
+                if catalog:
+                    snapshot.skus.entries[sku] = _catalog_sku(
+                        sku, RIFTBOUND_LINE, f"Card {sku}", "Near Mint",
+                    )
+                else:
+                    snapshot.inventory.cards[f"1:{n + 1}"] = Card(
+                        box=1, index=n + 1, sku=sku, name=f"Card {sku}", number="1/100",
+                        set_name="Origins", game="riftbound", condition="Near Mint",
+                    )
+                if sku in sold:
+                    snapshot.ledger.orders[f"tcg:{sku}"] = OrderRecord(
+                        source="tcgplayer", number=sku, status="Open",
+                        lines=[OrderLine(
+                            sku=sku, quantity=1, unit_price="5.00",
+                            name=f"{RIFTBOUND_LINE} - Origins: Card {sku} - #1/100 - Near Mint",
+                        )],
+                    )
                 for range_ in pricehistory.RANGES:
                     snapshot.archive.upsert({_key(sku, range_, "2025-01-01"): Bucket(
                         sku=sku, product_id=product, range=range_,
@@ -437,6 +487,63 @@ def _outage_arm() -> None:
         ok({up.pid_of[s] for s in skus[2:]} <= up.asked,
            "after a night cut by an outage, the next start asks for what was missed",
            (up.asked, lines[-8:]))
+
+    # The catalog tail, capped: a product whose answer is owed is asked before those behind it.
+    def _next_start(count, *, chunk, cap, **faults):
+        """Two starts over `count` catalog-only SKUs, `cap` of them per pass: the SKUs the
+        second one asked for, then the first one's `(code, said)`."""
+        tail = [f"K{n}" for n in range(1, count + 1)]
+        capped = functools.partial(archive_walk.rows_from_store, catalog_limit=cap)
+        with isolated_home(), mock.patch.object(archive_walk, "CHUNK_SKUS", chunk), \
+                mock.patch.object(archive_walk, "rows_from_store", capped):
+            first = _HistoryHost(tail, **faults)
+            first.seed(catalog=True)
+            with first.live():
+                told = _sweep_write()
+            second = _HistoryHost(tail, sales=faults.get("sales", ()))
+            with second.live():
+                _sweep_write()
+        return second.order, told
+
+    asked, told = _next_start(4, chunk=2, cap=2)
+    ok(asked == ["K3", "K4"],
+       "CONTROL: a catalog product answered with no sale goes behind the ones not yet asked",
+       (asked, told))
+    asked, told = _next_start(4, chunk=2, cap=2, offline=["K1", "K2"])
+    ok(asked == ["K1", "K2"],
+       "a catalog product whose call was lost is asked again at the next start, before the "
+       "products behind it", (asked, told))
+    asked, told = _next_start(
+        2, chunk=2, cap=1, sales=["K1"], drop=("K1", "quarter", net.Offline("no connection")),
+    )
+    ok(asked == ["K1"],
+       "a lost call is still owed when a range read before it left a new bucket", (asked, told))
+    asked, told = _next_start(6, chunk=3, cap=3, broken=["K1", "K2", "K3"])
+    ok(asked == ["K1", "K2", "K3"],
+       "a whole batch answered 500 is owed too: the next start asks it again first",
+       (asked, told))
+
+    # A sold SKU a card also covers has a ledger row to retry with. A lost range is not the
+    # row's fault, so no retry may clear the refusal.
+    def _one_range_lost(error):
+        with isolated_home():
+            host = _HistoryHost(["P1"], sales=["P1"], drop=("P1", "quarter", error))
+            host.seed(sold=["P1"])
+            with host.live():
+                code, said = _sweep_write()
+        return code, said
+
+    for label, error in (("no connection", net.Offline("no connection")),
+                         ("HTTP 503", price_refusals.net_error(503))):
+        code, said = _one_range_lost(error)
+        ok("1 sku(s) asked for and never answered" in said,
+           f"a sold, card-covered SKU that lost one range ({label}) stays refused", said)
+        ok(code == 1, f"and that pass ({label}) ends as failed", (code, said))
+    code, said = _one_range_lost(price_refusals.net_error(403))
+    ok("1 sku(s) asked for and never answered" in said,
+       "a sold, card-covered SKU that lost one range (HTTP 403) stays refused", said)
+    ok("the host throttled this session: 1 sku(s)" in said,
+       "a 403 after ranges that were read counts as a throttle", (code, said))
 
 
 def _pace_arm() -> None:
@@ -1115,7 +1222,8 @@ def main() -> int:
             (this arm feeds `Set Name` straight to the index, sidestepping that hop, which
             `ledger_subject_rows`'s own tests already cover)."""
 
-            def __init__(self, products_by_set: Dict[str, list]):
+            def __init__(self, products_by_set: Dict[str, list], lost=()):
+                self._lost = set(lost)  # SKUs that resolve, and lose one range
                 self._index_by_set = {
                     set_name: pricehistory.ProductIndex.build(products)
                     for set_name, products in products_by_set.items()
@@ -1150,6 +1258,8 @@ def main() -> int:
                         )
                         continue
                     readings[sku] = HistoryReading(sku=sku, product_id=product_id, series={})
+                    if sku in self._lost:
+                        refusals[sku] = pricehistory.UNREACHABLE_MESSAGE
                 return readings, refusals
 
         def _row(sku, name, number, set_name):
@@ -1244,6 +1354,17 @@ def main() -> int:
         ok(set(with_fallback_resolved) == {"SKU-A", "SKU-B"},
            "sweep() reports which SKUs answered via the fallback, so a reader can see "
            "when it fired", with_fallback_resolved)
+
+        # A retry that reads in part keeps its own refusal beside the reading.
+        part_market = ResolvingMarket({"ME01: Mega Evolution": me01_products}, lost=["SKU-A"])
+        _bp, _sp, part_refused, part_resolved = archive_walk.sweep(
+            {"SKU-A": card_rows["SKU-A"]}, part_market, ranges=("month",), now=1,
+            fallback_rows=fallback_rows_fixture,
+        )
+        ok(part_refused.get("SKU-A") == pricehistory.UNREACHABLE_MESSAGE
+           and part_resolved == ["SKU-A"],
+           "a fallback retry that loses a range is read AND still refused, for the lost call",
+           (part_refused, part_resolved))
 
         # A SKU with a fallback row that ALSO cannot resolve is still a refusal.
         unresolvable_fallback = {
@@ -1471,26 +1592,6 @@ def main() -> int:
         # a pass leave the record that ordering reads.
         print("\n-- pipeline/pricearchive.py: rows_from_store(include_catalog=True) adds every "
               "Riftbound Near Mint SKU the skus table holds --")
-        riftbound_line = "Riftbound League of Legends Trading Card Game"
-
-        def _catalog_sku(sku: str, product_line: str, name: str, condition: str) -> SkuRow:
-            raw = {
-                tcgcsv_module.SKU_COLUMN: sku,
-                tcgcsv_module.PRODUCT_LINE_COLUMN: product_line,
-                tcgcsv_module.SET_COLUMN: "Origins",
-                tcgcsv_module.NAME_COLUMN: name,
-                tcgcsv_module.NUMBER_COLUMN: f"{sku}/298",
-                tcgcsv_module.RARITY_COLUMN: "Rare",
-                tcgcsv_module.CONDITION_COLUMN: condition,
-            }
-            grade, printing = split_condition(condition)
-            return SkuRow(
-                product_line=product_line, set_name="Origins", product_name=name,
-                number=raw[tcgcsv_module.NUMBER_COLUMN], rarity="Rare", condition=condition,
-                grade=grade, printing=printing, first_seen=1, last_seen=1,
-                source="export-tcgplayer-20260101-000000-cccccccc.csv", raw=raw,
-            )
-
         def _archive_at(snapshot, sku: str, at: int, range_: str = "month") -> None:
             # One bucket, read at `at`, in one range; a SKU read in two ranges takes two calls.
             snapshot.archive.upsert({
@@ -1503,7 +1604,7 @@ def main() -> int:
 
         with isolated_home():
             catalog_market = MirrorOnlyMarket(
-                categories={riftbound_line: 1}, groups_by_category={1: RIFTBOUND_GROUPS},
+                categories={RIFTBOUND_LINE: 1}, groups_by_category={1: RIFTBOUND_GROUPS},
             )
             with Store().write() as snapshot:
                 # "A1" earns, "L1" earns but has only an order line, "999" is a card that
@@ -1524,7 +1625,7 @@ def main() -> int:
                         OrderLine(sku="A1", quantity=2, unit_price="5.00"),
                         OrderLine(
                             sku="L1", quantity=1, unit_price="3.00",
-                            name=f"{riftbound_line} - Origins: Ledger Own Name - "
+                            name=f"{RIFTBOUND_LINE} - Origins: Ledger Own Name - "
                                  "#020/298 - Near Mint",
                         ),
                         # Order lines whose name does not parse: "U1" has an included
@@ -1539,28 +1640,28 @@ def main() -> int:
                 )
                 for sku, product_line, name, condition in (
                     # catalog-only, and wanted
-                    ("100", riftbound_line, "Catalog Near Mint", "Near Mint"),
-                    ("101", riftbound_line, "Catalog Near Mint Foil", "Near Mint Foil"),
+                    ("100", RIFTBOUND_LINE, "Catalog Near Mint", "Near Mint"),
+                    ("101", RIFTBOUND_LINE, "Catalog Near Mint Foil", "Near Mint Foil"),
                     # catalog-only, sealed: Unopened is an included condition (the
                     # orchestrator's reversible pick), beside Near Mint and Near Mint Foil
-                    ("104", riftbound_line, "Catalog Booster Display", "Unopened"),
+                    ("104", RIFTBOUND_LINE, "Catalog Booster Display", "Unopened"),
                     # catalog-only, and worn
-                    ("102", riftbound_line, "Catalog Lightly Played", "Lightly Played"),
-                    ("103", riftbound_line, "Catalog Lightly Played Foil",
+                    ("102", RIFTBOUND_LINE, "Catalog Lightly Played", "Lightly Played"),
+                    ("103", RIFTBOUND_LINE, "Catalog Lightly Played Foil",
                      "Lightly Played Foil"),
-                    ("105", riftbound_line, "Catalog Damaged", "Damaged"),
+                    ("105", RIFTBOUND_LINE, "Catalog Damaged", "Damaged"),
                     # catalog-only, and not Riftbound (sealed too, so Unopened is no loophole)
                     ("200", "Pokemon", "Catalog Pokemon", "Near Mint"),
                     ("300", "One Piece Card Game", "Catalog One Piece", "Near Mint"),
                     ("106", "Pokemon", "Catalog Pokemon Box", "Unopened"),
                     # an order line that does not parse, with a catalog row to rescue it
-                    ("U1", riftbound_line, "Catalog Name For U1", "Near Mint"),
+                    ("U1", RIFTBOUND_LINE, "Catalog Name For U1", "Near Mint"),
                     # an order line that does not parse, with only a worn catalog row
-                    ("U3", riftbound_line, "Catalog Worn Name For U3", "Lightly Played"),
+                    ("U3", RIFTBOUND_LINE, "Catalog Worn Name For U3", "Lightly Played"),
                     # already covered by a card or a ledger line, under a DIFFERENT name
-                    ("A1", riftbound_line, "Catalog Name For A1", "Near Mint"),
-                    ("L1", riftbound_line, "Catalog Name For L1", "Near Mint"),
-                    ("999", riftbound_line, "Catalog Name For 999", "Near Mint"),
+                    ("A1", RIFTBOUND_LINE, "Catalog Name For A1", "Near Mint"),
+                    ("L1", RIFTBOUND_LINE, "Catalog Name For L1", "Near Mint"),
+                    ("999", RIFTBOUND_LINE, "Catalog Name For 999", "Near Mint"),
                 ):
                     snapshot.skus.entries[sku] = _catalog_sku(sku, product_line, name, condition)
                 # Staleness of the three catalog-only SKUs: "104" never read, "101" read long
@@ -1705,7 +1806,7 @@ def main() -> int:
             with Store().write() as snapshot:
                 for sku in ("T0", "T1", "T2", "T3", "T4"):
                     snapshot.skus.entries[sku] = _catalog_sku(
-                        sku, riftbound_line, f"Tie {sku}", "Near Mint",
+                        sku, RIFTBOUND_LINE, f"Tie {sku}", "Near Mint",
                     )
                 _archive_at(snapshot, "T3", 5_000)
                 _archive_at(snapshot, "T4", 5_000)
@@ -1725,7 +1826,7 @@ def main() -> int:
             with Store().write() as snapshot:
                 for sku in ("F1", "N1", "O1"):
                     snapshot.skus.entries[sku] = _catalog_sku(
-                        sku, riftbound_line, f"Ranges {sku}", "Near Mint",
+                        sku, RIFTBOUND_LINE, f"Ranges {sku}", "Near Mint",
                     )
                 _archive_at(snapshot, "F1", 100, "month")
                 _archive_at(snapshot, "F1", 9_000, "annual")
@@ -1749,7 +1850,7 @@ def main() -> int:
             with Store().write() as snapshot:
                 for sku in ("B1", "E1", "O1"):
                     snapshot.skus.entries[sku] = _catalog_sku(
-                        sku, riftbound_line, f"Asked {sku}", "Near Mint",
+                        sku, RIFTBOUND_LINE, f"Asked {sku}", "Near Mint",
                     )
             asked_market = RecordingMarket({
                 "O1": {"month": _series("O1", "month", date(2026, 1, 1), "5.00")},
@@ -1766,7 +1867,7 @@ def main() -> int:
                (pass_status, asked_market.asked, pass_lines[-6:]))
             with Store().write() as snapshot:
                 snapshot.skus.entries["N1"] = _catalog_sku(
-                    "N1", riftbound_line, "Never Asked N1", "Near Mint",
+                    "N1", RIFTBOUND_LINE, "Never Asked N1", "Near Mint",
                 )
             after_pass = archive_walk.rows_from_store(Store().read(), include_catalog=True)
             ok(list(after_pass)[:1] == ["N1"] and set(after_pass) == {"B1", "E1", "N1", "O1"},
@@ -1793,7 +1894,7 @@ def main() -> int:
                 for number in range(650):
                     sku = f"{number:04d}"
                     snapshot.skus.entries[sku] = _catalog_sku(
-                        sku, riftbound_line, f"Whole Set {sku}", "Near Mint",
+                        sku, RIFTBOUND_LINE, f"Whole Set {sku}", "Near Mint",
                     )
             default_rows = archive_walk.rows_from_store(Store().read(), include_catalog=True)
             ok(set(default_rows) == {f"{number:04d}" for number in range(per_pass)},
