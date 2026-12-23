@@ -4437,6 +4437,8 @@ export type MarkdownAnswer = {
   skus?: string[]
   /** When this mark-down was published. Set, a send of it is refused before anything goes. */
   published_at?: string
+  /** A send of this mark-down that nobody confirmed yet. Set, the next send of it is refused `send_held`. */
+  unconfirmed?: boolean
 }
 
 /** What a push into TCGplayer's STAGED inventory reported back.
@@ -4572,6 +4574,8 @@ export type MarkdownSku = {
 /** The lens's whole input — `survey.json` as `GET /pipeline/markdowns/<stamp>/table` serves it. */
 export type MarkdownTable = {
   stamp: string
+  /** The SKUs this read sent (`sent.csv`), once it is published. Absent before that. */
+  sent?: string[]
   at: string | null
   asked: Record<string, unknown>
   counts: Record<string, number>

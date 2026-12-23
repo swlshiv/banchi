@@ -836,13 +836,15 @@ type ShipTrouble = Failure & { readonly press?: 'sending' | 'writing'; readonly 
 
 /** A send that may have reached TCGplayer: it holds Send until a live check has answered and the status read after it settles
  *  this mark-down. `checks` is how many checks had answered when it failed, `checkFailure` the failed check that stood then.
- *  A press the server refused as `send_held` holds too, for the earlier send, with no price: it carried none. */
+ *  A press the server refused as `send_held` holds too, for the earlier send, with no price: it carried none. So does a press
+ *  that got no answer over a send of this read that nobody confirmed (`unconfirmed`), which the server can only have refused. */
 type SendHold = { readonly stamp: string; readonly prices: SentPrices; readonly failure: Failure; readonly checks: number; readonly checkFailure: LiveCheckState['failure'] }
 
 /** Each price a send carried, by SKU. */
 type SentPrices = ReadonlyMap<string, string>
-/** What a send of this read took live. `count` is null where only the status said so, which names none. */
-type SentOut = { readonly count: number | null; readonly prices: SentPrices }
+/** What a send of this read took live. `count` is null where only the status said so. `prices` is null where this screen's press
+ *  carried none of what went: the whole read is sent, and nothing on screen is offered. */
+type SentOut = { readonly count: number | null; readonly prices: SentPrices | null }
 
 /** What became of a held send, or null while it holds. */
 function holdOutcome(hold: SendHold, sends: LiveCheckState): 'live' | 'not_live' | null {
@@ -1737,10 +1739,12 @@ export function Pricing() {
     pressing.current = true
     void (async () => {
       let step: 'write' | 'send' = 'write'
-      /* WHAT THE PRESS CARRIES: the prices the file took. The apply drops a price it refuses (under the floor), so never the prices asked for. */
+      /* WHAT THE PRESS ASKED FOR: a price the file left out would be left out again, so none of these is offered again. */
       let prices: SentPrices = new Map()
       /* A READ ALREADY PUBLISHED IS REFUSED BEFORE ANYTHING GOES, so a send of it that got no answer sent nothing. */
       let published = false
+      /* A SEND OF THIS READ NOBODY CONFIRMED refuses this one, so a send that gets no answer carried no price. */
+      let unconfirmed = false
       try {
         /* THE SAVED PRICES ARE READ AGAIN WHATEVER THE WRITE CAME TO (`afterWrite`, D73): the file's write is a corpus write. THE RECEIPT IS TAKEN INSIDE IT, so the re-read follows the receipt (`refreshCorpus`). */
         let filed = false
@@ -1759,9 +1763,11 @@ export function Pricing() {
           if (filed && wrote.revision) takeRevision(wrote.revision)
           return wrote
         }, (failed) => corpusKind(failed || !filed))
-        const filedSkus = new Set(result.skus ?? pushable.map((edit) => edit.sku))
-        prices = new Map(pushable.filter((edit) => filedSkus.has(edit.sku)).map((edit) => [edit.sku, edit.price]))
+        /* THE COUNT IS OF THE PRICES THE FILE TOOK: the apply drops a price it refuses (under the floor). */
+        const filed = new Set(result.skus ?? pushable.map((edit) => edit.sku)).size
+        prices = new Map(pushable.map((edit) => [edit.sku, edit.price]))
         published = result.published_at !== undefined
+        unconfirmed = result.unconfirmed === true
         setApplied(result)
         setWroteUpload(result.wrote)
         setShipTrouble(null)
@@ -1770,7 +1776,7 @@ export function Pricing() {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by `load` below. */
           step = 'send'
           const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
-          const count = prices.size - (answer.left?.length ?? 0)
+          const count = filed - (answer.left?.length ?? 0)
           setSentOuts((all) => new Map(all).set(stamp, { count, prices }))
           setTypedHere(new Set())
           void load(picked, hashStamp)
@@ -1787,7 +1793,9 @@ export function Pricing() {
           /* TCGPLAYER MAY HAVE THESE PRICES, or an earlier send's. The status is read before the notice is drawn, as the Send card reads it. */
           const { checks, failure: checkFailure } = liveState()
           await refreshLive()
-          setHolds((all) => new Map(all).set(stamp, { stamp, prices: lost ? prices : new Map(), failure: failed, checks, checkFailure }))
+          /* `send_unknown` is an answer: this press pushed, whatever stood before it. */
+          const carried = lost && (failed.code === 'send_unknown' || !unconfirmed)
+          setHolds((all) => new Map(all).set(stamp, { stamp, prices: carried ? prices : new Map(), failure: failed, checks, checkFailure }))
         } else say({ ...failed, press: push, step })
       } finally {
         pressing.current = false
@@ -1811,7 +1819,7 @@ export function Pricing() {
     /* A HOLD THAT ENDS ON ANOTHER READ SAYS NOTHING OVER THIS ONE: "these prices" would name this read's. */
     const elsewhere = (hold: SendHold) => stamp !== null && hold.stamp !== stamp
     for (const { hold, outcome } of ended) {
-      if (outcome === 'live') setSentOuts((all) => new Map(all).set(hold.stamp, { count: null, prices: hold.prices }))
+      if (outcome === 'live') setSentOuts((all) => new Map(all).set(hold.stamp, { count: null, prices: hold.prices.size > 0 ? hold.prices : null }))
       if (elsewhere(hold)) continue
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
       if (outcome === 'not_live') toast({ kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 })
@@ -1827,15 +1835,20 @@ export function Pricing() {
   const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
   const sendHeld = sendHold !== null
   const sentOut = stamp === null ? null : (sentOuts.get(stamp) ?? null)
-  /* WHAT WENT IS NOT OFFERED AGAIN: Send stays off until a price differs from the one sent. */
-  const allSent = sentOut !== null && pushable.every((edit) => sentOut.prices.get(edit.sku) === edit.price)
+  /* WHAT WENT IS NOT OFFERED AGAIN: only a price that differs from the one sent would go now, and none where the screen does
+     not know what went. */
+  const going = sentOut === null ? pushable : pushable.filter((edit) => sentOut.prices !== null && sentOut.prices.get(edit.sku) !== edit.price)
+  const allSent = sentOut !== null && going.length === 0
+  /* WHERE THE SCREEN DOES NOT KNOW WHAT WENT, the read itself says how many (`sent`). */
+  const sentCount = sentOut?.prices === null ? ((sheet?.stamp === stamp ? sheet.sent?.length : undefined) ?? null) : (sentOut?.count ?? null)
+  const ridesGoing = earlierRides.filter((row) => going.some((edit) => edit.sku === row.sku))
   const says = allSent
-    ? sentOut.count === null
+    ? sentCount === null
       ? 'The prices in that send are live'
-      : `Sent ${sentOut.count} ${sentOut.count === 1 ? 'price' : 'prices'} to TCGplayer`
-    : pushable.length === 0
+      : `Sent ${sentCount} ${sentCount === 1 ? 'price' : 'prices'} to TCGplayer`
+    : going.length === 0
       ? 'Type a price on a listing to change it.'
-      : `${pushable.length} new ${pushable.length === 1 ? 'price' : 'prices'} ready`
+      : `${going.length} new ${going.length === 1 ? 'price' : 'prices'} ready`
   /* The hold now drawn, read after a check's wait: a person who left it gets no toast for it. */
   const drawnHold = useRef<SendHold | null>(null)
   useEffect(() => {
@@ -3513,13 +3526,13 @@ export function Pricing() {
         </div>
         {/* A PRICE THE BUTTON DID NOT NAME IS NEVER SENT (D273): the earlier prices that ride are
             named here, card by card, before the press. */}
-        {earlierRides.length === 0 || allSent ? null : (
+        {ridesGoing.length === 0 ? null : (
           <details className="pricing-earlier">
             <summary>
-              {`${earlierRides.length} of them ${earlierRides.length === 1 ? 'is a price' : 'are prices'} you typed before, above the live price`}
+              {`${ridesGoing.length} of them ${ridesGoing.length === 1 ? 'is a price' : 'are prices'} you typed before, above the live price`}
             </summary>
             <ul>
-              {earlierRides.map((row) => (
+              {ridesGoing.map((row) => (
                 <li key={row.sku}>
                   {row.name}: <Money value={Number(row.was)} /> to <Money value={Number(row.price)} />
                 </li>
@@ -3542,7 +3555,7 @@ export function Pricing() {
                 setPush('sending')
               }}
             >
-              {`Send ${pushable.length} ${pushable.length === 1 ? 'Price' : 'Prices'} to TCGplayer`}
+              {`Send ${going.length} ${going.length === 1 ? 'Price' : 'Prices'} to TCGplayer`}
             </Button>
             <span className="bn-sr" role="status">
               {push === 'sending' ? 'Checking TCGplayer, then sending…' : push === 'writing' ? 'Writing the file…' : ''}

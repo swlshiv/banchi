@@ -5940,6 +5940,9 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
     # written when every row was refused — a single unreadable price does it — and this
     # used to answer `wrote: true` over an `import.csv` that does not exist.
     wrote = bool(payload.get("write")) and code == 0 and (directory / cmd_reprice.IMPORT).is_file()
+    from server import send_routes
+
+    unconfirmed = send_routes.markdown_unconfirmed(stamp)
     published_at = (_read_push(directory) or {}).get("published_at")
     return {
         "ok": code == 0,
@@ -5951,6 +5954,9 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
         # A PUBLISHED MARK-DOWN IS NEVER SENT AGAIN, so a screen whose send got no answer
         # knows nothing went.
         **({"published_at": published_at} if published_at else {}),
+        # A SEND NOBODY CONFIRMED YET means the next send is refused, so a screen whose send got no
+        # answer knows its own prices did not go.
+        **({"unconfirmed": True} if unconfirmed else {}),
         "console": console,
         "stamp": stamp,
         # THE NEW DIGEST, SO THE SCREEN CAN ADOPT IT. `apply --write` moves the corpus behind
@@ -6150,8 +6156,13 @@ def do_markdown_table(stamp: str) -> dict:
         rows = [{**row, "group": groups[row["sku"]]} if row["sku"] in groups else row for row in rows]
     except (OSError, ValueError):
         pass
+    from server import send_routes
+
+    sent = send_routes.markdown_sent(directory)
     return {
         "stamp": stamp,
+        # WHAT THIS READ SENT, once it is published: the screen never works it out from a field.
+        **({"sent": sent} if sent else {}),
         "asked": payload.get("asked") or {},
         "counts": payload.get("counts") or {},
         "source": payload.get("source") or {},
