@@ -131,15 +131,16 @@ export function rowShare(
 /** The worklist's ready copies, its copies that wait for a tick, and the rows that owe a price,
  *  by `rowShare`. ONE COUNT FOR HOME'S LINE AND HOME'S TILE, so the two cannot differ (R4). A new
  *  copy under Needs You with no typed price is not sent until the owner ticks it on Pricing, so it
- *  is never counted as ready. */
+ *  is not counted as ready. A tick the server keeps on its listing's suggestion is that tick. */
 export function sendCounts(pricing: PricingWorklist, book: PricingCorpus): { ready: number; needsPrice: number; waiting: number } {
   let ready = 0
   let needsPrice = 0
   let waiting = 0
+  const ticked = new Set((pricing.live ?? []).filter((one) => one.ticked === true).map((one) => one.sku))
   for (const row of pricing.skus ?? []) {
     const answer = corpusAnswer(book, row)
     const share = rowShare(row, answer)
-    if (serverGroup(row) === 'needs_you' && typeof answer !== 'string') waiting += share.ready
+    if (serverGroup(row) === 'needs_you' && typeof answer !== 'string' && !ticked.has(row.sku)) waiting += share.ready
     else ready += share.ready
     if (share.needsPrice) needsPrice += 1
   }

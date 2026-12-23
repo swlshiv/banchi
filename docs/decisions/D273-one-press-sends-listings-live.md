@@ -117,8 +117,11 @@ deleted to lower a price, and the quantity is not a variable.
   carry it. A card the checks leave out keeps its new copies back too. The server saves it as the card's
   price only after the send is published. A press that is refused or fails, and a download, save nothing.
   A price saved on an earlier visit, for a listed card a run holds, that is neither TCGplayer's price nor the
-  suggestion, is drawn in the field and rides no press. Its suggestion starts unticked, with the figure on the
-  reason line, so no publish writes over a price the screen did not show.
+  suggestion, is drawn in the field and rides no press. Its suggestion starts unticked unless a tick is kept, with
+  the figure on the reason line. A tick puts the suggestion in the field in that price's place, and does the same
+  to a price typed this visit, so a saved price gives way only to a suggestion the owner ticked. A release puts
+  the price the hold replaced back for the next send, and forgets a kept tick. A restore of cleared prices draws
+  each as saved, or as typed where it was typed this visit.
 - **The live price the screen shows (round 7).** The worklist reads what TCGplayer holds off
   the newest live export on disk. Every send and every check writes one. A price change and a
   move are named against it. A refusal carries each refused row as data, so the card says

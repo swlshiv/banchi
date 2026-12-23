@@ -1312,6 +1312,8 @@ export function Pricing() {
    *  stored, and so is a price typed on a card a run holds. */
   const isListed = useCallback((sku: string) => listed.has(sku), [listed])
   const [listedTyped, setListedTyped] = useState<Readonly<Record<string, string>>>({})
+  /** The rows typed over a saved price this visit, so typing a price never flips a Send box (D313). */
+  const [typedOverSaved, setTypedOverSaved] = useState<ReadonlySet<string>>(() => new Set())
   /** The ticks pressed on a new copy, by SKU, this visit. Absent is unticked. */
   const [ticks, setTicks] = useState<Readonly<Record<string, boolean>>>({})
   /** THE TICKS PRESSED ON A LIVE LISTING'S SUGGESTION THIS VISIT, each with the suggested price it was
@@ -1497,6 +1499,7 @@ export function Pricing() {
     /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
        with the send, and the list reads again, so a sent suggestion stops reading as one. */
     setListedTyped({})
+    setTypedOverSaved(new Set())
     setTicks({})
     setListedTicks({})
     reload()
@@ -1627,52 +1630,76 @@ export function Pricing() {
   }, [stamp])
 
 
+  /** The tick pressed this visit that still stands: the same suggested figure in the same group. Null where none does. */
+  const pressedTick = useCallback(
+    (sku: string): boolean | null => {
+      const one = listed.get(sku) ?? liveBySku.get(sku)
+      const pressed = listedTicks[sku]
+      return pressed !== undefined && pressed.group === one?.group && centsOf(pressed.price) === centsOf(one?.price ?? '') ? pressed.on : null
+    },
+    [listed, liveBySku, listedTicks],
+  )
+
   const answerFor = useCallback(
     /* `standing.ts:corpusAnswer`'s rule: an answer on the `price` channel is read on every
      * row, a hold or a typed price (the owner's ruling). A no-market row reads the `unknown`
      * channel only when nothing sits on the `price` one. One SKU holds one answer. */
     (sku: PricingSku): unknown => {
-      /* A LIVE LISTING'S ANSWER IS THE HOLD THE OWNER PUT ON IT, else the price typed on it this visit.
+      /* A LIVE LISTING'S ANSWER IS THE HOLD THE OWNER PUT ON IT, else the price put on it this visit.
          The hold is read first: a held row has no price field, so no typed price can stand under it,
-         whatever order the clock put them in (an undone release puts a hold back over a later price).
-         A price stored for it on an earlier visit is no answer here, so no press carries it (`savedOn` draws it). */
+         whatever order the clock put them in (an undone release puts a hold back over a later price). */
       if (isListed(sku.sku)) {
         /* A run row kept off for want of a market price was held on the other channel, so both are read. */
         const stored = answers[sku.sku] ?? unpriced[sku.sku]
         if (isWithheld(stored)) return stored
-        return listedTyped[sku.sku]
+        if (!backed.has(sku.sku)) return listedTyped[sku.sku]
+        /* A RUN HOLDS THIS CARD, SO THE STORE IS THE ONE HOME OF ITS PRICE, and `listedTyped` says only that it was put
+           there this visit. So a clear or a restore is followed. A tick pressed since takes the suggestion instead. */
+        return listedTyped[sku.sku] !== undefined && pressedTick(sku.sku) !== true && typeof stored === 'string' ? stored : undefined
       }
       return targetOf(sku.bucket) === 'overrides' ? answers[sku.sku] : (answers[sku.sku] ?? unpriced[sku.sku])
     },
-    [answers, unpriced, isListed, listedTyped],
+    [answers, unpriced, isListed, listedTyped, backed, pressedTick],
   )
 
-  /* A SAVED PRICE THE LIST WOULD HIDE: on a listed card a run holds, neither TCGplayer's price nor the suggestion.
-     A hold keeps the price it replaced, which a release puts back. Taken once per load (D313), so typing a price
-     never flips a Send box. */
+  /* A SAVED PRICE THE LIST WOULD HIDE: on a listed card a run holds, neither TCGplayer's price nor the suggestion. */
+  const listWouldHide = useCallback(
+    (sku: string, price: unknown): price is string => {
+      const one = listed.get(sku)
+      if (one === undefined || !backed.has(sku) || typeof price !== 'string' || isWithheld(price)) return false
+      const figure = centsOf(price)
+      return figure !== centsOf(one.asking) && figure !== centsOf(one.price)
+    },
+    [listed, backed],
+  )
+  /* The rows that held one at load, a price a hold replaced included: a release puts that back. */
   const savedAtLoad = useMemo(
     () =>
       new Set(
         book === null
           ? []
-          : [...listed].flatMap(([sku, one]) => {
+          : [...listed.keys()].filter((sku) => {
               const stored = answers[sku] ?? unpriced[sku]
-              const price = isWithheld(stored) ? (typeof stored === 'object' ? stored.before?.value : undefined) : stored
-              if (!backed.has(sku) || typeof price !== 'string') return []
-              const figure = centsOf(price)
-              return figure !== centsOf(one.asking) && figure !== centsOf(one.price) ? [sku] : []
+              return listWouldHide(sku, isWithheld(stored) ? (typeof stored === 'object' ? stored.before?.value : undefined) : stored)
             }),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
     [landed, book === null],
   )
-  /** That price, while the store still holds one. */
+  /** A saved price no press carries: the store holds it and nothing put it there this visit. */
   const savedPrice = useCallback(
     (sku: string): string | null => {
       const stored = answers[sku] ?? unpriced[sku]
-      return savedAtLoad.has(sku) && typeof stored === 'string' && !isWithheld(stored) ? stored : null
+      return listedTyped[sku] === undefined && listWouldHide(sku, stored) ? stored : null
     },
-    [savedAtLoad, answers, unpriced],
+    [answers, unpriced, listedTyped, listWouldHide],
+  )
+  /** Whether a saved price starts this row's box unticked, before and after a price is typed over it. */
+  const startsSaved = useCallback(
+    (sku: string): boolean =>
+      savedPrice(sku) !== null ||
+      (listedTyped[sku] !== undefined && typeof (answers[sku] ?? unpriced[sku]) === 'string' && (savedAtLoad.has(sku) || typedOverSaved.has(sku))),
+    [savedPrice, listedTyped, answers, unpriced, savedAtLoad, typedOverSaved],
   )
 
   /** A live listing's suggestion is ticked by the owner's press, else by the server's kept tick, else by
@@ -1681,14 +1708,13 @@ export function Pricing() {
   const tickedOf = useCallback(
     (sku: string): boolean => {
       const one = listed.get(sku) ?? liveBySku.get(sku)
-      const pressed = listedTicks[sku]
-      if (pressed !== undefined && pressed.group === one?.group && centsOf(pressed.price) === centsOf(one?.price ?? ''))
-        return pressed.on
-      const start = one !== undefined && one.group === 'suggested' && (listed.has(sku) || !runNeedsYou.has(sku)) && savedPrice(sku) === null
+      const pressed = pressedTick(sku)
+      if (pressed !== null) return pressed
+      const start = one !== undefined && one.group === 'suggested' && (listed.has(sku) || !runNeedsYou.has(sku)) && !startsSaved(sku)
       if (listedDropped.has(sku)) return start
       return one?.ticked ?? start
     },
-    [listed, liveBySku, runNeedsYou, listedTicks, listedDropped, savedPrice],
+    [listed, liveBySku, runNeedsYou, pressedTick, listedDropped, startsSaved],
   )
   /* DRAWN, NEVER SENT (D273): the saved price fills the field until a price is typed over it or the suggestion is
      ticked. `answerFor` stays what the press carries. */
@@ -2408,6 +2434,37 @@ export function Pricing() {
     [order],
   )
 
+  /** Whether a tick stands on this listing, pressed this visit or kept by the server. */
+  const keptOn = useCallback(
+    (sku: string): boolean => listedTicks[sku]?.on ?? (!listedDropped.has(sku) && listed.get(sku)?.ticked === true),
+    [listedTicks, listedDropped, listed],
+  )
+  /** The Send box goes back to its group's start, and the server forgets its tick. */
+  const dropTick = useCallback((sku: PricingSku) => {
+    setListedTicks((held) => {
+      const next = { ...held }
+      delete next[sku.sku]
+      return next
+    })
+    setListedDropped((held) => new Set(held).add(sku.sku))
+    /* A tick the server still holds would come back on this row, so a failure is said, like a press that failed. */
+    afterWrite(() => keepTicks({}, [sku.sku]), 'tick').catch((err: unknown) => {
+      const trouble = describeFailure(err)
+      if (trouble.code === 'demo_read_only') return
+      /* A 5xx or a lost connection may still have cleared the tick, so the toast names the Send box and says what the send follows. */
+      if (gotNoAnswer(err)) {
+        toast({
+          kind: 'refusal',
+          tone: failureTone(trouble),
+          title: `The store did not confirm the Send box for ${sku.name}`,
+          body: 'This send follows the box as shown. On your next visit, the box may show its earlier setting.',
+        })
+        return
+      }
+      toast({ ...refusalToast(err, `Tick not cleared for ${sku.name}`) })
+    })
+  }, [])
+
   const commit = useCallback(
     (sku: PricingSku, raw: string) => {
       if (!touched.current.has(sku.sku)) return
@@ -2423,33 +2480,9 @@ export function Pricing() {
         /* A PRICE TYPED ON A LIVE LISTING RIDES THE NEXT SEND. A live listing alone saves it nowhere: it is a change
            to what TCGplayer holds, not an answer for a card still to be listed. A run row saves it as well, because
            the send refuses a price for a card a run holds that the store was not given (`not_saved`). */
-        /* The Send box goes back to its group's start, and the server forgets its tick. */
-        const dropTick = () => {
-          setListedTicks((held) => {
-            const next = { ...held }
-            delete next[sku.sku]
-            return next
-          })
-          setListedDropped((held) => new Set(held).add(sku.sku))
-          /* A tick the server still holds would come back on this row, so a failure is said, like a press that failed. */
-          afterWrite(() => keepTicks({}, [sku.sku]), 'tick').catch((err: unknown) => {
-            const trouble = describeFailure(err)
-            if (trouble.code === 'demo_read_only') return
-            /* A 5xx or a lost connection may still have cleared the tick, so the toast names the Send box and says what the send follows. */
-            if (gotNoAnswer(err)) {
-              toast({
-                kind: 'refusal',
-                tone: failureTone(trouble),
-                title: `The store did not confirm the Send box for ${sku.name}`,
-                body: 'This send follows the box as shown. On your next visit, the box may show its earlier setting.',
-              })
-              return
-            }
-            toast({ ...refusalToast(err, `Tick not cleared for ${sku.name}`) })
-          })
-        }
-        const keptOn = listedTicks[sku.sku]?.on ?? (!listedDropped.has(sku.sku) && listed.get(sku.sku)?.ticked === true)
+        const ticked = keptOn(sku.sku)
         if (backed.has(sku.sku)) {
+          if (savedPrice(sku.sku) !== null) setTypedOverSaved((held) => new Set(held).add(sku.sku))
           if (text !== '') write(sku.sku, sku.bucket, text)
           else if (listedTypedNow.current[sku.sku] !== undefined || savedOn(sku) !== null) write(sku.sku, sku.bucket, undefined)
         }
@@ -2461,13 +2494,13 @@ export function Pricing() {
         })
         /* CLEARING THE PRICE TYPED OVER A SUGGESTION TAKES THE KEPT TICK WITH IT. So does a price typed on a card a run
            holds, over a ticked box: the saved price would else be hidden under the suggestion on the next visit. */
-        if (text === '' ? listedTypedNow.current[sku.sku] !== undefined : backed.has(sku.sku) && keptOn) dropTick()
+        if (text === '' ? listedTypedNow.current[sku.sku] !== undefined : backed.has(sku.sku) && ticked) dropTick(sku)
       } else {
         write(sku.sku, sku.bucket, text === '' ? undefined : text)
       }
       touched.current.delete(sku.sku)
     },
-    [write, source.kind, isListed, backed, savedOn, listedTicks, listedDropped, listed],
+    [write, source.kind, isListed, backed, savedOn, savedPrice, keptOn, dropTick],
   )
 
   const snap = useCallback((sku: PricingSku, field: keyof PricingSku['snap']) => {
@@ -2812,17 +2845,16 @@ export function Pricing() {
       for (const w of top.writes) {
         const row = rows.find((one) => one.sku === w.sku)
         const input = inputs.current.get(w.sku)
-        if (row !== undefined && input) {
-          /* A listed row goes back to what was typed on it, else to the saved price it drew. */
-          const saved = savedAtLoad.has(w.sku) && !tickedOf(w.sku) && !isWithheld(w.before?.value) ? w.before?.value : undefined
-          const before = listed.has(w.sku) ? (w.typed ?? saved) : w.before?.value
+        /* A listed card a run holds is drawn again from the store, by the effect that follows it. */
+        if (row !== undefined && input && !(listed.has(w.sku) && backed.has(w.sku))) {
+          const before = listed.has(w.sku) ? w.typed : w.before?.value
           input.value = typeof before === 'string' ? before : suggestionFor(row)
           flash(input)
         }
         touched.current.delete(w.sku)
       }
     },
-    [rows, copyRows, suggestionFor, priceAnswer, listed, backed, savedAtLoad, tickedOf],
+    [rows, copyRows, suggestionFor, priceAnswer, listed, backed],
   )
 
   /* THE NEWEST, AND ONLY THE NEWEST (`U` and the toolbar's own Undo): `docs/specs/undo.md`
@@ -2874,6 +2906,20 @@ export function Pricing() {
     }
   }, [copyRows, priceAnswer, source, doc, suggestionFor])
 
+  /* A FIELD ON A LISTED CARD A RUN HOLDS FOLLOWS THE STORE: a tick, a clear, a restore or an undo changes what the card
+     goes at, and the field shows that. A field being typed in is left alone. */
+  useEffect(() => {
+    for (const row of rows) {
+      if (!listed.has(row.sku) || !backed.has(row.sku) || touched.current.has(row.sku)) continue
+      const standing = shownOn(row)
+      const figure = typeof standing === 'string' ? standing : suggestionFor(row)
+      const input = inputs.current.get(row.sku)
+      if (!input || input.value === figure) continue
+      input.value = figure
+      flash(input)
+    }
+  }, [rows, listed, backed, shownOn, suggestionFor])
+
   const openHold = useCallback((sku: PricingSku) => {
     holdAnchor.current = holdButtons.current.get(sku.sku) ?? null
     setHoldFor(sku.sku)
@@ -2894,12 +2940,27 @@ export function Pricing() {
             ? write(sku.sku, sku.bucket, undefined)
             : writeMany([{ sku: sku.sku, bucket: sku.bucket, value: prior.value, channel: prior.channel === 'unknown' ? 'unknown' : 'price', at: prior.at }])
         setHoldFor(null)
+        const one = listed.get(sku.sku)
+        /* ON A LISTED CARD A RUN HOLDS, THE PRICE PUT BACK IS ONE PUT ON THE CARD NOW, so it goes with the next send. A kept
+           tick would draw the suggestion over it. */
+        const back = one !== undefined && backed.has(sku.sku) && typeof prior?.value === 'string' ? prior.value : null
+        if (back !== null) {
+          setListedTyped((typed) => ({ ...typed, [sku.sku]: back }))
+          if (keptOn(sku.sku)) dropTick(sku)
+        }
+        /* THE TOAST SAYS WHAT THE NEXT SEND WILL DO. A row left with no answer and no market price is left out of a
+         * send until it has a price, and a live listing goes only at a price that changes it or a ticked suggestion. */
+        const body = (): string => {
+          if (empty && sku.bucket === 'no_market_data') return 'It needs a price before it can go out.'
+          if (one === undefined) return 'It goes out with the next send.'
+          if (back !== null) return centsOf(back) === centsOf(one.asking) ? 'TCGplayer already shows its price.' : 'It goes out with the next send.'
+          if (one.source !== 'Suggested') return 'Nothing goes out for it until you type a price.'
+          return tickedOf(sku.sku) ? 'It goes out with the next send.' : 'Nothing goes out for it until you tick it or type a price.'
+        }
         toast({
           kind: 'receipt',
           title: `Released ${sku.name}`,
-          /* THE TOAST SAYS WHAT THE NEXT SEND WILL DO. A row left with no answer and no market
-           * price is left out of a send until it has a price. */
-          body: empty && sku.bucket === 'no_market_data' ? 'It needs a price before it can go out.' : 'It goes out with the next send.',
+          body: body(),
           ttlMs: 8000,
           action: { label: 'Undo', kbd: 'U', onPress: () => undoByIdRef.current(id) },
         })
@@ -2907,7 +2968,7 @@ export function Pricing() {
       }
       openHold(sku)
     },
-    [answerFor, write, writeMany, openHold],
+    [answerFor, write, writeMany, openHold, listed, backed, keptOn, dropTick, tickedOf],
   )
 
   /* COPIES THE OWNER REMOVED FROM TCGPLAYER BY HAND (D273, R-S4). Unhold puts them back on the
@@ -3165,9 +3226,11 @@ export function Pricing() {
         const input = inputs.current.get(sku)
         const was = held.corpus.skus?.[sku]
         if (input === undefined || was === undefined) continue
+        touched.current.delete(sku)
+        /* A LISTED ROW IS DRAWN FROM WHAT IT GOES AT, never from the stored figure: that one may ride no press. */
+        if (listed.has(sku)) continue
         input.value = typeof was.value === 'string' ? was.value : String(was.value ?? '')
         flash(input)
-        touched.current.delete(sku)
       }
       toast({
         kind: 'ok',
@@ -3183,7 +3246,7 @@ export function Pricing() {
           : { kind: 'refusal', tone: failureTone(trouble), title: 'Not undone', body: trouble.message },
       )
     }
-  }, [takeRevision])
+  }, [takeRevision, listed])
 
   /** A clear landed: drop those answers, clear the fields, re-read, and offer the way back. */
   const onCleared = useCallback(
@@ -3201,9 +3264,11 @@ export function Pricing() {
       for (const sku of gone) {
         const input = inputs.current.get(sku)
         if (input === undefined) continue
+        touched.current.delete(sku)
+        /* A listed row is never emptied: with its price gone it still goes at something, and its field says what. */
+        if (listed.has(sku)) continue
         input.value = ''
         flash(input)
-        touched.current.delete(sku)
       }
       toast({
         kind: 'receipt',
@@ -3231,7 +3296,7 @@ export function Pricing() {
                 for (const sku of back.restored) {
                   const input = inputs.current.get(sku)
                   const was = result.cleared[sku]
-                  if (input === undefined || was === undefined) continue
+                  if (input === undefined || was === undefined || listed.has(sku)) continue
                   input.value = typeof was.value === 'string' ? was.value : String(was.value ?? '')
                   flash(input)
                 }
@@ -3249,7 +3314,7 @@ export function Pricing() {
         },
       })
     },
-    [takeRevision],
+    [takeRevision, listed],
   )
 
   const activePreset = PRESETS.find((p) => p.rule === doc?.rule && p.basis === doc?.basis) ?? null
@@ -4036,7 +4101,7 @@ export function Pricing() {
                     standing={standing}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
                     suggestion={offered ?? suggestionFor(sku)}
-                    fieldKey={offered ?? (savedPrice(sku.sku) === null ? 'own' : tickedOf(sku.sku) ? 'ticked' : 'saved')}
+                    fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
                     was={!oneList ? undefined : (() => {
                       const one = own ?? offer
@@ -4062,7 +4127,7 @@ export function Pricing() {
                       if (own !== undefined) {
                         const ticking = own.source === 'Suggested' && source.locked(sku.sku) === null && !isWithheld(answerFor(sku))
                         return {
-                          reason: savedAtLoad.has(sku.sku) && own.source === 'Suggested' ? <ReasonWithFigure listing={own} /> : own.reason,
+                          reason: (savedAtLoad.has(sku.sku) || startsSaved(sku.sku)) && own.source === 'Suggested' ? <ReasonWithFigure listing={own} /> : own.reason,
                           tone: own.group === 'needs_you' ? ('warn' as const) : ('quiet' as const),
                           suggested: own.source === 'Suggested',
                           tick: ticking ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) } : null,
