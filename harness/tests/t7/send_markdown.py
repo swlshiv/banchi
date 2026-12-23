@@ -4708,6 +4708,13 @@ def check_send_review_r3(checks: Checks) -> None:
             lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True})
         )
 
+    def apply_says(stamp):
+        """What the file's write says of an unconfirmed send: a dry run, which changes no price."""
+        return pipeline_routes.do_markdown_apply(stamp, {}).get("unconfirmed")
+
+    def table_sent(stamp):
+        return pipeline_routes.do_markdown_table(stamp).get("sent")
+
     # --------------------------- F1: the emit step times out after the receipt is written
     with _case(checks, "F1: a timed-out step after the receipt"), send_portal() as portal, \
             synced_home():
@@ -4808,6 +4815,10 @@ def check_send_review_r3(checks: Checks) -> None:
                 )
                 claim.started_at = "2026-09-01T13:00:00+00:00"
                 writable.send_claims.entries[claim.stamp] = claim
+            checks.equal(
+                apply_says(directory.name), True,
+                f"{label}: A CLAIM STILL HELD: the file's write says the send is unconfirmed",
+            )
             run_dir, _ = seam_run(checks, cards)
             portal["live"] = _live_export_bytes(empty)
             try:
@@ -4850,6 +4861,10 @@ def check_send_review_r3(checks: Checks) -> None:
         def broken_push(rows, filename="import.csv", *, listing=False):
             raise RuntimeError("the socket broke in a way nothing names")
 
+        checks.equal(
+            apply_says(directory.name), None,
+            "F2: before the first send, the file's write says no send is unconfirmed",
+        )
         with _patched(tcg_import, "push_to_staged", broken_push):
             code = _route_refusal(
                 lambda: send_routes.do_markdown_send(directory.name, {"confirm": True})
@@ -4861,6 +4876,8 @@ def check_send_review_r3(checks: Checks) -> None:
             f"F2: and the receipt says so, with its wait: {sorted(record)}",
         )
         checks.equal(_markdown_said(directory.name), "unknown", "F2: and the status read calls it unknown")
+        checks.equal(apply_says(directory.name), True, "F2: AFTER AN UNKNOWN SEND the file's write says it is unconfirmed")
+        checks.equal(table_sent(directory.name), None, "F2: and the table names nothing sent for a read that is not published")
         record["check_after"] = "2000-01-01T00:00:00+00:00"
         pipeline_routes._write_push(directory, record)
         send_routes.do_live_check({})
@@ -4886,6 +4903,8 @@ def check_send_review_r3(checks: Checks) -> None:
                 run_dir, _ = seam_run(checks, cards)
                 portal["live"] = _live_export_bytes(empty)
                 path, payload = "/pipeline/send", {"runs": [run_dir.name], "confirm": True}
+            if which == "mark-down":
+                checks.equal(table_sent(directory.name), None, f"{label}: before the send, the table names nothing sent")
             with _patched(send_routes, "_release", cannot_release):
                 status, body = _send_over_wire(payload, path)
             checks.equal(len(portal["moved"]), 1, f"{label}: TCGplayer did publish")
@@ -4900,6 +4919,8 @@ def check_send_review_r3(checks: Checks) -> None:
                     _markdown_said(directory.name), "unknown",
                     f"{label}: A CLAIM STILL HELD IS NOT SETTLED: the status read says unknown over a published record",
                 )
+                checks.equal(apply_says(directory.name), True, f"{label}: and the file's write says it is unconfirmed")
+                checks.equal(table_sent(directory.name), [ARTICUNO_SKU], f"{label}: and the table names what was sent")
             if which == "listing":
                 for stamp, _record in send_routes._receipts():
                     _age_receipt(stamp)
@@ -4908,6 +4929,7 @@ def check_send_review_r3(checks: Checks) -> None:
             checks.equal(Store().read().send_claims.live(), [], f"{label}: and the live check past the wait settles it")
             if which == "mark-down":
                 checks.equal(_markdown_said(directory.name), "live", f"{label}: and the status read then says it is live")
+                checks.equal(apply_says(directory.name), None, f"{label}: after a confirmed send, the file's write says none is unconfirmed")
 
     # ------------------- a second price change over a mark-down that is running, or waits on the check
     for what, holder, word, code, said_of_it in (
