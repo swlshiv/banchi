@@ -102,7 +102,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D313`, `D278`
 - `app/src/PriceFacts.tsx` — The block at the top of the product sheet and page: prices now, sales over `30` days with a sold-per-day chart, and the shelf.
   - Decisions: `D278`, `D313`, `D189`
-- `app/src/PriceHistory.tsx` — The two drawing helpers three screens share: `RANGE_LABEL` and `sparkSegments`, the spark geometry the row trend, the product view and Sales draw with.
+- `app/src/PriceHistory.tsx` — The two drawing helpers of the row trend: `RANGE_LABEL` and `sparkSegments`, its spark geometry.
   - Decisions: `D278`, `D277`, `D5`, `D8`, `D9`, `D22`, `D41`, `D86`, `D50`
 - `app/src/PriceMovers.css` — That panel, `--bn-*` only.
   - Decisions: `D278`, `D313`

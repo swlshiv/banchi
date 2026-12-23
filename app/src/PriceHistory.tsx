@@ -1,6 +1,6 @@
 /**
- * The two drawing helpers the row trend (`PriceTrend.tsx`), the product view and Sales share:
- * the range captions and the spark geometry. The pricing drawer that used to live here folded
+ * The two drawing helpers of the row trend (`PriceTrend.tsx`): the range captions and the spark
+ * geometry. The pricing drawer that used to live here folded
  * into the one product view (D278, D277), so only these remain.
  */
 

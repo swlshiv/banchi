@@ -6,7 +6,7 @@ import {
 } from './server'
 import type { HoldingsRange, HoldingsTotal, HoldingsValuePayload, OrderRow } from './types'
 import {
-  Button, CardThumb, EmptyState, FailureNotice, Icon, IconButton, Money, Notice, Page, Pill,
+  Button, CardThumb, EmptyState, Icon, IconButton, Money, Notice, Page, Pill, Retry,
   FilterBar, ProductLink, ReloadButton, Segmented, SortControl, SortHeader, type SortValue,
 } from './kit'
 import { moneyGrouped } from './money'
@@ -1081,7 +1081,8 @@ function SalesView() {
         toolbar={<LensSwitch lens="sales" />}
         toolbarLabel="View"
         status={
-          <FailureNotice failure={failure} title="Could not read your orders" onRetry={retryOrders} />
+          /* A READ CAN ALWAYS BE TRIED AGAIN, whatever the failure was classed as. */
+          <Retry title="Could not read your orders" code={failure.code} detail={failure.message} onRetry={retryOrders} />
         }
       >
         {shelfColumn}
@@ -1242,7 +1243,7 @@ function SalesView() {
               className="revenue-month-col"
               data-current={b.inProgress}
               aria-pressed={activeBucket === b.key}
-              aria-label={activeBucket === b.key ? `${b.label}, ${moneyGrouped(b.gross)}, show every ${granularity}` : undefined}
+              aria-label={activeBucket === b.key ? `${b.label}, show every ${granularity}, ${moneyGrouped(b.gross)}` : undefined}
               style={{ '--i': i } as CSSProperties}
               title={activeBucket === b.key ? `Show every ${granularity}` : `${b.orders.toLocaleString()} ${b.orders === 1 ? 'order' : 'orders'}`}
               onClick={() => setActiveBucket((cur) => (cur === b.key ? null : b.key))}
