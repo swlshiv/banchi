@@ -8098,12 +8098,7 @@ def _game_catalog(group: List[str], game: str) -> Tuple[Optional[str], str]:
     names the union of the set ids. Nothing here widens past what a run's own scope asked for."""
     try:
         sets = {tuple(_scope_for_run(_open_run(name), {"game": game})[0].set_ids) for name in group}  # type: ignore[attr-defined]
-        if len(sets) == 1:
-            payload: dict = {}
-        elif () in sets:
-            payload = {"scope": "category"}
-        else:
-            payload = {"set_ids": sorted({i for ids in sets for i in ids})}
+        payload = _union_payload(sets)
         # `partial` ONLY FOR A RUN THAT HOLDS MORE THAN ONE GAME: a single-game run is checked in full.
         many = len(_run_games(group[0])) > 1
         return do_pipeline_export(group[0], {**payload, "game": game, "refresh": True, **({"partial": True} if many else {})})["file"], ""
@@ -9856,6 +9851,40 @@ def _write_match(directory: Path, record: dict) -> None:
     )
 
 
+def _union_payload(scopes: Set[Tuple[int, ...]]) -> dict:
+    """The one export request that covers each of these set scopes (`_scope_for_run`'s `set_ids`,
+    empty for the whole category): equal scopes ask as their owner would, a whole category asks the
+    category, and else the union of the set ids."""
+    if len(scopes) == 1:
+        return {}
+    if () in scopes:
+        return {"scope": "category"}
+    return {"set_ids": sorted({i for ids in scopes for i in ids})}
+
+
+def _match_exports(name: str, directory: Path) -> List[str]:
+    """Fetch the files a match of this run joins against: one export per product line, each covering
+    the sets of every game of that line. A download that fails raises with its own code, so nothing
+    is joined against a part of the run."""
+    counts = _scope_counts(directory)
+    lines: Dict[int, List[str]] = {}
+    for game in sorted(counts[1]):
+        lines.setdefault(int(game_registry.get(game)["tcgplayer_category_id"]), []).append(game)
+    if len(counts[1]) <= 1:  # one game, or none to ask for: the fetch decides, and refuses, itself
+        return [do_pipeline_export(name, {})["file"]]
+    found: List[str] = []
+    for games in lines.values():
+        try:
+            scopes = {tuple(_scope_for_run(directory, {"game": game}, counts)[0].set_ids) for game in games}
+        except tcg_export.FetchRefusal as caught:  # the set list did not come
+            raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, caught.code, caught.message) from None
+        # `partial`: this file cannot cover the other product line's cards, and the join below is
+        # given every file and checks the coverage itself.
+        many = {"partial": True} if len(lines) > 1 else {}
+        found.append(do_pipeline_export(name, {**_union_payload(scopes), "game": games[0], **many})["file"])
+    return found
+
+
 def do_run_match(name: str, payload: dict) -> dict:
     """`POST /pipeline/runs/<name>/match` — match a run to TCGplayer once its reading is done.
 
@@ -9864,7 +9893,8 @@ def do_run_match(name: str, payload: dict) -> dict:
     showing reaches the match step — and, for a reading that finished while the app was
     closed, on the next visit — so no job here runs unattended, exactly as Q3 rules for the
     live check. It is the press `#/runs` already had, "fetch the export, then join against
-    it", with the default scope and nobody pressing it.
+    it", with the default scope and nobody pressing it. A run with two games fetches one export per
+    product line and joins once.
 
     A PROBLEM IS RECORDED, NOT RETRIED. The fetch or the join refusing is written beside the
     run (`match.json`) and read back by `_summary` as `match_problem`, so the run's next step
@@ -9898,16 +9928,17 @@ def _match_locked(name: str, directory: Path, payload: dict) -> dict:
         return {"ran": False, "reason": "problem_stands", "summary": _summary(directory)}
     at = clock.now_iso()
     try:
-        fetched = do_pipeline_export(name, {})
+        found = _match_exports(name, directory)
     except PipelineRefusal as refusal:
         problem = {"code": refusal.code, "message": str(refusal), "step": "fetch"}
         _write_match(directory, {"at": at, "problem": problem})
         return {"ran": True, "ok": False, "problem": problem, "summary": _summary(directory)}
-    result = do_pipeline_step(name, "join", {"fetched": [fetched["file"]]})
+    fetched = found[0] if len(found) == 1 else found  # one file's name, or each product line's
+    result = do_pipeline_step(name, "join", {"fetched": found})
     if not result["ok"]:
         last = (result["console"].strip().splitlines() or [""])[-1]
         problem = {"code": "match_refused", "message": last, "step": "join"}
-        _write_match(directory, {"at": at, "problem": problem, "fetched": fetched["file"]})
+        _write_match(directory, {"at": at, "problem": problem, "fetched": fetched})
         return {
             "ran": True,
             "ok": False,
@@ -9915,7 +9946,7 @@ def _match_locked(name: str, directory: Path, payload: dict) -> dict:
             "console": result["console"],
             "summary": _summary(directory),
         }
-    _write_match(directory, {"at": at, "problem": None, "fetched": fetched["file"]})
+    _write_match(directory, {"at": at, "problem": None, "fetched": fetched})
     return {"ran": True, "ok": True, "console": result["console"], "summary": _summary(directory)}
 
 
