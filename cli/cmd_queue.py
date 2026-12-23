@@ -225,7 +225,7 @@ def refresh(args, say) -> int:
         return 0
 
     with store.write() as writable:
-        added_main, added_parked, released = plan.apply(writable.review, writable.parked)
+        added_main, added_parked, released = plan.write(writable)
         line = writable.queue_summary
 
     say("")
