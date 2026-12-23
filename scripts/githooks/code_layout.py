@@ -39,7 +39,7 @@ SPACE = "[ \t\u00a0]+"
 # A number with its unit or suffix, as CSS and prose write them, or a size around an x.
 UNIT = re.compile(
     "[0-9]+(?:px|em|rem|ex|ch|lh|vw|vh|dvh|dvw|svh|svw|lvh|lvw|pt|pc|fr|deg"
-    "|mm|cm|m|km|in|ft|mg|g|kg|lb|oz|ml|l|bit|kb|mb|gb|tb|hz|khz|mhz|ghz|v|w|kw|fps"
+    "|mm|cm|m|km|mp|in|ft|mg|g|kg|lb|oz|ml|l|bit|kb|mb|gb|tb|hz|khz|mhz|ghz|v|w|kw|fps"
     "|am|pm|ms|s|sec|min|h|hr|hrs|d|yr|st|nd|rd|th|xx|k|p|x[0-9]*)",
     re.IGNORECASE,
 )
