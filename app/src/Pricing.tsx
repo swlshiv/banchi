@@ -847,6 +847,18 @@ type PressTrouble = FailedPress | { readonly unwritten: string; readonly of: Rea
 
 const pairKey = (pair: { readonly sku: string; readonly price: string }): string => `${pair.sku} ${pair.price}`
 
+/** What a file written from these prices holds. */
+const fileKey = (kind: string, pairs: readonly { readonly sku: string; readonly price: string }[]): string =>
+  [kind, ...pairs.map(pairKey)].join('\n')
+
+/** The map with no entry for this read. */
+function without<T>(all: ReadonlyMap<string, T>, read: string): ReadonlyMap<string, T> {
+  if (!all.has(read)) return all
+  const next = new Map(all)
+  next.delete(read)
+  return next
+}
+
 /** A send that may have reached TCGplayer: it holds Send until a live check has answered and the status read after it settles
  *  this mark-down. `checks` is how many checks had answered when it failed, `checkFailure` the failed check that stood then.
  *  A press the server refused as `send_held` holds too, for the earlier send: `carried` is false, since its own prices cannot
@@ -939,8 +951,8 @@ export function Pricing() {
   const [push, setPush] = useState<'idle' | 'sending' | 'writing'>('idle')
   /* THE READ A PRESS WAS MADE ON. It may wait for a save, and a wait that ends on another read sends nothing there. */
   const pushedOn = useRef<string | null>(null)
-  /* THE READ WHOSE FILE A PRESS WROTE. The answer may land over another read, which offers nothing. */
-  const [writtenOn, setWrittenOn] = useState<string | null>(null)
+  /* BY READ: what the file a press wrote holds (`fileKey`). Its answer may land over another read, which does not offer it. */
+  const [filesWritten, setFilesWritten] = useState<ReadonlyMap<string, string>>(new Map())
   /* WHETHER THE FILE'S LINK WAS ON SCREEN WHEN THE PRESS BEGAN (round 9, R9-1): nothing appears
      or vanishes beside the press while it runs (D313). */
   const [linkHeld, setLinkHeld] = useState(false)
@@ -1045,14 +1057,6 @@ export function Pricing() {
   const [holds, setHolds] = useState<ReadonlyMap<string, SendHold>>(new Map())
   const [sentOuts, setSentOuts] = useState<ReadonlyMap<string, number | null>>(new Map())
   const [pressTroubles, setPressTroubles] = useState<ReadonlyMap<string, PressTrouble>>(new Map())
-  const dropPressTrouble = useCallback((read: string) => {
-    setPressTroubles((all) => {
-      if (!all.has(read)) return all
-      const next = new Map(all)
-      next.delete(read)
-      return next
-    })
-  }, [])
   /* One press at a time: a re-read that lands while a press runs must not start it again. */
   const pressing = useRef(false)
   /* The send status, followed and never asked for here: a press of this bar asks. */
@@ -1212,11 +1216,14 @@ export function Pricing() {
   useEffect(() => {
     reloadLatest.current = reload
   }, [reload])
-  /* THE PERSON'S OWN RELOAD drops this read's failed press. No other load does. */
+  /* THE PERSON'S OWN RELOAD drops this read's failed press and its file's link. No other load drops a failed press. */
   const pressReload = useCallback(() => {
-    if (hashStamp !== null) dropPressTrouble(hashStamp)
+    if (hashStamp !== null) {
+      setPressTroubles((all) => without(all, hashStamp))
+      setFilesWritten((all) => without(all, hashStamp))
+    }
     reload()
-  }, [hashStamp, dropPressTrouble, reload])
+  }, [hashStamp, reload])
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
    *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed) and each row's presets (the server
@@ -1774,7 +1781,7 @@ export function Pricing() {
         setPressTroubles((all) => new Map(all).set(stamp, trouble))
         return
       }
-      dropPressTrouble(stamp)
+      setPressTroubles((all) => without(all, stamp))
       const title =
         trouble.code === UNCONFIRMED_SAVE_CODE
           ? shipTroubleTitle(trouble.code)
@@ -1828,8 +1835,8 @@ export function Pricing() {
         const taken = new Set(result.skus ?? pushable.map((edit) => edit.sku)).size
         published = result.published_at !== undefined
         unconfirmed = result.unconfirmed === true
-        setWrittenOn(result.wrote ? stamp : null)
-        dropPressTrouble(stamp)
+        setFilesWritten((all) => (result.wrote ? new Map(all).set(stamp, fileKey(kind, pushable)) : without(all, stamp)))
+        setPressTroubles((all) => without(all, stamp))
         if (fileOnly && !result.ok) toast({ kind: 'refusal', title: 'The file could not be written.' })
         else if (!result.ok) {
           const unwritten = result.console.trim().split('\n').slice(-1)[0] ?? ''
@@ -1841,6 +1848,7 @@ export function Pricing() {
           const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
           const count = taken - (answer.left?.length ?? 0)
           setSentOuts((all) => new Map(all).set(stamp, count))
+          setFilesWritten((all) => without(all, stamp))
           /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only a send of its own prices clears them. */
           if (markdownInHash() === stamp) setTypedHere(new Set())
           reloadLatest.current()
@@ -1867,7 +1875,7 @@ export function Pricing() {
         setPush('idle')
       }
     })()
-  }, [push, stamp, pushable, dirty, saving, book, kind, typedHere, takeRevision, holds, wasSent, dropPressTrouble])
+  }, [push, stamp, pushable, dirty, saving, book, kind, typedHere, takeRevision, holds, wasSent])
 
   /* THE HOLD ENDS WHEN A CHECK HAS ANSWERED AND THE STATUS READ AFTER IT SAYS THIS MARK-DOWN IS LIVE OR IS NOT. */
   useEffect(() => {
@@ -1884,7 +1892,10 @@ export function Pricing() {
     /* A HOLD THAT ENDS ON ANOTHER READ SAYS NOTHING OVER THIS ONE: "these prices" would name this read's. */
     const elsewhere = (hold: SendHold) => stamp !== null && hold.stamp !== stamp
     for (const { hold, outcome } of ended) {
-      if (outcome === 'live') setSentOuts((all) => new Map(all).set(hold.stamp, null))
+      if (outcome === 'live') {
+        setSentOuts((all) => new Map(all).set(hold.stamp, null))
+        setFilesWritten((all) => without(all, hold.stamp))
+      }
       if (elsewhere(hold)) continue
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
       if (outcome === 'not_live') toast({ kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 })
@@ -1936,11 +1947,8 @@ export function Pricing() {
     else if (markdownOutcome(now.status, sendHold.stamp) === null) stays('TCGplayer has not confirmed these prices yet.', 'Send stays off until it does.')
   }
 
-  /* A NEW WRITE IS OWED THE MOMENT A PRICE MOVES. */
-  useEffect(() => {
-    setWrittenOn(null)
-  }, [pushable])
-  const wroteUpload = stamp !== null && writtenOn === stamp
+  /* A NEW WRITE IS OWED THE MOMENT A PRICE MOVES, so a read offers its file only while a write now would hold the same. */
+  const wroteUpload = stamp !== null && filesWritten.get(stamp) === fileKey(kind, pushable)
 
   const held = useMemo(() => rows.filter((sku) => isWithheld(answerFor(sku))), [rows, answerFor])
   /** The press counts the rows it draws: a lens or a kind pick stays on through the press, so the held rows under it are all it can promise. */
