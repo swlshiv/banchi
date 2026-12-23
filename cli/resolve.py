@@ -1131,8 +1131,8 @@ _JOIN_CLAIMS = ("metadata_finish", "set_hint", "rarity_claim")
 
 
 def _corrected_claims() -> set:
-    """`(position, claim)` for every claim a person corrected (`master.CORRECTED`). It tells a claim they
-    emptied from one the card never held: both read as no claim."""
+    """`(position, claim)` for every claim a person corrected, off the log. It tells a claim they emptied
+    from one the card never held: both read as no claim."""
     return {
         (line.get("position"), name)
         for line in Store().named_events(master.CORRECTED)
