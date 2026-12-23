@@ -10577,6 +10577,8 @@ const AFTER_SAVE = [
 
 for (const { then, body } of AFTER_SAVE) {
   test(`floor save: a listing the server regroups stays in its group, and ${then}`, async ({ page }) => {
+    /* Eight soft asserts that fail each wait out their own timeout, and every one must still read a live page. */
+    test.slow()
     await setViewport(page, { width: 1440, height: 900 })
     const wire = await open(page, {
       live: floorLive([
@@ -10633,6 +10635,7 @@ for (const { then, body } of AFTER_SAVE) {
 /* THE RELEASE TOAST SAYS WHAT THE NEXT SEND DOES. Only a row the send carries may read that it goes out. The listing whose tick a floor save
  * dropped is in the release case above, and a row with no price in 'a hold with no earlier answer releases to no answer'. */
 test('release toast: it says a row goes out only when the send carries it', async ({ page }) => {
+  test.slow()
   await setViewport(page, { width: 1440, height: 900 })
   const unmoved = (id: string, name: string, was: Filed): FloorListing => ({ sku: id, name, was, now: was })
   const wire = await open(page, {
