@@ -6505,11 +6505,13 @@ test('UN-14 back — Show Card does not scroll the page', async ({ page }) => {
   const show = await strandedAmongMany(page)
   expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight), 'the page cannot scroll, so this proves nothing').toBe(true)
   await walkAway(page)
-  const at = await page.evaluate(() => window.scrollY)
+  /* From the top, so a shorter page cannot move it: only a scroll toward the row can. */
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await settled(page)
   await show.click()
   await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
   await settled(page)
-  expect(await page.evaluate(() => window.scrollY), 'Show Card scrolled the page').toBe(at)
+  expect(await page.evaluate(() => window.scrollY), 'Show Card scrolled the page').toBe(0)
 })
 
 for (const from of [
