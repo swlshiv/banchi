@@ -39,7 +39,7 @@ import {
   type SortOption,
   type SortValue,
 } from './kit'
-import { absoluteDate, relativeDate, utcDay } from './dates'
+import { absoluteDate, localDay, relativeDate, toDate } from './dates'
 import { count as countOf } from './kit/dataRules'
 import { clearToastAction, toast } from './kit/toast'
 import { boxTitle } from './kit/data'
@@ -2747,13 +2747,13 @@ function ReconcileBacklogPanel({
   readonly busy: string | null
   readonly onPress: (cutoff: string, candidates: number) => void
 }) {
-  const today = useMemo(() => utcDay(), [])
+  const today = useMemo(() => localDay(), [])
   /* EVERY ORDER THE RULE COULD REACH AT ANY CUTOFF: open, nothing recorded, a placed date. There
      is NO cut at today here. The review found that one: the preview dropped orders placed today,
      while a date typed past the field's max was still sent, and the server takes any cutoff. So
      the preview is computed from the cutoff alone, and a cutoff after today refuses the press. */
   const pool = useMemo(
-    () => orders.filter((row) => row.open && row.recorded === 0 && row.placed_at !== null),
+    () => orders.filter((row) => row.open && row.recorded === 0 && toDate(row.placed_at) !== null),
     [orders],
   )
   const safe = useMemo(() => {
@@ -2849,9 +2849,11 @@ function ReconcileBacklogPanel({
   )
 }
 
-/** The UTC day an order was placed: the same ten characters the server compares. */
+/** The local day an order was placed, the day its row shows, or '' for no readable stamp. The server
+ *  cuts by the same day (`server/capture_server.py` `_reconcile_candidates`). */
 function dayOf(row: OrderRow): string {
-  return (row.placed_at ?? '').slice(0, 10)
+  const at = toDate(row.placed_at)
+  return at === null ? '' : localDay(at)
 }
 
 /** A `YYYY-MM-DD` day in the one absolute format. Noon, so no zone moves it a day. */
