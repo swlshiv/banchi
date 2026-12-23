@@ -2142,10 +2142,12 @@ export function CaptureScreen() {
   /** AN EXPIRED PICK STOPS CAPTURE (D300): the sitting ended, so the screen asks which section
    *  the next card goes to rather than filing it somewhere the operator did not choose. The same
    *  halt a re-space raises, so its two buttons are the only way past. The key may still be good,
-   *  so "Keep" offers it; a bad key is caught by the server's own refusal afterwards. */
+   *  so "Keep" offers it unless the layout token moved since the pick. */
   const haltOnExpiredPick = useCallback(
     (forBox: number, forBid: number | null, stored: SectionPick) => {
-      const span = sectionsDetail.find((entry) => entry.div === stored.div)
+      // A pick from another layout may name a different section under the same key, so no Keep.
+      const rekeyed = stored.token !== null && layoutToken !== undefined && stored.token !== layoutToken
+      const span = rekeyed ? undefined : sectionsDetail.find((entry) => entry.div === stored.div)
       // The stored pick stays until the operator answers (Keep or Use re-write it): a box
       // switch or an earlier halt then cannot lose the stop, and a later press finds it again.
       setSelectedDiv(null)
@@ -2166,7 +2168,7 @@ export function CaptureScreen() {
             },
       )
     },
-    [sectionsDetail],
+    [layoutToken, sectionsDetail],
   )
 
   /** THE ONE EXPIRY STOP, called by a capture and by S alike (D300): true when the stored pick for

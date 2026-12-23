@@ -1043,6 +1043,30 @@ test('Use the last section after an expired pick sends the last section', async 
   expect(posts[0]).not.toHaveProperty('section')
 })
 
+test('an expired pick from an older layout offers only the last section, never Keep', async ({ page }) => {
+  await open(page)
+  // Old token AND past the sitting: the key `6` may now name another section, so Keep is not offered.
+  await page.evaluate(() => {
+    // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST.
+    localStorage.setItem(
+      'banchi.capture.sections',
+      JSON.stringify({ 'bid:15': { div: '6', at: Date.now() - 31 * 60_000, token: 'tok-old' } }),
+    )
+  })
+  await page.reload()
+  await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
+  await expect(async () => {
+    await page.keyboard.press('b')
+    await expect(page.locator('.capture-opt').filter({ hasText: /Sub-box test/ })).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+  await page.keyboard.type('5')
+  await page.keyboard.press('Enter')
+
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Use the last section' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Keep/ })).toHaveCount(0)
+})
+
 test('a saved capture clears the dropped-pick warning from the Section row', async ({ page }) => {
   await open(page)
   // A PICK MADE AGAINST AN OLDER LAYOUT TOKEN, seeded as the token case further down seeds it: the
