@@ -1192,7 +1192,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'join'}
                 onToggle={() => toggleStep('join')}
               >
-                <p className="runs-step-lede">Fixed a rarity or a finish on Inventory? Match again. It is free.</p>
+                <p className="runs-step-lede">Fixed a rarity or a finish on Inventory? Press Join again. It is free.</p>
                 {scopeInfo !== null && scopeSentence !== null ? (
                   <p className="run-scope-says">
                     <Icon name="external" size={14} />
