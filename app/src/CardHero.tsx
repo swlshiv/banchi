@@ -401,7 +401,7 @@ function useMarketTable(card: InventoryCard): Extract<MarketRead, { kind: 'table
     const table: Promise<MarketRead> =
       run !== null
         ? getPricing(run).then(marketTable)
-        : getPriceFacts(sku!).then((facts) => ({
+        : getPriceFacts(sku!).then((facts): MarketRead => ({
             kind: 'table',
             at: facts.at,
             rows: {},
