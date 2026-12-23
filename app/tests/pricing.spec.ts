@@ -3569,12 +3569,16 @@ test('a preset writes the rule and the basis, which is what the pipeline reads',
   expect(sentAnswers(wire)).toEqual({})
 })
 
-test('a rule pressed after a floor change fills the figure for the new floor', async ({ page }) => {
+for (const scope of ['store', 'run'] as const) test(`a rule pressed after a ${scope} floor change fills the figure for the new floor`, async ({ page }) => {
   /* THE SERVER FLOORS EACH PRESET AT THE STORE'S FLOOR AS IT STANDS WHEN IT ANSWERS, so the mock does too: $0.40 until
      the screen has saved $0.14, then the card's own figures. The row the person reads is the price that will be sent. */
+  const saved = (seen: Wire[]) =>
+    scope === 'store'
+      ? sentPolicy(seen).threshold
+      : (sentPolicy(seen).per_run as Record<string, { threshold?: string }> | undefined)?.[RUN]?.threshold
   const wire = await open(page, {
     skus: (seen) => {
-      const low = sentPolicy(seen).threshold === '0.14'
+      const low = saved(seen) === '0.14'
       return [
         sku({
           bucket: low ? 'listable' : 'sub_threshold',
@@ -3603,10 +3607,11 @@ test('a rule pressed after a floor change fills the figure for the new floor', a
 
   await page.getByRole('button', { name: 'Change' }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
-  const cut = sheet.getByLabel('Floor', { exact: true })
+  if (scope === 'run') await sheet.getByRole('button', { name: 'Give this run its own floor' }).click()
+  const cut = sheet.getByLabel(scope === 'store' ? 'Floor' : 'Floor for this batch', { exact: true })
   await cut.fill('0.14')
   await cut.press('Enter')
-  await expect.poll(() => sentPolicy(wire).threshold).toBe('0.14')
+  await expect.poll(() => saved(wire)).toBe('0.14')
   await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
   await expect.poll(() => sentPolicy(wire).rule).toBe('undercut:5')
 

@@ -582,7 +582,7 @@ def check_markdown_floor(checks: Checks) -> None:
         )
         markdowns = files.inventory_dir() / cmd_reprice.DIRNAME
         before = set(markdowns.iterdir())
-        command(checks, "reprice", "list", str(low_export), "--days", "7", "--percent", "10", "--write")
+        command(checks, "reprice", "list", str(low_export), "--days", "7", "--percent", "10", "--again", "--write")
         fresh = sorted(set(markdowns.iterdir()) - before)
         checks.ok(len(fresh) == 1, "the low-priced read wrote one new mark-down", str(fresh))
         lens = fresh[-1] if fresh else directory
@@ -602,6 +602,17 @@ def check_markdown_floor(checks: Checks) -> None:
             presets_of(pipeline_routes.do_markdown_table(lens.name)["skus"]),
             (Decimal("0.20"), Decimal("0.19"), Decimal("0.16")),
             "the mark-down table serves a frozen $0.40 preset at the card's own price",
+        )
+        # THE PRESS WRITES THE FIGURE THE TABLE SERVED, AND THE FILE CARRIES THAT FIGURE.
+        served = presets_of(pipeline_routes.do_markdown_table(lens.name)["skus"])[0]
+        directory = lens
+        target, code, said = hand_priced("20200101-000103", str(served))
+        upload = target / cmd_reprice.IMPORT
+        checks.equal(
+            {row[tcgcsv.SKU_COLUMN]: row[tcgcsv.PRICE_COLUMN]
+             for row in tcgcsv.read_export(upload).rows} if upload.is_file() else None,
+            {DUNSPARCE_SKU: "0.20"},
+            "Match Market on a mark-down puts the card's $0.20 in the upload file, not $0.40",
         )
         cut_to("0.18")
         checks.equal(
