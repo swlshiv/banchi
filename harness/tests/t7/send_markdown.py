@@ -5016,7 +5016,7 @@ def check_send_review_r3(checks: Checks) -> None:
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
             portal["published_then_5xx"] = True
             checks.equal(
-                _route_refusal(lambda: send_routes.do_markdown_send(directory.name, {"confirm": True})),
+                _route_refusal(lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True})),
                 "send_unknown",
                 f"{label}: the send of 19.99 is held",
             )
