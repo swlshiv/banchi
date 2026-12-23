@@ -570,8 +570,10 @@ def case_identity_preview_writes_nothing() -> None:
         "the preview finds both cards derivable, so the case can fail",
         "; ".join(line for line in lines if "derive" in line),
     )
-    ok(code == 0 and any("Nothing was written" in line for line in lines),
-       "and says it wrote nothing")
+    ok(any("Nothing was written" in line for line in lines), "and says it wrote nothing")
+    ok(code == 2 and "not known" in verdict_line(lines),
+       "no card is bound to its SKU yet, so the verdict is not known",
+       f"exit {code}, verdict {verdict_line(lines)!r}")
     ok(store_dump(home) == before, "every table and both file sizes are unchanged")
 
     preview_names_each_card_and_gives_a_verdict()
