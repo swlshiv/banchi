@@ -30,6 +30,9 @@ _DRAFT = "${{ !github.event.pull_request.draft }}"
 _LINT = "${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}"
 _HEAVY = "${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}"
 _RECORDER = "${{ needs.scope.outputs.pr_full != 'false' }}"
+# The marker runs only on a pull request run that leaves the full run to the merge queue.
+_MARKER = ("${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' "
+           "&& needs.scope.outputs.draft_unqueued == 'false' }}")
 # The rollup also runs on a by-hand run and on a merge group, and never on a push.
 _ROLLUP = ("${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' "
            "|| !github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}")
@@ -104,6 +107,8 @@ def _shard_step_cases(ok) -> None:
          _wf(_STATIC_STEP, job_if=_HEAVY), _LINT),
         ("the lint form on the matrix job `ci-check` is a problem that names the heavy form",
          _wf(_MATRIX_STEP, job="ci-check", job_if=_LINT), _HEAVY),
+        ("a shard step inside the `queue-deferred` marker is a problem and no shard: the rollup does not need that job",
+         _wf(_STATIC_STEP, job="queue-deferred", job_if=_MARKER), "is not in `all-jobs-passed`'s needs"),
     ):
         problems = workflow_step_problems(text)
         ok(workflow_shards(text) == {"a"} and any(form in p for p in problems), label, str(problems))
@@ -420,7 +425,7 @@ def run(ok) -> None:
 
     def fill(text: str) -> str:
         for mark, value in (("@PIN@", PIN), ("@OTHER@", OTHER), ("@LINT@", _LINT), ("@HEAVY@", _HEAVY),
-                            ("@RECORDER@", _RECORDER), ("@ROLLUP@", _ROLLUP), ("@DRAFT@", _DRAFT),
+                            ("@RECORDER@", _RECORDER), ("@MARKER@", _MARKER), ("@ROLLUP@", _ROLLUP), ("@DRAFT@", _DRAFT),
                             ("@NEEDS@", needs_line()), ("@SKIPS@", skips_line())):
             text = text.replace(mark, value)
         return text
@@ -517,7 +522,7 @@ jobs:
       - run: echo recorded
   queue-deferred:
     needs: [scope]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
+    if: @MARKER@
     runs-on: ubuntu-latest
     steps:
       - run: echo deferred
@@ -566,9 +571,10 @@ jobs:
             return None
         return wiring_fn({CHECK_PATH: check_text, DEMO: DEMO_TEXT}, GREEN_STAMP)
 
-    def red(label, old, new, needle, read=findings_for, also=()):
+    def red(label, old, new, needle, read=findings_for, also=(), alone=False):
         """One mutation of the fixture, `also` holding the edits that go with it. One finding must
-        hold `needle`, or each of its strings, and every edit must apply."""
+        hold `needle`, or each of its strings, and every edit must apply. With `alone`, that
+        finding is the only one."""
         mutated, applied = FIXTURE, True
         for before, after in ((old, new),) + tuple(also):
             changed = mutated.replace(fill(before), fill(after), 1)
@@ -577,7 +583,8 @@ jobs:
         got = read(mutated)
         needles = (needle,) if isinstance(needle, str) else needle
         ok(
-            applied and got is not None and any(all(n in message for n in needles) for _, message in got),
+            applied and got is not None and (len(got) == 1 or not alone)
+            and any(all(n in message for n in needles) for _, message in got),
             label,
             NOT_BUILT if got is None else f"mutation applied: {applied}; findings: {got}",
         )
@@ -746,6 +753,13 @@ jobs:
         "  design-check:\n    needs: [scope, already-passed, browser-scope]\n    if: @HEAVY@",
         "  design-check:\n    needs: [scope, already-passed, browser-scope]\n    if: ${{ always() && needs.scope.outputs.pr_full != 'false' }}",
         ("`design-check`", _HEAVY),
+    )
+    red(
+        "`false &&` on the `queue-deferred` marker is one finding that names the job and its whole form",
+        "  queue-deferred:\n    needs: [scope]\n    if: @MARKER@",
+        "  queue-deferred:\n    needs: [scope]\n    if: " + _MARKER.replace("${{ ", "${{ false && "),
+        ("`queue-deferred`", _MARKER),
+        alone=True,
     )
     red(
         "a job-level if on `scope` is a finding that names it: every stage answer comes from that job",

@@ -114,9 +114,10 @@ def run(ok) -> None:
     _no_always = _mutant(
         _workflow.replace(
             _design, re.sub(r"^(    if:).*$", lambda m: f"{m.group(1)} {_record_if}", _design, count=1, flags=re.M), 1),
-        "design-check job-level if without always()")
-    ok(any("job-level `if:` has no `always()`" in m for _, m in browser_gate_findings(_no_always)),
-       "a design-check job-level if without always() is refused: a failed need would skip the gate")
+        "design-check job-level if with no status function")
+    ok(any("job-level `if:` calls no status function" in m and f"`{_heavy_if}`" in m
+           for _, m in browser_gate_findings(_no_always)),
+       "a design-check job-level if with no status function is refused, naming the form it must carry")
     _ungated = _in_job(
         "design-check",
         "if: steps.gate.outputs.run == 'true'\n        run: npm ci --prefix app",
