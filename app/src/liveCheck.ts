@@ -14,19 +14,31 @@
  * against a signed-out session would open a socket to TCGplayer on every render. */
 
 import { useEffect, useSyncExternalStore } from 'react'
-import { describeFailure, liveCheck, sendsStatus } from './server'
+import { describeFailure, failureGotNoAnswer, liveCheck, sendsStatus, type Failure } from './server'
 import type { LiveCheckAnswer, SendsStatus } from './types'
 
 export type LiveCheckState = {
-  /** The newest status, or null before the first read (and always in the demo, which has none). */
+  /** The newest status read, or null before the first one (and always in the demo, which has none).
+   *  A later read that fails keeps it: what was known is still known. */
   readonly status: SendsStatus | null
+  /** Why the newest read failed, or null. While set, what stands at TCGplayer is unknown. */
+  readonly unread: Failure | null
+  /** Which read `status` or `unread` came from, counted from 1. */
+  readonly read: number
+  /** How many checks have answered, and the last read asked for before the newest one did. */
+  readonly checks: number
+  readonly checkedAfter: number
   readonly checking: boolean
+  /** A check will run with no press: one is running, or a moment is scheduled for it. */
+  readonly checkDue: boolean
   /** What the last check found, for the send card's one sentence. */
   readonly last: LiveCheckAnswer | null
   readonly failure: { code: string; message: string } | null
 }
 
-let state: LiveCheckState = { status: null, checking: false, last: null, failure: null }
+let state: LiveCheckState = { status: null, unread: null, read: 0, checks: 0, checkedAfter: 0, checking: false, checkDue: false, last: null, failure: null }
+/** Reads asked for so far, so a slow old answer never lands over a newer one. */
+let asked = 0
 const listeners = new Set<() => void>()
 let timer: ReturnType<typeof setTimeout> | null = null
 let autoFailed = false
@@ -41,11 +53,23 @@ function publish(next: Partial<LiveCheckState>): void {
   for (const listener of listeners) listener()
 }
 
+const sendingIn = (status: SendsStatus): boolean =>
+  status.sends.some((send) => send.state === 'sending') || Object.values(status.markdowns ?? {}).includes('sending')
+
+function poll(): void {
+  timer = setTimeout(() => {
+    timer = null
+    void refresh()
+  }, SENDING_POLL_MS)
+}
+
 function schedule(status: SendsStatus): void {
   if (timer !== null) {
     clearTimeout(timer)
     timer = null
   }
+  /* A DUE CHECK THAT ALREADY FAILED WAITS FOR THE NEXT VISIT, so then none is coming. */
+  publish({ checkDue: status.due ? !autoFailed : status.check_at !== null })
   if (status.due) {
     if (!autoFailed) void run(false)
     return
@@ -54,11 +78,8 @@ function schedule(status: SendsStatus): void {
      takes: the send's own request is gone, but its receipt says `sending`, and the card follows
      the receipt rather than offering a second press. A read of the server's own file, never a
      call to TCGplayer. */
-  if (status.sends.some((send) => send.state === 'sending')) {
-    timer = setTimeout(() => {
-      timer = null
-      void refresh()
-    }, SENDING_POLL_MS)
+  if (sendingIn(status)) {
+    poll()
     return
   }
   if (status.check_at === null) return
@@ -73,16 +94,50 @@ function schedule(status: SendsStatus): void {
   }, Math.min(MAX_DELAY_MS, Math.max(1_000, wait + 1_000)))
 }
 
-/** Read the status and schedule what it asks for. A refusal (the demo, an offline server)
- *  leaves the status null and schedules nothing: there is nothing to wait for. */
+/** Read the status and schedule what it asks for. A read that fails keeps the last status and
+ *  says so (`unread`). The demo refuses this read by design: it has no status and no failure. */
 export async function refresh(): Promise<void> {
+  const mine = ++asked
   try {
     const status = await sendsStatus()
-    publish({ status })
+    if (mine < state.read) return
+    publish({ status, unread: null, read: mine })
     schedule(status)
-  } catch {
-    publish({ status: null })
+  } catch (err) {
+    if (__BN_DEMO__ || mine < state.read) return
+    const failed = describeFailure(err)
+    if (failed.code === 'aborted') return
+    publish({ unread: failed, read: mine })
+    /* A RUNNING PRESS IS STILL FOLLOWED: one missed read does not leave the card on "Sending" for good. */
+    if (timer === null && state.status !== null && sendingIn(state.status)) poll()
   }
+}
+
+/* ---- a send press that failed ------------------------------------------------------------- */
+
+/** Did a failed send get no answer, so TCGplayer may have taken it? BY CODE FIRST: the server answers
+ *  `live_check_failed`, an ended sign-in and every `tcg_` code with a 5xx only after it let the press go. */
+export function sendGotNoAnswer(failure: Failure): boolean {
+  if (failure.code === 'live_check_failed' || failure.code === 'order_session_expired' || failure.code.startsWith('tcg_')) return false
+  return failureGotNoAnswer(failure)
+}
+
+/** A send that got no answer reads the status before anything is offered. True when it read. */
+export async function readIfUnanswered(failure: Failure): Promise<boolean> {
+  if (!sendGotNoAnswer(failure)) return false
+  await refresh()
+  return true
+}
+
+/** What the status says of one mark-down's press, or null while it may still be running or
+ *  unconfirmed, or where the status cannot say. */
+export function markdownOutcome(status: SendsStatus | null, stamp: string): 'live' | 'not_live' | null {
+  if (status?.markdowns === undefined) return null
+  if (status.sends.some((send) => send.state === 'sending' || send.state === 'unknown')) return null
+  const word = status.markdowns[stamp]
+  if (word === 'sending' || word === 'unknown') return null
+  /* NO WORD IS NO ANSWER, never "did not go live". */
+  return word ?? null
 }
 
 /** Run the check. `force` is the manual press, which runs with nothing due. */
@@ -92,7 +147,7 @@ export async function run(force: boolean): Promise<LiveCheckAnswer | null> {
   let answer: LiveCheckAnswer | null = null
   try {
     answer = await liveCheck(force)
-    publish({ last: answer })
+    publish({ last: answer, checks: state.checks + 1, checkedAfter: asked })
   } catch (err) {
     if (!force) autoFailed = true
     publish({ failure: describeFailure(err) })
@@ -116,6 +171,11 @@ function subscribe(listener: () => void): () => void {
 
 function snapshot(): LiveCheckState {
   return state
+}
+
+/** Follow every change without reading: for a screen that asks only after its own press. */
+export function useSendState(): LiveCheckState {
+  return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
 
 /** A visit: read the status once on mount (and run a due check), then follow every change. */
