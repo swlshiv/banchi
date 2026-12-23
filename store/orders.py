@@ -133,6 +133,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Container, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from store import clock
 from store.rows import Rows, TableSpec
 
 FILENAME = "orders.json"
@@ -283,7 +284,8 @@ def fold_number(number: Any) -> str:
 
 
 def today() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    """The US Central day: the day an order's row shows, and the day a cutoff is compared with."""
+    return clock.central_day(clock.now()).isoformat()
 
 
 class BadOrderKey(ValueError):

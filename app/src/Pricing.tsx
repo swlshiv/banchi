@@ -99,7 +99,7 @@ import {
 import { forSale, soldSince } from './cardState'
 import { useCardCropWhenSeen } from './cardCrop'
 import { readUpload } from './csvUpload'
-import { absoluteDate, clockTime, relativeDate } from './dates'
+import { absoluteDate, calendarDays, clockTime, relativeDate } from './dates'
 import { moneyField } from './money'
 import {
   Button,
@@ -524,10 +524,11 @@ function rangeOf(saved: SavedTrendsPayload | null, sku: string, asOf: number | n
   const facts = found?.facts
   if (found === undefined || facts === undefined) return undefined
   if (facts.low_7d == null || facts.high_7d == null) return null
-  /* THE SAME RULE AS A FIGURE'S AGE, in days: history through yesterday is a normal morning. */
-  const newest = asOf === null ? null : new Date((asOf - 86_400) * 1000).toISOString().slice(0, 10)
+  /* THE SAME RULE AS A FIGURE'S AGE, in local calendar days: history through yesterday is current at any hour, as
+     the server rules when it decides what to read again. */
   const through = found.through ?? null
-  return { low: Number(facts.low_7d), high: Number(facts.high_7d), through, stale: through !== null && newest !== null && through < newest }
+  const stale = through !== null && asOf !== null && calendarDays(new Date(`${through}T12:00:00`), new Date(asOf * 1000)) > 1
+  return { low: Number(facts.low_7d), high: Number(facts.high_7d), through, stale }
 }
 
 /** A figure's age, drawn only when it is older than the page's "Prices as of" by more than an hour
