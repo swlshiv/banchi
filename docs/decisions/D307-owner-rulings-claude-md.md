@@ -23,8 +23,8 @@ GitHub Pages followed the rename. `.github/workflows/demo.yml` derives `DEMO_BAS
 The Makefile's own default is a stale fallback for a hand-run build, by design.
 
 **Merge runs in each session.** owner, 2026-12-22 15:04 CST: the batch runner role ends (ruling `own-eliminate-batch-runner`). Its merge duties went to the sessions (claude-settings decision session-tiers, Merge duties).
-Each session merges its own pull request with the claude-settings merge tool, here `make merge ARGS="<n> --confirm"`, and any session may merge any pull request under the standing merge grant (claude-settings decision standing-merge-grant). The tool refuses a cloud lane outside claude-settings. Such a lane sends its pull request number and head to a local session, or to the coordinator, triage or consultant, which merges it.
-Ruling own-820-c-five-repos extends the own-green-run merge to all five repos, banchi included. A merge runs only on the PR's own green run, and never with `--admin`.
+Each session merges its own pull request with the claude-settings merge tool, here `make merge ARGS="<n> --confirm"`, and any session may merge another session's pull request here too, under the standing merge grant that the coordinator holds (claude-settings decision standing-merge-grant). The coordinator starts lanes and talks with the owner. The tool refuses a cloud lane outside claude-settings. Such a lane sends its pull request number and head to a local session, or to the coordinator, triage or consultant, which merges it.
+Ruling own-820-c-five-repos extends the own-green-run merge to all five repos, banchi included. A merge runs only through `make merge`, only on the PR's own green run, and never with `--admin`.
 `make merge` never rebases or force-pushes, and a moved head stops it. D42 (main moves by PR) holds the rest.
 
 **Model tiers.** A lane session runs the model of `agent-model-cap`'s lane row. The agents it starts follow

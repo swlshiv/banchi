@@ -51,7 +51,7 @@ So `make hooks` copies the tracked hooks into `<git-common-dir>/hooks-armed`. Wh
 
 **What is given up: the copy can go stale.** A new worktree gets handed the per-worktree override again. Neither can be closed by a check without lying. The tracked file legitimately differs between branches. So *installed does not match this tree* is a fact, never a fault. It must never gate a commit. `make status` reports both instead. It reads NOT ARMED whenever the effective path is not the install. No hook prints a reminder. `post-merge` and `post-checkout` were removed on the owner's word.
 
-### The session that merges performs the whole merge
+### A session performs the merge when the owner says the word
 
 An owner amendment. The sentence that changes is *the owner merges it on GitHub*. Only that sentence changes. The two hooks, and what they refuse and why, are untouched.
 
@@ -133,9 +133,9 @@ At `prepared`, the hook asks `git merge-base --is-ancestor "$new" refs/remotes/o
 
 ### The standing merge grant
 
-**"The word" above is still per-PR by default. This is the one exception, and it is scoped, not a repeal.** After being asked twice to name the act for PR #349, the owner gave a standing grant to merge. claude-settings decision standing-merge-grant now holds it: any session may merge any pull request in the owner's repos, with the merge tool, under every merge check. Ruling own-820-c-five-repos extends the own-green-run merge to all five repos, banchi included. That names the act once, instead of once per PR.
+**"The word" above is still per-PR by default. This is the one exception, and it is scoped, not a repeal.** After being asked twice to name the act for PR #349, the owner gave a standing grant to merge. claude-settings decision standing-merge-grant now holds it: the coordinator holds the grant, and any session may merge a pull request here too, with the merge tool, under every merge check. Ruling own-820-c-five-repos extends the own-green-run merge to all five repos, banchi included. That names the act once, instead of once per PR.
 
-**Each session merges its own pull request.** No batch runner merges here (ruling own-eliminate-batch-runner, owner, 2026-12-22 15:04 CST). The merge tool refuses a cloud lane outside claude-settings. Such a lane sends its pull request number and head to a local session, or to the coordinator, triage or consultant, which merges it (claude-settings decision session-tiers, Merge duties). A lane that merged its own PR is archived by whoever started it. The grant is exercised only through `make merge ARGS="<n> --confirm"`, only once the PR's own run is green, and never with `--admin`.
+**Each session merges its own pull request.** The coordinator starts lanes and talks with the owner. No batch runner merges here (ruling own-eliminate-batch-runner, owner, 2026-12-22 15:04 CST). The merge tool refuses a cloud lane outside claude-settings. Such a lane sends its pull request number and head to a local session, or to the coordinator, triage or consultant, which merges it (claude-settings decision session-tiers, Merge duties). A lane that merged its own PR is archived by whoever started it. The grant is exercised only through `make merge ARGS="<n> --confirm"`, only once the PR's own run is green, and never with `--admin`.
 
 ### A standing grant to publish a refreshed demo mirror
 
