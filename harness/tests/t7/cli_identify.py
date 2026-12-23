@@ -65,6 +65,7 @@ from harness.tests.t7.common import (
     photo_of,
     quiet,
     refusal,
+    sdk_http,
     seam_run,
     store_tables,
     write_export, cid_at,
@@ -8727,7 +8728,7 @@ def check_paid_answer_never_lands_on_a_new_card_in_the_place(checks: Checks) -> 
         checks.equal(_name_at("3/2"), None, "the new card in the place does not take the old card's answer")
 
 
-def check_paid_answer_after_a_removal_stays_off_the_neighbour(checks: Checks) -> None:
+def check_paid_answer_after_a_removal_stays_off_the_neighbor(checks: Checks) -> None:
     """A middle card is removed after the operator released the claim. The card that slid into its
     place keeps its own identity, and the other answers are still saved."""
     with isolated_home():
@@ -8965,12 +8966,11 @@ def check_paid_refused_resume_changes_nothing(checks: Checks) -> None:
 def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> None:
     """The retry batch is submitted and its results do not arrive: a timed-out wait, or a lost line."""
     import anthropic
-    import httpx
 
     from cli import cmd_identify
 
     flaky = cmd_identify._custom_id("3/2")
-    asked = httpx.Request("GET", "https://api.invalid/v1/messages/batches/msgbatch_stub_2")
+    asked = sdk_http().Request("GET", "https://api.invalid/v1/messages/batches/msgbatch_stub_2")
     failures = {
         "the wait timed out": batch.BatchError("msgbatch_stub_2 still in_progress after 3600s"),
         "the line dropped": anthropic.APIConnectionError(request=asked),
@@ -9005,15 +9005,15 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
 def _create_errors():
     """What the SDK raises from `batches.create`: (replies that never arrived, a definite refusal)."""
     import anthropic
-    import httpx
 
-    sent = httpx.Request("POST", "https://api.invalid/v1/messages/batches")
+    http = sdk_http()
+    sent = http.Request("POST", "https://api.invalid/v1/messages/batches")
     lost = {
         "a timeout": anthropic.APITimeoutError(request=sent),
         "a dropped connection": anthropic.APIConnectionError(request=sent),
-        "a 500": anthropic.InternalServerError("server error", response=httpx.Response(500, request=sent), body=None),
+        "a 500": anthropic.InternalServerError("server error", response=http.Response(500, request=sent), body=None),
     }
-    refused = anthropic.AuthenticationError("invalid x-api-key", response=httpx.Response(401, request=sent), body=None)
+    refused = anthropic.AuthenticationError("invalid x-api-key", response=http.Response(401, request=sent), body=None)
     return lost, refused
 
 
@@ -9144,7 +9144,7 @@ CHECKS = (
     check_identify_mixed_rounds_keep_each_cards_cap_after_both_error,
     check_paid_answer_skips_an_undone_card,
     check_paid_answer_never_lands_on_a_new_card_in_the_place,
-    check_paid_answer_after_a_removal_stays_off_the_neighbour,
+    check_paid_answer_after_a_removal_stays_off_the_neighbor,
     check_paid_answer_skips_a_reshot_card,
     check_paid_resume_never_lands_on_a_new_card_in_the_place,
     check_capture_undo_drops_the_card_from_a_claim,

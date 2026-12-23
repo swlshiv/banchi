@@ -356,6 +356,17 @@ def quiet():
         yield buffer
 
 
+def sdk_http():
+    """The HTTP library the installed `anthropic` SDK raises and sends with, or None. It has changed its
+    import name before (`httpx`, now `httpx2`), so it is found by what it offers and not by name."""
+    from anthropic import _base_client
+
+    return next(
+        (m for name, m in vars(_base_client).items() if name.startswith("httpx") and hasattr(m, "MockTransport")),
+        None,
+    )
+
+
 def card_photo(color, size=(64, 89)):
     """A flat card-colored photograph with a bright band across its top.
 
