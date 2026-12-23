@@ -3022,15 +3022,25 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
-  /** Why a run that sent nothing ended, where `phase` is `failed`. */
+  /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
+   *  sentence the screen says for it. */
   failed_reason?: string | null
+  failed_sentence?: string | null
+  /** Whether a collect can move this run now. False where only an unconfirmed send's claim holds it open. */
+  collectable?: boolean
+  /** Whether a sent batch has answers no save has written. */
+  answers_pending?: boolean
+  /** How many of the run's cards a batch holds, and how many a save has written an answer for. */
+  batched?: number | null
+  saved_answers?: number | null
   /** When the collect now running was pressed; null or absent where none is. */
   collecting_since?: string | null
   /** A collect was pressed and ended before the answers were saved. */
   collect_stopped?: boolean
   /** The answers are older than the service keeps them, so there is nothing to collect. */
   answers_expired?: boolean
-  /** How many of the run's cards no batch holds. Null or absent where the run did not record it. */
+  /** How many of the run's cards a collect leaves waiting: no batch holds them and the free reader did
+   *  not answer them. Null or absent where the run did not record it. */
   unsent?: number | null
   /** Whether a paid press now would read with the model that read this run. Absent counts as true. */
   current_model?: boolean

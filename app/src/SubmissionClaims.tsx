@@ -62,9 +62,11 @@ export function SubmissionClaims() {
    *  it is and its action slot becomes its own receipt (D57's shape: the control becomes the
    *  way back), and the poll below drops it a beat later, away from the finger. */
   const [released, setReleased] = useState<ReadonlySet<string>>(() => new Set())
-  /** Claims a Collect let go while this panel was up. Their rows stay, reading Collected. */
+  /** Claims a Collect let go while this panel was up, one per run. Their rows stay, reading Collected. */
   const [collected, setCollected] = useState<readonly SubmissionClaim[]>([])
-  const last = useRef<readonly SubmissionClaim[]>([])
+  /** The runs seen being collected, by run name: a Collect takes a new claim of its own, so a receipt
+   *  that leaves says nothing. The run is collected once no claim of it is left. */
+  const collectingRuns = useRef(new Map<string, SubmissionClaim>())
 
   /** Whether a read has EVER landed, in a ref rather than derived from `claims`.
    *
@@ -78,10 +80,23 @@ export function SubmissionClaims() {
 
   /* Every answer lands here, so a claim a Collect ended is seen to leave. */
   const take = useCallback((next: readonly SubmissionClaim[]) => {
-    const held = new Set(next.map((claim) => claim.receipt))
-    const done = last.current.filter((claim) => claim.collecting === true && !held.has(claim.receipt))
-    last.current = next
-    if (done.length > 0) setCollected((rows) => [...rows, ...done])
+    const seen = collectingRuns.current
+    for (const claim of next) {
+      if (claim.run === null) continue
+      if (claim.collecting === true) seen.set(claim.run, claim)
+      /* Its holder ended and the claim stands: that Collect did not finish. */
+      else if (!claim.holder_alive) seen.delete(claim.run)
+    }
+    /* A claim with no run named yet may be the Collect's own, so nothing is judged done beside one. */
+    const unnamed = next.some((claim) => claim.run === null)
+    const done = unnamed ? [] : [...seen].filter(([run]) => !next.some((claim) => claim.run === run))
+    for (const [run] of done) seen.delete(run)
+    if (done.length > 0) {
+      setCollected((rows) => [
+        ...rows.filter((row) => !done.some(([run]) => run === row.run)),
+        ...done.map(([, claim]) => claim),
+      ])
+    }
     everLoaded.current = true
     setClaims(next)
     setFailure(null)
@@ -194,7 +209,7 @@ export function SubmissionClaims() {
   const staleDrawn = claims.filter((claim) => !claim.holder_alive)
   const collecting = claims.some((claim) => claim.collecting === true)
   const collectFirst = staleDrawn.some((claim) => claim.collectable === true)
-  const rows = [...claims, ...collected.filter((done) => !claims.some((claim) => claim.receipt === done.receipt))]
+  const rows = [...claims, ...collected.filter((done) => !claims.some((claim) => claim.run === done.run))]
   const done = new Set(collected.map((claim) => claim.receipt))
 
   return (

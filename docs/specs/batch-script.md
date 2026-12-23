@@ -155,10 +155,15 @@ directory with an unfinished batch reattaches and collects by default. Results s
 purpose, for example after a prompt change. A batch is waited for past the service's 24 hour limit.
 
 `--run-dir` with no cards named is a **collect**. It reads the run's own cards from its manifest, collects
-its sent batches, sends nothing and buys no retry. A card that was never sent is left unread and its claim
-goes with the save. The screen starts it with `POST /pipeline/runs/<name>/collect`, which takes a `confirm`
-and is refused while the run is live. A run that sent nothing records why as `failed_reason`, and reads as
-`failed`.
+its sent batches, sends nothing and buys no retry. A free run applies its free matches again. A card that
+was never sent and has no free match is left unread and its claim goes with the save. The screen starts it
+with `POST /pipeline/runs/<name>/collect`, which takes a `confirm` and is refused while the run is live. It
+is also refused where every batch is already saved and the run's claim still holds an unconfirmed card: a
+collect can finish that run only after the claim is released. A run that sent nothing records why
+(`failed_reason`, and `failed_sentence` for the screen), and reads as `failed`.
+
+A place is recorded as unconfirmed before its create starts, and cleared when the batch id or a definite
+refusal arrives. So a process stopped or killed during a create leaves its cards held, never unsent.
 
 A resume finishes the run. It reads the run's own cards, whatever its selection holds now. It reads with
 the run's engine, applies the free matches, sends what no batch holds, and does not buy a retry twice.
@@ -172,8 +177,13 @@ Where that card was removed or re-shot, nothing is written and the report names 
 moved or was removed while a press was preparing is left out of it and named; a resume follows the card. A card that
 already exists keeps its claims, and a claim corrected during the read is the one the run records and
 joins with. A join reads each card's finish, set hint and rarity as the card holds them then
-(`cli/resolve.py` `current_claims`). A card whose game was changed after its read is not joined: it goes
+(`cli/resolve.py` `current_claims`). A claim the card never held keeps the run's record. A claim a person
+emptied stays empty. A card whose game was changed to another one after its read is not joined: it goes
 to the review queue.
+
+A correction of one of those claims or of the game drops the SKU a join bound, so the next join reads the
+card again (`server/capture_server.py` `_unbind_join_match`). A SKU a person chose stays. The SKU of a copy
+that may be out at TCGplayer stays too: Correct Answer moves it.
 
 A retry batch that was taken and has not answered leaves the run open and holds only its cards. A create
 that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the claim and

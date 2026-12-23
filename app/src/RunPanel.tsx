@@ -355,6 +355,10 @@ function cutOff(detail: RunDetail): boolean {
 
 const NO_REASON = 'The read stopped before anything was sent.'
 
+/* A SEND THAT GOT NO REPLY may be billed, and the sentence says what to do about it. */
+const UNSURE =
+  'The send was not confirmed, so these cards may be billed. Check the Anthropic console for the batch. If it is not there, release these cards above and press Identify Again.'
+
 /* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
  * person shares one grid cell, so the block is as tall as its tallest state from the first paint and
  * nothing below it moves. A hidden state is out of reach and unread (`.runs-became [data-off]`). */
@@ -384,26 +388,39 @@ function RunBecame({
       )
     }
     const unsent = detail.unsent ?? 0
-    const sent = detail.photographed == null ? null : detail.photographed - unsent - (detail.unconfirmed ?? 0)
+    const unsure = detail.unconfirmed ?? 0
+    const sent = detail.batched ?? (detail.photographed == null ? null : detail.photographed - unsent - unsure)
+    const saved = detail.saved_answers ?? null
     const cards = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
     const waited = minutesSince(detail.collecting_since)
-    const shown = savedHere ? 'saved' : collecting ? (waited >= 60 ? 'long' : 'waiting') : detail.collect_stopped ? 'stopped' : 'offer'
+    const shown = savedHere
+      ? 'saved'
+      : collecting
+        ? waited >= 60 ? 'long' : 'waiting'
+        : detail.collectable === false
+          ? 'held'
+          : detail.collect_stopped
+            ? 'stopped'
+            : detail.answers_pending === false ? 'finish' : 'offer'
     const sentences: Record<string, string> = {
       offer:
         `${sent === null ? 'These cards were' : `${cards(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and their answers are not saved yet. ` +
         (unsent > 0
           ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. Collecting sends nothing new and costs nothing more, so ${unsent === 1 ? 'that one goes' : `those ${count(unsent)} go`} back to waiting.`
-          : 'Collecting sends nothing new and costs nothing more.'),
+          : 'Collecting sends nothing new and costs nothing more.') +
+        (unsure > 0 ? ` The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : ''),
+      held: `The answers that came back are saved. The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run.`,
+      finish: 'The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.',
       stopped: 'Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.',
       waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
       long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
-      saved: `The answers for ${sent === null ? 'these cards' : cards(sent)} are saved. Nothing new was sent.`,
+      saved: `The answers for ${saved === null ? 'these cards' : cards(saved)} are saved. Nothing new was sent.`,
     }
     const pressed = collecting || busy
     return (
       <div className="runs-became-block">
         <div className="runs-became">
-          <div className="runs-became-state" {...off(shown === 'saved')}>
+          <div className="runs-became-state" {...off(shown === 'saved' || shown === 'held')}>
             <Button variant="primary" busy={pressed} disabled={pressed} onClick={onCollect}>
               Collect Answers
             </Button>
@@ -427,15 +444,25 @@ function RunBecame({
   }
 
   const failed = detail.phase === 'failed'
-  if (!failed && !detail.live) return null
+  if (!failed && !detail.live) {
+    /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen. */
+    return detail.unconfirmed && !detail.collected ? (
+      <p className="runs-step-lede" role="status">
+        {UNSURE}
+      </p>
+    ) : null
+  }
+  /* The raw text of what stopped the run sits behind the disclosure. A running run holds the place. */
+  const why = failed ? detail.failed_reason : NO_REASON
   return (
     <div className="runs-became">
       <p className="runs-step-lede" {...off(failed)}>
         <span className="bn-dot bn-dot-live" /> {runningFor(detail)} — keeps running if you close this tab.
       </p>
       <div className="runs-became-state" {...off(!failed)}>
-        <Notice tone="warn" title="Nothing was sent, so nothing was spent.">
-          {detail.failed_reason ?? NO_REASON} Press Identify Again.
+        <Notice tone="warn" title="Nothing was sent, so nothing was spent." detail={why ?? undefined}>
+          {(failed ? detail.failed_sentence : null) ??
+            `${NO_REASON} ${why ? '' : 'The log below may say why. '}Press Identify Again.`}
         </Notice>
         <Button icon="zap" onClick={onIdentify}>
           Identify Again
@@ -604,13 +631,15 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   /* The detail poll runs only while a run is open, restarts on the spot when a DIFFERENT run
      is opened (`restartKey`, rather than waiting out whatever was left of the old run's
      timer), and stops the moment an answer reads not-live — the one-shot `loadRuns()` behind
-     it is what used to be the poll's own `else` branch. */
+     it is what used to be the poll's own `else` branch. A RUN THAT TURNS LIVE UNDER THE PERSON
+     (a Collect pressed here, read back by the write's own re-read) restarts it too. */
   useEffect(() => {
     if (openRun === null) setDetail(null)
   }, [openRun, setDetail])
+  const openIsLive = real?.live ?? runs.find((row) => row.run === openRun)?.live ?? false
   usePoll<RunDetail>({
     enabled: openRun !== null,
-    restartKey: openRun,
+    restartKey: openIsLive ? `${openRun} live` : openRun,
     fn: () => getRun(openRun as string),
     onData: (next) => {
       setDetail(next)
@@ -1163,9 +1192,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   {detail.batch_ids.length > 0 && !cutOff(detail) && detail.collecting_since == null && !collectedHere.has(detail.run) ? (
                     <span className="bn-mono runs-batch">{detail.batch_ids.join(', ')}</span>
                   ) : null}
-                  {freeRun(detail) ? (
+                  {freeRun(detail) && (detail.collected || detail.joined) ? (
                     /* THE FREE READER'S RECEIPT: what it matched, and how many went to the second
-                       look. A second-look card is not a failure; where it sits is said only from the run's join record. */
+                       look. A second-look card is not a failure; where it sits is said only from the run's join record.
+                       Drawn once the answers are saved: before that the run says what became of it. */
                     <span className="bn-muted">
                       {matchReceipt(detail)}
                     </span>
@@ -1192,7 +1222,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'join'}
                 onToggle={() => toggleStep('join')}
               >
-                <p className="runs-step-lede">Fixed a rarity or a finish on Inventory? Press Join again. It is free.</p>
+                {/* TRUE ONLY BEFORE A FILE IS MADE: a claim correction drops the SKU a join bound, never
+                    the SKU of a copy that is out (`server/capture_server.py` `_unbind_join_match`). */}
+                {detail.phase === 'reconcile' || detail.phase === 'done' ? null : (
+                  <p className="runs-step-lede">Fixed a rarity or a finish on Inventory? Press Join again. It is free.</p>
+                )}
                 {scopeInfo !== null && scopeSentence !== null ? (
                   <p className="run-scope-says">
                     <Icon name="external" size={14} />
