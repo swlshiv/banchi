@@ -42,7 +42,7 @@ test('the demo dev server answers with recorded data', async () => {
 
   const base = `http://localhost:${port}/`
   await expect
-    .poll(() => fetch(base).then((reply) => reply.ok, () => false), { timeout: 45_000, message: 'the dev server never answered' })
+    .poll(() => fetch(base).then((reply) => reply.ok).catch(() => false), { timeout: 45_000, message: 'the dev server never answered' })
     .toBe(true)
 
   const read = async (name: string): Promise<Record<string, unknown>> => {
