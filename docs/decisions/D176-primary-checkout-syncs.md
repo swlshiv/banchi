@@ -151,6 +151,12 @@ The owner ruled that a main move never restarts the server or rebuilds the app w
   question has exactly one answer in this repo, and a fourth spelling is a fourth place to write
   it backwards. Asserted from *inside* a worktree, which is where `make merge` and a SessionStart
   hook both reach this.
+- **A cloud session's clone is never the subject.** It is a primary checkout by every other test,
+  but it is not the rig. It stands on the branch the session was told to use, so a move to main
+  takes the session off its work. `CLAUDE_CODE_REMOTE=true` marks it. `scripts/primary_sync.py`
+  `CLOUD_ENV` answers `not-subject`, and `scripts/worktree-guard.sh` skips its rig report too. The
+  self-test runs the real hook on one clone with and without the mark, so the Mac's sync is
+  proved in the same arm.
 - **Uncommitted tracked work is NAMED, never discarded.** **Untracked files do not block a sync**,
   and that is a measurement: the primary checkout carries an untracked `.preview-check.html`, and
   a guard that read it as work would refuse every sync forever while being right about the bytes.

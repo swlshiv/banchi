@@ -1186,7 +1186,7 @@ def stand_down_lines(branch: str, running: bool) -> list[str]:
         # by somebody already confused about why their rig is down; a sentence in it that can be
         # wrong is worse than no sentence.
         f"  The self-sync ({primary_sync.SYNC_ENV}=off disables it) runs ahead of this and",
-        "  prints its own reason whenever it declines.",
+        "  prints its own reason whenever it declines. It never runs in a cloud session.",
         "  Back on main:  git switch main      (serving resumes by itself)",
         f'  Anyway:        {SERVE_MAIN_ENV}=off make up ARGS="--restart --confirm"',
     ]

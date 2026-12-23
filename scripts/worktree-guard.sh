@@ -132,7 +132,11 @@ fi
 #
 # `.git` is a DIRECTORY here, which is exactly the test the block above uses inverted: a
 # linked worktree gets a FILE. A worktree ON a feature branch is correct and is not reported.
-if [ -d .git ] && git rev-parse --verify --quiet main >/dev/null 2>&1; then
+#
+# A CLOUD SESSION'S CLONE IS SKIPPED WHOLE. Its `.git` is a directory too, but it is not the rig:
+# it stands on the branch the session was told to use, so neither the sync nor the report fits.
+# `CLAUDE_CODE_REMOTE` is Claude Code's own mark; `scripts/primary_sync.py` `CLOUD_ENV` reads it too.
+if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ] && [ -d .git ] && git rev-parse --verify --quiet main >/dev/null 2>&1; then
   # THE SYNC, BEFORE THE READING, so what is reported is what is left rather than what was.
   # `|| true` and `2>/dev/null` on the whole thing for this file's standing rule: a
   # SessionStart hook that can exit non-zero is a hook that stops a session from starting, and
