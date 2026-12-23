@@ -4931,7 +4931,7 @@ export type SendsStatus = {
   /** Each of those records, by key, for the release control. */
   unreadable: UnreadableClaim[]
   /** Each mark-down's own word, by stamp: a mark-down writes no receipt, so `sends` never holds it.
-   *  A stamp absent from it sent nothing. */
+   *  A stamp absent from it has no answer yet. */
   markdowns?: Record<string, 'sending' | 'unknown' | 'live' | 'not_live'>
 }
 

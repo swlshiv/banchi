@@ -1797,15 +1797,13 @@ export function Pricing() {
       return outcome === null ? [] : [{ hold, outcome }]
     })
     if (ended.length === 0) return
-    const left = new Map(holds)
-    for (const { hold } of ended) left.delete(hold.stamp)
     setHolds((all) => {
       const next = new Map(all)
       for (const { hold } of ended) next.delete(hold.stamp)
       return next
     })
-    /* NO TOAST OVER ANOTHER READ THAT IS STILL HELD: "Send is on again" would be false there. */
-    const elsewhere = (hold: SendHold) => stamp !== null && hold.stamp !== stamp && left.has(stamp)
+    /* A HOLD THAT ENDS ON ANOTHER READ SAYS NOTHING OVER THIS ONE: "these prices" would name this read's. */
+    const elsewhere = (hold: SendHold) => stamp !== null && hold.stamp !== stamp
     for (const { hold, outcome } of ended) {
       if (outcome === 'live') setSentOuts((all) => new Map(all).set(hold.stamp, { count: null, prices: hold.prices }))
       if (elsewhere(hold)) continue
@@ -1814,10 +1812,10 @@ export function Pricing() {
       /* NO COUNT: the server may have left rows out of the file, and the status names none. */
       else toast({ kind: 'ok', title: 'The prices in that send are live', body: 'Banchi checks TCGplayer again after the wait.' })
     }
-    if (ended.some(({ outcome }) => outcome === 'live')) {
-      setTypedHere(new Set())
-      void load(picked, hashStamp)
-    }
+    const live = ended.filter(({ outcome }) => outcome === 'live')
+    /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only its own send clears them. */
+    if (live.some(({ hold }) => hold.stamp === stamp)) setTypedHere(new Set())
+    if (live.length > 0) void load(picked, hashStamp)
   }, [holds, sends, stamp, load, picked, hashStamp])
 
   const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
