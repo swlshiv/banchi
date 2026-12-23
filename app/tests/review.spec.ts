@@ -693,6 +693,58 @@ test('an Undo refused because the card has left says so, and the Undo comes down
   await expect(undo).toHaveCount(0)
 })
 
+test('a group Undo with one card that has left says how many answers were undone', async ({ page }) => {
+  await open(page, [uniform(1), uniform(2), uniform(3), TWO_ROW_ODD_ONE])
+  await page.route(/\/group-answer$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        answered: ['2/1', '2/2', '2/3'],
+        count: 3,
+        reason: 'rarity_claim_mismatch',
+        results: [1, 2, 3].map((index) => ({
+          position: `2/${index}`,
+          box: 2,
+          index,
+          review_cleared: true,
+          parked_cleared: false,
+          restores_to: { sku: null, condition: null },
+        })),
+      }),
+    }),
+  )
+  await page.route(/\/review\/2\/\d+\/answer$/, async (route) => {
+    if (!/\/review\/2\/2\//.test(route.request().url())) return route.fallback()
+    const message = 'Box 2, Section 1, Card 2 has left the inventory (sold). Nothing was written.'
+    await route.fulfill({ ...DEPARTED, body: JSON.stringify({ error: { code: 'card_departed', message } }) })
+  })
+
+  await page.getByRole('button', { name: /Answer all 3 together/i }).click()
+  await page.locator('.review-group-confirm').click()
+  await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
+
+  const refusal = page.locator('.review-refusal')
+  await expect(refusal).toContainText('2 answers were undone.')
+  await expect(refusal).toContainText('Nothing was written for that card.')
+})
+
+test('a refused answer is in view at 820 wide, where the card is one column', async ({ page }) => {
+  await openWide(page)
+  await setViewport(page, { width: 820, height: DESK.height })
+  /* A refusal that leaves the card on screen, so its nine rows still stand above the tray. */
+  const error = { code: 'sku_unknown', message: 'That row is not in the SKU list yet. Nothing was written.' }
+  await page.route(/\/review\/\d+\/\d+\/answer$/, (route) => route.fulfill({ ...DEPARTED, body: JSON.stringify({ error }) }))
+  const rows = page.locator('.review-catalog .review-candidate')
+
+  await rows.first().click()
+
+  const refusal = page.locator('.review-refusal')
+  await expect(refusal).toContainText('not in the SKU list')
+  await expect(rows).toHaveCount(9)
+  await expect(refusal).toBeInViewport({ ratio: 1 })
+})
+
 test('only the newest answer keeps a tray, and the rest are a rail three deep', async ({
   page,
 }) => {

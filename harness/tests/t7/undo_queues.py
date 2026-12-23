@@ -538,6 +538,8 @@ def check_queue_supersede(checks: Checks) -> None:
         with Store().write() as snapshot:
             # Run two re-identifies the same box: 5/1 resolves outright (freed), and 5/2
             # and 5/3 now route to parked — the review->parked re-route the bug leaked on.
+            # 5/2 was answered, and a question closed in one list is closed in both, so
+            # only 5/3 moves.
             added_main, added_parked, released = queues.apply_run(
                 snapshot.review,
                 snapshot.parked,
@@ -551,11 +553,11 @@ def check_queue_supersede(checks: Checks) -> None:
 
         after = Store().read()
         checks.equal(added_main, 0, "run two queued nothing to main")
-        checks.equal(added_parked, 2, "and two cards to parked")
+        checks.equal(added_parked, 1, "and one card to parked: the answered one is not asked again")
         checks.equal(
             sorted(after.parked.entries),
-            ["5/2", "5/3"],
-            "both re-routed positions hold live parked entries",
+            ["5/3"],
+            "only the unanswered position holds a parked entry",
         )
         checks.ok(
             "5/3" not in after.review.entries,

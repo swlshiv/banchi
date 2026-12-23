@@ -127,7 +127,7 @@ function undoneBody() {
   }
 }
 
-async function open(page: Page): Promise<void> {
+async function open(page: Page, card: typeof CARD & { stood_down?: boolean } = CARD): Promise<void> {
   await page.route(/\/status$/, async (route) => {
     await route.fulfill({
       status: 200,
@@ -169,14 +169,14 @@ async function open(page: Page): Promise<void> {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards: { '2/1': CARD }, boxes: {}, listings: {} }),
+      body: JSON.stringify({ version: 2, cards: { '2/1': card }, boxes: {}, listings: {} }),
     })
   })
   await page.route(/\/inventory$/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards: { '2/1': CARD }, boxes: {}, listings: {} }),
+      body: JSON.stringify({ version: 2, cards: { '2/1': card }, boxes: {}, listings: {} }),
     })
   })
   await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
@@ -282,4 +282,23 @@ test('the listing-correction control is reachable on #/inventory for a card not 
   // The body names the place from the card's own label, never the box and store index alone.
   await expect(undoneToast).toContainText('Box 2, Section 1, Card 1 — back to 8937370')
   await expect(undoneToast).not.toContainText('Box 2, Card 1')
+})
+
+test('a card stood down on Review says it is not sent, and Bring Back to Review takes the stand-down back', async ({ page }) => {
+  await open(page, { ...CARD, stood_down: true })
+  const sent: { method: string; body: unknown }[] = []
+  await page.route(/\/review\/2\/1\/stand-down$/, async (route) => {
+    const request = route.request()
+    sent.push({ method: request.method(), body: request.postDataJSON() })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ position: '2/1', box: 2, index: 1, stood_down: false, undone: true }) })
+  })
+
+  const note = page.locator('.card-stood-down')
+  await expect(note).toContainText('It is not sent until you bring it back.')
+  const back = note.getByRole('button', { name: 'Bring Back to Review' })
+  await back.click()
+
+  await expect(note).toContainText('This card is waiting on Review again.')
+  await expect(back).toBeDisabled()
+  expect(sent).toEqual([{ method: 'POST', body: expect.objectContaining({ undo: true }) }])
 })

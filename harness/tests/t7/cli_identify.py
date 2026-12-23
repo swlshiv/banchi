@@ -51,6 +51,7 @@ from harness.tests.t7.common import (
     REPO_ROOT,
     RIFTBOUND_EXPORT,
     _bind,
+    _live_export_bytes,
     _refusal_text,
     _seed_sku_table,
     answers,
@@ -941,8 +942,9 @@ def check_review_catalog(checks: Checks) -> None:
 def _search_uses_the_newest_export(checks: Checks) -> None:
     """D166: catalog search reads the newest export of the card's game, whatever run it came from.
 
-    The newest Riftbound export alone holds `Zed, Newly Printed`. A Pokemon export newer still is
-    there to show that "newest" is read per game."""
+    The newest Riftbound export alone holds `Zed, Newly Printed`, and an older saved one alone holds
+    a set of its own, as a set-scoped export does. A Pokemon export newer still is there to show
+    that "newest" is read per game. No card here names a set."""
     with isolated_home() as home:
         now = time.time()
         held = files.inventory_dir() / files.EXPORTS_DIRNAME
@@ -965,12 +967,22 @@ def _search_uses_the_newest_export(checks: Checks) -> None:
         run_with("2026-08-31-box1-01", {"joined": True, "exports": {"riftbound": {"path": str(gone)}}})
 
         source = tcgcsv.read_export(RIFTBOUND_EXPORT)
-        newer = dict(source.rows[0])
+        # A row the search offers: it drops a condition the game does not list as Near Mint.
+        offered = [r for r in source.rows if str(r["Condition"]) in games.near_mint_conditions("riftbound")]
+        checks.ok(bool(offered), "(scope) the Riftbound export holds a Near Mint row to copy")
+        newer = dict(offered[0])
         newer.update({"TCGplayer Id": "7777777", "Product Name": "Zed, Newly Printed", "Number": "999/999"})
         newest = held / "riftbound" / "export-tcgplayer-t7-new.csv"
         tcgcsv.write_csv(newest, source.header, [*source.rows, newer])
         os.utime(newest, (now - 100, now - 100))
         shutil.copy(FIXTURE_EXPORT, held / "pokemon" / "export-tcgplayer-t7-new.csv")
+        scoped = dict(offered[0])
+        scoped.update(
+            {"TCGplayer Id": "6666666", "Set Name": "T7 Older Set", "Product Name": "Ahri, Older Set", "Number": "998/999"}
+        )
+        older = held / "riftbound" / "export-tcgplayer-t7-old.csv"
+        tcgcsv.write_csv(older, source.header, [scoped])
+        os.utime(older, (now - 5_000, now - 5_000))
 
         cards = (
             (1, "2026-08-29-box1-01", "a card whose run holds an older export"),
@@ -997,6 +1009,33 @@ def _search_uses_the_newest_export(checks: Checks) -> None:
                     ("riftbound", ["Zed, Newly Printed"]),
                     f"{why} is searched in the newest export of its own game",
                 )
+
+        only_older = answers(
+            checks,
+            lambda: capture_server.do_review_catalog(1, 2, "Older Set"),
+            "a card with no set searches for a set only an older export holds",
+        )
+        if only_older is not None:
+            checks.equal(
+                [str(row["name"]) for row in only_older["rows"]],
+                ["Ahri, Older Set"],
+                "and finds it: each set is read from the newest export that holds it",
+            )
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(1, 2, candidates=[], reason="no_catalog_row"))
+            # The fetch that saved the file put its rows in the SKU table.
+            sku_pipeline.apply_rows(
+                tcgcsv.read_export(older).rows, at=int(time.time()), source=older.name,
+                skus=snapshot.skus, events=snapshot.inventory.events,
+            )
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(
+                1, 2, {"sku": "6666666", "condition": "Near Mint", "from_catalog": True, "cid": cid_at(1, 2)}
+            ),
+            "and the row found there answers the card",
+        )
+        checks.equal(Store().read().inventory.cards["1/2"].sku, "6666666", "the card takes that row's SKU")
 
 
 def check_correct_answer(checks: Checks) -> None:
@@ -1664,6 +1703,38 @@ def _correction_closes_the_open_question(checks: Checks) -> None:
             (False, True),
             "the correction's undo reopens the question it closed and no other",
         )
+
+    _correction_brings_back_a_stood_down_card(checks)
+
+
+def _correction_brings_back_a_stood_down_card(checks: Checks) -> None:
+    """A person who corrects or confirms a stood-down card has said what it is, so it is stood down
+    no longer (D37). The undo of that act stands it down again."""
+    acts = (
+        ("correction", capture_server.do_correct_answer, {"sku": "8925897"}),
+        ("confirm", capture_server.do_confirm_identity, {}),
+    )
+    for act, route, body in acts:
+        with isolated_home() as home:
+            key = _sent_wrong_card(home, 4, "8926937")
+            with Store().write() as snapshot:
+                card = snapshot.inventory.cards[key]
+                card.identity_source, card.name = "read", "Yi, Ionia"
+                snapshot.review.upsert(entry(4, 1))
+            answers(
+                checks,
+                lambda: capture_server.do_review_stand_down(4, 1, {"reason": "not_listing", "cid": cid_at(4, 1)}),
+                f"setup ({act}): the card is stood down",
+            )
+            checks.equal(_marked_stood_down(4), [key], f"(scope, {act}) the card reads stood down")
+            answers(checks, lambda: route(4, 1, {**body, "cid": cid_at(4, 1)}), f"setup: the {act}")
+            checks.equal(_marked_stood_down(4), [], f"a {act} brings the stood-down card back")
+            answers(
+                checks,
+                lambda: route(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
+                f"setup: the {act} is undone",
+            )
+            checks.equal(_marked_stood_down(4), [key], f"and the {act}'s undo stands it down again")
 
 
 def _sent_wrong_card(
@@ -4138,6 +4209,94 @@ def _stood_down_stays_down(checks: Checks) -> None:
             open_entries(),
             [],
             "and a send does not ask again, in the other list, about a stood-down card whose read disputes its row",
+        )
+
+    _stood_down_is_marked_and_comes_back(checks, stand_down)
+    _stood_down_backs_nothing(checks, stand_down, send)
+
+
+def _marked_stood_down(box: int) -> list:
+    """The positions `GET /inventory/<box>` marks as stood down."""
+    cards = capture_server.do_inventory_box(box)["cards"]
+    return sorted(key for key, record in cards.items() if record.get("stood_down"))
+
+
+def _stood_down_is_marked_and_comes_back(checks: Checks, stand_down) -> None:
+    """The card's own read says it is stood down, and the way back works after a delete ahead of it
+    renumbers the box, when the history line names another position."""
+    with isolated_home():
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(4))
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(4, 3, candidates=[], reason="no_catalog_row"))
+        stand_down("4/3", "not_listing")
+        checks.equal(_marked_stood_down(4), ["4/3"], "GET /inventory/<box> marks the stood-down card and no other")
+        answers(
+            checks,
+            lambda: capture_server.do_remove_card(4, 1, {"cid": cid_at(4, 1)}),
+            "setup: a card ahead of it is removed from the middle of the box",
+        )
+        checks.equal(_marked_stood_down(4), ["4/2"], "after the renumber the mark is on the card's new position")
+        answers(
+            checks,
+            lambda: capture_server.do_review_stand_down(4, 2, {"undo": True, "cid": cid_at(4, 2)}),
+            "and Bring Back works at the new position",
+        )
+        checks.equal(_marked_stood_down(4), [], "the card brought back carries no mark")
+
+
+def _stood_down_backs_nothing(checks: Checks, stand_down, send) -> None:
+    """A stood-down card is in no send, so it keeps no other copy's listing alive and lifts no send
+    ceiling. Two copies of one SKU, the first stood down."""
+    sku = "8926937"
+    with isolated_home() as home:
+        _sent_wrong_card(home, 4, sku, twin=True, pushed=1)
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(4, 1, market="0.05"))
+        stand_down("4/1", "not_listing")
+        held = _refusal_text(lambda: capture_server.do_remove_card(4, 2, {"cid": cid_at(4, 2)}))
+        checks.ok(held is not None, "the delete of the only sellable copy is held while one copy is sent")
+        checks.equal(
+            sorted(k for k in Store().read().inventory.cards if k.startswith("4/")),
+            ["4/1", "4/2"],
+            "and that delete wrote nothing",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_correct_answer(4, 2, {"sku": "8925897", "cid": cid_at(4, 2)}),
+            "setup: the sellable copy is corrected",
+        )
+        checks.equal(
+            Store().read().inventory.listings[sku].pushed,
+            0,
+            "Correct releases the sent copy: the stood-down twin cannot back it",
+        )
+
+    with isolated_home() as home:
+        _sent_wrong_card(home, 4, sku, twin=True, pushed=1)
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(4, 1, market="0.05"))
+        stand_down("4/1", "not_listing")
+        answers(
+            checks,
+            lambda: capture_server.do_remove_card(4, 1, {"cid": cid_at(4, 1)}),
+            "(control) the stood-down copy itself can be deleted, the sellable copy backing the listing",
+        )
+
+    with isolated_home() as home:
+        run_dir, _ = seam_run(checks, [(1, 1, "Articuno", "161", None), (1, 2, "Articuno", "161", None)])
+        with Store().write() as writable:
+            writable.parked.upsert(entry(1, 1, market="0.05"))
+        stand_down("1/1", "wasted_position")
+        live = home / "live.csv"
+        live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 1}))
+        with quiet():
+            cli_entry.main(["emit", str(run_dir.directory), "--live-guard", str(live)])
+        listing = Store().read().inventory.listings.get(ARTICUNO_SKU)
+        checks.equal(
+            0 if listing is None else listing.pushed,
+            0,
+            "the live guard trims the send: one copy is live and one is sellable, so none goes",
         )
 
 
