@@ -919,6 +919,22 @@ test('a refused card search hides the Cards group and says so in one line', asyn
   await expect(palette.locator('.bn-cmdk-empty')).toHaveCount(0)
 })
 
+test('a card search that got no answer says so', async ({ page }) => {
+  await open(page, RING[0])
+  let down = true
+  await page.route(/\/search\?/, (route) => (down ? route.abort() : route.fallback()))
+  await page.keyboard.press('Meta+k')
+  const palette = page.getByRole('dialog', { name: 'Go To', exact: true })
+  await palette.getByRole('combobox').fill('abra')
+  await expect(palette.locator('.bn-cmdk-note')).toContainText(/did not answer|no answer|could not (be )?reach/i)
+  /* The dropped request raises the offline banner. Retry clears it, so the case leaves the screen as it found it. */
+  down = false
+  await page.keyboard.press('Escape')
+  const banner = page.locator('.bn-banner')
+  await banner.getByRole('button', { name: 'Retry' }).click({ timeout: 2000 }).catch(() => undefined)
+  await expect(banner).toHaveCount(0)
+})
+
 /* ---- focus: the layers hold it, and a navigation hands it to the screen ------------------------ */
 
 /** Tab forward N times and collect whether each stop was inside `root`. */
@@ -1163,6 +1179,10 @@ test('R Reload is listed under the screens that bind it, never under Anywhere', 
 for (const [hash, rows] of [['/#/revenue', 1], ['/#/revenue?lens=mix', 0]] as const) {
   test(`the shortcuts sheet on ${hash} offers the product search key ${rows} times`, async ({ page }) => {
     await stub(page)
+    /* The Mix view's own read, answered and not the subject. */
+    await page.route(/\/stock\/mix$/, (route) =>
+      route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_in_this_case', message: 'Not stubbed in this case.' } }) }),
+    )
     await page.goto(hash)
     await expect(page.locator('main.revenue')).toBeVisible()
     await page.keyboard.press('?')
@@ -1176,7 +1196,11 @@ for (const [width, works] of [[1440, true], [820, false]] as const) {
   test(`at ${width}, the sidebar key and its palette command ${works ? 'work' : 'are not offered, and store nothing'}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     await open(page, '#/')
-    const stored = () => page.evaluate(() => localStorage.getItem('banchi.rail'))
+    const stored = () =>
+      page.evaluate(async () => {
+        const mod = await import(('/src/deviceMemory' + '.ts'))
+        return mod.storedRail() as boolean | null
+      })
     expect(await stored()).toBeNull()
 
     await page.keyboard.press('Meta+.')
@@ -1253,6 +1277,9 @@ test('a crash in a sheet over a screen leaves words and a way to reload, never a
     mod.openSheet('product', { sku: '1' })
   })
   await expect(page.getByRole('button', { name: /reload/i }), 'the page is blank: no words and no way out').toBeVisible()
+  /* A fresh load, so the case does not end on the crash page the seal refuses. */
+  await page.reload()
+  await expect(page.locator(VIEW[RING[0]])).toBeVisible()
 })
 
 test('"Go home" on a crashed Home opens Home again', async ({ page }) => {

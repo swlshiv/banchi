@@ -1717,8 +1717,9 @@ for (const { name, how, body } of NO_REASON) {
 test('a reason closed with Escape stays closed when the pointer leaves and focus stays', async ({ page }) => {
   const sentence = await SUBJECTS[0]!.arrive(page)
   const shown = (await openReason(page, sentence, UNDO_SAID, 'focus', 'a refused Undo')).map((r) => r.text)
-  const painted = async () => (await readRuns(page, [], false)).filter((r) => r.painted && shown.includes(r.text)).length
+  const painted = async () => (await readRuns(page, [], true)).filter((r) => r.painted && shown.includes(r.text)).length
   await sentence.hover()
+  await expect.poll(painted, { message: 'the reason is not open before Escape' }).toBeGreaterThan(0)
   await page.keyboard.press('Escape')
   await expect.poll(painted, { message: 'Escape left the reason open' }).toBe(0)
   await page.mouse.move(10, 10)

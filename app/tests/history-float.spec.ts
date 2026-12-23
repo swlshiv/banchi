@@ -661,7 +661,7 @@ for (const size of SIZES) {
     })
 
     test('with room on neither side, the card still covers neither its row nor the Send bar', async ({ page }) => {
-      await page.setViewportSize({ width: size.width, height: 600 })
+      await setViewport(page, { width: size.width, height: 600 })
       await settleMotion(page)
       await putRowAt(page, ROW, 260)
       await listPrice(page, ROW).focus()
@@ -1035,7 +1035,7 @@ test.describe('#/pricing card words', () => {
     let asked = 0
     await page.route(/\/pipeline\/price-facts/, (route) => {
       asked += 1
-      return route.abort()
+      return route.fulfill(refuse)
     })
     await openCard(page)
     await expect.poll(() => asked).toBeGreaterThan(0)

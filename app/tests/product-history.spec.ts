@@ -440,7 +440,7 @@ test.describe('#/product — the per-product view', () => {
     let failing = true
     await page.route(/\/pipeline\/price-facts/, (route) =>
       failing
-        ? route.abort()
+        ? refuse(route, 503, 'store_unavailable', 'The store could not be read.')
         : json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: { market: '7.77', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
     )
     await page.goto(VIEW_ROUTE)
@@ -475,6 +475,8 @@ test.describe('#/product — the per-product view', () => {
 
   test('"Refresh now on Pricing" in the sheet closes it, with Pricing already under it', async ({ page }) => {
     await seedPopulatedPricing(page)
+    /* The rest of what `#/pricing` reads, answered and not the subject. */
+    await page.route(/\/pipeline\/(runs|markdowns)$|\/photo\//, (route) => refuse(route, 404, 'not_in_this_case', 'Not stubbed in this case.'))
     await page.route(/\/pipeline\/price-facts/, (route) =>
       json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, shelf: null, days: [], facts: { sold_30d: 0 } }),
     )

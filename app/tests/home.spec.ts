@@ -630,12 +630,19 @@ for (const [how, fail, saysNoAnswer] of [
   })
 
   test(`the standing line and the Review tile, when the status server ${how}`, async ({ page }) => {
-    await page.route(/\/status$/, fail)
+    let down = true
+    await page.route(/\/status$/, (route) => (down ? fail(route) : route.fallback()))
     await page.goto('/#/')
     const line = page.locator('.home-standing-say')
     await expect(line).toBeVisible()
     await judge(line, 'the standing line is wrong about whether the server answered')
     await expect(page.locator('a.home-stage[href="#/review"] .home-stage-note'), 'the Review tile shows a dash with no words').toContainText(/\w/)
+    if (saysNoAnswer) {
+      /* The dropped request raises the offline banner. Retry clears it, so the case leaves the screen as it found it. */
+      down = false
+      await page.locator('.bn-banner').getByRole('button', { name: 'Retry' }).click()
+      await expect(page.locator('.bn-banner')).toHaveCount(0)
+    }
   })
 }
 
