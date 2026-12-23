@@ -215,8 +215,9 @@ D173 (a rule that can be enforced is enforced) needs a mechanism, not a sentence
    - a product whose SKUs disagree on `rarity`.
 
    It is read-only and never on the commit path, because no commit check reads the owner's store. It names what
-   it counts, and its verdict is its exit status (0 pass, 1 fail, 2 not known). `--write` ends with the same
-   verdict over the store as written.
+   it counts, and its verdict is its exit status (0 pass, 1 fail, 2 not known). Not known means no card bound `sku`
+   was compared with its row. A pass counts the cards it compared, and a held card is not one of them. `--write` ends
+   with the same verdict over the store as written.
 3. **The residue count.** The same report prints how many SKU-bound cards carry `identity_source = read`.
    **NOT MECHANIZED as a ratchet:** the count lives in the owner's store, which no commit reads. The review
    queue carries each held card (7.3). Home's Review tile counts it (D121).
@@ -376,11 +377,14 @@ store: unmeasured here.
      queues, because a person may have cleared the card in either (`held_review_entry`).
    - Each held card that is sold: report only. D252 refuses to correct a departed card (`card_departed`), and the sale
      went out under the SKU.
-   - The press is re-runnable. It keeps a settled card, and a card already bound. A card bound `sku` whose identity
-     differs from its row (4.3) is derived again and keeps `bound_by` and `bound_at`. The press also skips a card
-     that was bound, confirmed or re-read between the preview and the write (an in-lock re-check).
-   - A choice on a review entry is a listable row: a Near Mint finish or `Unopened`. The claimed or read finish
-     narrows it. A product with the listing's own set and number is offered as its own choice.
+   - The press is re-runnable. It keeps a settled card. Any other card bound `sku`, such as one the join bound, is
+     classified again (7.2): a T5 or T4s card is held, and the rest stay bound. A bound card that the press does not
+     hold, and whose identity differs from its row (4.3), is derived again and keeps `bound_by` and `bound_at`. A card whose game
+     claim differs from its row's product line is named and left as it is. The press also skips a card that was bound,
+     confirmed or re-read between the preview and the write (an in-lock re-check).
+   - A choice on a review entry is a listable row: a Near Mint finish or `Unopened`. The listing's own row is a choice
+     whenever it is listable. The claimed or read finish narrows the other rows, those of the listing's product
+     included. A product with the listing's own set and number is offered as its own choice.
 4. **Answering a held card.** Section 8.
 
 ### 7.4 The replay, before any write

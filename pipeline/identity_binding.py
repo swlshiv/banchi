@@ -196,8 +196,8 @@ def distinct_products_by_line(skus: Mapping[str, SkuRow]) -> Dict[str, List[SkuR
 
 def rows_by_product(skus: Mapping[str, SkuRow]) -> Dict[Tuple[str, str, str, str], List[SkuRow]]:
     """Every SKU row of each product, keyed (line, set, name, number) — what a review choice
-    is picked from. `distinct_products_by_line` stays one row per product, because
-    `matching_products` counts its rows."""
+    is picked from, and what the rarity audit compares. `distinct_products_by_line` stays one
+    row per product, because `matching_products` counts its rows."""
     out: Dict[Tuple[str, str, str, str], List[SkuRow]] = {}
     for row in skus.values():
         out.setdefault((row.product_line, *_product(row)), []).append(row)
@@ -588,12 +588,13 @@ def held_review_candidates(
     """§7.3's third thing a held-and-identified card's review entry carries: "the SKU's own
     row, and D253's two candidate sets — the rows the read name finds and the rows the read
     number finds". One list, `found_by` tagging which test found each product first —
-    `listing` for the card's own bound row (ahead of the other two, so it is never shown
+    `listing` for the card's own product (ahead of the other two, so it is never shown
     twice under a different tag), `name`, then `number`. A product already tagged keeps its
     first tag, `cli/resolve.py:_candidate_rows`'s own "found_by... only where that question
     has two answers" restated over three rather than two. Each product is offered as its
     listable rows (`_listable_rows`), one per finish where the finish is unknown. The bound
-    row itself stands for its product when it is listable.
+    row is always a choice when it is listable, whatever the finish, because choosing it says
+    the listing is right.
     """
     line = row.product_line
 
@@ -602,7 +603,8 @@ def held_review_candidates(
         return _listable_rows(rows, game, claimed, detected)
 
     tagged: Dict[Tuple[str, str, str], str] = {_product(row): "listing"}
-    ordered: List[SkuRow] = [row] if _listable_rows([row], game, None, None) else choices(row)
+    ordered: List[SkuRow] = [row] if _listable_rows([row], game, None, None) else []
+    ordered += [r for r in choices(row) if r not in ordered]
     for candidate in products_by_line.get(line, ()):
         product = _product(candidate)
         if product in tagged:
@@ -693,9 +695,10 @@ class AuditFindings:
 
     identity_drift: List[Tuple[str, str]] = field(default_factory=list)
     sku_not_in_table: List[Tuple[str, str]] = field(default_factory=list)
-    rarity_disagreement: List[Tuple[Tuple[str, str, str], List[str]]] = field(
+    rarity_disagreement: List[Tuple[Tuple[str, str, str, str], List[str]]] = field(
         default_factory=list
     )
+    compared: int = 0  # cards whose identity was checked against their SKU row
     name_half: List[str] = field(default_factory=list)
     number_half: List[str] = field(default_factory=list)
     held_on_read: List[Tuple[str, str]] = field(default_factory=list)
@@ -724,6 +727,7 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
     name_half: List[str] = []
     number_half: List[str] = []
     held_on_read: List[Tuple[str, str]] = []
+    compared = 0
     for card in cards:
         if not card.sku:
             continue
@@ -737,6 +741,7 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
         if getattr(card, "identity_source", None) != IDENTITY_SKU:
             continue
         strategy = games_module.get(card.game or games_module.DEFAULT_GAME)["join_key"]
+        compared += 1
         if drifted(card, row):
             identity_drift.append((card.key, str(card.sku)))
         if card.bound_by in APPROVED_BOUND_BY:
@@ -749,15 +754,11 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
         if sku not in skus:
             sku_not_in_table.append(("listings", sku))
 
-    products: Dict[Tuple[str, str, str], Set[str]] = {}
-    for row in skus.values():
-        product = (row.product_line, row.set_name, row.product_name)
-        products.setdefault(product, set()).add(row.rarity)
-    rarity_disagreement = [
-        (product, sorted(rarities))
-        for product, rarities in products.items()
-        if len(rarities) > 1
-    ]
+    rarity_disagreement = []
+    for product, rows in rows_by_product(skus).items():
+        rarities = sorted({row.rarity for row in rows})
+        if len(rarities) > 1:
+            rarity_disagreement.append((product, rarities))
     return AuditFindings(
         identity_drift=identity_drift,
         sku_not_in_table=sku_not_in_table,
@@ -765,6 +766,7 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
         name_half=name_half,
         number_half=number_half,
         held_on_read=held_on_read,
+        compared=compared,
     )
 
 

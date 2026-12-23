@@ -531,8 +531,8 @@ def _print_findings(findings: "ib.AuditFindings", say) -> None:
     for key, sku in findings.sku_not_in_table:
         say(f"    {key}  SKU {sku}")
     say(f"  product rarity disagreement: {len(findings.rarity_disagreement)}")
-    for (line, set_name, name), rarities in findings.rarity_disagreement:
-        say(f"    {line} / {set_name} / {name}: {', '.join(rarities)}")
+    for (line, set_name, name, number), rarities in findings.rarity_disagreement:
+        say(f"    {line} / {set_name} / {name} / {number}: {', '.join(rarities)}")
     say(f"  bound cards held on their read (identity_source=read): {len(findings.held_on_read)}")
     for key, sku in findings.held_on_read:
         say(f"    {key}  SKU {sku}")
@@ -551,7 +551,8 @@ def _print_findings(findings: "ib.AuditFindings", say) -> None:
 
 def _identity_verdict(plan: "ib.MigrationPlan", findings: "ib.AuditFindings", say) -> int:
     """§4.3's three verdicts, and the report's last line. The name and number halves and a
-    held card are review signals, so none of them fails the run."""
+    held card are review signals, so none of them fails the run. A pass speaks only for the
+    cards that were compared."""
     failures = [
         f"{len(found)} {what}" for found, what in (
             (findings.identity_drift, "card(s) disagree with their SKU row"),
@@ -563,10 +564,14 @@ def _identity_verdict(plan: "ib.MigrationPlan", findings: "ib.AuditFindings", sa
     if failures:
         say(f"VERDICT: fail — {'; '.join(failures)}. Each is named above.")
         return 1
-    if not any(p.sku for p in plan.plans):
-        say("VERDICT: not known — no card carries a SKU, so nothing was checked")
+    if not findings.compared:
+        say("VERDICT: not known — no card takes its identity from its SKU, so no card was "
+            "compared with its row")
         return 2
-    say("VERDICT: pass — every bound card agrees with its SKU row, and every SKU is in the table")
+    others = sum(1 for p in plan.plans if p.sku) - findings.compared
+    say(f"VERDICT: pass — {findings.compared} card(s) that take their identity from their SKU "
+        "agree with their SKU row, and every SKU is in the table"
+        + (f". {others} other card(s) with a SKU were not compared" if others else ""))
     return 0
 
 
@@ -596,6 +601,7 @@ def _identity(args, say) -> int:
         "skipped_moved": 0,
     }
     refreshed: List[str] = []
+    refused: List[Tuple[str, str]] = []
     blocked_entries: List[Tuple[str, str, str]] = []
     with Store().write() as snapshot:
         for p in plan.plans:
@@ -627,12 +633,17 @@ def _identity(args, say) -> int:
                 disputed = ib.name_disputes(p.read_name, [ib._row_dict(row)])
                 # A card already bound keeps who bound it and when. Only the SKU's facts
                 # moved.
-                snapshot.inventory.bind_sku(
-                    p.key, p.sku, bound_by=card.bound_by if bound else "migration",
-                    skus=snapshot.skus, number_strategy=strategy,
-                    expected_product_line=product_line, read_disputes=disputed,
-                    at=card.bound_at if bound else None,
-                )
+                try:
+                    snapshot.inventory.bind_sku(
+                        p.key, p.sku, bound_by=card.bound_by if bound else "migration",
+                        skus=snapshot.skus, number_strategy=strategy,
+                        expected_product_line=product_line, read_disputes=disputed,
+                        at=card.bound_at if bound else None,
+                    )
+                except master.GameMismatch as exc:
+                    # `bind_sku` wrote nothing. This card is named, and the others go through.
+                    refused.append((p.key, str(exc)))
+                    continue
                 if bound:
                     refreshed.append(p.key)
                     continue
@@ -703,6 +714,11 @@ def _identity(args, say) -> int:
     say(f"  bound cards given their SKU's new facts: {len(refreshed)}")
     for key in refreshed:
         say(f"    {key}")
+    if refused:
+        say(f"  REFUSED, the card's game and its SKU disagree — left as it is: {len(refused)}. "
+            "Correct the card's game, then run `--write` again.")
+        for key, why in refused:
+            say(f"    {key}  {why}")
     say(f"  held (identity_source=read): {census['held']}")
     say(f"  review entries opened (listing_disputed): {census['review_opened']}")
     if census["review_already_open"]:
