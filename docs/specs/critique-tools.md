@@ -14,6 +14,10 @@ component and source file. Two tools, both dev-only: Agentation (notes and threa
    `agentation_resolve`. `agentation_watch_annotations` blocks until the next note.
 5. For exact file and line without a note: the React Grab pill (bottom-middle) turns on select mode; click an element and paste.
 
+`scripts/notes-mcp/package.json` overrides `zod` to 4.x. `agentation-mcp` 1.3.2 asks for `^3.25.76`, and zod below 4.6.6
+can use up memory on a very large list. Remove the override when `agentation-mcp` asks for zod 4 itself. When you
+change the version of `agentation-mcp` or `zod`, start the server again and call a tool with a wrong argument type.
+
 On the owner's real store (the main checkout), once the change is on main and the checkout has synced: run
 `python3 scripts/notes-mcp.py --install` in that folder, start `claude` there and approve `agentation`, then open the
 dev site. Its notes port is the dev port plus 1000. Neither tool is in a production or demo build.
