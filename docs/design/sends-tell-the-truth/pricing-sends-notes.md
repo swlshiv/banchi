@@ -62,7 +62,7 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
    press that failed. After Download File it writes the file and never calls the send route.
 7. **No answer: "TCGplayer may have taken these prices. Check what is live before you send
    again."** The button is "Check What Is Live", the name D273 gives that press. It runs
-   `app/src/liveCheck.ts` `checkNow`, which checks and then reads the sends again. It never sends.
+   `app/src/liveCheck.ts` `run`, which checks and then reads the sends again. It never sends.
    Send is off.
 8. **`send_unknown` keeps today's words and now holds Send too.** It is a 409, and it is not a
    refusal that wrote nothing.
