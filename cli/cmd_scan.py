@@ -41,6 +41,9 @@ Every degraded case ends in a named outcome:
                              already applies.
     not a code card          a photo whose game claim is not `pokemon_code` is left entirely
                              alone. This command never touches the singles track.
+    no card, or another      a photograph in `<home>/photos` is named for its card, and box,
+    game                     number and game come from that card. One with no card, or one
+                             claimed as a code card whose card is of another game, is named.
 """
 
 from __future__ import annotations
@@ -72,6 +75,11 @@ def run(args, say) -> int:
     say(f"photographs     {reading.photographs}")
     say(f"code cards      {reading.code_cards}"
         + (f"  ({others} other games, untouched)" if others else ""))
+    if reading.skipped:
+        say("")
+        say(f"skipped         {len(reading.skipped)} photograph(s), nothing written for them:")
+        for line in reading.skipped:
+            say(f"                  {line}")
     if not reading.code_cards:
         say("")
         say("Nothing to scan. A code card is a capture whose game claim is "
