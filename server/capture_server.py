@@ -228,13 +228,14 @@ and every handler; this file dispatches to it and translates one exception type.
 Still absent and still deliberate: no UI, no pricing rule, no identification logic. This
 file computes nothing about a card that `pipeline/` does not already decide.
 
-READS ARE OPEN AND WRITES ARE ORIGIN-CHECKED, as of this change. `Access-Control-Allow-Origin: *`
+WRITES ARE ORIGIN-CHECKED. `Access-Control-Allow-Origin: *`
 on every route meant any page in any other tab of the owner's browser could send
 `DELETE /inventory/3/17` — D10's hard delete of a record, a sidecar and a photo, with no
 backup — and nothing here could tell it from the capture app. POST, PUT and DELETE now
-require an `Origin` this server knows (or none at all, which is what a non-browser client
-sends); GET is unchanged and still `*` (but for the label reads), because `GET /photo` is loaded as an image by two
-screens. The argument, the allowlist and the environment variable that extends it are at
+require an `Origin` this server knows, or none at all from this Mac, which is what its
+command line sends. A page of another site may read `GET /status` and nothing else. The label
+reads answer this Mac only, and a request addressed to a name that is not the Mac's is
+refused. The argument, the allowlist and the environment variable that extends it are at
 `SAFE_METHODS` below. It is a CSRF gate, NOT authentication, and it still adds none.
 
 THE REASON IT USED TO GIVE FOR THAT IS NOW FALSE, AND IT IS CORRECTED RATHER THAN LEFT
@@ -493,30 +494,26 @@ JPEG_MAGIC = b"\xff\xd8\xff"
 # THE FIX IS AN ORIGIN ALLOWLIST ON THE THREE MUTATING VERBS, AND IT IS NOT AUTHENTICATION.
 # It stops a page the owner did not open from spending his inventory, which is exactly the
 # CSRF shape and exactly what the browser's own `Origin` header is for. Anything holding a
-# shell on this machine was never in scope: `curl` sends no `Origin`, and a request without
-# one is allowed through — see `_origin_allowed` for why that is the right default and not a
-# hole of its own.
+# shell on this Mac was never in scope: `curl` sends no `Origin`, and a request from this Mac
+# without one is allowed through. From another device it is refused — see `_origin_allowed`.
 #
-# GET STAYS `*` DELIBERATELY. `GET /photo/<box>/<index>` is D6's route and both the review
-# queue and the pull preview load it as an image; an `<img>` sends no `Origin` at all, and
-# narrowing the read side would break the two screens the photo service exists for while
-# protecting nothing — a read of a photo of a card is not a write.
+# A PAGE OF ANOTHER SITE READS ONLY `GET /status`, which is answered `*` so that the app can
+# tell a blocked address from a server that is down. Every other read is answered
+# `Access-Control-Allow-Origin` for an allowed origin only, so the browser keeps it from any
+# other page: the inventory, the orders' buyer names, the code strings. The photo screens lose
+# nothing, because an `<img>` shows a picture without that header, and the served app is
+# same-origin and needs none.
 #
-# THE EXCEPTIONS ARE `_PRIVATE_READ_RES`: the label reads and the sign-in status. A label is
-# not a photo of a card: it is a buyer's name and street address. Under `*`, a page in another
-# tab could read `GET /shipping/labels`, take a `pdf_token` from it and read the label PDF. Those
-# three label GETs, and `GET /session`, answer `Access-Control-Allow-Origin` for an allowed origin only (the app's own
-# pages, which read them) and none for any other, so the browser keeps the answer from the page
-# that asked. A client with no `Origin` is untouched, as everywhere above.
-#
-# WHY THIS IS WORTH MORE THAN IT LOOKS: the roadmap puts this server on the LAN so the
-# Fulfiller can reach it from his phone (D5, D13). At that point `*` is not exposed to the
-# owner's own tabs, it is exposed to every device on the network.
+# NO CORS HEADER COVERS THE REST, because it is not a page of another origin. The server is on
+# the LAN for the Fulfiller's phone (D5, D13), and a label holds a buyer's street address, so
+# `_ADDRESS_READ_RES` answer this Mac only and a write with no `Origin` is taken from this Mac
+# alone. A page that points its own domain at this Mac is same-origin, so `_dispatch` refuses
+# a `Host` that is not one of the Mac's names. A device on the network can still invent an
+# allowed `Origin`: only a secret would stop that.
 #
 # HEAD IS IN BOTH LISTS, FOR THE REASON GET IS IN THEM: it writes nothing. `do_HEAD` runs
-# `do_GET` with the body withheld, so a HEAD cannot reach a mutating route at all — and
-# gating it would answer 403 to a READ, which is the one thing every paragraph above says
-# this server does not do. It is in `ALL_METHODS` as well because an origin this server
+# `do_GET` with the body withheld, so a HEAD cannot reach a mutating route at all and passes
+# the checks a GET passes. It is in `ALL_METHODS` as well because an origin this server
 # knows may never be told less than one it does not.
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 # POSTs that are not the owner's change: reads, and timer work an open tab starts on its own (the
@@ -541,7 +538,7 @@ ALL_METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS")
 # 2026-08-30 (D43, amended). That entry moved five readers of the dev port onto one
 # derivation and missed this one, so a linked worktree served its app on its own port and
 # then REFUSED EVERY WRITE THAT APP MADE — capture, undo, mark-sold, retire, the mid-box
-# delete and the claim editor, all 403 `origin_not_allowed`. Reads are ungated, so every
+# delete and the claim editor, all 403 `origin_not_allowed`. Reads were ungated, so every
 # screen rendered and looked correct; the failure was a branch's app that could look at the
 # inventory and never change it.
 #
@@ -571,7 +568,7 @@ ALL_METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS")
 # this process serve `app/dist/` beside its own routes, so the product's own page is
 # same-origin with the server it writes to, and a browser sends `Origin` on a same-origin
 # write. The list named only the dev port, so the FIRST WRITE THE OWNER MADE FROM THE REAL
-# APP WAS REFUSED — a box delete, 403 `origin_not_allowed`, reported 2026-09-11. Reads are
+# APP WAS REFUSED — a box delete, 403 `origin_not_allowed`. Reads were
 # ungated, so every screen drew correctly and only writing was broken: D43's own failure
 # shape, arriving through the one control meant to stop a page writing where it should not,
 # for the third time.
@@ -623,7 +620,8 @@ def _normalize_origin(origin: str) -> str:
 
 
 def allowed_origins() -> Tuple[str, ...]:
-    """The origins that may WRITE, read fresh from the environment on every request.
+    """The origins that may WRITE and read, read fresh from the environment on every request.
+    Their hosts are also names the server answers to.
 
     Not a module constant, because `make server` is a long-running process the owner starts
     once: reading at import time would mean adding a LAN origin requires a restart, and the
@@ -809,12 +807,10 @@ _MARKDOWN_TRENDS_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/tren
 # that mints them — a path that reaches either handler is already known to hold no
 # separator and no dot, so nothing downstream needs a traversal rule.
 #
-# THE GET IS A SAFE METHOD AND IS THEREFORE NOT BEHIND THE ORIGIN GATE, which is exactly
-# why the id is unguessable rather than a counter: `_dispatch` checks the origin only for
-# the mutating verbs, so the id is the whole of what stands between a stray page and a
-# buyer's address. The file path is matched before the item path for the reader's sake;
-# the item pattern is anchored and admits no slash, so it could never swallow the longer
-# one in any case.
+# THE GET IS A SAFE METHOD AND IS THEREFORE NOT BEHIND THE ORIGIN GATE. The file holds
+# buyers' addresses, so it answers this Mac only (`_ADDRESS_READ_RES`). The file path is
+# matched before the item path for the reader's sake; the item pattern is anchored and admits no
+# slash, so it could never swallow the longer one in any case.
 _SHIPPING_FILE_RE = re.compile(r"^/shipping/batches/([A-Za-z0-9]{1,64})/file$")
 # T2b's fill. Declared beside the download for the reader's sake and matched under POST,
 # where the item pattern below is never consulted — it is a DELETE — so the two cannot
@@ -827,13 +823,13 @@ _SHIPPING_LABELS_RE = re.compile(r"^/shipping/batches/([A-Za-z0-9]{1,64})/labels
 _SHIPPING_LABEL_PDF_RE = re.compile(r"^/shipping/labels/([^/]+)/pdf$")
 _SHIPPING_BATCH_LABELS_PDF_RE = re.compile(r"^/shipping/batches/([A-Za-z0-9]{1,64})/labels/pdf$")
 _SHIPPING_BATCH_LABELS_STOP_RE = re.compile(r"^/shipping/batches/([A-Za-z0-9]{1,64})/labels/stop$")
-# The label GETs that hand out a buyer's address or the token that does: the listing, the stored label
-# by token and the batch's combined file. `_cors_headers` answers them to an allowed origin only.
-_PRIVATE_READ_RES = (
+# The GETs that hand out a buyer's address or the token that does: the label listing, the stored label
+# by token, the batch's combined label file and its import file. `_dispatch` answers them to this Mac only.
+_ADDRESS_READ_RES = (
     re.compile(r"^/shipping/labels$"),
     _SHIPPING_LABEL_PDF_RE,
     _SHIPPING_BATCH_LABELS_PDF_RE,
-    re.compile(r"^/session$"),
+    _SHIPPING_FILE_RE,
 )
 # One slab, by grader and cert. Both are percent-decoded by the route. `/slabs/sweep` matches nothing: the owner deferred the sweep.
 _SLABS_ITEM_RE = re.compile(r"^/slabs/([^/]+)/([^/]+)$")
@@ -16249,33 +16245,35 @@ class CaptureHandler(BaseHTTPRequestHandler):
         raw = self.headers.get("Origin")
         return _normalize_origin(raw) if raw else None
 
-    def _origin_allowed(self) -> bool:
-        """May this request WRITE? A request with no `Origin` may.
+    def _shipping_batch(self, answer: dict) -> None:
+        """A batch answer, saying whether this caller may download its import file
+        (`_ADDRESS_READ_RES`), so the screen offers no Download that would be refused."""
+        here = session_routes.from_this_mac(self.client_address[0])
+        self._json(HTTPStatus.OK, {**answer, "file": {**answer["file"], "downloads_here": here}})
 
-        THE ABSENT CASE IS ALLOWED ON PURPOSE, and it is the part worth being explicit about
-        because it looks like the hole. `Origin` is set by the BROWSER and cannot be forged
-        by a page — that is the entire reason the header exists — and browsers send it on
-        every POST, PUT and DELETE, cross-origin or not. So an absent `Origin` means the
-        request did not come from a page: `curl`, `./banchi`, T7's own socket calls. None
-        of those is the threat, because anything that can open a socket from this machine can
-        also open `inventory.json` with an editor. What this gate stops is a page the owner
-        did not open borrowing his browser to write, and that page cannot omit the header.
+    def _origin_allowed(self) -> bool:
+        """May this request WRITE? With an `Origin`, when it is on the list. With none, from this Mac.
+
+        `Origin` is set by the BROWSER and cannot be forged by a page, and browsers send it on
+        every POST, PUT and DELETE. So an absent one means no page sent the request: `curl`,
+        `./banchi`, T7's own socket calls. From this Mac that is allowed, because anything
+        that can open a socket here can also open the store with an editor. The server listens
+        on every interface, so from another device it is refused.
         """
         origin = self._origin()
-        return origin is None or origin in allowed_origins()
+        if origin is None:
+            return session_routes.from_this_mac(self.client_address[0])
+        return origin in allowed_origins()
 
     def _cors_headers(self) -> Tuple[Tuple[str, str], ...]:
         """CORS for THIS request, rather than one constant tuple for every response.
 
-        Two things vary, and both only when the request carries an `Origin` this server does
-        not know:
+        Two things vary with the request's `Origin`:
 
           the ACAO value   an allowed origin is echoed back, because `*` and credentials do
                            not mix and because echoing is what makes the browser's own check
-                           agree with this server's. An unknown origin still gets `*`, which
-                           keeps `GET /photo` embeddable — see the CORS block above for why
-                           reads are deliberately open. The label reads
-                           (`_PRIVATE_READ_RES`) get no ACAO at all for an unknown origin.
+                           agree with this server's. Anyone else gets no ACAO at all, except
+                           on `/status`, which answers `*` — see the CORS block above.
           the method list  an unknown origin is told GET and OPTIONS only, so its preflight
                            for a DELETE fails IN THE BROWSER and the request is never sent.
                            The dispatcher refuses it as well; this is the belt to that
@@ -16289,9 +16287,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
         known = origin is not None and origin in allowed_origins()
         methods = ALL_METHODS if (origin is None or known) else SAFE_METHODS
         path = urlparse(self.path).path.rstrip("/") or "/"
-        private = any(pattern.match(path) for pattern in _PRIVATE_READ_RES)
         allow = ((("Access-Control-Allow-Origin", origin),) if known
-                 else () if private else (("Access-Control-Allow-Origin", "*"),))
+                 else (("Access-Control-Allow-Origin", "*"),) if path == "/status" else ())
         return allow + (
             ("Access-Control-Allow-Methods", ", ".join(methods)),
             ("Access-Control-Allow-Headers", "Content-Type"),
@@ -16525,8 +16522,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
         lie about itself when the server is the one raising it — so it is answered with a
         message that points at the other process instead of being echoed.
 
-        IT IS ALSO WHERE THE ORIGIN GATE RUNS, ahead of every handler and therefore ahead of
-        every route that could be added later. Putting the check in the four `do_*` verb
+        IT IS ALSO WHERE THE `Host`, ADDRESS-READ AND ORIGIN GATES RUN, ahead of every handler and
+        therefore ahead of every route that could be added later. Putting the check in the four `do_*` verb
         methods would be four places to remember; putting it here means a mutating route
         cannot be written that skips it.
         """
@@ -16563,15 +16560,44 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self._ahead, self._ahead_seconds = None, 0.0
         files.lock_wait_reset()
         try:
+            if not session_routes.names_this_mac(self.headers.get("Host"), allowed_origins()):
+                raise BadRequest(
+                    HTTPStatus.MISDIRECTED_REQUEST,
+                    "unknown_host",
+                    f"This server does not answer to the name in that address. Nothing was read or "
+                    f"written. On the Mac, open Banchi at localhost with the same port. On another device, "
+                    f"use the Mac's name that ends in .local. To use another name, add its address to "
+                    f"{ORIGINS_ENV}.",
+                )
+            # The router's own normalization, so no spelling of a path reaches a route past this.
+            if self.command in ("GET", "HEAD"):
+                path = urlparse(self.path).path.rstrip("/") or "/"
+                if any(one.match(path) for one in _ADDRESS_READ_RES) and not session_routes.from_this_mac(
+                    self.client_address[0]
+                ):
+                    raise BadRequest(
+                        HTTPStatus.FORBIDDEN,
+                        "not_the_mac",
+                        "Shipping labels and address files open on the Mac only. Nothing was read or "
+                        "written. Open Banchi on the Mac. For an import file, read the export there "
+                        "again, then press Download.",
+                    )
             # BEFORE THE BODY IS READ, let alone before the lock is taken. A page that is not
             # allowed to write should not get to make this process allocate a 24 MB buffer
             # for the image it was going to send.
             if self.command not in SAFE_METHODS and not self._origin_allowed():
+                if self._origin() is None:
+                    raise BadRequest(
+                        HTTPStatus.FORBIDDEN,
+                        "not_the_mac",
+                        "This change came from another device and did not say which app sent it, so it "
+                        "was refused. Nothing was changed. Open Banchi in a browser and do it there.",
+                    )
                 raise BadRequest(
                     HTTPStatus.FORBIDDEN,
                     "origin_not_allowed",
                     f"{self._origin()} is not allowed to change anything here. This server "
-                    f"answers reads to anyone and writes only to the capture app "
+                    f"takes changes only from the capture app "
                     f"({', '.join(DEFAULT_ALLOWED_ORIGINS)}). If this is your own app on "
                     f"another address, add it to {ORIGINS_ENV} — comma or space separated — "
                     f"and restart nothing: it is read on every request.",
@@ -17757,10 +17783,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # it costs is memory holding buyer addresses, which the DELETE below is the way
             # back from.
             if path == "/shipping/batches":
-                return self._json(
-                    HTTPStatus.OK,
-                    shipping_routes.do_shipping_batches(self._body(), _save_ship_to),
-                )
+                return self._shipping_batch(shipping_routes.do_shipping_batches(self._body(), _save_ship_to))
             # T2b — the Rubber Stamp fill. Free, re-runnable and idempotent: it re-asks the
             # ledger and re-renders the held import, spending nothing and writing nothing.
             # `_order_stamps` is passed IN rather than reached FOR, because the shipping
@@ -17769,11 +17792,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # crosses the seam is order numbers one way and position labels the other.
             match = _SHIPPING_STAMPS_RE.match(path)
             if match:
-                return self._json(
-                    HTTPStatus.OK,
-                    shipping_routes.do_shipping_stamps(
-                        match.group(1), self._body(), _order_stamps
-                    ),
+                return self._shipping_batch(
+                    shipping_routes.do_shipping_stamps(match.group(1), self._body(), _order_stamps)
                 )
             # D326: the preview is free, the confirm buys. One create at a time, each claimed in the
             # store first, so a double press buys once.
@@ -18390,8 +18410,12 @@ def serve(host: str = HOST, port: int = PORT) -> None:
     with contextlib.suppress(ValueError):
         signal.signal(signal.SIGTERM, _term)
 
-    # An IPv6 literal needs brackets in a URL (`http://[::]:8000`) — plain `0.0.0.0` does not.
-    display_host = f"[{host}]" if ":" in host else host
+    # The address to open, not the one bound: the `Host` gate refuses the wildcards `::` and
+    # `0.0.0.0`. An IPv6 literal needs brackets in a URL.
+    if host in ("::", "0.0.0.0"):
+        display_host = "localhost"
+    else:
+        display_host = f"[{host}]" if ":" in host else host
     print(f"banchi capture server on http://{display_host}:{port}")
     print(f"  photos    {root}")
     print(f"  store     {files.inventory_dir()}")

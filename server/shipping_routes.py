@@ -84,8 +84,8 @@ THE LABEL ROUTES (D326, T4 and T5). Every shape below is the contract the screen
     -> 200 the stored label bytes as application/pdf, with no request to TCGTracking;
        404 `label_not_found` when no label row owns the token. `pdf_token` is 32 hex characters
        drawn at random for each row (128 bits) and listed above. An ORDER NUMBER there is a 404,
-       for the same reason the batch file route takes a batch id: a GET is outside the origin
-       gate, and the label holds a buyer's address, so its name may not be guessable.
+       for the same reason the batch file route takes a batch id: the label holds a buyer's
+       address, so its name may not be guessable. Both answer this Mac only.
 
   POST /shipping/labels/scans   body {}
     -> 200 {"checked": int, "found": int, "not_found": [order, ...]}
@@ -230,12 +230,11 @@ _LOCK = threading.Lock()
 
 
 def _new_batch_id() -> str:
-    """128 unguessable bits, and the id IS the access control.
+    """128 unguessable bits.
 
-    `GET` is in `capture_server.SAFE_METHODS`, so the download is NOT behind the origin
-    gate, and `HOST` binds every interface, IPv4 and IPv6 both. Anything on the network that can reach this port can ask
-    for a batch's file; what it cannot do is name one. A counter or a timestamp here would
-    make a buyer's address enumerable from the LAN.
+    The download answers this Mac only (`capture_server._ADDRESS_READ_RES`), and that gate
+    reads no id. A counter or a timestamp here would still let any page or process that
+    reaches it walk the batches and their buyers' addresses.
     """
     return secrets.token_hex(16)
 

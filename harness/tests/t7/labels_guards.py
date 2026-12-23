@@ -3,7 +3,7 @@
 Part of `harness/tests/t7_store_and_seams.py` (one verdict). It reuses the rig, the fake and the
 network seal of `labels.py`. Each check fails on the code without its fix:
 
-    labels_private_read       the label GETs give a page from another origin no leave to read them
+    labels_private_read       the label GETs answer this Mac only, and no page from another origin may read them
     labels_bought_kept        a bought label whose PDF fetch fails stays stored, and is never bought again
     labels_host_guard         the real TCGTracking host is refused by host, not by the whole string
     labels_press_safety       one create at a time across presses; a store lock timeout ends in a receipt
@@ -15,6 +15,7 @@ network seal of `labels.py`. Each check fails on the code without its fix:
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import subprocess
@@ -24,10 +25,11 @@ import time
 from unittest import mock
 
 from harness.tests import Checks
-from harness.tests.t7.common import request
+from harness.tests.t7.common import MAC_ADDRESSES, OTHER_DEVICE, from_device, request
 from harness.tests.t7.labels import (
     SENTINEL,
     SHIPPER,
+    SHIPPING_EXPORT,
     _client,
     _codes,
     _guarded,
@@ -40,6 +42,7 @@ from harness.tests.t7.labels import (
     _stored,
     _token,
 )
+from server import shipping_routes
 from store import files
 from store.session import Store
 
@@ -64,11 +67,12 @@ def _acao(rig, path, origin=None):
 
 @_guarded
 def check_labels_private_read(checks: Checks) -> None:
-    """The listing, the token PDF and the combined file hand a buyer's address to the app and to no
-    other page: a page from another origin gets no leave to read them, an allowed origin does, and an
-    ordinary read (a photograph) stays open."""
+    """The listing, the token PDF, the combined file and the import file hold a buyer's address. They
+    answer this Mac only: another device on the home network gets none, with or without an allowed
+    `Origin`. A page from another origin gets no leave to read them, an allowed origin does, and the
+    health route stays open."""
     checks.note("")
-    checks.note("TCGTRACKING LABELS, PRIVATE READS: no leave to read the label GETs from another origin (D326)")
+    checks.note("TCGTRACKING LABELS, PRIVATE READS: the label GETs answer this Mac only (D326)")
     with _rig() as rig, mock.patch.dict(os.environ, {"BANCHI_ALLOWED_ORIGINS": APP}):
         if not rig.upload(checks):
             return
@@ -81,6 +85,7 @@ def check_labels_private_read(checks: Checks) -> None:
             "the listing": "/shipping/labels",
             "the token PDF": _pdf_path(token),
             "the combined file": f"{rig.labels_path}/pdf",
+            "the batch's import file": f"/shipping/batches/{rig.batch}/file?name={shipping_routes.IMPORT_FILENAME}",
         }
         for name, path in paths.items():
             status, allow = _acao(rig, path, EVIL)
@@ -92,7 +97,49 @@ def check_labels_private_read(checks: Checks) -> None:
             checks.equal(_acao(rig, path)[0], 200, f"{name} still answers a client that sends no Origin")
             status, allow = _acao(rig, path, APP)
             checks.ok(status == 200 and allow == APP, f"{name} lets an allowed origin read it", f"{status} {allow}")
-        checks.equal(_acao(rig, "/status", EVIL)[1], "*", "an ordinary read still answers `*` (positive control)")
+        checks.equal(_acao(rig, "/status", EVIL)[1], "*", "the health route still answers `*` (positive control)")
+
+        at_mac = {"Host": f"{MAC_ADDRESSES[0]}:{rig.port}"}
+        by_name = {"Host": f"the-mac.local:{rig.port}"}
+        here = {name: request(rig.port, "GET", path)[1] for name, path in paths.items()}
+        asked = {**paths, "the listing with a trailing slash": "/shipping/labels/"}
+        for name, path in asked.items():
+            for origin in (None, APP):
+                with from_device(OTHER_DEVICE):
+                    status, body, _ = request(rig.port, "GET", path, origin=origin, extra_headers=at_mac)
+                held = here.get(name, here["the listing"])
+                checks.ok(
+                    400 <= status < 500 and body != held and token.encode() not in body,
+                    f"{name} is not answered to another device on the network (Origin {origin})",
+                    f"status {status}, {len(body)} bytes",
+                )
+        for name, path in paths.items():
+            for host in (at_mac, by_name):
+                with from_device(f"::ffff:{MAC_ADDRESSES[0]}"):
+                    status, body, _ = request(rig.port, "GET", path, extra_headers=host)
+                checks.ok(
+                    status == 200 and len(body) > 0,
+                    f"{name} still answers this Mac at its own network address ({host['Host'].split(':')[0]})",
+                    f"status {status}",
+                )
+
+        # The batch answer says whether its import file downloads here, so no screen offers a refused link.
+        read = {"name": "orders-shipping.csv", "content": SHIPPING_EXPORT.read_text("utf-8")}
+        for peer, expected in ((OTHER_DEVICE, False), ("127.0.0.1", True), (f"::ffff:{MAC_ADDRESSES[0]}", True)):
+            for route, path, payload in (
+                ("the read", "/shipping/batches", read),
+                ("the Locations press", f"/shipping/batches/{rig.batch}/stamps", {}),
+            ):
+                with from_device(peer):
+                    status, body, _ = request(
+                        rig.port, "POST", path, origin=APP, payload=payload, extra_headers=at_mac
+                    )
+                told = (json.loads(body).get("file") or {}).get("downloads_here") if status == 200 else None
+                checks.ok(
+                    told is expected,
+                    f"{route} tells {peer} that file.downloads_here is {expected}",
+                    f"status {status}, downloads_here {told!r}",
+                )
 
 
 @_guarded

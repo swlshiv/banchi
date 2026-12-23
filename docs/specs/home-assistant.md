@@ -53,7 +53,7 @@ Each row names the role in section 4 that answers it. "None" means no role here 
 | Fetching | A Haiku batch is polled by a child of the server for up to an hour. | `identify.batch` | R2 |
 | Availability | The daily price refresh and the weekly demo mirror run at set times. Nothing handles a missed run. | `scripts/launchagent.py` | R3 |
 | Availability | When the Mac is off, the Fulfiller cannot see the pack list or where a card is. | D152 | R4 |
-| Access | The server has no auth and listens on every interface. A LAN client that sends no Origin can write or delete. | `capture_server.HOST`, D5 | R5 |
+| Access | The server has no auth and listens on every interface. A LAN client that makes up an allowed Origin can write or delete. | `capture_server.HOST`, D5 | R5 |
 | Access | Plain http on a LAN name is not a secure context. The Fulfiller's phone loses `crypto.randomUUID` and any camera use. | `useCamera`, `server.ts` | R5 |
 | Access | No way in from outside the house. | None found | R5 |
 | Load | Slow reads are GIL-bound inside the server (`/orders`, `/inventory`, `/boxes`, `/search`, `/pricing`). | DEBT11, lean-server spec | None. Lean-server spec, PR #852. |
