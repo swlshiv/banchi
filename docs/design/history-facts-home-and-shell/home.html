@@ -5404,6 +5404,8 @@ a.home-deck:focus-visible { outline: 2px solid var(--bn-accent); outline-offset:
 .mk-held > * { grid-area: 1 / 1; min-width: 0; }
 .mk-ghost { visibility: hidden; }
 .mk-mid { align-self: center; }
+.bn-banner .bn-btn[data-busy='true'] { color: transparent; background: color-mix(in srgb, var(--bn-on-accent) 16%, transparent); }
+.bn-banner .bn-btn[data-busy='true']::after { color: var(--bn-on-accent); }
 
 </style>
 </head>

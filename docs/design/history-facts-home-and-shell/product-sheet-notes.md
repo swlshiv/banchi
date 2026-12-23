@@ -9,11 +9,12 @@ States: `facts-unread`, `facts-failed`, `facts-none`, `history-failed`, `history
 `history-saved`, `sales-failed`, `printings-failed`, `all`.
 
 1. **A state sits over the loading frame.** A failed, refused or empty read takes the size the part has while it reads.
-   Price facts: the failed notice sits over the whole frame, and an empty sentence over its own section's body.
-   History: the loading and failed area keeps a 10rem floor.
+   An empty sentence sits over its own section's body. History: the loading and failed area keeps a 10rem floor.
    Gain: nothing moves. Loss: a short message leaves blank room. Pick: this.
-2. **Price facts failed: "Prices and sales could not be read."** with Try Again (`FailureNotice`). A refusal has no
-   Try Again. Gain: today's bare notice has no way to read again. Loss: none found. Pick: this.
+2. **Price facts failed: "Prices and sales could not be read."** with Try Again (`FailureNotice`). The headings and the
+   dashes stay, and the notice sits in the sales body, the one slot tall enough for it. A refusal has no Try Again.
+   Gain: today's bare notice has no way to read again. Loss: the notice is not at the top. Pick: this, over a notice
+   on an empty block, which leaves most of the sheet blank.
 3. **A store that cannot be read is a failure, not "not read yet".** `server/pipeline_routes.py` `do_price_facts`
    answers with empty values when the store read fails, and `pipeline/pricerefresh.py` `read_trends` answers `{}` when
    its file cannot be read. Both must reach the screen as a failure, or the three "not read" sentences stay false.

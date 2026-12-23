@@ -5307,6 +5307,8 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 .mk-sheet .bn-overlay-body { overflow: visible; }
 .mk-note { display: inline-flex; align-items: center; gap: var(--bn-2); font-size: var(--bn-fs-xs); color: var(--bn-ink-2); white-space: nowrap; }
 .mk-note button { line-height: 16px; }
+.mk-note button { position: relative; }
+.mk-note button::before { content: ''; position: absolute; inset: min(0px, calc((100% - 40px) / 2)) -4px; }
 /* ---- NEW, what the builder adds. ---- */
 .mk-held { display: grid; }
 .mk-held > * { grid-area: 1 / 1; min-width: 0; }
@@ -5398,7 +5400,7 @@ function bars() {
     <figcaption class="pricefacts-ticks"><span>Nov 23</span><span>Dec 8</span><span>Dec 22</span></figcaption></figure>`
 }
 /* PriceFactsBlock: 'ready' | 'loading' | 'unread' | 'nosales' | 'saysunsaved' */
-function facts(kind, hold = false) {
+function facts(kind, hold = false, failed = '') {
   const l = kind === 'loading'
   /* NEW: a sentence sits over the loading body of its section, so every section keeps the loading size. */
   const held = (part, sentence) => (hold ? `<div class="mk-held"><div class="mk-ghost" aria-hidden="true">${section(facts('loading'), part)}</div><div class="mk-on">${sentence}</div></div>` : sentence)
@@ -5420,7 +5422,7 @@ function facts(kind, hold = false) {
     : `<dl class="pricefacts-grid pricefacts-body">${cell('On Hand', v('3'))}${cell('Can Be Sent', v('2'))}${cell('Listed Now', v('1'))}${cell('Your Price', v(money(4.5)))}</dl>`
   return `<div class="pricefacts">
     <section class="pricefacts-section"><h3>Prices Now</h3><p class="pricefacts-when">${when}</p>${unread ? held(0, prices) : prices}</section>
-    <section class="pricefacts-section"><h3>Sales, Last 30 Days</h3><p class="pricefacts-when">${through}</p>${unread || nosales ? held(1, sales) : sales}</section>
+    <section class="pricefacts-section"><h3>Sales, Last 30 Days</h3><p class="pricefacts-when">${through}</p>${failed ? held(1, failed) : unread || nosales ? held(1, sales) : sales}</section>
     <section class="pricefacts-section"><h3>On Your Shelf</h3>${unread ? held(2, shelf) : shelf}</section></div>`
 }
 /* The body of one section of a facts block: what follows its heading and its date line. */
@@ -5476,7 +5478,7 @@ const STATES = [
     today: () => factsSheet(ready(facts('unread'))), neu: () => factsSheet(ready(facts('unread', true))), held: factsHeld },
   { ...W, id: 'facts-failed', name: 'Price facts could not be read', part: 'price facts', say: 'The read failed. Today one notice replaces the three sections, with no way to read again, and the history jumps up. A store that cannot be read is worse today: it says nothing was ever read.',
     today: () => factsSheet(notice({ tone: 'danger', code: 'store_unavailable', body: 'The store could not be read just now.' })),
-    neu: () => factsSheet(over(facts('loading'), retry({ title: 'Prices and sales could not be read.', code: 'store_unavailable', detail: 'The store could not be read just now.' }))), held: factsHeld },
+    neu: () => factsSheet(ready(facts('loading', true, retry({ title: 'Prices and sales could not be read.', code: 'store_unavailable', detail: 'The store could not be read just now.' })))), held: factsHeld },
   { ...W, id: 'facts-none', name: 'Read, and no sale in 30 days', part: 'price facts', say: 'The sales history was read and holds no sale. Today it says none is saved and sends the person to Pricing to read it again.',
     today: () => factsSheet(ready(facts('saysunsaved'))), neu: () => factsSheet(ready(facts('nosales', true))), held: factsHeld },
   { ...W, id: 'history-failed', name: 'History could not be read', part: 'history', say: 'The read failed and may pass on a second try. Today the words ask for a second try and give no button.',

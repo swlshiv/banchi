@@ -5356,6 +5356,8 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 .mk-hrow .hfloat-h { margin: 0; }
 .mk-note { display: inline-flex; align-items: center; gap: var(--bn-2); font-size: var(--bn-fs-xs); color: var(--bn-ink-2); white-space: nowrap; }
 .mk-note button { line-height: 16px; }
+.mk-note button { position: relative; }
+.mk-note button::before { content: ''; position: absolute; inset: min(0px, calc((100% - 40px) / 2)) -4px; }
 .hfloat-chart[data-read='failed'] { overflow: visible; display: flex; flex-direction: column; justify-content: center; }
 
 </style>
