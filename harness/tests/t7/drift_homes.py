@@ -11,13 +11,20 @@ Part of `harness/tests/t7_store_and_seams.py` (one verdict).
                     uses (RED today).
   4. set fold       `pipeline.setnames.fold` equals `pipeline.join.normalize_set` (passes; guards the dedupe).
 
+And one guard drift: a test mutation left behind in a tracked product file fails the mutation anchors' check.
+
 No model, no network, no store: the finder session is a fake, the store is an in-memory table.
 """
 
 from __future__ import annotations
 
 import io
+import os
+import re
+import shutil
 import sqlite3
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -167,5 +174,47 @@ def check_exif_crop_refusal_path(checks: Checks) -> None:
         checks.equal(images.crop_refusal(path, box), None, "crop_refusal on a path judges the upright frame")
 
 
+def check_no_leftover_mutation_mark(checks: Checks) -> None:
+    """`scripts/mutate-guards.py --verify-anchors` fails when a tracked product file holds a leftover
+    mutation mark. It runs on a copy of the tracked sources, in its own repository."""
+    root = Path(__file__).resolve().parents[3]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    mark = re.compile(r"[ \t]*# MUTATED\b.*")
+
+    def run(cwd: Path, *argv: str) -> "subprocess.CompletedProcess[str]":
+        return subprocess.run(list(argv), cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
+
+    with tempfile.TemporaryDirectory() as temp:
+        copy = Path(temp)
+        tracked = run(root, "git", "ls-files", "-z", "scripts", "pipeline", "store", "cli", "server", "identify", "codes")
+        names = [name for name in tracked.stdout.split("\0") if name]
+        checks.ok("pipeline/variant.py" in names, "(scope) the copy holds the tracked product sources", tracked.stderr)
+        for name in names:
+            source = root / name
+            if not source.is_file():
+                continue
+            target = copy / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if name.startswith(("scripts/", "harness/")) or not name.endswith(".py"):
+                shutil.copy(source, target)
+            else:  # any mark already there is taken out, so the control is a clean tree
+                target.write_text(mark.sub("", source.read_text("utf-8")), "utf-8")
+        run(copy, "git", "init", "-q")
+        run(copy, "git", "add", "-A")
+        verify = (sys.executable, "scripts/mutate-guards.py", "--verify-anchors")
+
+        clean = run(copy, *verify)
+        checks.equal(clean.returncode, 0, "(control) a tree with no mark passes the check")
+        planted = copy / "pipeline" / "variant.py"
+        planted.write_text(planted.read_text("utf-8") + "\nif True:  # MUTATED: reason-scope removed\n    pass\n", "utf-8")
+        marked = run(copy, *verify)
+        checks.ok(
+            marked.returncode != 0 and "pipeline/variant.py" in marked.stdout + marked.stderr,
+            "a tracked product file holding a leftover mutation mark fails the check, and the file is named",
+            f"exit {marked.returncode}: {(marked.stdout + marked.stderr)[-300:]}",
+        )
+
+
 CHECKS = (check_name_fold_one_home, check_terminal_states_from_store, check_exif_one_pixel_space,
-          check_exif_verbatim_bytes_upright, check_exif_crop_refusal_path, check_set_fold_one_spelling)
+          check_exif_verbatim_bytes_upright, check_exif_crop_refusal_path, check_set_fold_one_spelling,
+          check_no_leftover_mutation_mark)
