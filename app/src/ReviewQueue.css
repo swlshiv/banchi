@@ -144,6 +144,13 @@
   min-block-size: 1lh;
   color: var(--bn-ink-3);
   font-size: var(--bn-fs-md);
+  line-height: var(--bn-lh-snug);
+}
+/* Beside the presses the line wraps in its own column and never pushes them out of the band: two of its lines fit
+   one press's height. Below this width it has a row of its own. */
+@media (min-width: 1200px) {
+  .review-band-foot { flex-wrap: nowrap; }
+  .review-band-health { flex: 1 1 0; min-inline-size: 0; }
 }
 /* THE SET-NAMED LINE IS A BUTTON (`ReviewBandSheet.tsx`). Its face is one text line, so the health row keeps its height (D313);
    the 40px thumb floor is a `::before` that grows the hit area only, as the kit's icon button does (D117). */

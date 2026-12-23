@@ -155,11 +155,13 @@ export function ReviewBand({
   }
   const left = figures.paid
   const about = rate === null ? null : rate * left
+  /* THE CAUSE OF A PAUSE IS THE LINE'S TITLE: written out, it wraps the line past the room the band holds. */
+  const paused = loaded && sweep.blocked == null && !needsSetup && sweep.on && sweep.down !== true ? sweep.fault : undefined
   const parts: string[] = []
   if (loaded) {
     if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
     else if (sweep.on && sweep.down === true) parts.push('The free reader is not running')
-    else if (sweep.on && sweep.fault !== undefined) parts.push(`Paused, the store could not be used because ${sweep.fault}`)
+    else if (paused !== undefined) parts.push('Paused, the store could not be used')
     else if (sweep.running) parts.push('Matching now')
     if ((sweep.unadopted ?? 0) > 0) parts.push(`${sweep.unadopted} matched, not filed yet`)
     if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)
@@ -226,7 +228,11 @@ export function ReviewBand({
         ))}
       </div>
       <div className="review-band-foot">
-        <span className="review-band-health" aria-live="polite">
+        <span
+          className="review-band-health"
+          aria-live="polite"
+          title={paused === undefined ? undefined : `The store could not be used because ${paused}.`}
+        >
           {health}
           {unhinted === 0 ? null : (
             <>
