@@ -4176,11 +4176,12 @@ export function CaptureScreen() {
         // capture on a key that no longer exists. Guarded on the CURRENT box, not `target.box`
         // alone: a box switch between S and U means this restore is not about the box on
         // screen any more, and touching its pick would be finding 6's same cross-box mistake.
+        // The divider that went is no longer a pick to hold on to, on screen or not.
+        if (aheadRef.current?.box === target.box) aheadRef.current = null
         if (box === target.box) {
           const spans = record.sections_detail ?? []
           const stillThere = target.priorDiv === null || spans.some((span) => span.div === target.priorDiv)
           const restored = stillThere ? target.priorDiv : null
-          aheadRef.current = null
           setSelectedDiv(restored)
           setSectionPickNote(null)
           if (restored === null) forgetSectionPick(sectionPickKey(target.box, boxBid))
