@@ -25,11 +25,14 @@ so a run without it answers a named refusal and the rest of the app never needs 
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -101,6 +104,20 @@ def _chrome_unreadable() -> SessionProblem:
     )
 
 
+def _mode(path: Path) -> int:
+    """`os.stat`'s mode of `path`, or 0 when nothing is there (a missing name, a dead or looping
+    link). A path the Mac refuses raises `PermissionError` on every Python: 3.14's `Path.is_dir` and
+    `Path.is_file` answer False for it, which reads as "no profile"."""
+    try:
+        return os.stat(path).st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return 0
+    except OSError as caught:
+        if caught.errno == errno.ELOOP:
+            return 0
+        raise
+
+
 def profiles(chrome_dir: Path) -> List[Profile]:
     """Every profile folder under `chrome_dir` that holds a cookie database, sorted by folder."""
     display = {}
@@ -112,10 +129,10 @@ def profiles(chrome_dir: Path) -> List[Profile]:
         pass
     found = []
     try:
-        for folder in sorted(path for path in chrome_dir.iterdir() if path.is_dir()):
+        for folder in sorted(path for path in chrome_dir.iterdir() if stat.S_ISDIR(_mode(path))):
             for relative in ("Network/Cookies", "Cookies"):
                 database = folder / relative
-                if database.is_file():
+                if stat.S_ISREG(_mode(database)):
                     found.append(Profile(folder.name, display.get(folder.name, ""), database))
                     break
     except PermissionError:
@@ -135,7 +152,7 @@ def _rows(database: Path):
             shutil.copyfile(database, copy)
             for suffix in _SIDECARS:
                 sidecar = database.with_name(database.name + suffix)
-                if sidecar.is_file():
+                if stat.S_ISREG(_mode(sidecar)):
                     shutil.copyfile(sidecar, scratch / ("Cookies" + suffix))
             connection = sqlite3.connect(str(copy))
             try:
@@ -310,6 +327,7 @@ def read_chrome(
                 raise
             notes.append(f"left out {name}: did not decrypt")
             continue
+        text = text.strip()  # as `parse_header` does: `envfile.set_value` refuses an end space
         if ";" in text or not _text(text.encode("utf-8", "replace")):
             notes.append(f"left out {name}: value is not header text")
             continue
@@ -323,7 +341,7 @@ def read_chrome(
         best[name] = (rank, Cookie(name, text, host_key, path, created))
     cookies = [entry[1] for entry in best.values()]
     cookies.sort(key=lambda cookie: (-len(cookie.path), cookie.created, cookie.name))
-    if not any(cookie.name == TICKET for cookie in cookies):
+    if not any(cookie.name == TICKET and cookie.value for cookie in cookies):
         raise SessionProblem("no_chrome_login", "Chrome holds no usable TCGplayer sign-in.")
     return cookies, notes
 

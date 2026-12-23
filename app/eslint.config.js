@@ -268,8 +268,9 @@ const SCREEN_KEY_RULES = [
 ]
 
 /* The files whose `keydown` listener is a layer's own key, not a screen's: the Runs composer's
- * preview arrows. The kit, which holds the one hook and the layers' keys, is exempt as a folder. */
-const LAYER_KEY_FILES = ['src/RunsComposer.tsx']
+ * preview arrows, and the Escape that closes an open reason on Slabs, added at load so it runs ahead
+ * of every layer. The kit, which holds the one hook and the layers' keys, is exempt as a folder. */
+const LAYER_KEY_FILES = ['src/RunsComposer.tsx', 'src/Slabs.tsx']
 
 export default tseslint.config(
   {
