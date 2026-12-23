@@ -69,11 +69,15 @@ def _simulate(card: Card, plan: "ib.CardPlan") -> Card:
     """The card exactly as `./banchi cards identity --write` would leave it — §7.3's own
     per-class rules, applied in memory. Never touches the input `card`."""
     simulated = copy.deepcopy(card)
-    simulated.read_name = plan.read_name
-    simulated.read_number = plan.read_number
-    simulated.read_printed_total = plan.read_printed_total
-    if ib.derives(plan.cls):
-        row = plan.classification.row
+    if not ib.has_stored_read(card):
+        simulated.read_name = plan.read_name
+        simulated.read_number = plan.read_number
+        simulated.read_printed_total = plan.read_printed_total
+    row = plan.classification.row
+    bound = card.identity_source == IDENTITY_SKU
+    if plan.cls == ib.SETTLED or ib.derives(plan.cls):
+        if bound and not ib.drifted(card, row):
+            return simulated
         simulated.sku = plan.sku
         simulated.name = plan.classification.new_name
         simulated.number = plan.classification.new_number
@@ -81,9 +85,10 @@ def _simulate(card: Card, plan: "ib.CardPlan") -> Card:
         simulated.rarity = row.rarity
         simulated.set_name = row.set_name
         simulated.condition = row.condition
-        simulated.bound_by = "migration"
         simulated.identity_source = IDENTITY_SKU
-        simulated.bound_at = "SIMULATED"  # excluded from every diff below, on purpose
+        if not bound:
+            simulated.bound_by = "migration"
+            simulated.bound_at = "SIMULATED"  # excluded from every diff below, on purpose
     elif ib.held(plan.cls):
         simulated.identity_source = IDENTITY_READ
     return simulated
