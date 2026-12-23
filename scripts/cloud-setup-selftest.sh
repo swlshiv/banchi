@@ -121,6 +121,24 @@ check "the app step settles" npm_settled
 check "app packages are installed again" called npm 2
 check "and the new lockfile is recorded" receipt_matches
 
+echo "a clone on the session's own branch, with an older main on origin"
+# The shape a cloud session starts in. The sync moves a primary checkout to main, and main here
+# has no cloud setup at all, so a setup that runs after the sync installs nothing.
+fresh_clone branch
+git -C "$clone" switch -q -c older
+printf '#!/usr/bin/env bash\nexit 0\n' > "$clone/scripts/worktree-guard.sh"
+cp "$clone/scripts/worktree-guard.sh" "$clone/scripts/worktree-provision.sh"
+git -C "$clone" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam older
+git -C "$clone" switch -q -c claude/session main
+git -C "$clone" branch -qf main older
+git -C "$clone" update-ref refs/remotes/origin/main older
+start_session cloud
+check "the app install finishes" npm_settled
+check "the clone stays on the session's branch" is "$(git -C "$clone" rev-parse --abbrev-ref HEAD)" claude/session
+check "Python packages are installed" test -x "$clone/.venv/bin/python"
+check "app packages are installed" test -f "$clone/app/node_modules/left-pad.js"
+check "git hooks are armed" armed
+
 echo "downloads fail"
 fresh_clone broken
 export STUB_FAILS=1

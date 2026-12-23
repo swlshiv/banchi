@@ -88,6 +88,30 @@ if [ -f scripts/launch-config.py ] && [ -f server/ports.py ]; then
   python3 scripts/launch-config.py --if-needed --quiet 2>/dev/null || true
 fi
 
+# A CLOUD SESSION'S CLONE, WHICH STARTS AS BARE AS A WORKTREE. Its `.git` is a directory, so the
+# worktree steps below never reach it. `CLAUDE_CODE_REMOTE` is Claude Code's own mark for one. The
+# owner's main checkout has no mark, so nothing here runs there.
+#
+# IT RUNS AND EXITS ABOVE THE SYNC BELOW. That sync can switch this clone to main while bash is
+# still reading this file, and then the older scripts on main would do the setup.
+#
+# The git hooks are armed on every start, because the armed copy does not follow an edit and the
+# copy is instant. The app install runs in the background (D257), so it starts before the venv.
+if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -d .git ]; then
+  make hooks >/dev/null 2>&1 \
+    || echo "worktree-guard: \`make hooks\` failed, so no git hook guards a commit here. Run it by hand to see why."
+  bash scripts/worktree-provision.sh --prefix "worktree-guard: " --app-only "$(pwd)"
+  if [ ! -x .venv/bin/python ]; then
+    echo "worktree-guard: building .venv (once for this clone)…"
+    if make venv >/dev/null 2>&1; then
+      echo "worktree-guard: .venv ready."
+    else
+      echo "worktree-guard: \`make venv\` failed. Run it by hand to see why."
+    fi
+  fi
+  exit 0
+fi
+
 # A linked worktree's `.git` is a FILE holding `gitdir: ...`; a normal clone's is a
 # directory. That one fact is the whole detection, and it needs no subprocess.
 # THE MAIN CHECKOUT PARKED ON A MERGED BRANCH, WHICH IS THE OTHER WAY A TREE GOES STALE.
@@ -172,27 +196,6 @@ if [ -d .git ] && git rev-parse --verify --quiet main >/dev/null 2>&1; then
     echo "                The self-sync runs ahead of this report and prints its own reason"
     echo "                when it declines; BANCHI_SYNC=off stops it running at all."
   fi
-fi
-
-# A CLOUD SESSION'S CLONE, WHICH STARTS AS BARE AS A WORKTREE. Its `.git` is a directory, so the
-# worktree steps below never reach it. `CLAUDE_CODE_REMOTE` is Claude Code's own mark for one. The
-# owner's main checkout has no mark, so nothing here runs there.
-#
-# The git hooks are armed on every start, because the armed copy does not follow an edit and the
-# copy is instant. The app install runs in the background (D257), so it starts before the venv.
-if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -d .git ]; then
-  make hooks >/dev/null 2>&1 \
-    || echo "worktree-guard: \`make hooks\` failed, so no git hook guards a commit here. Run it by hand to see why."
-  bash scripts/worktree-provision.sh --prefix "worktree-guard: " --app-only "$(pwd)"
-  if [ ! -x .venv/bin/python ]; then
-    echo "worktree-guard: building .venv (once for this clone)…"
-    if make venv >/dev/null 2>&1; then
-      echo "worktree-guard: .venv ready."
-    else
-      echo "worktree-guard: \`make venv\` failed. Run it by hand to see why."
-    fi
-  fi
-  exit 0
 fi
 
 [ -f .git ] || exit 0

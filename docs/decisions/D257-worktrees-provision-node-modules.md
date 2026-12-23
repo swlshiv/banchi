@@ -122,7 +122,8 @@ it — measured in this entry's own proof run.
 **A CLOUD SESSION'S CLONE IS SET UP TOO.** The owner ruled it. That clone starts as bare as a
 worktree, but its `.git` is a directory, so the worktree steps never reached it.
 `CLAUDE_CODE_REMOTE=true` marks it. There, `scripts/worktree-guard.sh` runs `make hooks`, then this
-script with `--app-only`, then `make venv` when `.venv` is absent. `--app-only` runs the slow path
+script with `--app-only`, then `make venv` when `.venv` is absent. That block runs and
+exits above the primary checkout's sync, which can switch the clone to an older main mid-run. `--app-only` runs the slow path
 alone. It has no main tree to clone from, and it skips the copy steps and the `rm -rf` that
 SELF-INVOCATION guards. The owner's main checkout has no mark, so it installs and arms nothing
 there. `scripts/cloud-setup-selftest.sh` proves both halves.
