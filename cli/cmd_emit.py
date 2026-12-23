@@ -715,6 +715,19 @@ def _named_prices(path) -> tuple:
         raise PriceRefused(f"the named prices could not be read: {exc}") from None
 
 
+def _priced_corpus(args) -> "corpus.Corpus":
+    """The corpus this press prices its runs from. Each kept suggestion the press names is its card's
+    price (D273), in memory only: nothing here writes it, and the send saves it once it is live. A held
+    card keeps its hold."""
+    book = corpus.Corpus.read()
+    if getattr(args, "reprice_live", None):
+        named, _told, kept = _named_prices(args.reprice_live)
+        for sku in kept:
+            if not (sku in book.answers and book.answers[sku].is_hold):
+                book.answers[sku] = corpus.Answer(value=named[sku][0])
+    return book
+
+
 def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, left_out=None):
     """`(changes, left, moves)`: the price-only rows this press writes, the named prices it
     leaves out, and the live copies its listing rows move, or empties when it asked for none
@@ -1534,7 +1547,10 @@ def run(args, say) -> int:
     # drawer. A legacy run file is not read as a fallback — `_legacy_refusal` refused on it
     # above, before anything was read — it is folded in once by `banchi prices adopt`.
     try:
-        book = corpus.Corpus.read()
+        book = _priced_corpus(args)
+    except PriceRefused as refusal:
+        say(f"REFUSING to write: {refusal}. Nothing was written.")
+        return 1
     except (
         decisions.MalformedDecisions,
         pricing.UnknownRule,
@@ -2376,7 +2392,11 @@ def _run_merged(args, say) -> int:
     """
     # BEFORE ANY RUN IS RESOLVED, which is what makes it the plan's basis (`_listing_basis`).
     basis = _listing_basis()
-    book = corpus.Corpus.read()
+    try:
+        book = _priced_corpus(args)
+    except PriceRefused as refusal:
+        say(f"REFUSING to write: {refusal}. Nothing was written.")
+        return 1
     # OLDEST FIRST, WHICH DECIDES WHICH COPIES GO. Run names are date-prefixed, so this is
     # chronological; `merge.plan` slices the cap off the front of the union, so the copies that
     # reach the file are the ones that have been waiting longest.

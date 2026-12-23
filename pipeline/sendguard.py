@@ -309,7 +309,7 @@ def price_changes(
     Per named SKU:
 
       - this press adds a copy of it (`adding`): LEFT (`adds_copies`). Its listing row
-        already carries the price;
+        already carries the price. A kept suggestion there is not named: it went;
       - this press does not price it at all: REFUSED (`not_in_send`);
       - the saved price is not the button's: REFUSED (`not_saved`);
       - under the store's floor (`policy.threshold`): REFUSED (`below_floor`), the mark-down
@@ -342,7 +342,8 @@ def price_changes(
         typed = tcgcsv.format_price(typed)
         shown = None if shown in (None, "") else tcgcsv.format_price(shown)
         if sku in adding:
-            left.append(PriceNote(sku, "", LEFT_ADDS_COPIES, price=typed))
+            if sku not in kept_skus:
+                left.append(PriceNote(sku, "", LEFT_ADDS_COPIES, price=typed))
             continue
         if sku not in candidates:
             refused.append(PriceNote(sku, "", REFUSED_NOT_IN_SEND, price=typed))

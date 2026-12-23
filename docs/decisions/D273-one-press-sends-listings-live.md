@@ -112,8 +112,10 @@ deleted to lower a price, and the quantity is not a variable.
   that opens under the button: each listed card's suggested or typed price, and each live copy that moves.
 - **A live listing's suggestion sits on its card's one row.** A card with a run row and nothing left to
   add keeps that row, and takes the listing's group, price now, suggestion and tick. A card with copies to
-  add, whose own price would move nothing, takes the suggestion with a tick too. A suggestion the owner
-  keeps is saved as the card's price before the send, so the new copies and the live copies carry it.
+  add, whose own price would move nothing, takes the suggestion with a tick too. A kept suggestion goes to
+  the server as a suggestion, so every check on one runs on it, and the new copies and the live copies
+  carry it. A card the checks leave out keeps its new copies back too. The server saves it as the card's
+  price only after the send is published. A press that is refused or fails, and a download, save nothing.
 - **The live price the screen shows (round 7).** The worklist reads what TCGplayer holds off
   the newest live export on disk. Every send and every check writes one. A price change and a
   move are named against it. A refusal carries each refused row as data, so the card says

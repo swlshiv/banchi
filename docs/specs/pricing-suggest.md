@@ -50,7 +50,9 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   (`sendguard.SUGGESTION_DRIFT_FRACTION`, `SUGGESTION_DRIFT_DOLLARS`) it goes at the fresh price and the answer
   names it under `moved`. A suggestion that changed further, or is gone, stays out and the answer names it under
   `left_out`; the rest still go. A press left with nothing else refuses `suggestion_changed`. A kept suggestion
-  in a game no run of the send files goes as a price-only row of its own game.
+  in a game no run of the send files goes as a price-only row of its own game. A kept suggestion on a card with
+  new copies is judged the same way, and a card left out keeps its new copies back. Once the send is published,
+  the price that went is saved as the card's price (D273).
 - **A tick on a suggestion is kept** (the owner asked that ticks save, so he never re-ticks). `POST /pricing/ticks`
   keeps `{sku: {price, on}}` in `inventory/pricing-ticks.json`, beside `prices.json` and not in it, so a tick moves no
   corpus revision. `price` is the suggested price the press was made against, and an untick is kept too. A kept tick
@@ -58,8 +60,8 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   applies to a drawn price), and `GET /pipeline/pricing` says so per row as `ticked`; past it the row reads as
   not yet ticked, in its group's own start. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
-  stored" for a live listing, a code comment and no decision record. It stays true of typed prices on listings,
-  so D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
+  stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
+  that no run holds. One typed on a card a run holds is saved with that card. So D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
   lapses by price drift and never by a clock. Not covered: the tick on a new copy under Needs you, which has no
   suggested price to hold it against and is still held for the visit.
 - A suggestion may raise a price, up to the cap. The owner reopened D107 (a typed price goes

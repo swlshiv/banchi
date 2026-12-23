@@ -1150,7 +1150,7 @@ export function SendCard({
   listed = [],
   liveMoves = [],
   cards,
-  onBeforePress,
+  carried = [],
   settled,
   saveFailed,
   saveUnconfirmed,
@@ -1179,8 +1179,8 @@ export function SendCard({
   readonly liveMoves?: readonly LiveMove[]
   /** The names and sets the list of changed prices draws. */
   readonly cards: PriceCards
-  /** Runs as a press of the whole list begins, before it waits for the save: what it writes is sent. */
-  readonly onBeforePress?: () => void
+  /** Kept suggestions on cards whose new copies go in this press. They travel with it and are counted nowhere. */
+  readonly carried?: readonly PriceChange[]
   /** True when every price typed on the screen is saved. A press waits for it. */
   readonly settled: boolean
   /** True when the last save failed. A press refuses rather than sending old prices. */
@@ -1285,7 +1285,7 @@ export function SendCard({
           onSent()
           return
         }
-        const prices = [...priceChanges, ...listed].map((change) =>
+        const prices = [...priceChanges, ...listed, ...carried].map((change) =>
           change.sku in confirmed.was ? { ...change, was: confirmed.was[change.sku] ?? null } : change,
         )
         const moves = [
@@ -1319,10 +1319,9 @@ export function SendCard({
         void refreshLive()
       }
     })()
-  }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, liveMoves, confirmed, onSent])
+  }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, onSent])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
-    if (rows === null) onBeforePress?.()
     setOnly(rows)
     setIntent(next)
     setFailure(null)
@@ -1439,14 +1438,13 @@ export function SendCard({
                 <MovesPhrase moves={liveMoves} />
               </>
             )
+          : priceChanges.length + listed.length > 0
+            ? /* A PRICE CHANGE IS NO COPY, so the two are counted apart. */
+              `Send ${pressCarries(skus, copies ?? 0, priceChanges.length + listed.length)}${units !== undefined || listed.length > 0 ? ' to TCGplayer' : ''}`
           : units !== undefined
             ? units > 0
               ? `Send ${count(units, 'copy', 'copies')} to TCGplayer`
               : 'Send to TCGplayer'
-          : listed.length > 0
-            ? `Send ${pressCarries(skus, copies ?? 0, priceChanges.length + listed.length)} to TCGplayer`
-            : priceChanges.length > 0
-            ? `Send ${pressCarries(skus, copies ?? 0, priceChanges.length)}`
             : copies !== null && copies > 0
               ? `Send ${pressCarries(skus, copies, 0)} to TCGplayer`
               : 'Send to TCGplayer'
