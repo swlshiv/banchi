@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# SessionStart hook. Provisions a git worktree's untracked state before any work starts.
+# SessionStart hook. Provisions a git worktree's untracked state before any work starts, and a
+# cloud session's clone the same way (its own block, below).
 #
 # THE PROBLEM IT EXISTS FOR, measured 2026-08-29. A worktree gets the TRACKED files and
 # nothing else, and four things `make check` needs are gitignored by deliberate decision:
@@ -85,6 +86,32 @@ cd "$(dirname "$0")/.." 2>/dev/null || exit 0
 # ever succeeds, and `scripts/launch-config.py` is stdlib-only for exactly that reason.
 if [ -f scripts/launch-config.py ] && [ -f server/ports.py ]; then
   python3 scripts/launch-config.py --if-needed --quiet 2>/dev/null || true
+fi
+
+# A CLOUD SESSION'S CLONE, WHICH STARTS AS BARE AS A WORKTREE. Its `.git` is a directory, so the
+# worktree steps below never reach it. `CLAUDE_CODE_REMOTE` is Claude Code's own mark for one. The
+# owner's main checkout has no mark, so nothing here runs there.
+#
+# IT RUNS AND EXITS ABOVE THE SYNC BELOW. That sync can switch this clone to main while bash is
+# still reading this file, and then the older scripts on main would do the setup.
+#
+# The git hooks are armed on every start, because the armed copy does not follow an edit and the
+# copy is instant. The app install runs in the background (D257), so it starts before the venv.
+if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -d .git ]; then
+  make hooks >/dev/null 2>&1 \
+    || echo "worktree-guard: \`make hooks\` failed, so no git hook guards a commit here. Run it by hand to see why."
+  bash scripts/worktree-provision.sh --prefix "worktree-guard: " --app-only "$(pwd)"
+  # The stamp, not the interpreter: `make venv` writes it last, so a download that failed or a
+  # changed requirements.txt is tried again on the next start.
+  if [ ! -e .venv/.deps-stamp ] || [ requirements.txt -nt .venv/.deps-stamp ]; then
+    echo "worktree-guard: installing Python packages into .venv…"
+    if make venv >/dev/null 2>&1; then
+      echo "worktree-guard: .venv ready."
+    else
+      echo "worktree-guard: \`make venv\` failed. Run it by hand to see why."
+    fi
+  fi
+  exit 0
 fi
 
 # A linked worktree's `.git` is a FILE holding `gitdir: ...`; a normal clone's is a

@@ -21,18 +21,23 @@
 # own voice — scripts/worktree-guard.sh's lines all read "worktree-guard: ...", `make
 # worktree-setup`'s do not — without duplicating the eleven messages themselves.
 
+# --app-only does the app/node_modules step alone, by a real install, in THIS checkout. It is for a
+# cloud session's clone, which is its own main tree: there is nothing to copy or clone from.
+
 set -uo pipefail
 
 prefix=""
 foreground=0
+app_only=0
 while [ $# -gt 1 ]; do
   case "$1" in
     --prefix) prefix="${2:-}"; shift 2 ;;
     --foreground) foreground=1; shift ;;
+    --app-only) app_only=1; shift ;;
     *) break ;;
   esac
 done
-main="${1:?usage: worktree-provision.sh [--prefix TEXT] [--foreground] <main-worktree-path>}"
+main="${1:?usage: worktree-provision.sh [--prefix TEXT] [--foreground] [--app-only] <main-worktree-path>}"
 
 say() { printf '%s%s\n' "$prefix" "$1"; }
 
@@ -69,7 +74,8 @@ if [ -n "$common_dir" ]; then
   case "$common_dir" in /*) ;; *) common_dir="$(cd "$common_dir" 2>/dev/null && pwd -P)" ;; esac
   [ -n "$common_dir" ] && own_main_real="$(dirname "$common_dir")"
 fi
-if [ -n "$here_real" ] && { [ "$here_real" = "$main_real" ] || [ "$here_real" = "$own_main_real" ]; }; then
+# `--app-only` is exempt: it skips every copy-from-main step, the `rm -rf` one included.
+if [ "$app_only" = 0 ] && [ -n "$here_real" ] && { [ "$here_real" = "$main_real" ] || [ "$here_real" = "$own_main_real" ]; }; then
   say "refusing: this checkout IS the main working tree — there is nothing to provision INTO."
   say "  \`make worktree-setup\` and the SessionStart hook already refuse before calling this"
   say "  script; a hand run of it should refuse too, rather than clone or delete the real"
@@ -81,7 +87,7 @@ fi
 # nothing to replay and refuses rather than spending real money on a submission nobody
 # asked for. Skipped if this worktree already has one: a person or an earlier session may
 # have banked a fresher run here, and provisioning must never clobber it silently.
-if [ ! -d harness/.cache ]; then
+if [ "$app_only" = 0 ] && [ ! -d harness/.cache ]; then
   if [ -d "$main/harness/.cache" ]; then
     if mkdir -p harness/.cache 2>/dev/null && cp -R "$main/harness/.cache/." harness/.cache/ 2>/dev/null; then
       say "copied harness/.cache from the main working tree (T1 can replay)."
@@ -99,7 +105,7 @@ fi
 # because re-deriving that precedence in shell is exactly how this drifted out of sync the
 # first time the mirror moved (D47): the old inline copy in each caller kept a hardcoded
 # path after the real answer changed, and neither one said so.
-if [ ! -e harness/images ]; then
+if [ "$app_only" = 0 ] && [ ! -e harness/images ]; then
   mirror="$(cd "$main" 2>/dev/null && python3 -c 'import sys; sys.path.insert(0, "."); from harness.eval import fixtures; print(fixtures.IMAGES_DIR)' 2>/dev/null)"
   [ -n "$mirror" ] || mirror="$main/harness/images"
   if [ ! -d "$mirror" ]; then
@@ -185,7 +191,7 @@ if [ "$npm_owed" = "owed" ]; then
   # write, so the ~200 MB tree costs under a second and almost no disk (measured on this
   # Mac). node_modules/.bin holds RELATIVE symlinks (`../pkg/bin.js`), confirmed on this
   # tree, so a clone at a new path still resolves — nothing here points back at main.
-  if [ -f app/package-lock.json ] && [ -d "$main/app/node_modules" ] \
+  if [ "$app_only" = 0 ] && [ -f app/package-lock.json ] && [ -d "$main/app/node_modules" ] \
      && [ -f "$main/app/package-lock.json" ] \
      && cmp -s app/package-lock.json "$main/app/package-lock.json" 2>/dev/null \
      && [ "$(main_install_current "$main")" = "current" ]; then
@@ -325,7 +331,10 @@ PY
           rm -rf "$npm_lock_dir"
         elif command -v npm >/dev/null 2>&1; then
           launch_npm_ci
-          say "app/ dependencies are missing or stale (no trustworthy install to clone from $main) — running \`npm --prefix app ci\` in the BACKGROUND (~80 MB, network). Log: $npm_log. lint, typecheck and design-check will fail until it finishes; re-run \`make worktree-setup\` or check the log."
+          why=" (no trustworthy install to clone from $main)"
+          next="; re-run \`make worktree-setup\` or check the log"
+          [ "$app_only" = 1 ] && { why=""; next=""; }
+          say "app/ dependencies are missing or stale$why — running \`npm --prefix app ci\` in the BACKGROUND (~80 MB, network). Log: $npm_log. lint, typecheck and design-check will fail until it finishes$next."
         else
           rmdir "$npm_lock_dir" 2>/dev/null
           say "app/ dependencies are absent and npm is not on PATH."

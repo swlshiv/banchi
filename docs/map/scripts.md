@@ -327,6 +327,8 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D16`, `D18`
 - `scripts/views.txt` — The manifest `make screenshot` walks: one `<name> <url> <selectors>` line per view worth looking at.
   - Decisions: `D5`, `D13`, `D24`, `D31`, `D39`, `D43`, `D86`, `D63`, `D69`, `D227`
+- `scripts/cloud-setup-selftest.sh` — `make cloud-setup-selftest`: runs worktree-guard.sh in throwaway clones with stubbed downloads, and proves that it sets up a cloud session's clone and leaves the owner's main checkout alone.
+  - Decisions: `D18`, `D257`
 - `scripts/worktree-create-selftest.sh` — `make worktree-create-selftest`: runs worktree-create.sh for four names at once, five rounds, in a throwaway repo with an origin.
   - Decisions: `D18`
 - `scripts/worktree-create.sh` — The WorktreeCreate hook. Makes every Claude Code worktree with a plain `git worktree add` at `.claude/worktrees/<name>` on `worktree-<name>`, cut from a fresh origin/main with --no-track (no shared .git/config write, so parallel Agents do not race on its lock; the branch has no upstream), so githooks/post-checkout provisions it.

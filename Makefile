@@ -179,7 +179,8 @@ worktree-provision-selftest:
 # which is the only way an opsec rule can fail badly: nothing is printed, nothing exits 1, and
 # the commit that leaks a live code looks exactly like every commit before it.
 #
-# This is the one setup step that cannot itself be committed, so it cannot be made automatic —
+# This is the one setup step that cannot itself be committed. In a cloud session
+# `scripts/worktree-guard.sh` runs it at start. On the owner's Mac a person runs it, and
 # `make status` reports the unarmed state instead, which is why that target grew a Git hooks
 # line. Idempotent: running it on an armed clone is free.
 #
@@ -1430,6 +1431,16 @@ worktree-create-selftest:
 		bash scripts/worktree-create-selftest.sh; \
 	else \
 		echo "worktree-create-selftest: SKIPPED — nothing in this branch reaches scripts/worktree-create.sh. BANCHI_GUARD_SCOPE=all runs it anyway."; \
+	fi
+
+# worktree-guard.sh sets up a cloud session's clone, and installs nothing in the owner's main checkout.
+.PHONY: cloud-setup-selftest
+cloud-setup-selftest:
+	@python3 scripts/guard-scope.py classify --target cloud-setup-selftest --base origin/main; rc=$$?; \
+	if [ $$rc -ne $(SKIP_CODE) ]; then \
+		bash scripts/cloud-setup-selftest.sh; \
+	else \
+		echo "cloud-setup-selftest: SKIPPED — nothing in this branch reaches scripts/worktree-guard.sh. BANCHI_GUARD_SCOPE=all runs it anyway."; \
 	fi
 
 # session-teardown.sh deletes a merged worktree branch (no upstream to compare with) and keeps an unmerged one.
