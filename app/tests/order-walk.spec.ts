@@ -1280,7 +1280,7 @@ test('a shipped order that still owes copies is never added to "to pick": its pa
   await expect(figures.locator('.bn-stat-label'), 'no "to pick" and no "not in boxes" figure').toHaveText(['sold'])
   const rows = page.locator('.orders-walk-press')
   await expect(rows, 'control: a row at each stop').toHaveCount(2)
-  for (const at of [0, 1]) await expect.soft(rows.nth(at), `row ${at + 1} says its pick is on a shipped order`).toContainText(/shipped/i, { timeout: 2000 })
+  for (const at of [0, 1]) await expect.soft(rows.nth(at), `row ${at + 1} says its pick is on a shipped order`).toContainText(/shipped/i, { useInnerText: true, timeout: 2000 })
 })
 
 /* The walk's tools, Fold among them, are drawn only where the page is wide: narrower, an absent Fold proves nothing. */
@@ -3101,7 +3101,7 @@ test('a walk row says how many of its picks are for an order that already shippe
   await expect(row, 'control: one row for the two orders').toHaveCount(1)
   await expect(row, 'control: both picks are on the row').toContainText('2 of 2')
 
-  await expect(row, 'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED)
+  await expect(row, 'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED, { useInnerText: true })
 })
 
 test('control: a walk row over open orders alone says nothing about shipped orders', async ({ page }) => {
@@ -3109,7 +3109,7 @@ test('control: a walk row over open orders alone says nothing about shipped orde
   const row = page.locator('.orders-walk-press')
   await expect(row).toContainText('2 of 2')
 
-  await expect(row).not.toContainText(/shipped/i)
+  await expect(row).not.toContainText(/shipped/i, { useInnerText: true })
 })
 
 test('a buyer\u2019s only unsold row for a finished short order says no "next" place beside 0 to pick', async ({ page }) => {
