@@ -6707,7 +6707,7 @@ export function CaptureScreen() {
               tone="primary"
               title="Clear the setup?"
               confirmLabel="Clear"
-              /* Enter confirms the clear (owner, 2026-09-28; Esc is the sheet's own). */
+              /* Enter confirms the clear; Escape is the sheet's own. */
               enterConfirms
               onClose={() => setClearOpen(false)}
               onConfirm={() => {
