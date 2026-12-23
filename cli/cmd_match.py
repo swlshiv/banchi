@@ -431,6 +431,23 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
     return accepted
 
 
+def _a_cards_own_data(exc: BaseException) -> bool:
+    """True when a failure met while a chunk's answers are put on its cards belongs to one card's data
+    (a claim its game does not have, a record that will not join). A failure of the store, the disk or
+    a file every card shares is nobody's card."""
+    from cli import runs
+    from pipeline import corpus, decisions, tcgcsv
+
+    if isinstance(exc, (sqlite3.Error, OSError, store_files.StoreError, runs.RunError, decisions.MalformedDecisions,
+                        tcgcsv.MalformedCsv, UnicodeError, json.JSONDecodeError, MemoryError)):
+        return False
+    try:
+        corpus.Corpus.read()  # a price file with a bad value raises as bad card data does
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
 def sweep_worker(say) -> int:
     """The background reader's worker (`identify/sweep.py` starts it): read the queue, then exit.
 
@@ -461,6 +478,7 @@ def sweep_worker(say) -> int:
     session = _Session()
     left_here: set = set()  # `(key, capture id)` banked by this worker: not read twice by it
     reading = False  # True only while the photographs are read: a failure then is a card's own
+    chunk: dict = {}  # the chunk in hand, until it is done: the only cards a failure can be pinned on
     try:
         with match.Index() as index:
             sweep.set_blocked(None)
@@ -475,7 +493,8 @@ def sweep_worker(say) -> int:
                 if not waiting:
                     break
                 inventory = store.read().inventory
-                sweep.mark_inflight(dict(waiting))
+                chunk = dict(waiting)
+                sweep.mark_inflight(chunk)
                 reading = True
                 requests, meta = [], {}
                 noted: Dict[str, str] = {}
@@ -493,7 +512,7 @@ def sweep_worker(say) -> int:
                     ))
                     meta[key] = (card, capture_id, photos.sha256_of(path), path)
                 results = match.read(requests, index) if requests else []
-                # The photographs are read: a kill or a fault from here on is not theirs.
+                # The photographs are read: a kill from here on blames nobody.
                 reading = False
                 sweep.clear_inflight()
                 before = dict(noted)
@@ -517,6 +536,7 @@ def sweep_worker(say) -> int:
                 left_here.update((k, meta[k][1]) for k in banked)
                 sweep.reset_chunk()
                 sweep.set_fault(None)
+                chunk = {}
                 tried += len(noted)
     except ImportError as exc:
         # A MISSING RUNTIME is "not ready", not a crash: the watcher waits 300 s and says why.
@@ -526,11 +546,16 @@ def sweep_worker(say) -> int:
         return sweep.EXIT_NOT_READY
     except Exception as exc:  # noqa: BLE001
         say(f"sweep           stopped by {type(exc).__name__}: {exc}")
-        if reading and not isinstance(exc, sqlite3.Error):  # a locked or damaged index is not a card's fault
-            # THE CHUNK HALVES (a lone card is set aside), so one bad photograph cannot take the next worker down.
+        if reading:
+            a_card = not isinstance(exc, sqlite3.Error)  # a locked or damaged index is not a card's fault
+        else:
+            a_card = bool(chunk) and _a_cards_own_data(exc)
+        if a_card:
+            # THE CHUNK HALVES (a lone card is set aside), so one bad card cannot hold the queue behind it.
+            sweep.mark_inflight(chunk)  # cleared once the photographs were read
             sweep.settle_inflight(crashed=True)
         else:
-            sweep.clear_inflight()  # nobody's photograph: the cards stay queued, and the screen names the fault
+            sweep.clear_inflight()  # nobody's card: the cards stay queued, and the screen names the fault
             sweep.set_fault(store_files.plain_cause(exc))
         return 1
     say(f"sweep           {accepted} matched, {tried} left for a press")

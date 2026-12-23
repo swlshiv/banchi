@@ -28,10 +28,11 @@ at the next one. The measuring script uses it for its other arms.
 
 IT CANNOT CRASH-LOOP. A worker that exits non-zero is waited out for longer each time (30 s doubling
 to 30 minutes) and its stderr goes to `.serve/match-sweep.log`. The cards it was reading stay queued
-(a crash never moves a card to the paid pile). The next chunk is half the size. Only a failure met
-while the photographs are read is the card's: any other (the store, the disk) is named for the screen
-(`set_fault`) and retried. A card that crashes a chunk of one is SET ASIDE: out of the free queue, never tried, never paid, and counted in
-`.serve/match-sweep` state as `aside` until it is re-shot or the model changes.
+(a crash never moves a card to the paid pile). The next chunk is half the size. A card's own failures
+are one met while its photograph is read, and one in its own data as its answer is put on it. Any
+other (the store, the disk, a shared file) is named for the screen (`set_fault`) and retried. A card
+that crashes a chunk of one is SET ASIDE: out of the free queue, never tried, never paid, and counted
+in `.serve/match-sweep` state as `aside` until it is re-shot or the model changes.
 
 ONE WATCHER, BY ONE LOCK. The watcher holds an `flock` on `inventory/match-sweep.lock` for its whole
 life. A held lock is the only thing that reads as running: a pid is reused and a lock is not. The
