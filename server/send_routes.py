@@ -3245,18 +3245,17 @@ def _markdown_records(words: Optional[Dict[str, str]] = None) -> List[Tuple[str,
     publish, which wrote no receipt saying so (the round-2 review, F2).
 
     `words`, when passed, is filled for the screen: `sending`, `unknown`, `live` or `not_live` by
-    stamp. A stamp absent from it sent nothing. Every open one is named; a settled one only while
-    it is among the newest `SENDS_SHOWN` mark-downs.
+    stamp, for every mark-down that has a word. A stamp absent from it sent nothing.
     """
     out: List[Tuple[str, Optional[datetime]]] = []
     seen = set()
-    for place, stamp in enumerate(pipeline_routes._stamps()):
+    for stamp in pipeline_routes._stamps():
         record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / stamp)
         if _markdown_unknown(record):
             out.append((stamp, store_clock.parse((record or {}).get("check_after"))))
             seen.add(stamp)
         word = _markdown_word(record or {})
-        if words is not None and word is not None and (word == "unknown" or place < SENDS_SHOWN):
+        if words is not None and word is not None:
             words[stamp] = word
     for claim in Store().read().send_claims.live(strict=False):
         if claim.kind != sendclaims.KIND_MARKDOWN or not claim.stamp.startswith(MARKDOWN_CLAIM):
