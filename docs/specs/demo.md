@@ -390,7 +390,7 @@ address-shaped field in the bundle, and the export's `Address1`, `Address2`, `Ci
 `PostalCode`, must be blank. The failure never prints a refused value. The workflow does not
 repeat it.
 
-**The mirror refreshes on demand and merges itself. The weekly job is on hold.** Any session may
+**The mirror refreshes on demand. Only the weekly script merges its own PR. The weekly job is on hold.** Any session may
 publish a refreshed mirror with no ask (D295; D042). A refresh on demand runs
 `make demo-mirror SOURCE=<checkout>`. `make demo-mirror-agent` installs a
 launchd job on the owner's Mac (main tree only) that fires once a week, on Sunday at 04:30. `scripts/demo-mirror-daily.py` cuts a throwaway worktree from
