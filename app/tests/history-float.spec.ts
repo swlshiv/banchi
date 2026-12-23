@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
-import { productHistory } from './routeFixtures'
+import { marketVertices, priceScale, productHistory } from './routeFixtures'
 import { markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { afterPaint, settleMotion } from './motionSettled'
 import { scanMoneyFace } from './moneyFace'
@@ -42,6 +42,9 @@ import type { AskingPosting, LiveListing, ProductHistoryPayload } from '../src/t
  */
 
 sealEveryTest({ store: true })
+
+/* The day these cases run on: their fixtures sit inside the card's 90 days of it. */
+const ON = new Date('2026-09-05T18:00:00Z')
 
 const GALLERY = '/#/gallery'
 const CARD = '[data-history-float]'
@@ -174,6 +177,7 @@ function payloadAfterSend(): ProductHistoryPayload {
 for (const size of SIZES) {
   test.describe(`at ${size.width} wide`, () => {
     test.beforeEach(async ({ page }) => {
+      await page.clock.setFixedTime(ON)
       await setViewport(page, size)
       await watchShifts(page)
       await page.route(HISTORY, (route) =>
@@ -763,6 +767,7 @@ test.describe('#/pricing card reads', () => {
     new URL(url).searchParams.get('sku') ?? /\/products\/([^/]+)\/history$/.exec(new URL(url).pathname)?.[1] ?? ''
 
   test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(ON)
     reads = { history: [], facts: [], orders: 0 }
     await setViewport(page, SIZES[0])
     await seedPopulatedPricing(page, 8)
@@ -971,4 +976,63 @@ test.describe('#/pricing card reads', () => {
       await reopenedAfterSend(page)
     })
   })
+})
+
+/* The card's Market figure and its chart, over dates the cases state. The clock is pinned, so the
+ * 90 days never depend on the day the run happens. */
+
+/** A quarter range of one point each given day, market rising by one from $10, with a wide spread. */
+function quarterOf(days: readonly string[]): ProductHistoryPayload {
+  const points = days.map((at, i) => ({ at, market: `${10 + i}.00`, quantity: 1, low: '1.00', high: '30.00' }))
+  return {
+    ...productHistory(),
+    history_begins: days[0]!,
+    ranges: [{ range: 'quarter', width_days: 3, buckets: days.length, from: days[0]!, to: days[days.length - 1]!, latest_market: points[points.length - 1]!.market, points }],
+  }
+}
+
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string) {
+  await page.clock.setFixedTime(ON)
+  await setViewport(page, SIZES[0])
+  await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
+  await page.route(/\/pipeline\/price-facts/, (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        sku: 'GALLERY-1', name: 'Gardevoir ex', at: Date.parse(readingAt) / 1000, through: null,
+        prices: { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null }, shelf: null, days: [], facts: {},
+      }),
+    }),
+  )
+  await page.goto(GALLERY)
+  await openByFocus(page)
+  await cardLoaded(page)
+}
+
+const marketFact = (page: Page) => card(page).locator('.hfloat-facts div', { hasText: /^Market/ }).locator('dd')
+
+test('the Market figure is the reading when it is newer than the archive', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z')
+  await expect(marketFact(page)).toContainText('$2.72')
+})
+
+test('the Market figure is the archive when it is newer than the reading', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-08-01T12:00:00Z')
+  await expect(marketFact(page)).toContainText('$11.00')
+})
+
+test('"Last 90 days" draws nothing older than 90 days', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-05-01', '2026-05-20', '2026-07-01', '2026-08-01', '2026-09-01']), '2026-09-04T12:00:00Z')
+  await expect(card(page).locator('.producthistory-spread'), 'the two May buckets are outside the span').toHaveCount(3)
+  await expect(card(page).locator('.producthistory-chart')).not.toContainText('May')
+})
+
+test('the card draws the market line on the scale of its price axis', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z')
+  const chart = card(page).locator('.producthistory-chart')
+  const y = await priceScale(chart)
+  const drawn = await marketVertices(chart)
+  expect(drawn).toHaveLength(2)
+  expect(Math.abs(drawn[0]!.y - y(10)), 'the $10 point sits at $10 on the axis').toBeLessThanOrEqual(1)
+  expect(Math.abs(drawn[1]!.y - y(11)), 'the $11 point sits at $11 on the axis').toBeLessThanOrEqual(1)
 })

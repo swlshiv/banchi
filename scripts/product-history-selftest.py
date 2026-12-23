@@ -168,6 +168,80 @@ def main() -> int:
     ok(len(payload["ranges"]) == 1 and payload["ranges"][0]["range"] == "month",
        "the live Series is carried through", payload["ranges"])
 
+    # ---------------------------------------------------------------- 5. where history begins
+    print("\n-- history begins at the first bucket with a price or a sale --")
+    with Store().write() as writable:
+        for n, sku in enumerate(("888", "889"), start=4):
+            writable.inventory.cards[f"1/{n}"] = Card(
+                box=1, index=n, name="Old " + sku, number="7", set_name="Twilight Masquerade",
+                sku=sku, condition="Near Mint", game="pokemon",
+            )
+        writable.archive.upsert({
+            _key(sku, "annual", start): Bucket(
+                sku=sku, product_id=42, range="annual", width_days=14, start=start,
+                market=market, quantity=quantity, transactions=quantity, low=market, high=market, at=100,
+            )
+            for sku, start, market, quantity in (
+                ("888", "2025-09-22", None, 0),
+                ("888", "2026-01-12", "4.00", 0),   # a price with no sale
+                ("889", "2025-09-22", None, 0),
+                ("889", "2025-11-03", None, 2),     # a sale with no market price
+                ("889", "2026-01-12", "4.00", 0),
+            )
+        })
+    priced_first = pr.do_product_history("888")["history_begins"]
+    ok(priced_first == "2026-01-12", "an empty first bucket is not the start of history", priced_first)
+    sold_first = pr.do_product_history("889")["history_begins"]
+    ok(sold_first == "2025-11-03", "a bucket with a sale and no price starts history", sold_first)
+
+    empty = HistoryBucket(start=date(2025, 9, 22), market=None, quantity=0, transactions=0, low=None, high=None)
+    with Store().write() as writable:
+        writable.inventory.cards["1/6"] = Card(
+            box=1, index=6, name="Live Only", number="100", set_name="Twilight Masquerade",
+            sku="779", condition="Near Mint", game="pokemon",
+        )
+    late = Series(
+        sku="779", product_id=7, range="month", variant="Normal", condition="Near Mint",
+        language="English", total_quantity_sold=1, total_transaction_count=1, buckets=(empty, bucket),
+    )
+
+    class EmptyFirstMarket:
+        def reading_for_row(self, row):
+            return HistoryReading(sku="779", product_id=7, series={"month": late})
+
+    try:
+        pr.pricehistory.Market = lambda *a, **k: EmptyFirstMarket()
+        live_begins = pr.do_product_history("779")["history_begins"]
+    finally:
+        pr.pricehistory.Market = real_market
+    ok(live_begins == "2026-08-01", "the live path skips an empty first bucket too", live_begins)
+
+    # ---------------------------------------------------------------- 6. the price facts
+    print("\n-- price facts with no saved strip read the archive --")
+    days = ["2026-12-20", "2026-12-21", "2026-12-22"]
+    with Store().write() as writable:
+        writable.inventory.cards["1/7"] = Card(
+            box=1, index=7, name="Sold Out", number="101", set_name="Twilight Masquerade",
+            sku="890", condition="Near Mint", game="pokemon",
+        )
+        writable.archive.upsert({
+            _key("890", "month", day): Bucket(
+                sku="890", product_id=42, range="month", width_days=1, start=day,
+                market="6.50", quantity=quantity, transactions=quantity, low="6.00", high="7.00", at=100,
+            )
+            for day, quantity in zip(days, (1, 1, 4))
+        })
+    real_now = pr.master.now
+    pr.master.now = lambda: "2026-12-23T12:00:00+00:00"
+    try:
+        facts = pr.do_price_facts("890")
+    finally:
+        pr.master.now = real_now
+    newest = (facts["days"] or [[None] * 6])[-1]
+    ok(newest[0] == days[-1] and newest[1] == 4 and float(newest[5] or 0) == 6.50,
+       "a SKU that no refresh reads draws its sales from the archive", facts["days"])
+    ok(facts["through"] == days[-1], "the block says how far those sales run", facts["through"])
+
     shutil.rmtree(tmp, ignore_errors=True)
 
     print(f"\n{PASS} passed, {FAIL} failed")

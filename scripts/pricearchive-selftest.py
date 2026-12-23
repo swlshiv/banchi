@@ -386,6 +386,32 @@ def main() -> int:
            "do_pipeline_price_now answers the newest priced month bucket, and omits an unseen SKU",
            priced)
 
+    print("\n-- price-now answers the newer of the reading and the archive --")
+    with isolated_home():
+        from store.readings import Reading
+
+        day = "2026-12-18"  # the archive's bucket
+        with Store().write() as snapshot:
+            snapshot.archive.upsert({
+                _key(sku, "month", day): Bucket(
+                    sku=sku, product_id=1, range="month", width_days=1, start=day,
+                    market="129.63", quantity=1, transactions=1, low="129.63", high="129.63", at=1,
+                )
+                for sku in ("later-reading", "older-reading")
+            })
+            for sku, when in (("later-reading", "2026-12-22"), ("older-reading", "2026-12-01")):
+                snapshot.readings.entries[sku] = Reading(
+                    market="149.71", at=pipeline_routes._bucket_at(when) + 3600, source="t", kind="run",
+                )
+        priced = pipeline_routes.do_pipeline_price_now(["later-reading", "older-reading"])["prices"]
+        later = priced.get("later-reading") or {}
+        ok(later.get("market") == "149.71"
+           and later.get("at") == pipeline_routes._bucket_at("2026-12-22") + 3600,
+           "a reading taken after the archive's newest day is the answer, with its own time", later)
+        older = priced.get("older-reading") or {}
+        ok(older.get("market") == "129.63" and older.get("at") == pipeline_routes._bucket_at(day),
+           "an archive day newer than the reading stays the answer", older)
+
     # ---------------------------------------------- pipeline: parse_ledger_name (sealed subjects)
     print("\n-- pipeline/pricearchive.py: parse_ledger_name, pure, no store, no network --")
 

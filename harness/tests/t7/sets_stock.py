@@ -1434,7 +1434,7 @@ def check_stock_images_blocked_pair_is_retried_not_final(checks: Checks) -> None
 
 # STOCK MIX, `GET /stock/mix` (docs/specs/sales-screen.md, Mix, checks 1 to 7). One home, `pipeline/stockmix.py`.
 # BUILDER CONTRACT, wire names read here: top level `asOf`, `cards`; per card `game set rarity finish state box
-# capturedWeek soldWeek sku price soldRecent`; `state` is `Sold`, `On hand` or `Not listed yet`; `price` is the
+# capturedWeek soldWeek sku price soldRecent`; `state` is `Sold`, `On hand`, or a label that says the card is not matched; `price` is the
 # SKU's market reading (number or numeric string, null if none); `soldRecent` is 1 under 14 days after `state_at`.
 # Each check goes red on a server with no such route, by a failed status assertion first.
 
@@ -1527,10 +1527,11 @@ def check_mix_leaves_out_retired_and_moved(checks: Checks) -> None:
         return
     cards = payload["cards"]
     checks.equal(len(cards), 5, "five of seven cards count: retired and moved are left out")
+    states = [card["state"] for card in cards]
     checks.equal(
-        sorted(card["state"] for card in cards),
-        ["Not listed yet", "Not listed yet", "On hand", "Sold", "Sold"],
-        "states: one on hand, two sold, two not listed yet",
+        [states.count("On hand"), states.count("Sold"), len(states) - states.count("On hand") - states.count("Sold")],
+        [1, 2, 2],
+        "states: one on hand, two sold, two with no SKU",
     )
 
 
@@ -1569,20 +1570,25 @@ def check_mix_unlisted_card_reads_its_claim(checks: Checks) -> None:
 
 def check_mix_state_labels(checks: Checks) -> None:
     checks.note("")
-    checks.note("STOCK MIX 4 — no SKU is 'Not listed yet', sold is 'Sold', the rest 'On hand'")
+    checks.note("STOCK MIX 4 — a card with no SKU reads as not matched, sold is 'Sold', the rest 'On hand'")
     payload = _mix_payload(checks)
     if payload is None:
         return
     cards = payload["cards"]
     unsold = [card for card in cards if card["state"] != "Sold"]
     checks.equal(sum(card["state"] == "Sold" for card in cards), 2, "state sold reads Sold")
+    unmatched = [card["state"] for card in unsold if card["sku"] is None]
     checks.ok(
-        bool(unsold) and all((card["state"] == "Not listed yet") == (card["sku"] is None) for card in unsold),
-        "a card with no SKU is Not listed yet",
+        bool(unmatched) and len(set(unmatched)) == 1 and unmatched[0] != "On hand",
+        "the cards with no SKU share one label of their own",
+    )
+    checks.ok(
+        all("match" in state.lower() and "listed" not in state.lower() for state in unmatched),
+        f"a card with no SKU says it is not matched, and nothing about listing: {unmatched}",
     )
     checks.ok(
         any(card["state"] == "On hand" and card["sku"] == "S1" for card in cards),
-        "a listed unsold card is On hand",
+        "an unsold card with a SKU is On hand",
     )
 
 

@@ -16,6 +16,7 @@ private cache format to keep in step.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import time
@@ -51,6 +52,12 @@ SEALED_IMAGE_URL = "https://tcgplayer-cdn.tcgplayer.com/product/sealed-example.j
 # is `ProductIndex.find`'s own ambiguity refusal, which must answer `None` here instead.
 COLLIDING_PRODUCT_NAME = "Booster Box"
 
+SHARED_NUMBER = "002/240"
+PLAIN_NAME = "Jinx"
+ALT_NAME = "Jinx (Alternate Art)"
+PLAIN_URL = "https://tcgplayer-cdn.tcgplayer.com/product/jinx.jpg"
+ALT_URL = "https://tcgplayer-cdn.tcgplayer.com/product/jinx-alt.jpg"
+
 
 def _seed(cache_dir: Path) -> None:
     def write(slug: str, payload: dict) -> None:
@@ -77,6 +84,19 @@ def _seed(cache_dir: Path) -> None:
                     "extendedData": [{"name": "Number", "value": NUMBER}],
                     "productId": 70001,
                 },
+                # ONE NUMBER, TWO PRINTINGS: the plain one is listed first.
+                *(
+                    {
+                        "imageUrl": url,
+                        "name": name,
+                        "extendedData": [{"name": "Number", "value": SHARED_NUMBER}],
+                        "productId": product_id,
+                    }
+                    for name, url, product_id in (
+                        (PLAIN_NAME, PLAIN_URL, 70010),
+                        (ALT_NAME, ALT_URL, 70011),
+                    )
+                ),
                 # THE NAME-COLLISION FIXTURE — same name, two different products, no number.
                 {"imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/collide-a.jpg", "name": COLLIDING_PRODUCT_NAME, "productId": 70002},
                 {"imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/collide-b.jpg", "name": COLLIDING_PRODUCT_NAME, "productId": 70003},
@@ -142,6 +162,58 @@ def _url_for_product(cache_dir: Path, product_line: str, set_name: str, product_
     return images.url_for_product(product_line, set_name, product_name)
 
 
+def _sku_photos(cache_dir: Path, rows: dict) -> dict:
+    """`GET /skus/photos`'s own `stock_photos` for SKUs with no card on hand. `rows` maps a SKU
+    to `(product_line, set_name, product_name, number)`."""
+    from server import capture_server
+    from store.session import Store
+    from store.skus import SkuRow
+
+    old_home = os.environ.get("BANCHI_HOME")
+    with tempfile.TemporaryDirectory() as home:
+        os.environ["BANCHI_HOME"] = home
+        (Path(home) / "inventory").mkdir(parents=True, exist_ok=True)
+        try:
+            with Store().write() as snapshot:
+                for sku, (line, set_name, name, number) in rows.items():
+                    snapshot.skus.entries[sku] = SkuRow(
+                        product_line=line, set_name=set_name, product_name=name, number=number,
+                        rarity="Rare", condition="Near Mint", grade=None, printing=None,
+                        first_seen=1, last_seen=1, source="selftest", raw={},
+                    )
+            market = pricehistory.Market(cache_dir=cache_dir, fetcher=_offline)
+            images = stockimages.StockImages(market=market)
+            for thread in images.warm([(GAME, SET_NAME)]):
+                thread.join(timeout=5)
+            return capture_server.do_skus_photos(list(rows), images)["stock_photos"]
+        finally:
+            if old_home is None:
+                os.environ.pop("BANCHI_HOME", None)
+            else:
+                os.environ["BANCHI_HOME"] = old_home
+
+
+def _check_shared_number() -> None:
+    line = "Riftbound League of Legends Trading Card Game"
+    # A Pokemon card whose store name carries its number, as TCGplayer writes it. Its number
+    # alone names it, so a picture must still draw.
+    vendored = stockimages.StockImages().url_for("pokemon", "Scarlet & Violet", "1")
+    assert vendored, "the vendored tree holds sv1 card 1"
+    with tempfile.TemporaryDirectory() as warm_dir:
+        _seed(Path(warm_dir))
+        got = _sku_photos(Path(warm_dir), {
+            "alt": (line, SET_NAME, ALT_NAME, SHARED_NUMBER),
+            "plain": (line, SET_NAME, PLAIN_NAME, SHARED_NUMBER),
+            "neither": (line, SET_NAME, "Jinx (Signature)", SHARED_NUMBER),
+            "pokemon": (POKEMON_PRODUCT_LINE, "Scarlet & Violet", "Pineco - 001/198", "001/198"),
+        })
+    assert got.get("plain") == PLAIN_URL, "the plain printing draws its own picture, got %r" % (got.get("plain"),)
+    assert got.get("pokemon") == vendored, "a number no other product shares still draws, got %r" % (got.get("pokemon"),)
+    assert got.get("alt") == ALT_URL, "the alternate art drew the other printing's picture: %r" % (got.get("alt"),)
+    assert "neither" not in got, "no product matches this name, yet a picture drew: %r" % (got.get("neither"),)
+    print("GREEN proved: two printings on one number each draw their own picture, or none")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as empty_dir:
         cold = _url_for(Path(empty_dir))
@@ -182,6 +254,7 @@ def main() -> int:
         )
     print("GREEN proved: warm cache -> %s (Pokemon sealed, no vendored row needed)" % SEALED_IMAGE_URL)
     print("GREEN proved: a name collision answers None, never a guess")
+    _check_shared_number()
     return 0
 
 
