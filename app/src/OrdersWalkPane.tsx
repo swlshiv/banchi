@@ -20,7 +20,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, overlayOpen, Pill, QueuedNote } from './kit'
-import { toast } from './kit/toast'
+import { dismissToast, toast } from './kit/toast'
 import { sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel } from './orderView'
 import { SectionTitle } from './SectionTitle'
@@ -808,6 +808,14 @@ export function useOrderWalk({
     }
   }, [])
 
+  /* "STILL BEING READ" LEAVES WHEN THE READ SETTLES. It is false from then on, and a refusal stands over the press it
+     names until it is dismissed. A read that failed says so in the card panel. */
+  const notReady = useRef<number[]>([])
+  useEffect(() => {
+    if (settledSig !== keysSig) return
+    for (const id of notReady.current.splice(0)) dismissToast(id)
+  }, [settledSig, keysSig])
+
   /** A read that answered. The plan is for `sig`, and `sig` is the key set walked now. */
   const land = (sig: string, answer: WalkPlan, issued: number) => {
     const held = planNow.current
@@ -1150,11 +1158,11 @@ export function useOrderWalk({
     /* THE PLAN'S OWN KEY SET MUST BE THE ONE WALKED NOW. A press that reaches a held frame (the phone's card sheet is
        not inert) would sell for a buyer who is no longer chosen. A sale already in the line still goes out. */
     if (planNow.current?.sig !== currentSig.current) {
-      toast({
+      notReady.current.push(toast({
         kind: 'refusal',
         title: `Not marked sold: ${take.name ?? take.sku}`,
         body: 'The cards to pick are still being read. Press Mark Sold again once they show.',
-      })
+      }))
       return
     }
     const order = pickOrderFor(take, ordersByKey, unansweredOf(receiptsRef.current, take.sku))

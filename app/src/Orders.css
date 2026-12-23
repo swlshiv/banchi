@@ -213,7 +213,7 @@
   }
   .orders-stage.is-walking .orders-walk-list { gap: var(--bn-2); }
   .orders-stage.is-walking .orders-walk[data-held] { height: auto; } /* no buyer list under it to hold still */
-  .orders-stage.is-walking .orders-walk[data-held='failed'] > .orders-missing { flex: none; }
+  .orders-stage.is-walking .orders-walk[data-held='failed'] > .orders-missing { flex: none; min-height: 0; }
 }
 .orders-walkchip {
   flex: 1 1 auto;
@@ -1321,9 +1321,11 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   .orders-walk[data-held] > * { flex-shrink: 0; } /* the column scrolls; its rows never squeeze */
   /* THE FAILURE NOTICE AND THE FIRST MISSING CARD ARE NEVER CUT. After a failed read the held height is a floor
      (`min-height`), so the column grows where the frame before was too short, and a long group scrolls in the room
-     left. `--orders-missing-first` is where the first card ends (`floorFirstCard`), and the shade stands below it. */
+     left. `--orders-missing-first` is where the first card ends (`floorFirstCard`). Below it stands the shade of a
+     longer group, or the list's own pad where the one card is all there is. */
   .orders-walk[data-held='failed'] { height: auto; }
   .orders-walk[data-held='failed'] > .orders-missing { flex: 1 1 0; min-height: calc(var(--orders-missing-first, var(--bn-control-h-lg)) + var(--bn-4)); }
+  .orders-walk[data-held='failed'] > .orders-missing:where(:has(.orders-missing-card:only-child)) { min-height: calc(var(--orders-missing-first, var(--bn-control-h-lg)) + var(--bn-1)); }
 }
 @container orders (max-width: 559px) { .orders-walk:has(.orders-missing) .orders-walk-empty { display: none; } }
 
