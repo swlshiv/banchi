@@ -71,7 +71,8 @@ THE DAILY PRICE JOB CALLS `run` TOO, on the owner's word ("nightly, on the Mac")
 with its log as `say`, once per US Central day, and ends 0 when this command's exit 1 stops the pass.
 Exit 1 means the pass stopped (a second throttle, a host that refused from the first sku, or
 a host that gave a whole batch no answer), a call got no answer (`pricehistory.LOST_CALL_MESSAGES`,
-a catalog lookup for a sold SKU included), a whole batch was refused, or the store was unreadable.
+a catalog lookup for a sold SKU included, with the exceptions that D231 names), a whole batch was
+refused, or the store was unreadable.
 A `--write` pass with a lost call ends 1 even with nothing left to read or no sku. Otherwise a
 pass that was answered but wrote no bucket, a night with nothing left to read, and no sku all end 0.
 No launch agent of this command's own exists (D224).
