@@ -841,7 +841,7 @@ type SendHold = { readonly stamp: string; readonly prices: SentPrices; readonly 
 /** Each price a send carried, by SKU. */
 type SentPrices = ReadonlyMap<string, string>
 /** What a send of this read took live. `count` is null where only the status said so, which names none. */
-type SentOut = { readonly stamp: string; readonly count: number | null; readonly prices: SentPrices }
+type SentOut = { readonly count: number | null; readonly prices: SentPrices }
 
 /** What became of a held send, or null while it holds. */
 function holdOutcome(hold: SendHold, sends: LiveCheckState): 'live' | 'not_live' | null {
@@ -1022,8 +1022,9 @@ export function Pricing() {
 
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [shipTrouble, setShipTrouble] = useState<ShipTrouble | null>(null)
-  const [sendHold, setSendHold] = useState<SendHold | null>(null)
-  const [sentOut, setSentOut] = useState<SentOut | null>(null)
+  /* BY READ: a send held or sent on one read is still so after a send on another. */
+  const [holds, setHolds] = useState<ReadonlyMap<string, SendHold>>(new Map())
+  const [sentOuts, setSentOuts] = useState<ReadonlyMap<string, SentOut>>(new Map())
   /* One press at a time: a re-read that lands while a press runs must not start it again. */
   const pressing = useRef(false)
   /* The send status, followed and never asked for here: a press of this bar asks. */
@@ -1699,11 +1700,12 @@ export function Pricing() {
      prices back. */
   useEffect(() => {
     if (push === 'idle' || stamp === null || pressing.current) return
-    /* A HELD SEND KEEPS THE LINE: a file that fails under it is said in a toast, so the hold and its check stay drawn.
-       The toast speaks of the file or the save only, since the held prices may be live. */
-    const held = sendHold !== null && sendHold.stamp === stamp
+    /* A SEND HELD OR SENT ON THIS READ KEEPS THE LINE: a file that fails after it is said in a toast, so the hold and its
+       check, or the Sent line, stay drawn. The toast speaks of the file or the save only, since those prices may be live.
+       A send this press made and lost is said by its own step. */
+    const fileOnly = holds.has(stamp) || sentOuts.has(stamp)
     const say = (trouble: ShipTrouble) => {
-      if (!held) {
+      if (!fileOnly || trouble.step === 'send') {
         setShipTrouble(trouble)
         return
       }
@@ -1756,13 +1758,13 @@ export function Pricing() {
         setApplied(result)
         setWroteUpload(result.wrote)
         setShipTrouble(null)
-        if (held && !result.ok) toast({ kind: 'refusal', title: 'The file could not be written.' })
+        if (fileOnly && !result.ok) toast({ kind: 'refusal', title: 'The file could not be written.' })
         if (sending && result.wrote) {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by `load` below. */
           step = 'send'
           const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
           const count = pushable.length - (answer.left?.length ?? 0)
-          setSentOut({ stamp, count, prices })
+          setSentOuts((all) => new Map(all).set(stamp, { count, prices }))
           setTypedHere(new Set())
           void load(picked, hashStamp)
           toast({
@@ -1779,36 +1781,50 @@ export function Pricing() {
           /* TCGPLAYER MAY HAVE THESE PRICES. The status is read before the notice is drawn, as the Send card reads it. */
           const { checks, failure: checkFailure } = liveState()
           await refreshLive()
-          setSendHold({ stamp, prices, failure: failed, checks, checkFailure })
+          setHolds((all) => new Map(all).set(stamp, { stamp, prices, failure: failed, checks, checkFailure }))
         } else say({ ...failed, press: push, step })
       } finally {
         pressing.current = false
         setPush('idle')
       }
     })()
-  }, [push, stamp, hashStamp, pushable, dirty, saving, book, load, picked, kind, typedHere, takeRevision, sendHold])
+  }, [push, stamp, hashStamp, pushable, dirty, saving, book, load, picked, kind, typedHere, takeRevision, holds, sentOuts])
 
   /* THE HOLD ENDS WHEN A CHECK HAS ANSWERED AND THE STATUS READ AFTER IT SAYS THIS MARK-DOWN IS LIVE OR IS NOT. */
   useEffect(() => {
-    if (sendHold === null) return
-    const outcome = holdOutcome(sendHold, sends)
-    if (outcome === null) return
-    setSendHold(null)
-    if (outcome === 'not_live') {
+    const ended = [...holds.values()].flatMap((hold) => {
+      const outcome = holdOutcome(hold, sends)
+      return outcome === null ? [] : [{ hold, outcome }]
+    })
+    if (ended.length === 0) return
+    const left = new Map(holds)
+    for (const { hold } of ended) left.delete(hold.stamp)
+    setHolds((all) => {
+      const next = new Map(all)
+      for (const { hold } of ended) next.delete(hold.stamp)
+      return next
+    })
+    /* NO TOAST OVER ANOTHER READ THAT IS STILL HELD: "Send is on again" would be false there. */
+    const elsewhere = (hold: SendHold) => stamp !== null && hold.stamp !== stamp && left.has(stamp)
+    for (const { hold, outcome } of ended) {
+      if (outcome === 'live') setSentOuts((all) => new Map(all).set(hold.stamp, { count: null, prices: hold.prices }))
+      if (elsewhere(hold)) continue
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
-      toast({ kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 })
-      return
+      if (outcome === 'not_live') toast({ kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 })
+      /* NO COUNT: the server may have left rows out of the file, and the status names none. */
+      else toast({ kind: 'ok', title: 'The prices in that send are live', body: 'Banchi checks TCGplayer again after the wait.' })
     }
-    setSentOut({ stamp: sendHold.stamp, count: null, prices: sendHold.prices })
-    setTypedHere(new Set())
-    void load(picked, hashStamp)
-    /* NO COUNT: the server may have left rows out of the file, and the status names none. */
-    toast({ kind: 'ok', title: 'The prices in that send are live', body: 'Banchi checks TCGplayer again after the wait.' })
-  }, [sendHold, sends, load, picked, hashStamp])
+    if (ended.some(({ outcome }) => outcome === 'live')) {
+      setTypedHere(new Set())
+      void load(picked, hashStamp)
+    }
+  }, [holds, sends, stamp, load, picked, hashStamp])
 
-  const sendHeld = sendHold !== null && sendHold.stamp === stamp
+  const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
+  const sendHeld = sendHold !== null
+  const sentOut = stamp === null ? null : (sentOuts.get(stamp) ?? null)
   /* WHAT WENT IS NOT OFFERED AGAIN: Send stays off until a price differs from the one sent. */
-  const allSent = sentOut !== null && sentOut.stamp === stamp && pushable.every((edit) => sentOut.prices.get(edit.sku) === edit.price)
+  const allSent = sentOut !== null && pushable.every((edit) => sentOut.prices.get(edit.sku) === edit.price)
   const says = allSent
     ? sentOut.count === null
       ? 'The prices in that send are live'
@@ -1819,12 +1835,12 @@ export function Pricing() {
   /* The hold now drawn, read after a check's wait: a person who left it gets no toast for it. */
   const drawnHold = useRef<SendHold | null>(null)
   useEffect(() => {
-    drawnHold.current = sendHeld ? sendHold : null
+    drawnHold.current = sendHold
     return () => {
       drawnHold.current = null
       dismissStaysOff()
     }
-  }, [sendHold, sendHeld, dismissStaysOff])
+  }, [sendHold, dismissStaysOff])
   /* A CHECK THAT FAILED, OR SENDS THAT COULD NOT BE READ: nothing now says a check will follow. */
   const checkFailed = sendHold !== null && (sends.unread !== null || (sends.failure !== null && sends.failure !== sendHold.checkFailure))
   /** Check What Is Live never sends. A check that settles the send is answered by the effect above; any other answer is said here. */
@@ -3391,7 +3407,7 @@ export function Pricing() {
         }}
         busy={push !== 'idle'}
       />
-    ) : applied !== null && !applied.ok ? (
+    ) : applied !== null && !applied.ok && sentOut === null ? (
       <Notice
         tone="warn"
         className="pricing-send-trouble"
