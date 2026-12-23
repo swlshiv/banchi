@@ -24,8 +24,6 @@
         "honoured",
         "judgement",
         "labelled",
-        "labelled",
-        "labelled",
         "travelled"
       ]
     },
@@ -77,13 +75,6 @@
         "neighbour",
         "neighbours",
         "neighbours"
-      ]
-    },
-    "docs/decisions/*-departed-label-names-record.md": {
-      "lane": "docs-sweep",
-      "SPELLING": [
-        "ellipsises",
-        "grey"
       ]
     },
     "docs/decisions/*-generators-write-never-gate.md": {
