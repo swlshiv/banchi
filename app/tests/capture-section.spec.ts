@@ -1812,6 +1812,12 @@ test.describe('Capture asks about a new section after a pause', () => {
     await page.keyboard.press('[')
     await expect(sectionRow(page)).toContainText('Rares')
     const answered = startsSection(page)
+    await page.evaluate(() => {
+      const real = MessagePort.prototype.postMessage
+      MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown) {
+        setTimeout(() => real.call(this, message), 300) // keep: React draws the answer late on purpose
+      }
+    })
     await page.keyboard.press('s')
     await answered
     expect(wire.opens).toHaveLength(1)
