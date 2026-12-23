@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9e6aad77dd4d5e3d76ce34ec170802d84afc8305
+Built from commit ec48952ef79ae2574c7d0c3d99b3c42b2652db24
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -351,7 +351,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `122-save-slowdown-unattributed` | The save's whole-box reads were fixed and counted, but the owner's `POST /capture` lines of 2 to 4 seconds were not reproduced on a copy of the store, so part of that cost has no measured cause. | [`docs/debts/122-save-slowdown-unattributed.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/122-save-slowdown-unattributed.md) |
 | `123-lost-card-take-off-no-screen` | A card retired as `lost` cannot be taken off TCGplayer from the app. | [`docs/debts/123-lost-card-take-off-no-screen.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/123-lost-card-take-off-no-screen.md) |
 | `125-exports-pile-up` | Every fetch whose prices changed writes a new full export beside the old ones, so a game's export folder grows by a whole catalog per fetch and is never pruned. | [`docs/debts/125-exports-pile-up.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/125-exports-pile-up.md) |
-| `126-code-layout-hook-shapes` | The pre-commit `code-layout` check matches only the uppercase, hyphen-joined printed code, so a code written in lowercase, with spaces, or with an en dash commits clean. | [`docs/debts/126-code-layout-hook-shapes.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/126-code-layout-hook-shapes.md) |
 | `129-compliance-drops-marks` | `docs/health/compliance.md` is rewritten on each compliance-check run, which drops the two `ste-disable-line STALE003` marks on its rows, so the shared tree check then flags two cites of a gitignored file and every pull request goes red. | [`docs/debts/129-compliance-drops-marks.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/129-compliance-drops-marks.md) |
 | `130-stale003-mark-silences-line` | An `ste-disable-line STALE003` mark silences STALE003 for every cite on its line, and no check limits a mark to a cite of a gitignored file, so a later mark on a line with a dead cite passes. | [`docs/debts/130-stale003-mark-silences-line.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/130-stale003-mark-silences-line.md) |
 | `134-login-page-sample` | Neither TCGplayer host's 200 web page can be told apart as a login page or a maintenance page, because the repo holds no real login-page sample. | [`docs/debts/134-login-page-sample.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/134-login-page-sample.md) |
