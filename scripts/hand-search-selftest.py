@@ -185,6 +185,12 @@ CASES: Tuple[Case, ...] = (
         False,
     ),
     (
+        "the Escape that closes an open reason on Slabs is not a finding (a key a layer owns)",
+        "src/Slabs.tsx",
+        "window.addEventListener('keydown', onKey, true)\n",
+        False,
+    ),
+    (
         "a window listener for another event is not a finding",
         "src/fixture.ts",
         "window.addEventListener('resize', onResize)\n",
