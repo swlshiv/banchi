@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from pathlib import Path
 from typing import Dict, List, Optional
+from unittest import mock
 from harness.tests import Checks
 from harness.tests.home import central_clock, run_folder
 from cli import cmd_cards, resolve
@@ -2169,7 +2170,9 @@ def check_boxes_and_listings(checks: Checks) -> None:
     # older file from cancelling it. Both halves flip, and the shape is kept so the two
     # readings sit side by side.
     before_stamp = listing.live_as_of
-    listing.sale()
+    # AFTER THE READING, which is dated far ahead: a sale the reading already holds is not counted.
+    with mock.patch.object(master, "now", lambda: "2999-03-01T00:00:00.000+00:00"):
+        listing.sale()
     checks.ok(
         listing.live_as_of == before_stamp
         and listing.live_as_of == "2999-01-01T00:00:00+00:00",

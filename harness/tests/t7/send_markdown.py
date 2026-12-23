@@ -3086,7 +3086,7 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
                 continue
             checks.equal(summary["state"], "checked", f"({label}) the send is all accounted for, never short")
             before = _listing_counts()
-            _, refused = attempt(lambda: send_routes.do_take_back(stamp, {"confirm": True}))
+            _, refused = attempt(lambda stamp=stamp: send_routes.do_take_back(stamp, {"confirm": True}))
             checks.ok(refused is not None, f"({label}) THE TAKE BACK PRESS ITSELF is refused")
             checks.equal(_listing_counts(), before, f"({label}) and no copy goes back on the list")
 
@@ -3205,6 +3205,35 @@ def check_send_snapshot_shared_sku(checks: Checks) -> None:
             1 <= newer["takeable"] <= 3 and older["takeable"] + newer["takeable"] <= 3,
             f"THE COPIES MOVED ARE AT MOST THE SNAPSHOT (3 missing): newest offers "
             f"{newer['takeable']}, older {older['takeable']}",
+        )
+
+    # A SHIPPED ORDER PLACED BETWEEN THE TWO PRESSES. It sold after the oldest press, so it counts,
+    # once, though the newest receipt was pressed after it.
+    with send_portal() as portal, synced_home():
+        first = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
+        second = _press_and_age(
+            checks,
+            portal,
+            [(4, 1, "Articuno", "161", None), (4, 2, "Articuno", "161", None)],
+            {ARTICUNO_SKU: 0},
+        )
+        directory = send_routes.sends_dir() / first
+        record = send_routes._read(directory)
+        record["at"] = _from_press(second, -2 * 86400)
+        send_routes._write(directory, record)
+        _open_order(ARTICUNO_SKU, 2, "O-BETWEEN", _from_press(second, -86400), "Shipped - In Transit")
+        send_routes.do_live_check({})
+        send_routes.do_live_check({"force": True})
+        older, newer = _banner_send(first), _banner_send(second)
+        checks.equal(
+            older["takeable"] + newer["takeable"],
+            1,
+            "SOLD SINCE THE OLDEST PRESS: of three sent, two sold and shipped, so one can come back",
+        )
+        checks.equal(
+            (older.get("sold_unpulled") or 0) + (newer.get("sold_unpulled") or 0),
+            2,
+            "and the two sold copies are named once across the two sends",
         )
 
 
@@ -3845,6 +3874,7 @@ def check_send_auto_hold_order_sync_older(checks: Checks) -> None:
     with _case(checks, "(e) auto-hold: an order sync older than the reading"), send_portal() as portal, isolated_home():
         with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
             _open_order("9999999", 1, "O-AUTOHOLD-E-OLD")
+            _complete_sync()
         stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 6)), {ARTICUNO_SKU: 0})
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5})
         send_routes.do_live_check({})
@@ -3859,6 +3889,7 @@ def check_send_auto_hold_order_sync_older(checks: Checks) -> None:
         )
         with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
             _open_order("9999999", 1, "O-AUTOHOLD-E-NEW")
+            _complete_sync()
         send_routes.do_live_check({"force": True})
         checks.equal(_held(ARTICUNO_SKU), 5, "(e) ONCE A NEWER SYNC LANDS, THE SAME DROP IS HELD")
 
