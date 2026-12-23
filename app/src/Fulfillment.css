@@ -467,6 +467,8 @@
   font-weight: 700;
 }
 .ff-done-undo:hover { background: var(--bn-ink); color: var(--bn-bg); }
+/* Why a row has no Undo, or what its Undo came to, on a line of its own under the row. */
+.ff-done-note { flex-basis: 100%; }
 /* The order number is the string on his packing slip and is matched character by character,
    so it is set in the machine face — the one place a machine string reaches this screen. */
 .ff-done-order,
