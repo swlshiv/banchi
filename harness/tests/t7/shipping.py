@@ -310,6 +310,51 @@ def check_shipping_lane(checks: Checks) -> None:
             "times the count, not a ratio",
         )
 
+        # ------------------------------------------------------------- another country
+        # `outside_us` is read as its wire string, not as the module's constant.
+        for weight, what in (("0.70", "of cards alone"), ("", "with no weight")):
+            abroad = shipping.route(_shipment(**{"Country": "CA", "Product Weight": weight}))
+            checks.equal(
+                (abroad.lane, abroad.reason),
+                ("unjudged", "outside_us"),
+                f"A NON-US ORDER UNDER $50 {what.upper()} IS LEFT UNJUDGED for its country: "
+                "the envelope is a US envelope",
+            )
+        for country, what in (("US", "a US order"), ("", "a blank Country")):
+            checks.equal(
+                shipping.route(_shipment(**{"Country": country})).lane,
+                "envelope",
+                f"the control: {what} under $50 keeps the envelope lane",
+            )
+        tracked = shipping.route(_shipment(**{"Country": "CA", "Value Of Products": "50.00"}))
+        checks.equal(
+            (tracked.lane, tracked.reason),
+            ("parcel", "value_at_threshold"),
+            "a non-US order at $50 stays a parcel: the value is asked before the country",
+        )
+
+        # --------------------------------------------------------- the shipping method
+        methods = ("Expedited (2-5 days)", "Standard (7-10 days)", "")
+        text = io.StringIO()
+        writer = csv.DictWriter(text, fieldnames=shipping.CANONICAL_HEADER, lineterminator="\n")
+        writer.writeheader()
+        for number, method in enumerate(methods, start=1):
+            writer.writerow(
+                _shipment(**{"Order #": f"METHOD-{number}", "Shipping Method": method}).cells
+            )
+        listed = shipping_routes.do_shipping_batches({"content": text.getvalue()})["rows"]
+        checks.equal(
+            [row.get("shipping_method") for row in listed],
+            ["Expedited (2-5 days)", None, None],
+            "the row names a shipping method that is not Standard, and a Standard or blank "
+            "one gives null",
+        )
+        checks.equal(
+            [(row["lane"], row["reason"]) for row in listed],
+            [("envelope", "cards_only")] * 3,
+            "and the method moves no lane: all three orders stay in the envelope lane",
+        )
+
         # -------------------------------------------------------------- the emitter
         # CHOSEN FOR ITS WEIGHT, NOT TAKEN FIRST, and the first draft of this block took
         # the first row and failed: 58 of the 126 in this lane are `value_at_threshold` and
