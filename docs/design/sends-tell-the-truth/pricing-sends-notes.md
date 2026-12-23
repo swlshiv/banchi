@@ -106,7 +106,7 @@ The sizes are the lane's 1440 and 820. The repo's device list answered unknown.
     sentence. When that hold ends live, the line counts what the server sent.
 16. **From 640 to 1023 wide the line holds three lines.** The longest title beside its two controls
     is three lines, so Send does not move when a check starts or ends. The mockup draws two. Under
-    640 a failure takes a full-width row above the Send card.
+    640 a failure takes a full-width row above the Send card. So do a sent read's two sentences.
 
 ## For the builder
 
