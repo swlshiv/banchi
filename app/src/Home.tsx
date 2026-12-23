@@ -577,8 +577,9 @@ export function Home() {
   /* Pricing: the runs the worklist says still owe an answer — `owes` is emit's own reason. */
   const runsToPrice = pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
   /* And the copies ready to send, by the bar's own rule (R4): never an unpriced or held copy. */
-  const readyCopies =
-    pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value).ready : null
+  const counts = pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value) : null
+  const readyCopies = counts === null ? null : counts.ready
+  const waitingCopies = counts === null ? 0 : counts.waiting
 
   /* THE STANDING LINE. The policy is `standing.ts`; this only hands it the readings and
      keeps the three non-values apart, which is the whole of what that module needs to obey
@@ -668,7 +669,7 @@ export function Home() {
           ? pricing.state === 'failed'
             ? 'worklist not read'
             : 'reading the worklist…'
-          : pricingTileNote(runsToPrice, readyCopies),
+          : pricingTileNote(runsToPrice, readyCopies, waitingCopies),
       tone: runsToPrice ? 'warn' : runsToPrice === 0 ? 'ok' : undefined,
     },
     {
