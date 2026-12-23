@@ -712,13 +712,17 @@ type SaleFace = 'pull' | 'unread' | 'failed' | 'sell' | 'refused'
 
 /** What happened, then what to press, for the face the words stand on. `sheet` is the receipt, which may be read
  *  where the card's own cell is not drawn. With the orders not known the face itself says what to press. */
-function failureWords(why: Why, at: SaleFace | 'sheet', onCard: boolean): string {
+function failureWords(why: Why, at: SaleFace | 'sheet', onCard: boolean, searching = false): string {
   if (why === 'retired') return RETIRED_WORDS
   if (why === 'needless') return NOT_NEEDED_WORDS
   const what = WHAT_HAPPENED[why]
   /* A changed list: the order may want no copy now, so he is never told to sell it, only to look for it again. */
   if (why === 'changed') {
     if (onCard) return `${what} Go back to the cards and try again.`
+    /* A search result draws Pull for a copy no order may want any more, so he is sent to the list to press it. */
+    if (searching) {
+      return `${what} Clear the search. If the card is still on Cards to Pull, press Pull there. If not, put it back where you found it.`
+    }
     return `${what} If the card is still on Cards to Pull, press Pull. If not, put it back where you found it.`
   }
   if (at === 'unread' || at === 'failed') return what
@@ -736,6 +740,35 @@ function cellSeen(key: string): boolean {
     const box = cell.getBoundingClientRect()
     return box.bottom > top && box.top < window.innerHeight
   })
+}
+
+/** Can he read this copy's words: on screen, clear of the pinned bar, and under nothing that floats over the page? The
+ *  cell is taller than its words and can show while they do not. */
+function wordsSeen(key: string): boolean {
+  const top = document.querySelector('.ff-bar')?.getBoundingClientRect().bottom ?? 0
+  const floats = [...document.querySelectorAll('.ff-sheet, .ff-notice')].map((el) => el.getBoundingClientRect())
+  return [...document.querySelectorAll(`[data-cell="${key}"] .ff-trouble`)].some((words) => {
+    const box = words.getBoundingClientRect()
+    return (
+      box.top >= top &&
+      box.bottom <= window.innerHeight &&
+      floats.every(
+        (over) => box.bottom <= over.top || box.top >= over.bottom || box.right <= over.left || box.left >= over.right,
+      )
+    )
+  })
+}
+
+/** His press got no answer, and the card now shows sold. Nothing says whose press sold it: no Undo, which could
+ *  reverse another person's sale, and no order number, which that sale may not have filled. */
+function unprovenSale(card: Sellable): Sale {
+  return {
+    card: { ...card, order: null },
+    said: 'Already sold.',
+    canUndo: false,
+    note: 'Your press may have saved it, or somebody else sold it. Ask for help if it is wrong.',
+    receiptOnly: true,
+  }
 }
 
 /* The two waiting sentences, unseen, in one spot: it is as tall as the taller, so Try Again keeps its place. */
@@ -912,10 +945,11 @@ export function Fulfillment() {
      other sale is a "Pulled today" row below, a receipt for no sale of his excepted — no second, parallel
      `done` array that the sheet's Undo never reached. */
   const [sales, setSales] = useState<Sale[]>(restored.sales)
-  /** The sale being written, kept in the sitting so that a reload during it still finds its Undo. */
+  /** The sale being written, kept in the sitting so that a reload during it can still say what became of it. */
   const outSale = useRef(restored.out)
-  /** The one a reload found: the next inventory reads say what the store did with it. */
-  const reloadedSale = useRef(restored.out === null ? null : { card: restored.out, told: false })
+  /** A sale with no answer, lost to the network or cut by a reload: the next inventory reads say whether its card left.
+   *  `told` once a read has shown the card still on hand, or from the start where the failure was already said. */
+  const unanswered = useRef(restored.out === null ? null : { card: restored.out, told: false })
   /** Copies sold here, so search results fetched before the sale drop them too. */
   const [soldHere, setSoldHere] = useState<string[]>([])
   const [photoMissing, setPhotoMissing] = useState<string | null>(null)
@@ -941,6 +975,21 @@ export function Fulfillment() {
       sale,
       ...held.filter((standing) => standing.card.key !== sale.card.key && standing.receiptOnly !== true),
     ])
+  }, [])
+
+  /** The card view open now, read when a write answers: the press may be older than the view. */
+  const openKey = useRef(chosenKey)
+  useLayoutEffect(() => {
+    openKey.current = chosenKey
+  }, [chosenKey])
+
+  /* A card that sold leaves the list and whatever holds it. Another card he has since opened or pulled stays. */
+  const drop = useCallback((card: Sellable) => {
+    setCards((prev) => (prev === null ? prev : prev.filter((row) => row.key !== card.key)))
+    setSoldHere((held) => (held.includes(card.key) ? held : [...held, card.key]))
+    setChosenKey((held) => (held === card.key ? null : held))
+    setPulledKey((held) => (held === card.key ? null : held))
+    if (openKey.current === card.key) setZoom(false)
   }, [])
 
   const reread = useCallback(() => setReads((n) => n + 1), [])
@@ -981,17 +1030,20 @@ export function Fulfillment() {
           setPulledKey((held) => (held === hand.key ? null : held))
           setChosenKey((held) => (held === hand.chosen ? null : held))
         }
-        /* The sale a reload cut off: sold means the store saved it, so it gets its Undo back. Until then it is not
-           confirmed, and the next read looks again. */
-        const pending = reloadedSale.current
-        if (pending !== null && outSale.current?.key === pending.card.key) {
+        /* The sale with no answer: a card that now shows sold has left, by his press or another's. A read that shows it
+           on hand ends the watch. After a reload one more read is allowed, as the request it cut may still be running. */
+        const pending = unanswered.current
+        if (pending !== null) {
           const row = inventory.cards[pending.card.key]
           if (row?.state === 'sold' && (pending.card.cid === null || row.cid === pending.card.cid)) {
-            reloadedSale.current = null
-            outSale.current = null
+            unanswered.current = null
+            if (outSale.current?.key === pending.card.key) outSale.current = null
             setTrouble((held) => (held?.card.key === pending.card.key ? null : held))
-            remember({ card: pending.card, said: 'Marked sold.', canUndo: true, note: null })
-          } else if (!pending.told) {
+            drop(pending.card)
+            remember(unprovenSale(pending.card))
+          } else if (pending.told) {
+            unanswered.current = null
+          } else {
             pending.told = true
             setTrouble({ card: pending.card, why: 'unconfirmed' })
           }
@@ -1007,7 +1059,7 @@ export function Fulfillment() {
     return () => {
       livePage = false
     }
-  }, [reads, remember])
+  }, [reads, remember, drop])
 
   /* The orders, read beside the cards and from the same trigger, so a sale re-reads both.
    * TWO CALLS, ONE EFFECT: `GET /orders` answers no picks at all any more (2026-09-16, its own
@@ -1205,14 +1257,6 @@ export function Fulfillment() {
     )
   }, [])
 
-  const drop = useCallback((card: Sellable) => {
-    setCards((prev) => (prev === null ? prev : prev.filter((row) => row.key !== card.key)))
-    setSoldHere((held) => (held.includes(card.key) ? held : [...held, card.key]))
-    setChosenKey(null)
-    setPulledKey(null)
-    setZoom(false)
-  }, [])
-
   const runSell = useCallback(
     async (card: Sellable) => {
       setBusyKey(card.key)
@@ -1221,6 +1265,8 @@ export function Fulfillment() {
       setSales((held) => held.filter((standing) => standing.receiptOnly !== true || standing.card.key !== card.key))
       /* His last press on this very card got no answer, so an "already sold" now may be that press. */
       const again = outSale.current?.key === card.key && outSale.current.cid === card.cid
+      /* A new press on this card ends the watch on the last one: its own answer speaks now. */
+      if (unanswered.current?.card.key === card.key) unanswered.current = null
       /* Stored before the request leaves: a reload from here on still finds it. */
       outSale.current = card
       keepSitting({ ...readSitting(), out: card })
@@ -1242,14 +1288,16 @@ export function Fulfillment() {
             : 'You cannot take this one back here. Ask for help if it is wrong.',
         })
       } catch (err) {
-        /* An answer settles it. With none (the reload itself can cut the request) the sale stays stored. */
-        if (!gotNoAnswer(err)) outSale.current = null
+        /* An answer settles it. With none (the reload itself can cut the request) the sale stays stored, and the read
+           this failure starts looks for the card. */
+        if (gotNoAnswer(err)) unanswered.current = { card, told: true }
+        else outSale.current = null
         const code = refusalCode(err)
         if (code === ALREADY_SOLD || code === ALREADY_PULLED) {
           drop(card)
           remember(
             again
-              ? { card, said: 'Already sold.', canUndo: true, note: 'Your earlier press may have saved it.' }
+              ? unprovenSale(card)
               : {
                   card,
                   said: 'Already sold.',
@@ -1433,8 +1481,9 @@ export function Fulfillment() {
   /** The words on one copy's cell, or null. */
   const troubleOf = useCallback(
     (key: string, face: SaleFace): string | null =>
-      refused.get(key)?.words ?? (trouble?.card.key === key ? failureWords(trouble.why, face, chosenKey === key) : null),
-    [refused, trouble, chosenKey],
+      refused.get(key)?.words ??
+      (trouble?.card.key === key ? failureWords(trouble.why, face, chosenKey === key, query.trim() !== '') : null),
+    [refused, trouble, chosenKey, query],
   )
 
   const actionFor = useCallback(
@@ -1458,16 +1507,17 @@ export function Fulfillment() {
     [faceOf, claim, troubleOf, doSellCopy, tryAgain],
   )
 
-  /* A failed sale is said where he is: on its copy's cell, or, when no cell on screen draws it (he went back, the card
-     left the list, the search changed), on the receipt. The cell must be in view when the answer lands. After that it
-     only has to stay drawn, so a scroll moves nothing. */
+  /* A failed sale is said where he is: on its copy's cell, or, when he cannot read it there (he went back, the card
+     left the list, the search changed, the words are off screen or covered), on the receipt. The words must be in view
+     when the answer lands. After that the cell only has to stay drawn, so a scroll moves nothing. */
   const saidOnCell = useRef<Said | null>(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render on purpose: any change on screen can remove the cell; `setTrouble(null)` makes the next run return at once
   useLayoutEffect(() => {
     if (trouble === null) return
     const there =
       saidOnCell.current === trouble
         ? document.querySelector(`[data-cell="${trouble.card.key}"]`) !== null
-        : cellSeen(trouble.card.key)
+        : wordsSeen(trouble.card.key)
     if (there) {
       saidOnCell.current = trouble
       return
