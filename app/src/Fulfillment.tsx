@@ -1,6 +1,7 @@
 import { count } from './kit/dataRules'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 
 import type {
   InventoryCard,
@@ -205,8 +206,8 @@ type Sale = {
   note: string | null
   /** He closed its receipt. The sale stays in this list, so it stands in "Pulled today" and `U` still reaches it. */
   closed?: boolean
-  /** `note` is what a refused or unanswered Undo said, which a "Pulled today" row draws too. */
-  undoFailed?: boolean
+  /** Somebody else sold the card. He pulled nothing, so closing its receipt drops it from the list. */
+  elsewhere?: boolean
 }
 
 type BoxGroup = { box: number; name: string | null; cards: Sellable[] }
@@ -612,7 +613,7 @@ export function Fulfillment() {
    *  press: after the re-read the box listing still holds the copy, and without this a second press would sell it
    *  plain, as though nothing had changed. Cleared when another card opens. */
   const [notNeededKey, setNotNeededKey] = useState<string | null>(null)
-  /* THE ONE LIST (finding #1): `sales[0]` is the sheet's own receipt until he closes it, and every
+  /* THE ONE LIST (finding #1): the newest open receipt is the sheet's, and every
      other sale is a "Pulled today" row below — no second, parallel `done` array that the sheet's
      Undo never reached. */
   const [sales, setSales] = useState<Sale[]>([])
@@ -921,6 +922,7 @@ export function Fulfillment() {
             said: 'Already sold.',
             canUndo: false,
             note: 'Somebody else sold this card, so it has come off your list.',
+            elsewhere: true,
           })
           return
         }
@@ -970,7 +972,7 @@ export function Fulfillment() {
   }, [])
 
   const runUndo = useCallback(
-    async (card: Sellable, waited: boolean) => {
+    async (card: Sellable, waited: boolean, fromKey: boolean) => {
       undoOut.current = card.key
       setBusyKey(card.key)
       setTrouble(null)
@@ -985,22 +987,26 @@ export function Fulfillment() {
       } catch (err) {
         /* A final "no" answers the same way every time, so the Undo goes. */
         const dead = isFinalUndoRefusal(describeFailure(err))
-        setSales((held) =>
-          held.map((standing) =>
+        const note = dead
+          ? 'This card stays sold. Ask for help to put it back.'
+          : gotNoAnswer(err)
+            ? 'The store did not confirm the undo. If the card still shows sold, press Undo again.'
+            : 'The card did not come back. Press Undo again.'
+        setSales((held) => {
+          /* `U` works on a card view and in a search, where no row is drawn. With every receipt closed, this one opens
+             again so its words are on screen. */
+          const reopen = fromKey && held.every((standing) => standing.closed === true)
+          return held.map((standing) =>
             standing.card.key !== card.key
               ? standing
               : {
                   ...standing,
                   canUndo: dead ? false : standing.canUndo,
-                  undoFailed: true,
-                  note: dead
-                    ? 'This card stays sold. Ask for help to put it back.'
-                    : gotNoAnswer(err)
-                      ? 'The store did not confirm the undo. If the card still shows sold, press Undo again.'
-                      : 'The card did not come back. Press Undo again.',
+                  closed: reopen ? false : standing.closed,
+                  note,
                 },
-          ),
-        )
+          )
+        })
       } finally {
         undoOut.current = null
         setBusyKey(null)
@@ -1014,7 +1020,7 @@ export function Fulfillment() {
      waits at a time, and an Undo pressed on the card whose undo is out sends nothing. The X on a receipt does not cancel
      it: the press was taken, and the card is what the undo needs. */
   const doUndo = useCallback(
-    (card: Sellable) => {
+    (card: Sellable, fromKey = false) => {
       const ahead = writeOut(LINE)
       if (undoWaiting.current !== null && isQueued(undoWaiting.current)) return
       if (ahead === 'undo' && undoOut.current === card.key) return
@@ -1023,7 +1029,7 @@ export function Fulfillment() {
       mine = inLine('undo', async () => {
         if (undoWaiting.current === mine) undoWaiting.current = null
         setQueued(null)
-        await runUndo(card, ahead !== null)
+        await runUndo(card, ahead !== null, fromKey)
       })
       if (ahead !== null) undoWaiting.current = mine
     },
@@ -1044,7 +1050,7 @@ export function Fulfillment() {
    * newer sale replaces it. */
   useUndoHotkey(() => {
     const newest = sales.find((sale) => sale.canUndo)
-    return newest === undefined ? null : () => void doUndo(newest.card)
+    return newest === undefined ? null : () => void doUndo(newest.card, true)
   })
 
   /* The two steps never share a spot: after "Pull" the button's footprint becomes a sentence
@@ -1097,10 +1103,11 @@ export function Fulfillment() {
   /* The page keeps room for the receipt sheet's REAL height, not its cap: a cap-sized room beside the banner's
      leaves too little screen between the sticky bar and the layers at the bottom. Falls back to the cap in CSS. */
   const sheetNode = useRef<HTMLDivElement>(null)
-  /** The sale the sheet draws: the newest, until he closes its receipt. No older sale takes its place then. */
-  const newest = sales[0] === undefined || sales[0].closed === true ? null : sales[0]
+  /** The sale the sheet draws: the newest whose receipt is open. The X closes every receipt held, so no older one
+   *  takes its place. */
+  const newest = sales.find((standing) => standing.closed !== true) ?? null
   /** "Pulled today" — every sale that is no longer the sheet's own receipt. */
-  const done = newest === null ? sales : sales.slice(1)
+  const done = sales.filter((standing) => standing !== newest)
   const hasSheet = newest !== null
   useEffect(() => {
     const el = sheetNode.current
@@ -1184,16 +1191,25 @@ export function Fulfillment() {
           )}
           {/* NO CLOCK (UN-5): nothing fades this on a timer, so a way to dismiss it stands in
               for the window that used to close it. Dismissing never undoes the sale — the
-              row moves to `Done` below, same as it would once a newer sale bumped it. */}
+              row moves to `Done` below, same as it would once a newer sale bumped it, and takes
+              the focus. A card somebody else sold has no row to move to. */}
           <button
             className="ff-receipt-dismiss"
             type="button"
             aria-label="Dismiss this receipt"
-            onClick={() =>
-              setSales((held) =>
-                held.map((standing) => (standing.card.key === newest.card.key ? { ...standing, closed: true } : standing)),
+            onClick={(event) => {
+              const screen = event.currentTarget.closest('main')
+              /* Flushed, so the row is drawn before the focus goes to it. The row, not its Undo: a second Enter
+                 there must take nothing back. */
+              flushSync(() =>
+                setSales((held) =>
+                  held
+                    .filter((standing) => standing.elsewhere !== true || standing.card.key !== newest.card.key)
+                    .map((standing) => ({ ...standing, closed: true })),
+                ),
               )
-            }
+              screen?.querySelector<HTMLElement>(`[data-sale="${newest.card.key}"]`)?.focus({ preventScroll: true })
+            }}
           >
             <Icon name="x" size={18} />
           </button>
@@ -1630,12 +1646,12 @@ export function Fulfillment() {
                     <QueuedNote id="ff-queued-note-head">{`Undo waits for the ${wordsFor(queued.ahead)} to save`}</QueuedNote>
                   )}
                 </div>
-                {/* FINDING #1's OTHER HALF: the sheet only ever draws the newest sale. Every OLDER
-                    sale, and a newest one whose receipt he closed, stands here with its own Undo
-                    when `canUndo` allows one. A row says what its own Undo came to. */}
+                {/* FINDING #1's OTHER HALF: the sheet only ever draws one sale. Every other one,
+                    a closed receipt's too, stands here with its own Undo when `canUndo` allows one.
+                    A row says why it has no Undo, or what its Undo came to. */}
                 <ul className="ff-done-list">
                   {done.map((sale) => (
-                    <li className="ff-done-row" key={sale.card.key}>
+                    <li className="ff-done-row" key={sale.card.key} data-sale={sale.card.key} tabIndex={-1}>
                       <span className="fulfillment-say ff-done-name">{sale.card.name}</span>
                       {/* D218: found beyond the reader's own list — `sale.card.place` is the
                           server's raw label off a variable, so the reader's plain-string scan
@@ -1653,7 +1669,7 @@ export function Fulfillment() {
                         <Button
                           className="ff-done-undo"
                           words="word-only-control"
-                          busy={queued?.key === sale.card.key ? 'queued' : false}
+                          busy={queued?.key === sale.card.key ? 'queued' : busyKey === sale.card.key}
                           aria-label={`Undo ${sayPlace(sale.card.place)}`}
                           aria-describedby={queued?.key === sale.card.key ? 'ff-queued-note-head' : undefined}
                           onClick={() => doUndo(sale.card)}
@@ -1662,7 +1678,7 @@ export function Fulfillment() {
                           Undo
                         </Button>
                       )}
-                      {!sale.undoFailed ? null : <p className="fulfillment-say ff-done-note">{sale.note}</p>}
+                      {sale.note === null ? null : <p className="fulfillment-say ff-done-note">{sale.note}</p>}
                     </li>
                   ))}
                 </ul>
