@@ -196,6 +196,17 @@ def live_sessions(sessions_dir: Path) -> Oracle:
     return Oracle(found, torn)
 
 
+def unreadable_live(oracle: Oracle, family: Set[int]) -> List[int]:
+    """Live processes, outside the caller's own chain, whose session record would not parse.
+
+    A record is `<pid>.json`. Which tree that session stands in is unknown, so it keeps every
+    tree while its process lives, and none after.
+    """
+    named = [name[: -len(".json")] for name in oracle.unreadable]
+    pids = [int(stem) for stem in named if stem.isdigit()]
+    return [pid for pid in pids if pid > 0 and pid not in family and _pid_alive(pid)]
+
+
 def sessions_in(sessions: Sequence[Session], tree: str) -> List[Session]:
     """Sessions standing in `tree` itself or anywhere beneath it."""
     root = Path(_real(tree))
@@ -411,8 +422,9 @@ def teardown(tree: str, sessions_dir: Path) -> int:
     mine = os.getpid()
     family = set(_chain(_process_tree(), mine))
     family.add(mine)
-    others = [s for s in sessions_in(live_sessions(sessions_dir).sessions, tree)
-              if s.pid not in family]
+    oracle = live_sessions(sessions_dir)
+    others = [s.pid for s in sessions_in(oracle.sessions, tree) if s.pid not in family]
+    others += unreadable_live(oracle, family)
     if others:
         say("session-teardown: {0} session(s) still here — leaving the server up.".format(
             len(others)))
@@ -476,9 +488,12 @@ def live_in(tree: str, sessions_dir: Path) -> List[str]:
     family = set(_chain(table, os.getpid()))
     family.add(os.getpid())
     why = []  # type: List[str]
-    for session in sessions_in(live_sessions(sessions_dir).sessions, root):
+    oracle = live_sessions(sessions_dir)
+    for session in sessions_in(oracle.sessions, root):
         if session.pid not in family:
             why.append("session {0} is standing in {1}".format(session.pid, root))
+    for pid in unreadable_live(oracle, family):
+        why.append("session {0} is running and its record cannot be read".format(pid))
     for server in servers_under(root, family, rows, cwds):
         why.append("process {0} is running in {1}".format(server.pid, root))
     return why

@@ -55,7 +55,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from pipeline import games as games_module  # noqa: E402
-from store import Store  # noqa: E402
+from store import Store, db, files  # noqa: E402
 from store.master import Card  # noqa: E402
 
 
@@ -175,7 +175,11 @@ def main(argv: Optional[List[str]] = None) -> int:
              "aware default). For testing — the owner runs this with no flag against theirs.",
     )
     args = parser.parse_args(argv)
-    store = Store(directory=args.home) if args.home else Store()
+    # OPENING A STORE MAKES ONE. A wrong folder would read as "nothing to repair".
+    directory = args.home or files.inventory_dir()
+    if not db.path(directory).is_file():
+        parser.error(f"no store in {directory}. --home takes the folder that holds {db.DB_NAME}.")
+    store = Store(directory=directory)
 
     if not args.write:
         say_plan(build_plan(store.read()), print)
