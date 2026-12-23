@@ -41,9 +41,13 @@ The sizes are 1440 and 820. The repo's device list answered unknown.
    a Send tick, and a tick beside "0 can be sent" reads as false.
    Departs from: `app/src/Pricing.tsx` `PricingRow`, `copiesLine`. A listed card with no suggestion
    keeps the line.
+   Gain: the tick reads true. Loss: the row no longer says that no new copy can go. "3 listed"
+   beside "4 on hand" and "removed by you" carry that. Pick: leave it out.
 4. **The row is not dimmed.** A row that asks for a tick is not a finished row.
    Departs from: `app/src/Pricing.css` `.pricing-row[data-cap='full']`, which fades every such row.
    A listed card with no live listing keeps the fade.
+   Gain: the row reads as work to do. Loss: a listed card no longer looks different from a card with
+   copies to add, apart from its counts. Pick: full strength.
 5. **The button counts every price change.** "Send All 96 SKUs and 312 Price Changes, 41 Live Copies
    Move to New Prices". With no live copy moving: "Send All 96 SKUs and 312 Price Changes to
    TCGplayer". With no price change: today's "Send 131 copies to TCGplayer". These are today's words
@@ -72,7 +76,9 @@ The sizes are 1440 and 820. The repo's device list answered unknown.
    button's two counts. A listing on the wire carries no copy count, so a price change shows none.
    The list floats over the rows in today's scroll box.
    Departs from: `MovesList`, which lists the live copies only, and D273's "Moves to more than one
-   price are listed card by card", which this widens to every price change.
+   price are listed card by card", which this widens to every price change. No grant is needed: the
+   lane's brief asks for this open list and puts no question to the owner, and D273's rule for live
+   copies stays as it is.
    Gain: he can read every price before the press. Loss: about 340 lines is a long scroll. Pick: one
    list in page order, with no search. The rows themselves have the filter and the search.
 
