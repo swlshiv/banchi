@@ -3565,11 +3565,14 @@ async function sellTwoAndCloseReceipt(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
 }
 
-test('finding #1 (the delta review round, low item 7) — the sheet holds exactly one receipt, and closing it keeps the sale in Pulled today with its Undo', async ({
+for (const size of SEARCH_SIZES) {
+test(`finding #1 (the delta review round, low item 7) — the sheet holds exactly one receipt, and closing it keeps the sale in Pulled today with its Undo, at ${size.width}`, async ({
   page,
 }) => {
+  await setViewport(page, size)
   const wire: Wire[] = []
-  await openList(page, wire)
+  const mood: Mood = {}
+  await openList(page, wire, mood)
   await sellTwoAndCloseReceipt(page)
 
   const closed = view(page).locator('.ff-done-row', { hasText: 'Iono' })
@@ -3586,7 +3589,22 @@ test('finding #1 (the delta review round, low item 7) — the sheet holds exactl
   expect(wire.at(-1)!.url, 'the reversal named the closed sale').toContain('/inventory/1/3/sold')
   await expect(closed, 'the undone sale is still in Pulled today').toHaveCount(0)
   await expect(view(page).locator('.ff-receipt'), 'taking the closed sale back opened an older receipt').toHaveCount(0)
+
+  // A refused U on a card view opens the closed receipt again. The page keeps room for it under the last control.
+  mood.sold = (undo, key, states) =>
+    undo ? refuses('store_busy', 'The staged import is locked; retry after batch.') : soldModel(undo, key, states)
+  await openCard(page, 'Pidgeot ex')
+  await page.keyboard.press('u')
+  await expect(view(page).locator('.ff-receipt'), 'the refused U did not reopen the receipt').toContainText('Press Undo again')
+  await settleLayout(page)
+  await settleAnimations(page)
+  await markLastControl(page)
+  const last = page.locator('[data-last-control]')
+  await expect(last, 'a last control is on the card view').toHaveCount(1)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expectNotCovered(page, last, `at ${size.width}, under the reopened receipt at maximum scroll`)
 })
+}
 
 test('the undo is still there after walking into another card', async ({ page }) => {
   const wire: Wire[] = []
