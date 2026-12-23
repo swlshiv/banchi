@@ -638,8 +638,11 @@ def _identity(args, say) -> int:
 # ----------------------------------------------------------------------- cards photos
 
 
-def _move_sidecar(key, cid, box, idx, record, home, refusals, census) -> bool:
+def _move_sidecar(key, cid, sidecar, box, idx, record, home, refusals, census) -> bool:
     """Bring a card's legacy sidecar to its name. True when a sidecar was moved or rewritten.
+
+    `sidecar` is the one beside the card's own photograph. `photos.adopt_sidecar` leaves one
+    that is not this card's where it is.
 
     A SIDECAR THAT CANNOT MOVE IS REWRITTEN FROM THE STORE'S RECORD (`photos.claims_payload`),
     because the sidecar is the backup the store is rebuilt from and a card without one has
@@ -647,12 +650,10 @@ def _move_sidecar(key, cid, box, idx, record, home, refusals, census) -> bool:
     non-zero and does not stamp. When `adopt_sidecar` failed after the target already
     existed (copied, source not unlinked), the target is kept and not rewritten.
     """
-    sidecar = photos.legacy_path(box, idx, home).with_suffix(photos.SIDECAR_SUFFIX)
     if not sidecar.is_file():
         return False
     try:
-        photos.adopt_sidecar(sidecar, cid, home)
-        return True
+        return photos.adopt_sidecar(sidecar, cid, home) != "left"
     except OSError:
         if photos.sidecar_path(cid, home).is_file():
             return True
@@ -664,6 +665,25 @@ def _move_sidecar(key, cid, box, idx, record, home, refusals, census) -> bool:
         census["refused"] += 1
         refusals.append((key, f"sidecar: {exc}"))
         return False
+
+
+class _LegacyByContent:
+    """The photographs still at a box-and-number address, found by their bytes.
+
+    For a store whose records shifted before the move: a card's photograph is then under
+    another card's number. Each file is read once, and only when a card needs the search.
+    """
+
+    def __init__(self, home: Path) -> None:
+        self.home = home
+        self.found: Optional[Dict[str, List[Path]]] = None
+
+    def find(self, digest: str) -> Optional[Path]:
+        if self.found is None:
+            self.found = {}
+            for entry in photos.legacy_photos(self.home):
+                self.found.setdefault(photos.sha256_of(entry), []).append(entry)
+        return next((entry for entry in self.found.get(digest, []) if entry.is_file()), None)
 
 
 def _photos(args, say) -> int:
@@ -699,8 +719,8 @@ def _photos(args, say) -> int:
     say(f"PHOTOGRAPHS -> {photos.root(home)}")
     say(f"  {len(rows)} card(s); {'WRITING' if write else 'PREVIEW, nothing will be moved'}")
     if already_relocated:
-        say("  this store is already stamped `photos_relocated`; a re-run verifies and moves "
-            "anything that arrived since.")
+        say("  this store is already stamped `photos_relocated`; a re-run moves anything "
+            "that arrived since.")
     say("")
 
     census = {
@@ -712,6 +732,8 @@ def _photos(args, say) -> int:
     would: List[Tuple[str, Path, Path]] = []
 
     stopped_at_limit = False
+    by_content = _LegacyByContent(home)
+    claimed = {photos.digest_of(row[1]) for row in rows if photos.is_photo_cid(row[1])}
     for key, cid, box, idx, record in rows:
         # `--limit 0` moves none; the test is `is not None`, never truthiness.
         if limit is not None and census["moved"] >= int(limit):
@@ -725,39 +747,50 @@ def _photos(args, say) -> int:
         source = photos.legacy_path(box, idx, home) if box is not None and idx is not None \
             else None
         target = photos.path(cid, home)
+        digest = photos.digest_of(cid)
+        found = source if source is not None and source.is_file() else None
         if target.is_file():
             census["already"] += 1
-            # A SOURCE STILL SITTING AT THE OLD ADDRESS IS THE FOOTPRINT OF AN INTERRUPTED
-            # RUN, and clearing it is step 5 of that run finishing rather than a tidy-up:
-            # `adopt` links, re-hashes the destination, and only then unlinks — so a kill in
-            # that window leaves both names, and skipping this branch would leave the legacy
-            # copy there forever while the census reported a clean pass.
-            if write and source is not None and source.is_file():
+            if not write or source is None:
+                continue
+            # A SOURCE STILL SITTING AT THE OLD ADDRESS WITH THE CARD'S OWN BYTES IS THE
+            # FOOTPRINT OF AN INTERRUPTED RUN, and clearing it finishes that run. Other bytes
+            # are another card's photograph: it and its sidecar stay for that card.
+            if found is not None:
+                if photos.sha256_of(found) != digest:
+                    continue
                 try:
-                    photos.adopt(source, cid, home)
+                    photos.adopt(found, cid, home)
                 except files.StoreError as exc:
                     census["refused"] += 1
                     refusals.append((key, str(exc)))
             # A KILL BETWEEN THE PHOTO MOVE AND THE SIDECAR MOVE LEAVES THE SIDECAR AT ITS
             # LEGACY ADDRESS. Move it now, or rewrite it from the record.
-            if (write and box is not None and idx is not None
-                    and _move_sidecar(key, cid, box, idx, record, home, refusals, census)):
+            sidecar = source.with_suffix(photos.SIDECAR_SUFFIX)
+            if _move_sidecar(key, cid, sidecar, box, idx, record, home, refusals, census):
                 census["sidecars"] += 1
             continue
         if record.get("photo_reclaimed_at"):
             census["reclaimed"] += 1
             continue
-        if source is None or not source.is_file():
+        # THE ADDRESS FIRST, THE BYTES SECOND. The preview reads no photograph it can place.
+        if found is None or (write and photos.sha256_of(found) != digest):
+            own = by_content.find(digest)
+            if own is not None:
+                found = own
+            elif found is not None and photos.sha256_of(found) in claimed:
+                found = None  # another card's photograph; a damaged file is left to `adopt`
+        if found is None:
             census["no_file"] += 1
             continue
         if not write:
-            would.append((key, source, target))
-            bytes_moved += source.stat().st_size
+            would.append((key, found, target))
+            bytes_moved += found.stat().st_size
             census["moved"] += 1
             continue
-        size = source.stat().st_size
+        size = found.stat().st_size
         try:
-            verdict = photos.adopt(source, cid, home)
+            verdict = photos.adopt(found, cid, home)
         except files.StoreError as exc:
             census["refused"] += 1
             refusals.append((key, str(exc)))
@@ -765,11 +798,15 @@ def _photos(args, say) -> int:
         census[verdict] += 1
         if verdict == "moved":
             bytes_moved += size
-        if _move_sidecar(key, cid, box, idx, record, home, refusals, census):
+        sidecar = found.with_suffix(photos.SIDECAR_SUFFIX)
+        if _move_sidecar(key, cid, sidecar, box, idx, record, home, refusals, census):
             census["sidecars"] += 1
 
     say("  " + "  ".join(f"{name}={value}" for name, value in census.items()))
     say(f"  {bytes_moved:,} bytes {'moved' if write else 'would move'}")
+    if census["already"]:
+        say("  A photograph already at its name is not read here: `banchi cards audit` checks "
+            "its contents.")
     if would:
         say("")
         say("  FIRST FEW:")
@@ -782,6 +819,12 @@ def _photos(args, say) -> int:
         say(f"  REFUSED ({len(refusals)}) — each left exactly where it was:")
         for key, why in refusals[:20]:
             say(f"    {key}  {why}")
+    left = list(photos.legacy_photos(home)) if write and not stopped_at_limit else []
+    if left:
+        say("")
+        say(f"  STILL AT A BOX-AND-NUMBER ADDRESS ({len(left)}) — left where they are:")
+        for entry in left[:20]:
+            say(f"    {entry.relative_to(home)}")
 
     if not write:
         say("")

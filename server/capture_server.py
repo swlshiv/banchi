@@ -1538,6 +1538,22 @@ def photo_at(inventory: "master.Inventory", box, index) -> Optional[Path]:
     return None if card is None else photo_for(inventory, card)
 
 
+def _refuse_unmoved_photos(inventory: "master.Inventory") -> None:
+    """Refuse to change a card's number while a photograph is still filed under one.
+
+    An unmoved photograph is found by box and card number, so a card that changes either
+    loses its own and shows, or deletes, another card's.
+    """
+    if not _relocated(inventory) and photos.first_at_legacy_address() is not None:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "photos_not_moved",
+            "Some photographs are still filed by box and card number, so removing or moving "
+            "a card would give cards the wrong photograph. Run banchi cards photos --write in "
+            "Terminal, then try again. Nothing was changed.",
+        )
+
+
 def photo_target(card) -> Path:
     """Where this card's photograph belongs. Refuses a card with no name to file it under."""
     return photos.path(card.cid)
@@ -4966,6 +4982,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 "retirement, or leave the gap.",
             )
         movers.sort()
+        _refuse_unmoved_photos(inventory)
 
         # ------------------------------------------------------------------- the files
         # THE RENUMBER MOVES NO FILE, AND THIS IS THE PAYOFF
@@ -5194,6 +5211,7 @@ def _move_one(
             f"Runs first. Nothing was moved.",
         )
 
+    _refuse_unmoved_photos(inventory)
     tombstone, transplant = inventory.move_card(key, to_box, slot=slot)
     new_key = transplant.key
 
