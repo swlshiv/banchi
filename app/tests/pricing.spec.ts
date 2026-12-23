@@ -8516,8 +8516,11 @@ test('one list: one send carries the new copies, the kept suggestion and a typed
      was not given first (`sendguard.price_changes`, `not_saved`). */
   expect(prices.filter((one) => one.sku === '9000005'), 'the typed price on the at-cap card rides once').toMatchObject([{ price: '2.25', was: '2.00' }])
   expect(sentAnswers(wire.slice(0, wire.findIndex((r) => r.path === '/pipeline/send')))['9000005'], 'and the store holds it before the send').toBe('2.25')
-  /* THE TYPED NEW-COPY PRICE IS SAVED FIRST, then sent: one PUT before the one POST. */
-  expect(wire.filter((r) => r.method === 'PUT' || (r.method === 'POST' && r.path === '/pipeline/send')).map((r) => r.method)).toEqual(['PUT', 'POST'])
+  /* THE TYPED PRICES ARE SAVED FIRST, then sent: every save is before the one POST. */
+  expect(sentAnswers(wire)['8608859'], 'the last save holds the typed new-copy price').toBe('19.99')
+  const saves = wire.filter((r) => r.method === 'PUT' || (r.method === 'POST' && r.path === '/pipeline/send')).map((r) => r.method)
+  expect(saves.length, 'at least one save before the send').toBeGreaterThan(1)
+  expect(saves.indexOf('POST'), 'one send, after every save').toBe(saves.length - 1)
 })
 
 test('one list: after a send lands the screen re-reads the worklist, and the sent suggestion leaves its group', async ({ page }) => {
@@ -8543,16 +8546,19 @@ test('one list: after a send lands the screen re-reads the worklist, and the sen
   await fieldHolding(listGroup(page, 'Going at the Rule'), '4.01')
 })
 
-/* THE SIZE OF A REAL STORE: hundreds of listings with nothing to add each carry a suggestion. */
+/* THE SIZE OF A REAL STORE: hundreds of listings with nothing to add each carry a suggestion. The first 200 sit inside the
+ * limit and are ticked; the last 100 are past it and wait for a tick. */
+const MANY_IDS = Array.from({ length: 300 }, (_, at) => String(9100000 + at))
+const openManyListed = (page: Page) =>
+  open(page, {
+    skus: MANY_IDS.map((id, at) => atCap(id, `Card ${at}`, '3.40')),
+    live: MANY_IDS.map((id, at) => listing(id, `Card ${at}`, at < 200 ? 'suggested' : 'needs_you', '3.40', at < 200 ? '3.05' : '2.00')),
+  })
+
 test('one list: 300 listed cards with nothing to add each carry their suggestion, and only a ticked one goes', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  const ids = Array.from({ length: 300 }, (_, at) => String(9100000 + at))
-  /* The first 200 sit inside the limit, the last 100 past it and wait for a tick. */
-  const group = (at: number) => (at < 200 ? ('suggested' as const) : ('needs_you' as const))
-  const wire = await open(page, {
-    skus: ids.map((id, at) => atCap(id, `Card ${at}`, '3.40')),
-    live: ids.map((id, at) => listing(id, `Card ${at}`, group(at), '3.40', at < 200 ? '3.05' : '2.00')),
-  })
+  const ids = MANY_IDS
+  const wire = await openManyListed(page)
   const press = page.getByRole('button', { name: /^Send .*to TCGplayer$/i })
   await expect(press, 'the button counts the 200 ticked changes and none that waits').toHaveText(/\b200\b/)
   await page.getByRole('checkbox', { name: 'Send the new price for Card 250', exact: true }).check()
@@ -8562,6 +8568,27 @@ test('one list: 300 listed cards with nothing to add each carry their suggestion
   const prices = sentPrices(wire)
   expect(prices.map((one) => one.sku).sort(), 'each ticked change once, and no other').toEqual([...ids.slice(0, 200), '9100250'].sort())
   expect(prices.filter((one) => one.ticked === true).map((one) => one.sku), 'the past-limit change carries the tick').toEqual(['9100250'])
+})
+
+test('one list: the open list on the press names every ticked price of 300 listed cards, old and new', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await openManyListed(page)
+  const card = page.locator('.send-card')
+  const toggle = card.getByRole('button', { name: /^(Show|Hide) .*Price/i })
+  const lines = card.getByRole('listitem').filter({ hasText: /Card \d+/ })
+  const line = (at: number) => lines.filter({ hasText: new RegExp(`Card ${at}(?!\\d)`) })
+  await expect(toggle, 'the press has an open list of every price it changes').toHaveCount(1)
+  await toggle.click()
+  await expect(lines, 'one line for each ticked change').toHaveCount(200)
+  await expect(line(5), 'its old price and its new one').toContainText(/\$3\.40.*\$3\.05/)
+  await expect(line(250), 'a change that waits for its tick is not listed').toHaveCount(0)
+  /* Closed before the tick, so the list never covers the row's box. */
+  await toggle.click()
+  await page.getByRole('checkbox', { name: 'Send the new price for Card 250', exact: true }).check()
+  await toggle.click()
+  await expect(lines).toHaveCount(201)
+  await expect(line(250), 'the ticked change joins the list').toContainText(/\$3\.40.*\$2\.00/)
+  await expect(line(251)).toHaveCount(0)
 })
 
 /* ONE CARD HAS ONE PRICE (D273): a run row that can still add copies, on a listed card whose price nothing else moves,
