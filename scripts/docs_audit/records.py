@@ -890,7 +890,7 @@ def check_debts_headings(report: Report) -> None:
 
     MECHANICAL on D16's test: a heading either parses or it does not, which is the same
     standard `decision structure` is held to. It says nothing about what a section CONTAINS
-    — that is the check §25 measured and declined to build.
+    — that is the check D149 measured and declined to build.
     """
     if _debts_corpus_empty(report, "debts headings"):
         return
@@ -1055,7 +1055,7 @@ def check_debt_ids(report: Report, docs: List[Path]) -> None:
 
     NOT MECHANIZED: a bare `§<n>` with no `DEBT` prefix and no `docs/DEBTS.md` nearby, added
     by a future session who means DEBT<n> and does not know to prefix it. Catching that
-    requires knowing what a sentence is ABOUT, which is D149's and DEBT25's own conclusion
+    requires knowing what a sentence is ABOUT, which is D149's own conclusion
     about the general form of this problem, not a gap unique to this row.
     """
     if _debts_corpus_empty(report, "debt ids"):
