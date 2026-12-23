@@ -1506,13 +1506,14 @@ test.describe('Background Match', () => {
     const wire = await open(page, { boxes: [], holdSweep: true, bare: true })
     await expect(row(page)).toBeVisible()
     await expect(row(page)).toBeDisabled()
-    const before = (await row(page).boundingBox())!
+    await settleMotion(page) // the Rig panel rises as it mounts, and a box read on a moving row is off by a float step
+    const before = await boxOf(row(page))
     wire.releaseSweep()
     await expect(row(page)).toBeEnabled()
     await expect(row(page)).toContainText('Off')
     await expect(row(page)).toHaveAttribute('aria-checked', 'false')
-    // Whole pixels: the box reads sub-pixel floats (31.99994 vs 32.00012), so an exact toBe flakes.
-    expect((await row(page).boundingBox())!.height, 'the row changed height when the state arrived').toBeCloseTo(before.height, 0)
+    await settleMotion(page)
+    expect((await boxOf(row(page))).height, 'the row changed height when the state arrived').toBe(before.height)
   })
 
   test('a press calls PUT with the flipped state and shows it', async ({ page }) => {
@@ -1612,54 +1613,3 @@ test('Background Match: a failed first read shows Unavailable, a press re-reads,
   expect(sweep.on).toBe(true)
   await expect(page.locator('.capture-odo .bn-stat').filter({ hasText: 'matched' }).locator('.bn-stat-value')).toHaveText('3')
 })
-
-/* TEMPORARY PROOF CASES. */
-const plantStyle = (page: Page, css: string) =>
-  page.addInitScript((text) => {
-    document.addEventListener('DOMContentLoaded', () => {
-      const s = document.createElement('style')
-      s.textContent = text
-      document.head.appendChild(s)
-    })
-  }, css)
-const SLOW_RIG = '.capture-card, .bn-page { animation-duration: 4s !important }'
-const bgRow = (page: Page) => page.getByRole('switch', { name: /Background Match/ })
-/* Puts the row's two edges on either side of `line`, where a float coordinate changes its step size. */
-const straddle = (page: Page, line: number) =>
-  bgRow(page).evaluate((el, at) => {
-    el.style.position = 'relative'
-    el.style.top = `${at - 16 - (el.getBoundingClientRect().y + window.scrollY)}px`
-  }, line)
-
-/* Every height the two reading methods give while the panel is still rising. */
-for (const line of [512, 1024]) {
-  test(`PLANT capture OLD reads on the moving row at ${line}`, async ({ page }) => {
-    await plantStyle(page, SLOW_RIG)
-    await open(page, { boxes: [], holdSweep: true, bare: true })
-    await expect(bgRow(page)).toBeVisible()
-    await straddle(page, line)
-    const viaBoundingBox = new Set<number>()
-    const viaRect = new Set<number>()
-    for (let i = 0; i < 150; i += 1) {
-      viaBoundingBox.add((await bgRow(page).boundingBox())!.height)
-      viaRect.add((await boxOf(bgRow(page))).height)
-    }
-    expect.soft([...viaBoundingBox], 'boundingBox heights on the moving row').toHaveLength(1)
-    expect.soft([...viaRect], 'in-page rect heights on the moving row').toHaveLength(1)
-  })
-  for (let n = 0; n < 5; n += 1) {
-    test(`PLANT capture NEW at ${line} run ${n}`, async ({ page }) => {
-      await plantStyle(page, SLOW_RIG)
-      const wire = await open(page, { boxes: [], holdSweep: true, bare: true })
-      await expect(bgRow(page)).toBeDisabled()
-      await straddle(page, line)
-      await settleMotion(page)
-      const before = await boxOf(bgRow(page))
-      wire.releaseSweep()
-      await expect(bgRow(page)).toBeEnabled()
-      await expect(bgRow(page)).toContainText('Off')
-      await settleMotion(page)
-      expect((await boxOf(bgRow(page))).height, 'the row changed height when the state arrived').toBe(before.height)
-    })
-  }
-}
