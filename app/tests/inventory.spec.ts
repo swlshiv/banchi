@@ -6184,7 +6184,8 @@ test('a later failed read of the boxes keeps the old list and says it is the old
   await moveToSpares(page)
   await expect.poll(() => failed, { message: 'the move did not read the boxes again' }).toBeGreaterThan(0)
 
-  const notice = page.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+  /* A notice or a toast: either may carry it. */
+  const notice = page.locator('.bn-notice, .bn-toast').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
   await expect(notice, 'the failed re-read says nothing').toHaveCount(1)
   await expect(notice).toContainText(/box/i)
   await expect(notice, 'the notice does not say the list is the old one').toContainText(/\bold\b|earlier|before|last read|out of date|behind|not current/i)
