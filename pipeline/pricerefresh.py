@@ -218,9 +218,11 @@ def preload(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
 
     `fetch` answers `{"asked": n, "skus": {sku: ranges}, "refused": {sku: why}, "failed":
     [sentence], "current": [every SKU still listed or on the worklist], or None to prune nothing,
-    "partial": True when only some SKUs were asked}`. The saved note's `at` is what a strip's age is
-    judged against, so a partial read leaves the saved note as it was, and a read that saved no strip
-    keeps the earlier `at`. The note returned always carries this read's own `at`. The note splits the asked rows three
+    "partial": True when only some SKUs were asked}`. The note carries two times. `read_at` is this
+    read's own, and the screen dates the note's words with it. `at` is what a strip's age is judged
+    against, so a partial read, or a read that saved no strip, keeps the earlier `at`. A partial read
+    that asked about nothing leaves the saved note as it was. The note returned always carries this
+    read's own `at`. The note splits the asked rows three
     ways that add up to `asked`: `read` (a strip with sales), `no_history` (read, but no sales, or
     no product line to look up) and `unreadable` (the mirror or the network refused). `failed`
     counts chunks that raised. Only `no_history` is "no history"; the rest is a read that failed.
@@ -256,11 +258,10 @@ def preload(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
     with _locked(status_path()):
         status = read_status() or {}
         before = status.get("trends") or {}
-        if partial and before:
+        if partial and before and note["ok"] and not note["asked"]:
             kept = before
-        elif not strips and "at" in before:
-            kept = {**note, "at": before["at"]}
         else:
-            kept = note
+            age = before["at"] if "at" in before and (partial or not strips) else at
+            kept = {**note, "at": age, "read_at": at}
         _write(status_path(), {**status, "trends": kept})
     return note

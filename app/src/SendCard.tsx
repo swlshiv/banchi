@@ -783,7 +783,7 @@ export function PricesList({
           icon={shown ? 'chevronUp' : 'chevronDown'}
           onClick={() => setOpen((on) => !on)}
           aria-expanded={shown}
-          aria-controls={listId}
+          aria-controls={shown ? listId : undefined}
           disabled={off}
           data-off={off ? 'true' : undefined}
           words="word-only-control"
@@ -797,43 +797,41 @@ export function PricesList({
         </Button>
       }
     >
-      <ul className="send-names" id={listId} hidden={!shown}>
-        {!shown || prices.length === 0 ? null : (
-          <li className="send-more">
-            Price changes <Count value={prices.length} />
-          </li>
-        )}
-        {!shown
-          ? null
-          : prices.map((change) => (
-              <li key={`price-${change.sku}`}>
-                {card(change.sku)}
-                <span className="send-figure">
-                  {price(change.was)}
-                  {' to '}
-                  <Money value={Number(change.price)} />
-                </span>
-              </li>
-            ))}
-        {!shown || moves.length === 0 ? null : (
-          <li className="send-more">
-            Live copies that move <Count value={moves.reduce((sum, move) => sum + move.copies, 0)} />
-          </li>
-        )}
-        {!shown
-          ? null
-          : moves.map((move) => (
-              <li key={`move-${move.sku}`}>
-                {card(move.sku, move.name)}
-                <span className="send-figure">
-                  {`${count(move.copies, 'live copy', 'live copies')}, `}
-                  {price(move.was)}
-                  {' to '}
-                  <Money value={Number(move.price)} />
-                </span>
-              </li>
-            ))}
-      </ul>
+      {!shown ? null : (
+        <ul className="send-names" id={listId}>
+          {prices.length === 0 ? null : (
+            <li className="send-more">
+              Price changes <Count value={prices.length} />
+            </li>
+          )}
+          {prices.map((change) => (
+            <li key={`price-${change.sku}`}>
+              {card(change.sku)}
+              <span className="send-figure">
+                {price(change.was)}
+                {' to '}
+                <Money value={Number(change.price)} />
+              </span>
+            </li>
+          ))}
+          {moves.length === 0 ? null : (
+            <li className="send-more">
+              Live copies that move <Count value={moves.reduce((sum, move) => sum + move.copies, 0)} />
+            </li>
+          )}
+          {moves.map((move) => (
+            <li key={`move-${move.sku}`}>
+              {card(move.sku, move.name)}
+              <span className="send-figure">
+                {`${count(move.copies, 'live copy', 'live copies')}, `}
+                {price(move.was)}
+                {' to '}
+                <Money value={Number(move.price)} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </Notice>
   )
 }
