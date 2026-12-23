@@ -2716,12 +2716,36 @@ test('a fetch the cap cut short loops, and the receipt names the batches and wha
 
   /* THE RECEIPT NAMES THE BATCHES, AND SETTLES AT 0 REMAINING. */
   await expect(page.locator('.orders-receipt')).toContainText('2 batches')
-  /* CUMULATIVE ACROSS BOTH BATCHES, like `detailed` and `named` — each batch skipped 30 already-
-     known orders, so the receipt's running total is 60. */
-  await expect(page.locator('.orders-receipt')).toContainText('60 already known')
+  /* THE FIRST BATCH'S FIGURE ALONE: the second batch counts the same 30 held orders again. */
+  await expect(page.locator('.orders-receipt')).toContainText('30 already known')
   expect(wire.filter((one) => one.path.endsWith('/orders/ingest'))).toHaveLength(0)
   await expect.poll(reads).toBe(mounted + 1)
 })
+
+/* A REFUSAL'S "NOTHING WAS READ" IS TRUE OF ITS OWN CALL ALONE. On the first batch it stands; on a later one the screen
+   already holds orders read, so it says that instead and keeps the server's remedy. */
+const KEY_REMEDY =
+  "The order service refused the request as forbidden. This is usually a missing or wrong seller key, not the session. Check the seller key in the Mac's settings file (the .env file in the app's folder). Only if that is right has the account lost its seller permissions."
+const KEY_REFUSED = { status: 400, code: 'order_seller_key_rejected', message: `${KEY_REMEDY} Nothing was read.` }
+for (const later of [false, true]) {
+  const batch = later ? 'a later batch' : 'the first batch'
+  const said = later ? { title: 'The earlier orders came in', body: [KEY_REMEDY] } : { title: KEY_REFUSED.message, body: [] }
+  test(`a seller key refused on ${batch} of a fetch keeps the server's remedy, and says only what is true`, async ({ page }) => {
+    const wire = await open(page, {
+      allStatuses: { orders: [], matched: 1, skipped_known: 0, detailed: 0, remaining: 2, names: [] },
+    })
+    let asked = 0
+    await answerWhen(page, wire, /\/orders\/fetch$/, () => ++asked > (later ? 1 : 0), KEY_REFUSED)
+    await openStore(page)
+    await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+
+    const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: KEY_REFUSED.code }) })
+    await expect(notice, 'the refusal is on the screen').toHaveCount(1)
+    await expect(page.locator('.orders-receipt'), 'a receipt stands only over a batch that was read').toHaveCount(later ? 1 : 0)
+    await expect(notice.locator('.bn-notice-title'), `${batch}: the title`).toHaveText(said.title)
+    await expect(notice.locator('.bn-notice-body'), `${batch}: the body`).toHaveText(said.body)
+  })
+}
 
 for (const narrowed of [false, true]) {
   const how = narrowed ? 'with the statuses narrowed' : 'with every status'
