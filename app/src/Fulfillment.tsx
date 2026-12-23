@@ -109,6 +109,7 @@ const PULL_STALE = new Set([
   'copy_not_identifiable',
   'card_changed',
   'card_not_found',
+  'card_moved',
 ])
 /** This screen's line in `writeLine` (D329). */
 const LINE = 'fulfillment'
