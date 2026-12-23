@@ -33,8 +33,12 @@ file's own imports, never hand-typed beside it).
 
 from __future__ import annotations
 
+import importlib.util
+import io
+import json
 import sys
 import time
+from contextlib import contextmanager, redirect_stderr
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -50,8 +54,10 @@ from harness.tests import price_refusals  # noqa: E402
 from harness.tests.home import isolated_home  # noqa: E402
 from pipeline import games as games_module  # noqa: E402
 from pipeline import join as join_module  # noqa: E402
+from pipeline import net  # noqa: E402
 from pipeline import pricearchive as archive_walk  # noqa: E402
 from pipeline import pricehistory  # noqa: E402
+from pipeline import pricerefresh  # noqa: E402
 from pipeline import productview  # noqa: E402
 from pipeline import tcgcsv as tcgcsv_module  # noqa: E402
 from pipeline.pricehistory import Bucket as HistoryBucket  # noqa: E402
@@ -147,6 +153,7 @@ class RecordingMarket:
         self.script = script
         self.raise_on = raise_on or set()
         self.asked = set()
+        self.requests = 0
 
     def readings_for_rows(self, rows, ranges=(), *, product_ids=None):
         readings = {}
@@ -154,6 +161,7 @@ class RecordingMarket:
         for row in rows:
             sku = row.get("TCGplayer Id", "")
             self.asked.add(sku)
+            self.requests += len(ranges)
             if sku in self.raise_on:
                 raise RuntimeError(f"connection dropped reading {sku}")
             series_by_range = self.script.get(sku)
@@ -179,6 +187,328 @@ def _series(sku: str, range_: str, start: date, market: str, quantity: int = 1) 
         language="English", total_quantity_sold=quantity, total_transaction_count=quantity,
         buckets=(bucket,),
     )
+
+
+# ------------------------------------------- the nightly pass, `_sweep --write`, driven whole
+
+OLD_READ = 1_000  # an `at` far outside the resume window, so the SKU is read again
+
+
+def _sweep_write():
+    """`archive sweep --write` over the current store: `(exit code, every line it said)`."""
+    lines: List[str] = []
+    code = cmd_pricearchive._sweep(SimpleNamespace(write=True), lines.append)
+    return code, "\n".join(lines)
+
+
+def _old_bucket(sku: str, product_id: int, at: int = OLD_READ) -> Dict[str, Bucket]:
+    return {_key(sku, "month", "2025-01-01"): Bucket(
+        sku=sku, product_id=product_id, range="month", width_days=RANGE_WIDTH_DAYS["month"],
+        start="2025-01-01", market="1.00", quantity=1, transactions=1,
+        low="1.00", high="1.00", at=at,
+    )}
+
+
+def _sold_and_identified_arm() -> None:
+    """A sold SKU whose order line name does not parse, but which the store already identifies,
+    is read by the sweep: One Piece names leave the set code out of the group name."""
+    print("\n-- cli/cmd_pricearchive.py: a sold SKU the store already identifies is read --")
+    line = "One Piece Card Game"
+    groups = {join_module.normalize_set("OP13: Carrying On His Will"):
+              {"name": "OP13: Carrying On His Will", "groupId": 1}}
+
+    class SoldMarket(RecordingMarket):
+        def __init__(self):
+            super().__init__({sku: {"month": _series(sku, "month", date(2026, 1, 1), "9.00")}
+                              for sku in ("OPSKUS", "OPARCH", "PKWORN", "NOBODY", "CARD1")})
+            self.product_ids = {}
+
+        def category_id(self, product_line):
+            return 68
+
+        def groups(self, category_id):
+            return groups
+
+        def readings_for_rows(self, rows, ranges=(), *, product_ids=None):
+            self.product_ids.update(product_ids or {})
+            return super().readings_for_rows(rows, ranges, product_ids=product_ids)
+
+    def _skus_row(sku, product_line, condition):
+        raw = {
+            tcgcsv_module.SKU_COLUMN: sku,
+            tcgcsv_module.PRODUCT_LINE_COLUMN: product_line,
+            tcgcsv_module.SET_COLUMN: "Some Set",
+            tcgcsv_module.NAME_COLUMN: f"Name {sku}",
+            tcgcsv_module.NUMBER_COLUMN: "1/100",
+            tcgcsv_module.CONDITION_COLUMN: condition,
+        }
+        grade, printing = split_condition(condition)
+        return SkuRow(
+            product_line=product_line, set_name="Some Set", product_name=f"Name {sku}",
+            number="1/100", rarity="", condition=condition, grade=grade, printing=printing,
+            first_seen=1, last_seen=1,
+            source="export-tcgplayer-20260101-000000-cccccccc.csv", raw=raw,
+        )
+
+    with isolated_home():
+        with Store().write() as snapshot:
+            snapshot.ledger.orders["tcg:sold"] = OrderRecord(
+                source="tcgplayer", number="sold", status="Open",
+                lines=[
+                    OrderLine(sku=sku, quantity=1, unit_price="20.00",
+                              name=f"{line} - Carrying On His Will: {sku} - #OP13-001 - Near Mint")
+                    for sku in ("OPSKUS", "OPARCH", "NOBODY")
+                ] + [OrderLine(sku="PKWORN", quantity=1, unit_price="8.00", name="junk")],
+            )
+            # One ordinary card, so the pass has a subject whatever it does with the four above.
+            snapshot.inventory.cards["1:1"] = Card(
+                box=1, index=1, sku="CARD1", name="Card Own Name", number="1/100",
+                set_name="Origins", game="riftbound", condition="Near Mint",
+            )
+            snapshot.skus.entries["OPSKUS"] = _skus_row("OPSKUS", line, "Near Mint Foil")
+            snapshot.skus.entries["PKWORN"] = _skus_row("PKWORN", "Pokemon", "Moderately Played")
+            snapshot.archive.upsert(_old_bucket("OPARCH", 777))
+
+        refused: Dict[str, str] = {}
+        archive_walk.rows_from_store(Store().read(), market=SoldMarket(), refusals=refused)
+        ok("Carrying On His Will" in refused.get("NOBODY", ""),
+           "SETUP: the One Piece order name really does not parse against the group "
+           "'OP13: Carrying On His Will'", refused)
+
+        market = SoldMarket()
+        with mock.patch.object(pricehistory, "Market", lambda **_kwargs: market):
+            code, said = _sweep_write()
+        read = {b.sku for b in Store().read().archive.entries.values() if b.at > OLD_READ}
+        ok("OPSKUS" in market.asked and "OPSKUS" in read,
+           "a sold One Piece SKU the skus table holds is asked for and its sales are saved",
+           (market.asked, read, said))
+        ok("OPARCH" in market.asked and market.product_ids.get("OPARCH") == 777 and "OPARCH" in read,
+           "a sold SKU only the archive's productId identifies is asked for by that id",
+           (market.asked, market.product_ids, said))
+        ok("PKWORN" in market.asked and "PKWORN" in read,
+           "any game and any condition: a sold, played Pokemon SKU the skus table holds is read",
+           (market.asked, said))
+        named = {text.strip() for text in said.splitlines()}
+        ok(not {"OPSKUS", "OPARCH", "PKWORN"} & named,
+           "no identified SKU is listed as skipped or unanswered", said)
+        ok("NOBODY" not in market.asked and "NOBODY" in named and code == 0,
+           "a sold SKU nothing identifies is still named as skipped, and does not fail the pass",
+           (code, market.asked, said))
+
+
+class _HistoryHost:
+    """The history host, under the REAL `pricehistory.Market`: only `net.request` is stubbed, so
+    the request count, the refusal texts and the retry rules are the reader's own. Product ids
+    name the SKUs (`pid_of`). `offline` answers no connection for those SKUs, `broken` answers
+    500 for them, `blocked` is the request numbers answered 403. Every request advances the
+    synthetic clock by `latency`; `Market`'s own courtesy waits advance it too."""
+
+    def __init__(self, skus, *, offline=(), broken=(), sales=(), blocked=range(0), latency=0.1):
+        self.pid_of = {sku: 1000 + n for n, sku in enumerate(skus)}
+        self.offline = {self.pid_of[s] for s in offline}
+        self.broken = {self.pid_of[s] for s in broken}
+        self.sales = {self.pid_of[s]: s for s in sales}
+        self.blocked = blocked
+        self.latency = latency
+        self.clock = 50_000.0
+        self.count = 0
+        self.asked = set()
+
+    def request(self, url, **_kwargs):
+        product = int(url.split("/price/history/")[1].split("/")[0])
+        self.count += 1
+        self.clock += self.latency
+        self.asked.add(product)
+        if product in self.offline:
+            raise net.Offline("no connection")
+        if product in self.broken:
+            raise price_refusals.net_error(500)
+        if self.count in self.blocked:
+            raise price_refusals.net_error(403)
+        if product not in self.sales:
+            return b'{"count": 0, "result": null}'
+        return json.dumps({"count": 1, "result": [{
+            "skuId": self.sales[product], "variant": "Normal", "language": "English",
+            "condition": "Near Mint",
+            "buckets": [{"bucketStartDate": "2026-01-01", "marketPrice": "5.00",
+                         "quantitySold": "1", "transactionCount": "1",
+                         "lowSalePrice": "5.00", "highSalePrice": "5.00"}],
+        }]}).encode("utf-8")
+
+    def _sleep(self, seconds):
+        self.clock += seconds
+
+    @contextmanager
+    def live(self):
+        with mock.patch.object(net, "request", self.request), \
+                mock.patch.object(time, "sleep", self._sleep), \
+                mock.patch.object(time, "monotonic", lambda: self.clock), \
+                redirect_stderr(io.StringIO()):
+            yield self
+
+    def seed(self, at: int = OLD_READ) -> None:
+        """One card per SKU, its productId already archived, read at `at` in every range."""
+        with Store().write() as snapshot:
+            for n, (sku, product) in enumerate(self.pid_of.items()):
+                snapshot.inventory.cards[f"1:{n + 1}"] = Card(
+                    box=1, index=n + 1, sku=sku, name=f"Card {sku}", number="1/100",
+                    set_name="Origins", game="riftbound", condition="Near Mint",
+                )
+                for range_ in pricehistory.RANGES:
+                    snapshot.archive.upsert({_key(sku, range_, "2025-01-01"): Bucket(
+                        sku=sku, product_id=product, range=range_,
+                        width_days=RANGE_WIDTH_DAYS[range_], start="2025-01-01",
+                        market="1.00", quantity=1, transactions=1,
+                        low="1.00", high="1.00", at=at,
+                    )})
+
+
+def _daily_job():
+    """`scripts/price-refresh-daily.py` as a module, its log held in a list."""
+    path = ROOT / "scripts" / "price-refresh-daily.py"
+    spec = importlib.util.spec_from_file_location("price_refresh_daily_under_test", path)
+    job = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(path.parent))
+    try:
+        spec.loader.exec_module(job)
+    finally:
+        sys.path.remove(str(path.parent))
+    lines: List[str] = []
+    job.log = lines.append
+    return job, lines
+
+
+def _outage_arm() -> None:
+    """"Answered with no sale" is said only when every request was answered, an outage fails the
+    pass, and one product that keeps answering 500 does not."""
+    print("\n-- cli/cmd_pricearchive.py: an outage is not a night with no sale --")
+    skus = [f"P{n}" for n in range(1, 7)]
+
+    def _night(seeded, **faults):
+        with isolated_home():
+            host = _HistoryHost(seeded, **faults)
+            host.seed()
+            with host.live():
+                code, said = _sweep_write()
+            read = {b.sku for b in Store().read().archive.entries.values()
+                    if b.start == "2026-01-01"}
+        return code, said, read, host
+
+    with mock.patch.object(archive_walk, "CHUNK_SKUS", 2):
+        code, said, _read, host = _night(skus)
+        ok(code == 0 and host.asked == set(host.pid_of.values()) and "no sale" in said,
+           "when every request was answered and nothing sold, the pass says no sale and ends ok",
+           (code, said))
+
+        code, said, _read, _host = _night(skus, offline=skus)
+        ok("no sale" not in said,
+           "a pass where nothing was answered never says the SKUs had no sale", said)
+        ok(code != 0, "a pass where the host was never reached ends as failed", (code, said))
+
+        code, said, read, _host = _night(skus, sales=skus[:2], offline=skus[2:])
+        ok(code != 0, "a pass whose outage starts partway ends as failed", (code, said))
+        ok(read == {"P1", "P2"}, "what was read before the outage stays saved", read)
+
+        code, said, _read, _host = _night(skus, broken=["P3"])
+        ok("no sale" not in said,
+           "with one product answering 500 and no sales elsewhere, 'no sale' is not said", said)
+        ok(code == 0, "one product that keeps answering 500 does not fail the pass", (code, said))
+
+        code, said, read, _host = _night(skus, broken=["P3"], sales=[s for s in skus if s != "P3"])
+        ok(code == 0 and read == set(skus) - {"P3"},
+           "one broken product among sold ones: the pass ends ok and the others are saved",
+           (code, read, said))
+
+        code, said, _read, _host = _night(skus[:5], broken=["P5"], sales=skus[:4])
+        ok(code == 0,
+           "a broken product ALONE in the last, short batch does not fail the pass either",
+           (code, said))
+
+        # The job itself: the next start of the same day tries again.
+        with isolated_home():
+            job, lines = _daily_job()
+            down = _HistoryHost(skus, sales=skus, offline=skus[2:])
+            down.seed()
+            with down.live():
+                job.sweep_archive(pricerefresh)
+            up = _HistoryHost(skus, sales=skus)
+            with up.live():
+                job.sweep_archive(pricerefresh)
+        ok({up.pid_of[s] for s in skus[2:]} <= up.asked,
+           "after a night cut by an outage, the next start asks for what was missed",
+           (up.asked, lines[-8:]))
+
+
+def _pace_arm() -> None:
+    """The saved delay has a ceiling, and comes down gently after a clean pass that sent a few
+    hundred requests."""
+    print("\n-- cli/cmd_pricearchive.py: the saved delay has a ceiling and comes down --")
+    saved = 0.82          # the delay the owner's store holds (D222, run 2)
+    day_long = 10.97      # the delay that made one sweep run for 24 hours
+    default = archive_walk.DEFAULT_COURTESY_DELAY_SECONDS
+
+    def _pass(skus, *, start=saved, at=OLD_READ, **faults):
+        """One pass from a saved delay: `(delay saved for the next start, delay saved at the
+        first throttle or None, host, exit code, said)`."""
+        first: List[float] = []
+        real_save = archive_walk.save_pace
+
+        def _save(path, *args, **kwargs):
+            real_save(path, *args, **kwargs)
+            if not first:
+                first.append(archive_walk.load_pace(path))
+
+        with isolated_home():
+            host = _HistoryHost(skus, **faults)
+            host.seed(at)
+            path = cmd_pricearchive._pace_file()
+            if start is not None:
+                real_save(path, start, requests_made=1, elapsed_seconds=1.0, at=1)
+            with mock.patch.object(archive_walk, "save_pace", _save), host.live():
+                code, said = _sweep_write()
+            after = archive_walk.load_pace(path)
+        return after, (first[0] if first else None), host, code, said
+
+    few = [f"F{n:03d}" for n in range(6)]
+    with mock.patch.object(archive_walk, "CHUNK_SKUS", 2):
+        slow = _pass(few, blocked=range(9, 10_000), latency=10.0)
+        slower = _pass(few, blocked=range(9, 10_000), latency=100.0)
+    ok(slow[1] is not None and slower[1] is not None,
+       "SETUP: both nights were throttled and saved a delay", (slow[4], slower[4]))
+    ok(slow[0] == slower[0],
+       "the saved delay has a ceiling: a night ten times slower saves no longer a delay",
+       (slow[0], slower[0]))
+    ok(saved <= slower[0] < day_long,
+       "the ceiling is at or above the delay that works, and below the day-long one",
+       slower[0])
+
+    many = [f"M{n:03d}" for n in range(250)]  # 1000 requests, past any "few hundred"
+    after, _first, host, code, said = _pass(many)
+    ok(code == 0 and host.count == 4 * len(many), "SETUP: a clean pass of 1000 requests",
+       (code, host.count))
+    ok(after < saved, "after a clean pass of a few hundred requests the saved delay comes down",
+       after)
+    ok(after >= saved / 2, "it comes down gently, never by more than half in one pass", after)
+
+    after = _pass(many, start=None)[0]
+    ok(after >= default, "it never comes down below the default delay", after)
+
+    after, _first, host, _code, said = _pass(many[:5])
+    ok(host.count == 20 and after == saved,
+       "a clean pass of a few requests leaves the saved delay alone", (host.count, after))
+
+    after, _first, host, _code, said = _pass(many, at=int(time.time()))
+    ok(host.count == 0 and after == saved,
+       "a night with nothing left to read leaves the saved delay alone", (host.count, after, said))
+
+    after = _pass(many, offline=many[200:])[0]
+    ok(after >= saved, "a pass cut by an outage does not bring the delay down", after)
+
+    after, at_throttle, _host, code, said = _pass(many, blocked=range(801, 881))
+    ok(at_throttle is not None and code == 0,
+       "SETUP: one throttle after 800 requests, then the pass finished", (at_throttle, code, said))
+    ok(after == at_throttle,
+       "a pass that was throttled does not bring its own new delay down", (at_throttle, after))
 
 
 def main() -> int:
@@ -1198,7 +1528,8 @@ def main() -> int:
                                  "#020/298 - Near Mint",
                         ),
                         # Order lines whose name does not parse: "U1" has an included
-                        # catalog row (rescued), "U2" has none, "U3" only a worn one.
+                        # catalog row, "U2" has none, "U3" only a worn one. A skus row
+                        # identifies a sold SKU, so "U1" and "U3" are read and "U2" is not.
                         # "U1" earns the most, so a builder who ranks it into the head
                         # by revenue puts it ahead of the old subjects.
                         OrderLine(sku="U1", quantity=1, unit_price="50.00", name="junk"),
@@ -1243,12 +1574,13 @@ def main() -> int:
             narrow = archive_walk.rows_from_store(
                 catalog_snapshot, market=catalog_market, refusals=narrow_refusals,
             )
-            ok(list(narrow) == ["A1", "L1", "999"],
-               "BASELINE: without the keyword the subjects are the card, the ledger-only SKU "
-               "and the zero-revenue card, sold value first — no catalog-only SKU",
+            ok([sku for sku in narrow if sku in ("A1", "L1", "999")] == ["A1", "L1", "999"]
+               and not {"100", "101", "104"} & set(narrow),
+               "BASELINE: without the keyword the card, the ledger-only SKU and the "
+               "zero-revenue card are subjects, sold value first, and no catalog-only SKU is",
                list(narrow))
-            ok({"U1", "U2", "U3"} <= set(narrow_refusals),
-               "BASELINE: without the keyword the three unparseable order lines are refusals",
+            ok("U2" in narrow_refusals,
+               "BASELINE: without the keyword an order line nothing identifies is a refusal",
                narrow_refusals)
 
             wide_refusals: Dict[str, str] = {}
@@ -1279,15 +1611,15 @@ def main() -> int:
                wide.get("100"))
 
             # 2. order: the revenue-ranked head, then the catalog-only tail stalest first
-            ok(list(wide)[:4] == ["U1", "A1", "L1", "999"],
-               "the head is every old subject plus the rescued order line, revenue-ranked: "
-               "U1 is a sold SKU (50.00) so it leads, and a catalog row never outranks a "
+            ok(list(wide)[:5] == ["U1", "A1", "U3", "L1", "999"],
+               "the head is every old subject plus the sold SKUs the skus table identifies, "
+               "revenue-ranked: U1 is a sold SKU (50.00) so it leads, and a catalog row never outranks a "
                "card, even a zero-revenue one whose SKU sorts later",
                list(wide))
             ok([sku for sku in wide if sku in narrow] == list(narrow),
                "every subject the old code produced keeps its relative order",
                list(wide))
-            ok(list(wide)[4:] == ["104", "101", "100"],
+            ok(list(wide)[5:] == ["104", "101", "100"],
                "after the head come exactly the included catalog-only SKUs, stalest first: "
                "never read, then read long ago, then read recently — the reverse of SKU order",
                list(wide))
@@ -1304,7 +1636,7 @@ def main() -> int:
             ok(not cap_error,
                "rows_from_store accepts catalog_limit — the cap seam the builder exposes",
                cap_error)
-            ok(list(capped) == ["U1", "A1", "L1", "999", "104", "101"],
+            ok(list(capped) == ["U1", "A1", "U3", "L1", "999", "104", "101"],
                "catalog_limit=2 keeps the never-read and the long-ago catalog SKUs and drops "
                "the recently read one, and the sold head, rescued SKU included, is not capped",
                list(capped))
@@ -1327,13 +1659,17 @@ def main() -> int:
             # 6. an order line that does not parse is rescued by an included catalog row
             ok(wide.get("U1", {}).get(tcgcsv_module.NAME_COLUMN) == "Catalog Name For U1"
                and "U1" not in wide_refusals,
-               "an unparseable order line whose SKU has an included catalog row becomes a "
+               "an unparseable order line whose SKU has a catalog row becomes a "
                "sold subject built from that row and is no longer a refusal",
                (wide.get("U1"), wide_refusals))
-            ok("U1" in wide and "U2" in wide_refusals and "U3" in wide_refusals
-               and "U2" not in wide and "U3" not in wide,
-               "an unparseable order line with no catalog row, or only a worn one, stays a "
-               "refusal and is not a subject",
+            ok(wide.get("U3", {}).get(tcgcsv_module.NAME_COLUMN) == "Catalog Worn Name For U3"
+               and "U3" not in wide_refusals,
+               "a SOLD card in a worn condition is read from its own skus row: only the "
+               "unsold catalog tail leaves worn grades out",
+               (wide.get("U3"), wide_refusals))
+            ok("U1" in wide and "U2" in wide_refusals and "U2" not in wide,
+               "an unparseable order line that no skus row and no archived productId "
+               "identifies stays a named refusal and is not a subject",
                (list(wide), wide_refusals))
 
             # 5. the catalog never overrides a SKU cards or the ledger already answers
@@ -1831,6 +2167,10 @@ def main() -> int:
         ok({"R1", "R2", "R3"} <= final_skus,
            "after the resume, every subject from this pass is archived exactly once",
            final_skus)
+
+        _sold_and_identified_arm()
+        _outage_arm()
+        _pace_arm()
 
         # ------------------- price_history_summary: Holdings' stored read (D219, amended)
         print("\n-- the per-SKU summary follows the buckets, in the same transaction --")
