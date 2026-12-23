@@ -773,8 +773,12 @@ test('a refused answer is in view at 820 wide, where the card is one column', as
   await expect(refusal).toBeInViewport({ ratio: 1 })
 
   /* And it lies over no control: each one, brought to the window's foot, is what a press on it hits. */
-  for (const words of ['Skip', 'Search', 'Close']) {
-    const control = page.locator('.review-action', { hasText: words })
+  /* A card with no candidate rows draws no Search press: its search is the field over the catalog rows. */
+  for (const [words, control] of [
+    ['Skip', page.locator('.review-action', { hasText: 'Skip' })],
+    ['the search field', page.locator('.review-catalog .search-field-input')],
+    ['Close', page.locator('.review-action', { hasText: 'Close' })],
+  ] as const) {
     await control.evaluate((el) => el.scrollIntoView({ block: 'end' }))
     await expect(control).toBeInViewport({ ratio: 1 })
     const hit = await control.evaluate((el) => {
