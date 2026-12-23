@@ -1059,13 +1059,12 @@ export function useOrderWalk({
     const onHand =
       unnamed.length === 0
         ? null
-        : await getInventoryCopies(unnamed).then(
-            ({ cards }): OnHand => ({
+        : await getInventoryCopies(unnamed)
+            .then(({ cards }): OnHand => ({
               skus: new Set(unnamed),
               places: new Map(Object.values(cards).map((card) => [card.cid ?? `${card.box}/${card.index}`, card.place ?? null] as const)),
-            }),
-            () => null,
-          )
+            }))
+            .catch(() => null)
     if (live.current && currentSig.current === sig) land(sig, answer, issued, onHand)
   }
 
