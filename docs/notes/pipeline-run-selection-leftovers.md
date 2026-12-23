@@ -1,1 +1,0 @@
-- pipeline-run-selection-leftovers: `pipeline/selection.py` `narrow` reads a card still at its sidecar position by that key alone, so a card captured later into a freed slot is over-selected, with or without photograph digests.

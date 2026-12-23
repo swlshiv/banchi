@@ -152,7 +152,13 @@ Submission uses `identify.batch.run_batch` unchanged: one submission, one poll, 
 Batch ids are written to `manifest.json` before the first poll. Re-running `identify` on a run
 directory with an unfinished batch reattaches and collects by default. Results stay retrievable for
 29 days. A re-submit would pay twice for an answer already owned. `--force-resubmit` pays again on
-purpose, for example after a prompt change.
+purpose, for example after a prompt change. A batch is waited for past the service's 24 hour limit.
+
+`--run-dir` with no cards named is a **collect**. It reads the run's own cards from its manifest, collects
+its sent batches, sends nothing and buys no retry. A card that was never sent is left unread and its claim
+goes with the save. The screen starts it with `POST /pipeline/runs/<name>/collect`, which takes a `confirm`
+and is refused while the run is live. A run that sent nothing records why as `failed_reason`, and reads as
+`failed`.
 
 A resume finishes the run. It reads the run's own cards, whatever its selection holds now. It reads with
 the run's engine, applies the free matches, sends what no batch holds, and does not buy a retry twice.
@@ -162,8 +168,9 @@ typed at a terminal also writes into the run's `console.log`.
 
 An answer belongs to the card whose photograph was sent (`cid` and `capture_id`), not to its place.
 Where that card was removed or re-shot, nothing is written and the report names the place. A card that
-already exists keeps its claims, and a claim corrected during the read is the one the run records and
-joins with.
+already exists keeps its claims. A join reads each card's finish, set hint and rarity as the card holds
+them then (`cli/resolve.py` `current_claims`). A card whose game was changed after its read is not joined:
+it goes to the review queue.
 
 A retry batch that was taken and has not answered leaves the run open and holds only its cards. A create
 that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the claim and
