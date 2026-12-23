@@ -270,6 +270,22 @@ def main() -> int:  # noqa: C901 — one arm per state, flat on purpose
             "the one line names only the part it did — `70 behind` on main is its own defect",
         )
 
+        # `--fetch` IS A PERSON ASKING THE NETWORK. A fetch that failed must be said, or the old
+        # `origin/main` reads as the answer they asked for.
+        def said_failed(lines) -> bool:
+            return any("could not" in line.lower() or "failed" in line.lower() for line in lines)
+
+        reached = sync_in(module, clone, fetch=True)
+        check(not said_failed(reached.lines), "control: a fetch that works reports no failure")
+        commit(where / "seedwork", "unseen")
+        push_to_origin(where / "seedwork", where / "origin.git")
+        (where / "origin.git").rename(where / "origin-gone.git")
+        unreached = sync_in(module, clone, fetch=True)
+        check(
+            said_failed(unreached.lines),
+            "with origin unreachable, --fetch says so and not only that main is current",
+        )
+
     # ------------------------------------------------- 3. uncommitted TRACKED work refuses
     print("\n  uncommitted tracked changes — refused, and NAMED")
     with tempfile.TemporaryDirectory() as tmp:
@@ -486,6 +502,10 @@ def main() -> int:  # noqa: C901 — one arm per state, flat on purpose
         check(verdict.action == "refused", "it refuses")
         check(verdict.reason == "mid-operation", "for being mid-operation, by name")
         check(head_branch(clone) == "claude/other", "and nothing was switched under it")
+        check(
+            not any("next look" in line for line in verdict.lines),
+            "mid-operation: no sync is promised 'on the next look', which may never come",
+        )
         git(clone, "merge", "--abort")
 
         # A REBASE is the other shape, and it leaves a DIRECTORY rather than a file — which is
@@ -522,6 +542,14 @@ def main() -> int:  # noqa: C901 — one arm per state, flat on purpose
             "and names the tree holding it, which git's own refusal does only at the end",
         )
         check(head_branch(clone) == "claude/parked", "nothing moved")
+        check(
+            not any("next look" in line for line in verdict.lines),
+            "main held elsewhere: no sync is promised 'on the next look'",
+        )
+        check(
+            any("Nothing was moved" in line for line in verdict.lines),
+            "control: a refusal before any switch says that nothing was moved",
+        )
 
     # ------------------------------------------------- 9. a detached HEAD, both shapes
     print("\n  a detached HEAD — synced when a branch holds it, refused when none does")
@@ -551,6 +579,10 @@ def main() -> int:  # noqa: C901 — one arm per state, flat on purpose
         check(
             any(orphan[:9] in line for line in verdict.lines),
             "with the commit named, because nothing else points at it",
+        )
+        check(
+            not any("next look" in line for line in verdict.lines),
+            "orphaned HEAD: no sync is promised 'on the next look'",
         )
 
     # ------------------------------------------------- 10. the ref hook's allow rule 3
@@ -773,6 +805,25 @@ def main() -> int:  # noqa: C901 — one arm per state, flat on purpose
         check(
             any("INCOMPLETE" in line for line in verdict.lines),
             "reported as an INCOMPLETE operation, because part 1 had already run",
+        )
+
+    # THE SWITCH RAN AND THE FAST-FORWARD DID NOT: an untracked file sits where origin's commit
+    # puts one. The tree moved, so the answer must not say that it did not.
+    print("\n  a fast-forward that fails after the switch does not say that nothing moved")
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp)
+        clone = build_clone(where, ahead=1)
+        module = load_module(clone)
+        git(clone, "switch", "-q", "-c", "claude/park")
+        (clone / "origin-0.txt").write_text("untracked, in the way", "utf-8")
+        verdict = sync_in(module, clone)
+        check(
+            verdict.reason == "ff-failed" and head_branch(clone) == "main",
+            "the fixture switched to main and then could not fast-forward",
+        )
+        check(
+            not any("Nothing was moved" in line for line in verdict.lines),
+            "and the answer does not say 'Nothing was moved' after a switch",
         )
 
     # ------------------------------------------------- 12. fail OPEN on its own bugs
