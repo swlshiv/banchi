@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9088f7ace355d1b7b6d1247d75eef118750ec24e
+Built from commit c30bcbb7a86747bf79d02e0b235b2a9925549412
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -123,7 +123,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D088-sqlite-is-the-store-of-record` | **`inventory/store.sqlite` is the master store, every `Store.write()` is one transaction over every table, and a session loads only the rows it names.** Built from the owner's plan for a 100,000-card run. | [`docs/decisions/D088-sqlite-is-the-store-of-record.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D088-sqlite-is-the-store-of-record.md) |
 | `D089-sold-photo-reclaimed` | **`POST /boxes/<box>/photos/reclaim` deletes the photographs of a box's sold cards, keeps every record, and writes the photograph's digest onto the record before the bytes go.** Photographs measure about 1.8 MB each. | [`docs/decisions/D089-sold-photo-reclaimed.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D089-sold-photo-reclaimed.md) |
 | `D090-resolver-asked-what-is-owed` | **`Ledger.outstanding` is the quantity that reaches the engine (`_engine_order`). | [`docs/decisions/D090-resolver-asked-what-is-owed.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D090-resolver-asked-what-is-owed.md) |
-| `D091-order-fetch-counts-by-status` | **The fetch walks the search pages whole and counts by the status string TCGplayer gave each order.** Only the statuses the operator ticks are detailed. | [`docs/decisions/D091-order-fetch-counts-by-status.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D091-order-fetch-counts-by-status.md) |
+| `D091-order-fetch-counts-by-status` | **The fetch walks the search pages whole and counts by the status string TCGplayer gave each order.** The ticks choose which new orders come in. | [`docs/decisions/D091-order-fetch-counts-by-status.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D091-order-fetch-counts-by-status.md) |
 | `D092-bare-is-the-count-keys-wear-b` | **A bare `#` on an owner-side screen shows D58's count of the cards in a box, never the store key.** A key appears only with the `B<box>` sigil (D68). | [`docs/decisions/D092-bare-is-the-count-keys-wear-b.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D092-bare-is-the-count-keys-wear-b.md) |
 | `D093-copies-are-picked-one-press-each` | **Each copy is sold by its own `Mark sold` press, off the copies panel, in any box.** There is no take picker and no `not taken` count. | [`docs/decisions/D093-copies-are-picked-one-press-each.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D093-copies-are-picked-one-press-each.md) |
 | `D094-banchi-is-the-product-name` | **Banchi names everything: the app, the repository, the checkout, the CLI, the env vars and the machine state.** Banchi (番地) is a lot number, the address of a thing. | [`docs/decisions/D094-banchi-is-the-product-name.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D094-banchi-is-the-product-name.md) |
