@@ -302,6 +302,13 @@ def check_shipping_lane(checks: Checks) -> None:
                 f"the control: {what} at exactly the singles weight stay in the envelope lane",
             )
 
+        checks.equal(
+            shipping.route(_shipment(**{"Product Weight": "0.78", "Item Count": "11"})).lane,
+            "parcel",
+            "and 0.01 oz over what 11 singles weigh is a parcel: the line is the singles weight "
+            "times the count, not a ratio",
+        )
+
         # -------------------------------------------------------------- the emitter
         # CHOSEN FOR ITS WEIGHT, NOT TAKEN FIRST, and the first draft of this block took
         # the first row and failed: 58 of the 126 in this lane are `value_at_threshold` and
@@ -464,8 +471,13 @@ def _check_shipping_ledger_status(checks: Checks, fixture: str) -> None:
     """
     table = list(csv.reader(io.StringIO(fixture)))[1:]
     canceled, shipped, live = [row[0] for row in table if Decimal(row[13]) >= Decimal("50")][:3]
+    mailed = next(
+        routing.order
+        for routing in shipping.route_all(shipping.parse(fixture.encode("utf-8")).shipments)
+        if routing.lane == shipping.LANE_ENVELOPE
+    )
     with isolated_home():
-        for number, status in ((canceled, "Canceled"), (shipped, "Shipped - In Transit"), (live, "Ready to Ship")):
+        for number, status in ((canceled, "Canceled"), (shipped, "Shipped - In Transit"), (live, "Ready to Ship"), (mailed, "Canceled")):
             capture_server.do_order_ingest({"orders": [{
                 "source": "TCGplayer", "number": number, "status": status,
                 "placed_at": "2026-08-28T10:00:00.000+00:00",
@@ -522,6 +534,11 @@ def _check_shipping_ledger_status(checks: Checks, fixture: str) -> None:
                 (rows.get(canceled) or {}).get("stamp"),
                 None,
                 "and its row carries no pick location: nobody is sent to pull a card nobody bought",
+            )
+            checks.equal(
+                (rows.get(mailed) or {"stamp": "no row"}).get("stamp"),
+                None,
+                "a canceled order in the envelope lane carries no pick location either",
             )
             checks.ok(bool((rows.get(live) or {}).get("stamp")), "the control: the live order gets its location")
             stamps = filled.get("stamps") or {}

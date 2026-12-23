@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { batchOf, order as orderRow, payloadOf, progressOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
 
-import type { OrderRow, ShippingBatch } from '../src/types'
+import type { OrderLineProgress, OrderRow, ShippingBatch } from '../src/types'
 import { setViewport } from './phoneSwitch'
 
 /* NOTHING HERE MAY REACH THE CAPTURE SERVER, AND THE SHELL'S OWN READ IS NOT THIS SCREEN'S.
@@ -778,12 +778,13 @@ test('a read whose names were saved before says Ship To already saved, and no co
 /* ------------------------------------------------------ what the ledger says about a row */
 
 /** A ledger line of `wanted` copies with `recorded` pulled, stood down when `closed`. */
-function ledgerLine(sku: string, wanted: number, recorded: number, closed = false) {
-  const [line] = progressOf({ wanted, recorded })
+function ledgerLine(sku: string, wanted: number, recorded: number, closed = false): OrderLineProgress {
+  const line = progressOf({ wanted, recorded })[0] as OrderLineProgress
   return {
     ...line,
     sku,
-    ...(closed ? { closed_at: '2026-08-30T12:00:00+00:00', closed_reason: 'not_shipping' } : {}),
+    closed_at: closed ? '2026-08-30T12:00:00+00:00' : null,
+    closed_reason: closed ? 'not_shipping' : null,
   }
 }
 
@@ -837,9 +838,11 @@ for (const shape of SHORT_ROWS) {
   test(`${shape.name} says so, and never that every copy is pulled`, async ({ page }) => {
     const line = await ledgerRow(page, shape.over)
     await expect(line).toHaveCount(1)
-    await expect(line).not.toContainText(/every copy pulled/i)
-    await expect(line).toContainText(shape.says)
-    if (shape.count !== null) await expect(line).toContainText(shape.count)
+    await expect.soft(line).not.toContainText(/every copy pulled/i)
+    await expect.soft(line).toContainText(shape.says)
+    if (shape.count !== null) await expect.soft(line).toContainText(shape.count)
+    // Two copies wanted and two recorded is not every line pulled, so the totals may not be shown as the count.
+    else await expect.soft(line).not.toContainText('2 of 2')
   })
 }
 
@@ -872,12 +875,15 @@ const GONE = {
     'at a time — read the file again on the Shipping screen.',
 }
 
+/* The note's drawn text only: the server's own sentence may sit behind a closed disclosure. */
 async function expectLetGo(page: Page) {
-  await expect(page.locator('a.shipping-download')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^(Locations|Refill)$/ })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Forget This File' })).toHaveCount(0)
-  await expect(page.getByLabel('Read an export')).toBeAttached()
-  await expect(page.locator('.shipping-note')).toBeVisible()
+  await expect.soft(page.locator('a.shipping-download')).toHaveCount(0)
+  await expect.soft(page.getByRole('button', { name: /^(Locations|Refill)$/ })).toHaveCount(0)
+  await expect.soft(page.getByRole('button', { name: 'Forget This File' })).toHaveCount(0)
+  await expect.soft(page.getByLabel('Read an export')).toBeAttached()
+  const note = page.locator('.shipping-note')
+  await expect.soft(note).toBeVisible()
+  await expect.soft(note).not.toContainText(/restart/i, { useInnerText: true })
 }
 
 test('an export that runs out of time is let go, with a sentence that says why', async ({ page }) => {
@@ -889,9 +895,7 @@ test('an export that runs out of time is let go, with a sentence that says why',
   await page.clock.runFor(120_000)
 
   await expectLetGo(page)
-  const note = page.locator('.shipping-note')
-  await expect(note).toContainText(/expired|ran out|minutes|no longer/i)
-  await expect(note).not.toContainText(/restart/i)
+  await expect.soft(page.locator('.shipping-note')).toContainText(/expired|ran out|minutes|no longer/i)
 })
 
 test('a replacement read before the old deadline outlives it', async ({ page }) => {
