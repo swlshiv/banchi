@@ -1,0 +1,134 @@
+# Pricing: a price change says what it sent, design notes
+
+Designer kind: informed. Mockup: `pricing-markdown.html`. One version per state. No item needs an
+owner grant, and no question goes to the owner. It builds on the branch `sends-tell-the-truth`:
+"Today" in the mockup is that branch. It redraws no state that
+`docs/design/sends-tell-the-truth/pricing-sends.html` owns.
+
+## Deep links
+
+Add a hash to the file. With no `s`, all states show.
+
+| Group | `s` |
+|---|---|
+| 1 Sent and refused | `part`, `part-one`, `refused-all`, `moved`, `fewer`, `turned-away`, `file-part`, `file-none` |
+| 2 The later check | `check-live`, `check-some`, `check-staged`, `check-stale`, `check-readview` |
+| 3 A closed read | `closed`, `closed-typed`, `held`, `held-staged` |
+| 4 A failed or empty read | `sheet-failed`, `sheet-file`, `sheet-empty`, `readagain`, `stale-failed`, `new-read-failed` |
+| 5 Not a price | `bad-price` |
+| At rest | `idle` |
+
+- `t=light`, `dark`, `abyssal-bloom`, `carnival-midway`. With no `t`, the page follows `prefers-color-scheme`.
+- `open=list` opens each card list. `open=said` opens "What the server said".
+- `w=820` draws the page in an 820 frame inside a wider window. `l=0` hides the Today and New tags.
+- `check=1` prints the largest move between rest and each state, and any clipped or overflowing box.
+  It read 0.00px and no clipping at 1440 and at 820, with the lists closed and open (820).
+
+The sizes are the lane's 1440 and 820. The repo's device list answered unknown. The frame and the
+rows are cut down: no side nav, filter bar, price moves or batch tiles.
+
+## Design choices
+
+1. **The read view's reserved line carries every result of a press.** It is the slot
+   `sends-tell-the-truth` added (`.pricing-says-slot`), as a compact `warn` notice.
+   Gain: nothing moves. Loss: one result at a time. Pick: the line.
+2. **The count is what was sent**, in the line and in the toast. It comes from the server's answer,
+   never from the screen's own list (`app/src/Pricing.tsx` `Pricing`, the push effect).
+3. **One card left out is named in the sentence. Several open from "Show 2 Cards".** This is the
+   screen's own fold (`app/src/SendCard.tsx` `SuggestionNotes`, `.send-moves`). The list floats.
+   Gain: nothing moves, and the pattern is known. Loss: with several cards the names are one press
+   away, and the open list covers the press until it closes. Pick: closed. Open on arrival would
+   cover Send before the person has read the line.
+4. **Owner words for each reason.** Never `pipeline/reprice.py` `EDIT_SENTENCE` or a server code.
+
+   | Code | Words in the list |
+   |---|---|
+   | `not_live`, `sold_out` | no copy is live now |
+   | `already`, `unchanged` | TCGplayer already shows this price |
+   | `below_floor` | under the $0.49 floor |
+   | held after the read | kept off TCGplayer after this read |
+   | priced after the read | priced after this read, $6.80 kept |
+   | `earlier_lower` | a lower price from an earlier visit |
+   | `live_moved` | TCGplayer shows $12.00 now, not $11.60 |
+   | `unreadable` | the saved price is not a price |
+   | `duplicate` | listed twice |
+   | `not_in_worklist`, `not_this_store` | not in this read |
+
+5. **Moved prices offer "Read Again", not a resend.** The server compares a mark-down with the price
+   the read showed (`server/send_routes.py` `_markdown_judge`), so a resend from the same read is
+   refused again. Send is off until the new read. Gain: the offered press works. Loss: one more step
+   than the listing send's "Send $12.00". Pick: Read Again.
+6. **"Took fewer" names no card yet.** TCGplayer answers with a count and free-text messages
+   (`server/tcg_import.py` `push_to_staged`). The line says "TCGplayer took 2 of 3 prices. Banchi
+   names the rest after 2:40 PM." The messages sit behind "What the server said".
+7. **"Took none" and `Success: false` use the card's rolled-back sentence**, as that branch draws it.
+   One shared path with `server/send_routes.py` `_push_and_publish`.
+8. **The later check takes the free end of the press row** (`.send-unread`), with a fold and
+   "Dismiss". It is on the Send card, and on the stale bar, which has no Send card.
+   Gain: a timer can draw it without moving a button or a row. Loss: the sentence must stay short.
+   A normal notice under the press would push the list. Pick: the free end.
+9. **On the read's own view, the result takes the reserved line.** With no bar at all (nothing to
+   send and nothing owed), the builder swaps it into the read line, as item 12 does. That case is
+   not drawn.
+10. **The Staged warning is in the line**: "2 prices did not change. Do not publish the upload." The
+    full sentence (`STAGED_WARNING`) heads the list. On the read view the held title gains "or
+    publish the Staged upload".
+11. **A closed read says so and turns both presses off**: "These prices went live at 2:25 PM. Your
+    next price starts a new read." Download File is off too, also while held, so nothing writes over
+    the sent file. The typed price, the focus and the row's place carry into the new read.
+    Loss: Send is off for the seconds the read takes. Pick: off.
+12. **A failed Read Again is said on the line that held the press.** On the read line the words swap:
+    "Could not read what is live. List from 10:14 AM." On the stale bar its sentence swaps. Today's notice
+    above the list (`liveFailure`) goes. Gain: the list holds still. Loss: no "Try again" of its own,
+    because "Read Again" beside it is that press.
+13. **A failed or empty read from the sheet keeps the sheet open** (`LiveSheet`, `readLive`). The
+    line takes the place of "Edits live listings. Deletes nothing.", at the top. Gain: it is seen
+    without a scroll, and no field moves. Loss: the slot is one control height taller than that
+    sentence, so at rest the fields sit about 20px lower than today. The other choice was the foot
+    of the sheet's body, which can be out of view. Pick: the top.
+14. **The lone dot is refused at the field** (`commit`). The price that stood comes back and the
+    row's note says "“.” is not a price". Nothing is written. It uses the price cell's own note line,
+    which has a fixed height. Test for a digit, not `priceable`: that refuses "5.", which is a price.
+15. **The read view's press keeps one width** (`min-width: 17rem`). Today it grows 11px from
+    "0 Prices" to "1 Price". Loss: it is about 20px wider at rest.
+
+## One order for each shared line
+
+| Place | First wins |
+|---|---|
+| Read view line | held send, failed press, later check result, this press's result, failed new read, reading, closed, says text |
+| Send card and stale bar, free end | "Could not read your last sends", then the newest check result not yet dismissed |
+| Read line | failed Read Again, then the read's words |
+
+## For the builder
+
+- **A published mark-down gets no later check today.** `server/send_routes.py` `_resolve_markdown`
+  only releases it. So "Banchi checks TCGplayer again after the wait" and item 6 are false until a
+  published or partial mark-down gets a `check_after` and is checked.
+- **The check is all or nothing today.** `_resolve_markdown` must record each card that differs, with
+  its live price, on the stored record. `do_sends` must return it, with the Staged flag
+  (`app/src/types.ts` `SendsStatus`, today one word per stamp).
+- **"Dismiss" is a new write.** It needs a re-read after it, and the dismissal stored on the server.
+  An all-live line also leaves after 24 hours, as other checked sends do.
+- **The press result needs its own state.** `setApplied(null)` runs when `pushable` changes. Keep the
+  result until the next typed price or a new read.
+- **Apply's refusals must come back as data**, per card with a code. `app/src/types.ts`
+  `MarkdownAnswer` carries only console text, and `MarkdownPublish` has no `left` list.
+- **`wrote` is true only when this press wrote the file.** No `import.csv` link and no "The file is
+  written" toast otherwise.
+- **`do_markdown_list` needs a code for each failure**: a failed command, a file without the export's
+  columns, and a read with no live listing. Titles come from the code, never the server's sentence.
+  The empty and wrong-file cases make no new read.
+- **The read line is a `<p>` today.** A disclosure cannot sit inside it. Make it a `div`.
+- **The save refuses only an answer this write changes** (`do_pricing_corpus_write`), naming the card.
+  A stored bad answer must not refuse every later save.
+- **An upload that cannot be dated** shows today's stale bar, "This read has no date." with "Read
+  Again" and no Download File. It needs no new drawing.
+- **A failed list of reads** must not say "Nothing read from TCGplayer yet." Say "Could not load when
+  this was read." on the read line.
+- **A skipped batch** is named by its box in today's notice: "Box 12 could not be read, and is left
+  out of this list."
+- "Dismiss" is the kit `IconButton`, so touch keeps the kit's hit size. The fold button names its list
+  with `aria-controls`, as `SuggestionNotes` does.
+- At 639 and narrower is not drawn.
+- The new CSS is the block marked PROPOSED in the mockup.
