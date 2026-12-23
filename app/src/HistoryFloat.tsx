@@ -40,7 +40,7 @@ import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, t
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
-import { bucketDays, historyFailureTitle, ProductChart, type Fill } from './ProductHistory'
+import { bucketDays, GUTTER_B, historyFailureTitle, ProductChart, type Fill } from './ProductHistory'
 import './HistoryFloat.css'
 
 export type HistoryFloatMode = 'focus' | 'door'
@@ -133,6 +133,9 @@ export function HistoryFloat({
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
   }
   const [place, setPlace] = useState<{ top: number; left: number; side: 'above' | 'below' }>({ top: 0, left: 0, side: 'above' })
+  /* The plot height a capped card left room for, or null where the chart has its full box. */
+  const [plotRoom, setPlotRoom] = useState<number | null>(null)
+  const plot = wide ? PLOT.wide : PLOT.narrow
 
   // Read only this card's history. `ProductHistory.tsx:useProductHistory` also reads every order,
   // and the caller already hands this card its fills. The reads wait for focus to rest (`REST_MS`)
@@ -226,6 +229,9 @@ export function HistoryFloat({
         }
         h = card.offsetHeight
       }
+      /* The plot is drawn again at a capped box's height. Scaled down to fit, its labels are too small to read. */
+      const box = tight ? card.querySelector<HTMLElement>('.hfloat-chart') : null
+      setPlotRoom(box === null || box.clientHeight === 0 ? null : box.clientHeight - parseFloat(getComputedStyle(box).paddingTop) - GUTTER_B)
       const right = clear
         ? (anchor.querySelector('[data-float-door]') ?? anchor).getBoundingClientRect().right
         : (anchor.querySelector('[data-float-price]') ?? anchor).getBoundingClientRect().left - GAP
@@ -302,7 +308,7 @@ export function HistoryFloat({
         ) : range === null ? (
           state === 'ready' ? <p className="hfloat-none">No sales are on record for this card.</p> : null
         ) : (
-          <ProductChart range={range} fills={fills} {...(wide ? PLOT.wide : PLOT.narrow)} asking={postings} suggestion={suggested} />
+          <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} />
         )}
       </div>
       <footer className="hfloat-foot">

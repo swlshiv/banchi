@@ -133,7 +133,7 @@ function timeScale(fromMs: number, toMs: number, w: number): (ms: number) => num
 }
 
 const GUTTER_L = 52
-const GUTTER_B = 20
+export const GUTTER_B = 20
 /** Room at the right for the end labels, held only when the chart carries an asking line or a
  *  suggestion, so the page's own chart keeps its viewBox. */
 const GUTTER_R = 52
