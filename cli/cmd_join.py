@@ -751,7 +751,7 @@ def run(args, say) -> int:
     # pipeline unlisted, never unrecorded, and a card that has left the BOX is the one case
     # where there is no queue to record it into.
     if resolved.stood_down:
-        say(f"stood down: {len(resolved.stood_down)} card(s) left out until brought back")
+        say(f"closed on Review: {len(resolved.stood_down)} card(s) left out until brought back")
     if resolved.departed:
         say(
             f"skipped: {len(resolved.departed)} card(s) in this run are no longer in the box "

@@ -2322,7 +2322,7 @@ def _say_gone(resolved, say) -> None:
     import json
 
     if resolved.stood_down:  # D37: named, never dropped in silence
-        say(f"stood down: {len(resolved.stood_down)} card(s) not sent until brought back")
+        say(f"closed on Review: {len(resolved.stood_down)} card(s) not sent until brought back")
     gone = list(resolved.gone)
     if not gone:
         return

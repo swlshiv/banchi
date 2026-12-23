@@ -176,7 +176,7 @@ this process cannot see. So it takes D33's `confirm` field and always writes a h
 
 AND IT IS BUDGETED BY THE SHORTFALL (D34, D147), never zeroing a SKU. A listing is per SKU and
 copies are fungible (D7 amended), so each SKU gives up only what the copies in other boxes
-cannot cover, and never more than THIS box holds. The GET names a box that stays refused
+cannot cover, and never more than THIS box holds, plus what a stood-down copy elsewhere cannot back. The GET names a box that stays refused
 (`frees_box`, `still_held`) BEFORE the press, which is D33's preflight shape one register down and the half the first build got wrong by putting
 the blast radius in the receipt. `_release_plan` is the single source for both routes.
 
@@ -6500,7 +6500,8 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
     Copies of one SKU are one pool, so a copy elsewhere backs a listing as well as this one.
     `TERMINAL_STATES` are excluded because a sold or retired copy has already left. A stood-down
     copy elsewhere backs nothing where this box takes a copy that does (D37, the delete's own
-    rule, `_goes_short`).
+    rule, `_goes_short`), so the budget also covers what that copy cannot back: one release
+    frees what the delete would refuse over.
 
     TWO INDEXED PASSES, NEVER A FULL-TABLE WALK: the first reads only
     this box's own SKUs (`select(("sku", "state"), box=box)`), and the second reads, per
@@ -6541,14 +6542,14 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
         if entry is None or not _stages_held(entry):
             continue
         before = {stage: max(0, int(getattr(entry, stage) or 0)) for stage in master.LISTING_STAGES}
-        spare = sum(elsewhere.get(sku, {}).values())
-        if any(key not in down for key in keys_here[sku]):
-            spare -= stood_elsewhere.get(sku, 0)
+        # What a stood-down copy elsewhere cannot back, where this box takes a copy that does.
+        unbacked = stood_elsewhere.get(sku, 0) if any(key not in down for key in keys_here[sku]) else 0
+        spare = sum(elsewhere.get(sku, {}).values()) - unbacked
         cards = run_resolve._rows_for(inventory, [sku])[sku]
         trial = replace(entry)
         gave: Dict[str, int] = {}
         # One copy at a time off a detached copy, until what is out fits on the other shelves.
-        for budget in range(copies_here[sku] + 1):
+        for budget in range(copies_here[sku] + unbacked + 1):
             trial = replace(entry)
             gave = trial.release(budget)
             if (run_resolve._out_for(trial, None, cards)[0] or 0) <= spare:
@@ -6655,8 +6656,8 @@ def do_release_box_listings(box: int, payload: dict) -> dict:
                                          preview and the write are one arithmetic.
 
     THE BUDGET IS THE SHORTFALL (`_release_plan`, D147): each SKU gives up only what the copies
-    in other boxes cannot cover, and never more than this box's own unsold copies. Where that
-    leaves more out than the other boxes hold, the box stays refused, `still_held` says so
+    in other boxes cannot cover, and never more than this box's own unsold copies plus what a
+    stood-down copy elsewhere cannot back. Where that leaves more out than the other boxes hold, the box stays refused, `still_held` says so
     before and after, and that is the honest outcome rather than a failure of the route.
 
     THIS IS NOT SCOPED TO DELETABLE CARDS in one direction and is scoped in another, which is
@@ -7722,7 +7723,7 @@ def _answer_target(
             HTTPStatus.CONFLICT,
             "card_departed",
             f"{join.said_place(snapshot.inventory, box, index)} has left the inventory ({card.state}), so it "
-            "cannot be answered. Nothing was written. Reload the list.",
+            "cannot be answered. Nothing was written. Reload the queue.",
         )
 
     holders: List[Tuple[queues.Queue, queues.QueueEntry]] = []
@@ -9078,12 +9079,13 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
       a retirement (D26)  writes a terminal state. The CARD has left inventory; the record
                           stays and the gap is permanent.
       a stand-down        writes NOTHING to the card. It does not move, change, or leave. It
-                          keeps its slot, its photograph and its place in the box walk, and
-                          it stays sellable if it is ever identified properly. What closes is
-                          the QUESTION.
+                          keeps its slot, its photograph and its place in the box walk. What
+                          closes is the QUESTION. Until the owner brings it back, no join binds
+                          the card, no send carries it and it backs no listing
+                          (`store/queues.py` `stood_down`).
 
-    SO IT SETS `cleared_by_human` AND NOTHING ELSE, and that flag was already exactly this
-    idea. `store/queues.py` was built around it — `Queue.upsert` refuses to re-queue a cleared
+    SO IT WRITES ONLY THE QUEUE ENTRY: `cleared_by_human` and the reason. That flag was already
+    exactly this idea. `store/queues.py` was built around it — `Queue.upsert` refuses to re-queue a cleared
     position, `Queue.release` refuses to drop one, `open_entries` hides it — so the machinery
     for "stop asking, and keep not asking across every future run" has existed since before
     the review screen did. Until now the only thing that could set it was an answer, and an
@@ -9107,8 +9109,8 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
 
     NO LISTING HOLD IS CONSULTED, and it is worth saying why this route is not `undo_too_late`'s
     customer. That guard asks whether a SKU this Mac wrote is already out in an import file.
-    A stand-down writes no SKU, changes no SKU, and moves no listing count — there is nothing
-    downstream that could disagree with anything, in either direction.
+    A stand-down writes no SKU, changes no SKU, and moves no listing count. A copy of a listed
+    SKU does stop backing that listing, and the counts stay as they are.
     """
     undo = _optional_flag(payload, "undo", "undo_invalid")
     if undo:
@@ -9188,9 +9190,9 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
             "reason": reason,
             "queue_reason": governing.reason,
             "queues_cleared": [q.name for q, _ in open_holders],
-            # Always reversible on this route: nothing downstream can be holding a stand-down,
-            # because it writes nothing a downstream reader looks at. Stated as a field anyway
-            # so one client shape reads this route and the answer route alike.
+            # Always reversible on this route: a stand-down writes no SKU and no listing count, so
+            # no listing hold can stand on it. Stated as a field anyway so one client shape reads
+            # this route and the answer route alike.
             "reversible": True,
         }
 
@@ -9214,9 +9216,9 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
                         sitting above a `renumbered` line, where the clearing line belongs to the
                         slot's previous occupant. `answer_origin_unknown`'s exact twin.
 
-    IT PUTS BACK NOTHING BUT THE FLAG, because the flag is all the stand-down wrote. No SKU,
-    no state, no count — so unlike the answer's reversal there is nothing to read out of
-    history and nothing that can have drifted underneath it.
+    IT PUTS BACK ONLY THE QUEUE ENTRY (the flag and the reason), because that is all the
+    stand-down wrote. No SKU, no state, no count — so unlike the answer's reversal there is no
+    earlier value to read out of history and put back.
     """
     key = master.position_key(box, index)
     store = Store()
@@ -9280,9 +9282,8 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "not_stood_down",
-                f"{where} was closed by an ANSWER, not a stand-down. Take that back on "
-                f"POST /review/{box}/{index}/answer with {{\"undo\": true}} — reversing it "
-                f"here would drop a real identification through the wrong control.",
+                f"{where} was closed by an ANSWER, so there is nothing to bring back. Nothing was "
+                "written. Correct the card on Inventory if the answer is wrong.",
             )
 
         # ONLY WHAT THE STAND-DOWN CLOSED. The other queue may hold a question closed by an earlier

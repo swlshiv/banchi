@@ -18,9 +18,9 @@ cards are still sitting in a box unlisted.
 NOTHING HERE CLEARS AN ENTRY, and that is still the arrangement now that something finally
 does. TWO things set `cleared_by_human`, and they are categorically different:
 `do_review_answer` writes an identification onto the card (D4), and `do_review_stand_down`
-writes NOTHING to the card at all — it closes the QUESTION and leaves the card in its slot,
-sellable if it is ever identified properly (D37, whose reasons are `STAND_DOWN_REASONS`
-below). One flag, two meanings, and the log is what tells them apart: `_clearing_event` reads
+writes NOTHING to the card at all — it closes the QUESTION and leaves the card in its slot
+(D37, whose reasons are `STAND_DOWN_REASONS` below). Until the owner brings it back, no join
+binds it, no send carries it and it backs no listing. One flag, two meanings, and the log is what tells them apart: `_clearing_event` reads
 back which event closed a question so the un-dismiss control cannot take back a real answer.
 This module only honours the flag — `upsert` refuses to re-queue a cleared position, `release` refuses to drop
 one, and `open_entries` hides it. That path stopped being untravelled on 2026-08-22: Gate B's
@@ -81,8 +81,8 @@ STARVATION_DAYS = 30
 # ITS OWN VOCABULARY RATHER THAN `master.RETIRE_REASONS`, and the difference is the whole
 # point of the feature. D26's reasons — pulled, damaged, lost, given_away, master_set — all say the
 # CARD left inventory. A stand-down says the QUESTION is closed while the card stays exactly
-# where it is, in its slot, in its box, still findable and still sellable if it is ever
-# identified properly. Borrowing the retire words would have made "stop asking me" indexable
+# where it is, in its slot, in its box, still findable, and it is not sent until the owner
+# brings it back. Borrowing the retire words would have made "stop asking me" indexable
 # as "this card is gone", which is the one thing it must not mean.
 #
 # THREE, AND HAND-AUTHORED IN D22'S SENSE. A later session could reasonably disagree with the
