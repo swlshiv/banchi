@@ -37,6 +37,7 @@ import functools
 import importlib.util
 import io
 import json
+import sqlite3
 import sys
 import time
 from contextlib import contextmanager, nullcontext, redirect_stderr
@@ -487,6 +488,24 @@ def _outage_arm() -> None:
            "a broken product ALONE in the last, short batch does not fail the pass either",
            (code, said))
 
+        # Every SKU of the first batch is read in one range and refused in the rest, so the pass
+        # holds buckets and no SKU read whole. Then the whole second batch is answered 403.
+        ranges = pricehistory.RANGES
+        code, said, read, host = _night(skus, sales=skus, drop=[
+            (sku, range_, price_refusals.net_error(500))
+            for sku in skus[:2] for range_ in ranges[1:]
+        ] + [
+            (sku, range_, price_refusals.net_error(403)) for sku in skus[2:4] for range_ in ranges
+        ])
+        ok({"P1", "P2"} <= read and "4 sku(s) asked for and never answered" in said,
+           "SETUP: the first batch is read in part and the second is refused", (read, said))
+        ok("refused from the first sku" not in said and "No bucket was written" not in said,
+           "a 403 after batches read only in part is not a refusal from the first SKU", said)
+        ok(said.count("the host throttled this session") == 1 and "and continuing" in said,
+           "that 403 is a throttle: the pass backs off once and goes on", said)
+        ok(code == 0 and {"P5", "P6"} <= read,
+           "the third batch answers, and that pass ends ok", (code, read, said))
+
         # The job itself: the next start of the same day tries again.
         with isolated_home():
             job, lines = _daily_job()
@@ -643,6 +662,140 @@ def _outage_arm() -> None:
     asked, code, said = _batches(offline=tail[:3])
     ok(asked == [1], "a batch refused whole with a lost call stops the pass at once",
        (asked, said))
+
+
+def _press(**args):
+    """One `archive` press over the current store: `(exit code, every line it said)`. A press
+    that raises answers no code and the exception as its one line, so the case fails on its
+    assert."""
+    lines: List[str] = []
+    try:
+        code = cmd_pricearchive.run(SimpleNamespace(sku=None, **args), lines.append)
+    except Exception as exc:  # noqa: BLE001 - returned, so the caller asserts on it
+        return None, f"raised {type(exc).__name__}: {exc}"
+    return code, "\n".join(lines)
+
+
+def _not_a_database() -> None:
+    """The store file is replaced by bytes that are no database: the open itself refuses."""
+    folder = files.inventory_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "store.sqlite").write_bytes(b"this file is no database. " * 400)
+
+
+def _damaged_page() -> None:
+    """A store that opens, with the first page of its price history overwritten: only a later
+    read meets the damage."""
+    _HistoryHost(["P1"]).seed()
+    target = files.inventory_dir() / "store.sqlite"
+    conn = sqlite3.connect(str(target))
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    size = conn.execute("PRAGMA page_size").fetchone()[0]
+    page = conn.execute(
+        "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'price_history'"
+    ).fetchone()[0]
+    conn.close()
+    with open(target, "r+b") as handle:
+        handle.seek((page - 1) * size)
+        handle.write(b"\xa5" * size)
+
+
+def _store_fault_arm() -> None:
+    """A store that cannot be read is said in one line by every press, and fails the daily job's
+    step without failing the job."""
+    print("\n-- cli/cmd_pricearchive.py: a store that cannot be read is said, not raised --")
+    fault = "the store could not be read or written"
+    presses = (
+        ("sweep --write", {"archive_command": "sweep", "write": True}),
+        ("the sweep preview", {"archive_command": "sweep", "write": False}),
+        ("show", {"archive_command": "show"}),
+    )
+    for label, damage in (("no database", _not_a_database), ("a damaged page", _damaged_page)):
+        for name, args in presses:
+            with isolated_home():
+                damage()
+                with _HistoryHost(["P1"]).live():
+                    code, said = _press(**args)
+            ok(code == 1 and sum(fault in line for line in said.splitlines()) == 1,
+               f"{name} over a store with {label} says so in one line and ends 1", (code, said))
+
+    with isolated_home():
+        _damaged_page()
+        later = None
+        snapshot = Store().read()
+        try:
+            list(snapshot.archive.entries)
+        except sqlite3.DatabaseError as exc:
+            later = exc
+    ok(later is not None,
+       "SETUP: the damaged store opens, and the price history read after it refuses", later)
+
+    with isolated_home():
+        _not_a_database()
+        job, lines = _daily_job()
+        code, raised = None, ""
+        with mock.patch.object(job, "refresh", lambda *_args: None), \
+                mock.patch.object(job, "read_daily_prices", lambda *_args: None):
+            try:
+                code = job.run()
+            except Exception as exc:  # noqa: BLE001 - asserted on below
+                raised = f"{type(exc).__name__}: {exc}"
+        step = ((pricerefresh.read_status() or {}).get("steps") or {}).get("archive") or {}
+    ok(step.get("ok") is False,
+       "the daily job notes a failed `archive` step over a store it cannot read",
+       (step, raised, lines))
+    ok(code == 0, "and the daily job still ends 0", (code, raised, lines))
+
+
+def _stale_list_arm() -> None:
+    """A saved set list that lacks a sold SKU's set, served because the refresh failed, is said to
+    be that, and fails the pass only when the refresh was a lost call."""
+    print("\n-- pipeline/pricearchive.py: a saved set list that stands in for a new one --")
+    silent = "the catalog did not answer with a new set list"
+    unlisted = "No group tcgcsv lists for"
+
+    def _night(lookup, saved_set="Proving Grounds"):
+        """One pass over a held card and the sold S1, whose set is `Origins`, with a saved set
+        list holding `saved_set` and older than its life: `(exit code, said, SKUs read)`."""
+        with isolated_home():
+            host = _HistoryHost(["P1", "S1"], sales=["P1", "S1"], lookup=lookup)
+            host.seed(unheld=["S1"])
+            cache = cmd_pricearchive.market_cache_dir() / "tcgcsv"
+            (cache / "89" / "1").mkdir(parents=True, exist_ok=True)
+            for path, results in (
+                (cache / "categories.json", [{"name": RIFTBOUND_LINE, "categoryId": 89}]),
+                (cache / "89" / "groups.json", [{"name": saved_set, "groupId": 1}]),
+                (cache / "89" / "1" / "products.json", [{
+                    "productId": host.pid_of["S1"], "name": "Card S1",
+                    "extendedData": [{"name": "Number", "value": "1/100"}],
+                }]),
+            ):
+                path.write_text(json.dumps({"fetched_at": 0, "payload": {"results": results}}))
+            with host.live():
+                code, said = _sweep_write()
+            read = {b.sku for b in Store().read().archive.entries.values()
+                    if b.start == "2026-01-01"}
+        return code, said, read
+
+    for label, error, ends in (
+        ("no connection", net.Offline("no connection"), 1),
+        ("HTTP 503", price_refusals.net_error(503), 1),
+        ("HTTP 403", price_refusals.net_error(403), 0),
+        ("HTTP 500", price_refusals.net_error(500), 0),
+    ):
+        code, said, _read = _night(error)
+        ok(silent in said and unlisted not in said,
+           f"a saved list that lacks the set says the catalog did not answer ({label})", said)
+        ok(code == ends, f"and that pass ({label}) ends {ends}", (code, said))
+
+    code, said, _read = _night(b'{"results": [{"name": "Proving Grounds", "groupId": 1}]}')
+    ok(unlisted in said and silent not in said and code == 0,
+       "CONTROL: a new list that lacks the set keeps its refusal, and the pass ends ok",
+       (code, said))
+    code, said, read = _night(net.Offline("no connection"), saved_set="Origins")
+    ok("S1" in read and code == 0,
+       "CONTROL: a name the saved list resolves is read, and the pass ends ok",
+       (code, read, said))
 
 
 def _pace_arm() -> None:
@@ -2370,6 +2523,8 @@ def main() -> int:
 
         _sold_and_identified_arm()
         _outage_arm()
+        _store_fault_arm()
+        _stale_list_arm()
         _pace_arm()
 
         # ------------------- price_history_summary: Holdings' stored read (D219, amended)
@@ -2420,7 +2575,6 @@ def main() -> int:
 
         # The one-time build: an archive with no summary (a schema-13 store) is summarised on
         # first open, under the lock, and matches the writer's own rows.
-        import sqlite3
         from store import db
         conn = sqlite3.connect(str(db.path(files.inventory_dir())))
         good = conn.execute(
