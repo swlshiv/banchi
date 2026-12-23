@@ -34,7 +34,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    Gain: nothing moves. Loss: one result at a time. Pick: the line.
 2. **The count is what was sent**, in the line and in the toast. It comes from the server's answer,
    never from the screen's own list (`app/src/Pricing.tsx` `Pricing`, the push effect).
-3. **One card left out is named in the sentence. Several open from "Show 2 Cards".** This is the
+3. **One card is named in the sentence. Several open from "Show 2 Cards".** This holds for a card
+   left out, refused or unchanged: "Nothing was sent. Iono is under the $0.49 floor." This is the
    screen's own fold (`app/src/SendCard.tsx` `SuggestionNotes`, `.send-moves`). The list floats.
    Gain: nothing moves, and the pattern is known. Loss: with several cards the names are one press
    away, and the open list covers the press until it closes. Pick: closed. Open on arrival would
@@ -60,7 +61,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    than the listing send's "Send $12.00". Pick: Read Again.
 6. **"Took fewer" names no card yet.** TCGplayer answers with a count and free-text messages
    (`server/tcg_import.py` `push_to_staged`). The line says "TCGplayer took 2 of 3 prices. Banchi
-   names the rest after 2:40 PM." The messages sit behind "What the server said".
+   names the rest after 2:40 PM." The toast counts what TCGplayer took. The messages sit behind
+   "What the server said".
 7. **"Took none" and `Success: false` use the card's rolled-back sentence**, as that branch draws it.
    One shared path with `server/send_routes.py` `_push_and_publish`.
 8. **The later check takes the free end of the press row** (`.send-unread`), with a fold and
@@ -107,7 +109,10 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
   published or partial mark-down gets a `check_after` and is checked.
 - **The check is all or nothing today.** `_resolve_markdown` must record each card that differs, with
   its live price, on the stored record. `do_sends` must return it, with the Staged flag
-  (`app/src/types.ts` `SendsStatus`, today one word per stamp).
+  (`app/src/types.ts` `SendsStatus`, today one word per stamp). The lane's red cases name the shapes:
+  `markdown_outcomes` with `stamp`, `state`, `unchanged` and `staged`; `refused` on apply's answer; and
+  `left` on send's. Each `unchanged` card also needs its `live` price for "still $11.60". With none,
+  say "no price live".
 - **"Dismiss" is a new write.** It needs a re-read after it, and the dismissal stored on the server.
   An all-live line also leaves after 24 hours, as other checked sends do.
 - **The press result needs its own state.** `setApplied(null)` runs when `pushable` changes. Keep the
@@ -127,7 +132,9 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
 - **A failed list of reads** must not say "Nothing read from TCGplayer yet." Say "Could not load when
   this was read." on the read line.
 - **A skipped batch** is named by its box in today's notice: "Box 12 could not be read, and is left
-  out of this list."
+  out of this list." Its reason sits behind "What the server said".
+- **A refresh whose listings step worked** still reads them, even when a later step failed. No new
+  state is drawn for it.
 - "Dismiss" is the kit `IconButton`, so touch keeps the kit's hit size. The fold button names its list
   with `aria-controls`, as `SuggestionNotes` does.
 - At 639 and narrower is not drawn.
