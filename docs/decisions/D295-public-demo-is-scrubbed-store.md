@@ -6,7 +6,7 @@
 - Photos are capped at 512MB.
 - An address never appears. Every address field is blank: street lines, city, state and ZIP.
 - A buyer shows by full real name, as the feed gave it.
-- The mirror refreshes weekly, and on the owner's word (`make demo-mirror`).
+- The mirror refreshes on the owner's word (`make demo-mirror`), and weekly once the hold on the weekly job lifts (`docs/notes/demo-mirror-frozen.md`).
 - When the recorded wire digest differs from the tree's, the workflow holds the last good demo and publishes nothing.
 - The mechanism is option 1, below.
 - A CI check on every name and address costs more than it protects. So there is NO CI scrub check. The build itself blanks every address. It ends with one plain assert.
@@ -99,11 +99,12 @@ digests. A hold is a skip and not a failure, so the alarm job stays quiet. A chu
 is missing or unreadable fails the job on purpose, so nothing publishes and the alarm opens.
 The next refresh ends a hold.
 
-**Amended (standing grant, weekly refresh).** Ruling: the demo's data refreshes WEEKLY and
-AUTOMATICALLY, with auto-merge. The owner can still refresh on demand with `make demo-mirror`. A mirror-only PR auto-merges on green CI through the merge tool, with
-no word asked each time. The grant covers only a PR with head `demo/mirror-refresh`, opened by
-`scripts/demo-mirror-daily.py` after the scrub assert and the fence, whose whole diff is under
-`demo-assets/mirror/`. `make demo-mirror-agent` installs the weekly job on the owner's Mac (Sunday, 04:30). The safety
-is a fence in `scripts/demo-mirror-daily.py`: it refuses to merge a PR whose diff touches any path
-outside `demo-assets/mirror/`. `assert_scrubbed` still gates publishing, and a failure or any error
-publishes nothing. The grant is recorded in D42's grant terms too.
+**Amended (standing grant, publishing fresh data).** Owner, 2026-12-22 23:45 CST: publishing fresh
+demo data is already granted. Any session may publish a refreshed mirror with no ask, buyer full
+names included. That covers `make demo-mirror` run on demand and any PR it opens. A mirror PR
+merges through the merge tool once CI is green. Its whole diff must be under `demo-assets/mirror/`.
+The fence in `scripts/demo-mirror-daily.py` enforces this: it refuses to merge a PR whose diff
+touches any other path, and it never uses `--admin`. `assert_scrubbed` still gates publishing, and a
+failure or any error publishes nothing. The grant does not lift the hold on the weekly job
+(`docs/notes/demo-mirror-frozen.md`), and it covers no other PR. The grant is recorded in D042's
+grant terms too.
