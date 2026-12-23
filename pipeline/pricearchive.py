@@ -84,9 +84,10 @@ from store.session import Store
 # below is what answers "how fast", this only answers "how much unwritten work at once".
 CHUNK_SKUS = 20
 
-# A batch the host refused whole, with no call lost, stops the pass only when this many come in a
-# row. One or two can be products that fail every night, sorted to the front as owed, with SKUs
-# behind them that still answer. A refused batch with a lost call stops the pass at once.
+# A failed batch (the text of `cli/cmd_pricearchive.py` says what one is) with no lost call stops
+# the pass only when this many come in a row. One or two can be products that fail every night,
+# sorted to the front as owed, with SKUs behind them that still answer. A failed batch with a lost
+# call stops the pass at once.
 REFUSED_BATCHES_TO_STOP = 3
 
 # At most this many catalog-only SKUs (`rows_from_store(include_catalog=True)`) join one pass.

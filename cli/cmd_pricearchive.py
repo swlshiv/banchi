@@ -68,14 +68,27 @@ when, and (with `--sku`) one SKU's own buckets across every range it has been re
 
 THE DAILY PRICE JOB CALLS `run` TOO, on the owner's word ("nightly, on the Mac").
 `scripts/price-refresh-daily.py` runs `sweep --write` in its own process after a good refresh,
-with its log as `say`, once per US Central day, and ends 0 when this command's exit 1 stops the pass.
-Exit 1 means the pass stopped (a second throttle, a host that refused from the first sku, or
-a host that gave a whole batch no answer), a call got no answer (`pricehistory.LOST_CALL_MESSAGES`,
-a catalog lookup for a sold SKU included, with the exceptions that D231 names), a whole batch was
-refused, or the store was unreadable.
-A `--write` pass with a lost call ends 1 even with nothing left to read or no sku. Otherwise a
-pass that was answered but wrote no bucket, a night with nothing left to read, and no sku all end 0.
-No launch agent of this command's own exists (D224).
+with its log as `say`, once per US Central day. It notes this command's exit 1 as a failed
+`archive` step, and itself ends 0. No launch agent of this command's own exists (D224).
+
+WHEN A `--write` PASS ENDS 1. The rule is written here only: the job and the records point here.
+Every bucket already written stays. The pass ends 1 in three cases.
+- The store could not be read.
+- The pass stopped early. It stops at an HTTP 403 before any answer, at an HTTP 403 after its one
+  back-off, at a failed batch that holds a lost call, and at the third failed batch in a row
+  (`pipeline.pricearchive.REFUSED_BATCHES_TO_STOP`).
+- The pass reached its end, but a call was lost or a batch failed on the way. A lost catalog lookup
+  for a sold SKU counts, also when no SKU is left to read. D231 names the lookups that do not count.
+
+A LOST CALL is one the network layer gives up on: it got no answer, or an HTTP status that a second
+ask can change (`pipeline.pricehistory.LOST_CALL_MESSAGES`).
+A FAILED BATCH gave no bucket and met no HTTP 403, and every SKU in it was refused, none of them for
+the card's own identification. It also holds a lost call, or at least
+`pipeline.net.PAUSE_AFTER_FAILURES` products (a SKU with no known product counts as one).
+
+Every other pass ends 0. One throttle only slows it. A smaller batch refused whole, with no lost
+call, is not the host's fault. A pass that found no sale, had nothing left to read, or had no SKU is
+a good pass.
 """
 
 from __future__ import annotations

@@ -44,8 +44,8 @@ guessing this entry exists to replace.
 ### One backoff, then a clean stop
 
 On the first throttle signal this pass, `cli/cmd_pricearchive.py:_sweep` rebuilds its
-`Market` at the newly measured pace. It keeps going. If the very next chunk is also
-throttled, the press stops there. It does not hammer a host that has already refused it
+`Market` at the newly measured pace. It keeps going. If a later chunk is throttled
+too, the press stops there. It does not hammer a host that has already refused it
 twice at two paces. Every chunk already committed stays committed
 (D224). The measured pace is saved to `throttle-pace.json`, beside the
 market cache. The next press starts from real evidence, not the naive constant.
