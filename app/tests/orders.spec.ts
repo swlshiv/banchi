@@ -792,7 +792,22 @@ test('a line no pull can reach offers the two presses that can, and each sends i
   /* THE CASE THE WHOLE ENTRY IS ABOUT. A `sku_unseen` line has no card in the store and never
      will, so `POST /orders/pull` — which needs a capture_id — can never close it. Before D113
      the remedy row was the end of the road and three real orders sat open behind it. */
-  const wire = await open(page, { orders: unseenLineOrder() })
+  /* A second line whose one copy left through a sale on Inventory, for the third press: Already Sent It. */
+  const unseen = unseenLineOrder()
+  const other = '9197754'
+  const gone = line({ sku: other, reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 1, picks: [], line: { ...line().line, sku: other, name: 'Sunrise' } })
+  unseen.resolution.orders[0]!.lines.push(gone)
+  const wire = await open(page, { orders: unseen })
+  // `do_order_fill` answers with the SKU and the reason it was sent.
+  await page.route(/\/orders\/fill$/, async (route) => {
+    const body = route.request().postDataJSON() as { reason: string; sku: string }
+    wire.push({ method: route.request().method(), path: new URL(route.request().url()).pathname, body })
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: false, order_key: `TCGplayer:${ORDER_NUMBER}`, sku: body.sku, moved: 1, recorded: 1, by_hand: 1, outstanding: 0, reason: body.reason }),
+    })
+  })
 
   await openManage(page)
   const stand = page.locator('.orders-standdown').first()
@@ -828,6 +843,15 @@ test('a line no pull can reach offers the two presses that can, and each sends i
      claiming to know which physical card went, which is exactly what it does not know. */
   expect(Object.keys(fill)).not.toContain('targets')
   expect(Object.keys(fill)).not.toContain('capture_id')
+  await expect(page.locator('.bn-toast-receipt', { hasText: 'Volcanion' }), 'control: a card from outside this store keeps its own words').toContainText('not photographed here')
+
+  /* THE RECEIPT FOR ALREADY SENT IT: that copy was on hand and photographed, and left through a sale. */
+  await page.locator('.orders-manage-sheet').getByRole('button', { name: /^Already Sent It$/ }).click()
+  const receipt = page.locator('.bn-toast-receipt', { hasText: 'Sunrise' })
+  await expect(receipt).toContainText(ORDER_NUMBER)
+  await expect.soft(receipt, 'the receipt says the card was never photographed, and it was').not.toContainText(/not photographed/i)
+  await expect.soft(receipt, 'the receipt calls a single card not a single').not.toContainText(/not a single/i)
+  await expect(receipt, 'the receipt says nothing of the card having gone already').toContainText(/sent|sold/i)
 })
 
 test('a refused Undo on a hand fill’s toast re-reads the store, as every other refused write does', async ({ page }) => {

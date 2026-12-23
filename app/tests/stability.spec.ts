@@ -424,16 +424,23 @@ for (const width of [1440, 820]) {
    holds the buyer it showed until the answer lands, then swaps once. The answer for several buyers
    is taller than the answer for one, which is content and is why only the read-out window and the
    cluster count are asked of it. */
-async function l1Orders(page: Page): Promise<Gate> {
+async function l1Orders(page: Page, strip = false): Promise<Gate & { fail: boolean; asked: string[][] }> {
   await seedPopulatedOrders(page)
-  const gate: Gate = { on: false, served: 0 }
+  /* `fail` answers the read as `capture_server.py` answers an unhandled fault; `strip` gives every walk three cards. */
+  const gate = { on: false, served: 0, fail: false, asked: [] as string[][] }
   await page.route(/\/orders\/walk-plan$/, async (route) => {
     if (gate.on) await new Promise((r) => setTimeout(r, READ_MS)) // keep: stubbed answer held READ_MS ms on purpose, a latency fixture
     gate.served += 1
     const keys = (route.request().postDataJSON() as { keys: string[] }).keys
+    gate.asked.push(keys)
+    if (gate.fail) {
+      const error = { code: 'server_error', message: 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.' }
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error }) })
+      return
+    }
     const plan = severalOrdersWalkPlan()
     const stop = plan.stops[0]!
-    if (keys.length > 1) stop.takes = [0, 1, 2].map((i) => ({ ...stop.takes[0]!, sku: `919148${i}` }))
+    if (strip || keys.length > 1) stop.takes = [0, 1, 2].map((i) => ({ ...stop.takes[0]!, sku: `919148${i}` }))
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(plan) })
   })
   return gate
@@ -531,10 +538,12 @@ for (const width of [1440, 820]) {
 
 /* THE KEYS WAIT TOO. `inert` stops the pointer, never a window keydown, so while the walk stands on
    the old buyer's plan a digit would sell a copy of the old buyer's pick. Nothing is written and
-   nothing steps until the new plan lands. */
+   nothing steps until the new plan lands. A READ THAT FAILS LANDS NO PLAN: the old buyer's cards are
+   not the new buyer's, so the pane, the strip and the keys keep nothing to sell, the pane says so,
+   and Try Again reads again. A failed re-read for the SAME buyer keeps her cards. */
 for (const width of [1440, 820]) {
-  test(`held frame: no walk key acts on the old plan while the new one is out, at ${width}`, async ({ page }) => {
-    const gate = await l1Orders(page)
+  test(`held frame: no walk key acts on the old plan while the new one is out, or after its read fails, at ${width}`, async ({ page }) => {
+    const gate = await l1Orders(page, true)
     const writes: string[] = []
     page.on('request', (r) => {
       if (r.method() === 'POST' && /\/orders\/pull$/.test(r.url())) writes.push(r.url())
@@ -542,6 +551,19 @@ for (const width of [1440, 820]) {
     await setViewport(page, { width, height: 1000 })
     await page.goto(screen('orders'))
     await expect(page.locator('.orders-walk-list')).toBeVisible()
+    const pane = page.locator('.orders-cardcol')
+    const sell = pane.getByRole('button', { name: /^Mark Sold/ })
+    const strip = page.locator('.orders-strip-card')
+    await expect(sell.first(), 'control: the first buyer\u2019s card is ready to sell').toBeVisible()
+    await expect(strip, 'control: the first buyer\u2019s three cards draw the strip').toHaveCount(3)
+
+    // ALLOWED: a failed return read for the SAME buyer keeps the cards that were read for her.
+    gate.fail = true
+    const reread = page.waitForResponse(/\/orders\/walk-plan$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    expect((await reread).status()).toBe(500)
+    await expect(sell.first(), 'a failed re-read of the same buyer keeps her card sellable').toBeVisible()
+
     gate.on = true
     await page.getByRole('button', { name: 'Grace Hopper' }).first().click()
     await expect(page.locator('.orders-walk[aria-busy="true"]')).toHaveCount(1)
@@ -551,6 +573,20 @@ for (const width of [1440, 820]) {
     await page.waitForTimeout(300) // keep: asserts no key writes over 300ms
     expect(writes, 'a key sold a copy from the old plan').toEqual([])
     gate.on = false
+
+    await expect(page.locator('.orders-walk'), 'the read for Grace failed').toContainText('Could not read where the copies are')
+    await expect.soft(sell, 'the pane still offers the last buyer\u2019s card for sale').toHaveCount(0)
+    await expect.soft(strip, 'the strip still draws the last buyer\u2019s cards').toHaveCount(0)
+    await page.keyboard.press('1')
+    await expect.soft(pane.getByRole('button', { name: /^Undo sale/ }), 'key 1 marked the last buyer\u2019s copy sold').toHaveCount(0)
+    expect.soft(writes, 'a sale was sent for a buyer who is not on screen').toEqual([])
+    await expect(pane, 'the card pane says it could not read where the copies are').toContainText('Could not read where the copies are')
+
+    gate.fail = false
+    const failed = gate.asked.at(-1)
+    await pane.getByRole('button', { name: /^try again$/i }).click()
+    await expect(sell.first(), 'Try Again reads the cards').toBeVisible()
+    expect(gate.asked.at(-1), 'Try Again reads the buyer on screen').toEqual(failed)
   })
 }
 
