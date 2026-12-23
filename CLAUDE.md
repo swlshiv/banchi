@@ -33,6 +33,9 @@ name. Fixtures are never modified.
 writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<target>` says what one row is worth.
 `./banchi <command> --help` does the same for the CLI. `make map ARGS=<file|area|folder/|--stale>` reads `docs/map/`.
 `make map-check` holds `docs/map/`, the plain-English map of the code, in step with the code (config in `map.config.json`).
+`gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub
+(`.github/workflows/try.yml` names its other inputs). The branch must hold `try.yml`, so merge main in first.
+The full run stays the proof before a merge.
 
 - **Ask the owner before `make up`, `make down`, `make up ARGS=--restart` or `make restart-now`, and name the reason.**
   The capture server is threaded and holds the owner's live store (`.claude/rules/server.md`).
@@ -140,6 +143,8 @@ whole repo:
 - A design lands in `docs/specs/`, or in the decision that owns it.
 - The page writer copies the page's data to `waiting/` on the record branch (D327, the waiting page is committed). Shared record
   `waiting-data-in-repo` and skill `waiting-page` give the rest.
+- One session has full purview over Banchi work: `local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4`. When it needs something that another
+  Banchi session is on, it says what that session lands and what it takes over. It is expected to do nearly all of the work itself.
 - When compacting, also keep the fixture schema facts.
 - The session that merges or closes a lane's PR archives that lane once it is idle, without asking the owner (claude-settings decision `session-tiers`, the session roles).
 
