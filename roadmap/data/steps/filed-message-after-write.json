@@ -1,0 +1,10 @@
+{
+  "title": "Hold a \"filed on the page\" message until the page write succeeds",
+  "status": "todo",
+  "phase": "Guards to build",
+  "why": "A session told a peer that its question was filed while the page write had been refused.",
+  "note": "Candidate check: a message naming a new page item number passes only after that item exists on the page. Not built.",
+  "ask": null,
+  "order": 999,
+  "updatedAt": "2026-12-23T02:14:38-06:00"
+}
