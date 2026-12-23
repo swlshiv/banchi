@@ -3276,7 +3276,7 @@ test('with the queue drawer open, U takes back the last answer', async ({ page }
 
   await page.keyboard.press('u')
   await expect.poll(() => writes().length, { message: 'U took nothing back with the queue drawer open' }).toBe(2)
-  expect(writes()[1]?.body?.undo, 'U sent a write that is not a reversal').toBeTruthy()
+  expect((writes()[1]?.body as { undo?: boolean } | null | undefined)?.undo, 'U sent a write that is not a reversal').toBeTruthy()
   await expect(rail).toBeVisible()
 })
 
