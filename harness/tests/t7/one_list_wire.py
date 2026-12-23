@@ -1682,7 +1682,7 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
                 _seed_send_suggestions()
                 # The saved price is the live one, so the new copy goes at 2.06 only if the press prices it at the suggestion.
                 _typed(DUNSPARCE_SKU, "2.50")
-                outcome = _outcome(lambda: send_routes.do_send(_adding_send(names, "2.06")), any_error=True)
+                outcome = _outcome(lambda names=names: send_routes.do_send(_adding_send(names, "2.06")), any_error=True)
                 checks.ok(outcome[0] == "answered", f"{label}: an in-limit suggestion with a new copy is answered",
                           f"refused: {outcome[1]}")
                 checks.equal(_rows(portal).get(DUNSPARCE_SKU), ("1", "2.06"), f"{label}: the new copy goes at the suggestion")
@@ -1707,7 +1707,7 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
                 names = _adding_world(checks, portal, runs_count=2)
                 if not gone:
                     _seed_send_suggestions()
-                outcome = _outcome(lambda: send_routes.do_send(_adding_send(names, "2.40")), any_error=True)
+                outcome = _outcome(lambda names=names: send_routes.do_send(_adding_send(names, "2.40")), any_error=True)
                 checks.ok(outcome[0] == "answered", f"{label}: the rest of the press still goes", f"refused: {outcome[1]}")
                 if outcome[0] == "answered":
                     checks.equal([m["sku"] for m in outcome[1].get("left_out") or []], [DUNSPARCE_SKU],
@@ -1726,7 +1726,7 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
                     pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
                     checks.ok(DUNSPARCE_SKU in corpus.read_ticks(), "precondition: the tick is kept before the press")
                 body = _adding_send(names, "2.06", was="3.00", **({"ticked": True} if ticked else {}))
-                outcome = _outcome(lambda: send_routes.do_send(body))
+                outcome = _outcome(lambda body=body: send_routes.do_send(body))
                 if not ticked:
                     checks.equal(outcome, ("refused", "suggestion_past_cap"), "past the cap with no tick is refused")
                     checks.equal(_rows(portal), {}, "and no row, new copy or move, reaches TCGplayer")
