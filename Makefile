@@ -166,9 +166,8 @@ worktree-setup:
 # scripts/worktree-provision.sh's app/node_modules clone/install/staleness logic
 # (D257), proved against a throwaway two-tree fixture with a stubbed
 # `npm` — never a real network install. ITS SELF-TEST IS NOT IN `make check`, on
-# `catalog-index-selftest`'s precedent: it proves a mechanism this checkout's own session
-# start and `make worktree-setup` already exercise on every worktree, one step further from
-# the product. Run it when `scripts/worktree-provision.sh` or `scripts/serve.py`'s
+# `catalog-index-selftest`'s precedent: it proves a mechanism a cloud session's start
+# exercises, one step further from the product. Run it when `scripts/worktree-provision.sh` or `scripts/serve.py`'s
 # `npm_install_owed`/`NPM_RECEIPT` change.
 worktree-provision-selftest:
 	@bash scripts/worktree-provision-selftest.sh

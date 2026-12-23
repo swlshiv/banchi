@@ -1,0 +1,1 @@
+- worktree-create-selftest-stale: `scripts/worktree-create-selftest.sh` still tests the removed directory lock and sets `BANCHI_WORKTREE_LOCK_WAIT`, which no script reads. With `session-setup` installed it runs that command and not the fallback, unless `HOME` is an empty folder.

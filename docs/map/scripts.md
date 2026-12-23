@@ -97,7 +97,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D16`, `D18`, `D80`, `D160`
 - `scripts/githooks-selftest.sh` — Builds an origin and a clone in a temp directory, points core.hooksPath at the real hook files, and runs the gestures against them. Its cases cover what is refused, what stays open, the legitimate pull, the escape hatch and a fresh clone. One section runs `make hooks` in a tiny repo and reads the armed config back.
   - Decisions: `D18`, `D42`, `D303`, `D312`
-- `scripts/githooks/post-checkout` — Provisions a worktree that `git worktree add` just made, by calling `scripts/worktree-guard.sh`; it runs only when the previous HEAD is all zeros, and fails open.
+- `scripts/githooks/post-checkout` — Sets up a worktree that `git worktree add` just made, by calling `scripts/worktree-guard.sh`; it runs only when the previous HEAD is all zeros, and fails open.
   - Decisions: `D18`
 - `scripts/githooks/pre-commit` — The commit gate: fixtures read-only, every staged image decoded for a QR, no printed code-card layout, no symlink that leaves the repository, then the docs audit, whose exit code it maps.
   - Debts: `002-the-maps-reach`, `008-recorded-and-correctly-unfixed`, `118-commit-hook-skips-map-check`, `126-code-layout-hook-shapes`
@@ -331,11 +331,13 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D18`, `D257`
 - `scripts/worktree-create-selftest.sh` — `make worktree-create-selftest`: runs worktree-create.sh for four names at once, five rounds, in a throwaway repo with an origin.
   - Decisions: `D18`
-- `scripts/worktree-create.sh` — The WorktreeCreate hook. Makes every Claude Code worktree with a plain `git worktree add` at `.claude/worktrees/<name>` on `worktree-<name>`, cut from a fresh origin/main with --no-track (no shared .git/config write, so parallel Agents do not race on its lock; the branch has no upstream), so githooks/post-checkout provisions it.
+- `scripts/worktree-create.sh` — The WorktreeCreate hook. Hands creation to claude-settings' `session-setup create`. Without that command, makes `.claude/worktrees/<name>` on `worktree-<name>` from a fresh origin/main with --no-track, one add at a time under a file lock, and sets nothing up.
   - Decisions: `D18`
-- `scripts/worktree-guard.sh` — The SessionStart hook: provisions a git worktree's UNTRACKED state before any work starts.
+- `scripts/harness-files.sh` — The `harness files` step of `.session-setup.json`: copies the main checkout's T1 replay cache into a worktree and links its image mirror.
+  - Decisions: `D47`
+- `scripts/worktree-guard.sh` — The SessionStart hook: writes the launch config, syncs or reports on the main checkout, starts a worktree's shared setup, and prints its ports.
   - Decisions: `D47`, `D43`, `D18`, `D261`, `D176`, `D158`, `D16`, `D42`, `D138`, `D257`
 - `scripts/worktree-provision-selftest.sh` — `make worktree-provision-selftest` — worktree-provision.sh's app/node_modules clone/install/staleness logic, proved against a throwaway two-tree fixture with a stubbed `npm` rather than a real network install.
   - Decisions: `D257`, `D18`
-- `scripts/worktree-provision.sh` — The cache-copy, image-mirror-symlink and node_modules provisioning shared by worktree-guard.sh (above) and `make worktree-setup` — extracted so a fix like D47's lands once rather than twice.
+- `scripts/worktree-provision.sh` — The app packages install of a cloud session's clone, called by worktree-guard.sh (above) with `--app-only`.
   - Decisions: `D47`, `D18`, `D257`
