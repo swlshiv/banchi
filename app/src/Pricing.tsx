@@ -1153,7 +1153,7 @@ export function Pricing() {
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
    *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and each live
    *  listing's suggestion (the server floors both, so a floor saved here moves them), laid on the rows held. It adds and drops
-   *  nothing; only a listing the server now files in another group moves (D313). It leaves the answers, the undo stack and a
+   *  nothing; only a listing the server now files in another group, and the owner has not acted on, moves (D313). It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
     /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
@@ -1180,7 +1180,7 @@ export function Pricing() {
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival order nor the stored holds, which key
-       on the load (`loadKey`), so only a listing whose group changed moves (D313). */
+       on the load (`loadKey`), so only a listing whose group changed can move (D313). */
     setWork((held) => {
       if (held === null) return held
       const live = held.live?.map(laid)
@@ -2017,13 +2017,15 @@ export function Pricing() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- frozen on purpose: only the sort and the load re-take it
   }, [sort.key, sort.dir, loadKey])
 
-  /** The group each row was last drawn in: a row held this visit stays there when a floor save moves the server's group. */
-  const placed = useRef(new Map<string, LiveGroup>())
+  /** The group each row was last drawn in, for this load. A row held, priced or typed in stays there when a floor save
+   *  moves the server's group, so its field is not drawn anew while the owner is typing in it. */
+  const placed = useRef({ of: '', by: new Map<string, LiveGroup>() })
 
   /* THE LIST AS DRAWN: arrival order, needs-you on top. A row the arrival did not see (a later
      re-partition cannot add one, but a reload race could) goes last rather than vanishing. */
   const drawn = useMemo(() => {
     const order = arrival?.order ?? new Map<string, number>()
+    if (placed.current.of !== loadKey) placed.current = { of: loadKey, by: new Map() }
     const shown = filterRows(rows, facetShape, facetPicks, facetValueOf, keepRow)
     const place = (row: MergedSku) => order.get(row.sku) ?? Number.MAX_SAFE_INTEGER
     /* A SORT ORDERS WITHIN EACH GROUP, never across them: the rows that need the owner stay on top
@@ -2064,9 +2066,10 @@ export function Pricing() {
         /* A ROW KEPT OFF BEFORE THIS LOAD IS IN NONE OF THE THREE GROUPS (list-notes item 12): it draws only behind the one press, in a group of its own. */
         if (filterHeld) kept.push(row)
       } else {
-        /* THE SERVER'S WORD ON THE GROUP, never worked out here. A HELD ROW KEEPS THE ONE IT WAS HELD IN (D313). */
-        const group = (isWithheld(answerFor(row)) ? placed.current.get(row.sku) : undefined) ?? serverGroup(row)
-        placed.current.set(row.sku, group)
+        /* THE SERVER'S WORD ON THE GROUP, never worked out here. A ROW THE OWNER HAS ACTED ON KEEPS THE ONE IT WAS IN (D313). */
+        const acted = answerFor(row) !== undefined || touched.current.has(row.sku)
+        const group = (acted ? placed.current.by.get(row.sku) : undefined) ?? serverGroup(row)
+        placed.current.by.set(row.sku, group)
         if (group === 'needs_you') needs.push(row)
         else if (group === 'suggested') suggested.push(row)
         else ready.push(row)
@@ -2084,7 +2087,7 @@ export function Pricing() {
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
     return groups
-  }, [arrival, rows, facetShape, facetPicks, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad])
+  }, [arrival, rows, facetShape, facetPicks, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, loadKey])
 
   const order = useMemo(() => drawn.flatMap((group) => group.rows.map((row) => row.sku)), [drawn])
 
