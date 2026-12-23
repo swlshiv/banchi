@@ -849,8 +849,11 @@ function InventoryWalk({
     if (currentCopy.key === asked.key) {
       showRow.current = null
       document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
-    } else if (currentCopy.key !== asked.standing) showRow.current = null
-  }, [currentCopy, goTo])
+    } else if (currentCopy.key !== asked.standing && currentCopy.key === selected?.key) {
+      /* The person went to another card. A new box's landing row, reported for one render on the way, is not the walk's. */
+      showRow.current = null
+    }
+  }, [currentCopy, goTo, selected])
 
   const undoNow = useCallback(
     async (receipt: Receipt) => {
