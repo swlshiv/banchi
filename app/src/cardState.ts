@@ -29,8 +29,8 @@ export function readingBound(at: string | null | undefined): string | null {
   const unit = (n: number, one: string): string => `Recent, ${n} ${one}${n === 1 ? '' : 's'}`
   if (elapsed < 2 * 60_000) return 'Recent'
   if (elapsed < 3_600_000) return unit(Math.floor(elapsed / 60_000), 'minute')
-  if (elapsed < 86_400_000) return unit(Math.floor(elapsed / 3_600_000), 'hour')
-  return unit(Math.floor(elapsed / 86_400_000), 'day')
+  const days = ageDays(when, new Date())
+  return days === 0 ? unit(Math.floor(elapsed / 3_600_000), 'hour') : unit(days, 'day')
 }
 
 /** The days of a reading's age, as its age phrase counts them, or null when it has no usable stamp. */
