@@ -122,7 +122,7 @@ whole repo:
 - **A screen answers to the system.** `--bn-*` tokens only, checked at 1440 and 820, in every theme (`app/src/deviceMemory.ts` `THEMES`).
   `docs/DESIGN.md` is the record. The `design tokens` row of `make docs-audit` locks every name and hex both ways.
 - **Main moves by pull request. A session never commits to main or pushes it** (D42, main moves by pull request; shared rule `git-main-only-by-pr`).
-  Who merges: parent decisions `standing-merge-grant` and `session-tiers`. The relayed-yes merge form: parent decision `auto-mode-owner-acts`. Use `make merge ARGS="<n> --confirm"`, never `--admin`.
+  Each session merges its own pull request with the claude-settings merge tool, here `make merge ARGS="<n> --confirm"`. Any session may merge any pull request under the standing merge grant. The merge runs only on the PR's own green run, and never with `--admin`. The tool refuses a cloud lane outside claude-settings. Such a lane sends its pull request number and head to a local session, or to the coordinator, triage or consultant, which merges it (parent decision `session-tiers`, Merge duties; grant: parent decision `standing-merge-grant`). The relayed-yes merge form: parent decision `auto-mode-owner-acts`.
   One standing exception (D042, main moves by pull request): any session may publish a refreshed demo mirror with no ask, buyer full names included.
   A mirror-only PR (whole diff under `demo-assets/mirror/`) merges with no ask once `assert_scrubbed` passed and CI is green. The weekly job stays on hold (`docs/notes/demo-mirror-frozen.md`).
   GitHub branch protection has 0 reviews and `strict: false`. The one check it is to require is `all-jobs-passed`,
@@ -146,7 +146,7 @@ whole repo:
 - One session has full purview over Banchi work: `local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4`. When it needs something that another
   Banchi session is on, it says what that session lands and what it takes over. It is expected to do nearly all of the work itself.
 - When compacting, also keep the fixture schema facts.
-- The session that merges or closes a lane's PR archives that lane once it is idle, without asking the owner (claude-settings decision `session-tiers`, the session roles).
+- Whoever started a session archives it once it is idle, without asking the owner. A lane never archives itself (claude-settings decision `session-tiers`, Merge duties).
 
 ### Writing a brief
 
