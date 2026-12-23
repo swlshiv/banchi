@@ -1254,8 +1254,8 @@ def _swept_count() -> int:
         return 0
     try:
         row = conn.execute(
-            "select count(*) from identifications i where json_extract(i.payload, '$.engine') = ? "
-            "and not exists (select 1 from cards c where c.key = i.key and c.state = 'captured')",
+            "select count(*) from identifications where json_extract(payload, '$.engine') = ? "
+            "and not exists (select 1 from cards c where c.key = identifications.key and c.state = 'captured')",
             (cache_mod.ENGINE_MATCHER,),
         ).fetchone()
         return int(row[0]) if row else 0

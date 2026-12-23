@@ -407,7 +407,8 @@ function MatchPrepare({
         ? `Downloading, ${progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0}%`
         : `Reading stock photos, ${progress.done} of ${progress.total} sets`
       : null
-  if (state.ready && !running) {
+  /* A READY READER STAYS READY WHILE IT REFRESHES: the one-time setup is for a reader that cannot match yet. */
+  if (state.ready) {
     return (
       <div className="runs-match-ready">
         <p className="run-step-fine">
@@ -415,8 +416,9 @@ function MatchPrepare({
           {(state.no_image ?? 0) > 0 ? `, ${state.no_image} printings have none` : ''}.
           {(state.unreadable ?? 0) > 0 ? ` ${state.unreadable} could not be read yet and are asked again.` : ''}
           {typeof state.matched === 'number' ? ` ${nounCount(state.matched, 'card')} matched for free so far.` : ''}
+          {running && progress !== null && progress.phase !== 'model' && progress.total > 0 ? ` ${line}.` : ''}
         </p>
-        <Button size="sm" variant="quiet" onClick={onPrepare}>
+        <Button size="sm" variant="quiet" busy={running} disabled={running} onClick={onPrepare}>
           Refresh stock photos
         </Button>
       </div>

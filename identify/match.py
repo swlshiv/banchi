@@ -1229,7 +1229,8 @@ def build_index(
     report = BuildReport()
     plan: List[Tuple[str, str, "object"]] = []
     seen_sets: Set[Tuple[str, str]] = set()
-    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    confirmed: Set[Tuple[str, str, str]] = set()  # the CDN already answered "no photo" at the URL asked again
+    now =time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     for game, set_name in targets:
         listed = stock.catalog_products(game, set_name)
         if listed is None:
@@ -1259,6 +1260,8 @@ def build_index(
             if done.get(product.product_id) == (S_OK, product.url):
                 report.skipped += 1
                 continue
+            if done.get(product.product_id) == (S_NO_PHOTO, product.url):
+                confirmed.add((game, canonical, product.product_id))
             if not product.url:
                 index.db.execute(
                     "insert or replace into vec values(?,?,?,?,?,?,?,?,?,?)",
@@ -1320,6 +1323,8 @@ def build_index(
                 batch.append((entry, array))
                 if len(batch) >= 16:
                     flush()
+            elif (game, set_name, product.product_id) in confirmed and cause not in _ANSWERED and not cause.startswith("decode_"):
+                report.no_image += 1  # no answer this time: the CDN's earlier one stands
             else:
                 status_ = S_NO_PHOTO if cause in ("http_403", "http_404", "http_410") else S_UNREADABLE
                 if status_ == S_NO_PHOTO:
