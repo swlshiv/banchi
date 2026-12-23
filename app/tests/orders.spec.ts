@@ -2656,6 +2656,8 @@ test('a pasted order the screen cannot read says whether the store already holds
   await expect(unread.filter({ hasText: held }), 'the empty list is named').toContainText(`Order ${held} has an empty lines list.`)
   await expect(unread.filter({ hasText: held }), 'a held order is not said to have nothing to pull').not.toContainText('nothing to pull')
   await expect(box, 'a refused order keeps the pasted text').toHaveValue(pasted)
+  const [first, second] = await Promise.all([unread.nth(0).boundingBox(), unread.nth(1).boundingBox()])
+  expect(second!.y - (first!.y + first!.height), 'two unread orders run together with no gap').toBeGreaterThanOrEqual(4)
 
   /* The same when the server is the one that cannot store an order. */
   await page.route(/\/orders\/ingest$/, (route) =>
@@ -2800,6 +2802,9 @@ test('a fetch the cap cut short loops, and the receipt names the batches and wha
   await expect(page.locator('.orders-receipt')).toContainText('2 batches')
   /* THE FIRST BATCH'S FIGURE ALONE: the second batch counts the same 30 held orders again. */
   await expect(page.locator('.orders-receipt')).toContainText('30 already known')
+  await settleMotion(page)
+  const [signIn, receipt] = await Promise.all([page.locator('.orders-signin').boundingBox(), page.locator('.orders-receipt').boundingBox()])
+  expect(receipt!.y - (signIn!.y + signIn!.height), 'the receipt touches the sign-in above it').toBeGreaterThanOrEqual(8)
   expect(wire.filter((one) => one.path.endsWith('/orders/ingest'))).toHaveLength(0)
   await expect.poll(reads).toBe(mounted + 1)
 })
@@ -5934,8 +5939,12 @@ for (const pulled of [0, 1]) {
     await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
 
     const done = page.locator('.orders-walk-done')
-    await expect(done).toContainText(pulled === 0 ? 'Order Canceled' : 'All 1 Sold')
-    await expect(done).not.toContainText('All 0 Sold')
+    await expect(done.locator('p'), 'the walk head says canceled, and how many were sold').toHaveText(
+      pulled === 0 ? 'Order Canceled' : 'Order Canceled, 1 Already Sold',
+    )
+    await expect.soft(done.locator('.bn-icon'), 'a canceled order wears no tick').toHaveCount(0)
+    await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
+    await expect.soft(page.locator('.orders-panel .bn-pill'), 'the head pill says Canceled').toHaveText('Canceled')
 
     await openManage(page, 'overview')
     const row = page.locator('.orders-manage-sheet .bn-set-op').first()
@@ -5961,6 +5970,7 @@ test('a buyer whose two orders were both canceled reads "Orders Canceled", never
   const done = page.locator('.orders-walk-done')
   await expect(done).toContainText('Orders Canceled')
   await expect(done).not.toContainText('All 0 Sold')
+  await expect(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
 })
 
 test('a buyer whose one order was stood down as not shipping reads "Not Shipping", never "Shipped"', async ({ page }) => {
@@ -5986,24 +5996,52 @@ test('a buyer whose one order shipped in transit and still owes copies draws the
      and the done line does not. */
   const key = `TCGplayer:${OTHER_ORDER}`
   const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
+  /* A second walkable buyer under Done: Start Walk draws only with two to walk. */
+  const also = 'C52B1D8E-0002B3-00422'
+  const alsoKey = `TCGplayer:${also}`
+  const second = order({ key: alsoKey, number: also, buyer: 'Alan Turing', status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
   await open(page, {
     orders: payloadOf(
-      [order(), shipped],
+      [order(), shipped, second],
       [
         { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
         { key, number: OTHER_ORDER, complete: false, outstanding: 0, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+        { key: alsoKey, number: also, complete: false, outstanding: 0, lines: [line({ order: also, order_key: alsoKey })] },
       ],
     ),
   })
   /* A shipped order that still owes copies is under Done, not under Open (D063), and is walkable
-     from there. */
+     from there. Judged at 820, where Start Walk stands beside the filter sentence. */
+  await setViewport(page, { width: 820, height: 1000 })
   const row = page.locator('.orders-index-row', { hasText: 'Grace Hopper' })
   await expect(page.locator('.orders-index-row', { hasText: 'Ada Lovelace' }), 'control: the open buyer lists by default').toHaveCount(1)
   await expect(row, 'the shipped buyer is not under Open').toHaveCount(0)
   await showDoneOnly(page)
   await expect(row, 'the shipped buyer lists under Done').toHaveCount(1)
-  await row.click()
 
+  /* Judged before the buyer is pressed: the press ticks him, and the walk button then reads Stop. */
+  const bar = page.locator(`${VIEW} .orders-filterbar`)
+  await expect(bar.getByRole('button', { name: /^start walk/i }), 'Start Walk is on screen').toBeInViewport({ ratio: 1 })
+  await page.evaluate(() => document.fonts.ready)
+  const sentence = bar.locator('.bn-filtercount-text')
+  await expect(sentence, 'control: the sentence names the Done filter').toContainText('Done')
+  expect.soft(
+    await sentence.evaluate((el) => el.scrollWidth - el.clientWidth),
+    'the filter sentence is cut at its end',
+  ).toBeLessThanOrEqual(0)
+  expect.soft(
+    await bar.locator('.search-field-input').evaluate((el) => {
+      const input = el as HTMLInputElement
+      const style = getComputedStyle(input)
+      const ink = document.createElement('canvas').getContext('2d')!
+      ink.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const room = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      return ink.measureText(input.placeholder).width - room
+    }),
+    'the search placeholder is cut',
+  ).toBeLessThanOrEqual(0.5)
+
+  await row.click()
   await expect(page.locator('.orders-walk-done')).toHaveCount(0)
   await expect(page.locator('.orders-walk'), 'the shipped order is still walkable').toBeVisible()
   await expect(page.locator('.orders-walk'), 'and its copies are not called to pick').not.toContainText(/\d+ to pick|owed/i)
@@ -6058,13 +6096,17 @@ test('a buyer whose one order shipped in transit and owes nothing reads "Shipped
 
 test('a buyer whose copies all sold reads "All N Sold", with N the copies sold', async ({ page }) => {
   const sold = order({ buyer: 'Grace Hopper', open: false, terminal: true, recorded: 2, wanted: 2, progress: progressOf({ wanted: 2, recorded: 2 }) })
+  /* The same buyer also holds a canceled order: the sold one still has to ship. */
+  const canceled = order({ buyer: 'Grace Hopper', number: OTHER_ORDER, key: `TCGplayer:${OTHER_ORDER}`, status: 'Canceled', open: false, terminal: true, recorded: 0 })
   await open(page, {
-    orders: payloadOf([order(), sold], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+    orders: payloadOf([order(), sold, canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
   })
   await pickFacet(page, 'Show', /^Open/)
   await pickFacet(page, 'Show', /^Done/)
 
-  await expect(page.locator('.orders-walk-done')).toContainText('All 2 Sold')
+  const done = page.locator('.orders-walk-done')
+  await expect(done).toContainText('All 2 Sold')
+  await expect(done.getByRole('link', { name: 'Go to Shipping' }), 'one canceled order does not take the press away').toHaveAttribute('href', /shipping$/)
 })
 
 /* ------------------------------------------------------------ the stand-down's own guard (UX-165, review) */
