@@ -1690,7 +1690,7 @@ const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newRep
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
 // feed.receipts records that the receipts arrived (a test waits on it); freezeSunk reads it only for an item whose reply is newer than its answer. feed.meta and feed.metaFailed (the meta read failed) tell the
 // repo split that "this repo" is settled: until one is true the list and the rail draw their loading state (holdingForMeta), so no card moves when the meta lands.
-const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [] };
+const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined };
 const metaSettled = () => feed.meta || feed.metaFailed;
 // The repo split reads the meta only when it arrived before the page settled. A meta that arrives after a failed read or after the wait below is ignored
 // here until reload, so no drawn card or head moves; the identity (brand, name in the header) still reads it.
@@ -1706,8 +1706,8 @@ function armMetaWait() {
 function settleMeta() { if (metaTimer !== null) { clearTimeout(metaTimer); metaTimer = null; } }
 function freezeSeen() {
   if (state.seen || !feed.items || !feed.answers) return;
-  // The last Send is the newest answer anywhere, a closed item's last answer included.
-  const times = [...Object.values(state.answers).map((a) => a && a.at), ...feed.all.map((i) => i && lastOf(i) && lastOf(i).at)].map(ts).filter(Number.isFinite);
+  // The last Send is the newest answer anywhere, a closed item's last answer included. The hosted view holds no closed item, so it states its own (feed.lastSend).
+  const times = [feed.lastSend, ...Object.values(state.answers).map((a) => a && a.at),...feed.all.map((i) => i && lastOf(i) && lastOf(i).at)].map(ts).filter(Number.isFinite);
   const last = times.length ? Math.max(...times) : -Infinity;
   state.sendAt = last;
   // Seen means its last activity (activityOf) is at or before the last Send, so anything later, such as the writer's reply, makes an older question new.
@@ -5362,10 +5362,107 @@ function render() {
   $("qCount").textContent = state.loaded ? String(state.items.filter((i) => !isAnswered(i)).length) : "";
 }
 
+// The hosted page (marked by #hostConfig, which no Worker route injects yet) has no artifact database. hostDb reads GET /state and lays the open page mail over the view, behind
+// the calls the page makes on that database. It reads only: every write rejects. Decision page-moves-off-claude-artifacts, "The hosted page's reads".
+const HOST_POLL_MS = 30000;
+const hostConfig = () => { try { const c = JSON.parse($("hostConfig").textContent); return c && typeof c.addr === "string" && c.addr ? c : null; } catch (e) { return null; } };
+const MAIL_HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
+const MAIL_DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+const isDoc = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const mailTime = (v) => { const t = typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
+function newestTime(answer) {
+  if (!isDoc(answer)) return null;
+  const nodes = [answer, ...(Array.isArray(answer.messages) ? answer.messages : [])];
+  const times = nodes.map((n) => (isDoc(n) ? mailTime(n.at) : null)).filter((t) => t !== null);
+  return times.length ? Math.max(...times) : null;
+}
+// A second copy of store_write.py capture and captured_writes, which the page cannot import: one case list (overlay_cases.json) runs against both.
+function overlayMail(view, mail) {
+  const messages = mail.map(({ text }) => {
+    const head = MAIL_HEADER.exec(text), at = text.indexOf("\n\n");
+    let body = null;
+    try { body = JSON.parse(text.slice(at + 2)); } catch (e) {}
+    return head && at >= 0 && isDoc(body) ? { from: head[2], kind: head[4], re: head[5], body } : null;
+  }).filter(Boolean);
+  // Asks first: capture refuses a read mark whose ask is not stored yet and leaves it open, so the mark lands after the ask.
+  messages.sort((a, b) => (b.kind === "ask") - (a.kind === "ask"));
+  for (const { from, kind, re, body } of messages) {
+    if (!from.startsWith("page/")) continue;
+    const id = kind === "answer" ? re : body.id;
+    if (typeof id !== "string" || !MAIL_DOC_ID.test(id)) continue;
+    if (kind === "answer") {
+      const item = Object.hasOwn(view.items, id) ? view.items[id] : null;
+      const parked = view.meta.page && view.meta.page.parked;
+      const held = [Object.hasOwn(view.answers, id) ? newestTime(view.answers[id]) : null, newestTime(item && item.lastAnswer)];
+      const target = id.startsWith("park.") ? Array.isArray(parked) && parked.some((p) => isDoc(p) && parkKey(p.id) === id) : !!item;
+      const sent = newestTime(body);
+      if (!target || sent === null || held.some((t) => t !== null && sent <= t)) continue;
+      view.answers[id] = body;
+    } else if (kind === "ask") {
+      if (!Object.hasOwn(view.asks, id)) view.asks[id] = body;
+    } else if (kind === "read" && (body.coll === "items" || body.coll === "asks") && Object.hasOwn(view[body.coll], id)) {
+      if (body.dismissed === null || mailTime(body.dismissed) !== null) view[body.coll][id] = { ...view[body.coll][id], dismissed: body.dismissed };
+    }
+  }
+}
+function hostDb(addr) {
+  // One read's snapshots go out in this order, whatever order the page subscribed in: the meta before the answers (keepRouted reads the answers
+  // held before this read), the receipts and the items before the answers.
+  const ORDER = ["meta", "groups", "receipts", "items", "answers", "asks"];
+  const subs = [];
+  let docs = null, etag = null, reads = 0, applied = 0, polling = false;
+  const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
+  const snap = (data) => ({ exists: data !== undefined, data: () => (data === undefined ? undefined : structuredClone(data)) });
+  // A subscriber hears of a read only when its own collection or doc changed, as the artifact database does.
+  const emit = (sub) => {
+    const now = JSON.stringify((sub.id === null ? docs[sub.c] : held(sub.c, sub.id)) ?? null);
+    if (now === sub.last) return;
+    sub.last = now;
+    sub.next(sub.id === null ? { docs: Object.entries(docs[sub.c]).map(([id, data]) => ({ id, ...snap(data) })) } : snap(held(sub.c, sub.id)));
+  };
+  // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
+  const read = async () => {
+    const n = ++reads;
+    let got, tag;
+    try {
+      const headers = { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") };
+      if (etag) headers["if-none-match"] = etag;
+      const res = await fetch("/state?addr=" + encodeURIComponent(addr), { headers, cache: "no-store" });
+      const text = await res.text(); // read on every status: an unread body leaves the request open
+      if (res.status !== 200) return;
+      tag = res.headers.get("etag");
+      got = JSON.parse(text);
+    } catch (e) { return; }
+    const view = got && got.view, mail = got && got.mail;
+    if (n < applied || !isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return;
+    if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return;
+    applied = n;
+    overlayMail(view, mail);
+    feed.lastSend = view.meta.lastSend;
+    docs = { items: view.items, answers: view.answers, asks: view.asks, groups: view.groups, receipts: view.receipts, meta: view.meta.page ? { page: view.meta.page } : {} };
+    [...subs].sort((a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c)).forEach(emit);
+    etag = tag;
+  };
+  const subscribe = (c, id, next) => {
+    subs.push({ c, id, next });
+    if (polling) return;
+    polling = true;
+    read();
+    setInterval(() => { if (!document.hidden) read(); }, HOST_POLL_MS);
+    window.addEventListener("focus", read);
+  };
+  const readOnly = () => Promise.reject({ code: "read-only" });
+  return { collection: (c) => ({
+    onSnapshot: (next) => subscribe(c, null, next),
+    doc: (id) => ({ onSnapshot: (next) => subscribe(c, id, next), get: async () => snap(held(c, id)), set: readOnly, update: readOnly, delete: readOnly }),
+  }) };
+}
+
 render(); renderAsks();
 (async () => {
   let db = null;
-  try { db = await window.claude?.use?.("db"); } catch (e) { db = null; }
+  const host = hostConfig();
+  try { db = host ? hostDb(host.addr) : await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { state.db = false; state.loaded = true; render(); renderAsks(); return; }
   state.db = db; renderAskForm();
   try { state.comments = (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
