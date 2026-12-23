@@ -207,6 +207,10 @@ export type Camera = {
    *  last decoded frame, so nothing about the `<video>` says the picture is stale. */
   ready: boolean
 
+  /** True from a track `ended` or `mute` that came after video had arrived, until the track comes
+   *  back or is opened again. */
+  lost: boolean
+
   /** Degrees clockwise a captured frame is turned before it is stored. The capture
    *  screen turns its previews to match; the frames themselves are never touched — see
    *  ROTATION_KEY. */
@@ -262,10 +266,9 @@ function describeCameraError(cause: unknown): string {
       return `That camera cannot deliver ${MIN_WIDTH}x${MIN_HEIGHT}. Check it is in clean-HDMI output mode, then reopen the camera below.`
     case 'AbortError':
       return 'The camera stopped responding. Unplug the Cam Link, plug it back in, then reopen the camera below.'
+    // The browser's own words name no next step, so an unknown error gets the plain sentence.
     default:
-      return cause instanceof Error
-        ? `The camera did not open: ${cause.message}`
-        : 'The camera did not open. Unplug the Cam Link, plug it back in, then reopen the camera below.'
+      return 'The camera did not open. Unplug the Cam Link, plug it back in, then reopen the camera below.'
   }
 }
 
@@ -403,6 +406,9 @@ export function useCamera(): Camera {
   const [deviceId, setDeviceId] = useState<string | null>(null)
   const [missing, setMissing] = useState(false)
   const [ready, setReady] = useState(false)
+  /* The track ended or muted after it had delivered video. `ready` is false for more reasons than
+     that (a retry, a change of device), and only this one stops a motion run. */
+  const [lost, setLost] = useState(false)
 
   /* Bumped by `retry`, and in the acquisition effect's dependencies purely so that bumping
    * it re-runs acquisition. A counter rather than a boolean, because a boolean has to be
@@ -592,6 +598,7 @@ export function useCamera(): Camera {
   useEffect(() => {
     setStreamError(null)
     setReady(false)
+    setLost(false)
     if (deviceId === null) return
 
     const media = mediaDevices()
@@ -604,8 +611,11 @@ export function useCamera(): Camera {
     let opened: MediaStream | null = null
     let attached: HTMLVideoElement | null = null
     let watched: MediaStreamTrack | null = null
+    let delivered = false
     const onMetadata = () => {
-      if (!canceled) setReady(true)
+      if (canceled) return
+      delivered = true
+      setReady(true)
     }
 
     /* The three track events, and the only things besides a device change that move `ready`.
@@ -619,16 +629,19 @@ export function useCamera(): Camera {
     const onTrackEnded = () => {
       if (canceled) return
       setReady(false)
+      setLost(delivered)
       setStreamError(SIGNAL_ENDED_MESSAGE)
     }
     const onTrackMuted = () => {
       if (canceled) return
       setReady(false)
+      setLost(delivered)
       setStreamError(SIGNAL_MUTED_MESSAGE)
     }
     const onTrackUnmuted = () => {
       if (canceled) return
       setStreamError(null)
+      setLost(false)
       const video = videoRef.current
       setReady(video !== null && video.readyState >= HTMLMediaElement.HAVE_METADATA)
     }
@@ -876,6 +889,7 @@ export function useCamera(): Camera {
       missing,
       error: streamError ?? listError,
       ready,
+      lost,
       rotation,
       setRotation,
       grabFrameJpeg,
@@ -890,6 +904,7 @@ export function useCamera(): Camera {
       streamError,
       listError,
       ready,
+      lost,
       rotation,
       setRotation,
       grabFrameJpeg,

@@ -11,10 +11,10 @@ Box number, set hint, finish claim, rarity claim and the in-flight `capture_id` 
 The whole set, as the app spells it:
 
 ```
-banchi.session.captureId  banchi.run-scope  banchi.session.homeDeck
+banchi.session.captureId  banchi.run-scope  banchi.session.homeDeck  banchi.session.pendingDivider
 ```
 
-`app/src/CaptureScreen.tsx`'s `SESSION_KEYS` declares the first. `app/src/runHandoff.ts` declares the second. `app/src/Home.tsx` declares the third. `make docs-audit`'s `storage keys` row holds this fence against the keys the app writes, in both directions. `check_storage_keys` reconciles the fence against every `sessionStorage` key under `app/src`. It reads the fence only. The argument for keeping `captureId` session-scoped is in the comment above `SESSION_KEYS`. Prose around it is not checked.
+`app/src/CaptureScreen.tsx`'s `SESSION_KEYS` declares the first and the last. `app/src/runHandoff.ts` declares the second. `app/src/Home.tsx` declares the third. `make docs-audit`'s `storage keys` row holds this fence against the keys the app writes, in both directions. `check_storage_keys` reconciles the fence against every `sessionStorage` key under `app/src`. It reads the fence only. The argument for keeping `captureId` session-scoped is in the comment above `SESSION_KEYS`. Prose around it is not checked.
 
 ### Settings that left this carve-out
 
@@ -37,5 +37,9 @@ It differs from the other keys in what a reload means. Those exist so a reload d
 `banchi.session.homeDeck` records that the deck's full entry already played in this sitting, so a reload inside the sitting does not replay it (`docs/specs/motion.md`, P3). It names no card, box or position. A new sitting should play the deck again, which is why it is session scope and not device scope.
 
 `useCamera.ts` argues this carve-out informally for the device id and the rotation chip. This entry generalizes that and makes it checkable.
+
+### The pending divider
+
+`banchi.session.pendingDivider` holds the divider that `U` still takes back: its box, its key, its time and the pick before it. Without it, `U` after a reload deletes the newest card and its photo in place of the empty divider. It is session scope because an undo belongs to the sitting that did the act.
 
 **Trigger mode is not covered.** D19 keeps arming an act. An armed machine that survives a reload is the automatic behavior that entry refuses.
