@@ -3508,33 +3508,33 @@ test('a second sale does not take the first sale undo away', async ({ page }) =>
   await expect(second.getByRole('button', { name: 'Undo' })).toBeVisible()
 })
 
-test('finding #1 (the delta review round, low item 7) — the sheet holds exactly one receipt, and it can be dismissed', async ({
-  page,
-}) => {
-  /* NO CASE GUARDED THIS DIRECTLY BEFORE — the reviewer read it live instead ("the sheet now
-   * holds one receipt, 315px tall, and it can be closed"). Two sales in a row, and the sheet
-   * itself (`.ff-receipt`, never the "Pulled today" rail) still holds exactly one panel. */
-  const wire: Wire[] = []
+/** Two sales, Charizard and then Iono, and the X on Iono's receipt. */
+async function sellTwoAndCloseReceipt(page: Page, wire: Wire[]): Promise<void> {
   await openList(page, wire)
-
   await openCard(page, 'Charizard ex')
   await sellOpenCard(page)
   await expect(view(page).locator('.ff-receipt')).toHaveCount(1)
-
   await openCard(page, 'Iono')
   await sellOpenCard(page)
-  await expect(view(page).locator('.ff-receipt')).toHaveCount(1)
-
-  /* AND IT CAN BE CLOSED (the reviewer's own live read). Dismissing the newest receipt
-   * reveals the next one in line if there is one — 'sales' loses only the dismissed entry,
-   * so Charizard's own (older) receipt takes the sheet's one slot next, never zero while a
-   * second sale still stands. */
   await expect(view(page).locator('.ff-receipt-name')).toHaveText('Iono')
-  await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
   await expect(view(page).locator('.ff-receipt')).toHaveCount(1)
-  await expect(view(page).locator('.ff-receipt-name')).toHaveText('Charizard ex')
   await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
-  await expect(view(page).locator('.ff-receipt')).toHaveCount(0)
+}
+
+test('finding #1 (the delta review round, low item 7) — the sheet holds exactly one receipt, and closing it keeps the sale in Pulled today with its Undo', async ({
+  page,
+}) => {
+  const wire: Wire[] = []
+  await sellTwoAndCloseReceipt(page, wire)
+
+  const closed = view(page).locator('.ff-done-row', { hasText: 'Iono' })
+  await expect(closed.getByRole('button', { name: 'Undo' }), 'the closed sale is not in Pulled today with its own Undo').toBeVisible()
+  await expect(view(page).locator('.ff-receipt'), 'the X closes the receipt panel, and no older receipt takes its place').toHaveCount(0)
+  await expect(view(page).locator('.ff-done-row', { hasText: 'Charizard ex' }).getByRole('button', { name: 'Undo' })).toBeVisible()
+
+  await closed.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByRole('button', { name: 'Iono' })).toBeVisible()
+  expect(wire.at(-1)!.url, 'the reversal named the closed sale').toContain('/inventory/1/3/sold')
 })
 
 test('the undo is still there after walking into another card', async ({ page }) => {
@@ -3743,38 +3743,86 @@ test('a sale the server cannot reverse offers no undo, and says why', async ({ p
   await battery(page, 'sale with no undo')
 })
 
-test('an undo the server refuses with no remedy stops asking', async ({ page }) => {
+/* EVERY FINAL "NO" TO AN UNDO, in the server's own words. Each is a 409 that no second press can clear, so the card stays
+   sold, the Undo goes and he is told to ask for help. */
+const BUILT_ON_SHIPPED =
+  'Its order now reads \'Shipped\', so the sale can no longer be undone. If the card is still in the box, use "This card is still here".'
+const FINAL_REFUSALS: readonly { code: string; message: string; throughOrder: boolean }[] = [
+  { code: 'sold_origin_unknown', message: 'Box 3, card 7 is sold, but history.jsonl records no earlier state for it.', throughOrder: false },
+  {
+    code: 'sale_built_on',
+    message:
+      'The photo of Box 3, card 7 was cleared after the sale, so the sale can no longer be undone. If the card is still in the box, use "This card is still here".',
+    throughOrder: false,
+  },
+  { code: 'sale_built_on', message: BUILT_ON_SHIPPED, throughOrder: true },
+  { code: 'card_changed', message: 'Box 3, card 7 holds a different card than the one on your screen.', throughOrder: false },
+]
+
+for (const refusal of FINAL_REFUSALS) {
+  const route = refusal.throughOrder ? ' on a sale through an order' : ''
+  test(`an undo the server refuses as ${refusal.code}${route} stops asking`, async ({ page }) => {
+    const wire: Wire[] = []
+    const mood: Mood = refusal.throughOrder
+      ? {
+          orders: ONE_OPEN_ORDER,
+          plan: ONE_OPEN_ORDER_PLAN,
+          pull: (undo) => (undo ? refuses(refusal.code, refusal.message) : null),
+        }
+      : {
+          /* The sale reports a reversible card and the reversal then refuses anyway. */
+          sold: (undo, key) =>
+            undo
+              ? refuses(refusal.code, refusal.message)
+              : { status: 200, body: { position: key, undone: false, restores_to: 'identified' } },
+        }
+    await openList(page, wire, mood)
+
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+
+    const receipt = receiptFor(page, 'Box 3, Section 1, Card 7')
+    await receipt.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => reversals(wire).length, 'the undo reaches the server').toBe(1)
+
+    await expect(receipt, 'a final refusal does not tell him to ask for help').toContainText(/ask for help/i)
+    await expect(receipt, 'he is told to press a control that can never work').not.toContainText(/press Undo again/i)
+    await expect(
+      receipt.getByRole('button', { name: 'Undo' }),
+      'the screen still asks him to press a control that answers the same way every time',
+    ).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Charizard ex' }), 'the card stays sold').toHaveCount(0)
+    // None of the server's own words, which name a file, a state or a control this screen does not have.
+    await expect(view(page)).not.toContainText(refusal.code)
+    await expect(view(page)).not.toContainText('history.jsonl')
+    await expect(view(page)).not.toContainText('This card is still here')
+    await battery(page, 'undo refused')
+  })
+}
+
+test('a final refusal of an undo on a Pulled today row says to ask for help, and that Undo goes', async ({ page }) => {
   const wire: Wire[] = []
   const mood: Mood = {
-    /* The sale reports a reversible card and the reversal then refuses anyway — the race the
-     * advance warning above cannot cover, and the one the old copy handled worst: the message
-     * said press Undo again, and pressing it again answered the same way, forever, on the one
-     * screen with nobody in the room. */
-    sold: (undo, key) =>
-      undo
-        ? refuses(
-            'sold_origin_unknown',
-            'Box 3, card 7 is sold, but history.jsonl records no earlier state for it.',
-          )
-        : { status: 200, body: { position: key, undone: false, restores_to: 'identified' } },
+    sold: (undo, key, states) => (undo && key === '3/7' ? refuses('sale_built_on', BUILT_ON_SHIPPED) : soldModel(undo, key, states)),
   }
   await openList(page, wire, mood)
-
   await openCard(page, 'Charizard ex')
   await sellOpenCard(page)
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
 
-  const receipt = receiptFor(page, 'Box 3, Section 1, Card 7')
-  await receipt.getByRole('button', { name: 'Undo' }).click()
+  const row = view(page).locator('.ff-done-row', { hasText: 'Charizard ex' })
+  await expect(row.getByRole('button', { name: 'Undo' })).toBeVisible()
+  // Counted and not merely found: the list can already say "Ask for help" about a card with no place.
+  const help = view(page).getByText(/ask for help/i)
+  const before = await help.count()
 
-  await expect(receipt).toContainText('This card stays sold. Ask for help to put it back.')
-  await expect(
-    receipt.getByRole('button', { name: 'Undo' }),
-    'the screen still asks him to press a control that answers the same way every time',
-  ).toHaveCount(0)
-  // None of the server's own words, which name a file and a state.
-  await expect(view(page)).not.toContainText('sold_origin_unknown')
-  await expect(view(page)).not.toContainText('history.jsonl')
-  await battery(page, 'undo refused')
+  await row.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => reversals(wire).length, 'the undo reaches the server').toBe(1)
+  await expect.poll(() => help.count(), 'the refused row Undo says nothing about asking for help').toBeGreaterThan(before)
+  await expect(row.getByRole('button', { name: 'Undo' }), 'the refused row still offers its Undo').toHaveCount(0)
+  await expect(view(page)).not.toContainText(/press Undo again/i)
+  await expect(view(page)).not.toContainText('This card is still here')
 })
 
 /* The other device (D13), which is the reason the list is read again at all.
@@ -3815,24 +3863,36 @@ test('a card the other device already sold is not this device sale, and gets no 
   await battery(page, 'already sold elsewhere')
 })
 
-test('an undo of a sale the other device already reversed reads as done', async ({ page }) => {
-  const wire: Wire[] = []
-  const store = await openList(page, wire)
+/* Through an order the reversal is two calls: the other device's undo already released the pull, so `/orders/pull` answers
+   `pull_not_recorded` and the plain sale undo then answers `not_sold`. */
+for (const throughOrder of [false, true]) {
+  const route = throughOrder ? ', through an order' : ''
+  test(`an undo of a sale the other device already reversed reads as done${route}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const mood: Mood = throughOrder
+      ? {
+          orders: ONE_OPEN_ORDER,
+          plan: ONE_OPEN_ORDER_PLAN,
+          pull: (undo) => (undo ? refuses('pull_not_recorded', 'This order has no pulled copy to put back.') : null),
+        }
+      : {}
+    const store = await openList(page, wire, mood)
 
-  await openCard(page, 'Charizard ex')
-  await sellOpenCard(page)
-  const receipt = receiptFor(page, 'Box 3, Section 1, Card 7')
-  await expect(receipt.getByRole('button', { name: 'Undo' })).toBeVisible()
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    const receipt = receiptFor(page, 'Box 3, Section 1, Card 7')
+    await expect(receipt.getByRole('button', { name: 'Undo' })).toBeVisible()
 
-  // The other device puts it back first. `not_sold` then means the card is in the state the
-  // tap asked for, which is the one refusal this screen may read as success.
-  store['3/7'] = 'identified'
-  await receipt.getByRole('button', { name: 'Undo' }).click()
+    // The other device puts it back first. `not_sold` then means the card is in the state the
+    // tap asked for, which is the one refusal this screen may read as success.
+    store['3/7'] = 'identified'
+    await receipt.getByRole('button', { name: 'Undo' }).click()
 
-  await expect(page.getByRole('button', { name: 'Charizard ex' })).toBeVisible()
-  await expect(receipt).toHaveCount(0)
-  await expect(view(page)).not.toContainText('not_sold')
-})
+    await expect(page.getByRole('button', { name: 'Charizard ex' })).toBeVisible()
+    await expect(receipt).toHaveCount(0)
+    await expect(view(page)).not.toContainText('not_sold')
+  })
+}
 
 test('the cards are read again when he comes back to them, and after a sale', async ({ page }) => {
   const wire: Wire[] = []
@@ -4110,22 +4170,20 @@ test('the failed-undo message and its Undo live and die together, and neither le
   await expect(receipt.getByRole('button', { name: 'Undo' })).toBeVisible()
 })
 
-test('finding #11 (the Opus review round) — `U` itself still undoes the newest sale a minute later, not only the button', async ({
+test('finding #11 (the Opus review round) — `U` itself still undoes the newest sale a minute later, with its receipt closed', async ({
   page,
 }) => {
   /* `useUndoHotkey` reads no clock (`kit/undo.ts`) — this is the shared hook's own proof on
-   * this screen, pressing the key rather than only checking the button stayed visible. */
+   * this screen, pressing the key rather than only checking the button stayed visible. Two sales, and the X on the newer
+   * one: `U` must not move on to the older card. */
   await page.clock.install()
   const wire: Wire[] = []
-  await openList(page, wire)
-
-  await openCard(page, 'Charizard ex')
-  await sellOpenCard(page)
-  await expect(receiptFor(page, 'Box 3, Section 1, Card 7').getByRole('button', { name: 'Undo' })).toBeVisible()
+  await sellTwoAndCloseReceipt(page, wire)
 
   await page.clock.runFor(60_000)
   await page.keyboard.press('u')
-  await expect.poll(() => wire.filter((w) => w.undo).length).toBe(1)
+  await expect.poll(() => reversals(wire).length, 'U sends one reversal').toBe(1)
+  expect(reversals(wire)[0]!.url, 'U reversed an older sale than the newest one').toContain('/inventory/1/3/sold')
 })
 
 /* ------------------------------------------------------------------ finding a card by name
@@ -4825,6 +4883,9 @@ test('a 5xx on the Undo of a sale re-reads the list', async ({ page }) => {
   await receiptFor(page, 'Box 3, Section 1, Card 7').getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => wire.length, 'the undo reaches the server').toBe(2)
   expect(wire.map((call) => call.undo), 'the second write reversed the sale').toEqual([false, true])
+  const receipt = receiptFor(page, 'Box 3, Section 1, Card 7')
+  await expect(receipt, 'an undo with no answer no longer says to press Undo again').toContainText(/press Undo again/i)
+  await expect(receipt.getByRole('button', { name: 'Undo' }), 'an undo with no answer took the Undo away').toBeVisible()
   await expect
     .poll(() => listReadsAfter(mood, 1), {
       message: 'the 5xx undo is followed by a list read: no GET /inventory reached the server after the undo',
