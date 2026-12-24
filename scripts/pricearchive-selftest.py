@@ -808,10 +808,12 @@ def _newer_set_arm() -> None:
     def _listing(results):
         return json.dumps({"results": results}).encode("utf-8")
 
-    def _night(*, card_set, card_name, ledger_name, groups, number="1/100"):
+    def _night(*, card_set, card_name, ledger_name, groups, number="1/100", products=None):
         """One pass over the sold card C1, with no archived productId, and a saved set list
         holding `Origins` and older than its life. `groups` answers the refresh of that list, or
-        is raised by it: `(exit code, said, SKUs read, cards waiting in Review)`."""
+        is raised by it. The saved product list of `Origins` holds C1's product, and `products`,
+        when given, is raised by its refresh. Every other set's product list is empty:
+        `(exit code, said, SKUs read, cards waiting in Review)`."""
         with isolated_home():
             host = _HistoryHost(["C1"], sales=["C1"])
             product = {"productId": host.pid_of["C1"], "name": "Card C1",
@@ -819,10 +821,14 @@ def _newer_set_arm() -> None:
 
             def lookup(url):
                 if url.endswith("/products"):
+                    if not url.endswith("/89/1/products"):
+                        return _listing([])
+                    if products is not None:
+                        raise products
                     return _listing([product])
                 if isinstance(groups, BaseException):
                     raise groups
-                return _listing([{"name": name, "groupId": 1} for name in groups])
+                return _listing([{"name": name, "groupId": i} for i, name in enumerate(groups, 1)])
 
             host.lookup = lookup
             with Store().write() as snapshot:
@@ -882,6 +888,47 @@ def _newer_set_arm() -> None:
     ok("C1" in read and (code, waiting) == (0, 0),
        "CONTROL: a card record that reads by itself is read, and its ledger row's lost lookup "
        "does not fail the pass", (code, waiting, read, said))
+
+    # The card's set resolves and no product in its saved list is this card, so the refresh of
+    # that product list is the lost lookup.
+    unlisted = {"card_set": "Origins", "card_name": "New Card", "number": "99/100",
+                "ledger_name": "junk", "groups": ["Origins"]}
+    for label, error, ends in (
+        ("no connection", net.Offline("no connection"), 1),
+        ("HTTP 503", price_refusals.net_error(503), 1),
+        # One card and a 403: the host refused everything, so the pass's end is another rule's.
+        ("HTTP 403", price_refusals.net_error(403), None),
+    ):
+        code, said, _read, waiting = _night(products=error, **unlisted)
+        why = f"a sold card its saved product list lacks ({label})"
+        ok("did not answer with a new product list" in said,
+           f"{why}: the report says the catalog did not answer with a new list", said)
+        ok("Either the mirror does not carry it" not in said,
+           f"{why}: the report does not call it a card the mirror lacks", said)
+        ok(waiting == 0, f"{why}: it is not sent to Review", (waiting, said))
+        if ends is not None:
+            ok(code == ends, f"{why}: the pass ends {ends}", (code, said))
+    code, said, _read, waiting = _night(**unlisted)
+    ok((code, waiting) == (0, 1) and not pricehistory.lost_call(said),
+       "CONTROL: an answered product list that lacks the sold card: it goes to Review and the "
+       "pass ends ok", (code, waiting, said))
+
+    code, said, read, waiting = _night(
+        groups=["Origins"], products=net.Offline("no connection"), card_set="Origins",
+        card_name="Misread", number="9/100", ledger_name=_sold("Origins", "Card C1"),
+    )
+    ok("C1" in read and (code, waiting) == (0, 0),
+       "a card row the stale product list lacks still has its ledger row read from that list",
+       (code, waiting, read, said))
+
+    code, said, _read, waiting = _night(
+        groups=["Origins", "Elsewhere"], products=net.Offline("no connection"),
+        card_set="Origins", card_name="Misread", number="9/100",
+        ledger_name=_sold("Elsewhere", "Misread", "9/100"),
+    )
+    ok(pricehistory.lost_call(said) and (code, waiting) == (1, 0),
+       "a card row's lost lookup stays when its ledger row gets an answered miss: nothing goes "
+       "to Review and the pass ends as failed", (code, waiting, said))
 
 
 def _pace_arm() -> None:

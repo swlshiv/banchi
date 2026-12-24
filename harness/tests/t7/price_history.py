@@ -1012,10 +1012,39 @@ def check_price_history(checks: Checks) -> None:
     )
     live["fail"] = True
     down = pricehistory.Market(cache_dir=products_home, fetcher=_mirror, courtesy_delay=0)
+    missed = []
     for card in ("Nope 1", "Nope 2", "Nope 3", "Nope 4", "Nope 5"):
-        with contextlib.suppress(pricehistory.NotResolvable, pricehistory.Unreachable):
+        try:
             down.product_id_for_row(_row(card))
+        except pricehistory.PriceHistoryError as exc:
+            missed.append(exc)
     checks.equal(down.requests, 1, "a failing refetch makes exactly one request across many cards")
+    silent = "the catalog did not answer with a new product list"
+    checks.ok(
+        len(missed) == 5
+        and all(isinstance(exc, pricehistory.Unreachable) and silent in str(exc) for exc in missed),
+        "a card the saved product list lacks, while its refresh got no answer, raises the lost "
+        "call's own class and says so, never that the mirror does not carry it",
+        repr(missed),
+    )
+
+    def _refusing(url):
+        if url.endswith("/products"):
+            raise pricehistory.Blocked("stub host refused")
+        return _mirror(url)
+
+    live["fail"] = False
+    refused = pricehistory.Market(cache_dir=products_home, fetcher=_refusing, courtesy_delay=0)
+    try:
+        refused.product_id_for_row(_row("Nope 1"))
+        answer = None
+    except pricehistory.PriceHistoryError as exc:
+        answer = exc
+    checks.ok(
+        isinstance(answer, pricehistory.Blocked) and silent in str(answer),
+        "and a refused product-list refresh raises the refusal's own class, never an unknown card",
+        repr(answer),
+    )
     live["fail"] = False
     live["products"] = []
     empty = pricehistory.Market(cache_dir=products_home, fetcher=_mirror, courtesy_delay=0)
