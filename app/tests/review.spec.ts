@@ -3,7 +3,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore } from './shell'
+import { sealEveryTest, settleAnimations, stubStore, expectSizedPhoto } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
@@ -540,6 +540,12 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
      which the next case checks by moving the pointer rather than by naming a number here. */
   const size = await inset.evaluate((el) => getComputedStyle(el).backgroundSize)
   expect(size).toBe('auto')
+
+  /* The card on screen is a small file; the glass, where he reads small print, is the whole one. */
+  await expectSizedPhoto(photo, 'the Review card')
+  const glass = await inset.evaluate((el) => getComputedStyle(el).backgroundImage)
+  expect(glass, 'the zoom asks for the whole file').toContain('/photo/')
+  expect(glass, 'the zoom asks for the whole file').not.toMatch(/[?&]width=/)
 
   /* Centred on the pointer, which is what makes it a loupe rather than a fixed inset. Within
      a few px rather than exactly: the element is positioned by its 220px content box while
@@ -1522,6 +1528,7 @@ test('the group press says what it is leaving behind', async ({ page }) => {
   /* An unstated remainder reads as "the queue is done", which is the one way this control
      can mislead now that it answers a subset. */
   await expect(page.locator('.review-group-left')).toContainText('1 more card is still in this list')
+  await expectSizedPhoto(page.locator('.review-group-photo').first(), 'the strip of Review')
 })
 
 test('a disputed name is never swept into a group, even a uniform one', async ({ page }) => {
@@ -3014,6 +3021,7 @@ test.describe('the Review band sheets', () => {
         const row = groups.nth(1).getByRole('listitem').first()
         await expect(row).toContainText('Starter')
         await expect(row.locator('img')).toHaveCount(1)
+        await expectSizedPhoto(row.locator('img'), 'a row of the sheet')
         await row.getByRole('link').or(row.getByRole('button')).first().click()
         await expect(page).toHaveURL(/#\/inventory\?box=4&card=cid-4-1/)
       })
