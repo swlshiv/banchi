@@ -88,10 +88,26 @@ for (const [name, path] of [
 ] as const) {
   test(`${name} draws every photograph by name and version, on the first visit and the revisit`, async ({ page }) => {
     if (path === '/pricing') await seedPopulatedPricing(page)
+    /* The card's box as four edges. It draws Home's front photograph wider than 240 px, in a frame that is not. */
+    if (path === '/') {
+      await page.route(/\/pipeline\/crop-preview$/, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ sample: { frame: [2160, 3840], rect: [126, 741, 1770, 3038], crop_refused: null } }),
+        }),
+      )
+    }
     await page.goto('/#/shipping')
     for (const visit of [1, 2]) {
       for (const src of await photosOn(page, `#${path}`)) expect(src, `${name}, visit ${visit}`).toMatch(PHOTO)
       if (path === '/') {
+        const front = page.locator('.home-deck-card-1 img.home-deck-photo')
+        await expect(front).toHaveAttribute('data-cropped', 'true')
+        expect(await front.evaluate((el) => el.parentElement!.clientWidth), 'the front frame alone is a small picture').toBeLessThanOrEqual(240)
+        await expect(front, 'the front card asks for the width its crop draws').toHaveAttribute('src', /[?&]width=960(&|$)/)
+        /* The width eases to its cropped size, so the sizes are read once it has passed 240. */
+        await expect.poll(() => front.evaluate((el) => (el as HTMLImageElement).offsetWidth)).toBeGreaterThan(250)
         for (const img of await page.locator('img[src*="/photo/"]').all()) await expectSizedPhoto(img, 'a card of the Home deck')
       }
       await page.evaluate(() => (window.location.hash = '#/shipping'))

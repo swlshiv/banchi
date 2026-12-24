@@ -871,11 +871,22 @@ test('a sold row with his own photo asks for a file of the size the row draws', 
   await page.route(/\/photo\//, (route) =>
     route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>' }),
   )
-  await page.route(/\/pipeline\/crop-preview$/, (route) => json(route, {}))
+  /* The card is half the frame's width, so the photograph is drawn twice as wide as the tile's art. */
+  await page.route(/\/pipeline\/crop-preview$/, (route) =>
+    json(route, { sample: { frame: [2160, 3840], rect: [540, 741, 1620, 2250], crop_refused: null } }),
+  )
   await stub(page, generalOrders())
   await page.route(/\/skus\/photos\?/, (route) => json(route, { photos: { '9100001': { box: 3, index: 7, cid: 'a'.repeat(64), capture_id: 'cap-7' } } }))
+  await setViewport(page, { width: 820, height: 900 })
   await open(page)
-  await expectSizedPhoto(page.locator('.revenue-podium .revenue-tile').first().locator('.bn-thumb img'), 'a row of Sales')
+  const tile = page.locator('.revenue-podium .revenue-tile').first()
+  const img = tile.locator('.bn-thumb img')
+  await expect(img, 'a tile on screen asks for its crop and draws it').toHaveAttribute('data-cropped', 'true')
+  const art = await tile.locator('.revenue-tile-art').evaluate((el) => el.clientWidth)
+  expect(art, 'the art box alone is a small picture').toBeLessThanOrEqual(240)
+  expect(art * 2, 'the cropped photograph is not').toBeGreaterThan(240)
+  await expect(img, 'the tile asks for the width its crop draws').toHaveAttribute('src', /[?&]width=960(&|$)/)
+  await expectSizedPhoto(img, 'a row of Sales')
 })
 
 test('a sold row with no photo of either kind still draws the plain tile', async ({ page }) => {

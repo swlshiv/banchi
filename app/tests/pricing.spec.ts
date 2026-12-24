@@ -299,6 +299,8 @@ async function open(
      *  exist to hold. Absent means a server that predates the route, and the control is then
      *  not offered at all. */
     clearable?: { days: Record<string, number | null>; holds: number; unknown: number }
+    /** The card's box in the 2160x3840 frame, as left, top, right and bottom. */
+    cropRect?: [number, number, number, number]
     /** Answers `PUT /pricing` (the price save) with a refusal or a 5xx instead of the written file. The PUT is still recorded
      *  into the wire; the GETs of the same path are answered as before. */
     corpusSave?: { status: number; code: string; message?: string }
@@ -956,7 +958,7 @@ async function open(
           game: 'pokemon',
           frame: [2160, 3840],
           sent: [144, 256],
-          rect: [216, 384, 1944, 3456],
+          rect: options.cropRect ?? [216, 384, 1944, 3456],
           method: 'edges',
           crop_refused: null,
         },
@@ -1360,13 +1362,34 @@ test('the stock image is the main view, and two SKUs sharing one keep their own 
 })
 
 test('a join miss falls back to the owner\'s own photograph, never a broken-image icon', async ({ page }) => {
-  await open(page, { skus: [sku({ image_url: null })] })
+  await open(page, { skus: [sku({ image_url: null })], cropRect: [126, 741, 1770, 3038] })
   await expect(page.locator('.pricing-thumb img.pricing-stock-img')).toHaveCount(0)
   // `sku()`'s own fixture carries a position, so the fallback is the cropped photograph —
   // `PricingThumb`'s existing `.bn-crop` <img>, not the icon (that draws only with no
   // position at all).
   await expect(page.locator('.pricing-thumb img.bn-crop')).toHaveCount(1)
   await expectSizedPhoto(page.locator('.pricing-thumb img.bn-crop'), 'a Pricing row with no stock picture')
+
+  /* The rect is four edges. So the card's own box, not the frame, fills the window from side to side, and
+     the focus point, 34% down the card, sits at the window's middle height. */
+  const crop = page.locator('.pricing-thumb img.bn-crop')
+  await expect(crop).toHaveAttribute('data-cropped', 'true')
+  await expect
+    .poll(
+      () =>
+        crop.evaluate((el) => {
+          const img = el.getBoundingClientRect()
+          const win = el.parentElement!.getBoundingClientRect()
+          const near = (got: number, want: number) => Math.abs(got - want) < 0.02
+          return {
+            cardLeftAtWindowLeft: near((img.left + (img.width * 126) / 2160 - win.left) / win.width, 0),
+            cardRightAtWindowRight: near((img.left + (img.width * 1770) / 2160 - win.left) / win.width, 1),
+            focusAtWindowMiddle: near((img.top + (img.height * (741 + (3038 - 741) * 0.34)) / 3840 - win.top) / win.height, 0.5),
+          }
+        }),
+      { message: 'the window frames the card by its four edges' },
+    )
+    .toEqual({ cardLeftAtWindowLeft: true, cardRightAtWindowRight: true, focusAtWindowMiddle: true })
 })
 
 test('a suggested row carries the rule price and writes no key at all', async ({ page }) => {
