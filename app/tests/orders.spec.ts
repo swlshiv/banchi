@@ -31,6 +31,7 @@ import type {
   WalkPlanTake,
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { expectPressesReach } from './noticePresses'
 
 /* THE ORDER SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -6326,6 +6327,27 @@ for (const [what, profiles] of SIGN_IN_CHOICES) {
         useInnerText: true,
       })
     }
+    /* The sheet is narrow, so the choice wraps inside its notice and the sheet does not scroll sideways. */
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 820, height: 1180 },
+    ]) {
+      await setViewport(page, size)
+      await expectPressesReach(
+        page,
+        notice.locator('.bn-notice'),
+        [...profiles.map((one) => one.label), 'Use a Copied Header'],
+        `${what} at ${size.width}`,
+      )
+      const sideways = await page.locator('.orders-store-sheet').evaluate((sheet) =>
+        [sheet, ...sheet.querySelectorAll('*')]
+          .filter((el) => el === sheet || /auto|scroll/.test(getComputedStyle(el).overflowX))
+          .map((el) => el.scrollWidth - el.clientWidth)
+          .reduce((most, past) => Math.max(most, past), 0),
+      )
+      expect.soft(sideways, `at ${size.width} the body of the sheet does not scroll sideways (px past it)`).toBe(0)
+    }
+
     const pick = profiles.at(-1)!
     await notice.getByRole('button', { name: pick.label, exact: true }).click()
     await expect.poll(() => sent[1], 'the pick sends the folder, not the label').toEqual({ source: 'chrome', profile: pick.folder })
