@@ -75,7 +75,7 @@ import {
 } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { markFor } from './kit/rarityMarks'
-import { clearToastAction, dismissToast, toast } from './kit/toast'
+import { clearToastAction, dismissToast, toast, toastStands } from './kit/toast'
 import { rememberHideSold, storedHideSold } from './deviceMemory'
 import { RANK_IS_CURRENT, stalenessSentence, type FrozenRank } from './frozenRank'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
@@ -157,6 +157,12 @@ function receiptBody(place: string, ...lines: readonly (string | null)[]): strin
 /** An open order that names one copy, by the copy's store key (`3/103`). */
 type Wanted = { order: string; key: string }
 const NOBODY: ReadonlyMap<string, Wanted> = new Map()
+
+/* THE TOASTS THAT NAME WHERE A CARD IS: a move's Undo that did not go through, and what was found when it could not
+   move the card back. Each goes when the card it names is moved again. The list is the module's, so a move on the screen
+   drawn next reaches a toast posted once its own screen was gone. `here` marks a toast posted while its screen stood:
+   its presses act on that screen's receipts and walk, so it goes with the screen. */
+const placeToasts = new Map<number, { readonly key: string; readonly cid: string; readonly here: boolean }>()
 
 /* The three states `store/master.py:TERMINAL_STATES` names — gone from the box, permanently.
    `moved` is one of them and is not a retire reason: the card is fully sellable at a new key.
@@ -542,29 +548,25 @@ function InventoryWalk({
   const toasts = useRef<Map<string, number>>(new Map())
   /* The toast of a move's Undo that did not go through, by the same key. One stands at a time, and it goes with its
      receipt, so no old "Try Again" stands beside the answer or reaches a later write on the key. */
-  const undoFailures = useRef<Map<string, number>>(new Map())
+  const undoFailures = useRef<Map<string, { readonly id: number; readonly unread: boolean }>>(new Map())
   const dropUndoFailure = useCallback((key: string) => {
     const standing = undoFailures.current.get(key)
     if (standing === undefined) return
-    dismissToast(standing)
+    dismissToast(standing.id)
     undoFailures.current.delete(key)
   }, [])
 
-  /* THE TOASTS THAT NAME WHERE A CARD IS: a move's Undo that did not go through, and what was found when it could not
-     move the card back. Each goes when this screen does, and when the card it names is moved again. Their presses act on
-     this screen's receipts and walk, so a toast posted once the screen is gone (`onScreen`) has none. */
-  const placeToasts = useRef<Map<number, { readonly key: string; readonly cid: string }>>(new Map())
+  /* A toast posted once the screen is gone has no press (`placeToasts`). */
   const onScreen = useRef(true)
   useEffect(() => {
     onScreen.current = true
-    const posted = placeToasts.current
     return () => {
       onScreen.current = false
-      posted.forEach((_, id) => dismissToast(id))
+      for (const [id, told] of placeToasts) if (told.here) dismissToast(id)
     }
   }, [])
   const cardsMoved = useCallback((keys: readonly string[], cid = '') => {
-    for (const [id, told] of placeToasts.current) {
+    for (const [id, told] of placeToasts) {
       if (keys.includes(told.key) || (cid !== '' && told.cid === cid)) dismissToast(id)
     }
   }, [])
@@ -874,15 +876,18 @@ function InventoryWalk({
   )
 
   /* A move's Undo that did not go through and can still be pressed. The press on this toast is the one a touch screen
-     has, and it reaches this receipt whatever newer receipt stands. */
+     has, and it reaches this receipt whatever newer receipt stands. `gone` is the next step where the screen is gone
+     and the toast has no press. */
   const keepUndo = useCallback(
-    (receipt: Receipt, failure: Failure, title: string, body?: string, more?: typeof SAYS_BOXES_UNREAD) => {
+    (receipt: Receipt, failure: Failure, title: string, body?: string, gone?: string, more?: typeof SAYS_BOXES_UNREAD) => {
       dropUndoFailure(receipt.key)
-      const action = onScreen.current ? { label: 'Try Again', onPress: () => doUndoRef.current(receipt) } : undefined
-      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body, action, ...more })
-      undoFailures.current.set(receipt.key, id)
+      const here = onScreen.current
+      const action = here ? { label: 'Try Again', onPress: () => doUndoRef.current(receipt) } : undefined
+      const said = here ? body : [body, gone].filter((line) => line !== undefined).join(' ')
+      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body: said, action, ...more })
+      undoFailures.current.set(receipt.key, { id, unread: more !== undefined })
       const at = receipt.move?.current
-      placeToasts.current.set(id, { key: at === undefined ? receipt.key : `${at.box}/${at.index}`, cid: receipt.cid })
+      placeToasts.set(id, { key: at === undefined ? receipt.key : `${at.box}/${at.index}`, cid: receipt.cid, here })
     },
     [dropUndoFailure],
   )
@@ -897,7 +902,8 @@ function InventoryWalk({
         dropReceipt(receipt.key)
         report(failure)
       } else {
-        keepUndo(receipt, failure, failure.message)
+        const who = receipt.name ?? 'This card'
+        keepUndo(receipt, failure, failure.message, undefined, `This press did not move ${who}. Search for the card to see where it is.`)
       }
     },
     [keepUndo, dropReceipt],
@@ -954,7 +960,7 @@ function InventoryWalk({
   const tellWhere = useCallback(
     (key: string, box: number, cid: string, title: string, body: string) => {
       const action = onScreen.current ? { label: 'Show Card', onPress: () => showCard(key, box) } : undefined
-      placeToasts.current.set(toast({ kind: 'refusal', tone: 'warn', title, body, action }), { key, cid })
+      placeToasts.set(toast({ kind: 'refusal', tone: 'warn', title, body, action }), { key, cid, here: onScreen.current })
     },
     [showCard],
   )
@@ -1004,7 +1010,7 @@ function InventoryWalk({
               return
             }
             if ('unread' in result) {
-              keepUndo(receipt, describeFailure(result.unread), `${who} stays in ${to}.`, 'Undo could not read your boxes, so nothing moved.', SAYS_BOXES_UNREAD)
+              keepUndo(receipt, describeFailure(result.unread), `${who} stays in ${to}.`, 'Undo could not read your boxes, so nothing moved.', 'Search for the card, then use Move.', SAYS_BOXES_UNREAD)
               setBusyKey(null)
               return
             }
@@ -1022,7 +1028,7 @@ function InventoryWalk({
             try {
               found = (await followMoves(there, current.cid)) ?? (await followMoves(receipt.key, current.cid))
             } catch (err) {
-              keepUndo(receipt, describeFailure(err), `${who} is no longer in ${to}.`, 'Undo could not read where it is now. This press moved nothing.')
+              keepUndo(receipt, describeFailure(err), `${who} is no longer in ${to}.`, 'Undo could not read where it is now. This press moved nothing.', 'Search for the card to see where it is.')
               setBusyKey(null)
               return
             }
@@ -1032,7 +1038,7 @@ function InventoryWalk({
               toast({ kind: 'refusal', tone: 'warn', title: `${who} is no longer in ${to}.`, body: 'This press moved nothing. Search for the card to see where it is.' })
             } else if (found.box === receipt.box && current.box !== receipt.box) {
               const told = toast({ kind: 'refusal', tone: 'warn', title: `${who} is already back in ${from}.`, body: at === null ? 'This press moved nothing.' : `It is at ${at}. This press moved nothing.` })
-              placeToasts.current.set(told, { key: found.key, cid: current.cid })
+              placeToasts.set(told, { key: found.key, cid: current.cid, here: onScreen.current })
               goToCard(found.key, found.box, left)
             } else {
               tellWhere(found.key, found.box, current.cid, `This press did not move ${who}.`, at === null ? 'The card has moved again.' : `It is at ${at} now.`)
@@ -1096,6 +1102,9 @@ function InventoryWalk({
         if (!waiting) setQueued({ key: receipt.key, ahead: behind })
         if (waiting || !(receipt.kind === 'sale' && undoShownFor(receipt.key))) toast({ kind: 'status', icon: 'queued', title: sayQueued(behind), body: receipt.place })
       }
+      /* Whether this receipt's toast that says the boxes are unread stands at the press. */
+      const failed = undoFailures.current.get(receipt.key)
+      const spokeForRead = failed !== undefined && failed.unread && toastStands(failed.id)
       const job = inLine('undo', async () => {
         undoWaiting.current.delete(receipt)
         setQueued((held) => (held?.key === receipt.key ? null : held))
@@ -1103,10 +1112,12 @@ function InventoryWalk({
         try {
           if (receiptsRef.current.includes(receipt)) await undoNow(receipt)
           else {
-            /* Nothing is sent, so nothing reads the boxes again: a toast this press took down spoke for no read. */
-            SAYS_BOXES_UNREAD.onLost()
+            /* Nothing is sent, so nothing reads the boxes again: a toast that went with this press spoke for no read. */
+            if (spokeForRead) SAYS_BOXES_UNREAD.onLost()
             if (sheetTook.current.has(receipt) || receiptsRef.current.some((held) => held.key === receipt.key)) {
-              const body = receiptBody(receipt.place, `${receipt.name ?? 'This card'} has changed since that ${receipt.kind}.`)
+              const changed = `${receipt.name ?? 'This card'} has changed since that ${receipt.kind}.`
+              /* A move's place is the slot the move put the card in, which the card may have left. */
+              const body = receipt.kind === 'move' ? changed : receiptBody(receipt.place, changed)
               toast({ kind: 'refusal', tone: 'warn', title: 'This press undid nothing.', body })
             }
           }

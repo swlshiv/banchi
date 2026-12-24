@@ -32,8 +32,9 @@ export type Toast = {
   readonly run?: number
   /** Names the trouble this toast says, for another place that would say it too (`useSaidByToast`). */
   readonly about?: string
-  /** The toast went and nothing follows it. The kit calls it on the X and on the fade past five, not on a press of its
-   *  action: whoever handles that press calls it when the press sends nothing. */
+  /** The toast went and nothing follows it. The kit calls it on the X and on the fade past five, after it dismisses the
+   *  toast, and not on a press of its action: whoever handles that press calls it when the press sends nothing. A toast
+   *  it posts waits for the fade (`afterFade`). */
   readonly onLost?: () => void
 }
 type ToastInput = Omit<Toast, 'id' | 'ttlMs' | 'leaving' | 'held' | 'run'> & { readonly ttlMs?: number }
@@ -84,6 +85,11 @@ export function dismissToast(id: number): void {
   }, LEAVE_MS)
 }
 
+/** Runs `run` once a toast dismissed before this call has faded, so a toast it posts takes the box that one left. */
+export function afterFade(run: () => void): void {
+  window.setTimeout(run, LEAVE_MS)
+}
+
 export function toast(input: ToastInput): number {
   const id = nextId++
   const ttlMs = input.ttlMs ?? (input.kind === 'receipt' ? 20000 : input.kind === 'refusal' ? 0 : 5000)
@@ -93,8 +99,8 @@ export function toast(input: ToastInput): number {
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
   const standing = toasts.filter((t) => !t.leaving && t.keep !== true)
   if (standing.length > 5 && standing[0] !== undefined) {
-    standing[0].onLost?.()
     dismissToast(standing[0].id)
+    standing[0].onLost?.()
   }
   startClock(id, ttlMs)
   return id
@@ -238,8 +244,8 @@ export function Toaster() {
             size="sm"
             className="bn-toast-close"
             onClick={() => {
-              t.onLost?.()
               dismissToast(t.id)
+              t.onLost?.()
             }}
           />
           {t.ttlMs > 0 ? <span key={t.run ?? 0} className="bn-toast-drain" style={{ animationDuration: `${t.ttlMs}ms`, animationPlayState: t.held ? 'paused' : undefined }} /> : null}

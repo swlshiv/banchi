@@ -75,7 +75,7 @@ import type { FilterFacet, FilterValue, PickOption } from './kit/data'
 import { queryTokens } from './kit/match'
 import { patchViewQuery, useFacetParams } from './kit/viewState'
 import { storedBoxRecency, touchBox } from './deviceMemory'
-import { dismissToast, toast, ToastLine, ToastPress, toastStands, useSaidByToast } from './kit/toast'
+import { afterFade, dismissToast, toast, ToastLine, ToastPress, toastStands, useSaidByToast } from './kit/toast'
 import { Dialog as Overlay } from './kit/overlay'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
 import './BoxBrowse.css'
@@ -130,15 +130,17 @@ function SaidOldList() {
 }
 
 /** What a toast that says the boxes could not be read carries. While it stands it is the one toast for that read. Gone
- *  with nothing in its place (`onLost`), it speaks for no read, so the screen says an old list itself. */
+ *  with nothing in its place (`onLost`), it speaks for no read, so the screen says an old list itself, once that toast
+ *  has faded. */
 export const SAYS_BOXES_UNREAD = {
   about: 'boxes-unread',
   extra: <SaidOldList />,
-  onLost: () => {
-    saidRead = null
-    timesLost += 1
-    tellListWatchers()
-  },
+  onLost: () =>
+    afterFade(() => {
+      saidRead = null
+      timesLost += 1
+      tellListWatchers()
+    }),
 }
 
 /** The press on the old-box-list toast. It reads the boxes again, and a good read takes the toast down. */
