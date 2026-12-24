@@ -52,6 +52,7 @@ from harness.tests.t7.common import (
     net_cases,
     request,
     scripted_wire,
+    sdk_http,
     seam_run,
     write_export,
 )
@@ -3207,16 +3208,10 @@ def check_batch_create_is_never_retried(checks: Checks) -> None:
     the number is the retries the SDK really makes, whichever way the builder asks for none. The
     SDK class is replaced for the block, so a client built inside `run_batch` is stubbed too."""
     import anthropic
-    from anthropic import _base_client
 
     checks.note("")
     checks.note("BATCH — create makes one request, retrieve and results keep the SDK default (mock transport)")
-    # The SDK's HTTP library has changed its import name before (`httpx`, now `httpx2`), so it is
-    # found by what it offers and not by name.
-    http = next(
-        (m for name, m in vars(_base_client).items() if name.startswith("httpx") and hasattr(m, "MockTransport")),
-        None,
-    )
+    http = sdk_http()
     if http is None:
         checks.ok(False, "the SDK's HTTP library offers a mock transport", "none found in the SDK's base client")
         return
