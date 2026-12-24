@@ -221,6 +221,44 @@ test.describe('the set view', () => {
     )
   })
 
+  const failed = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+
+  /* A FAILED READ SAYS SO, WITH TRY AGAIN: the sets themselves, and the prices, which otherwise draw as no price at all. */
+  for (const [what, path, said] of [
+    ['sets', /\/pipeline\/sets$/, /./],
+    ['price', /\/pipeline\/price-now/, /price/i],
+  ] as const) {
+    test(`a failed ${what} read says so with Try Again, and the press reads again`, async ({ page }) => {
+      let down = true
+      let reads = 0
+      await page.route(path, async (route) => {
+        reads += 1
+        if (down) return route.fulfill(failed)
+        return route.fallback()
+      })
+      const answered = page.waitForResponse(path)
+      await page.goto(VIEW_ROUTE)
+      await answered
+      const again = page.getByRole('button', { name: /^try again$/i })
+      await expect(again, 'the failed read offers no Try Again').toHaveCount(1)
+      await expect(page.locator('.bn-notice').filter({ has: again })).toContainText(said)
+      down = false
+      const before = reads
+      await again.click()
+      await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
+      await expect(again).toHaveCount(0)
+      await expect(page.locator('.sets-picker .bn-pick')).toBeVisible()
+    })
+  }
+
+  test('a price read that holds no price for a card says no failure', async ({ page }) => {
+    const answered = page.waitForResponse(/\/pipeline\/price-now/)
+    await page.goto(VIEW_ROUTE)
+    await answered
+    await expect(page.locator('.sets-picker .bn-pick')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^try again$/i })).toHaveCount(0)
+  })
+
   test('one set is on screen at a time, and the picker switches it', async ({ page }) => {
     // SUPERSEDES the old "groups by set, in the order the server sent" case — the owner's
     // own ruling, "a set picker" (2026-09-26), so every set is no longer rendered at once.
