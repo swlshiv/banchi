@@ -71,6 +71,8 @@ def _said(checks: Checks, fn, label: str) -> str:
 
 # Advice to undo a move, which is false once the move is built on. "cannot undo the move" is not advice.
 _UNDO_THE_MOVE = re.compile(r"(?<!cannot )(?<!not )undo (the|that) move", re.IGNORECASE)
+# One sentence that puts "undo" and the move together, either way round.
+_MOVE_UNDO_FIRST = re.compile(r"\bundo(ne)?\b[^.]*\bmov(e|ed|ing)\b|\bmov(e|ed|ing)\b[^.]*\bundo(ne)?\b", re.IGNORECASE)
 _NAMES_A_MOVE = re.compile(r"\bmov(e|ed|ing)\b", re.IGNORECASE)
 
 
@@ -557,6 +559,12 @@ def check_undo(checks: Checks) -> None:
                     checks.ok(
                         _UNDO_THE_MOVE.search(said) is None,
                         f"{label} below a card {state} does not tell the person to undo the move",
+                        said,
+                    )
+                else:
+                    checks.ok(
+                        _MOVE_UNDO_FIRST.search(said) is not None,
+                        f"{label} below a card {state} says to undo the move first",
                         said,
                     )
             if not built_on:
@@ -2011,6 +2019,8 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             ("move", lambda: _move(3, 1, 4)),
             ("mark sold", lambda: capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})),
             ("retire", lambda: capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "damaged"})),
+            ("re-shoot", lambda: capture_server.do_reshoot(3, 1, {"cid": cid_at(3, 1), "image": capture_payload(3)["image"]})),
+            ("move undo", lambda: capture_server.do_move_card(3, 1, {"cid": cid_at(3, 1), "undo": True})),
         ):
             said = _said(checks, press, f"{label} on the old place of a deleted moved card refuses")
             checks.ok(

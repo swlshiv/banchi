@@ -1715,7 +1715,7 @@ def check_box_claims(checks: Checks) -> None:
 
             def looked(game, _asked=asked, _held=held):
                 _asked.append((game, bool(_held)))
-                return ()
+                return (f"Scarlet {game}",)
 
             with mock.patch.object(Store, "write", tracked), mock.patch.object(setnames, "known_sets", looked):
                 receipt = capture_server.do_put_box_claims(3, {"set_hint": "scarlet"})
@@ -1724,6 +1724,11 @@ def check_box_claims(checks: Checks) -> None:
             checks.equal(
                 sorted(asked), [(game, False) for game in sorted(set(games_in_box))],
                 f"a box of {label} looks the set up once per game, with the store's lock not held",
+            )
+            checks.equal(
+                [card.set_hint for _, card in sorted(Store().read().inventory.cards.items())],
+                [f"Scarlet {game}" for game in games_in_box],
+                f"and every card of a box of {label} takes its own game's set",
             )
 
 

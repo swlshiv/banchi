@@ -2556,6 +2556,12 @@ def check_layout_batch(checks: Checks) -> None:
                     Store().read().inventory.box(body["created"]) is None,
                     "and the box the draft made is gone",
                 )
+            capture_server.do_mark_sold(1, 1, {"cid": cid_at(1, 1)})
+            answers(
+                checks,
+                lambda: capture_server.do_mark_sold(1, 1, {"cid": cid_at(1, 1), "undo": True}),
+                f"and a sale of a card taken {label} can still be undone",
+            )
 
     # AFTER A MOVE AND ITS UNDO, a sale or a retirement of those cards can still be undone.
     with isolated_home():

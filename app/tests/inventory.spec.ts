@@ -4775,7 +4775,7 @@ test('a name that names no photograph draws no photo address at all', async ({ p
   const NOPHOTO = 'nophoto:2/2@2026-08-22T12:34:00+00:00'
   const SHAPED: Cards = {
     ...CARDS,
-    '2/1': card({
+    '2/1': { ...card({
       index: 1,
       state: 'identified',
       name: 'Thievul',
@@ -4784,7 +4784,7 @@ test('a name that names no photograph draws no photo address at all', async ({ p
       sectionStart: 1,
       sectionEnd: 3,
       cid: TOMBSTONE,
-    }),
+    }), moved_to: null },
     '2/2': card({
       index: 2,
       state: 'identified',
@@ -4803,8 +4803,10 @@ test('a name that names no photograph draws no photo address at all', async ({ p
   await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
   await expect(page.locator('.browse-photo')).toHaveCount(0)
   /* A tombstone is a card that MOVED, with its photograph, so it may not read as never
-     photographed. The fixture's tombstone carries no `moved_to`, hence the fallback words. */
-  await expect(page.locator('.browse-absent')).toContainText('This card moved to another box')
+     photographed. A null `moved_to` is a link the server cleared because the moved card was
+     deleted, so it may not read as a card that is in another box. */
+  await expect(page.locator('.browse-absent')).toContainText(/\b(deleted|removed)\b/i)
+  await expect(page.locator('.browse-absent')).not.toContainText('moved to another box')
   await expect(page.locator('.browse-absent')).not.toContainText('never photographed')
 
   await page.locator('.browse-row', { hasText: 'Nickit' }).first().click()

@@ -372,6 +372,12 @@ for (const when of ['on the first send', 'on Retry saving']) {
       if (when === 'on Retry saving' && posts === 1) {
         return route.fulfill(json({ error: { code: 'capture_failed', message: 'The capture failed.' } }, 500))
       }
+      if (posts > (when === 'on Retry saving' ? 2 : 1)) {
+        return route.fulfill(json({
+          box: 5, index: 1, key: '5/1', label: 'Box 5, Card 1', section: 1, card: 1, section_div: '1', new_box: false,
+          created: true, photo: '/tmp/5-1.jpg', capture_id: null, place: { box_total: 1, located: true, label: 'Box 5, Card 1' },
+        }, 201))
+      }
       return route.fulfill(alreadyStored)
     })
     await captureButton(page).click()
@@ -383,6 +389,14 @@ for (const when of ['on the first send', 'on Retry saving']) {
     await expect.soft(page.getByText(/Box 3, Card 7\b/).first(), 'the card that has the photograph is named').toBeVisible()
     await expect(unsaved(page), 'the frame is let go').toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Retry saving' })).toHaveCount(0)
+
+    // and the next card is shot, after Resume where the screen stopped captures
+    const resume = page.getByRole('button', { name: /^Resume captures/ })
+    if ((await resume.count()) > 0) await resume.click()
+    const sent = posts
+    await captureButton(page).click()
+    await expect.poll(() => posts, 'the next photo is sent').toBe(sent + 1)
+    await expect(unsaved(page)).toHaveCount(0)
   })
 }
 
