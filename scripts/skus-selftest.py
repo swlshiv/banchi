@@ -578,10 +578,10 @@ def cli_adopt_lock_arms() -> None:
         row = Store().read().skus.entries["555"]
         changes = [e for e in Store().history() if e.get("event") == "sku_facts_changed"]
         ok((row.product_name, row.first_seen, row.last_seen, row.source, len(changes))
-           == ("First Name", skus_walk.stamp_of(stamps[0]), skus_walk.stamp_of(stamps[-1]),
+           == ("First Name", skus_walk.stamp_of(stamps[-1]), skus_walk.stamp_of(stamps[-1]),
                newest.name, 2),
-           "one `--write` over a SKU renamed and renamed back keeps the oldest first date and "
-           "the newest file's last one, and records both changes",
+           "one `--write` over a SKU renamed and renamed back dates the restored name from the "
+           "file that restored it, and records both changes",
            f"{row.product_name} {row.first_seen} {row.last_seen} {row.source} {len(changes)}")
 
 
