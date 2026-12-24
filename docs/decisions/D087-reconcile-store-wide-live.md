@@ -35,7 +35,9 @@ The fix is D59's amendment. `Listing.live_as_of` dates every reading. `Listing.l
 
 ### The residual is a sentence, never an adjustment
 
-**55 copies across 32 SKUs** were sent, are not live, and no card is marked sold. That is genuinely ambiguous. The copies may have sold and gone unmarked, been pulled by hand, or been rejected by the portal. This command names them and changes nothing.
+**55 copies across 32 SKUs** were sent, are not live, and no card is marked sold. That is genuinely ambiguous. The copies may have sold and gone unmarked, been pulled by hand, or been rejected by the portal. This command names them and changes nothing. It names every one of them, and no count stands for the rest.
+
+**A SKU with more copies live than on hand is named the same way**, and is never counted as agreed (`livecheck.Row.beyond_on_hand`). `claim` is cumulative and holds the sold copies, so `live` against `claim + sold` cannot see it. Only a SKU this pipeline sent is judged. The figure judged is the file's, less the copies sold since the file was read, and no more than a newer store reading shows (`livecheck.Row.gone`). A SKU published inside the publish window is held back and not named here, because the file may predate the publish.
 
 The owner's order list settles what it is. The owner estimated under 25 cards pending. The ledger said 55, and both were right about different things. `Ready to Ship` is 2 orders awaiting shipment. The 55 is every copy that sold and was never marked, shipped or not. The corroboration is arithmetic. The first emit was 22 August, so every pushed copy left inside that window. The window holds 93 non-cancelled orders against 123 departed copies: 1.32 cards per order.
 
