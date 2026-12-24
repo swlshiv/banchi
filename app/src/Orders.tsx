@@ -4620,7 +4620,7 @@ function ManagePanel({
           value={figures.owed}
           note={figures.short === 0 ? undefined : `${figures.short} not in boxes`}
         />
-        <SettingsCensus label="Picked" value={figures.sold} help="Copies picked or filled by hand across this buyer's orders. Canceled orders and orders not shipping are left out." />
+        <SettingsCensus label="Picked" value={figures.sold} help="Copies already marked sold across this buyer's orders." />
       </SettingsFigures>
       <div className="orders-manage-status">
         <Pill tone={pill.tone} icon={pill.icon}>
