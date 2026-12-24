@@ -1551,7 +1551,7 @@ export function useOrderWalk({
        anchor for a press that names no take, and never for a copy the walk column does not draw. */
     const take = forTake ?? currentRow?.take
     /* A line that wants nothing sells nothing, by its key or by a press (`RowAction` draws none). */
-    if (take === undefined || take.wanted === 0) return
+    if (take === undefined) return
     /* THE PLAN'S OWN KEY SET MUST BE THE ONE WALKED NOW. A press that reaches a held frame (the phone's card sheet is
        not inert) would sell for a buyer who is no longer chosen. A sale already in the line still goes out. */
     if (planNow.current?.sig !== currentSig.current) {
