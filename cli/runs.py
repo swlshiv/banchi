@@ -604,7 +604,7 @@ def made_last_first(root: Optional[Path] = None, pattern: str = "*") -> Iterator
         except (files.StoreError, OSError, ValueError):
             continue
         if manifest is not None:
-            made.append((made_order(directory.name, manifest.get("created_at")), directory))
+            made.append((directory.name, directory))
     for _, directory in sorted(made, reverse=True):
         yield open_run(directory)
 

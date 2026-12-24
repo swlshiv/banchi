@@ -551,11 +551,10 @@ def check_one_run_across_restarts(checks: Checks) -> None:
         sweep_new(3)
         resumed = sweep_runs()
         checks.equal(resumed, [5, 64], "4. the next worker resumes the run made last, not the one named last")
-        if resumed != [5, 64]:
-            return  # the step below counts from that run
-        (files.runs_dir() / "2099-12-31-match-sweep-01").mkdir()
-        sweep_new(1)
-        checks.equal(sweep_runs(), [6, 64], "4. and passes over a folder that holds no manifest")
+        if resumed == [5, 64]:  # the step below counts from that run
+            (files.runs_dir() / "2099-12-31-match-sweep-01").mkdir()
+            sweep_new(1)
+            checks.equal(sweep_runs(), [6, 64], "4. and passes over a folder that holds no manifest")
 
     _one_run_per_game(checks)
 
@@ -592,6 +591,41 @@ def _one_run_per_game(checks: Checks) -> None:
         cards = Store().read().inventory.cards
         checks.equal([cards[k].state for k in second], [master.IDENTIFIED] * 3, "and its three cards are identified")
         checks.equal(games_per_run(), [["pokemon"], ["riftbound"]], "and each game has its own match-sweep run")
+
+    def run_keys() -> dict:
+        return {run.name: sorted((_manifest(run).get("selection") or {}).get("keys") or []) for run in _sweep_runs()}
+
+    # One game with two runs of one day, then another game's run. A folder's name holds no moment, so the full
+    # run, made first, is named for a later day than the run made after it.
+    with isolated_home():
+        _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        for count in (32, 32, 1):
+            swept({_shoot(ARTICUNO): ARTICUNO for _ in range(count)})
+        other = _shoot(ACCEPTABLE, hint="Origins", game="riftbound")
+        swept({other: ACCEPTABLE})
+        made = run_keys()
+        full = [name for name, keys in made.items() if len(keys) == 64]
+        second = [name for name, keys in made.items() if len(keys) == 1 and other not in keys]
+        checks.equal(
+            (len(made), len(full), len(second)), (3, 1, 1),
+            "(precondition) a full run, a second run of its game, and the other game's run",
+        )
+        if len(made) != 3 or len(full) != 1 or len(second) != 1:
+            return
+        later = "2099-01-01-match-sweep-01"
+        (files.runs_dir() / full[0]).rename(files.runs_dir() / later)
+        with Store().write() as snap:
+            for key in made[full[0]]:
+                snap.inventory.cards[key].run = later
+        made[later] = made.pop(full[0])
+        following = _shoot(ARTICUNO)
+        checks.equal(swept({following: ARTICUNO}), "", "the next card of the first game is matched")
+        made[second[0]] = sorted([*made[second[0]], following])
+        checks.equal(
+            run_keys(), made,
+            "the next card joins the run of its game made last, not the one named last; no run is made",
+        )
 
     # What the crash left behind, in a store of its own, before any worker of this code has run: a card of the
     # second game set aside, in the crash record's shape of that time.
