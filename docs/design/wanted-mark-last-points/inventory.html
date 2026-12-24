@@ -7959,6 +7959,10 @@ body { margin: 0; }
 .inventory-stuck > * { grid-area: 1 / 1; min-width: 0; }
 .inventory-stuck > .bn-notice { align-self: start; z-index: 1; margin: calc(var(--bn-3) + 2 * var(--bn-5)) var(--bn-2) 0; padding-block: var(--bn-2); background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); box-shadow: var(--bn-shadow-2); }
 
+/* app/src/InventorySets.css: a tile keeps two mark lines, each the height of a pill. The mark it has from the first
+   paint takes the first, and Wanted takes the next free one, so a late claim moves nothing. */
+.sets-tile-mark { flex-direction: column; align-items: flex-start; gap: var(--bn-1); min-block-size: calc(2 * var(--bn-pill-h) + var(--bn-1)); }
+
 </style>
 </head>
 <body>
@@ -8074,7 +8078,7 @@ function bothCopies(mode, c) {
     <div class="bn-notice bn-notice-warn bn-notice-compact" role="status">${icon('alert', 16)}
       <div class="bn-notice-text"><div class="bn-notice-title">Could not read your orders.</div><div class="bn-notice-body">${FAULTS[c][0]}</div></div>
       <div class="bn-notice-action">${tryAgain()}</div></div>${held()}`
-  return `<div class="inventory-stuck bn-narrow-column">${held()}${searchNotice(c, "Could not read your orders or this card's copies.", ' id="new-both"', true)}</div>`
+  return `<div class="inventory-stuck bn-narrow-column">${held()}${searchNotice(c, 'The search did not answer. Could not read your orders.', ' id="new-both"', true)}</div>`
 }
 
 /* ---- By Set ---- name, number, copies, printing, in master set, buyer, other buyers */
@@ -8092,17 +8096,14 @@ function tile([name, num, qty, printing, master, who, more], i, mode, isNew) {
   const wanted = mode === 'wanted' && who !== ''
   const last = !master && qty === 1
   const copies = qty === 1 ? '1 copy' : qty + ' copies'
-  let mark = ''
-  if (wanted) {
-    const said = `Wanted. ${who} still needs ${qty > 1 ? 2 : 1} of this card.${isNew && master ? ' In your master set.' : ''}${isNew && last ? ' Last copy.' : ''}`
-    mark = `<span class="bn-pill bn-pill-warn" title="${said}">${icon('cart', 12)}Wanted <span class="sets-wanted-buyer is-buyer">${who}</span>${more ? `<span class="wanted-more">${more}</span>` : ''}</span>`
-  } else if (master) mark = '<span class="bn-pill bn-pill-ok">In master set</span>'
-  else if (qty === 1) mark = '<span class="bn-pill bn-pill-warn">Last copy</span>'
-  const warn = isNew && wanted && last
+  const own = master ? '<span class="bn-pill bn-pill-ok">In master set</span>' : qty === 1 ? '<span class="bn-pill bn-pill-warn">Last copy</span>' : ''
+  const claim = !wanted ? '' : `<span class="bn-pill bn-pill-warn" title="Wanted. ${who} still needs ${qty > 1 ? 2 : 1} of this card.">${icon('cart', 12)}Wanted <span class="sets-wanted-buyer is-buyer">${who}</span>${more ? `<span class="wanted-more">${more}</span>` : ''}</span>`
+  /* The branch draws one pill, Wanted in place of the other. New draws both. */
+  const mark = isNew ? own + claim : claim || own
   const id = !isNew || !wanted ? '' : last && i === 1 ? ' id="new-tile-last"' : master && i === 2 ? ' id="new-tile-master"' : ''
   return `<button type="button" class="sets-tile"${id}${zone('Tile ' + (i + 1))}><span class="mk-photo sets-card-img">Today: card image</span>
     <span class="sets-tile-mark">${mark}</span><span class="sets-tile-number bn-mono">${num}</span><span class="sets-tile-name">${name}</span>
-    <span class="sets-tile-meta">${printing ? `<span class="bn-pill">${printing}</span>` : ''}<span class="bn-pill${warn ? ' bn-pill-warn' : ''}"${zone('Copy count ' + (i + 1))}>${copies}</span>${wanted && isNew && master ? '<span class="bn-sr">In your master set.</span>' : ''}</span>
+    <span class="sets-tile-meta">${printing ? `<span class="bn-pill">${printing}</span>` : ''}<span class="bn-pill"${zone('Copy count ' + (i + 1))}>${copies}</span></span>
     <span class="bn-money sets-tile-price">$${(1.25 + i * 0.6).toFixed(2)}</span></button>`
 }
 function setsScreen(mode, isNew) {
@@ -8194,8 +8195,8 @@ async function renderScreen(st) {
 
 const WORDS = {
   fault: ['the whole sentence, in the row’s own room', 'the sentence ends in an ellipsis before it says what to do'],
-  tile: ['the last copy keeps the warn color on its count', 'Wanted takes the place of Last copy and In master set'],
-  both: ['one notice on the dimmed copy, under its place', 'two notices, the same sentence twice, and the list moves down'],
+  tile: ['both marks, each on its own line', 'Wanted takes the place of Last copy and In master set'],
+  both: ['one notice on the dimmed copy, the sentence once', 'two notices, the same sentence twice, and the list moves down'],
 }
 
 function renderPair(st) {
