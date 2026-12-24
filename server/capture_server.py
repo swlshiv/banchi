@@ -1530,6 +1530,23 @@ def photo_for(inventory: "master.Inventory", card) -> Optional[Path]:
     )
 
 
+def own_photo_for(inventory: "master.Inventory", card) -> Optional[Path]:
+    """The photograph a delete of this card may unlink (`photos.find_own`)."""
+    return photos.find_own(
+        card.cid, card.box, card.index, relocated=_relocated(inventory)
+    )
+
+
+def _own_files(inventory: "master.Inventory", card) -> Tuple[Optional[Path], Optional[Path]]:
+    """(photo, claims file) a delete of this card may unlink. A claims file at a box-and-number
+    address is the card's only beside the card's own photograph."""
+    photo = own_photo_for(inventory, card)
+    claims = photos.find_sidecar(card.cid, relocated=True)
+    if claims is None and photo is not None and sidecar_path(photo).is_file():
+        claims = sidecar_path(photo)
+    return photo, claims
+
+
 def photo_at(inventory: "master.Inventory", box, index) -> Optional[Path]:
     """The photograph of whatever card is at this position now, or None.
 
@@ -1540,6 +1557,22 @@ def photo_at(inventory: "master.Inventory", box, index) -> Optional[Path]:
     """
     card = inventory.cards.get(master.position_key(box, index))
     return None if card is None else photo_for(inventory, card)
+
+
+def _refuse_unmoved_photos(inventory: "master.Inventory") -> None:
+    """Refuse to change a card's number while a photograph is still filed under one.
+
+    An unmoved photograph is found by box and card number, so a card that changes either
+    loses its own and shows, or deletes, another card's.
+    """
+    if not _relocated(inventory) and photos.first_at_legacy_address() is not None:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "photos_not_moved",
+            "Some photographs are still filed by box and card number, so removing or moving "
+            "a card would give cards the wrong photograph. Run banchi cards photos --write in "
+            "Terminal and follow what it says, then try again. Nothing was changed.",
+        )
 
 
 def photo_target(card) -> Path:
@@ -3419,8 +3452,8 @@ def do_status() -> dict:
                 "some photographs are still at the legacy (box, index) address rather than "
                 "at the card's own name. `./banchi cards photos` counts them and `--write` "
                 "moves them — it is resumable, and every file is checked against a digest "
-                "before its old copy is removed. That address is still read until it is "
-                "finished, so nothing is broken meanwhile."
+                "before its old copy is removed. That address is still read until the move "
+                "is finished, but a card cannot be removed or moved until then."
             )
 
     # A corrupt record must not take down the health endpoint — that is the one route you
@@ -4850,8 +4883,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # null photo and a stale absolute path from another machine's store would send this
         # at a file that is not ours. Both halves survive the move: the name is what the
         # layout is derived from now, and a stored path string is still never trusted.
-        photo = photo_for(inventory, card)
-        sidecar = sidecar_for(inventory, card)
+        photo, sidecar = _own_files(inventory, card)
 
         del inventory.cards[key]
         # The next capture takes this index again, so a move link to it must not survive to
@@ -5100,6 +5132,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             "Delete this card",
             "deleted",
         )
+        _refuse_unmoved_photos(inventory)
 
         # ------------------------------------------------------------------- the files
         # THE RENUMBER MOVES NO FILE, AND THIS IS THE PAYOFF
@@ -5126,8 +5159,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         #
         # WHAT IS LEFT IS THE TARGET'S OWN TWO FILES. Photo before sidecar, the money rule,
         # so any partial failure left behind is a cheap one.
-        target_photo = photo_for(inventory, card)
-        target_sidecar = sidecar_for(inventory, card)
+        target_photo, target_sidecar = _own_files(inventory, card)
         photo_deleted = _unlink(target_photo)
         sidecar_deleted = _unlink(target_sidecar)
 
@@ -5339,6 +5371,7 @@ def _move_one(
     # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
+    _refuse_unmoved_photos(inventory)
     tombstone, transplant = inventory.move_card(key, to_box, slot=slot)
     new_key = transplant.key
 
@@ -6900,7 +6933,7 @@ def _reclaimable(inventory: master.Inventory, box: int) -> Tuple[list, list]:
     for at, key, card in inventory.records_in(box):
         if card.state != master.SOLD:
             continue
-        path = photo_for(inventory, card)
+        path = own_photo_for(inventory, card)
         try:
             size = None if path is None else path.stat().st_size
         except OSError:
@@ -7180,7 +7213,7 @@ def do_delete_box(box: int) -> dict:
             listing = inventory.listings.get(card.sku) if card.sku and card.state == master.SOLD else None
             if listing is not None:
                 listing.buried_sales = [*listing.buried_sales, card.state_at]
-            photo = photo_for(inventory, card)
+            photo = own_photo_for(inventory, card)
             if card.state in master.TERMINAL_STATES:
                 # THE CARD'S NAME IS THE DIGEST, SO THIS RARELY READS A FILE ANY MORE. The
                 # `buried` line needs the digest of what was photographed, and before D172

@@ -596,6 +596,7 @@ def verdict_for(pids: Sequence[int], root: str, main: str) -> List[Target]:
     costs the owner a process they were using.
     """
     guarded = protected_pids(main)
+    nested = linked_worktrees(root) if root else []
     live = [pid for pid in dict.fromkeys(pids) if pid > 0]
     commands = _commands_of(live)
     cwds = _cwds_of(live)
@@ -615,6 +616,10 @@ def verdict_for(pids: Sequence[int], root: str, main: str) -> List[Target]:
         argv_paths = [_real(raw) for raw in _ABS_PATH_RE.findall(command)]
         here = cwds.get(pid, "")
         seen = argv_paths + ([here] if here else [])
+        tree = _nested_tree(command, here, nested)
+        if tree:
+            out.append(Target(pid, OUTSIDE, command, tree))
+            continue
         inside = next((path for path in seen if _under(path, root)), "")
         if inside:
             out.append(Target(pid, OURS, command, inside))
@@ -724,6 +729,15 @@ def _placed_under(command: str, cwd: str, root: str) -> bool:
     return False
 
 
+def _nested_tree(command: str, cwd: str, nested: Sequence[str]) -> str:
+    """The nested worktree this process runs in or out of, or "". A nested worktree is another
+    checkout, so one path inside it places the process there, for a sweep and a named stop alike.
+    """
+    return next(
+        (tree for tree in nested if _under(cwd, tree) or _placed_under(command, cwd, tree)), ""
+    )
+
+
 def pids_under(root: str, mine: int) -> Sweep:
     """Everything running out of this checkout. `servers_under` in janitor.py, by pid.
 
@@ -768,7 +782,7 @@ def pids_under(root: str, mine: int) -> Sweep:
         if pid in family:
             skipped.append((pid, "this session's own chain"))
             continue
-        tree = next((t for t in nested if _placed_under(command, cwd, t)), "")
+        tree = _nested_tree(command, cwd, nested)
         if tree:
             skipped.append((pid, "another checkout of this clone: {0}".format(tree)))
             continue
