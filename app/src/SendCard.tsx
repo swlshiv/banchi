@@ -29,7 +29,7 @@
 import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry } from './kit'
+import { Button, Count, Icon, IconButton, Money, MONEY_CLASS, Notice, Pill, Refusal, Retry } from './kit'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
@@ -47,6 +47,19 @@ export type PricesRead = 'read' | 'reading' | 'unread'
 /* The public demo refuses the send status by design, so it draws no box for a failed read of it. */
 const IS_DEMO = __BN_DEMO__
 
+
+/** A server sentence with each dollar figure in the money face (D221). */
+function moneyRuns(sentence: string): ReactNode {
+  return sentence.split(/(\$\d[\d,]*(?:\.\d\d)?)/).map((run, at) =>
+    at % 2 === 0 ? (
+      run
+    ) : (
+      <span key={at} className={MONEY_CLASS}>
+        {run}
+      </span>
+    ),
+  )
+}
 
 /** What a press carries, in owner words: "3 copies", "2 price changes", or both joined. A price
  *  change is a card already live whose typed price moves; it adds no copy. */
@@ -1716,6 +1729,11 @@ export function SendCard({
           disabled={retryHeld}
           onRetry={() => press(intent, only)}
         />
+      ) : failure.code === 'not_sendable' ? (
+        /* THE PRICING STEP'S OWN SENTENCE names the cause and the next step, so it stands in the open. */
+        <Refusal compact className="send-failure" title="Banchi could not make this send." code={failure.code}>
+          {moneyRuns(failure.message)}
+        </Refusal>
       ) : (
         <Refusal compact className="send-failure" title={refusalTitle(failure.code, failure.data, failure.noAnswer)} code={failure.code} detail={failure.message} />
       )}
