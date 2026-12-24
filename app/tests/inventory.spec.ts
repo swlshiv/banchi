@@ -7413,6 +7413,15 @@ test('the value sort says so when the values could not be read', async ({ page }
 
   await expect.poll(() => reads, { message: 'the values were asked for' }).toBeGreaterThan(0)
   await expect.poll(() => told.count(), { message: 'the sort failed and nothing on screen says so' }).toBeGreaterThan(before)
+
+  /* The control names the order the rail draws, so picking Value again asks again. */
+  await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
+  const sort = page.locator('.bn-filterbar-popover .bn-pick', { hasText: /^Sort/ })
+  await expect(sort, 'the control still names the sort that failed').toContainText('Most recent')
+  const asked = reads
+  await sort.click()
+  await page.locator('.bn-pick-opt', { hasText: 'Value' }).click()
+  await expect.poll(() => reads, { message: 'picking Value again asked for nothing' }).toBeGreaterThan(asked)
 })
 
 test('the Inventory box row reads on hand, and never stored', async ({ page }) => {
