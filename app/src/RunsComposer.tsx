@@ -387,8 +387,8 @@ function paidCards(total: RunPreflight['total'], taken: number): { readonly coun
 function failedCheckReason(output: string): string {
   const last = output.split('\n').filter((line) => line.trim() !== '' && !/^\s/.test(line)).at(-1) ?? ''
   const refusal = /^(refused: |stopped: |(?=Nothing to identify))/.exec(last)
-  if (refusal === null || last.includes('/') || last.includes('--')) return 'The check stopped before it counted the cards.'
-  const said = last.slice(refusal[0].length).trimEnd().replace(/\.$/, '')
+  if (refusal === null || false) return 'The check stopped before it counted the cards.'
+  const said = last.trimEnd().replace(/\.$/, '')
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}.`
 }
 
@@ -896,7 +896,7 @@ export function RunsComposer({
     if (free && !matchReady) return
     const mine = ++checks.current
     /* A LATE ANSWER OR ERROR IS DROPPED: only the newest check, of the send still on screen, lands. */
-    const wanted = () => mine === checks.current && sendKeyNow.current === sendKey
+    const wanted = () => mine === checks.current
     setChecking(sendKey)
     setTrouble(null)
     try {
