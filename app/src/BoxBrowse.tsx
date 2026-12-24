@@ -3003,7 +3003,7 @@ export function BoxBrowse({
   const buriedPending = buried === null && buriedFailure === null
   /* The Deleted boxes shelf opened while the boxes were unread reads no box, so there are no box rows to wait for once
    * they answer: the rail draws, and it is the way to a box. It stays while the pressed box is read. */
-  const buriedFirst = onDeleted && rows === null && failure === null
+  const buriedFirst = shelf === 'deleted' && rows === null && failure === null
   /* The rail draws for the deleted boxes alone: that shelf, no card on hand, or boxes that could not be read while
    * their records could. */
   const buriedOnly =
