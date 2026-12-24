@@ -931,6 +931,38 @@ def check_sales_stock_photo_fallback(checks: Checks) -> None:
             )
 
 
+def check_start_survives_an_unreadable_store(checks: Checks) -> None:
+    """A full disk or a damaged page at start: the two courtesy reads `serve` makes never stop the server."""
+    import sqlite3
+
+    checks.note("")
+    checks.note("START OVER A BAD STORE — the picture warm-up and the reader restart never stop the server")
+
+    def survives(label, call):
+        try:
+            call()
+        except Exception as exc:  # noqa: BLE001 - the raise is the failure
+            checks.ok(False, label, f"raised {type(exc).__name__}: {exc}")
+        else:
+            checks.ok(True, label)
+
+    for error in (
+        sqlite3.OperationalError("unable to open database file"),
+        sqlite3.DatabaseError("database disk image is malformed"),
+    ):
+        def broken(*_args, error=error, **_kwargs):
+            raise error
+
+        class Unreadable:
+            read = broken
+
+        with isolated_home():
+            with mock.patch.object(pipeline_routes, "Store", Unreadable):
+                survives(f"the picture warm-up survives `{error}`", pipeline_routes.warm_stock_images)
+            with mock.patch.object(pipeline_routes.store_db, "open_read_only", broken):
+                survives(f"the background reader's restart survives `{error}`", pipeline_routes.ensure_sweep)
+
+
 def check_stock_images_pokemon_warm_refusal(checks: Checks) -> None:
     """Finding 2, review round 2026-09-27: `warm_stock_images`'s startup pairs are every
     distinct `(game, set_name)` among IDENTIFIED CARDS, Pokemon singles included — `url_for`
@@ -1965,6 +1997,7 @@ CHECKS = (
     check_stock_images_pokemon_warm_refusal,
     check_skus_photos_pending,
     check_stock_images_retry_after_failed_fetch,
+    check_start_survives_an_unreadable_store,
     check_stock_images_stale_groups_list_is_a_failure,
     check_stock_images_failed_pair_is_not_refetched_inside_the_wait,
     check_stock_images_failed_refresh_keeps_the_good_index,

@@ -1389,9 +1389,115 @@ def check_slow_request_line(checks: Checks) -> None:
     )
     checks.ok("slot_wait=0" in line, "and the slot wait apart from it")
     checks.ok("supervisor_busy=app-build" in line, "and what the supervisor was doing")
+    # WHOSE FAULT THE WAIT WAS: the request's own processor seconds against the total, the
+    # machine's load, and the page faults that a swapping Mac shows.
+    for pattern, what in (
+        (r"cpu\w*=[\d.]+", "the request's own processor time"),
+        (r"load\w*=[\d.]+", "the machine's load"),
+        (r"(flt|fault)\w*=\d+", "the page-fault count"),
+    ):
+        checks.ok(bool(re.search(pattern, line, re.IGNORECASE)), f"and {what} — {line!r}")
 
     _check_time_in_line(checks)
     _check_only_first_wait_is_shorter(checks)
+
+
+def _against_the_server(handler_cls, talk) -> str:
+    """Run `talk(port)` against a real server and return all that it printed or logged."""
+    out, logged = io.StringIO(), []
+    real_note = files.log_note
+    files.log_note = logged.append
+    try:
+        with isolated_home(), contextlib.redirect_stdout(out), redirect_stderr(out):
+            Store().read()
+            httpd = capture_server.CaptureServer(("127.0.0.1", 0), handler_cls)
+            thread = _spawn_server(httpd)
+            try:
+                talk(httpd.server_address[1])
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                thread.join(timeout=5)
+    finally:
+        files.log_note = real_note
+    return out.getvalue() + "".join(f"{line}\n" for line in logged)
+
+
+def _raw(port: int, sent: bytes) -> bytes:
+    """Send `sent` as it is and return what comes back before the server closes."""
+    answered = b""
+    with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), timeout=10) as client:
+        if sent:
+            client.sendall(sent)
+        while block := client.recv(4096):
+            answered += block
+    return answered
+
+
+def check_a_client_that_left_is_one_quiet_line(checks: Checks) -> None:
+    checks.note("")
+    checks.note("A CLIENT THAT LEFT — a screen that stopped waiting is no server error")
+
+    class Gone:
+        def write(self, _block):
+            raise BrokenPipeError(32, "Broken pipe")
+
+        def flush(self):
+            pass
+
+        def close(self):
+            pass
+
+        closed = False
+
+    class Left(capture_server.CaptureHandler):
+        def setup(self):
+            super().setup()
+            self.wfile = Gone()
+
+    said = _against_the_server(
+        Left, lambda port: _raw(port, b"GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+    checks.ok(
+        "unhandled" not in said and "Traceback" not in said and " 500 " not in said,
+        "a client that left is not logged as a server error and prints no traceback", said[-600:])
+    checks.ok(said.count("\n") <= 2, "and it is one quiet line at most beside the request's", said[-600:])
+
+    real = capture_server.do_status
+
+    def broken():
+        raise BrokenPipeError(32, "a pipe of the server's own work")
+
+    answered: list = []
+    capture_server.do_status = broken
+    try:
+        said = _against_the_server(
+            capture_server.CaptureHandler,
+            lambda port: answered.append(_raw(port, b"GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n")))
+    finally:
+        capture_server.do_status = real
+    checks.ok(
+        "unhandled BrokenPipeError" in said and b" 500 " in (answered[0] if answered else b""),
+        "control: a broken pipe in the handler's own work is still an error", said[-600:])
+
+
+def check_the_request_logger_never_crashes(checks: Checks) -> None:
+    checks.note("")
+    checks.note("REQUEST LOGGER — an idle connection and a garbage request line are one line each")
+
+    class Quick(capture_server.CaptureHandler):
+        timeout = 0.3
+
+    said = _against_the_server(Quick, lambda port: _raw(port, b""))
+    checks.ok(
+        "Traceback" not in said and "Error:" not in said,
+        "an idle connection that times out prints no traceback", said[-600:])
+    checks.ok("timed out" in said.lower(), "control: and the log still says that it timed out", said[-600:])
+
+    answered: list = []
+    said = _against_the_server(
+        capture_server.CaptureHandler, lambda port: answered.append(_raw(port, b"GARBAGE\r\n\r\n")))
+    checks.ok("Traceback" not in said, "a garbage request line prints no traceback", said[-600:])
+    checks.ok(b"400" in (answered[0] if answered else b""), "and it is answered 400", repr(answered))
 
 
 def _check_only_first_wait_is_shorter(checks: Checks) -> None:
@@ -1739,6 +1845,8 @@ CHECKS = (
     check_lockfree_lane,
     check_lane_survives_bad_target,
     check_slow_request_line,
+    check_a_client_that_left_is_one_quiet_line,
+    check_the_request_logger_never_crashes,
     check_photo_lane_threads_and_faults,
     check_connection_close,
     check_sitting_read_walks_each_box_once,

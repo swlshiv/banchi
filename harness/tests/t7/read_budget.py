@@ -395,7 +395,8 @@ BUDGET = {
     '_RUN_TRENDS_RE': {"status": 200, 'sql': 10, 'store_read': 1},
     '_PRODUCT_REALIZED_RE': {"status": 200},
     '_PRODUCT_HISTORY_RE': {"status": 409, 'sql': 16, 'json_loads': 153, 'store_read': 1},
-    '_RUN_SCOPE_RE': {"status": 200},
+    # One store read: each card's game and set as it claims them now, so the preview and the fetch ask for the same ones.
+    '_RUN_SCOPE_RE': {"status": 200, 'sql': 10, 'store_read': 1},
     '_RUN_ITEM_RE': {"status": 200, 'sql': 16, 'json_loads': 5, 'store_read': 1},
     '_SHIPPING_FILE_RE': {"status": 400},
     '/shipping/labels': {"status": 200, 'sql': 12, 'store_read': 1},

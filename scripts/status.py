@@ -1052,8 +1052,10 @@ def app_build_lines(data: dict) -> List[str]:
         ]
     if data.get("app_stale"):
         # WHO IS GOING TO REBUILD IT DECIDES THE WORDING. With the supervisor up this is a
-        # second of catching up and says so; with nothing running, "rebuilding" would be a
-        # claim about a process that does not exist.
+        # second of catching up and says so; with nothing running, or a checkout off main, which
+        # the supervisor refuses to build, "rebuilding" would be a claim about nothing.
+        if data.get("off_main"):
+            return [field("app", "stale — this checkout is off main, so no new bundle is built")]
         if data.get("supervisor"):
             return [field("app", "rebuilding — the previous bundle is served meanwhile")]
         return [field("app", "stale — `make up` rebuilds it")]
