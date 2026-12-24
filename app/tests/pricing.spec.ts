@@ -9012,7 +9012,10 @@ for (const [how, undoRelease] of [
  * with their `source` and the press is not turned away for having no cards picked. The stub answers as the server does: an empty `runs` is enough only when
  * every named price is a kept suggestion (`runs_required`). Two states reach the same press: the worklist loads no run, and the worklist still lists a run whose
  * rows are all at TCGplayer (a joined run never emitted stays open). Typed prices on live rows with no new copy are an open question for the owner and are not
- * asserted here. */
+ * asserted here.
+ *
+ * A take-off that did not land stands beside this press. A send of prices alone takes nothing off, so its line names a send with new copies of the same
+ * game, and never just the next send. */
 for (const [state, worklist] of [
   ['the worklist loads no run', { runs: [], skus: [] }],
   ['the worklist still lists a run whose rows are all at TCGplayer', { skus: [sku({ sku: 'capped', name: 'Capped', at_cap: true, add_to_quantity: 0, nothing_to_add: 'every copy is already at TCGplayer' })] }],
@@ -9023,6 +9026,10 @@ for (const [state, worklist] of [
       noRun: true,
       ...worklist,
       live: ONE_LIST_LIVE,
+      sends: () => ({
+        ...SENDS_NONE,
+        sends: [takeOffSummary({ state: 'checked', checked_at: new Date().toISOString(), check: NOTHING_EXPECTED, take_missed: true, take_lapsed: 3, take_master: false })],
+      }),
       send: (body) => {
         const prices = (body.prices ?? []) as { source?: string }[]
         const suggestionsAlone = prices.length > 0 && prices.every((one) => one.source === 'suggested')
@@ -9036,6 +9043,10 @@ for (const [state, worklist] of [
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     expect(sentBody(wire).prices, 'the ticked suggestion is named, with its source').toEqual([{ sku: '9000002', price: '4.01', was: '3.40', source: 'suggested' }])
     await expect(page.getByText('No cards are picked, so nothing was sent.'), 'the press is not refused for having no cards picked').toHaveCount(0)
+    if (worklist.runs) expect(sentBody(wire).runs, 'the press carries no run, so it takes nothing off').toEqual([])
+    await expect(page.locator('.send-still-listed'), 'the line names which send takes the copies off').toContainText(
+      'Your next send with new copies of the same game takes it off again, or lower the quantity at TCGplayer.',
+    )
   })
 }
 
