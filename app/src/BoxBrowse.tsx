@@ -2858,7 +2858,8 @@ export function BoxBrowse({
         </Notice>
       )}
 
-      {buriedFailure === null ? null : (
+      {/* One failure, one notice: the first one's Try again reads the deleted boxes too. */}
+      {unread !== null || buriedFailure === null ? null : (
         <Notice tone={failureTone(buriedFailure)} title={`The records from deleted boxes could not be read. ${buriedFailure.message}`} code={buriedFailure.code}>
           <Button size="sm" icon="refresh" onClick={retryBuried}>
             Try again
