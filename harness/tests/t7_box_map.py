@@ -449,6 +449,30 @@ def check_section_moves(checks: Checks) -> None:
             "box_changed_since", "undo refuses once either box has changed since the move",
         )
 
+    # A SAVED WRITE ANSWERS AS SAVED, whatever the read of the boxes after it does.
+    with isolated_home():
+        _shelf()
+        no_read = mock.patch.object(capture_server, "_box_rows", side_effect=OSError("no read"))
+        with no_read:
+            saved = answers(
+                checks,
+                lambda: capture_server.do_move_sections_batch({
+                    "digests": _digests([1, 2]),
+                    "moves": [{"box": 1, "first": 2, "last": 2, "to_box": 2, "before": 2}],
+                }),
+                "a Confirm whose read after the save fails still answers",
+            )
+        if saved is not None:
+            checks.equal((saved["boxes"], _walk(2)[2]), ([], "o4"), "as saved, with no box rows")
+            with mock.patch.object(capture_server, "_box_rows", side_effect=OSError("no read")):
+                back = answers(
+                    checks, lambda: capture_server.do_undo_section_move({"move": saved["move"]}),
+                    "an Undo whose read after the save fails still answers",
+                )
+            checks.equal(
+                back and (back["undone"], back["boxes"]), (True, []), "as undone, with no box rows"
+            )
+
     with isolated_home():
         _shelf()
         _drag_sections(1, {"first": 3, "last": 3, "to_box": 1, "before": 1})

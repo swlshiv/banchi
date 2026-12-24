@@ -834,6 +834,61 @@ for (const reread of ['answers', 'fails'] as const) {
   })
 }
 
+/* A PRESS WITH NO ANSWER may have gone through: the note says it is not confirmed and what to press, and counts nothing. */
+for (const [press, route, thing, again] of [
+  ['U', /\/inventory\/3\/2(\?.*)?$/, 'undo', 'press U again'],
+  ['Remove just this card', /\/inventory\/3\/2\/remove$/, 'removal', 'remove it again'],
+] as const) {
+  test(`${press} with no answer says it is not confirmed`, async ({ page }) => {
+    await open(page)
+    await shoot(page, 2)
+    await page.route(route, (asked) => asked.abort())
+    await page.route(/\/capture\/sitting$/, (asked) => asked.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
+    if (press === 'U') await page.keyboard.press('u')
+    else {
+      await drops(page).nth(0).click()
+      await page.getByRole('button', { name: 'Remove this card' }).click()
+    }
+    const note = page.locator('.capture-undo-note')
+    await expect(note).toContainText(`did not confirm the ${thing}`)
+    await expect(note).toContainText(again)
+    await expect(note).not.toContainText('Undid')
+  })
+}
+
+/* THE DIVIDER STAYS PENDING WHILE IT MAY STAND, so the next U takes no card in its place. */
+for (const read of ['shows the divider', 'fails', 'shows it gone'] as const) {
+  test(`a divider undo with no answer, where the read after it ${read}`, async ({ page }) => {
+    const wire = await open(page)
+    await shoot(page, 2)
+    await page.getByRole('button', { name: 'Section', exact: true }).click()
+    await expect(page.locator('.capture-refused, .capture-note-ok').last()).toContainText('Section')
+    let closes = 0
+    await page.route(/\/boxes\/3\/sections\?/, (asked) => {
+      if (asked.request().method() !== 'DELETE') return asked.fallback()
+      closes += 1
+      return asked.abort()
+    })
+    await page.route(/\/capture\/sitting$/, (asked) =>
+      read === 'fails' ? asked.abort() : asked.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }),
+    )
+    const spans = (read === 'shows it gone' ? ['1'] : ['1', '3']).map((div, at) => ({ section: at + 1, start: Number(div), end: Number(div), count: 1, name: null, div }))
+    await page.route(/\/boxes$/, (asked) => asked.fulfill({ json: { boxes: [{ ...BOX, sections_detail: spans }, BOX4] } }))
+
+    await page.keyboard.press('u')
+    const note = page.locator('.capture-undo-note')
+    await expect(note).toContainText('did not confirm the undo')
+    await expect(note).not.toContainText('Undid')
+    if (read === 'shows the divider') await expect(note).toContainText('The divider is still there, so press U again.')
+
+    await page.keyboard.press('u')
+    if (read !== 'shows it gone') await expect.poll(() => closes, 'the second U tries the divider again').toBe(2)
+    await afterPaint(page)
+    if (read === 'shows it gone') expect(closes, 'a divider that is gone is not tried again').toBe(1)
+    else expect(wire.deletes, 'no card is taken in the divider’s place').toEqual([])
+  })
+}
+
 test('a blocked removal over a move offers Undo Move, which sends that move’s undo', async ({ page }) => {
   await open(page)
   await shoot(page, 3)
@@ -1475,6 +1530,9 @@ test('a blocked removal reaches the operator as a sentence naming what blocked i
   // the operator" means on this screen (`describe()`, matched by every other refusal here).
   const refusal = page.locator('.capture-undo .capture-refused')
   await expect(refusal).toContainText('card 6 is sold')
+  // It was a removal, so the note says so and counts no undo.
+  await expect(refusal).toContainText('Not removed.')
+  await expect(page.locator('.capture-undo')).not.toContainText('Undid')
   await expect(page.locator('.capture-halt-code')).toHaveCount(0)
 
   // NO REGISTERED WORD FOR THE MECHANISM (D196): the sentence the operator reads never says

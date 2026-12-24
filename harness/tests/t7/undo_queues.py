@@ -640,6 +640,84 @@ def check_undo(checks: Checks) -> None:
             "and Manage box remove takes the card below a card moved in",
         )
 
+    _check_press_over_a_move(checks)
+
+
+def _sold(index: int, undo: bool = False) -> None:
+    body = {"cid": cid_at(3, index), **({"undo": True} if undo else {})}
+    capture_server.do_mark_sold(3, index, body)
+
+
+def _no_offer(checks: Checks, press, label: str) -> str:
+    said = _said(checks, press, f"{label} refuses")
+    checks.equal((_offered(press), "Press Undo Move" in said), (None, False), f"{label} offers no Undo Move")
+    return said
+
+
+def _check_press_over_a_move(checks: Checks) -> None:
+    """Undo Move is offered only where taking the moves back clears the way."""
+    remove_2 = lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
+    undo_3 = lambda: capture_server.do_delete_card(3, 3, cid_at(3, 3))
+
+    with isolated_home():
+        for box in (3, 3, 3, 3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _sold(4)
+        _move(3, 5, 4)
+        for label, press in (("card 4 sold, card 5 moved: remove card 2", remove_2), ("and Capture undo of card 3", undo_3)):
+            said = _no_offer(checks, press, label)
+            checks.ok(bool(re.search(r"Card 4,? is sold", said)), f"{label} names the sold card", said)
+        _sold(4, undo=True)
+        checks.equal(
+            (_offered(remove_2) or {}).get("index"), 5, "once the sale is undone, the removal offers Undo Move again"
+        )
+
+    with isolated_home():
+        for box in (3, 3, 3, 3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        capture_server.do_move_cards(
+            3, {"indices": [3, 4], "cid": [cid_at(3, 3), cid_at(3, 4)], "to_box": 4, **back_of(4)}
+        )
+        _move(3, 5, 4)
+        said = _no_offer(checks, remove_2, "cards 3 and 4 moved together, then 5: remove card 2")
+        checks.equal(
+            re.findall(r"Card (\d+) is moved", said), ["3", "4", "5"],
+            "and each card that left is named by its own place, never one place twice",
+        )
+        _no_offer(checks, undo_3, "cards 3 and 4 moved together, then 5: Capture undo of card 3")
+
+    with isolated_home():
+        for box in (3, 3, 3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _sold(4)
+        _move(3, 3, 4)
+        said = _no_offer(checks, undo_3, "Capture undo of a moved card under a sold card")
+        checks.ok(bool(re.search(r"Card 4,? is sold", said)), "and it names the sold card", said)
+
+    # TWO ONE-CARD MOVES. Undoing the later one builds on the earlier, so a first press would leave him refused.
+    with isolated_home():
+        for box in (3, 3, 3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _move(3, 3, 4)
+        _move(3, 4, 4)
+        said = _no_offer(checks, remove_2, "two cards moved one at a time: remove card 2")
+        checks.equal(re.findall(r"Card (\d+) is moved", said), ["3", "4"], "and the two moved cards have two places")
+
+    # THE ALLOWED CASE: one moved card above and nothing else. The offered press is taken, and the removal goes through.
+    with isolated_home():
+        for box in (3, 3, 3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _move(3, 3, 4)
+        aim = _offered(remove_2)
+        checks.ok(aim is not None, "one moved card above: the removal offers Undo Move")
+        if aim is not None:
+            undone = {"cid": aim["cid"], "undo": True}
+            answers(
+                checks, lambda: capture_server.do_move_card(aim["box"], aim["index"], undone),
+                "and that press goes through",
+            )
+            answers(checks, remove_2, "and then the removal goes through")
+
 
 # --------------------------------------------------------------------- the standing queues
 
