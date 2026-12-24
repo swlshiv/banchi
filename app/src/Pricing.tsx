@@ -1402,11 +1402,10 @@ export function Pricing() {
   const tickQueue = useRef<Promise<unknown>>(Promise.resolve())
   const writeTicks = useCallback((keep: Readonly<Record<string, KeptTick>>, drop: readonly string[], failed: (err: unknown) => void) => {
     setTicksPending((n) => n + 1)
-    const turn = tickQueue.current.then(() => keepTicks(keep, drop))
+    /* `afterWrite` calls this at once, so it reads the queue's tail before the next line moves it. */
+    const turn = afterWrite(() => tickQueue.current.then(() => keepTicks(keep, drop)), 'tick')
     tickQueue.current = turn.catch(() => {})
-    void afterWrite(() => turn, 'tick')
-      .catch(failed)
-      .finally(() => setTicksPending((n) => n - 1))
+    void turn.catch(failed).finally(() => setTicksPending((n) => n - 1))
   }, [])
   const listedTypedNow = useRef(listedTyped)
   useEffect(() => {
