@@ -30,6 +30,8 @@ export type Toast = {
   readonly keep?: boolean
   /** Counts the clock's restarts, so the drain bar starts over with it. */
   readonly run?: number
+  /** Names the trouble this toast says, for another place that would say it too (`useSaidByToast`). */
+  readonly about?: string
 }
 type ToastInput = Omit<Toast, 'id' | 'ttlMs' | 'leaving' | 'held' | 'run'> & { readonly ttlMs?: number }
 /** How long a dismissed toast takes to fade — kit.css's `bn-toast-out` (--bn-t). */
@@ -142,6 +144,20 @@ export function useToasts(): readonly Toast[] {
     }
   }, [])
   return list
+}
+
+/** Whether a standing toast says `about`, so one trouble is said once. */
+export function useSaidByToast(about: string): boolean {
+  const [said, setSaid] = useState(false)
+  useEffect(() => {
+    const listen: Listener = (list) => setSaid(list.some((t) => !t.leaving && t.about === about))
+    listen(toasts)
+    listeners.add(listen)
+    return () => {
+      listeners.delete(listen)
+    }
+  }, [about])
+  return said
 }
 
 /** A press inside a toast's text. It never dismisses the toast; while `busy` its words go clear

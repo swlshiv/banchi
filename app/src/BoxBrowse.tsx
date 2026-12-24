@@ -72,7 +72,7 @@ import type { FilterFacet, FilterValue, PickOption } from './kit/data'
 import { queryTokens } from './kit/match'
 import { patchViewQuery, useFacetParams } from './kit/viewState'
 import { storedBoxRecency, touchBox } from './deviceMemory'
-import { dismissToast, toast, ToastLine, ToastPress, toastStands } from './kit/toast'
+import { dismissToast, toast, ToastLine, ToastPress, toastStands, useSaidByToast } from './kit/toast'
 import { Dialog as Overlay } from './kit/overlay'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
 import './BoxBrowse.css'
@@ -99,6 +99,9 @@ export type WalkTo = {
   readonly box: number | null
   readonly from?: readonly { readonly key: string; readonly box: number }[]
 }
+
+/** The `about` of a toast that says the boxes could not be read. */
+export const SAYS_BOXES_UNREAD = 'boxes-unread'
 
 /** The press on the old-box-list toast. It reads the boxes again, and a good read takes the toast down. */
 function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
@@ -594,6 +597,9 @@ type BoxBrowseProps = {
   /** The box registry, as this component's own `GET /boxes` answered it. */
   onBoxes?: (records: readonly BoxRecord[]) => void
 
+  /** The store keys a Move from the box sheet took cards from. */
+  onCardsMoved?: (keys: readonly string[]) => void
+
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same
    *  map this component reads for the card facts and hands to the box sheet. */
@@ -877,6 +883,7 @@ export function BoxBrowse({
   onSelect,
   onBoxes,
   onListings,
+  onCardsMoved,
   goTo,
   reloadToken = 0,
   hideSold = false,
@@ -1619,12 +1626,16 @@ export function BoxBrowse({
   }, [reloads, reloadToken, readBoxes])
 
   /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
-     read of the box's own cards: `rows` is cleared then, so no old list is drawn. */
+     read of the box's own cards: `rows` is cleared then, so no old list is drawn. Another toast that says the boxes
+     could not be read is that one toast: a failure it said gets none of this screen's own, even once it is gone. */
   const oldList = boxesAnswered && failure === null ? boxesFailure : null
   const oldListToast = useRef<number | null>(null)
+  const saidElsewhere = useSaidByToast(SAYS_BOXES_UNREAD)
+  const saidFailure = useRef<Failure | null>(null)
   useEffect(() => {
+    if (saidElsewhere) saidFailure.current = oldList
     const standing = oldListToast.current
-    if (oldList === null) {
+    if (oldList === null || oldList === saidFailure.current) {
       if (standing !== null) dismissToast(standing)
       oldListToast.current = null
     } else if (standing === null || !toastStands(standing)) {
@@ -1636,7 +1647,7 @@ export function BoxBrowse({
         extra: <OldBoxList onRetry={readBoxes} />,
       })
     }
-  }, [oldList, readBoxes])
+  }, [oldList, readBoxes, saidElsewhere])
   useEffect(
     () => () => {
       if (oldListToast.current !== null) dismissToast(oldListToast.current)
@@ -3253,6 +3264,7 @@ export function BoxBrowse({
           listings={listings}
           open={manage}
           onClose={() => setManage(false)}
+          onMoved={onCardsMoved}
         />
       )}
 
