@@ -273,6 +273,8 @@ T7's `check_undo_until_built_on` proves each one.
   tombstones, and the UNIQUE index holds. The card's own name does not change (D172). The move undo reads the
   older bare form too. A divider put in behind the transplant builds on the move. A batch move is undone one
   card at a time, and only its last card is the newest.
+  A move's tombstone above a card blocks that card's capture undo and its mid-box remove. Each refusal names
+  the move, says to undo it only while that undo still works, and otherwise says that the card stays.
 - **A chain of moves undoes one link.** Move a card from A to B, then from B to C. Undo the second move, and the
   card is back at B. The first move is then built on, because box B changed. Its fix is an ordinary move back to A.
 - **The move undo restores the order key too (D294).** The card comes home at its own index and at its own place

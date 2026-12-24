@@ -3284,6 +3284,27 @@ class Inventory:
         )
         return card, transplant
 
+    def divider_put_behind(self, transplant: Card, sections_at_move) -> bool:
+        """Was a divider put in behind a moved card after it arrived?
+
+        Deleting the transplant would then leave a section that starts past the box's next
+        index, so the next capture would land in the wrong section. KEYS AGAINST KEYS (D294):
+        a divider is an order key, so it is compared with the transplant's order key, never its
+        stored index. `sections_at_move`, the layout the move's own arrival line recorded, says
+        which dividers were already there (the next section's, or an empty last section's).
+        None has no answer, so any divider behind the card counts: the undo is lost, never
+        guessed.
+        """
+        registered = self.boxes.get(str(transplant.box))
+        behind = [
+            float(start) for start in (registered.sections if registered is not None else [])
+            if float(start) > float(transplant.order_key)
+        ]
+        if sections_at_move is not None:
+            had = {float(v) for v in sections_at_move}
+            behind = [start for start in behind if start not in had]
+        return bool(behind)
+
     def unmove_card(self, key: str, sections_at_move=None) -> Tuple[Card, str]:
         """Undo `move_card`: the card goes back to `key`, and the transplant is deleted.
 
@@ -3318,27 +3339,7 @@ class Inventory:
             raise CardNotFound(f"The card at {new_key} is not the one moved from {key}")
         if int(transplant.index) != self.next_index(transplant.box) - 1:
             raise CardDeparted(f"{new_key} is no longer the newest card in its box")
-        # A DIVIDER PUT IN BEHIND THE TRANSPLANT builds on the move too. Deleting the
-        # transplant would leave a section that starts past the box's next index, so the
-        # next capture would land in the wrong section. KEYS AGAINST KEYS (D294): a divider
-        # is an order key, so it is compared with the transplant's order key, never its
-        # stored index (the divider proof's F3).
-        registered = self.boxes.get(str(transplant.box))
-        # A DIVIDER PUT IN BEHIND THE TRANSPLANT AFTER THE MOVE builds on the move. The question
-        # is when it went in, so `sections_at_move` (the layout the move's own arrival line
-        # recorded) answers it: a divider behind the card that the box did not have then.
-        # A divider that was already there (the next section's, or an empty last section's,
-        # as boxes 4 and 6 have) does not refuse. A move recorded before the arrival line
-        # carried a layout has no answer, so any divider behind the card refuses: the undo
-        # is lost, never guessed.
-        behind = [
-            float(start) for start in (registered.sections if registered is not None else [])
-            if float(start) > float(transplant.order_key)
-        ]
-        if sections_at_move is not None:
-            had = {float(v) for v in sections_at_move}
-            behind = [start for start in behind if start not in had]
-        if behind:
+        if self.divider_put_behind(transplant, sections_at_move):
             raise CardDeparted(f"A divider was put in after {new_key}")
 
         # THE ORDER KEY COMES BACK FROM THE TOMBSTONE TOO (D294). The transplant holds the
