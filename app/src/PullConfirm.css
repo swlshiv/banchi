@@ -43,7 +43,7 @@
 
 .pull-confirm-label { display: block; }
 
-.pull-confirm:hover:where(:not([data-busy])) {
+.pull-confirm:hover {
   transform: translateY(-1px);
   box-shadow: var(--bn-shadow-3), var(--bn-shadow-accent);
 }
