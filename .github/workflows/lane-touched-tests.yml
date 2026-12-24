@@ -52,6 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BANCHI_HARNESS: '1'
+      # `serve-selftest.py` builds the real app only when asked, as its `ci-check` shard of `checks.yml` asks it.
+      BANCHI_SERVE_REAL_BUILD: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -165,7 +167,7 @@ jobs:
           LEFT_OUT = {
               "scripts/map-check-selftest.py": "needs a claude-settings checkout",
               "scripts/githooks-selftest.sh": "needs PIL and zxing-cpp in the runner's own python3",
-              "scripts/worktree-provision-selftest.sh": "was red on a Mac, and no CI target runs it",
+              "scripts/worktree-provision-selftest.sh": "is red on a Mac and on this runner (`cp -c` is macOS only), and no CI target runs it",
           }
 
           def said_of(path):
