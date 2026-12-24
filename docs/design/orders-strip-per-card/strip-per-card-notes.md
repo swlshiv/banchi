@@ -33,7 +33,7 @@ There is one design, because the brief settles it. `Today` draws main's strip on
 ## For the builder
 
 - **No CSS changes.** The strip in the mockup uses main's `.orders-strip*` rules as they are. The change is the grouping only.
-- **Do not add up `pickedOf` across the takes.** Every take lists every copy on hand, and `soldAgainstOf` counts a sold spare for each take. One
+- **Do not add up a per-take count across the takes.** Every take lists every copy on hand, and `soldAgainstOf` counts a sold spare for each take. One
   spare sold would count twice and tick a 2 too early. Collect the sold copy keys of the SKU in one set and compare its size with the sum.
 - **The strip and the walk list can disagree, by the rules above.** Two copies sold at one section tick the picture, while the other
   section's row still says Pick. One spare sold can mark both rows Picked, while the picture has no tick. The walk list is out of scope.
@@ -44,5 +44,3 @@ There is one design, because the brief settles it. `Today` draws main's strip on
 - **Spec sentence to replace,** in `docs/specs/order-walk-plan.md`, "What C is, as built". Suggested text: "It draws one photograph per card
   (one SKU) in walk order, with the count to pick from every section. It rings the card the walk stands on, ticks a card once that many
   copies are sold, and ends with "N not in boxes". A press shows the card's first section that still has a copy to pick."
-- **Seen and not changed:** with all picked at 820, the walk line says "0 cards to pick, next: Fair Box, Section 1, Card 31". `nextRow` in
-  `app/src/Orders.tsx` takes the first unsold copy, even when its section needs no more. Read from the code, not run.

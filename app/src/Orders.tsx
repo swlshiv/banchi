@@ -116,7 +116,7 @@ import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
-import { askedSinceRead, walkOwedOf, pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { askedSinceRead, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
   IngestResult,
@@ -3827,6 +3827,7 @@ function PullStage({
   }, [selectedGroup, walkableByGroup, walkTicked])
 
   const walk = useOrderWalk({ walkedKeys, ordersByKey, rawCards, onPull: onWalkPull, onUndo: onWalkUndo })
+  const pickedFold = usePickedFold(walk, hideSold)
 
   /* THE WALK HOLDS ITS OLD FRAME WHILE ITS PLAN IS OUT (D313, class B). A press that changes the
    *  walked set asks `POST /orders/walk-plan`, and the plan state keeps the old plan until the new
@@ -4278,13 +4279,14 @@ function PullStage({
               </Button>
             )}
             <span className="bn-spacer" />
-            <HideToggle checked={hideSold} onChange={setHideSold} count={walk.pickedKeys.size}>
+            <HideToggle checked={hideSold} onChange={setHideSold} count={pickedFold.count}>
               Picked
             </HideToggle>
           </div>
           <WalkList
             walk={walk}
             hideSold={hideSold}
+            foldedPicks={pickedFold.picks}
             owedBySku={owedBySku}
             shippedBySku={shippedBySku}
             showBuyers={walkedGroups.length > 1}
@@ -4303,7 +4305,7 @@ function PullStage({
   /* ON A NARROW COLUMN THE BUYER LIST IS A SHEET, and the line that opens it says who, how many
      and what is next (UX-194). CSS decides which of the two is drawn (a container query), never
      a width read here. */
-  const nextRow = walk.rows.find((row) => row.take.wanted > 0 && !walk.soldKeys.has(row.copy.key)) ?? null
+  const nextRow = nextRowOf(walk)
 
   const chipWho = shownGroup === null ? 'Choose a buyer' : buyerLabel(shownGroup)
   const severalWho = unread ? 'Reading the walk' : countOf(openBuyers, 'buyer')

@@ -30,23 +30,25 @@ One version per state. No question goes to the owner. The Show control hides Tod
    nothing moves. With no unsold row in the section, the title says no count. The pill at the right is the number of lines,
    and it does not change. Gain: the spoken count is true. Loss: a section with everything sold says no count. Pick: this.
 5. **A sold copy's row has no card number: "Card —".** This holds for a sale in this walk and for one on another screen.
-   The ruler keeps its height and drops its marker, as it does for a departed copy. The "—" is the list's own.
+   The ruler keeps its height, drops its marker as it does for a departed copy, and ends at the section's present total.
+   The "—" is the list's own.
    Departs from: `app/src/CardLocations.tsx` `RowIdentity`, which strikes through a departed card's number (the label shape
    of D259, boxes show names only). The walk holds no departed label for a sold copy. `staleAfter` leaves sold copies out
    of every refresh, so any figure it kept would go stale, and at first it equals the next card's number. Keeping the span
    with a dash also keeps the line's height. Gain: never two rows that read the same card number. Loss: Inventory shows a
    struck number where the walk shows a dash. Pick: the dash.
-6. **A copy sold on another screen keeps its row, with the "Sold" pill.** No Mark Sold and no Undo. It is what
-   `app/src/OrdersWalkPane.tsx` `RowAction` draws today after a refused press. The action cell already holds its size.
+6. **A copy sold on another screen keeps its row, with the "Gone" pill.** No Mark Sold and no Undo.
+   `app/src/OrdersWalkPane.tsx` `RowAction` draws it: the answer does not say whether the copy was sold, retired or
+   removed. The action cell already holds its size.
    The pane stays where he stood. The digit keys, the next pick and the header line pass over the marked copy. Gain: the
    row does not vanish under his hand. Loss: a row that can take no press stays in the pane. Pick: this.
 7. **A marked copy does not by itself make a line picked.** A line reads "Picked" only when the fresh answer wants
    nothing more from it (Tide Oracle). A line still owed and covered by a spare reads "—" with "Pick 1 of 1", and its pane
    offers "1 more elsewhere" and reads "Pick 1", "0 here" (Stone Herald). So the walk needs two facts apart: which copies
-   are drawn sold, and which count against a take. `pickFigureOf` takes one set today, and the pick chip and `pickedOf`
-   would both call Stone Herald picked if the marked copy went into it. Gain: a card still owed is not struck through. Loss: in the list alone, "—" does not say why; the
+   are drawn sold, and which count against a take. With one set for both, the pick chip and the list row
+   would both call Stone Herald picked. Gain: a card still owed is not struck through. Loss: in the list alone, "—" does not say why; the
    pane does. A "Sold" pill in the list was rejected, because it can wrap the pick cell and grow the row. Pick: this.
 
 Not drawn: Start Walk selecting the first row (no new look), and the case where the held copies no longer cover what is
-owed (the walk plans again, as a new walk does). The sample places have no neighbor line; a sold row's neighbor line is
-blank at its own height (`docs/specs/order-walk-plan.md` section 8).
+owed (the walk plans again, as a new walk does). The sample places have no neighbor line. In the build, a sold row and a
+Gone row keep their neighbor line (`docs/specs/order-walk-plan.md` section 8).

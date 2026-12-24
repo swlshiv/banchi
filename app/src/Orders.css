@@ -1312,7 +1312,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-strip-card { position: relative; display: block; padding: 0; border: 0; border-radius: var(--bn-r); background: none; transition: box-shadow var(--bn-t-fast) var(--bn-ease), opacity var(--bn-t-fast) var(--bn-ease); }
 .orders-strip-card .bn-thumb { display: block; }
 .orders-strip-card.is-current { box-shadow: 0 0 0 2px var(--bn-accent); }
-.orders-strip-card.is-done { opacity: var(--bn-disabled); }
+.orders-strip-card.is-done,
+.orders-strip-card.is-unneeded { opacity: var(--bn-disabled); }
 .orders-strip-count { position: absolute; right: var(--bn-1); bottom: var(--bn-1); display: inline-flex; align-items: center; gap: var(--bn-0-5); padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-surface); font-size: var(--bn-fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 .orders-strip-missing { flex: none; margin-inline-start: auto; }
 .orders-strip-missing.is-held { visibility: hidden; }
