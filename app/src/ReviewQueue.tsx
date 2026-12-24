@@ -79,7 +79,7 @@ import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
 import { money } from './money'
 import { count as nounCount } from './kit/dataRules'
-import { sinceText } from './dates'
+import { clockTime, sinceText } from './dates'
 import { runBoxLabel } from './runScope'
 import { whenLabel } from './RunsStage'
 import { SearchField } from './SearchField'
@@ -3080,11 +3080,16 @@ function Waiting({
 
 // ------------------------------------------------------- the store-wide re-check (a sheet)
 
-/** A run named as the run list names its row: its box and when it was made. */
+/** A run by its box and when it was made, with the time, so two runs of one day read apart. */
 function runName(row: RunSummary): string {
-  const when = whenLabel(row.created_at ?? row.updated_at)
-  return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
+  const at = row.created_at ?? row.updated_at
+  const when = whenLabel(at)
+  return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}, ${clockTime(at)}`}`
 }
+
+/* What the last written re-check moved out of Review: how many cards, and the runs that hold them. Held outside
+   the sheet and the screen, so the links are still there on the next open, until the next re-check writes. */
+let lastMoved: { readonly total: number; readonly runs: readonly MovedRun[] } = { total: 0, runs: [] }
 
 /* EVERY WAITING CARD, PUT BACK THROUGH THE LADDER — `POST /queues/refresh`, reachable from
  * this screen's header because this is the screen the waiting cards are on.
@@ -3126,8 +3131,7 @@ function QueueRefresh({
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<string | null>(null)
   const [wrote, setWrote] = useState(false)
-  /** The runs that hold the cards the write moved out of Review. */
-  const [moved, setMoved] = useState<readonly MovedRun[]>([])
+  const [moved, setMoved] = useState(lastMoved)
   /** The command's own exit code when it refused; null while it has not. */
   const [refused, setRefused] = useState<number | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -3142,11 +3146,12 @@ function QueueRefresh({
         setWrote(answer.ok && answer.wrote)
         setRefused(answer.ok ? null : answer.exit_code)
         if (answer.ok && answer.wrote) {
-          setMoved(answer.runs ?? [])
+          lastMoved = { total: answer.left ?? 0, runs: answer.runs ?? [] }
+          setMoved(lastMoved)
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
-            body: `Every card that could be placed has left Review.${answer.left === 0 ? '' : ' Each now has its product.'}`,
+            body: answer.left === 0 ? 'No card moved out of Review.' : 'Every card that could be placed has left Review. Each now has its product.',
           })
           onWrote()
         }
@@ -3175,7 +3180,6 @@ function QueueRefresh({
     setWrote(false)
     setRefused(null)
     setFailure(null)
-    setMoved([])
     void send(false)
   }, [open, send])
 
@@ -3191,6 +3195,8 @@ function QueueRefresh({
      been written yet. A refusal takes it away too: the write would refuse identically, and
      the remedy is in the console rather than in a second press. */
   const applyable = report !== null && !wrote && refused === null
+  /* Moved cards that no run holds, so no link reaches them. */
+  const unheld = moved.total - moved.runs.reduce((sum, row) => sum + row.left, 0)
 
   /* R2-dialog/R2-class (2026-09-27): this was a hand-rolled `<aside role="dialog">`, its own
      scrim and `useOverlayFocus`, duplicating the kit's own `Sheet` -- already imported in this
@@ -3229,7 +3235,7 @@ function QueueRefresh({
           Re-resolves every waiting card against the current export. A card it can place gets
           its product and leaves Review.{' '}
           {/* The line above the run links holds the steps once there are links to press. */}
-          {moved.length === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
+          {moved.total === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
           The rest stay, often with a better reason.{' '}
           <strong>Nothing is uploaded and nothing is identified</strong> — free, and safe to
           run again.
@@ -3290,27 +3296,38 @@ function QueueRefresh({
                 Read what would move, then apply it below.
               </Notice>
             )}
-            {moved.length === 0 ? null : (
-              <div className="review-recheck-runs">
-                <p>To price them, open each run below, open its Match step and press Fetch from TCGplayer.</p>
-                <ul>
-                  {moved.map((row) => (
-                    <li key={row.run}>
-                      <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
-                        <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <LogWell
-              text={report}
-              label={wrote ? 'What the re-check printed' : 'What the preview printed'}
-              className="review-recheck-console"
-              maxHeight={360}
-            />
           </>
+        )}
+
+        {/* Held back for the first read only, so it arrives with the preview's notice. */}
+        {moved.total === 0 || (busy && report === null) ? null : (
+          <div className="review-recheck-runs">
+            <p>
+              The last re-check moved {nounCount(moved.total, 'card')} out of Review.
+              {moved.runs.length === 0 ? '' : ' To price them, open each run below, open its Match step and press Fetch from TCGplayer.'}
+              {unheld > 0 ? ` ${unheld} of them ${unheld === 1 ? 'is' : 'are'} in no run.` : ''}
+            </p>
+            {moved.runs.length === 0 ? null : (
+              <ul>
+                {moved.runs.map((row) => (
+                  <li key={row.run}>
+                    <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
+                      <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {report === null ? null : (
+          <LogWell
+            text={report}
+            label={wrote ? 'What the re-check printed' : 'What the preview printed'}
+            className="review-recheck-console"
+            maxHeight={360}
+          />
         )}
       </div>
     </Sheet>

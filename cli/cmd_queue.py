@@ -29,7 +29,7 @@ from pipeline import decisions, join
 from store import files
 from store.session import Store
 
-from cli import cmd_join, requeue, runs
+from cli import cmd_join, cmd_prices, requeue, runs
 
 
 def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
@@ -147,6 +147,9 @@ def refresh(args, say) -> int:
         cache=snapshot.cache,
         standing=cmd_join.standing_audit(snapshot),
     )
+    # A CARD THAT LEAVES REVIEW GETS A PRODUCT, and over a lost price file it would be priced at the
+    # default, a card kept off TCGplayer included. The pass then writes nothing, as a join does.
+    lost = cmd_prices.lost_prices() if plan.resolved else None
 
     say("")
     say(f"catalogues      {len(catalogs)} game(s), {chose}")
@@ -159,7 +162,7 @@ def refresh(args, say) -> int:
     say(f"answered, left alone   {plan.cleared} — a cleared entry is never re-queued (D28)")
     say("")
     say(f"unchanged        {plan.unchanged}")
-    say(f"refreshed        {len(plan.refreshed)} entry(ies) rewritten in place")
+    say(f"refreshed        {len(plan.refreshed)} entry(ies) {'not rewritten' if lost else 'rewritten in place'}")
     if plan.refreshed:
         rarity = sum(c.gained_rarity for c in plan.refreshed)
         dropped = sum(c.dropped_off_condition for c in plan.refreshed)
@@ -180,8 +183,11 @@ def refresh(args, say) -> int:
         if len(plan.refreshed) > 12:
             say(f"    ... and {len(plan.refreshed) - 12} more")
     say("")
-    say(f"resolves now     {len(plan.resolved)} entry(ies) leave the queue")
-    if plan.resolved:
+    if lost:
+        say(f"resolves now     0. {len(plan.resolved)} card(s) could be settled, and each stays in Review.")
+    else:
+        say(f"resolves now     {len(plan.resolved)} entry(ies) leave the queue")
+    if plan.resolved and not lost:
         say("                   the ladder settles these against a current catalog,")
         say("                   so each leaves Review with its product.")
         say("                   To price one, open Runs, open its run, open its")
@@ -222,6 +228,11 @@ def refresh(args, say) -> int:
         if len(rest) > 8:
             say(f"    ... and {len(rest) - 8} more")
 
+    if lost:
+        say("")
+        say(lost)
+        return 1
+
     if not args.write:
         say("")
         say(
@@ -238,6 +249,7 @@ def refresh(args, say) -> int:
     with store.write() as writable:
         added_main, added_parked, released = plan.write(writable)
         line = writable.queue_summary
+        cmd_prices.start_new_store_prices_file()  # last, past every refusal: see the helper
 
     say("")
     say(
