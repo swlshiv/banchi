@@ -1455,9 +1455,23 @@ test('removing a card in one section keeps the numbers of a later section, on th
   await removeRow(page, 4) // section 1, card 2
   await expectPlaces(page, [[2, 3], [2, 2], [2, 1], [1, 2], [1, 1]])
 
+  // Four cards slid down an index and one number changed, so the note claims no box-wide count.
+  // Each text is read once, after it is drawn, so every wrong sentence is reported without a wait apiece.
+  const note = page.locator('.capture-undo .capture-quiet').last()
+  await expect(note).toContainText('Removed.')
+  const said = await note.innerText()
+  expect.soft(said, 'the note does not limit the move to the section').toContain('in its section moved down one place')
+  expect.soft(said, 'the note is silent on other sections').toContain('Other sections keep their card numbers')
+  expect.soft(said, 'the note says four labels changed').not.toContain('4 cards')
+
   // The confirm for a card of the later section names it, and the press aims at the slot it slid to.
   await drops(page).nth(2).click()
-  await expect(page.getByRole('dialog')).toContainText('Section 2, Card 1')
+  const confirm = page.getByRole('dialog')
+  await expect(confirm).toContainText('Section 2, Card 1')
+  const asked = await confirm.innerText()
+  expect.soft(asked, 'the confirm does not limit the move to the section').toContain('in its section moves down one place')
+  expect.soft(asked, 'the confirm is silent on other sections').toContain('Other sections keep their card numbers')
+  expect.soft(asked, 'the confirm does not say the refusal covers the box').toContain('anywhere in this box')
   await page.getByRole('button', { name: 'Remove this card' }).click()
   await expect.poll(() => wire.removes).toEqual(['/inventory/3/2/remove', '/inventory/3/3/remove'])
 })
