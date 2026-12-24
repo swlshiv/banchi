@@ -245,9 +245,11 @@ box's sections changed, it uses the section that holds the card's old place now.
 screen says that the card stays, offers Show Card to reach it and use Move there, and the receipt goes. A move's Undo
 that did not go through and can still be pressed keeps the receipt, and its toast carries Try Again: no answer, a boxes
 read that failed, a card being read, or a card sold or retired from this screen, whose row holds that Undo
-(`moveUndoFailed`). A card sold or retired elsewhere also keeps the receipt, and `U` still reaches it, but its toast
-carries Show Card and names Bring this card back under Actions (`leftSentence`). A Move, Retire or Mark Sold refused for
-the same reason says the same. When the card has already left where the move put it, the screen follows the store's
+(`moveUndoFailed`). A card sold or retired elsewhere also keeps the receipt. Its toast names Bring this card back under
+Actions (`leftSentence`) and carries Try Again, which works once that is pressed, and Show Card, whose press leaves the
+toast standing. A refused Move says the same words with Show Card alone, and so do a refused Mark Sold of a retired card
+and a refused Retire of a sold card. Mark Sold of a card sold elsewhere says Already sold, and Retire of a card retired
+elsewhere says Already retired, each with no Undo. When the card has already left where the move put it, the screen follows the store's
 `moved_to` records and says where the card is now, that it was sold or retired there, or that it could not find it
 (`followMoves`). After a move back the walk follows the card, if it still stood on a place the card left
 (`WalkTo`'s `from`). A moved record's row offers no write: the row and the photo pane say where the card is now and lead

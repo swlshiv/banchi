@@ -75,7 +75,7 @@ import {
 } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { markFor } from './kit/rarityMarks'
-import { clearToastAction, dismissToast, toast, toastStands } from './kit/toast'
+import { clearToastAction, dismissToast, toast, ToastPress, toastStands } from './kit/toast'
 import { rememberHideSold, storedHideSold } from './deviceMemory'
 import { RANK_IS_CURRENT, stalenessSentence, type FrozenRank } from './frozenRank'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
@@ -415,14 +415,13 @@ function useMovedWhere(row: Row | null, reloads: number, show: (key: string, box
   useEffect(() => {
     if (of === null || to === null) return
     let live = true
-    followMoves(to, name).then(
-      (trail) => {
+    followMoves(to, name)
+      .then((trail) => {
         if (live) setRead({ of, trail })
-      },
-      () => {
+      })
+      .catch(() => {
         if (live) setRead({ of, trail: null })
-      },
-    )
+      })
     return () => {
       live = false
     }
@@ -1029,14 +1028,14 @@ function InventoryWalk({
      has, and it reaches this receipt whatever newer receipt stands. `gone` is the next step where the screen is gone
      and the toast has no press. */
   const keepUndo = useCallback(
-    (receipt: Receipt, failure: Failure, title: string, body?: string, gone?: string, more?: typeof SAYS_BOXES_UNREAD) => {
+    (receipt: Receipt, failure: Failure, title: string, body?: string, gone?: string, more?: typeof SAYS_BOXES_UNREAD | { readonly extra: ReactNode }) => {
       dropUndoFailure(receipt.key)
       const here = onScreen.current
       const action = here ? { label: 'Try Again', onPress: () => doUndoRef.current(receipt) } : undefined
       const said = here ? body : [body, gone].filter((line) => line !== undefined).join(' ')
       /* With no press it cannot speak for a failed read: the next screen's own toast does, with its Try Again. */
       const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body: said, action, ...(here ? more : undefined) })
-      undoFailures.current.set(receipt.key, { id, unread: here && more !== undefined })
+      undoFailures.current.set(receipt.key, { id, unread: here && more === SAYS_BOXES_UNREAD })
       const at = receipt.move?.current
       placeToasts.set(id, { key: at === undefined ? receipt.key : `${at.box}/${at.index}`, cid: receipt.cid, here })
     },
@@ -1116,10 +1115,10 @@ function InventoryWalk({
               if (receiptsRef.current.some((held) => held.kind === kind && held.canUndo && held.key === key)) {
                 moveUndoFailed(receipt, result.refused)
               } else {
-                /* The receipt stays, so the same Undo works once the card is brought back. */
-                dropUndoFailure(receipt.key)
-                const told = tellLeft(result.left, { key, box: result.at.box }, current.cid, `This press did not move ${receipt.name ?? 'the card'}.`)
-                undoFailures.current.set(receipt.key, { id: told, unread: false })
+                /* The receipt stays, and Try Again takes the move back once the card is brought back. Show Card stands
+                   in the toast's text, where a press leaves the toast standing, so Try Again is still there after it. */
+                const show = <ToastPress onPress={() => showCard(key, result.at.box)}>Show Card</ToastPress>
+                keepUndo(receipt, describeFailure(result.refused), `This press did not move ${receipt.name ?? 'the card'}.`, leftSentence(result.left, onScreen.current), undefined, { extra: show })
               }
               setBusyKey(null)
               return
@@ -1199,7 +1198,7 @@ function InventoryWalk({
       })
       setBusyKey(null)
     },
-    [releaseRank, dropReceipt, keepUndo, moveUndoFailed, goToCard, tellWhere, tellLeft, dropUndoFailure],
+    [releaseRank, dropReceipt, keepUndo, moveUndoFailed, goToCard, showCard, tellWhere, tellLeft],
   )
 
   /* A PRESS OF U, OR OF AN UNDO OR A TRY AGAIN. It names one receipt, and that receipt is the act: a later write on the
