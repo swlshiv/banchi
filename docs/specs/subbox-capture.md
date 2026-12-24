@@ -328,8 +328,8 @@ answers sends the stored pick and its token, and the server judges it.
 answered. A card pressed while S is out is sent after S answers, aimed at the new section. If a
 card pressed before an S is not recorded, the S writes nothing and says so. A card pressed
 behind that S is then neither sent nor held: it would file in front of the divider, so the
-viewfinder says to feed it again. A U that waited on an S which wrote no divider takes nothing
-back.
+viewfinder says to feed it again, after the S. A U that waited on an S which wrote no divider
+takes nothing back.
 
 **A 409 `section_gone` or a 400 `layout_token_required` on a capture HALTS the run.** Nothing
 was written, and the halt's copy says that plainly. It never uses the generic server-halt
@@ -357,6 +357,12 @@ re-pointed at `section_div`, the one key the wire contract guarantees still name
 card went. `GET /boxes` is re-read to refresh the rest of `sections_detail`. The token is
 never patched alone. That would leave every other key in `sections_detail` unreconciled
 against the new layout.
+
+**An older box row never replaces a newer one** (`takeBoxes`). Each row is stamped with when
+the store was asked for it, and a write's answer when it lands. While the row on screen was
+asked for before the answer that named the pick, the pick is not judged against it, and the
+Section row draws the section from that answer, with no section total. `[` and `]` then read
+the box again and step nothing. If the read fails, this stands until a later read answers.
 
 **The three trigger refs (`fireCaptureRef`, `fireUndoRef`, `fireSectionRef`) are assigned in a
 layout effect, not a passive one** (D128's own pattern). An S immediately followed by a U
