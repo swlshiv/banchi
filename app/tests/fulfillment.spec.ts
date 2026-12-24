@@ -4636,8 +4636,8 @@ test('the search rows ask for the card crop', async ({ page }) => {
     await expectSizedPhoto(photo, 'a copy in the list')
   }
   /* The layout draws one past 480 px only at a phone width, which `setViewport` skips while phone is off,
-   * so the picture's column is widened here. */
-  await page.addStyleTag({ content: '.ff .card-locations-copy { grid-template-columns: minmax(0, 600px) !important; }' })
+   * so the picture's column is widened here, to a width that the words beside it cannot take back. */
+  await page.addStyleTag({ content: '.ff .card-locations-copy { grid-template-columns: 600px minmax(0, 1fr) !important; }' })
   for (const photo of await photos.all()) await expectWidePhoto(photo, 'a copy drawn wide in the list')
 })
 
