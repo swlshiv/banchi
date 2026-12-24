@@ -5872,6 +5872,12 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
             f"{label}: names the one way to accept the defaults",
             said[-600:],
         )
+        checks.ok(
+            "drops every typed price and releases every card you keep off tcgplayer" in low
+            and "every held card" not in low,
+            f"{label}: says what the defaults drop, by the cards you keep off TCGplayer",
+            said[-600:],
+        )
         checks.ok("traceback" not in low, f"{label}: is a sentence and not a traceback", said[-600:])
 
     # ---- join

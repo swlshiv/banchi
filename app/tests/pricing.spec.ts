@@ -10809,22 +10809,32 @@ test('release toast: it says a row goes out only when the send carries it', asyn
   expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(['9000101'])
 })
 
-/* A LOST OR DAMAGED PRICES FILE is said in the screen's own words. The server's sentence names a file and a command, so it
-   waits behind "What the server said". */
+/* A LOST OR DAMAGED PRICES FILE, or a setting that cannot be used, is said in the screen's own words. The server's sentence
+   names a file, a command or the setting's key, so it waits behind "What the server said". */
 const LOST_LINE =
-  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, or accept the default settings, then try again.'
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
 const DAMAGED_LINE =
-  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, or accept the default settings, then try again.'
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SETTING_LINE =
+  'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.'
 const SERVER_SAID = 'prices.json is missing. The server says so.'
+const SERVER_SAID_KEY = 'The setting "sub_threshold" cannot be used. The server says so.'
 
-for (const [code, line] of [['prices_lost', LOST_LINE], ['corpus_unreadable', DAMAGED_LINE]] as const) {
+for (const [code, line, said] of [
+  ['prices_lost', LOST_LINE, SERVER_SAID],
+  ['corpus_unreadable', DAMAGED_LINE, SERVER_SAID],
+  ['setting_unusable', SETTING_LINE, SERVER_SAID_KEY],
+] as const) {
   test(`a price read refused as ${code} is titled in the screen's own words`, async ({ page }) => {
     await open(page)
     await page.route(/\/pricing$/, (route) =>
-      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: SERVER_SAID } }) }),
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: said } }) }),
     )
     await page.reload()
     await expect(page.getByText(line, { exact: true })).toBeVisible()
+    await expect(page.getByText(said), 'the server\'s sentence is closed away').toBeHidden()
+    await page.getByText('What the server said', { exact: true }).click()
+    await expect(page.getByText(said), 'the server\'s sentence is one press away').toBeVisible()
   })
 }
 
@@ -10846,6 +10856,21 @@ test('a restore refused over a lost prices file says so in the toast, in the scr
   })
   await page.locator('.pricing-restore-clear').getByRole('button').first().click()
   await expect(page.locator('.bn-toast-refusal .bn-toast-body')).toHaveText(LOST_LINE)
+})
+
+test('a Clear whose Undo is refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    skus: CLEAR_ROWS,
+    clearable: CLEARABLE,
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+    .getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ })
+    .click()
+  await page.locator('.bn-toast').last().getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-title')).toHaveText(LOST_LINE)
 })
 
 test('a second press on Restore while the first is in flight sends no second restore', async ({ page }) => {
