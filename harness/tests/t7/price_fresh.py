@@ -979,7 +979,10 @@ def _wait_idle(port, seconds=60):
 
 def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
     """Re-review defect 1. While another process holds the refresh lock, the Live press and Refresh now
-    end in a recorded "skipped: another refresh is running" state, and never read as a finished run."""
+    end in a recorded "skipped: another refresh is running" state, and never read as a finished run.
+
+    The other side of the lock: a run that held it turned the other caller away itself, so the route
+    answers no skip for that run, even where a later step of it failed."""
     checks.note("")
     checks.note("PRICES REFRESH — the lock is held by another process")
     with world(checks) as w:
@@ -1014,6 +1017,32 @@ def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
                 ((ended.get("note") or {}).get("steps") or {}).get("listings", {}).get("fetched") in (None, "")
                 or "skipped" in noted.lower(),
                 f"{press}: no listings file is offered as this press's own",
+            )
+            checks.ok(
+                "another refresh is running" in str((ended.get("note") or {}).get("skipped")).lower(),
+                f"{press}: the route answers the skip of the run that was turned away",
+                json.dumps(ended.get("note"))[:300],
+            )
+
+        # THE SCREEN'S OWN RUN HOLDS THE LOCK. While it runs, another caller notes a skip, and then its join fails.
+        for label, busy in (("turned away by this run", True), ("skipped for another reason", False)):
+            w.stub["catalog_gate"] = threading.Event()
+            w.stub["catalog_reached"].clear()
+            try:
+                with mock.patch.object(pipeline_routes, "do_pipeline_step", return_value={"ok": False, "console": "no join"}):
+                    request(w.port, "POST", "/pipeline/live-export", payload={})
+                    checks.ok(w.stub["catalog_reached"].wait(30), f"a job {label}: the screen's run is in progress")
+                    pricerefresh.note_skip(f"A job was {label}.", busy=busy)
+                    w.stub["catalog_gate"].set()
+                    ended = _wait_idle(w.port)
+            finally:
+                w.stub["catalog_gate"].set()
+                w.stub["catalog_gate"] = None
+            checks.equal(ended.get("state"), "failed", f"a job {label}: a later step of the screen's run failed")
+            checks.equal(
+                ((ended.get("note") or {}).get("skipped") or {}).get("message"),
+                None if busy else f"A job was {label}.",
+                f"a job {label}: the route's note says `skipped` only where it is not this run's own lock",
             )
 
 
