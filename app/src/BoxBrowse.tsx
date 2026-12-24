@@ -66,13 +66,13 @@ import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { writeOut } from './writeLine'
-import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
+import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, Retry, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
 import type { FilterFacet, FilterValue, PickOption } from './kit/data'
 import { queryTokens } from './kit/match'
 import { patchViewQuery, useFacetParams } from './kit/viewState'
 import { storedBoxRecency, touchBox } from './deviceMemory'
-import { toast } from './kit/toast'
+import { dismissToast, toast, ToastLine, ToastPress, toastStands } from './kit/toast'
 import { Dialog as Overlay } from './kit/overlay'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
 import './BoxBrowse.css'
@@ -91,6 +91,39 @@ import './BoxBrowse.css'
  * `CardHero.tsx` (re-exported here so `Inventory.tsx`'s own `import { BoxBrowse, type Row }
  * from './BoxBrowse'` keeps working) — `#/orders`' walk pane builds one too. */
 export type { Row } from './CardHero'
+
+/** A card something outside asks the walk for. With `from`, the walk goes only if it stands on one of those places. */
+export type WalkTo = {
+  readonly key: string
+  readonly at: number
+  readonly box: number | null
+  readonly from?: readonly { readonly key: string; readonly box: number }[]
+}
+
+/** The press on the old-box-list toast. It reads the boxes again, and a good read takes the toast down. */
+function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
+  const [busy, setBusy] = useState(false)
+  const [again, setAgain] = useState(false)
+  const press = async () => {
+    setBusy(true)
+    if (!(await onRetry())) setAgain(true)
+    setBusy(false)
+  }
+  const button = (
+    <ToastPress busy={busy} onPress={() => void press()}>
+      Try Again
+    </ToastPress>
+  )
+  return (
+    <ToastLine
+      current={again ? 'again' : 'old'}
+      states={{
+        old: { text: 'This is the old box list.', press: button },
+        again: { text: 'Still the old box list.', press: button },
+      }}
+    />
+  )
+}
 
 /* Box-walk order — box, then the card's order in it (D294), the order the cards physically
  * sit in. The order is the index until a section is placed into the box. */
@@ -574,7 +607,7 @@ type BoxBrowseProps = {
    *  box-scoped now, so a jump to another box can no longer discover it by scanning `rows`
    *  for the key the way it used to when `rows` held the whole store. Null for a pooled
    *  card, which has no box to switch to. */
-  goTo?: { key: string; at: number; box: number | null } | null
+  goTo?: WalkTo | null
 
   /** FOLD DEPARTED ROWS AWAY (D132). The state is the route's, because the same answer reaches
    *  the copies list beside this walk; this component draws the control and applies it. Hidden,
@@ -602,7 +635,7 @@ const FOCUS = { preventScroll: true } as const
 
 type Bring = 'start' | 'nearest'
 
-function scrollWithin(target: HTMLElement, boundary: HTMLElement | null, mode: Bring): void {
+export function scrollWithin(target: HTMLElement, boundary: HTMLElement | null, mode: Bring): void {
   let node: HTMLElement | null = target.parentElement
   let next: Bring = mode
   while (node !== null) {
@@ -893,10 +926,12 @@ export function BoxBrowse({
     () => boxRecords.reduce((sum, record) => sum + record.cards, 0),
     [boxRecords],
   )
-  /* Whether the registry read above has come back, either way. `boxRecords` cannot answer this
-     itself — `[]` is both "not yet" and "no boxes" — and the shelf effect needs to tell those
-     apart to know whether a box the hash asked for is genuinely absent or merely not here yet. */
+  /* Whether the registry has been read. `boxRecords` cannot answer this itself — `[]` is both "not yet" and "no
+     boxes" — and the shelf effect needs to tell those apart to know whether a box the hash asked for is genuinely
+     absent or merely not here yet. A failed read is no answer: it leaves this false and sets `boxesFailure`. */
   const [boxesAnswered, setBoxesAnswered] = useState(false)
+  const [boxesFailure, setBoxesFailure] = useState<Failure | null>(null)
+  const [boxesBusy, setBoxesBusy] = useState(false)
   /* WHEN THIS BROWSER LAST OPENED EACH BOX (D132) — the rail's first sort key. READ ONCE, ON
      ARRIVAL, AND NEVER RE-READ HERE (UX-215, the owner's "nothing jumps"). A press writes the
      device's map (`touchBox`), and the rail takes the new order on the next visit. Re-sorting on
@@ -1495,11 +1530,14 @@ export function BoxBrowse({
   /* The box and roster reads this screen still waits on: until they land, the rows are behind this window's own
      write, and the return read says nothing. */
   const loadsOut = useRef(0)
+  /* The newest read of the box's cards is still out: a walk-to waits for it, and for no other load. */
+  const rowsReading = useRef(false)
 
   useEffect(() => {
     if (typeof shelf !== 'number') return
     let live = true
     loadsOut.current += 1
+    rowsReading.current = true
     getInventoryBox(shelf)
       .then((inventory) => {
         if (live) takeBox(shelf, inventory)
@@ -1511,9 +1549,11 @@ export function BoxBrowse({
       })
       .finally(() => {
         loadsOut.current -= 1
+        if (live) rowsReading.current = false
       })
     return () => {
       live = false
+      rowsReading.current = false
     }
   }, [shelf, reloads, reloadToken, takeBox])
 
@@ -1538,40 +1578,71 @@ export function BoxBrowse({
     })
   }, [selected, shelf])
 
-  /* The box registry, on the same counter and allowed to fail without anybody hearing. The
-   * facet cells ride on the same answer, so a filter pick needs no second read (FLT-09). */
+  /* The box registry, on the same counter. The facet cells ride on the same answer, so a filter pick needs no
+   * second read (FLT-09). */
   const takeBoxes = useCallback(
     (summary: BoxSummary) => {
       const records = rosterOf(summary)
       setBoxRecords(records)
       onBoxes?.(records)
       setCells(cellsOf(summary))
+      setBoxesAnswered(true)
+      setBoxesFailure(null)
     },
     [onBoxes],
   )
 
-  useEffect(() => {
-    let live = true
+  /* The newest read wins. Answers whether it landed, for the press that asked. */
+  const boxReads = useRef(0)
+  const readBoxes = useCallback(async () => {
+    const mine = ++boxReads.current
     loadsOut.current += 1
-    getBoxes()
-      .then((summary) => {
-        if (live) takeBoxes(summary)
-      })
-      .catch(() => {
-        // Deliberately nothing: the walk is whole without this.
-      })
-      .finally(() => {
-        loadsOut.current -= 1
-        /* ANSWERED, NOT SUCCEEDED, AND `finally` FOR EXACTLY THAT REASON. The shelf effect
-           below holds the hash's box until this flips, so a `catch` that left it false would
-           hold a stale request open for the life of the screen — and this call is allowed to
-           fail silently, so that is a real path and not a hypothetical. */
-        if (live) setBoxesAnswered(true)
-      })
-    return () => {
-      live = false
+    setBoxesBusy(true)
+    try {
+      const summary = await getBoxes()
+      if (mine === boxReads.current) takeBoxes(summary)
+      return true
+    } catch (err) {
+      if (mine === boxReads.current) setBoxesFailure(describeFailure(err))
+      return false
+    } finally {
+      loadsOut.current -= 1
+      if (mine === boxReads.current) setBoxesBusy(false)
     }
-  }, [reloads, reloadToken, takeBoxes])
+  }, [takeBoxes])
+
+  useEffect(() => {
+    void readBoxes()
+    return () => {
+      boxReads.current += 1
+    }
+  }, [reloads, reloadToken, readBoxes])
+
+  /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
+     read of the box's own cards: `rows` is cleared then, so no old list is drawn. */
+  const oldList = boxesAnswered && failure === null ? boxesFailure : null
+  const oldListToast = useRef<number | null>(null)
+  useEffect(() => {
+    const standing = oldListToast.current
+    if (oldList === null) {
+      if (standing !== null) dismissToast(standing)
+      oldListToast.current = null
+    } else if (standing === null || !toastStands(standing)) {
+      oldListToast.current = toast({
+        kind: 'refusal',
+        tone: failureTone(oldList),
+        title: 'Could not read your boxes.',
+        keep: true,
+        extra: <OldBoxList onRetry={readBoxes} />,
+      })
+    }
+  }, [oldList, readBoxes])
+  useEffect(
+    () => () => {
+      if (oldListToast.current !== null) dismissToast(oldListToast.current)
+    },
+    [],
+  )
 
   /* THE RETURN READ of the walk and the box roster (`changedElsewhere.tsx`): the box on screen and `GET /boxes`
    * are read again, and drawn only on the person's press. A read the screen has moved past is dropped. */
@@ -1752,10 +1823,17 @@ export function BoxBrowse({
     })
   }, [visible, filtered, results, rankedKeys])
 
+  /* THE PERSON POINTS THE WALK SOMEWHERE: a walk still on its way to a card, from a link or a follow, gives way. */
+  const direct = useCallback(() => {
+    moved.current = true
+    setJump(null)
+    setWantedCard(null)
+  }, [])
+
   /* One step, in the walk's own order. Both ends stop. */
   const stepSelection = useCallback(
     (delta: 1 | -1) => {
-      moved.current = true
+      direct()
       setSelected((prev) => {
         const at = visible.findIndex((row) => row.key === prev)
         if (at === -1) {
@@ -1765,7 +1843,7 @@ export function BoxBrowse({
         return visible[at + delta]?.key ?? prev
       })
     },
-    [visible],
+    [visible, direct],
   )
 
   /* The arrow keys, armed on the window so the walk needs no click to arm it. Auto-repeat is
@@ -1813,7 +1891,7 @@ export function BoxBrowse({
     if (edge === undefined && jumpTo === undefined) return
 
     event.preventDefault()
-    moved.current = true
+    direct()
 
     if (edge !== undefined) {
       const landing = edge.last ? visible[visible.length - 1] : visible[0]
@@ -1852,7 +1930,7 @@ export function BoxBrowse({
     /* N3: the row named here is a row the operator is already looking at (they just pressed
        it), so the rail's own scroll-into-view effect skips this one run. */
     skipRailScroll.current = true
-    moved.current = true
+    direct()
     setShelf(next)
     if (typeof next === 'number') touchBox(next)
     let landingKey: string | undefined
@@ -2178,9 +2256,12 @@ export function BoxBrowse({
     if (goTo === undefined || goTo === null) return
     if (askedAt.current === goTo.at) return
     askedAt.current = goTo.at
+    /* `selected` and `shelf` outlive a failed read of the cards, which draws no row. */
+    if (goTo.from !== undefined && !goTo.from.some((place) => place.key === selected && place.box === shelf)) return
+    setWantedCard(null)
     jumpBox.current = goTo.box
     setJump(goTo.key)
-  }, [goTo])
+  }, [goTo, selected, shelf])
 
   /* Walk to the card something outside asked for: the box, the fold, the mark and the scroll
    * in one batch. A query that hides the target is dropped rather than the jump.
@@ -2210,13 +2291,15 @@ export function BoxBrowse({
        * PREVIOUS shelf's stale data — the fetch for the new shelf has not landed yet. Without
        * this check the jump was abandoned right there, before the box it just switched to had
        * any chance to answer. */
-      if (rowsShelf !== shelf) return
+      /* AND NO READ IS OUT: a card a write has just put here is in the re-read, not in the rows on screen. */
+      if (rowsShelf !== shelf || rowsReading.current) return
       setJump(null)
       return
     }
     if (!inQuery.some((candidate) => candidate.key === jump)) {
       if (!searching) setJump(null)
-      else setQuery('')
+      /* A search still being read may name the card: only an answer that leaves it out drops the query. */
+      else if (!loading) setQuery('')
       return
     }
     const landing = shelfOf(row)
@@ -2238,7 +2321,7 @@ export function BoxBrowse({
     setSelected(jump)
     listRef.current?.focus(FOCUS)
     setJump(null)
-  }, [jump, rows, rowsShelf, inQuery, searching, setQuery, shelf])
+  }, [jump, rows, rowsShelf, inQuery, searching, loading, setQuery, shelf])
 
   useEffect(() => {
     onSelect?.(selectedRow)
@@ -2270,7 +2353,7 @@ export function BoxBrowse({
 
   /* The phone's sheet closes once a card is chosen; the box picker keeps it open. */
   const pickRow = (key: string) => {
-    moved.current = true
+    direct()
     setSelected(key)
     if (phone) setRailOpen(false)
   }
@@ -2842,6 +2925,15 @@ export function BoxBrowse({
    * under it down (D313): until the read has answered or failed, the loading shape stands. */
   const buriedPending = buried === null && buriedFailure === null
   const buriedOnly = boxesAnswered && storeCards === 0 && buried !== null && buried.length > 0
+  /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
+  const unread = boxesAnswered ? null : boxesFailure
+  /* THE KIT'S LOADING SHAPE (D275): the rail's rows, then the card. */
+  const loadingShape = (
+    <div className="browse-body browse-body-loading" aria-hidden={unread === null ? undefined : true}>
+      <Loading rows={6} label="Reading the inventory" />
+      <Loading shape="cards" rows={1} label="Reading the card" />
+    </div>
+  )
 
   return (
     <section className="browse">
@@ -2853,7 +2945,8 @@ export function BoxBrowse({
         </Notice>
       )}
 
-      {buriedFailure === null ? null : (
+      {/* The unread notice below reads both again, so it is the one drawn. */}
+      {buriedFailure === null || unread !== null ? null : (
         <Notice tone={failureTone(buriedFailure)} title={`The records from deleted boxes could not be read. ${buriedFailure.message}`} code={buriedFailure.code}>
           <Button size="sm" icon="refresh" onClick={retryBuried}>
             Try again
@@ -2861,12 +2954,21 @@ export function BoxBrowse({
         </Notice>
       )}
 
-      {(rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
-        <div className="browse-body browse-body-loading">
-          {/* THE KIT'S LOADING SHAPE (D275): the rail's rows, then the card. */}
-          <Loading rows={6} label="Reading the inventory" />
-          <Loading shape="cards" rows={1} label="Reading the card" />
+      {unread !== null ? (
+        /* The notice takes the loading shape's place, and the shape stays under it, unseen, so nothing moves (D313). */
+        <div className="browse-unread">
+          {loadingShape}
+          <Retry
+            title="Could not read your boxes"
+            code={unread.code}
+            detail={unread.message}
+            retryLabel="Try Again"
+            busy={boxesBusy}
+            onRetry={() => setReloads((n) => n + 1)}
+          />
         </div>
+      ) : (rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
+        loadingShape
       ) : null}
 
       {rows === null && failure === null && noBoxesYet && !buriedOnly && !buriedPending ? (
