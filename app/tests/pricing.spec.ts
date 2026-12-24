@@ -2538,6 +2538,7 @@ const unpulledOrder = (number: string, buyer: string | null, names: string[], co
   copies,
 })
 const orderLink = (number: string) => `#/orders?order=TCGplayer%3A${number}`
+const LONG_CARD_TITLE = 'Riftbound League of Legends Trading Card Game: Origins - Gardevoir ex (Alternate Art Showcase)'
 /* The receipt's orders line that says `n` copies left unpulled. */
 const unpulledLine = (page: Page, n: number) =>
   page.locator('.send-orders.send-moves').filter({ hasText: `${n} copies were sold and shipped, and are not marked pulled here.` })
@@ -2549,7 +2550,7 @@ for (const [state, takeable, orders] of [
     2,
     [
       unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce', 'Articuno'], 2),
-      unpulledOrder('ORDER-2', null, ['Pikachu'], 1),
+      unpulledOrder('ORDER-2', null, [LONG_CARD_TITLE], 1),
       unpulledOrder('ORDER-3', 'Cy Dale', ['Eevee'], 1),
     ],
   ],
@@ -2585,13 +2586,17 @@ for (const [state, takeable, orders] of [
       await expect(rows, 'the list has one row for each order').toHaveCount(3)
       for (const [index, buyer, names, figure, number] of [
         [0, 'Ada Birch', 'Dunsparce, Articuno', '2 copies', 'ORDER-1'],
-        [1, 'Order ORDER-2', 'Pikachu', '1 copy', 'ORDER-2'],
+        [1, 'Order ORDER-2', LONG_CARD_TITLE, '1 copy', 'ORDER-2'],
         [2, 'Cy Dale', 'Eevee', '1 copy', 'ORDER-3'],
       ] as const) {
         const row = rows.nth(index)
         await expect(row, `row ${number} names its buyer`).toContainText(buyer)
         await expect(row, `row ${number} names its cards`).toContainText(names)
         await expect(row, `row ${number} says its copies`).toContainText(figure)
+        expect(
+          await row.locator('.send-name').evaluate((el) => el.scrollWidth <= el.clientWidth),
+          `row ${number} shows its card names whole`,
+        ).toBe(true)
         await expect(row.getByRole('link', { name: 'Open Order', exact: true }), `row ${number} links to its order`).toHaveAttribute(
           'href',
           orderLink(number),
@@ -2628,19 +2633,60 @@ const checkedReceipt = (over: Record<string, unknown> = {}) =>
     ...over,
   })
 
-test('send card: an older receipt that names unpulled copies is drawn behind three open ones', async ({ page }) => {
+test('send card: the receipts it does not draw share one line of unpulled copies, one row for each order', async ({ page }) => {
+  const names = (...orders: ReturnType<typeof unpulledOrder>[]) => ({
+    sold_unpulled: orders.reduce((sum, one) => sum + one.copies, 0),
+    sold_unpulled_orders: orders,
+  })
   const sends = [
     shortReceipt({ stamp: '20260924-150000' }),
     shortReceipt({ stamp: '20260924-140000' }),
     shortReceipt({ stamp: '20260924-130000' }),
-    shortReceipt({ stamp: '20260924-120000', ...namesUnpulled(4) }),
-    checkedReceipt({ stamp: '20260924-110000', ...namesUnpulled(2) }),
+    shortReceipt({ stamp: '20260924-120000', ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 4)) }),
+    checkedReceipt({
+      stamp: '20260924-110000',
+      ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 1), unpulledOrder('ORDER-2', 'Cy Dale', ['Pikachu'], 1)),
+    }),
+    checkedReceipt({
+      stamp: '20260924-100000',
+      state: 'taken_back',
+      taken_back_at: '2026-09-24T10:30:00+00:00',
+      ...names(unpulledOrder('ORDER-2', 'Cy Dale', ['Eevee'], 1)),
+    }),
   ]
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
-  await expect(page.locator('.send-short-check').first(), 'the receipts are drawn').toBeVisible()
-  await expect(unpulledLine(page, 4), 'the fourth open receipt, past the cap of three, is drawn').toHaveCount(1)
-  await expect(unpulledLine(page, 2), 'and the older checked receipt is drawn').toHaveCount(1)
+  await expect(page.locator('.send-short-check').first(), 'the open receipts are drawn').toBeVisible()
+  const line = unpulledLine(page, 7)
+  await expect(line, 'one line says the copies of every receipt that is not drawn, a taken-back one included').toHaveCount(1)
+  await expect(page.locator('.send-standing'), 'only the three receipts with a press are drawn').toHaveCount(3)
+  await line.getByRole('button', { name: 'Show 2 Orders', exact: true }).click()
+  const rows = line.getByRole('listitem')
+  await expect(rows, 'an order named on two receipts has one row').toHaveCount(2)
+  await expect(rows.nth(0), 'the first order has the cards of both receipts').toContainText('Dunsparce, Articuno')
+  await expect(rows.nth(0), 'and their copies summed').toContainText('5 copies')
+  await expect(rows.nth(1), 'the second order too').toContainText('Pikachu, Eevee')
+  await expect(rows.nth(1), 'with its copies summed').toContainText('2 copies')
 })
+
+/* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
+for (const [width, height] of [
+  [1440, 900],
+  [820, 1180],
+] as const) {
+  test(`send card at ${width}: six old receipts with unpulled copies leave the worklist's first row in view`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    await page.clock.setFixedTime(new Date('2026-09-25T14:00:00Z'))
+    const sends = [15, 14, 13, 12, 11, 10].map((hour) =>
+      checkedReceipt({ stamp: `20260923-${hour}0000`, checked_at: `2026-09-23T${hour}:00:00+00:00`, ...namesUnpulled(2) }),
+    )
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+    await expect(page.locator('.send-orders.send-moves').first(), 'the unpulled copies are said').toBeVisible()
+    const bar = (await settledBox(page.locator('.pricing-bar')))!
+    expect(bar.height, 'the sticky bar takes less than half the screen').toBeLessThan(height / 2)
+    const field = (await page.locator('.pricing-row').first().getByRole('textbox', { name: /^Price for / }).boundingBox())!
+    expect(field.y + field.height, "the worklist's first price box is on the first screen").toBeLessThanOrEqual(height)
+  })
+}
 
 test('send card, checked 25 hours ago with unpulled copies: the card stays', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-25T14:00:00Z'))
@@ -2691,9 +2737,16 @@ for (const older of [false, true]) {
 }
 
 /* ONE FETCH ORDERS PRESS ON A RECEIPT. The receipts read `before` until `POST /orders/fetch` is in the wire, then `after`. */
-async function openForFetch(page: Page, before: unknown, after: unknown, answer: { status: number; body: unknown }): Promise<Wire[]> {
+async function openForFetch(
+  page: Page,
+  before: unknown,
+  after: unknown,
+  answer: { status: number; body: unknown },
+  /* Receipts newer than the fetched one, the same before and after. */
+  newer: readonly unknown[] = [],
+): Promise<Wire[]> {
   const wire = await open(page, {
-    sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((r) => r.path === '/orders/fetch') ? after : before] }),
+    sends: (seen) => ({ ...SENDS_NONE, sends: [...newer, seen.some((r) => r.path === '/orders/fetch') ? after : before] }),
   })
   await page.route(/\/orders\/fetch$/, async (route) => {
     wire.push({ method: 'POST', path: '/orders/fetch', body: route.request().postDataJSON() })
@@ -2782,6 +2835,67 @@ for (const width of [1440, 820]) {
     await way.click()
     await expect(page, 'the link opens Orders').toHaveURL(/#\/orders/)
   })
+}
+
+test('send card, a receipt fetched this visit and then taken back: its unpulled copies are still said', async ({ page }) => {
+  await openForFetch(
+    page,
+    heldForOrders(),
+    heldForOrders({ state: 'taken_back', taken_back_at: '2026-09-24T12:30:00+00:00', awaiting_order_read: false, ...namesUnpulled(2) }),
+    { status: 200, body: { orders: [], names: [], remaining: 0, unread: [] } },
+  )
+  await page.locator('.send-standing').getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect(page.locator('.send-short-check'), 'the taken-back receipt draws no notice of its own').toHaveCount(0)
+  await expect(unpulledLine(page, 2), 'and its copies are in the one line').toHaveCount(1)
+})
+
+/* A FETCH ORDERS PRESS MOVES NOTHING ABOVE OR BESIDE IT, whether or not the send holds Send when it is pressed. */
+for (const width of [1440, 820]) {
+  for (const locked of [true, false]) {
+    test(`send card at ${width}: a Fetch Orders press with Send ${locked ? 'held' : 'not held'} leaves the send row in place`, async ({
+      page,
+    }) => {
+      await setViewport(page, { width, height: 900 })
+      /* Send is held by the last send alone, so the other row fetches on a receipt behind a newer one. */
+      const before = heldForOrders({ stamp: '20260924-110000' })
+      const after = locked
+        ? checkedReceipt({ stamp: '20260924-110000' })
+        : heldForOrders({ stamp: '20260924-110000' })
+      await openForFetch(
+        page,
+        before,
+        after,
+        {
+          status: 200,
+          body: {
+            orders: [],
+            names: [],
+            remaining: 0,
+            unread: [{ source: 'TCGplayer', number: 'ORDER-77', reason: 'It names no product line.', remedy: 'Paste it by hand.' }],
+          },
+        },
+        locked ? [] : [checkedReceipt()],
+      )
+      const act = page.locator('.send-act')
+      /* On a tablet the quiet doors sit behind More (D277), so More is the door that shows. */
+      const doors =
+        width === 1440
+          ? [act.getByRole('button', { name: /^Download/ }), act.getByRole('button', { name: 'Refresh', exact: true })]
+          : [act.getByRole('button', { name: /^More send options$/i })]
+      const card = page.locator('.send-standing').first()
+      const press = card.getByRole('button', { name: 'Fetch Orders', exact: true })
+      await expect(press).toBeVisible()
+      const places = async () => {
+        const boxes = []
+        for (const door of doors) boxes.push((await settledBox(door))!)
+        return [...boxes.flatMap((box) => [box.x, box.y]), (await settledBox(card))!.y]
+      }
+      const was = await places()
+      await press.click()
+      await expect(card, 'the fetch has answered').toContainText('1 order could not be read')
+      expect(await places(), 'the doors (x, y each) and the top of the first receipt stay where they were').toEqual(was)
+    })
+  }
 }
 
 test('send card, short with nothing held for an order read: asks for no order step', async ({ page }) => {
