@@ -4875,7 +4875,11 @@ test('a refused sale from a search result says so beside the control it names', 
     sold: () => refuses('store_busy', 'The staged import is locked; retry after batch.'),
   }
   await openSearch(page, 'Eiscue', 2, [], mood)
-  await sellCopy(page, EISCUE_FIRST)
+  await copyCard(page, EISCUE_FIRST).getByRole('button', { name: 'Pull' }).click()
+  await expect(copyCard(page, EISCUE_FIRST)).toContainText('Pulled.')
+  await settleMotion(page)
+  await copyCard(page, EISCUE_FIRST).getByRole('button', { name: 'Mark it sold' }).evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await copyCard(page, EISCUE_FIRST).getByRole('button', { name: 'Mark it sold' }).click()
 
   /* THE SENTENCE IS ON THE COPY HE PRESSED, not at the top of a list he has scrolled past.
    * `trouble` is screen-wide state and the browse list draws it under the heading, which is
