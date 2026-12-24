@@ -90,6 +90,9 @@ function pressAnswer(entry: OwedRow) {
 
 const sendPress = (page: Page) => page.getByRole('button', { name: /^Send ((all \d+ SKUs|1 SKU) )?to TCGplayer$/i })
 const sendPosts = (wire: Wire[]) => wire.filter((r) => r.method === 'POST' && r.path === '/pipeline/send')
+/** The send bar's headline, whether or not it names the price changes after the copies. */
+const THREE_COPIES_READY = /(?<!\d)3 copies( and \d+ price changes?)? ready to send/
+const ANY_COPY_READY = /(?<!\d)[1-9]\d* (copy|copies)( and \d+ price changes?)? ready to send/
 
 /** One SKU in the shape `cli/cmd_join.py:_pricing_table` writes — every field, not the handful
  *  a given case reads. A partial fixture here does not fail partially: the row reads
@@ -9182,9 +9185,10 @@ test('one list: each row says where its price comes from, and the send bar count
   /* A LIVE ROW SHOWS ITS PRICE NOW BEFORE THE ARROW ("Now $8.80"). */
   await expect(pill('Needs You', 'Iono')).toContainText('Now $8.80')
 
-  /* THE BAR: copies in all, then new, rises, falls and typed, each with its total. Ticked: 3 new at the rule ($22.03 each) and the one suggestion. */
+  /* THE BAR: copies in all, then new, rises, falls and typed, each with its total. Ticked: 3 new at the rule ($22.03 each) and the one suggestion.
+     THE HEADLINE COUNTS COPIES ONLY: a price change is no copy, however many of them ride the press. */
   const bar = page.getByRole('complementary', { name: 'Send to TCGplayer' })
-  await expect(bar).toContainText('4 copies ready to send.')
+  await expect(bar).toContainText(THREE_COPIES_READY)
   await expect(bar).toContainText('3 new, listing for $66.09')
   await expect(bar).toContainText('1 rise, up $0.61 in all')
   await expect(bar).toContainText('0 falls, down')
@@ -9193,16 +9197,22 @@ test('one list: each row says where its price comes from, and the send bar count
   await expect(page.getByRole('button', { name: 'Send 1 SKU and 1 Price Change to TCGplayer' })).toBeVisible()
   /* A TICK CHANGES THE FIGURES AT ONCE: Iono's rise ($8.80 to $12.41) joins. */
   await listGroup(page, 'Needs You').getByRole('checkbox', { name: 'Send the new price for Iono' }).check()
-  await expect(bar).toContainText('5 copies ready to send.')
   await expect(bar).toContainText('2 rises, up $4.22 in all')
+  await expect(bar).toContainText(THREE_COPIES_READY)
   /* A TYPED PRICE has its own pill and its own line. */
   const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
   await typed.fill('3.10')
   await typed.press('Tab')
   await expect(pill('Going at the Rule', 'Pecharunt ex').getByText('You', { exact: true })).toBeVisible()
-  await expect(bar).toContainText('6 copies ready to send.')
   await expect(bar).toContainText('1 typed by you, listing for $3.10')
+  await expect(bar).toContainText(THREE_COPIES_READY)
   await expect(page.getByRole('button', { name: 'Send 1 SKU and 3 Price Changes to TCGplayer' })).toBeVisible()
+  /* A PRICE TYPED ON NEW COPIES still sends those 3 copies, and no more. */
+  const fresh = page.getByRole('textbox', { name: 'Price for Bulbasaur' })
+  await fresh.fill('25.00')
+  await fresh.press('Tab')
+  await expect(pill('Going at the Rule', 'Bulbasaur').getByText('You', { exact: true })).toBeVisible()
+  await expect(bar).toContainText(THREE_COPIES_READY)
 })
 
 /* THE OWNER REOPENED MARK-DOWNS (pricing-suggest spec, section 5, step 4): THEY ARE SUGGESTION ROWS OF THE ONE LIST, and no sheet or tab holds them. An old link,
@@ -9276,13 +9286,13 @@ test('one list: a hold on a live row beats the price typed on it, in the row, th
   await typed.press('Tab')
   const bar = sendFigures(page)
   await expect(bar).toContainText('1 typed by you, listing for $3.10')
-  await expect(bar).toContainText('5 copies ready to send.')
+  await expect(bar).toContainText(THREE_COPIES_READY)
 
   await page.getByRole('button', { name: 'Keep Pecharunt ex off TCGplayer', exact: true }).click()
   await page.getByRole('button', { name: 'Keep it off' }).click()
   await expect(page.locator('.pricing-row', { hasText: 'Pecharunt ex' }).locator('.pricing-held'), 'the row draws held').toBeVisible()
   await expect(bar).toContainText('0 typed by you')
-  await expect(bar).toContainText('4 copies ready to send.')
+  await expect(bar).toContainText(THREE_COPIES_READY)
   await expect(bar).toContainText('1 kept off TCGplayer, not in this send')
 
   await oneListSend(page).click()
@@ -9355,7 +9365,8 @@ for (const [state, worklist] of [
           : { status: 200, body: { send: sendSummary({ copies: 0, prices: prices.length }), console: '' } }
       },
     })
-    await expect(sendFigures(page)).toContainText('1 copy ready to send.')
+    await expect(sendFigures(page), 'the change is counted').toContainText('1 rise, up $0.61 in all')
+    await expect(sendFigures(page), 'and it is no copy').not.toContainText(ANY_COPY_READY)
     await oneListSend(page).click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     expect(sentBody(wire).prices, 'the ticked suggestion is named, with its source').toEqual([{ sku: '9000002', price: '4.01', was: '3.40', source: 'suggested' }])
@@ -9381,7 +9392,7 @@ test('one list: a chip never files a listing the read did not judge, and never t
   const bar = sendFigures(page)
   const gardevoir = page.getByRole('textbox', { name: 'Price for Gardevoir ex' })
   const sendsAsBefore = async (said: string) => {
-    await expect(bar, said).toContainText('5 copies ready to send.')
+    await expect(bar, said).toContainText(THREE_COPIES_READY)
     await expect(bar, said).toContainText('3 new, listing for $66.09')
     await expect(bar, said).toContainText('2 rises, up $1.61 in all')
   }
@@ -9418,7 +9429,7 @@ test('one list: a new copy with no group on the wire files under Needs You and d
   await expect(needs.getByRole('textbox', { name: 'Price for Plain', exact: true }), 'filed under Needs You').toHaveCount(1)
   await expect(listGroup(page, 'Going at the Rule').getByRole('textbox', { name: 'Price for Plain', exact: true }), 'not going at the rule').toHaveCount(0)
   await expect(needs.getByRole('checkbox', { name: 'Send the new price for Plain', exact: true })).not.toBeChecked()
-  await expect(sendFigures(page)).toContainText('1 copy ready to send.')
+  await expect(sendFigures(page), 'the one change on a live listing is no copy, and Plain waits').not.toContainText(ANY_COPY_READY)
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect(sentBody(wire).quantities?.['plain'] ?? 0, 'none of its copies ride the press').toBe(0)
@@ -11264,3 +11275,117 @@ test('release toast: it says a row goes out only when the send carries it', asyn
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(['9000101'])
 })
+
+/* ------------------------------------------------------------------------------------------------
+ * ONE PRICE: what a rule makes is the same in the row's field, in the bar's figures and in the body the press posts. A custom rule
+ * has no preset column, so the server's `rule_price` is its figure: the price at the rule, basis and floor in force.
+ * ---------------------------------------------------------------------------------------------- */
+type SentMoves = OneListSend & { moves?: { sku: string; price: string; copies: number; was: string | null }[] }
+/** The press by its class: with live copies moving, its words name the moves and not "to TCGplayer". */
+const sendByClass = (page: Page) => page.locator('.send-press')
+
+for (const [under, rule, figure, total] of [
+  ['a custom rule', 'markup:15', '25.33', '$75.99'],
+  ['a ready-made rule', 'undercut:5', '20.93', '$62.79'],
+] as const) {
+  test(`one price: under ${under} the field, the send bar and the press carry one figure`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, {
+      live: ONE_LIST_LIVE,
+      decisions: { rule, basis: 'market', sub_threshold: null, overrides: {} },
+      skus: [sku({ sku: 'new1', name: 'Bulbasaur', rule_price: figure, ...liveAt('22.03', 2) })],
+    })
+    await expect(page.getByRole('textbox', { name: 'Price for Bulbasaur', exact: true }), 'the field').toHaveValue(figure)
+    await expect(sendFigures(page), 'the bar').toContainText(`3 new, listing for ${total}`)
+    await sendByClass(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    expect((sentBody(wire) as SentMoves).moves, 'the press names the live copies that move, at that price').toContainEqual(
+      expect.objectContaining({ sku: 'new1', price: figure, copies: 2, was: '22.03' }),
+    )
+  })
+
+  test(`one price: under ${under} a kept tick still releases its row, so its copies go as Home counts them`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, {
+      live: [...ONE_LIST_LIVE, { ...listing('elder', 'Elder Dragon', 'needs_you', '22.03', '30.00'), ticked: true }],
+      decisions: { rule, basis: 'market', sub_threshold: null, overrides: {} },
+      skus: [inGroup(sku({ sku: 'elder', name: 'Elder Dragon', rule_price: figure, ...liveAt('22.03') }), 'needs_you')],
+    })
+    await expect(sendFigures(page), 'its 3 copies go at the kept suggestion').toContainText('3 new, listing for $90.00')
+    await sendByClass(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    const body = sentBody(wire) as SentMoves
+    expect(body.moves).toContainEqual(expect.objectContaining({ sku: 'elder', price: '30.00' }))
+    expect(body.quantities?.['elder'], 'no copy of it is held at 0').toBeUndefined()
+  })
+}
+
+/* A ROW THE RULE CANNOT PRICE (a rule on TCG Low, and no Low) says so and stays behind; the rows it can price go. The server answers
+ * such a row with no `rule_price`, and files it under Needs You (`worklist.new_copy_groups`). */
+test('one price: a row the rule cannot price says it has no price, stays behind, and the others go', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const noLow = { market: '10.00', direct_low: null, low: null, low_with_shipping: null, now: '9.99' }
+  const wire = await open(page, {
+    live: ONE_LIST_LIVE,
+    decisions: { rule: 'markup:15', basis: 'low', sub_threshold: null, overrides: {} },
+    skus: [
+      sku({ sku: 'new1', name: 'Bulbasaur', rule_price: '25.28', ...liveAt('22.03', 2) }),
+      inGroup(
+        sku({ sku: 'nolow', name: 'Charmander', rule_price: null, snap: noLow, presets: { market_match: '10.00', market_undercut_5: '9.50', low_undercut_1: null }, ...liveAt('9.99', 2) }),
+        'needs_you',
+      ),
+    ],
+  })
+  const row = page.locator('.pricing-row', { has: page.getByRole('textbox', { name: 'Price for Charmander', exact: true }) })
+  await expect(row, 'the row says it has no price').toContainText(/no price/i)
+  await sendByClass(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const body = sentBody(wire) as SentMoves
+  expect((body.moves ?? []).map((one) => one.sku), 'the priced row goes, the other moves nothing').toEqual(['new1'])
+  expect(body.quantities?.['nolow'], 'none of its copies ride the press').toBe(0)
+})
+
+/* A SAVED RULE READS THE FIGURES AGAIN, as a saved floor does: the server's live suggestion reads the rule, and so does a custom rule's
+ * `rule_price`. No row changes its group or its order before the next load. */
+for (const [how, saved, press] of [
+  ['a ready-made rule pressed', 'undercut:5', async (sheet: Locator) => sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()],
+  [
+    'a custom rule typed',
+    'markup:15',
+    async (sheet: Locator) => {
+      await sheet.getByRole('button', { name: 'Custom', exact: true }).click()
+      await sheet.getByRole('group', { name: 'Under or over' }).getByRole('button', { name: 'Over', exact: true }).click()
+      await sheet.getByLabel('Percentage').fill('15')
+      await sheet.getByLabel('Percentage').press('Enter')
+    },
+  ],
+] as const) {
+  test(`rule save, ${how}: the live suggestion, the new copy and the send take the new figure with no reload`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const after = (seen: Wire[]) => sentPolicy(seen).rule === saved
+    const wire = await open(page, {
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+      skus: (seen) => {
+        const figure = after(seen) ? '25.33' : '22.03'
+        return [sku({ presets: { market_match: '22.03', market_undercut_5: '25.33', low_undercut_1: '21.76' }, rule_price: figure })]
+      },
+      live: (seen) => [listing('9000101', 'Mew', 'suggested', '3.40', after(seen) ? '3.80' : '4.00')],
+    })
+    await answerSavedCorpus(page, wire)
+    const mew = listGroup(page, 'Suggested Changes').getByRole('textbox', { name: 'Price for Mew', exact: true })
+    const fresh = page.getByRole('textbox', { name: /^Price for Articuno/ })
+    await expect(mew, 'before the save, the suggestion at the old rule').toHaveValue('4.00')
+    await expect(fresh).toHaveValue('22.03')
+
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await press(page.getByRole('dialog', { name: 'Pricing rule' }))
+    await expect.poll(() => sentPolicy(wire).rule).toBe(saved)
+
+    await expect(fresh, 'the new copy takes the figure at the saved rule').toHaveValue('25.33')
+    await expect(mew, 'the live suggestion takes it too, in the same group').toHaveValue('3.80')
+    await page.keyboard.press('Escape')
+    await sendByClass(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    expect((sentBody(wire).prices ?? []).map((one) => [one.sku, one.price]), 'the send carries the new suggestion').toEqual([['9000101', '3.80']])
+  })
+}
