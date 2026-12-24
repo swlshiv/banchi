@@ -1264,8 +1264,14 @@ def _yaml_job_block(text: str, name: str) -> Optional[str]:
 _RECORD_GATE_ANSWER = "steps.gate.outputs.record == 'true'"
 
 
+def _never_runs(step: str) -> bool:
+    """A step under `if: false` never runs, so no gate need hold it. Such a step is how a job
+    downloads claude-settings for the hang stop."""
+    return re.search(r"^ {8}if: false\s*$", step, re.M) is not None
+
+
 def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tuple[str, str]]:
-    """The pass recorder read off its own steps: a gate first, every later step gated on it."""
+    """The pass recorder read off its own steps: a gate first, every later step that can run gated on it."""
     out: List[Tuple[str, str]] = []
     # Comment lines never count: a comment that quotes the gate is not the gate.
     body = "\n".join(ln for ln in passed.split("\n") if not ln.lstrip().startswith("#"))
@@ -1320,7 +1326,7 @@ def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tupl
             "`design-check-passed`'s gate does not write exactly the line `record=${RECORD}` to its step output,\n"
             "  so the answer is not the one computed from the six conditions (a literal records or refuses every tree).")))
     for step in steps:
-        if step is gate:
+        if step is gate or _never_runs(step):
             continue
         label = step.split("\n", 1)[0].strip() or "a step"
         # A step-level `if:` sits at the step's own key indent (8 spaces), never inside a block
@@ -1395,7 +1401,7 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
             if steps and steps[0] is not gate:
                 out.append((where, "`design-check`'s gate is not its first step, so a step before it runs unconditionally."))
             ungated = [s.split("\n", 1)[0].strip() or "a step" for s in steps
-                       if s is not gate and "steps.gate.outputs.run" not in s]
+                       if s is not gate and "steps.gate.outputs.run" not in s and not _never_runs(s)]
             if ungated:
                 out.append((where, (
                     f"`design-check` has {len(ungated)} step(s) that do not read the gate, first: `{ungated[0]}`.\n"
@@ -1416,7 +1422,7 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
                 "  would earn D136's pass record and skip the matrix on main too.")))
         # The recorder is a NEEDED job, so it decides the rest in its steps. `design-check` ends green when
         # its gate skipped every step, so its result alone is not proof the matrix ran: the gate step
-        # reads the six conditions, and every later step reads the gate's `record` answer.
+        # reads the six conditions, and every later step that can run reads the gate's `record` answer.
         out.extend(_recorder_findings(where, passed, job))
     return out
 
@@ -1696,6 +1702,124 @@ def _blank_block_scalars(text: str) -> List[str]:
     return out
 
 
+# A token where a YAML node can start. A quote, `{` or `#` inside a plain value is part of that value,
+# so each is read only here, at a start. Flow style adds `,` and the closing marks as ends of a value.
+def _yaml_token_re(marks: str, ends: str) -> "re.Pattern[str]":
+    return re.compile(
+        r"""(?P<space>[ \t\r\n]+)|(?P<comment>\#[^\n]*)|(?P<quoted>"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')"""
+        + marks
+        + r"|(?P<plain>(?:\$\{\{[^\n]*?\}\}|(?!:(?:[ \t\n]|$)|[ \t]+\#)[^\n" + ends + r"])+)|(?P<other>.)")
+
+
+_YAML_BLOCK_TOKEN_RE = _yaml_token_re(r"|(?P<dash>-(?=[ \t\n]|$))|(?P<open>[{\[])", "")
+_YAML_FLOW_TOKEN_RE = _yaml_token_re(r"|(?P<open>[{\[])|(?P<close>[}\]])|(?P<comma>,)", r",{}\[\]")
+_YAML_COLON_RE = re.compile(r"[ \t]*:(?=[ \t\n,}\]]|$)")
+
+
+def _yaml_keys(text: str) -> List[Tuple[int, Tuple[object, ...], str, str]]:
+    """Every `key:` of a workflow as (line number, path, key, value), block and flow style. `path`
+    holds the keys above it and a number for each list item, so two steps of a job have two paths.
+    Comments, quoted values and the bodies of block scalars are never read as keys."""
+    src = "\n".join(_blank_block_scalars(text))
+    found: List[Tuple[int, Tuple[object, ...], str, str]] = []
+    block: List[Tuple[int, object]] = []  # (column, key or list item number)
+    flow: List[List[object]] = []  # [opening mark, the key or item number that values sit under]
+    pos, line, line_start, items = 0, 1, 0, 0
+    while pos < len(src):
+        match = (_YAML_FLOW_TOKEN_RE if flow else _YAML_BLOCK_TOKEN_RE).match(src, pos)
+        assert match is not None  # `space` takes a newline and `other` takes the rest
+        start, pos = pos, match.end()
+        kind, word, col = match.lastgroup, match.group(), start - line_start
+        if kind == "dash":
+            while block and (block[-1][0] > col or (block[-1][0] == col and isinstance(block[-1][1], int))):
+                block.pop()
+            items += 1
+            block.append((col, items))
+        elif kind == "open":
+            items += 1
+            flow.append([word, items if word == "[" else None])
+        elif kind == "close":
+            flow.pop()
+        elif kind == "comma":
+            items += 1
+            flow[-1][1] = items if flow[-1][0] == "[" else None
+        elif kind in ("quoted", "plain"):
+            colon = _YAML_COLON_RE.match(src, pos)
+            if colon:
+                key, pos = word.strip().strip("\"'"), colon.end()
+                if not flow:
+                    while block and block[-1][0] >= col:
+                        block.pop()
+                elif flow[-1][0] == "{":
+                    flow[-1][1] = None
+                path = tuple(part for _, part in block) + tuple(part for _, part in flow if part is not None)
+                rest = src[pos:].split("\n", 1)[0]
+                found.append((line, path, key, _yaml_value(_flow_scalar(rest) if flow else rest)))
+                if flow:
+                    flow[-1][1] = key
+                else:
+                    block.append((col, key))
+        newlines = src.count("\n", start, pos)
+        if newlines:
+            line, line_start = line + newlines, src.rindex("\n", start, pos) + 1
+    return found
+
+
+# NO TIME CAP, AND THE HANG STOP ON EVERY `run:` STEP (claude-settings decision hang-stop). A cap stops
+# a slow, healthy run. A step's shell is its own, else its job's default, else the workflow's. The
+# shell line finds hang-shell only in a job that downloads claude-settings through a `uses:` step.
+# The line names one fixed path, because each claude-settings `uses:` line is at `@stable`, which
+# this row already checks.
+HANG_NAME = "bin/hang-shell"
+HANG_SHELL = f"_actions/swlshiv/claude-settings/{CLAUDE_SETTINGS_REF}/{HANG_NAME}"
+
+
+def _default_shell(text: str) -> Optional[Tuple[int, str]]:
+    """The line and value of a workflow's `defaults.run.shell`, or None. A `bash` before `{0}` is
+    left out of the value: it keeps `pipefail` and changes nothing else."""
+    return next(((line, re.sub(r" bash \{0\}$", " {0}", value))
+                 for line, path, key, value in _yaml_keys(text)
+                 if key == "shell" and path == ("defaults", "run")), None)
+
+
+def _hang_findings(where: str, text: str) -> List[Tuple[str, str]]:
+    """One workflow's `timeout-minutes` keys, its `run:` steps whose shell has no hang stop, and its
+    jobs that have a `run:` step and no claude-settings `uses:` step."""
+    keys = _yaml_keys(text)
+    shells = {path: value for _, path, key, value in keys if key == "shell"}
+    downloads = {path[1] for _, path, key, value in keys
+                 if key == "uses" and len(path) == 4 and path[0] == "jobs" and path[2] == "steps"
+                 and _CLAUDE_SETTINGS_USES_RE.match(value)}
+    named: Set[object] = set()  # a job with no download is one finding, not one a step
+    out: List[Tuple[str, str]] = []
+    for line, path, key, _ in keys:
+        if key == "timeout-minutes":
+            out.append((f"{where}:{line}", (
+                "sets `timeout-minutes`. A time cap stops a slow, healthy run. The hang stop ends a hung\n"
+                "  step, so no job and no step has a cap.")))
+        if key != "run" or len(path) != 4 or path[0] != "jobs" or path[2] != "steps":
+            continue
+        if path[1] not in downloads and path[1] not in named:
+            named.add(path[1])
+            out.append((f"{where}:{line}", (
+                f"the job `{path[1]}` has a `run:` step and no `uses: swlshiv/claude-settings/...` step, so the\n"
+                f"  runner never downloads `{HANG_NAME}` and nothing stops a hung step there. Add the download\n"
+                "  step that other jobs hold under `if: false`.")))
+        shell = next((shells[at] for at in (path, ("jobs", path[1], "defaults", "run"), ("defaults", "run"))
+                      if at in shells), "")
+        if _BLOCK_HEADER_RE.match(shell):
+            out.append((f"{where}:{line}", (
+                f"a `run:` step of `{path[1]}` whose `shell:` is written as a `{shell}` block. This row reads a\n"
+                f"  `shell:` written on one line only. Write it on one line, through `{HANG_NAME}`.")))
+        elif HANG_SHELL not in shell:
+            out.append((f"{where}:{line}", (
+                f"a `run:` step of `{path[1]}` whose shell does not go through `{HANG_NAME}` at its fixed path,\n"
+                f"  `{HANG_SHELL}`, so nothing is sure to stop it when it hangs. Give the workflow the\n"
+                "  `defaults.run.shell` line the other workflows have; a `shell:` of a step or a job replaces that\n"
+                "  line, so it must name the same path.")))
+    return out
+
+
 def _jobs_block(text: str) -> List[str]:
     """The lines under the top-level `jobs:` key, block scalars blanked. `on:` triggers such as
     `push` and `schedule` sit at the same indent as jobs and are not under it."""
@@ -1808,6 +1932,15 @@ def all_jobs_passed_findings(files: Dict[str, str], stamp: Optional[str],
         out.append((where, "does not exist or cannot be read, so nothing wires the required check."))
     else:
         out.extend(_rollup_findings(where, text, files, excluded))
+    shared = None if text is None else _default_shell(text)
+    for path, body in sorted(files.items()):
+        out.extend(_hang_findings(path, body))
+        own = _default_shell(body)
+        if shared and own and own[1] != shared[1]:
+            out.append((f"{path}:{own[0]}", (
+                f"its `defaults.run.shell` line differs from the one in `{where}`. GitHub has no default\n"
+                "  that workflows share, so each holds a copy. Make the copies the same; only a `bash` before\n"
+                "  `{0}` may differ.")))
     out.extend(_stamp_findings(stamp))
     return out
 
@@ -1948,11 +2081,13 @@ def _stamp_findings(stamp: Optional[str]) -> List[Tuple[str, str]]:
 
 def check_all_jobs_passed(report: Report) -> None:
     """`checks.yml`'s rollup against its jobs, its ref and the stamp config (claude-settings
-    decision same-check-kinds).
+    decision same-check-kinds), and every workflow against the hang stop (decision hang-stop).
 
-    MECHANICAL: a job missing from `needs`, a needed job or the marker with another `if:` and a second
-    ref are each present or absent in the text. The row cannot read what branch protection names on
-    GitHub; it reads the repo's own half of that answer.
+    MECHANICAL: a job missing from `needs`, a needed job or the marker with another `if:`, a second
+    ref, a time cap, a `run:` step with no hang shell, a default shell line unlike the one in
+    `checks.yml` and a job with a `run:` step and no claude-settings `uses:` are each present or
+    absent in the text. The row cannot read what branch protection names on GitHub; it reads the
+    repo's own half of that answer.
     """
     files: Dict[str, str] = {}
     for pattern in ("*.yml", "*.yaml"):
@@ -1963,7 +2098,7 @@ def check_all_jobs_passed(report: Report) -> None:
     stamp = read(STAMP_FILE) if exists(STAMP_FILE) else None
     findings = [Finding(where, message) for where, message in all_jobs_passed_findings(files, stamp)]
     report.add("all jobs passed", MECHANICAL, findings,
-               f"{ROLLUP_JOB} needs every job but {len(EXCLUDED)} excluded, read both ways",
+               f"{ROLLUP_JOB} needs every job but {len(EXCLUDED)} excluded, read both ways; no time cap, the hang stop on every run step, and one default shell line",
                scanned=len(files))
 
 
