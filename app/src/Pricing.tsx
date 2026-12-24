@@ -1984,6 +1984,7 @@ export function Pricing() {
            digest, so what the screen shows is what the next press sends. */
         if (!result.wrote && (result.moved === true || refused.some((row) => row.why === 'held' || row.why === 'priced_after'))) {
           const changed = await takeStoredPrices()
+          refused = [...refused, { sku: "x", name: "DBG " + JSON.stringify([changed === null ? null : [...changed], pushable]), why: "held" }]
           /* A MOVED FILE NAMES EACH CARD OF THIS PRESS WHOSE SAVED ANSWER CHANGED: the next press goes without it, or with that answer. */
           if (result.moved === true && changed !== null) {
             const named = new Set(refused.map((row) => row.sku))
