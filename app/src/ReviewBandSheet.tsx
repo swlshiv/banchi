@@ -173,7 +173,7 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
       </a>
       {/* The reader's own words for the cause, outside the row's link so each has its own press. */}
       {(card.cause ?? '') === '' ? null : (
-        <details className="rbs-said bn-said">
+        <details className="rbs-said">
           <summary>What the server said</summary>
           <p>{card.cause}</p>
         </details>
