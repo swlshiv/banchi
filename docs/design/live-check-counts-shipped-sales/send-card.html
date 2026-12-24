@@ -4931,7 +4931,9 @@ const STATES = {
 const THEMES = { light: ['light', null], dark: ['dark', null], 'abyssal-bloom': ['dark', 'abyssal-bloom'], 'carnival-midway': ['dark', 'carnival-midway'] }
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1))
-  return { s: STATES[p.get('s')] ? p.get('s') : 'a', o: p.get('o') === '1', t: THEMES[p.get('t')] ? p.get('t') : null, tags: p.get('tags') }
+  /* Only a name from this page's own lists is written into it, never the text of the address. */
+  const own = (list, k) => Object.keys(list).find((id) => id === p.get(k))
+  return { s: own(STATES, 's') || 'a', o: p.get('o') === '1', t: own(THEMES, 't') || null, tags: p.get('tags') === 'off' ? 'off' : null }
 }
 function writeHash(next) {
   const cur = { ...readHash(), ...next }

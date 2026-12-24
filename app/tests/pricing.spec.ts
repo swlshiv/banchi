@@ -2908,7 +2908,7 @@ for (const width of [1440, 820]) {
     const way = card.getByRole('link', { name: 'Open Orders', exact: true })
     await expect(way, 'and links to Orders').toBeVisible()
     expect((await settledBox(card))!.height, 'the open list floats and leaves the card its height').toBe(before)
-    await expect(way, 'the link stands in the open list').toHaveAttribute('href', '#/orders')
+    await expect(way, 'the link stands in the open list').toHaveAttribute('href', /^#\/orders$/)
     await show.or(card.getByRole('button', { name: 'Hide 1 Unread Order', exact: true })).click()
     /* A failed fetch draws a disclosure beside its sentence, and a missing sign-in draws a link too. */
     for (const [status, code, says] of [
