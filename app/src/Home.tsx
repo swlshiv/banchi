@@ -646,7 +646,7 @@ export function Home() {
   )
   useEffect(() => {
     reads.forEach((read, i) => {
-      if (read.state === 'loading' || read.busy || !owed.current.delete(i)) return
+      if (read.state === 'loading' || read.busy || !owed.current.has(i)) return
       if (read.failure !== null) read.retry()
     })
   })
