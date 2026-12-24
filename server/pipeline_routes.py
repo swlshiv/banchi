@@ -8268,7 +8268,7 @@ def do_price_trends_preload() -> dict:
 #: `GET /pipeline/prices/refresh`'s own state, one per process. A press starts one worker; a second
 #: press while it runs starts nothing. `finished_at` holds the next press off for `REFRESH_DEBOUNCE_S`.
 _REFRESH_LOCK = threading.Lock()
-_REFRESH: Dict[str, Any] = {"state": "idle", "step": None, "done": 0, "total": 0, "finished_at": None}
+_REFRESH: Dict[str, Any] = {"state": "idle", "step": None, "done": 0, "total": 0, "finished_at": None, "ran": False}
 
 
 def _open_runs() -> Tuple[dict, List[str]]:
@@ -8511,7 +8511,10 @@ def _refresh_worker(history: Optional[str]) -> None:
     finally:
         with _REFRESH_LOCK:
             # ONLY A "Refresh now" THAT RAN ARMS THE DOUBLE-PRESS GUARD; the Live tab's press is its own, and a skip fetched nothing.
-            _REFRESH.update(state=state, step=None, **({"finished_at": time.time()} if history is not None and not skipped else {}))
+            _REFRESH.update(
+                state=state, step=None, ran=not skipped,
+                **({"finished_at": time.time()} if history is not None and not skipped else {}),
+            )
 
 
 def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> Tuple[HTTPStatus, dict]:
@@ -8531,7 +8534,7 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
                 "refresh_too_soon",
                 "Prices were refreshed a moment ago. Wait a few minutes before pressing again.",
             )
-        _REFRESH.update(state="running", step="listings", done=0, total=0)
+        _REFRESH.update(state="running", step="listings", done=0, total=0, ran=False)
     threading.Thread(target=_refresh_worker, args=(history,), name="prices-refresh", daemon=True).start()
     return HTTPStatus.ACCEPTED, {"state": "running", "started": True}
 
@@ -8540,7 +8543,12 @@ def do_prices_refresh_state() -> dict:
     """`GET /pipeline/prices/refresh` — `{state, step, done, total, note}`. A local read."""
     with _REFRESH_LOCK:
         state = {key: _REFRESH[key] for key in ("state", "step", "done", "total")}
-    return {**state, "note": pricerefresh.read_status()}
+        ran = _REFRESH["ran"]
+    note = pricerefresh.read_status()
+    # A RUN THAT HELD THE LOCK TURNED THE OTHERS AWAY ITSELF, so a busy skip noted beside it says nothing of this run.
+    if ran and ((note or {}).get("skipped") or {}).get("busy"):
+        note = {key: value for key, value in note.items() if key != "skipped"}
+    return {**state, "note": note}
 
 
 def _export_words(moment) -> str:

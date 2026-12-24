@@ -114,7 +114,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
   `left` on send's. Each `unchanged` card also needs its `live` price for "still $11.60". With none,
   say "no price live".
 - **"Dismiss" is a new write.** It needs a re-read after it, and the dismissal stored on the server.
-  An all-live line also leaves after 24 hours, as other checked sends do.
+  An all-live line also leaves after 24 hours, as other checked sends do. A result with a card
+  left out is not all live, and it stays until Dismiss.
 - **The press result needs its own state.** `setApplied(null)` runs when `pushable` changes. Keep the
   result until the next typed price or a new read.
 - **Apply's refusals must come back as data**, per card with a code. `app/src/types.ts`
