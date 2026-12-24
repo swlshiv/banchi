@@ -1,10 +1,10 @@
 # Records index
 
-Built from commit c8cc83fb372f7e7987b5d2458496fa21f5688c94
+Built from commit f1b81cb15633bdc130621a3c53141f1b8b66c9a5
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
-The merge tool writes this page again when a pull request merges, so a pull request need not carry a fresh one. To write it by hand, run `python3 lint/hook_catalog.py` from the claude-settings checkout, with `--root` set to this repo. The check on the default branch fails when the page is stale.
+CI writes this page to the branch `pages` after each push to the default branch. Where a repo tracks it, nothing rewrites it on a pull request. To write it by hand, run `python3 lint/hook_catalog.py` from the claude-settings checkout, with `--root` set to this repo. The check on the default branch fails when the page is stale.
 
 Each row has the slug, the first sentence of the record, and a link to it. A record that a ruling overrules is rewritten in place, so no row holds old text.
 
