@@ -9279,6 +9279,41 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
             f"{label}: a resume sends nothing and holds nothing",
         )
 
+    # A SECOND-LOOK CARD WITH NO PAID ANSWER IS IN NO QUEUE, so the join names it and the receipt does not
+    # count it as settled.
+    def wait_runs_out() -> None:
+        raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+
+    for label, ends in (("its retry times out", True), ("its retry gets no reply", False)):
+        label = f"a second-look card errors and {label}"
+        with isolated_home(), _stand_in_portal(), _free_reader({}):
+            _capture_cards(2, set_hint="SV09")
+            client = _StubClient(_one_errored_then("3/1"))
+            if ends:
+                client.messages.batches.during[2] = wait_runs_out
+            else:
+                client.messages.batches.create_raises[2] = _create_errors()[0]["a timeout"]
+            _press_box(client, extra=("--engine", "marqo-b"))
+            manifest = runs.latest().manifest
+            checks.equal(
+                (len(manifest.get("second_look") or []), len(client.messages.batches.sent), manifest.get("joined"),
+                 _claimed_keys()),
+                (2, 2, True, ["3/1"]),
+                f"{label}: two second looks, one retry, matched while open, one card held (control)",
+            )
+            checks.equal(
+                (manifest.get("counts") or {}).get("paid_read_out"), 1,
+                f"{label}: the match names the one card with no answer",
+            )
+            if ends:
+                _resume(client)
+                manifest = runs.latest().manifest
+                checks.equal(
+                    (runs.latest().collected, manifest.get("joined"), (manifest.get("counts") or {}).get("paid_read_out")),
+                    (True, True, None),
+                    f"{label}: once the read ends and the run is matched again, no card is named",
+                )
+
 
 def _create_errors():
     """What the SDK raises from `batches.create`: (replies that never arrived, a definite refusal)."""
@@ -9650,6 +9685,59 @@ def check_paid_killed_during_a_send_asks_first(checks: Checks) -> None:
             (0, 3, [], True),
             "a second send: after a release, a resume sends the card and collects the run",
         )
+
+    # A RECORD WITH NO `in_flight` KEY, as an older press left it: its `sending` stayed true through the
+    # wait for the answers. A batch id taken for the send shows that the create ended.
+    def as_an_older_press_left_it(**changes) -> None:
+        path = Path(runs.latest().directory) / runs.MANIFEST
+        manifest = json.loads(path.read_text("utf-8"))
+        manifest.pop("in_flight", None)
+        files.write_json(path, {**manifest, "sending": True, **changes})
+
+    def unsure_and_billed() -> tuple:
+        got = summary()
+        return got.get("unconfirmed"), got.get("may_be_billed")
+
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        _press_box(client)
+        checks.ok(runs.latest().collected, "an older finished record: the run is finished (control)")
+        as_an_older_press_left_it()
+        checks.equal(
+            unsure_and_billed(), (0, 0),
+            "an older finished record with its batch id: no card reads as not confirmed or maybe billed",
+        )
+        as_an_older_press_left_it(batches_before=len(runs.latest().batch_ids))
+        checks.equal(
+            unsure_and_billed(), (0, 2),
+            "an older finished record with no batch id for its send: both cards may be billed",
+        )
+
+    for label, taken, held in (("with its batch id", True, (0, 0)), ("with no batch id", False, (2, 0))):
+        with isolated_home(), _other_process() as other:
+            _capture_cards(2)
+            client = _StubClient(_one_errored_then("3/1"))
+            if taken:
+                client.messages.batches.during[1] = _stop_the_process
+            else:
+                client.messages.batches.create_raises[1] = _Killed()
+            with suppress(_Killed):
+                _press_box(client)
+            as_an_older_press_left_it()
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.equal(
+                unsure_and_billed(), held,
+                f"an older stopped record {label}: cards not confirmed and maybe billed",
+            )
+            if taken:
+                outcome = _resume(client)
+                checks.equal(
+                    (outcome, len(client.messages.batches.sent), _claimed_keys(), runs.latest().collected),
+                    (0, 2, [], True),
+                    "an older stopped record with its batch id: a resume collects it, retries the errored card and holds none",
+                )
 
 
 def check_paid_refused_later_part_says_resume_first(checks: Checks) -> None:

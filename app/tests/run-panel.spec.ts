@@ -4289,13 +4289,14 @@ function secondLookRows(count: number) {
 }
 
 /** A joined run's counts with the join's own second-look figures. Omit `look` for a join that wrote none. */
-function joinedCounts(look?: { held: number; main: number; parked: number }) {
+function joinedCounts(look?: { held: number; main: number; parked: number; out?: number }) {
   return {
     cards_in: 30,
     skus: 20,
     queued_main: 1,
     queued_parked: 0,
     ...(look ? { second_look_held: look.held, second_look_main: look.main, second_look_parked: look.parked } : {}),
+    ...(look?.out ? { paid_read_out: look.out } : {}),
   }
 }
 
@@ -4355,17 +4356,17 @@ test('a joined free run with parked cards says so: to review, under the threshol
   )
 })
 
-test('a joined free run settles what neither queue holds: second-look total less held, main and parked', async ({ page }) => {
+test('a joined free run settles what neither queue holds: second-look total less held, main, parked and unanswered', async ({ page }) => {
   await open(page, {
     detail: {
       joined: true,
-      counts: joinedCounts({ held: 2, main: 1, parked: 1 }),
+      counts: joinedCounts({ held: 2, main: 1, parked: 1, out: 1 }),
       manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(6) },
     },
   })
   await openFreeRun(page)
   await expect(page.locator('.runs-detail-panel')).toContainText(
-    'Matched 30 cards free. 6 cards got a second look from the paid read: 3 to review, 1 under the threshold, 2 settled.',
+    'Matched 30 cards free. 6 cards got a second look from the paid read: 3 to review, 1 under the threshold, 1 settled, 1 with no answer yet.',
   )
 })
 
