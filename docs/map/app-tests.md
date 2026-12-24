@@ -199,6 +199,11 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D284`
 - `app/tests/textShape.ts` — `measureTextShape`, the one measurement `text-checks.spec.ts` runs through `page.evaluate` — a self-contained function (Playwright serializes it by `toString()`, so it closes over nothing outside itself).
   - Decisions: `D284`, `D18`, `D269`
+- `app/tests/axe.ts` — The one axe run: loads `axe-core` into the page, runs it over the elements a spec names and says how many it judged.
+- `app/tests/routeTable.ts` — `ROUTES` of `App.tsx` as data, read through `scripts/kit-adoption.mjs --routes`, so no sweep types its own screen list.
+- `app/tests/themeAttrs.ts` — The attributes each `THEMES` entry puts on `<html>`, for a spec that draws a theme without pressing the button.
+- `app/tests/theme-contrast.spec.ts` — Every screen of `ROUTES` drawn in every theme of `THEMES` at `1440`: axe's color-contrast rule finds nothing outside its short known list, and `.claude/shoot.json` names every screen.
+  - Decisions: `D50`, `D313`
 - `app/tests/themes.spec.ts` — The theme button over four themes: it cycles light, dark, Abyssal Bloom and Carnival Midway in that order, names the next one in its title, keeps the choice over a reload and ignores an unknown stored value.
   - Decisions: `D50`, `D313`
 - `app/tests/unit/copy-rules.unit.ts` — Unit cases for `copyRules.ts`: each rule, true and false, in isolation.

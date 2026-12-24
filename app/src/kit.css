@@ -372,7 +372,8 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 }
 .bn-btn-primary:hover { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
 .bn-btn-primary:active { background: var(--bn-accent-press); }
-.bn-btn-primary .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
+/* A light wash only: more of the label's color under it and the keycap's letter falls under 4.5:1. */
+.bn-btn-primary .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); border-color: transparent; }
 
 .bn-btn-ghost { background: transparent; box-shadow: none; color: var(--bn-ink-2); }
 .bn-btn-ghost:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
