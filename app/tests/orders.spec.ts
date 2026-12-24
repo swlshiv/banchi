@@ -2814,14 +2814,14 @@ test('a fetch the cap cut short loops, and the receipt names the batches and wha
   await expect.poll(reads).toBe(mounted + 1)
 })
 
-/* A REFUSAL'S "NOTHING WAS READ" IS TRUE OF ITS OWN CALL ALONE. On the first batch it stands; on a later one the screen
-   already holds orders read, so it says that instead and keeps the server's remedy. */
+/* A REFUSAL'S "NOTHING WAS READ" IS TRUE OF ITS OWN CALL ALONE, so the body drops it and keeps the server's remedy. The
+   title says what happened: no orders on the first batch, the earlier orders came in on a later one. */
 const KEY_REMEDY =
   "The order service refused the request as forbidden. This is usually a missing or wrong seller key, not the session. Check the seller key in the Mac's settings file (the .env file in the app's folder). Only if that is right has the account lost its seller permissions."
 const KEY_REFUSED = { status: 400, code: 'order_seller_key_rejected', message: `${KEY_REMEDY} Nothing was read.` }
 for (const later of [false, true]) {
   const batch = later ? 'a later batch' : 'the first batch'
-  const said = later ? { title: 'The earlier orders came in', body: [KEY_REMEDY] } : { title: KEY_REFUSED.message, body: [] }
+  const said = { title: later ? 'The earlier orders came in' : 'No orders were fetched', body: [KEY_REMEDY] }
   test(`a seller key refused on ${batch} of a fetch keeps the server's remedy, and says only what is true`, async ({ page }) => {
     const wire = await open(page, {
       allStatuses: { orders: [], matched: 1, skipped_known: 0, detailed: 0, remaining: 2, names: [] },
