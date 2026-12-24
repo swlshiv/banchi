@@ -32,6 +32,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional
 
+from pipeline.namefold import fold_name_typography
 from store.numbers import strip_set_code
 
 # Class 1 — a name too long to be a card name at all. Measured over the owner's store,
@@ -183,6 +184,11 @@ def flag_digit_count_outliers(cards: Iterable[CardRecord]) -> List[Flag]:
     return out
 
 
+def _letters(name: str) -> str:
+    """A name without its case, punctuation, spacing or accents, for class 4."""
+    return "".join(c for c in fold_name_typography(name).casefold() if c.isalnum())
+
+
 def flag_near_duplicate_names(
     cards: Iterable[CardRecord], cutoff: float = NAME_MATCH_CUTOFF
 ) -> List[Flag]:
@@ -191,6 +197,9 @@ def flag_near_duplicate_names(
     itself. A close match one edit away is a likely misread, but it is still routed to a
     human rather than substituted: a set can legitimately hold two names one letter apart
     (an errata, a champion's short title beside its own full name).
+
+    Names are compared as `_letters`. A name that is the start of the other is not counted,
+    which covers two spellings of one name and a card beside its longer variant.
     """
     out: List[Flag] = []
     by_set: Dict[str, List[CardRecord]] = {}
@@ -202,17 +211,21 @@ def flag_near_duplicate_names(
         by_set.setdefault(set_name, []).append(card)
 
     for set_name, in_set in by_set.items():
-        distinct_names = sorted({card.name.strip() for card in in_set})
+        letters = {name: _letters(name) for name in sorted({c.name.strip() for c in in_set})}
         for card in in_set:
             name = card.name.strip()
-            others = [n for n in distinct_names if n != name]
-            matches = difflib.get_close_matches(name, others, n=1, cutoff=cutoff)
+            mine = letters[name]
+            others = {
+                theirs: other for other, theirs in letters.items()
+                if not (theirs.startswith(mine) or mine.startswith(theirs))
+            }
+            matches = difflib.get_close_matches(mine, list(others), n=1, cutoff=cutoff)
             if matches:
                 out.append(
                     Flag(
                         card.key,
                         "near_duplicate_name",
-                        f"{name!r} in {set_name!r} is one edit from {matches[0]!r}, a "
+                        f"{name!r} in {set_name!r} is one edit from {others[matches[0]]!r}, a "
                         "different name this store already holds in the same set",
                     )
                 )

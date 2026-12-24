@@ -17,6 +17,7 @@ reachable place a human runs them, read-only, beside `cards name` and `cards aud
    that set's own dominant numerator length.
 4. **A name one edit from a different name this store holds in the same set.**
    `flag_near_duplicate_names`. `difflib.get_close_matches` at a 0.82 cutoff. Same-set only.
+   Names are compared without case or punctuation. A name that is the start of the other is not counted.
 
 **What this does not build.** The SKU self-contradiction check is a separate build. Two
 copies of one SKU can read different numbers. That check is kept apart, on the owner's own
