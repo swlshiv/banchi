@@ -3319,7 +3319,7 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
     /* AN `idle` SERVER RESTARTED and holds no run of this press: its whole note is an earlier run's. */
-    if (now.state === 'idle') throw liveReadFailure('live_read_restarted', 'The server restarted during the read.')
+    if (now.state === 'idle') throw liveReadFailure(undefined, undefined)
     /* A SKIPPED RUN (another refresh held the lock) READ NOTHING, and its note still holds the steps of the run before
        it. In the note of a `done` run, a skip is another caller's, turned away while this one ran. */
     if (now.state !== 'done' && now.note?.skipped !== undefined) throw liveReadFailure(undefined, now.note.skipped.message)
@@ -3329,13 +3329,12 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     if (now.state !== 'done') throw liveReadFailure(now.note?.code, now.note?.message)
     throw liveReadFailure(listings?.code, listings?.message)
   }
-  throw liveReadFailure('live_read_slow', 'The live listings are still being read. Try again in a minute.')
+  throw liveReadFailure(undefined, 'The live listings are still being read. Try again in a minute.')
 }
 
 /* The server answered, so this is always a `ServerError`: `describeFailure` words a plain `Error` as an app fault. A refused
  * read keeps the server's own code, so a screen can answer an expired sign-in with its press, and an answer that names none
- * is `live_read_failed`. A restart and a wait that ended have codes of the app's own, which a screen words itself. The
- * status is 200: the failure came inside an answer. */
+ * is `live_read_failed`. The status is 200: the failure came inside an answer. */
 function liveReadFailure(code: string | undefined, message: string | undefined): ServerError {
   return new ServerError(code ?? 'live_read_failed', message || 'The live listings could not be read.', 200)
 }

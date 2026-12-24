@@ -3367,7 +3367,7 @@ def _priced_since(stamp: str, since: Any) -> set:
 
 def _markdown_outcomes(now: datetime) -> List[dict]:
     """What the check past the wait found of each mark-down, newest first, until it is dismissed. A card priced
-    again since is not named: a result left with no card, no Staged upload and nothing unread is not listed."""
+    again since is not named: a result left with no card and no Staged upload is not listed."""
     out = []
     for stamp in pipeline_routes._stamps():
         directory = pipeline_routes._markdowns_dir() / stamp
@@ -3376,6 +3376,12 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
         if not outcome or outcome.get("dismissed_at"):
             continue
         unchanged = list(outcome.get("unchanged") or [])
+        if unchanged:
+            repriced = _priced_since(stamp, record.get("published_at") or outcome.get("at"))
+            current = [row for row in unchanged if row.get("sku") not in repriced]
+            if not current and not outcome.get("staged"):
+                continue
+            unchanged = current
         # EVERY CARD OF THE PRESS THAT NEVER WENT: the rows the file refused, then the rows the send left out.
         try:
             refused = list(files.read_json(directory / cmd_reprice.REFUSED, []) or [])
@@ -3383,14 +3389,7 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
             # A DAMAGED LIST NAMES NOTHING, and never takes the status read with it.
             refused = []
         stayed = refused + list(record.get("left") or [])
-        if unchanged or stayed:
-            repriced = _priced_since(stamp, record.get("published_at") or outcome.get("at"))
-            unchanged = [row for row in unchanged if row.get("sku") not in repriced]
-            stayed = [row for row in stayed if row.get("sku") not in repriced]
-            if not (unchanged or stayed or outcome.get("staged") or outcome.get("unread")):
-                continue
-        # A CARD THAT NEVER WENT IS A WARNING, so its result is not all live and stays until that card is priced
-        # again or the result is dismissed.
+        # A CARD THAT NEVER WENT IS A WARNING, so its result is not all live and stays until it is dismissed.
         at = store_clock.parse(outcome.get("at"))
         all_live = outcome.get("state") == "live" and not outcome.get("unchanged") and not outcome.get("unread") and not stayed
         if all_live and at is not None and now - at > ALL_LIVE_SHOWN:

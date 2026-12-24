@@ -7,8 +7,7 @@
 <script>
   /* The system picks the theme before first paint; the hash's t= overrides it. */
   (function () {
-    var asked = new URLSearchParams(location.hash.slice(1))
-    var t = ['light', 'dark', 'abyssal-bloom', 'carnival-midway'].find(function (id) { return id === asked.get('t') }) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    var t = new URLSearchParams(location.hash.slice(1)).get('t') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     var root = document.documentElement
     if (t === 'abyssal-bloom' || t === 'carnival-midway') { root.dataset.theme = 'dark'; root.dataset.palette = t }
     else { root.dataset.theme = t }
@@ -4717,9 +4716,6 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   var main = document.getElementById('mk-main')
 
   function params() { return new URLSearchParams(location.hash.slice(1)) }
-  /* A value of the address is used only as the page's own copy of it: `list`'s entry, or nothing. */
-  function own(p, key, list) { return list.find(function (id) { return id === p.get(key) }) }
-  function wanted(p) { return own(p, 's', ['all'].concat(STATES.map(function (s) { return s.id }))) || 'all' }
   function setParam(k, v) { var p = params(); p.set(k, v); location.hash = p.toString() }
   function theme(t) {
     var root = document.documentElement
@@ -4786,8 +4782,8 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   }
 
   function controls(p) {
-    var t = own(p, 't', THEMES) || document.documentElement.dataset.palette || document.documentElement.dataset.theme
-    var now = wanted(p)
+    var t = p.get('t') || document.documentElement.dataset.palette || document.documentElement.dataset.theme
+    var now = p.get('s') || 'all'
     function group(label, key, items, current) {
       return '<div><b>' + label + '</b>' + items.map(function (i) {
         return '<button type="button" data-k="' + key + '" data-v="' + i[0] + '" aria-pressed="' + (i[0] === current) + '">' + i[1] + '</button>'
@@ -4799,25 +4795,22 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       group('State', 's', [['all', 'All']], now) +
       groups.map(function (g) { return group(g, 's', STATES.filter(function (s) { return s.g === g }).map(function (s) { return [s.id, s.tab] }), now) }).join('') +
       group('Theme', 't', THEMES.map(function (x) { return [x, x] }), t) +
-      group('Width', 'w', [['full', 'This window'], ['820', '820']], own(p, 'w', ['full', '820']) || 'full') +
+      group('Width', 'w', [['full', 'This window'], ['820', '820']], p.get('w') || 'full') +
       group('Card lists', 'open', [['', 'Closed'], ['list', 'Open']], p.get('open') === 'list' ? 'list' : '') +
-      group('Labels', 'l', [['1', 'On'], ['0', 'Off']], own(p, 'l', ['1', '0']) || '1')
+      group('Labels', 'l', [['1', 'On'], ['0', 'Off']], p.get('l') || '1')
   }
 
   function render() {
     var p = params()
-    var named = own(p, 't', THEMES)
-    if (named) theme(named)
-    var labels = own(p, 'l', ['1', '0']) || '1'
-    document.body.dataset.labels = labels
+    if (p.get('t')) theme(p.get('t'))
+    document.body.dataset.labels = p.get('l') || '1'
     OPEN = p.get('open') === 'list'
     controls(p)
     document.getElementById('mk-check').hidden = true
-    var want = wanted(p)
+    var want = p.get('s') || 'all'
     if (p.get('w') === '820' && window.innerWidth > 860) {
-      var inner = [['s', want], ['t', named], ['l', labels], ['open', own(p, 'open', ['list', 'said'])], ['check', own(p, 'check', ['1'])]]
-        .filter(function (q) { return q[1] }).map(function (q) { return q.join('=') }).join('&')
-      main.innerHTML = '<iframe class="mk-frame" title="The page at 820 wide" height="' + (want !== 'all' ? 1100 : 9000) + '" src="pricing-markdown.html#' + inner + '"></iframe>'
+      var inner = new URLSearchParams(p); inner.delete('w')
+      main.innerHTML = '<iframe class="mk-frame" title="The page at 820 wide" height="' + (want !== 'all' ? 1100 : 9000) + '" src="' + location.pathname.split('/').pop() + '#' + inner.toString() + '"></iframe>'
       return
     }
     main.innerHTML = STATES.filter(function (s) { return want === 'all' || s.id === want }).map(function (s) {

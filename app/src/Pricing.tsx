@@ -913,19 +913,10 @@ function readFailedTitle(code: string): string {
       return 'That read found no live listing.'
     case 'file_unreadable':
       return 'That file could not be read.'
-    case 'live_read_restarted':
-      return 'The server restarted during the read.'
-    case 'live_read_slow':
-      return 'The live listings are still being read. Try again in a minute.'
     default:
       return 'Could not read what is live.'
   }
 }
-
-/** What goes under "What the server said" for a failed read. Nothing for a restart or a wait that ended: the app found
- *  those itself, and the title says the whole sentence. */
-const readSaid = ({ code, message }: Failure): { code?: string; detail?: string } =>
-  code === 'live_read_restarted' || code === 'live_read_slow' ? {} : { code, detail: message }
 
 /** The batches the worklist left out, each named by its box, with its reason behind the disclosure. */
 function SkippedNotice({ skipped, runs }: { readonly skipped: NonNullable<PricingWorklist['skipped']>; readonly runs: readonly RunSummary[] }) {
@@ -3652,10 +3643,9 @@ export function Pricing() {
           <Icon name="alert" size={16} />
           <span>
             {readFailedTitle(lineTrouble.code)}
-            {/* THE LINE IS AS WIDE AS THE READ'S OWN WORDS AND DOES NOT WRAP, so the long sentence stands alone. */}
-            {newest?.at && lineTrouble.code !== 'live_read_slow' ? ` List from ${clockTime(newest.at)}.` : ''}
+            {newest?.at ? ` List from ${clockTime(newest.at)}.` : ''}
           </span>
-          <ServerSaid detail={readSaid(lineTrouble).detail} />
+          <ServerSaid detail={lineTrouble.message} />
         </span>
       )}
       </span>
@@ -3868,7 +3858,8 @@ export function Pricing() {
         compact
         className="pricing-send-trouble"
         title={`${readFailedTitle(readTrouble.code)} Your price is kept, not sent.`}
-        {...readSaid(readTrouble)}
+        code={readTrouble.code}
+        detail={readTrouble.message}
         retryLabel="Try Again"
         busy={liveBusy}
         onRetry={readAgain}
@@ -3985,7 +3976,7 @@ export function Pricing() {
             <div className="pricing-line-trouble" role="status">
               <Icon name="alert" size={16} />
               <span>{readFailedTitle(readTrouble.code)} Nothing was sent.</span>
-              <ServerSaid detail={readSaid(readTrouble).detail} />
+              <ServerSaid detail={readTrouble.message} />
             </div>
           )}
         </div>
@@ -5301,7 +5292,7 @@ function LiveSheet({
           <div className="pricing-sheet-trouble" role="status">
             <Icon name="alert" size={16} />
             <b>{readFailedTitle(failure.code)}</b>
-            <ServerSaid detail={readSaid(failure).detail} />
+            <ServerSaid detail={failure.message} />
           </div>
         )}
       </div>

@@ -179,24 +179,21 @@ export function PressResultLine({
 /** Several results drawn as one. `unreadSent` is when each unread one was sent. */
 type JoinedOutcome = MarkdownOutcome & { readonly unreadSent: readonly (string | null | undefined)[] }
 
-/** The results not dismissed as one: every card that did not go live across them, so a later good result never hides
+/** The results not dismissed as one: every card that did not take its price across them, so a later good result never hides
  *  an older warning. With none failed, the good ones. `stamps` is what one Dismiss dismisses. */
 function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; stamps: readonly string[] } | null {
   /* A RESULT WITH NO LIST OF CARDS says nothing of any price, so it is drawn only for its Staged warning. What comes out
      of here always carries the list. */
   const listable = list.filter((one) => one.unchanged !== undefined || one.staged)
-  const failed = listable.filter((one) => (one.unchanged?.length ?? 0) > 0 || (one.left ?? 0) > 0 || one.staged || one.unread)
+  const failed = listable.filter((one) => (one.unchanged?.length ?? 0) > 0 || one.staged || one.unread)
   const group = failed.length > 0 ? failed : listable
   const first = group[0]
   if (first === undefined) return null
   const unchanged = new Map<string, MarkdownOutcome['unchanged'][number]>()
+  /* THE LIST IS NEWEST FIRST, so a card two results name keeps the newer one's figures. */
+  for (const row of group.flatMap((one) => one.unchanged ?? [])) if (!unchanged.has(row.sku)) unchanged.set(row.sku, row)
   const left = new Map<string, NonNullable<MarkdownOutcome['left_rows']>[number]>()
-  const named = (sku: string) => unchanged.has(sku) || left.has(sku)
-  /* THE LIST IS NEWEST FIRST, so a card two results name is counted once, as the newer one says it. */
-  for (const one of group) {
-    for (const row of one.unchanged ?? []) if (!named(row.sku)) unchanged.set(row.sku, row)
-    for (const row of one.left_rows ?? []) if (!named(row.sku)) left.set(row.sku, row)
-  }
+  for (const row of group.flatMap((one) => one.left_rows ?? [])) if (!left.has(row.sku)) left.set(row.sku, row)
   return {
     outcome: {
       ...first,
@@ -242,12 +239,16 @@ const allTook = (outcome: MarkdownOutcome): boolean =>
 /** TCGplayer shows neither the price before the send nor the one sent: something else set it since. */
 const shownOther = (row: CheckRow): boolean => known(row.live) && known(row.was) && Number(row.live) !== Number(row.was)
 
-/** How many cards the result's list holds: each card that did not take its price, and each card that never went. */
-const listedIn = (outcome: MarkdownOutcome): number => outcome.unchanged.length + (outcome.left_rows?.length ?? 0)
+/** The result is about the cards that never went: nothing else is wrong. */
+const onlyLeft = (outcome: MarkdownOutcome): boolean => outcome.unchanged.length === 0 && !outcome.staged && !outcome.unread
+
+/** How many cards the result's list holds: each card that did not take its price, else each card that never went. */
+const listedIn = (outcome: MarkdownOutcome): number =>
+  onlyLeft(outcome) ? (outcome.left_rows?.length ?? 0) : outcome.unchanged.length
 
 /** Whether the list folds under its press. One changed price is named in the sentence; a card left out has its
  *  reason in the list alone, so even one folds. */
-const folds = (outcome: MarkdownOutcome): boolean => (outcome.left_rows?.length ?? 0) > 0 || outcome.unchanged.length > 1
+const folds = (outcome: MarkdownOutcome): boolean => listedIn(outcome) > (onlyLeft(outcome) ? 0 : 1)
 
 /** The price changes whose sent file could not be read, by when they were sent: that file names the cards. */
 function unreadWords(sentAt: readonly (string | null | undefined)[]): string {
@@ -270,7 +271,7 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
     <>
       {rows.length === 0 ? (
         outcome.staged || outcome.unread ? null : left > 0 ? (
-          'Every price sent is live.'
+          `Every price sent is live. ${count(left, 'card')} ${left === 1 ? 'was' : 'were'} not sent.`
         ) : (
           'Every price is live.'
         )
@@ -297,7 +298,6 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
       )}
       {outcome.unread ? `${rows.length > 0 ? ' ' : ''}${unreadWords(outcome.unreadSent)}` : null}
       {outcome.staged ? ' Do not publish the upload in TCGplayer’s Staged list.' : null}
-      {left > 0 ? ` ${count(left, 'card')} ${left === 1 ? 'was' : 'were'} not sent.` : null}
     </>
   )
 }
@@ -316,14 +316,16 @@ function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; r
           </span>
         </li>
       ))}
-      {(outcome.left_rows ?? []).map((row, at) => (
-        <li key={`${row.sku}-${at}`}>
-          <span className="send-name" data-typed>
-            {row.name || row.sku}
-          </span>
-          <span className="send-figure">{why(row, null)}</span>
-        </li>
-      ))}
+      {!onlyLeft(outcome)
+        ? null
+        : (outcome.left_rows ?? []).map((row, at) => (
+            <li key={`${row.sku}-${at}`}>
+              <span className="send-name" data-typed>
+                {row.name || row.sku}
+              </span>
+              <span className="send-figure">{why(row, null)}</span>
+            </li>
+          ))}
     </ul>
   )
 }

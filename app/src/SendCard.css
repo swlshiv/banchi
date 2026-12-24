@@ -258,8 +258,6 @@
 .send-owed .send-owed-press { display: flex; align-items: center; gap: var(--bn-2); justify-content: flex-end; }
 /* Each entry of the open list: the name, the copies, and its own press, one thumb high. */
 .send-owed .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 8.5rem; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
-/* A RULE BETWEEN ENTRIES, so the server's words under a row read as that row's and never as the next card's. */
-.send-owed .send-names li + li { border-top: 1px solid var(--bn-line); padding-top: var(--bn-2); }
 /* The press, the pill or nothing sits in the last track at its end, so the copies column holds still when a row is answered (D313). */
 .send-owed .send-names li > :nth-child(3) { justify-self: end; }
 .send-owed-set { color: var(--bn-ink-3); margin-left: var(--bn-2); }
