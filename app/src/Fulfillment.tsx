@@ -1114,7 +1114,7 @@ export function Fulfillment() {
             continue
           }
           open = card
-          if (watch === 'unsaid') unsaid = card
+          if (watch === 'unsaid' && !card) unsaid = card
           kept.push({ card, watch: watch === 'unsaid' ? 'said' : 'over' })
         }
         lost.current = kept
