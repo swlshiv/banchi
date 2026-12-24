@@ -925,6 +925,10 @@ test('a copy that left by the sale door can be recorded, and a line that will no
        the row has to say which so the next reader can tell a bookkeeping gap from a blind spot. */
     reason: 'sold_separately',
   })
+  /* A retired card has no copy on hand either, so the receipt says only what is true of each. */
+  const receipt = page.locator('.bn-toast-receipt')
+  await expect(receipt, 'the receipt says the copy was already sent').toContainText('already sent')
+  await expect(receipt, 'a retired card was not sold on Inventory').not.toContainText(/sold on Inventory/i)
 
   /* THE ONLY PLACE `not_shipping` IS REACHABLE. Without this press it is a server capability no
      screen can reach, which is the rule this whole change cites — broken by the change itself.
@@ -1772,9 +1776,9 @@ test('a sale the server answers with a 4xx keeps the server sentence', async ({ 
     'a refusal is the server\'s "no": its own sentence stays in the toast',
   ).toBeVisible()
   await expect(
-    page.getByRole('main').getByText('That card left its box.', { exact: true }),
-    'a refusal is the server\'s "no": its own sentence stays on the screen',
-  ).toBeVisible()
+    page.getByText('That card left its box.', { exact: true }),
+    'a refused walk sale is said once, by its toast, with no second line on the screen',
+  ).toHaveCount(1)
   await expect(
     page.getByText(/The store did not confirm/),
     'a refusal says nothing about the store having failed to confirm',
@@ -4718,6 +4722,7 @@ test('a refused stand-down says why inside the panel, with its code', async ({ p
   await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
   await expect(sheet.locator('.bn-notice')).toContainText('That order is already closed.')
   await expect(sheet.locator('.bn-notice')).toContainText('order_not_open')
+  await expect(page.getByText('That order is already closed.', { exact: false }), 'said once, not also behind the sheet').toHaveCount(1)
 })
 
 test('the selected buyer\'s own orders stay reachable in Manage for stand-down, close-line and declare-kind', async ({ page }) => {
@@ -5142,6 +5147,7 @@ test('pressing Mark sold with no order left to fill draws the refusal sentence, 
   await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).click()
 
   await expect(page.locator('.bn-toast', { hasText: 'Nobody here still owes a copy' })).toBeVisible()
+  await expect(page.locator('.bn-toast', { hasText: 'Nobody here still owes a copy' }), 'no control is called Reload the walk').not.toContainText(/reload the walk/i)
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(0)
 })
 
@@ -6977,6 +6983,7 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
     asked: [] as string[],
     undone: 0,
     undoneIds: [] as string[],
+    undoBodies: [] as unknown[],
     /* How many writes had answered when each reversal arrived: the order of requests, read at arrival. */
     undoneAnswered: [] as number[],
     active: 0,
@@ -6991,6 +6998,7 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
     if (body.undo === true) {
       seen.undone += 1
       seen.undoneIds.push(body.targets[0]!.cid)
+      seen.undoBodies.push(body)
       seen.undoneAnswered.push(seen.answered)
     } else seen.asked.push(body.targets[0]!.cid)
     await new Promise<void>((release) => seen.held.push(release))
@@ -7557,6 +7565,7 @@ test('a Mark Sold press in the card sheet during a re-plan sells nothing', async
   /* ALLOWED: once the plan lands, the same press sells. */
   release()
   await expect(page.locator('.orders-walk')).not.toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByText('The cards to pick are still being read'), 'the note leaves once the read ends').toHaveCount(0)
   await sell.press('Enter')
   await expect.poll(() => pulls().length, { message: 'the landed plan sold nothing' }).toBe(2)
 })
@@ -8041,3 +8050,285 @@ test('with a sheet open, U takes back the sale a toast on screen still offers to
   await expect.poll(() => pulls().length).toBe(2)
   expect(pulls()[1]?.body).toMatchObject({ undo: true })
 })
+
+/* ------------------------------------------------- a press that fails says so where it was pressed */
+
+test('with no buyer listed, a fetch that failed in the sheet is still said on the list once the sheet closes', async ({ page }) => {
+  const done = order({ open: false, wanted: 1, recorded: 1, status: 'Shipped', terminal: true, progress: progressOf({ wanted: 1, recorded: 1 }) })
+  const wire = await open(page, { orders: payloadOf([done], []) })
+  await answerWhen(page, wire, /\/orders\/fetch$/, () => true, SERVER_500_ANSWER)
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+  await expectSaidInNotice(page, FETCH_NOT_CONFIRMED, 'control: the sheet says the fetch failed')
+  await expect(page.getByText(FETCH_NOT_CONFIRMED.title, { exact: false }), 'control: it is said once').toHaveCount(1)
+
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-bn-overlay="sheet"]')).toHaveCount(0)
+  await expect(
+    page.getByText(FETCH_NOT_CONFIRMED.title, { exact: false }),
+    'the list with no buyer on it says the fetch failed, not only an expired sign-in',
+  ).toBeVisible()
+})
+
+test('a failed order read is said on Shipping', async ({ page }) => {
+  await stubStore(page)
+  const wire = await open(page)
+  const said = page.locator('.orders-hub.shipping .bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: 'server_error' }) })
+  await page.locator('a.app-nav-link[href="#/shipping"]').click()
+  await expect(page.locator('.orders-hub.shipping')).toBeVisible()
+  await expect(said, 'control: a read that lands draws no failure').toHaveCount(0)
+  await page.locator('a.app-nav-link[href="#/orders"]').click()
+
+  await answerWhen(page, wire, /\/orders$/, () => true, SERVER_500_ANSWER)
+  await page.locator('a.app-nav-link[href="#/shipping"]').click()
+  await expect(said.first(), 'Shipping says the orders could not be read').toBeVisible()
+})
+
+test('a drawer count that could not be read is said, not drawn as date order under Fewest drawers', async ({ page }) => {
+  await open(page, { orders: sortFixturePayload(), walkPlan: sortWalkPlan() })
+  let refused = 0
+  /* The sort reads every walkable order at once. A buyer's own walk reads one. */
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    if ((route.request().postDataJSON() as { keys: string[] }).keys.length < 2) return route.fallback()
+    refused += 1
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: SERVER_500 } }) })
+  })
+  const said = page.locator('.bn-notice, [role="alert"], [role="status"]').filter({ hasText: /drawer/i })
+  await expect(said, 'control: nothing speaks of drawers before the sort').toHaveCount(0)
+  await pickSort(page, /^Fewest drawers/)
+  await expect.poll(() => refused, { message: 'control: the drawer read was refused' }).toBe(1)
+  await expect(said.first(), 'the screen says the drawer count could not be read').toBeVisible()
+})
+
+/* The server's own words for a refused walk sale name the order key and the SKU. */
+const SALE_REFUSALS: ReadonlyArray<readonly [string, string]> = [
+  ['over_fulfilled', `Order TCGplayer:${ORDER_NUMBER} ordered 1 of SKU ${SKU} and has 1 recorded; 1 more would be 2`],
+  ['sku_not_on_order', `Order TCGplayer:${ORDER_NUMBER} has no line for SKU ${SKU}. The buyer did not order it, and fulfilment is keyed by SKU.`],
+  ['sku_mismatch', `The card at Box 3 carries SKU 111, but this pull is for ${SKU}. A copy fills a line only when its SKU matches.`],
+  ['pull_entry_refused', `1 of 1 positions were refused, so the whole pull was refused and nothing was written. Reload the order screen, then try again. The card at Box 3 carries SKU 111, but this pull is for ${SKU}.`],
+]
+for (const [code, message] of SALE_REFUSALS) {
+  test(`a walk sale refused as ${code} says so without an order key or a SKU`, async ({ page }) => {
+    await open(page, { pullFailure: { status: 409, code, message }, walkPlan: walkPlanOf([walkPlanStop()]) })
+    await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
+    const toast = page.locator('.bn-toast-refusal')
+    await expect(toast.locator('.bn-toast-title'), 'control: the refusal is said').toHaveText('Not marked sold: Volcanion')
+    const body = toast.locator('.bn-toast-body')
+    await expect(body, 'no order key is said').not.toContainText(ORDER_NUMBER)
+    await expect(body, 'no SKU is said').not.toContainText(SKU)
+    await expect(body, 'no SKU is said by its pipeline name').not.toContainText(/\bSKU\b/)
+  })
+}
+
+test('a paste that is not an order says so without the parser\'s own words', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  await openStore(page)
+  await page.locator('textarea.orders-paste-box').fill('{ not an order')
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  const said = page.locator('.orders-paste').locator('[role="status"], [role="alert"], .bn-notice')
+  await expect(said.first(), 'control: the paste is answered').toBeVisible()
+  await expect(said.first(), 'the browser\'s parser message is not for a person').not.toContainText(/Unexpected|Expected|token|position|column|JSON\.parse/)
+  expect(wire.filter((one) => one.path.endsWith('/orders/ingest')), 'nothing was sent').toHaveLength(0)
+})
+
+test('with every status asked for, the Skip orders box cannot be unticked to no effect', async ({ page }) => {
+  await open(page, { preview: { range: 'LastThreeMonths', total: 2, by_status: [{ status: 'Ready to Ship', count: 1, known: 0 }, { status: 'Shipped - In Transit', count: 1, known: 0 }], writes_nothing: true } })
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  const panel = page.locator('.orders-statuses')
+  const shipped = panel.getByRole('checkbox', { name: /Shipped - In Transit/ })
+  await expect(shipped, 'control: the panel is drawn').toBeChecked()
+  const skip = panel.getByRole('checkbox', { name: /Skip orders already held/ })
+  expect(await skip.count() === 0 || await skip.isDisabled(), 'the box is gone or off while no status is narrowed').toBe(true)
+  await shipped.click()
+  await expect(skip, 'control: with the statuses narrowed the box works').toBeEnabled()
+})
+
+test('a second Already Sent It that the store refuses is said once, inside the sheet, with no order key in it', async ({ page }) => {
+  /* Another press already closed the line, so the store refuses this one and the next read shows the line filled. */
+  let filled = false
+  const closed = payloadOf(
+    [order()],
+    [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: true, outstanding: 0, lines: [line({ reason: 'no_copies_on_hand', fulfilled: 1, outstanding: 0, on_hand: 0, picks: [] })] }],
+  )
+  await open(page, { orders: () => (filled ? closed : noCopiesLineOrder()) })
+  await page.route(/\/orders\/fill$/, async (route) => {
+    filled = true
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'over_fulfilled', message: `Order TCGplayer:${ORDER_NUMBER} ordered 1 of SKU ${SKU} and has 1 recorded; 1 more would be 2` } }),
+    })
+  })
+  await openManage(page)
+  const sheet = page.locator('.orders-manage-sheet')
+  await expect(page.locator('.bn-notice'), 'control: no notice before the press').toHaveCount(0)
+  await sheet.getByRole('button', { name: /already sent/i }).click()
+
+  await expect(sheet.locator('.bn-notice'), 'the sheet says the refusal').toHaveCount(1)
+  await expect(page.locator('.bn-notice'), 'it is said once, not also behind the sheet').toHaveCount(1)
+  for (const part of ['.bn-notice-title', '.bn-notice-body']) {
+    await expect(sheet.locator('.bn-notice').locator(part).filter({ hasText: new RegExp(`${ORDER_NUMBER}|${SKU}|\\bSKU\\b`) }), `no order key or SKU in ${part}`).toHaveCount(0)
+  }
+  await expect(sheet.getByRole('button', { name: /already sent/i }), 'control: the filled line offers the press no more').toHaveCount(0)
+})
+
+/* A STAND-DOWN THAT MOVED NOTHING HAS NOTHING TO UNDO: another device had closed the lines first. */
+async function expectNothingToStandDown(page: Page): Promise<void> {
+  await expect(page.locator('.bn-toast').filter({ hasText: 'Nothing to stand down' }), 'the press says nothing moved').toBeVisible()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'Stood down 0' }), 'it never claims a stand-down of none').toHaveCount(0)
+  await expect(page.locator('.bn-toast button.bn-toast-action'), 'no Undo for a press that moved nothing').toHaveCount(0)
+}
+
+test('a bulk stand-down that moved nothing says there was nothing to stand down', async ({ page }) => {
+  const shipped = order({ status: 'Shipped - In Transit' })
+  await open(page, { orders: payloadOf([shipped], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]) })
+  await page.route(/\/orders\/close$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, moved: 0, lines: 0, closed: [], reason: 'shipped_elsewhere', still_open: 0 }) }),
+  )
+  await openStore(page)
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await expectNothingToStandDown(page)
+})
+
+test('a backlog reconcile that moved nothing says there was nothing to stand down', async ({ page }) => {
+  await open(page, {
+    orders: backlogOrders(),
+    reconcilePreview: { cutoff: '2026-01-01', total: 2, breakdown: [{ status: 'Completed - Paid', count: 2 }], writes_nothing: true },
+    reconcile: { cutoff: '2026-01-01', orders: 0, lines: 0, moved: 0, closed: [], reason: 'shipped_elsewhere', still_open: 0 },
+  })
+  await openStore(page)
+  await page.locator('.orders-reconcile').getByRole('button', { name: 'Stand down 2 orders' }).click()
+  await expectNothingToStandDown(page)
+})
+
+test('a stood-down order can be reopened from Manage after its receipt is gone', async ({ page }) => {
+  const wire = await open(page, { orders: payloadOf([halfClosedOrder(true)], []) })
+  await openManage(page)
+  const reopen = page.locator('.orders-manage-sheet').getByRole('button', { name: /reopen/i })
+  await expect(reopen.first(), 'a stood-down order or line offers Reopen').toBeVisible()
+  await reopen.first().click()
+  await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
+  const body = wire.find((one) => one.path === '/orders/close')?.body as { undo?: boolean; lines?: { number: string }[] }
+  expect(body.undo, 'Reopen is the close route\'s own undo').toBe(true)
+  expect(body.lines?.every((one) => one.number === ORDER_NUMBER), 'and it names only this order\'s lines').toBe(true)
+})
+
+test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why nothing was sent', async ({ page }) => {
+  const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
+  await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, SERVER_500_ANSWER)
+  await walkTakesKeys(page)
+  await page.keyboard.press('1')
+  await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  const retry = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: UNDO_TITLE }) }).locator('.bn-toast-action')
+  await expect(retry, 'control: the failed undo offers another try').toBeVisible()
+  await page.keyboard.press('2')
+  await expect(page.locator('.bn-toast-receipt'), 'control: a newer sale landed').toHaveCount(2)
+  await retry.click()
+
+  await expect(
+    page.locator('.bn-toast:not(.bn-toast-receipt)').filter({ hasNotText: UNDO_TITLE }).first(),
+    'the press that can send nothing says so',
+  ).toBeVisible()
+  expect(undoCalls(wire), 'control: the older sale was not reversed past the newer one').toBe(1)
+})
+
+test('a reversal waiting behind another write draws queued on its row, not running', async ({ page }) => {
+  await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan() })
+  const seen = await gatedPulls(page)
+  await walkTakesKeys(page)
+  await page.keyboard.press('1')
+  await expect.poll(() => seen.asked).toEqual(['cap-a'])
+  await letNextWrite(seen)
+  const firstUndo = page.locator('.bn-toast-receipt button.bn-toast-action')
+  await expect(firstUndo).toHaveText('Undo')
+  await page.keyboard.press('2')
+  await expect.poll(() => seen.asked).toEqual(['cap-a', 'cap-b'])
+  await firstUndo.click()
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  const second = page.locator(`${CURRENT_PICK} .card-locations-row`).nth(1).getByRole('button', { name: /^Undo sale/ })
+  await expect(second, 'control: the press is taken while the sale saves').toHaveAttribute('data-busy', 'queued')
+
+  await letNextWrite(seen)
+  await expect.poll(() => seen.undoneIds, 'control: the first reversal is out and held').toEqual(['cap-a'])
+  await expect(second, 'the second reversal still waits its turn, so it still reads queued').toHaveAttribute('data-busy', 'queued')
+  await letNextWrite(seen)
+  await letNextWrite(seen)
+  await expect.poll(() => seen.undoneIds).toEqual(['cap-a', 'cap-b'])
+})
+
+test('a sale undone after the walk was left and reopened re-reads the rows the walk shows now', async ({ page }) => {
+  await stubStore(page)
+  await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(2) })
+  const seen = await gatedPulls(page)
+  await walkTakesKeys(page)
+  await page.keyboard.press('1')
+  await expect.poll(() => seen.asked).toEqual(['cap-a'])
+  await page.locator('a.app-nav-link[href="#/shipping"]').click()
+  await expect(page).toHaveURL(/#\/shipping/)
+  /* The drawer holds two more copies by the time the walk is read again. */
+  await stubWalkPlan(page, threeCopyPlan(4))
+  await page.locator('a.app-nav-link[href="#/orders"]').click()
+  await expect(page.locator(`${CURRENT_PICK} .card-locations-sell[aria-keyshortcuts]`)).toHaveCount(3)
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  await letNextWrite(seen)
+  await expect.poll(() => seen.undone, 'control: the reversal went out').toBe(1)
+  const sent = (seen.undoBodies[0] as { refresh?: { box: number; index: number }[] }).refresh ?? []
+  expect(sent.map((one) => one.index).sort(), 'the reversal names the rows the mounted walk draws').toEqual([22, 23, 24])
+  await letNextWrite(seen)
+})
+
+test('an undo of a sale the reopened walk does not hold reads the walk plan again', async ({ page }) => {
+  await stubStore(page)
+  const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
+  let plans = 0
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    plans += 1
+    await route.fallback()
+  })
+  await walkTakesKeys(page)
+  await page.keyboard.press('1')
+  await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+  await page.locator('a.app-nav-link[href="#/shipping"]').click()
+  await expect(page).toHaveURL(/#\/shipping/)
+  await page.locator('a.app-nav-link[href="#/orders"]').click()
+  await expect(page.locator(`${CURRENT_PICK} .card-locations-sell[aria-keyshortcuts]`).first()).toBeVisible()
+  await expect.poll(() => plans, 'control: the reopened walk read its plan').toBeGreaterThan(0)
+  const before = plans
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  await expect.poll(() => undoCalls(wire), 'control: the reversal went out').toBe(1)
+  await expect.poll(() => plans, 'the card went back into the drawer, so the walk reads its rows again').toBeGreaterThan(before)
+})
+
+/* No toast may lie on the card sheet's Mark Sold: the person is told to press it. */
+for (const [said, failing] of [['receipt', false], ['refusal', true]] as const) {
+  test(`in the card sheet the sale's ${said} toast leaves Mark Sold uncovered`, async ({ page }) => {
+    await setViewport(page, { width: 820, height: 700 })
+    await open(page, {
+      orders: oneOpenOrder(),
+      walkPlan: threeCopyPlan(),
+      pull: SPARE_PULL,
+      ...(failing ? { pullFailure: { status: 500, code: 'server_error', message: SERVER_500 } } : {}),
+    })
+    await page.addStyleTag({ content: '.orders-body { max-width: 540px !important; }' })
+    await page.locator('.orders-walk-line', { hasText: 'Volcanion' }).locator('.orders-walk-press').click()
+    const sheet = page.locator('.orders-card-sheet')
+    await sheet.getByRole('button', { name: /^Mark Sold/ }).first().click()
+    await expect(page.locator(failing ? '.bn-toast-refusal' : '.bn-toast-receipt'), 'control: the toast is up').toBeVisible()
+    await expect(sheet.getByRole('button', { name: /^Mark Sold/ }).first(), 'control: a copy is still to sell').toBeVisible()
+    await settleMotion(page)
+    const covered = await page.evaluate(() => {
+      const toasts = [...document.querySelectorAll('.bn-toast')].map((one) => one.getBoundingClientRect())
+      return [...document.querySelectorAll('.orders-card-sheet .card-locations-sell')].filter((button) => {
+        const b = button.getBoundingClientRect()
+        return toasts.some((t) => b.left < t.right && b.right > t.left && b.top < t.bottom && b.bottom > t.top)
+      }).length
+    })
+    expect(covered, 'Mark Sold buttons lying under a toast').toBe(0)
+  })
+}
