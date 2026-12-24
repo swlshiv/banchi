@@ -5187,7 +5187,10 @@ test('a copy the walk sells drops off the On Hand figure at once, with no focus 
  * not have, and a short card says so in a few words rather than a sentence — "say what's
  * short but it's not intuitive to use so much verbiage." `wanted` is 3 across the walked
  * orders, ONE copy is on hand, so "of 3" would be the diagnosed lie (Rengar's own case). */
-test('a short card says "Pick 1" and "2 short", never a wrong "of 3"', async ({ page }) => {
+/** The plan's own shortage for a card three are owed of and one is in the boxes. */
+const twoShortOf = (key: string, number: string): WalkPlanShort => ({ sku: SKU, name: 'Volcanion', wanted: 3, on_hand: 1, short: 2, for: [{ key, number, buyer: 'Ada Lovelace', owed: 3 }] })
+
+test('a short card says "Pick 1" and "2 Short", never a wrong "of 3"', async ({ page }) => {
   const owing = order({
     wanted: 3,
     recorded: 0,
@@ -5213,18 +5216,18 @@ test('a short card says "Pick 1" and "2 short", never a wrong "of 3"', async ({ 
       [owing],
       [{ key: owing.key, number: owing.number, complete: false, outstanding: 3, lines: [line({ wanted: 3, owed: 3, outstanding: 0, on_hand: 1 })] }],
     ),
-    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: owing.key, number: owing.number, buyer: 'Ada Lovelace', owed: 3 }] })] })]),
+    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: owing.key, number: owing.number, buyer: 'Ada Lovelace', owed: 3 }] })] })], [twoShortOf(owing.key, owing.number)]),
   })
 
   const pane = page.locator('.browse-card')
   await expect(pane.locator('.orders-pick-chip')).toContainText('Pick 1')
   await expect(pane.locator('.orders-pick-chip')).not.toContainText('of 3')
-  await expect(pane.locator('.orders-pick-chip')).toContainText('2 short')
+  await expect(pane.locator('.orders-pick-chip')).toContainText('2 Short')
   /* THE SECOND ROUND'S FINDING 7 — REAL SPACING, NEVER A CONCATENATED "Pick 12 short". A
    *  Pill sitting right after "Pick 1" with no text node between them reads as one run of
    *  characters to the accessibility tree exactly as it does on screen; `toHaveText` (whole
    *  string, not `toContainText`'s substring) is what would catch the missing space. */
-  await expect(pane.locator('.orders-pick-chip')).toHaveText('Pick 1 2 short')
+  await expect(pane.locator('.orders-pick-chip')).toHaveText('Pick 1 2 Short')
 
   /* THE 390 HALF OF THIS CASE IS REMOVED, NOT ADAPTED (lane A3): it proved the walk-mode
    *  "thin" card row (`.orders-card-thin-meta` and siblings), which `WalkCardPane` drew and
@@ -5274,11 +5277,11 @@ test('a progress row with no closed_at key at all is read as open, never as stoo
   }
   await open(page, {
     orders: raw as unknown as OrdersPayload,
-    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 3 }] })] })]),
+    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 3 }] })] })], [twoShortOf(`TCGplayer:${ORDER_NUMBER}`, ORDER_NUMBER)]),
   })
 
   const pane = page.locator('.browse-card')
-  await expect(pane.locator('.orders-pick-chip')).toContainText('2 short')
+  await expect(pane.locator('.orders-pick-chip')).toContainText('2 Short')
 })
 
 /* THE REVIEW ROUND'S FINDING 3, THE REAL `pickOrderFor` DRIVEN THROUGH THE BROWSER — every
@@ -6322,8 +6325,7 @@ for (const { title, pulled, byHand, builtOn } of CANCELED_CASES) {
     await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
     await expect.soft(page.locator('.orders-panel .bn-pill'), 'the head pill says Canceled').toHaveText('Canceled')
     const chip = page.locator('.orders-buyerchip-text')
-    await expect.soft(chip, 'the buyer chip counts no card to pick on a finished buyer').not.toContainText('to pick', { timeout: 2000 })
-    await expect.soft(chip, 'the buyer chip says the order was canceled').toContainText('Canceled', { timeout: 2000 })
+    await expect.soft(chip, 'the buyer chip names only the buyer: the banner says how it finished').toHaveText('Grace Hopper', { timeout: 2000 })
 
     await openManage(page, 'overview')
     const census = page.locator('.orders-manage-sheet .bn-set-census-cell', { hasText: 'Picked' })

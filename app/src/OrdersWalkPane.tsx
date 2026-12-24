@@ -1097,7 +1097,7 @@ export function useWalkShorts(
         cards.map(({ sku, short, orders }) => {
           const now = counts.get(sku)
           const most = now === undefined ? 0 : now.notInBoxes < orders ? now.notInBoxes : now.toPick + now.notInBoxes
-          return [sku, Math.min(short, most)] as const
+          return [sku, short] as const
         }),
       ),
     [cards, counts],
