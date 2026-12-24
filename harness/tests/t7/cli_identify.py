@@ -11334,12 +11334,18 @@ def check_paid_run_already_joined_is_not_told_to_wait(checks: Checks) -> None:
 
 def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
     """A finish or a game corrected after the answers landed, then a join: the join does what was asked."""
-    from cli import __main__ as cli_entry
+    from cli import __main__ as cli_entry, cmd_identify
 
     normal, reverse = "8608459", "8608464"
 
-    def waiting_run() -> Path:
-        _capture_cards(2, variant="normal", set_hint="SV09")
+    def waiting_run(*, photo: int = 0) -> Path:
+        """Two cards read and waiting at join. `photo` reads one more card instead, with that photograph."""
+        if photo:
+            capture_server.do_capture(
+                capture_payload(3, image=_jpeg_b64(photo), game="pokemon", variant="normal", set_hint="SV09")
+            )
+        else:
+            _capture_cards(2, variant="normal", set_hint="SV09")
         client = _StubClient(lambda _cid, _params, _round: _succeeded(_message(text=json.dumps(DUNSPARCE_PAYLOAD))))
         with mock.patch.dict(os.environ, {"BANCHI_HARNESS": "1"}):
             checks.equal(_press_box(client), 0, "the paid run is read and waits at join (control)")
@@ -11413,6 +11419,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
     for label, claim in (
         ("the product's own rarity", {"rarity_claim": ["Common"]}),
         ("finishes that hold the product's own", {"variant": ["normal", "reverse_holo"]}),
+        ("the product's own set, spelled in full", {"set_hint": "SV09: Journey Together"}),
     ):
         with isolated_home():
             join(waiting_run())
@@ -11452,6 +11459,42 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         checks.equal(_held_card("3/1").sku, reverse, "Join again gives it the product of the new finish (control)")
         checks.ok(not listed(run_dir), "and it then stands on no list", text)
 
+    # A SEND THAT MATCHES THE NEW CLAIM ENDS IT TOO, with no join in between: a send of one run, and of two.
+    for label, count in (("a send of one run", 1), ("a send of two runs", 2)):
+        with isolated_home():
+            sent = []
+            for at in range(count):
+                sent.append(waiting_run(photo=99 if at else 0))
+                join(sent[-1])
+            capture_server.do_put_card(3, 1, {"variant": "reverse_holo", "cid": cid_at(3, 1)})
+            checks.ok(listed(sent[0]), f"{label}: the corrected card is on a list before it (control)")
+            with quiet() as said:
+                code = cli_entry.main(["emit", *map(str, sent)])
+            checks.equal(
+                (code, _held_card("3/1").sku), (0, reverse),
+                f"{label}: it gives the card the product of the new finish (control)",
+            )
+            checks.ok(not listed(sent[0]), f"{label}: the card then stands on no list", said.getvalue())
+
+    # AN ANSWER READ UNDER THE OLD GAME goes to Review, so a weak one buys no second read.
+    weak = cmd_identify._custom_id("3/1")
+
+    def weak_first(cid, *_rest):
+        return _named("Pikachu", confidence="low" if cid == weak else "high")
+
+    for label, changed, sends in (("the game stayed (control)", False, 2), ("the game changed", True, 1)):
+        with isolated_home():
+            _capture_cards(2)
+            client = _StubClient(weak_first)
+            client.messages.batches.during[1] = _drop_the_line
+            crops = {"crops": lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]}
+            with mock.patch.dict(os.environ, {"BANCHI_HARNESS": "1"}):
+                _press_box(client, **crops)
+                if changed:
+                    capture_server.do_put_card(3, 1, {"game": "riftbound", "cid": cid_at(3, 1)})
+                _press_box(client, bare=True, extra=("--run-dir", str(runs.latest().directory)), **crops)
+            checks.equal(len(client.messages.batches.sent), sends, f"{label}: batches sent for a weak answer")
+
     # A GAME THAT CHANGES WHILE THE READ IS OUT: the answer is the old game's, so the card goes to Review.
     with isolated_home():
         _capture_cards(2, variant="normal", set_hint="SV09")
@@ -11486,8 +11529,6 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             capture_payload(3, image=_jpeg_b64(77), game="pokemon", variant="normal", set_hint="SV09")
         )
         riftbound = {"name": "Annie", "number": "001/024", "finish": "unknown", "confidence": "high", "set_code": "OGN"}
-        from cli import cmd_identify
-
         answers_by_id = {
             cmd_identify._custom_id("3/1"): riftbound, cmd_identify._custom_id("3/2"): DUNSPARCE_PAYLOAD
         }
