@@ -1758,10 +1758,25 @@ export function useOrderWalk({
     if (receiptsRef.current.has(copy.key) || lineSales.has(copy.key) || planNow.current?.gone.has(copy.key)) return
     /* EVERY CALLER NAMES ITS PICK, OR FALLS BACK TO THE PICK THE WALK STANDS ON: the sale carries it, and counts
        there (`askedNow`). The pane's copy rows and the digit keys pass it; a press that names none is anchored
-       on `currentRow`. A closed line sells nothing, by its key or by a press (`RowAction` draws none). */
+       on `currentRow`. */
     const pick = forPick ?? currentRow
-    if (pick === null || closed(pick)) return
+    if (pick === null) return
     const { take } = pick
+    /* D171: a refusal that reaches nobody did not happen. The plan may be behind a snapshot the store has already moved
+       past, and the operator pressed something, so nothing may silently happen in response. */
+    const sayNobodyOwes = () =>
+      toast({
+        kind: 'refusal',
+        title: 'Nobody here still owes a copy',
+        body: `${take.name ?? take.sku}: no order in this walk needs another one. Reload the page to check.`,
+      })
+    /* A CLOSED LINE SELLS NOTHING (`RowAction` draws no press, so its key is what lands here), and says why: nobody owes
+       the card, or its orders still do and this line is not the one asked for it. */
+    if (closed(pick)) {
+      if (pickOrderFor(take, ordersByKey, unansweredOf(receiptsRef.current, take.sku)) === null) sayNobodyOwes()
+      else toast({ kind: 'refusal', title: `Not marked sold: ${take.name ?? take.sku}`, body: 'The walk asks for no copy of it here.' })
+      return
+    }
     /* THE PLAN'S OWN KEY SET MUST BE THE ONE WALKED NOW. A press that reaches a held frame (the phone's card sheet is
        not inert) would sell for a buyer who is no longer chosen. A sale already in the line still goes out. */
     if (planNow.current?.sig !== currentSig.current) {
@@ -1774,14 +1789,7 @@ export function useOrderWalk({
     }
     const order = pickOrderFor(take, ordersByKey, unansweredOf(receiptsRef.current, take.sku))
     if (order === null) {
-      /* D171: a refusal that reaches nobody did not happen. The plan may be behind a snapshot
-         the store has already moved past, and the operator pressed something, so nothing may
-         silently happen in response. */
-      toast({
-        kind: 'refusal',
-        title: 'Nobody here still owes a copy',
-        body: `${take.name ?? take.sku}: no order in this walk needs another one. Reload the page to check.`,
-      })
+      sayNobodyOwes()
       return
     }
     const target: PullTarget | null = copy.capture_id === null ? null : cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid })

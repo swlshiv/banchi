@@ -344,10 +344,12 @@ there. A picked line, and a line with no copy still there, prints `—`. The lis
 of what it first drew. The section title counts from a copy still there, and says no count where the
 section has none. A copy that left on another screen keeps its row, reads Gone, and offers no press:
 the answer does not say whether it was sold, retired or removed. A line that wants nothing reads Not
-needed, and is never folded as picked. It prints `—` for its card numbers. A line that wants nothing,
-and a filled line whose orders owe no copy of the card, offer no Mark Sold, by press or by key. A card
-no line wants is muted in the strip and carries no count. Start Walk stands on the first stop. A tick
-and a re-read keep the place.
+needed in the list and Not Needed on the pane's chip, and is never folded as picked. It prints `—` for
+its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
+offer no Mark Sold, by press or by key. Their digit key sells nothing and says why: "Nobody here still
+owes a copy" where no order owes the card, and that the walk asks for no copy of it here where one
+still does. A card no line wants is muted in the strip and carries no count. Start Walk stands on the
+first stop. A tick and a re-read keep the place.
 
 Nothing here may move anything on screen (D313). A refreshed fact changes the text inside a row that
 is already there, at a height already reserved. A row that grows or shrinks on another row's press is
@@ -366,9 +368,9 @@ write refuses a full line.
   The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders
   (`useWalkShorts`). It leaves out what only shipped orders want, so shipped orders are never short
   (D63). A sale in the walk leaves it as it is. The orders read can only lower it: after a stand-down
-  or a hand fill. The pane's chip reads the same figure. So do "not in boxes" in the buyer's panel, the
-  strip and the missing cards, and "to pick" loses those copies (`withShorts`). A buyer with one reads
-  no "Ready".
+  or a hand fill. The pane's chip reads the same figure. So do "not in boxes" in the buyer's panel, its
+  Manage sheet, the strip and the missing cards, and "to pick" loses those copies (`withShorts`). A buyer
+  with one reads no "Ready" (section 14).
 - **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
   it, less what was waived. A sold copy counts for one line and no more (`askedNow`): the line it was
   pressed at, whichever stop's copy it was. A sale past what that line has room for counts for the
@@ -594,6 +596,10 @@ or more reasons together read "N review". A shortage the buyer's own orders shar
 counts as "short": the chip adds it, and a buyer whose lines can each be filled alone, but not all together, is not
 ready. A shortage two buyers share leaves each buyer's own figures and chip as they are. The "Partly picked" filter
 lists both, because Home counts their orders. A row listed for that shared copy alone says "shares a short card".
+
+A shortage the walk plan knows and the orders read does not counts as "short" too, and the chip adds it
+(`statusWithUnboxed`). A buyer with one reads "Partly picked" where the read said Ready. Where it leaves a card with no
+copy on hand and none recorded, the buyer reads "N short", as a fresh read says it.
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).
 
