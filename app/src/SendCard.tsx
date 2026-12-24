@@ -122,7 +122,11 @@ function noCopyTitle(code: string, press: Carried): string | null {
     if (code === 'already_sent') return 'This take-off was already sent, so nothing was sent again.'
     /* NO COPY WAS PRESSED, so no word about copies being at TCGplayer. */
     if (code === 'nothing_to_send') return `Nothing was ${press.download ? 'written' : 'sent'}. There is nothing to take off.`
-    if (code === 'prices_stale') return `These prices are from an earlier day and could not be refreshed, so nothing was ${press.download ? 'written' : 'sent'}. ${forSale}`
+    /* NOR ABOUT A PRICE: this press names none. */
+    if (code === 'prices_stale') return `Old catalog prices could not be refreshed, so nothing was ${press.download ? 'written' : 'sent'}. ${forSale}`
+    /* NOR ABOUT SOME OF SEVERAL CARDS: he picked none. */
+    if (code === 'send_held') return `The take-off waits on a send TCGplayer has not confirmed, so nothing was ${press.download ? 'written' : 'sent'}.`
+    if (code === 'price_change_held') return `The take-off waits on a price change TCGplayer has not confirmed, so nothing was ${press.download ? 'written' : 'sent'}.`
     return null
   }
   if (press.takeOff > 0) {
@@ -183,7 +187,9 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
     case 'send_in_progress':
       return 'A send to TCGplayer is already running, so nothing was sent again.'
     case 'send_held':
-      return 'Some of these cards wait on a send TCGplayer has not confirmed, so nothing was sent.'
+      return take
+        ? `The take-off waits on a send TCGplayer has not confirmed, so nothing was ${press?.download ? 'written' : 'sent'}.`
+        : 'Some of these cards wait on a send TCGplayer has not confirmed, so nothing was sent.'
     case 'price_change_held':
       return 'Some of these cards wait on a price change TCGplayer has not confirmed, so nothing was sent.'
     case 'send_file_ahead':
@@ -1185,14 +1191,15 @@ function SendStanding({
       if (send.turned_away > 0 && send.accepted !== null) {
         return (
           <Notice tone="warn" compact className="send-standing send-turned-away" title={`TCGplayer took ${send.accepted} of ${count(send.rows, 'card', 'cards')}.`}>
+            {/* NO CHECK NAMES A TAKE-OFF ROW, and TCGplayer says only how many rows it turned away, so a press that took held
+                cards off promises no names. A take-off stays outstanding until the check, so no send before it writes a second row. */}
             {kind === 'takes'
               ? `Banchi checks TCGplayer again after ${clockTime(send.check_after)}. Any still for sale go with your first send after that check.`
-              : kind === 'prices'
-                ? `Banchi names the rest after ${clockTime(send.check_after)}.`
-                : `Banchi names the rest after ${clockTime(send.check_after)}, and they can come back to the list then.`}
-            {/* NO CHECK NAMES A TAKE-OFF ROW, so a press that also took held cards off says what becomes of one turned away. It stays
-                outstanding until that check, so no send before it writes a second row. */}
-            {kind !== 'takes' && send.taken_off > 0 ? ' Any held copies still for sale go with your first send after that check.' : null}
+              : send.taken_off > 0
+                ? `Banchi checks TCGplayer again after ${clockTime(send.check_after)}. Any held copies still for sale go with your first send after that check.`
+                : kind === 'prices'
+                  ? `Banchi names the rest after ${clockTime(send.check_after)}.`
+                  : `Banchi names the rest after ${clockTime(send.check_after)}, and they can come back to the list then.`}
           </Notice>
         )
       }

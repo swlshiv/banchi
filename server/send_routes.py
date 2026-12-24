@@ -725,6 +725,19 @@ def _warning(record: dict) -> Optional[str]:
     return None
 
 
+def _pushed_rows(record: dict) -> int:
+    """The rows of the file that was pushed, or one per SKU of copies where no push said."""
+    rows = (record.get("pushed") or {}).get("rows")
+    return int((rows if rows is not None else len(record.get("copies") or {})) or 0)
+
+
+def _turned_away(record: dict) -> int:
+    """THE ROWS TCGPLAYER TURNED AWAY, from its own count. Never more went live than it
+    accepted, and the screen reads this rather than `copies` for what it took."""
+    accepted = (record.get("pushed") or {}).get("accepted")
+    return max(0, _pushed_rows(record) - int(accepted)) if accepted is not None else 0
+
+
 def _summary(
     stamp: str,
     record: dict,
@@ -735,9 +748,8 @@ def _summary(
     """One receipt as the screen reads it. A caller listing many passes one `reading`."""
     record, offer, _ = _judge(stamp, record, _reading() if reading is None else reading)
     state = state_of(record, now)
-    pushed = record.get("pushed") or {}
-    rows = pushed.get("rows") if pushed.get("rows") is not None else len(record.get("copies") or {})
-    accepted = pushed.get("accepted")
+    rows = _pushed_rows(record)
+    accepted = (record.get("pushed") or {}).get("accepted")
     wait = _wait_until(record)
     waiting_to_take = state in ("unknown", "written") and not _take_back_ready(record)
     take_after = _take_back_after(record)
@@ -750,7 +762,7 @@ def _summary(
         # THE PRICE-ONLY ROWS: how many, and what the check past the wait found of them.
         "prices": len(record.get("prices") or {}),
         "price_check": record.get("price_check"),
-        "rows": int(rows or 0),
+        "rows": rows,
         "published_at": record.get("published_at"),
         "check_after": store_clock.iso(wait) if wait is not None else None,
         "checked_at": record.get("checked_at"),
@@ -759,9 +771,7 @@ def _summary(
         "gone": record.get("gone") or [],
         "trimmed_copies": int((record.get("guard") or {}).get("trimmed_copies") or 0),
         "accepted": accepted,
-        # THE ROWS TCGPLAYER TURNED AWAY, from its own count. Never more went live than it
-        # accepted, and the screen reads this rather than `copies` for what it took.
-        "turned_away": max(0, int(rows or 0) - int(accepted)) if accepted is not None else 0,
+        "turned_away": _turned_away(record),
         "failure": record.get("failure"),
         "unknown": record.get("unknown"),
         # MAY THE UPLOAD STILL WAIT IN STAGED? The card's Staged warning reads this, never
@@ -1313,31 +1323,52 @@ def _file_written(record: dict) -> str:
     return f"the file written {at:%b} {at.day} at {clock(at)}" if at is not None else "a file written earlier"
 
 
+def _held_skus() -> Optional[Set[str]]:
+    """The SKUs the owner holds off TCGplayer (D100). None when the prices file cannot be read:
+    the press then goes on to `emit`, which refuses it by name."""
+    try:
+        holds = corpus.Corpus.read().for_run(None).withheld()
+    except (OSError, ValueError):
+        return None
+    return {sku for sku, hold in holds.items() if hold.reason in decisions.WITHHOLD_REASONS}
+
+
 def _waiting_take_refusal(receipts, beside: str, step: str) -> Optional[PipelineRefusal]:
     """A held card's take-off that already waits is why a press takes nothing off: named by where
     the newest one sits, a file or a send, never as nothing to take off. None when none waits.
     `data.take` tells the screen the refusal speaks of a take-off, not of copies to add."""
-    holds = corpus.Corpus.read().for_run(None).withheld()
-    held = {sku for sku, hold in holds.items() if hold.reason in decisions.WITHHOLD_REASONS}
+    held = _held_skus() or set()
     for stamp, record in receipts:
         if not held & _outstanding_takes([(stamp, record)]):
             continue
-        data = {"take": True}
         state = state_of(record, store_clock.now())
-        accepted = record.get("accepted")
         if record.get("kind") == KIND_DOWNLOAD and not _uncertain(record):
-            code = "copies_in_file"
-            said = f"Nothing was {step}. The take-off is in {_file_written(record)}, and TCGplayer has not confirmed that file."
-            data["file_at"] = record.get("at")
-        elif state == "sending":
-            code, said = "send_in_progress", f"A send to TCGplayer is already running, so nothing was {step}."
-        elif state == "waiting" and (accepted is None or int(accepted) >= int(record.get("rows") or 0)):
-            code = "already_sent"
-            said = f"Nothing was {step}. The take-off was already sent, and Banchi has not checked TCGplayer since."
-        else:
-            code = "send_held"
-            said = f"Nothing was {step}. TCGplayer has not confirmed the take-off of an earlier send, and Banchi checks it after the wait."
-        return PipelineRefusal(HTTPStatus.CONFLICT, code, f"{said}{beside}", data=data)
+            return PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "copies_in_file",
+                f"Nothing was {step}. The take-off is in {_file_written(record)}, and TCGplayer has not confirmed that file.{beside}",
+                data={"take": True, "file_at": record.get("at")},
+            )
+        if state == "sending":
+            return PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "send_in_progress",
+                f"A send to TCGplayer is already running, so nothing was {step}.{beside}",
+                data={"take": True},
+            )
+        if state == "waiting" and not _turned_away(record):
+            return PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "already_sent",
+                f"Nothing was {step}. The take-off was already sent, and Banchi has not checked TCGplayer since.{beside}",
+                data={"take": True},
+            )
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "send_held",
+            f"Nothing was {step}. TCGplayer has not confirmed the take-off of an earlier send, and Banchi checks it after the wait.{beside}",
+            data={"take": True},
+        )
     return None
 
 
@@ -1395,9 +1426,11 @@ def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
     and the press sizes each take-off off its own fresh read (`cli/cmd_emit.py:_takeoffs`). A SKU
     with a take-off outstanding is owed no more. Nothing held costs no statement, and the cost
     past that is one read each of the listings, the cards and the SKU list.
+
+    A prices file that cannot be read names no held card, so both lists are empty. A press
+    still reaches `emit`, which refuses it by name.
     """
-    holds = corpus.Corpus.read().for_run(None).withheld()
-    held = sorted(sku for sku, hold in holds.items() if hold.reason in decisions.WITHHOLD_REASONS)
+    held = sorted(_held_skus() or ())
     if not held:
         return [], []
     inventory = snapshot.inventory
@@ -1442,8 +1475,10 @@ def do_send(payload: dict) -> dict:
     # is already live (`_checked_prices` gates them), and a held card still for sale, whose take-off
     # needs no run (D100). Neither has a copy for a run to carry.
     if not wanted and not payload["prices"]:
+        pipeline_routes._refuse_lost_prices()  # a lost file holds no card, which is not "nothing to take off"
         receipts = _receipts()
-        if not _held_take_offs(Store().read(), receipts)[0]:
+        # A FILE THAT CANNOT BE READ goes on to `emit`, which names it and says how to restore it.
+        if _held_skus() is not None and not _held_take_offs(Store().read(), receipts)[0]:
             # A TAKE-OFF THAT ALREADY WAITS SAYS SO: another tab, or a second Download, pressed it first.
             raise _waiting_take_refusal(receipts, "", "written" if download else "sent") or PipelineRefusal(
                 HTTPStatus.BAD_REQUEST, "runs_required", "Send a non-empty `runs` list."
@@ -1813,6 +1848,7 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
     live_name, live_path = _fetch_live(step)
     _reconcile(live_path, step)
     live_before = _live_quantities(live_path, step)
+    _settle_old_takes(live_before)
     payload, moved, left_out = _refuse_past_cap(payload, live_path, step, drawn)
     payload, held = _leave_out_held(payload, directories, live_before)
     # A HELD SKU'S SUGGESTION IS NOT IN THE FILE, so it is named under `held` alone (`left_out` rows
@@ -3052,6 +3088,30 @@ def _lower_takes(gone: Dict[str, int], live_now: Dict[str, int]) -> None:
                 continue
             listing.bump(master.PUSHED, -n)
             listing.set(master.LIVE, live_now.get(sku, 0))
+
+
+def _settle_old_takes(live_now: Dict[str, int]) -> None:
+    """Settle or lapse, off a press's own live read, each take-off whose wait is over, before the
+    press sizes any. A tab read before an old take-off file runs no live check, so that row would
+    still read as outstanding and the press would take nothing off.
+
+    AN UNCERTAIN SEND IS LEFT TO THE LIVE CHECK: it still holds its claim, which only that check
+    releases, so a new take-off of its card would refuse the whole press."""
+    now = store_clock.now()
+    with _CHECK:  # the live check's own lock: both rewrite whole receipts
+        lowered: Dict[str, int] = {}
+        old: List[Tuple[str, dict]] = []
+        for stamp, record in _receipts():
+            wait = _wait_until(record)
+            if _uncertain(record) or (wait is not None and now < wait) or not _outstanding_takes([(stamp, record)]):
+                continue
+            for sku, n in _settle_takes(record, live_now).items():
+                lowered.setdefault(sku, n)
+            old.append((stamp, record))
+        # THE STORE FIRST, THEN THE RECEIPTS, as in `_live_check`.
+        _lower_takes(lowered, live_now)
+        for stamp, record in old:
+            _write(sends_dir() / stamp, record)
 
 
 def _changed_holds(skus, reading: Reading) -> Dict[str, int]:

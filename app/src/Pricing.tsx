@@ -5232,7 +5232,7 @@ function HoldPanel({
       }}
     >
       {/* NO PROMISE FOR EVERY CARD: a send cannot take off one Banchi files no list for, and the send bar names it. */}
-      <p className="pricing-holdpanel-says">Until you release it, no send lists this card. A send takes off its copies for sale, unless Banchi says to take them off yourself.</p>
+      <p className="pricing-holdpanel-says">Until you release it, no send lists this card. A send takes off its copies for sale, unless Banchi tells you to take them off yourself.</p>
       <div className="pricing-holdpanel-reasons" role="group" aria-label="Why">
         {WITHHOLD_REASONS.map((option) => (
           <button
