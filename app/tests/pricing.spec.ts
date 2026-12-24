@@ -11491,6 +11491,7 @@ for (const [how, saved, press] of [
     await press(page.getByRole('dialog', { name: 'Pricing rule' }))
     await expect.poll(() => sentPolicy(wire).rule).toBe(saved)
     await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Download' }).click()
 
     await expect(sendByClass(page), 'Send is off while the new figures are being read').toBeDisabled()
     await expect(file, 'the file is off while the new figures are being read').toBeDisabled()
