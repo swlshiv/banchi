@@ -221,9 +221,12 @@ function Spent({ usd }: { readonly usd: number }) {
 }
 
 /** Whether the service may bill more than the run counted: a send got no usable reply, or the service took a batch
- *  whose answers this run does not hold yet (the server calls that phase `identify`). */
+ *  whose answers this run does not hold yet. The server calls an unfinished run `identify`, and that alone does not
+ *  say a batch is out: cards never sent and none still out means every batch taken is in. */
 function maybeBilled(detail: RunDetail): boolean {
-  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || detail.phase === 'identify'
+  const { out, unsent } = openCounts(detail)
+  const batchOut = detail.phase === 'identify' && (out > 0 || unsent === 0)
+  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
 }
 
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the

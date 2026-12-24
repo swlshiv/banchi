@@ -46,9 +46,11 @@ export function openCounts(row: RunSummary): { read: number; out: number; unsent
 /** The pill of a run whose read is not finished, in the fewest words that are true. */
 function openStage(row: RunSummary): Stage {
   const { read, out, unsent } = openCounts(row)
+  /* OF THE CARDS THE RUN WAS SENT OVER. A card whose read failed is in none of the open counts, and it
+     is still one of them. A run that recorded no send list has only the counts. */
   const label =
     read > 0
-      ? `${read} of ${read + out + unsent + (row.unconfirmed ?? 0)} read`
+      ? `${read} of ${row.photographed ?? read + out + unsent + (row.unconfirmed ?? 0)} read`
       : unsent > 0 && out === 0
         ? 'Not sent'
         : 'Not read'
