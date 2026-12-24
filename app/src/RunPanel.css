@@ -396,9 +396,12 @@
 }
 .run-scope-says .bn-icon { flex: none; margin-top: var(--bn-0-75); color: var(--bn-ink-3); }
 .run-scope-says strong { color: var(--bn-ink); font-weight: 600; }
+/* Money words the step head already says: the body draws them only where the head's pill is hidden. */
+.runs-money-narrow { display: none; }
 @container (max-width: 640px) {
   .runs-step-head { grid-template-columns: 30px minmax(0, 1fr) auto; padding-left: var(--bn-4); padding-right: var(--bn-4); }
   .runs-step-cost { display: none; }
+  .runs-money-narrow { display: inline; }
   /* Narrow enough that one line cuts the sentence mid-word; two lines say the whole thing. */
   .runs-step-summary {
     white-space: normal;

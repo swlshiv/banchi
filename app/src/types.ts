@@ -2964,6 +2964,10 @@ export type RunSummary = {
   path: string
   /** Every card in the run was retired as an empty slot: the run is finished, and has no join, file or compare. */
   nothing_to_join?: boolean
+  /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
+  unconfirmed?: number
+  /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
+  may_be_billed?: number
   created_at?: string | null
   updated_at?: string | null
   capture_dir?: string | null
@@ -3211,6 +3215,8 @@ export type SubmissionClaim = {
   sample: string[]
   capture_dir: string | null
   holder_alive: boolean
+  /** True where no send of these cards was taken, so a release buys nothing twice. Absent reads false. */
+  nothing_bought?: boolean
 }
 
 /** THE FREE COUNT THAT COMES BEFORE THE CONTROL THAT FIRES, which is `BoxPhotoPlan`'s shape
@@ -4447,6 +4453,12 @@ export type MarkdownAnswer = {
    *  subprocess, which `emit` never does, so a screen that did not adopt this would have its
    *  operator's next keystroke refused `corpus_moved` for a write it just made itself. */
   revision?: string
+  /** The SKUs `import.csv` carries, when it was written. A refused price is not in it. */
+  skus?: string[]
+  /** When this mark-down was published. Set, a send of it is refused before anything goes. */
+  published_at?: string
+  /** A send of this mark-down that nobody confirmed yet. Set, the next send of it is refused `send_held`. */
+  unconfirmed?: boolean
 }
 
 /** What a push into TCGplayer's STAGED inventory reported back.
@@ -4488,6 +4500,8 @@ export type MarkdownPublish = {
     result?: unknown
   }
   stamp: string
+  /** The rows the send left out of the file. */
+  left?: readonly unknown[]
 }
 
 /** What one live-export fetch brought back (D104).
@@ -4580,6 +4594,8 @@ export type MarkdownSku = {
 /** The lens's whole input — `survey.json` as `GET /pipeline/markdowns/<stamp>/table` serves it. */
 export type MarkdownTable = {
   stamp: string
+  /** The SKUs this read sent (`sent.csv`), once it is published. Absent before that. */
+  sent?: string[]
   at: string | null
   asked: Record<string, unknown>
   counts: Record<string, number>
@@ -4944,6 +4960,9 @@ export type SendsStatus = {
   unreadable_claims: number
   /** Each of those records, by key, for the release control. */
   unreadable: UnreadableClaim[]
+  /** Each mark-down's own word, by stamp: a mark-down writes no receipt, so `sends` never holds it.
+   *  A stamp absent from it has no answer yet. */
+  markdowns?: Record<string, 'sending' | 'unknown' | 'live' | 'not_live'>
 }
 
 /** A live send record the server cannot read. Only its indexed facts survive. */
