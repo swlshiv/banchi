@@ -14,6 +14,7 @@ import type {
   Listing,
   ListingReleaseResult,
   MoveCardsResult,
+  MovedCard,
   PhotoReclaimResult,
   Place,
   ProductEntry,
@@ -301,8 +302,8 @@ export function BoxOps({
   onMoved,
 }: {
   record: BoxRecord
-  /** The store keys a Move from this sheet took cards from. */
-  onMoved?: (keys: readonly string[]) => void
+  /** The cards a Move from this sheet took. */
+  onMoved?: (taken: readonly MovedCard[]) => void
   /** The box's on-hand cards by section, for narrowing a Move or a Claims write inside its own
    *  sheet. The default is the whole box; the scope sentence on the control says which. */
   cards?: readonly PickGroup[]
@@ -500,7 +501,7 @@ export function BoxOps({
       ),
     )
     if (result !== null) {
-      onMoved?.(result.cards.map((card) => card.moved))
+      onMoved?.(result.cards.map((card) => ({ key: card.moved, cid: ticks?.get(card.index) ?? onScreen.get(card.index) ?? '' })))
       setMoved(result)
       setEditing(null)
     }

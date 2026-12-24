@@ -13,6 +13,7 @@ import type {
   Inventory,
   InventoryCard,
   Listing,
+  MovedCard,
   QueueEntryWire,
   QueueSnapshot,
   RemoveResult,
@@ -597,8 +598,8 @@ type BoxBrowseProps = {
   /** The box registry, as this component's own `GET /boxes` answered it. */
   onBoxes?: (records: readonly BoxRecord[]) => void
 
-  /** The store keys a Move from the box sheet took cards from. */
-  onCardsMoved?: (keys: readonly string[]) => void
+  /** The cards a Move from the box sheet took. */
+  onCardsMoved?: (taken: readonly MovedCard[]) => void
 
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same

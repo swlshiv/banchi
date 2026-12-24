@@ -12,6 +12,7 @@ import type {
   SearchGroup,
   SectionDetail,
   CardAim,
+  MovedCard,
   MoveResult,
 } from './types'
 import type { Failure, MoveSection } from './server'
@@ -315,8 +316,8 @@ const CARD_LEFT: ReadonlySet<string> = new Set(['card_changed', 'card_not_found'
  * failed write is thrown. */
 type MoveBack = MoveResult | { stays: CardAim } | { unread: unknown }
 
-/* A delete of a lower card takes the card's number down, so the press aims once more at the new one. A card that was
- * moved again is not followed: the old Undo must not move it. */
+/* A delete of a lower card takes the card's number down, so the press aims once more at the new one. Only a lower
+ * number is followed (`slidTo`). */
 async function moveBack(at: CardAim, receipt: Receipt, aim: MoveSection | null): Promise<MoveBack> {
   try {
     return await moveBackFrom(at, receipt, aim)
@@ -376,13 +377,14 @@ async function followMoves(from: string, cid: string): Promise<{ key: string; bo
 }
 
 /* WHERE THE CARD SLID TO IN THE BOX THE MOVE PUT IT IN. A renumber re-points the move's own record (`from`) at the new
- * number, so that record still leads to the card in one hop. A card that was moved again is two hops or more. Null when
- * the number did not change that way. */
+ * number, so that record still leads to the card in one hop. A renumber only lowers a number. A higher one is a newer
+ * move, which lands at the back of its box, and the old Undo must not move that card. Null when the number did not go
+ * down that way. */
 async function slidTo(from: string, at: CardAim): Promise<CardAim | null> {
   const found = await followMoves(from, at.cid)
   if (found === null || found.hops !== 1 || found.box !== at.box) return null
   const index = Number(found.key.split('/')[1])
-  return index === at.index ? null : cardAim({ box: found.box, index, cid: at.cid })
+  return index < at.index ? cardAim({ box: found.box, index, cid: at.cid }) : null
 }
 
 /* NO RAW CODE ON SCREEN (D196, D269 — the Opus review round's finding #7): a toast has no
@@ -850,8 +852,26 @@ function InventoryWalk({
     [commitReceipts, dropUndoFailure],
   )
 
+  /* A MOVE FROM THE BOX SHEET is a newer write on each card it takes, and it posts no receipt to stand over theirs. So
+     their receipts are spent, and no Undo, Try Again or `U` takes that move back. The card's capture id names it, or its
+     place where this screen never read one. `sheetTook` lets a press already in the line say that it undid nothing. */
+  const sheetTook = useRef(new WeakSet<Receipt>())
+  const sheetMoved = useCallback(
+    (taken: readonly MovedCard[]) => {
+      for (const card of taken) cardsMoved([card.key], card.cid)
+      for (const receipt of receiptsRef.current) {
+        const at = receipt.move?.current
+        const places = [receipt.key, at === undefined ? receipt.key : `${at.box}/${at.index}`]
+        if (!taken.some((card) => (card.cid === '' ? places.includes(card.key) : card.cid === receipt.cid))) continue
+        sheetTook.current.add(receipt)
+        dropReceipt(receipt.key)
+      }
+    },
+    [cardsMoved, dropReceipt],
+  )
+
   /* A move's Undo that did not go through and can still be pressed. The press on this toast is the one a touch screen
-     has, and it reaches this receipt whatever was written since. */
+     has, and it reaches this receipt whatever newer receipt stands. */
   const keepUndo = useCallback(
     (receipt: Receipt, failure: Failure, title: string, body?: string, about?: string) => {
       dropUndoFailure(receipt.key)
@@ -1079,7 +1099,7 @@ function InventoryWalk({
         undoOut.current = receipt
         try {
           if (receiptsRef.current.includes(receipt)) await undoNow(receipt)
-          else if (receiptsRef.current.some((held) => held.key === receipt.key)) {
+          else if (sheetTook.current.has(receipt) || receiptsRef.current.some((held) => held.key === receipt.key)) {
             toast({ kind: 'refusal', tone: 'warn', title: 'This press undid nothing.', body: `${receipt.move?.name ?? 'This card'} has changed since that ${receipt.kind}.` })
           }
         } finally {
@@ -1237,7 +1257,7 @@ function InventoryWalk({
         onSelect={setSelected}
         onBoxes={setBoxRecords}
         onListings={setListings}
-        onCardsMoved={cardsMoved}
+        onCardsMoved={sheetMoved}
         goTo={goTo}
         reloadToken={reloads}
         hideSold={hideSold}
